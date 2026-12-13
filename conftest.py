@@ -43,7 +43,7 @@ def client(monkeypatch, request):
             monkeypatch.setattr(module, "engine", engine)
         monkeypatch.setattr(db, "root", Path(folder))
         try:
-            if getattr(request, "param", None) == "legacy":
+            if getattr(request, "param", None) in ("legacy", "multi_vendor"):
                 from cryptography.fernet import Fernet
 
                 monkeypatch.setenv("STRATUM_KEY", Fernet.generate_key().decode())
@@ -64,6 +64,16 @@ def client(monkeypatch, request):
                         k=db.vault().encrypt(b"[]").decode(),
                     )
                     db.run(conn, "INSERT INTO samples VALUES('old',1,'{}')")
+                    if request.param == "multi_vendor":
+                        for statement in Path("002.sql").read_text().split(";"):
+                            if statement.strip():
+                                db.run(conn, statement)
+                        db.run(conn, "INSERT INTO migrations VALUES('002.sql')")
+                        db.run(
+                            conn,
+                            """UPDATE devices SET platform='eos', lease='existing',
+                               due=42, until_at=71, latest='{}' WHERE id='old'""",
+                        )
             with TestClient(
                 api.app, base_url="https://test", headers={"x-stratum": "1"}
             ) as c:

@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const icons = {
+  wifi: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01',
   down: 'M6 9l6 6 6-6',
   flask: 'M9 3h6M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3m-6 11h8',
   bars: 'M4 20V10h3v10zm7 0V4h3v16zm7 0V8h3v12z',
@@ -41,9 +42,9 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {dashboard:'Dashboard', locations:'Sites',devices:'Devices', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
-const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC'};
-const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF'};
+const titles = {dashboard:'Dashboard', locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
+const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',c9800:'Catalyst 9800'};
+const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 let tenant = location.protocol === 'file:' ? '' : sessionStorage.getItem('stratum.org') || '';
@@ -197,24 +198,26 @@ function connected(p) {
 function ports(rows) {
   return rows.flatMap(d => status(d) === 'stale' ? [] : (d.latest.ports || []).map(p => ({d,p})));
 }
-function metric(filter, title, value, hint, style, glyph) {
-  return `<button class="metric ${style}" data-filter="${filter}"><span>${title}</span>
-    ${illustration(glyph)}<strong>${value}</strong><small>${hint}</small></button>`;
+const isController = d => d.platform === 'c9800';
+const wirelessView = () => page === 'wireless' || page === 'aps';
+const formatCount = n => Number.isInteger(n) ? n.toLocaleString() : '—';
+function metric(filter, title, value, style='', total=null) {
+  const denominator = total === null ? '' : `<small> / ${formatCount(total)}</small>`;
+  return `<button class="metric ${style}" data-filter="${filter}">
+    <span>${title}</span><strong>${formatCount(value)}${denominator}</strong></button>`;
 }
 function overview() {
   const rows = scoped();
   const states = Object.keys(labels).map(key => [key,rows.filter(d => status(d) === key).length]);
   const links = ports(rows);
   const count = Object.fromEntries(states);
-  const sites = $('site').value ? 1 : locations.length;
-  const reporting = rows.filter(d => status(d) !== 'stale' && Array.isArray(d.latest.ports)).length;
+  const reporting = rows.some(d=>status(d)!=='stale' && Array.isArray(d.latest.ports));
   $('metrics').innerHTML =
-    metric('','Managed switches',rows.length,'Across ' + sites + (sites === 1 ? ' site' : ' sites'),'accent','switch') +
-    metric('online','Online',count.online,count.pending ? count.pending + ' pending' : rows.length + ' managed in total','online','check') +
-    metric('attention','Needs attention',count.partial + count.stale + count.error,
-      count.error + (count.error === 1 ? ' error' : ' errors') + ' · ' + count.partial + ' partial · ' + count.stale + ' stale','attention','warning') +
-    metric('connected','Connected ports',reporting ? links.filter(({p})=>connected(p)).length : '—',
-      reporting ? links.length + ' reported' : 'No port data','accent','ports');
+    metric('','Devices',rows.length) +
+    metric('online','Online',count.online,'online') +
+    metric('attention','Needs attention',count.partial+count.stale+count.error,'attention') +
+    metric('connected','Connected ports',reporting ? links.filter(({p})=>connected(p)).length : null,
+      '',reporting ? links.length : null);
   const segmented = states.filter(([,n])=>n).length>1;
   let sum = 0;
   const arcs = states.map(([key,n]) => {
@@ -284,7 +287,15 @@ function linkBadge(p) {
   return `<span class="badge ${connected(p) ? 'connected' : 'unknown'}">${escapeText(p.state)}</span>`;
 }
 function deviceLink(d) {
-  return `<button data-device="${escapeText(d.id)}">${icon('switch')}<span>${escapeText(d.name)}</span></button>`;
+  return `<button data-device="${escapeText(d.id)}">${icon(isController(d)?'wifi':'switch')}<span>${escapeText(d.name)}</span></button>`;
+}
+function apState(p) {
+  return p.joined===true ? 'joined' : p.joined===false ? 'unjoined' : 'unknown';
+}
+const joinLabels = {joined:'Joined',unjoined:'Not joined',unknown:'Unknown'};
+function apBadge(p) {
+  const state = apState(p);
+  return `<span class="badge ${state}">${joinLabels[state]}</span>`;
 }
 function lastPoll(d) {
   if (!d.latest.stamp) return d.until_at > now() ? 'Polling' : 'Queued';
@@ -313,6 +324,13 @@ function drawTable() {
     rows = events;
     values = r => [r.stamp,r.actor,r.action,r.subject,r.site];
     cells = r => [date(r.stamp),r.actor,r.action,r.subject || '—',r.site].map(escapeText);
+  } else if (page === 'aps') {
+    headers = ['Access point','Join status','Address','Controller','Site','Last poll'];
+    rows = scoped().filter(d=>isController(d) && status(d)!=='stale')
+      .flatMap(d=>(d.latest.access_points || []).map(p=>({d,p})))
+      .filter(({p})=>!state || apState(p)===state);
+    values = ({p,d})=>[p.name,joinLabels[apState(p)],p.address,d.name,d.site,d.latest.stamp];
+    cells = ({p,d})=>[escapeText(p.name),apBadge(p),escapeText(p.address),deviceLink(d),escapeText(d.site),lastPoll(d)];
   } else if (page === 'interfaces') {
     headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
     rows = ports(scoped()).filter(({p})=>!state || (state==='connected') === connected(p));
@@ -320,12 +338,20 @@ function drawTable() {
     cells = ({p,d}) => [escapeText(p.port),deviceLink(d),linkBadge(p),escapeText(p.vlan),
       escapeText(p.speed),escapeText(p.description),lastPoll(d)];
   } else {
-    headers = ['Switch','Status','Address','Site','Platform','Model','Release','Last poll'];
     rows = scoped().filter(d=>!state || status(d)===state ||
       (state==='attention' && ['error','partial','stale'].includes(status(d))));
-    values = d => [d.name,status(d),d.address,d.site,platforms[d.platform],d.latest.model,d.latest.release,d.latest.stamp,d.latest.serial];
-    cells = d => [deviceLink(d),badge(status(d)),escapeText(d.address),escapeText(d.site),
-      escapeText(platforms[d.platform]),escapeText(d.latest.model),escapeText(d.latest.release),lastPoll(d)];
+    if (page === 'wireless') {
+      headers = ['Controller','Status','Address','Site','Joined APs','Clients','Last poll'];
+      rows = rows.filter(isController);
+      const counts = d => status(d)==='stale' ? [null,null] : [d.latest.joined_aps,d.latest.clients];
+      values = d=>[d.name,status(d),d.address,d.site,...counts(d),d.latest.stamp,d.latest.model,d.latest.serial];
+      cells = d=>[deviceLink(d),badge(status(d)),escapeText(d.address),escapeText(d.site),...counts(d).map(formatCount),lastPoll(d)];
+    } else {
+      headers = ['Device','Status','Address','Site','Platform','Model','Release','Last poll'];
+      values = d=>[d.name,status(d),d.address,d.site,platforms[d.platform],d.latest.model,d.latest.release,d.latest.stamp,d.latest.serial,d.platform];
+      cells = d=>[deviceLink(d),badge(status(d)),escapeText(d.address),escapeText(d.site),
+        escapeText(platforms[d.platform]),escapeText(d.latest.model),escapeText(d.latest.release),lastPoll(d)];
+    }
   }
   if (q) rows = rows.filter(row=>values(row).join(' ').toLowerCase().includes(q));
   if (sort >= 0) rows = [...rows].sort((a,b) => (ascending ? 1 : -1) *
@@ -353,25 +379,30 @@ function drawTable() {
   } else if (state || q) {
     $('list').innerHTML = empty('search','No results','Try a different search or status.','<button id="clear">Clear filters</button>');
     $('clear').onclick = () => { $('state').value = $('search').value = '';drawTable() };
+  } else if (page === 'wireless') {
+    $('list').innerHTML = empty('wifi','No controllers in this view',admin && enrollmentEnabled
+      ? 'Add a Cisco Catalyst 9800 to monitor access points and clients.' : 'Controllers will appear here after enrollment.');
+  } else if (page === 'aps') {
+    $('list').innerHTML = empty('wifi','No current AP records','Check the controller status and the selected site.');
   } else if (page === 'interfaces') {
     $('list').innerHTML = empty('ports','No interface data','Interfaces appear after a switch reports port status.');
   } else if (page === 'audit') {
     $('list').innerHTML = empty('history','No audit entries','Account and device actions appear here.');
   } else {
-    $('list').innerHTML = empty('switch','No switches enrolled','Add a switch to begin monitoring.');
+    $('list').innerHTML = empty('switch','No devices enrolled','Add a device to begin monitoring.');
   }
 }
 function welcome() {
   $('first').hidden = !admin || !enrollmentEnabled;
   $('checklist').hidden = !admin;
   if (!admin) {
-    $('start-title').textContent = 'No switches enrolled';
-    $('start-text').textContent = 'An administrator can enroll the first switch. The console will refresh automatically.';
+    $('start-title').textContent = 'No devices enrolled';
+    $('start-text').textContent = 'An administrator can enroll the first device. The console will refresh automatically.';
     return;
   }
-  $('start-title').textContent = enrollmentEnabled ? 'Connect your first switch' : 'Set up switch access';
+  $('start-title').textContent = enrollmentEnabled ? 'Connect your first device' : 'Set up device access';
   $('start-text').textContent = enrollmentEnabled
-    ? 'Monitor Cisco Nexus, Catalyst, Arista EOS and SONiC switches from one console.'
+    ? 'Monitor switches and Cisco Catalyst 9800 wireless controllers by site.'
     : 'Enrollment is off until you specify which management networks Stratum can reach.';
   $('network-info').classList.toggle('blocked',!enrollmentEnabled);
   $('network-info').innerHTML = enrollmentEnabled
@@ -382,13 +413,24 @@ function welcome() {
 function render() {
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
+  $('wireless-tabs').hidden = !wirelessView();
+  if (wirelessView()) {
+    const controllers = scoped().filter(isController);
+    $('controllers-count').textContent = formatCount(controllers.length);
+    const current = controllers.filter(d=>status(d)!=='stale' && Array.isArray(d.latest.access_points));
+    const count = current.reduce((sum,d)=>sum+d.latest.access_points.length,0);
+    $('aps-count').textContent = formatCount(current.length===controllers.length ? count : null);
+    $('aps-count').title = current.length===controllers.length ? 'Current AP join records' : 'Some controller reports are unavailable';
+    document.querySelectorAll('#wireless-tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.page===page)));
+  }
+  $('add').innerHTML = icon('plus')+(wirelessView() ? 'Add controller' : 'Add device');
   $('create').hidden = true;
   if (directory) {
     for (const id of ['records','overview','welcome','add']) $(id).hidden=true;
     drawDirectory();
     return;
   }
-  const start = !devices.length && page !== 'audit';
+  const start = !devices.length && page !== 'audit' && !wirelessView();
   $('welcome').hidden = !start;
   $('records').hidden = start;
   $('overview').hidden = start || page !== 'dashboard';
@@ -409,17 +451,21 @@ function navigate(next,filter='') {
   $('search').value = '';
   $('site').disabled = page === 'audit' || directoryPages.includes(page);
   $('site').parentElement.hidden = $('site').disabled;
-  $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[page];
+  const section = page==='aps' ? 'wireless' : page;
+  $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
-    b.classList.toggle('active',b.dataset.page === page);
-    if (b.dataset.page === page) b.setAttribute('aria-current','page');
+    b.classList.toggle('active',b.dataset.page === section);
+    if (b.dataset.page === section) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   });
-  $('table-title').textContent = page === 'dashboard' ? 'Devices' : page === 'audit' ? 'Recent events' : 'Inventory';
-  $('search').placeholder = page === 'audit' ? 'Filter events' : page === 'interfaces' ? 'Filter interfaces' : 'Filter devices';
+  const tableNames = {dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points'};
+  $('table-title').textContent = tableNames[page] || 'Inventory';
+  const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points'};
+  $('search').placeholder = 'Filter '+(nouns[page] || 'devices');
+  $('search').setAttribute('aria-label',$('search').placeholder);
   $('state').hidden = page === 'audit';
-  const opts = page === 'interfaces' ? {connected:'Connected',other:'Other states'} : {...labels,attention:'Needs attention'};
+  const opts = page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',other:'Other states'} : {...labels,attention:'Needs attention'};
   $('state').replaceChildren(new Option('All states',''),...Object.entries(opts).map(([k,v])=>new Option(v,k)));
   $('state').value = filter;
   closeMenu();
@@ -463,6 +509,37 @@ function showPorts(list) {
     $('port-info').textContent = [p.port,p.state,p.speed,p.vlan && 'VLAN '+p.vlan,p.description].filter(Boolean).join(' · ');
   };
 }
+function switchReport(v,history) {
+  const list = v.ports;
+  const board = list?.length ? `<div class="port-panel"><div class="port-caption"><b>${list.filter(connected).length} of ${list.length} connected</b><small>Report order</small></div><div id="ports">${list.map((p,i) =>
+    `<button class="${connected(p) ? 'connected' : 'unknown'}" data-port="${i}" aria-pressed="false"
+      aria-label="${escapeText(p.port+' '+p.state)}" title="${escapeText(p.port+' · '+p.state)}">${i+1}</button>`).join('')}</div>
+    <p id="port-info">Select a port to see link details.</p></div>` +
+    table(['Interface','Description','Link','VLAN','Speed'],list.map(p=>[
+      escapeText(p.port),escapeText(p.description),linkBadge(p),escapeText(p.vlan),escapeText(p.speed)
+    ])) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
+  const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
+    date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
+  ])) : '<p>Waiting for the first poll.</p>';
+  return '<h3>Interfaces</h3>'+board+'<h3>Recent polls</h3>'+log;
+}
+function controllerReport(d,history) {
+  const v = d.latest;
+  const aps = v.access_points?.slice().sort((a,b)=>Number(a.joined===true)-Number(b.joined===true));
+  const note = status(d)==='stale' ? 'Last reported values. The next poll is overdue.' : v.reason;
+  const summary = `<div class="radio-summary">
+    <div>Joined APs<strong>${formatCount(v.joined_aps)}</strong></div>
+    <div>Clients<strong>${formatCount(v.clients)}</strong></div>
+    </div>`;
+  const list = aps?.length ? table(['Access point','Address','Join status'],
+    aps.map(p=>[escapeText(p.name),escapeText(p.address),apBadge(p)]))
+    : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
+  const log = history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
+    date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
+  ])) : '<p>Waiting for the first poll.</p>';
+  return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + summary +
+    '<h3>Access points</h3>'+list+'<h3>Recent polls</h3>'+log;
+}
 async function inspect(id) {
   selected = id;
   const request = ++detailId;
@@ -489,17 +566,8 @@ async function inspect(id) {
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
-    const board = list?.length ? `<div class="port-panel"><div class="port-caption"><b>${list.filter(connected).length} of ${list.length} connected</b><small>Report order</small></div><div id="ports">${list.map((p,i) =>
-      `<button class="${connected(p) ? 'connected' : 'unknown'}" data-port="${i}" aria-pressed="false"
-        aria-label="${escapeText(p.port+' '+p.state)}" title="${escapeText(p.port+' · '+p.state)}">${i+1}</button>`).join('')}</div>
-      <p id="port-info">Select a port to see link details.</p></div>` +
-      table(['Interface','Description','Link','VLAN','Speed'],list.map(p=>[
-        escapeText(p.port),escapeText(p.description),linkBadge(p),escapeText(p.vlan),escapeText(p.speed)
-      ])) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
-    const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
-      date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
-    ])) : '<p>Waiting for the first poll.</p>';
-    const markup = '<dl>'+summary.join('')+'</dl><h3>Interfaces</h3>'+board+'<h3>Recent polls</h3>'+log;
+    const report = isController(d) ? controllerReport(d,history) : switchReport(v,history);
+    const markup = '<dl>'+summary.join('')+'</dl>'+report;
     if (lastInspection !== markup) {
       const activePort = $('ports')?.dataset.selected;
       const scroll = Array.from($('inspection').querySelectorAll('.scroll'),el=>[el.scrollLeft,el.scrollTop]);
@@ -523,8 +591,9 @@ $('poll').onclick = async () => {
   try { await api('devices/'+selected+'/refresh',{}); await sync() }
   catch (e) {message('detail-error',e.message);$('poll').disabled=false}
 };
-function enroll() {
+function enroll(controller=wirelessView()) {
   if (!admin || !enrollmentEnabled) return;
+  $('platform').value = controller ? 'c9800' : 'nxos';
   $('enroll-org').textContent = activeOrganization().name + ' · Read-only monitoring';
   $('enroll').elements.site.value = currentUser.scope || $('site').value || '';
   $('enroll').elements.site.readOnly = !!currentUser.scope;
@@ -536,11 +605,12 @@ $('enroll').onsubmit = async e => {
   e.preventDefault();
   $('save').disabled = true;
   try {
-    const result = await api('devices',form('enroll'));
+    const data = form('enroll');
+    const result = await api('devices',data);
     if (!result) return;
     $('modal').close();
     $('site').value = '';
-    navigate('devices');
+    navigate(data.platform==='c9800' ? 'wireless' : 'devices');
     await sync();
     inspect(result.id);
   } catch(err) {message('enroll-error',err.message)}
@@ -565,8 +635,7 @@ $('noc').onclick = async () => {
     else await document.documentElement.requestFullscreen();
   } catch { message('warning','Full screen is unavailable in this browser.') }
 };
-$('add').onclick = enroll;
-$('first').onclick = enroll;
+$('add').onclick = $('first').onclick = () => enroll();
 $('reload').onclick = sync;
 $('range').onchange = activity;
 $('site').onchange = () => {
@@ -599,15 +668,18 @@ function matches() {
   const query = $('query').value.trim().toLowerCase();
   const commands = Object.entries(titles).filter(([key])=>accessible(key))
     .map(([page,title])=>({title,run:()=>navigate(page)}));
-  if (admin && enrollmentEnabled) commands.push({title:'Add switch',run:enroll});
+  if (admin && enrollmentEnabled) commands.push(
+    {title:'Add device',run:()=>enroll(false)},
+    {title:'Add wireless controller',run:()=>enroll(true)}
+  );
   commands.push({title:'Refresh console',run:sync});
   for (const d of devices) {
-    commands.push({title:d.name,hint:d.address+' · '+d.site,run:()=>inspect(d.id)});
+    commands.push({title:d.name,hint:d.address+' · '+d.site,glyph:isController(d)?'wifi':'switch',run:()=>inspect(d.id)});
   }
   const items = commands.filter(c=>[c.title,c.hint].join(' ').toLowerCase().includes(query)).slice(0,12);
   $('matches').replaceChildren(...items.map(c=>{
     const btn = document.createElement('button');
-    btn.innerHTML = icon(c.hint ? 'switch' : 'arrow')+escapeText(c.title)+'<small>'+escapeText(c.hint || 'Command')+'</small>';
+    btn.innerHTML = icon(c.glyph || 'arrow')+escapeText(c.title)+'<small>'+escapeText(c.hint || 'Command')+'</small>';
     btn.onclick = () => { $('palette').close(); c.run() };
     return btn;
   }));
@@ -664,7 +736,9 @@ function switchTenant(id) {
 $('tenant').onchange = () => switchTenant($('tenant').value);
 $('platform').onchange = () => {
   const platform = $('platform').value;
-  $('protocol').textContent = platform==='ios' ? 'SSH 22 · Requires a verified host key on the worker'
+  $('enroll-title').textContent = platform==='c9800' ? 'Add wireless controller' : 'Add device';
+  $('protocol').textContent = platform==='c9800' ? 'RESTCONF · HTTPS 443 · Read-only AP and client statistics'
+    : platform==='ios' ? 'SSH 22 · Requires a verified host key on the worker'
     : apiNames[platform] + ' · HTTPS 443' + (platform === 'sonic' ? ' · Requires compatible YANG models' : '');
 };
 
@@ -690,7 +764,7 @@ function drawDirectory() {
       const local = devices.filter(d=>d.site===row.name);
       const online = local.filter(d=>status(d)==='online').length;
       const issues = local.filter(d=>['stale','error','partial'].includes(status(d))).length;
-      const summary = [[local.length,'Switches'],[online,'Online'],[issues,'Attention']];
+      const summary = [[local.length,'Devices'],[online,'Online'],[issues,'Attention']];
       body = `<p>${escapeText(row.location || 'Location unspecified')}</p>
         <div class="site-stats">${summary.map(([count,label])=>`<div><strong>${count}</strong><small>${label}</small></div>`).join('')}</div>
         ${admin ? '<p class="network">'+escapeText(row.networks || 'No site-specific network')+'</p>' : ''}`;
@@ -707,7 +781,7 @@ function drawDirectory() {
   $('directory').innerHTML = '<p>'+escapeText(description)+'</p>'+(grid.length
     ? '<div class="directory-grid">'+grid.join('')+'</div>'
     : '<div class="panel">'+empty(isSites?'pin':'user',isSites?'No sites yet':'No delegated accounts',
-      !canEdit ? 'Ask your administrator for access.' : isSites ? 'Add a site to organize switches at this location.' : 'Assign an administrator or viewer to the organization or one site.')+'</div>');
+      !canEdit ? 'Ask your administrator for access.' : isSites ? 'Add a site to organize devices at this location.' : 'Assign an administrator or viewer to the organization or one site.')+'</div>');
   $('directory').onclick = e => {
     const button = e.target.closest('button[data-entry]');
     if (!button) return;
@@ -717,7 +791,7 @@ function drawDirectory() {
       case 'access': navigate('members');break;
       case 'switch': switchTenant(row.id);break;
       case 'edit': isSites ? editSite(row) : isOrgs ? editOrg(row) : editMember(row);break;
-      case 'remove': editor('Remove site', 'Remove '+row.name+' from '+org.name+'? Only sites without switches or assigned accounts can be removed.',
+      case 'remove': editor('Remove site', 'Remove '+row.name+' from '+org.name+'? Only sites without devices or assigned accounts can be removed.',
         '',()=>api('sites/remove',{name:row.name}),'Remove site');break;
       case 'revoke': editor('Revoke access', 'Remove '+row.username+' from '+org.name+' and end their current sessions?',
         '',()=>api('members/revoke?username='+encodeURIComponent(row.username),{}),'Revoke access');break;
@@ -759,7 +833,7 @@ function editOrg(row) {
     field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
     '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
     field('Management networks','networks',row?.networks,'placeholder="IPv4 CIDRs, comma separated"')+
-    '<small>Use a subset of MANAGEMENT_CIDRS. Leave empty to allow only platform administrators to enroll switches.</small>',
+    '<small>Use a subset of MANAGEMENT_CIDRS. Leave empty to allow only platform administrators to enroll devices.</small>',
     async data=>{
       const result=await api(row?'organizations/current':'organizations',data);
       if(!row) switchTenant(result.id);
@@ -789,7 +863,7 @@ function editMember(row) {
     });
 }
 function moveDevice(d) {
-  editor('Move switch',d.name+' · The device and its poll history will be visible to the destination site.',
+  editor('Move device',d.name+' · The device and its poll history will be visible to the destination site.',
     dropdown('Destination site','name',locations.filter(s=>s.name!==d.site).map(s=>[s.name,s.name])),
-    data=>api('devices/'+d.id+'/site',data),'Move switch');
+    data=>api('devices/'+d.id+'/site',data),'Move device');
 }

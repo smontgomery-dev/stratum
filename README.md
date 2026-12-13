@@ -1,25 +1,31 @@
 <img src="stratum.png" width="92" alt="">
 
 # Stratum
-Read-only development preview for multi-vendor switch monitoring across organizations and sites. No default accounts or simulated production inventory. See [administration and switch onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
+Read-only development preview for monitoring switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
 
-**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migration 002. Existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
+**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
 ## Preview the console
 
-Open `index.html` directly from a complete checkout and choose **Explore demo**. This mode runs offline, displays a **Simulation** badge and never contacts a switch or the API. The sample data lives in `demo.js`, excluded from the container. For real monitoring, open the server URL using the instructions below.
+Open `index.html` directly from a complete checkout and choose **Explore demo**. This mode runs offline, displays a **Simulation** badge and never contacts a device or the API. The sample data lives in `demo.js`, excluded from the container. For real monitoring, open the server URL using the instructions below.
 
-[![Network overview with simulated switches](docs/overview.png)](docs/dashboard.png)
+[![Network overview with simulated switches and controllers](docs/overview.png)](docs/dashboard.png)
 
-[Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
+[Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Wireless](docs/wireless.png) · [Controller](docs/controller.png) · [Access points](docs/access-points.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
 
-Switch between the two simulated organizations using the selector at the top. Open Sites to see the switch counts for each location. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
+Switch between the two simulated organizations using the selector at the top. Open Sites to see the device counts for each location. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
 
-Use **Ctrl K** or **/** to search across switches and views. Filter the dashboard by site, select a status to inspect matching devices, or choose the connected port count to browse current interfaces. Select a switch name for its last report and poll history. The port grid follows report order, not physical slot positions. An overdue poll turns stale after a 60-second grace period. Stale readings stay visible on the device but are excluded from current interface totals.
+Use **Ctrl K** or **/** to search across devices and views. Filter the dashboard by site, select a status to inspect matching devices, or choose the connected port count to browse current interfaces. Select a device name for its last report and poll history. The port grid follows report order, not physical slot positions. An overdue poll turns stale after a 60-second grace period. Stale readings stay visible on the device but are excluded from current interface totals.
 
 Polling activity groups recorded outcomes into 24 intervals over one hour, one day or seven days. The green line tracks successful polls. The yellow and red bars show partial results and errors. Use the chart button to switch to stacked bars. Hover over or focus an interval for counts. A failed poll indicates a collection failure and does not establish that a device is offline.
 
 On narrow screens, inventory rows expand into labeled fields. Use **Sort by** to select a field and the arrow to reverse the order. The console bundles [Inter](https://fontsource.org/fonts/inter) under the [SIL Open Font License](INTER-LICENSE.txt) so typography works offline.
+
+## Cisco Catalyst 9800 wireless controllers
+
+From the connected console, an administrator can choose **Wireless → Add controller**. Select the organization and site, enter the management IPv4 address and a read-only account, then choose **Save and poll**. The controller must expose the required RESTCONF resources over trusted HTTPS. See the [setup guide and release limits](docs/administration.md#cisco-catalyst-9800).
+
+**Wireless → Controllers** shows joined AP and client counts. Select a controller to inspect AP join records and historical counts. **Access points** searches across controllers in the selected site. The dashboard counts controllers as devices. APs and wireless clients stay separate from switch port totals.
 
 ## Local Compose
 Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
@@ -36,7 +42,7 @@ Rebuild existing containers after updating the UI with `docker compose up -d --b
 ## Nexus onboarding
 Have the switch administrator check release-specific NX-API availability and enable HTTPS using the matching [Cisco programmability guide](https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus3000/sw/programmability/7_x/b_Cisco_Nexus_3000_Series_NX-OS_Programmability_Guide_7x.pdf). Verify that the account can only read required operational data. Allow worker egress to approved switch IPs on TCP 443. The switch certificate must include the management IP as a subject alternative name. For private PKI mount a PEM CA bundle read-only into the worker and set NX_CA to its container path. Do not disable verification.
 
-Use Add switch with a unique name, IPv4, site and switch account. Select the name to inspect ports and the last 100 polls. Poll now queues a read. The worker runs four loops with a 120-second default interval and a 25-second collection deadline. Samples are retained for seven days during active polling. Browser refresh is every 15 seconds. Online means the read requests succeeded. Partial means version worked but structured port data was unavailable. A poll error does not establish physical failure.
+Use **Add device** with a unique name, IPv4, site and switch account. Select the name to inspect ports and the last 100 polls. Poll now queues a read. The worker runs four loops with a 120-second default interval and a 25-second collection deadline. Samples are retained for seven days during active polling. Browser refresh is every 15 seconds. Online means the read requests succeeded. Partial means version worked but structured port data was unavailable. A poll error does not establish physical failure.
 
 For queued or stale devices check docker compose logs worker and verify both processes share the database, key and allowlist. For HTTP errors verify NX-API access and permissions. For TLS errors check the CA chain, certificate dates and IP. For partial results compare the response with [Cisco interface examples](https://developer.cisco.com/docs/nx-api-cli-reference-for-the-cisco-nexus-7000-series-platform/interface-commands/). Collect redacted fixtures before adding a parser variant.
 

@@ -43,6 +43,11 @@ def record(d, result):
             i=d["id"],
             k=d["lease"],
         ).rowcount:
+            # Keep AP inventory in the latest snapshot only. History needs counts.
+            if "access_points" in result:
+                payload = json.dumps(
+                    {k: v for k, v in result.items() if k != "access_points"}
+                )
             run(c, "INSERT INTO samples VALUES(:i,:t,:p)", i=d["id"], t=t, p=payload)
             run(
                 c,

@@ -140,7 +140,7 @@ class Device(Credentials):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios"] = "nxos"
+    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "c9800"] = "nxos"
 
 
 @app.exception_handler(IntegrityError)

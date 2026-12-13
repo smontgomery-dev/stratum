@@ -12,12 +12,6 @@ function illustration(kind) {
     <path d="M50 69v6" stroke="#656d79"/>
     <path d="m26 60 9 4.5m30 0 9-4.5" stroke="currentColor" stroke-width="1.8"/>
   </g>`;
-  const rack = `<path d="M15 37 44 23 85 43v11L56 68 15 48Z" fill="#0d1219" stroke="#6a7381"/>
-    <path d="M15 37 44 23 85 43 56 57Z" fill="#3f4753" stroke="#707885"/>
-    <path d="M56 57 85 43v11L56 68Z" fill="#222934" stroke="#565e6a"/>
-    <path d="m15 47 41 20 29-14" stroke="currentColor" stroke-width="1.4"/>
-    <path d="m19 42 31 15" stroke="currentColor" stroke-width="3.5" stroke-dasharray="2.5 2"/>
-    <path d="m61 59 19-9" stroke="#020304" stroke-width="4" stroke-dasharray="1.5 1.5"/>`;
   const building = (x,y,height) => {
     let windows = '';
     for (let n=5;n<height-3;n+=6) {
@@ -31,24 +25,6 @@ function illustration(kind) {
       ${windows}</g>`;
   };
   const shapes = {
-    switch: `<g transform="translate(0 5)">${rack}</g>
-      <g transform="translate(0 -11)">${rack}</g>
-      <path d="m38 28 10-5 13 6.5-10 5zM38 33l13 6.5 10-5" stroke="currentColor" stroke-width="2"/>`,
-    check: `${base}
-      <path d="M50 10q9 6 19 7v13q0 16-19 26-19-10-19-26V17q10-1 19-7Z" fill="#0e2d27" stroke="currentColor" stroke-width="2"/>
-      <path d="M50 13q6 5 16 6v11q0 13-16 22Z" fill="currentColor" opacity=".22"/>
-      <path d="m40 31 7 7 13-14" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    warning: `${base}
-      <path d="M47 13q3-5 6 0l21 34q2 5-4 5H30q-6 0-4-5Z" fill="#3c2c11" stroke="currentColor" stroke-width="2.5"/>
-      <path d="M50 13 72 50H50Z" fill="currentColor" opacity=".18"/>
-      <path d="M50 25v10m0 8v.1" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>`,
-    ports: `<path d="M20 28 44 16 80 33V59L56 71 20 54Z" fill="#181e29" stroke="#7c8698"/>
-      <path d="m20 28 24-12 36 17-24 12Z" fill="#3a424e" stroke="#7c8698"/>
-      <path d="M56 45 80 33v26L56 71Z" fill="#282e37" stroke="#626b7a"/>
-      <path d="M20 54 56 71 80 59M31 28l23 11m-16-14 23 11m-16-14 23 11" stroke="currentColor" stroke-width="1.6"/>
-      <path d="M25 35 51 47v13l-7-3v4l-12-6v-4l-7-3Z" fill="#0c0f14" stroke="currentColor" stroke-width="1.5"/>
-      <path d="M29 40l19 9" stroke="#ffcd88" stroke-width="4" stroke-dasharray="1.3 2"/>
-      <path d="M60 48l6-3m3-2 6-3" stroke="currentColor" stroke-width="2"/>`,
     location: `${base}${building(45,50,31)}${building(64,55,19)}${building(34,58,14)}`,
     building: `${base}${building(60,50,31)}${building(42,58,42)}`
   };

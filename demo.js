@@ -14,11 +14,19 @@
     ['dc2-edge-02','East DC','WS-C2960','online','ios'],
     ['lab-sw-01','Lab','Nexus 3172PQ','stale'],
     ['lab-sw-02','Lab',null,'online','sonic'],
+    ['dc1-wlc-01','Central DC','C9800-L-F-K9','online','c9800'],
+    ['lab-wlc-01','Lab','C9800-CL-K9','online','c9800'],
     ['north-sw-01','North campus','C9300','online','iosxe'],
     ['north-sw-02','North campus','DCS-7050','online','eos']
   ];
   function sample(index, stamp, status) {
     const [hostname,,model,,platform='nxos'] = fixtures[index];
+    if (platform==='c9800') {
+      const lab = hostname.startsWith('lab');
+      const count = lab ? 1 : 7;
+      return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),
+        ports:null,joined_aps:count,clients:lab ? 0 : 120+Math.floor(stamp/120)%9};
+    }
     const campus = platform.startsWith('ios');
     if (status === 'error') return {stamp,status,reason:'Timeout'};
     const ports = status !== 'online' ? null : Array.from({length:48},(_,j) => {
@@ -51,13 +59,20 @@
   ];
   const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'}];
   window.previewData = (path,tenant='demo') => {
-    const visible = i => (tenant==='north') === (i>=12);
+    const visible = i => (tenant==='north') === (fixtures[i]?.[1]==='North campus');
     const end = Math.floor(Date.now()/1000);
     const [route, query] = path.split('?');
     if (route === 'inventory') {
       const devices = fixtures.map(([name,site,,,platform='nxos'],i) => {
         const latest = history(i,end,1)[0];
-        return {id:String(i),platform,address:'192.0.2.'+(i%12+1),name,site,latest,due:latest.stamp+120,until_at:0};
+        if (platform==='c9800') {
+          const lab = site==='Lab';
+          const names = lab ? ['lab-ap-01'] : ['lobby','atrium','north-hall','south-hall','office-01','office-02','cafe','mezzanine'];
+          latest.access_points = names.map((ap,j)=>({
+            name:lab ? ap : 'dc1-ap-'+ap, address:'192.0.2.'+(lab?90:71+j), joined:j<latest.joined_aps
+          }));
+        }
+        return {id:String(i),platform,address:'192.0.2.'+(i+1),name,site,latest,due:latest.stamp+120,until_at:0};
       }).filter((_,i)=>visible(i));
       return {user:{role:'viewer',name:'Demo viewer',tenant,organizations},devices,
         sites:tenant==='north'?[{name:'North campus',location:'Campus network'}]:locations};

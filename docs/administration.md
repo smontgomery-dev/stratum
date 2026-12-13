@@ -6,23 +6,25 @@ Take a database backup and preserve the matching Stratum encryption key. Stop **
 
 On startup migration 002 places every existing switch in **Default organization** with the original site name, switch ID, encrypted credentials, lease state and poll history. Existing administrators become platform administrators with access to all organizations. Review those accounts before adding customers. Existing viewers receive only the default organization. Login events and legacy audit records remain visible to platform administrators in the default organization. Restoring an older version requires the matching pre-upgrade backup.
 
+Migration 003 runs at startup on both SQLite and PostgreSQL. It replaces the platform check with a lookup table and copies both the device inventory and poll samples. Allow maintenance time and free space for those copies. The upgrade keeps site and organization assignments, collector routing, encrypted credentials, leases and history. Upgrade workers and the API together before enrolling a controller.
+
 ## Set up a customer
 
 1. Sign in as a platform administrator. Choose **Organizations → Add organization**. Enter the customer name and collector pool. Use `local` for a shared worker with nonoverlapping destinations. A collector name selects a worker pool and cannot be changed after creation.
 2. Set management networks to comma-separated IPv4 CIDRs within the API's MANAGEMENT_CIDRS. Networks must not overlap those delegated to other customers on the same pool. Only platform administrators may enroll devices when an organization has no assigned ranges. An empty global allowlist disables all enrollment.
 3. Open **Sites → Add site**. Add a location and optional subnets within the organization's assigned networks. Assign disjoint site subnets if site administrators need to enroll devices. With no assigned networks, site administrators can still view devices and request polls.
 4. Open **Access → Assign access**. Choose an administrator or viewer role and all sites or one site. For a new account enter a password of at least 14 characters. For a known existing username leave the password blank. Usernames are installation-wide. Check the intended identity before granting access. Each account has one grant per organization. Editing changes that grant. Revoking ends its current sessions across the installation.
-5. Use **Add switch**, select the exact platform and set a site. Organization administrators may also create an unscoped site by entering a new site name during enrollment. A site administrator can enroll only at their assigned site. Recheck the active organization before adding a switch.
-6. From **Sites**, use **View devices** to filter by site. An organization administrator can change site names and locations, remove empty sites without assignments, or use **Move site** from switch details. A move stays inside the same organization and transfers visibility of the switch and its full sample history. Devices must satisfy destination network rules.
+5. Use **Add device**, select the exact platform and set a site. Organization administrators may also create an unscoped site by entering a new site name during enrollment. A site administrator can enroll only at their assigned site. Recheck the active organization before adding a device.
+6. From **Sites**, use **View devices** to filter by site. An organization administrator can change site names and locations, remove empty sites without assignments, or use **Move site** from device details. A move stays inside the same organization and transfers visibility of the device and its full sample history. Devices must satisfy destination network rules.
 
 | Permission | Platform admin | Organization admin | Site admin | Viewer |
 |---|---|---|---|---|
-| Read inventory, interfaces, polling activity and history | Any organization | Assigned organization | Assigned site | Granted scope |
+| Read inventory, wireless data, interfaces, polling activity and history | Any organization | Assigned organization | Assigned site | Granted scope |
 | Read operational audit, request polls | Any organization | Assigned organization | Assigned site | No |
 | Enroll with read-only credentials | Allowed networks | Delegated organization ranges | Delegated site ranges | No |
-| Edit sites and move switches | Yes | Within organization | No | No |
+| Edit sites and move devices | Yes | Within organization | No | No |
 | Create organizations and manage access | Yes | No | No | No |
-| Write switch configuration | No | No | No | No |
+| Write device configuration | No | No | No | No |
 
 ## Collector boundaries
 
@@ -38,7 +40,7 @@ Use GET /inventory after login. The response includes user.organizations, user.t
 
 - POST /organizations and /organizations/current create and update the active customer.
 - POST /sites creates a site. Supply the original name in the original query parameter to edit one. POST /sites/remove accepts a name.
-- POST /devices/{uid}/site moves a switch within its current organization.
+- POST /devices/{uid}/site moves a device within its current organization.
 - GET /members and POST /members list and assign scoped access. POST /members/revoke accepts a username query parameter.
 
 ## Platform profiles
@@ -50,9 +52,28 @@ All hardware and firmware combinations require lab validation. The platform sele
 | Cisco Nexus / nxos | NX-API HTTPS, show version and show interface status | Structured JSON only |
 | Arista EOS / eos | [eAPI JSON-RPC](https://labguides.testdrive.arista.com/2025.3/automation/eapi/) with show version and [show interfaces status](https://anta.arista.com/v0.8.0/api/tests.interfaces/) | Requires command authorization and JSON support. Hostname is not collected |
 | Cisco Catalyst IOS XE / iosxe | RESTCONF [native hostname and version](https://developer.cisco.com/codeexchange/github/repo/jillesca/xe_hello_world_restconf/), [device inventory](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-device-hardware-oper.yang), [operational interfaces](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-interfaces-oper.yang) | Reference models from 17.12.1. Multiple chassis do not produce a single serial number. VLAN membership is unavailable |
+| Cisco Catalyst 9800 / c9800 | RESTCONF over HTTPS, device identity, joined APs, current client count and AP join records | [IOS XE 17.12.1 model reference](#cisco-catalyst-9800). No switch port polling or per-client records |
 | Cisco Catalyst classic IOS / ios | SSH exec, [show version](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960/software/release/15-2_3_e/command/reference/cr_2960/cli2.html) and [show interfaces status](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960xr/software/15_2_7_e/command_reference/b_1527e_2960xr_cr/interface_and_hardware_commands.pdf#page=45) | Targets 2960-family IOS 15.2 style output. Requires noninteractive exec and password authentication. No enable mode, interactive terminal, paging or legacy algorithm exceptions |
 | SONiC / sonic | RESTCONF [OpenConfig interfaces](https://github.com/sonic-net/sonic-mgmt-framework/blob/master/CLI/actioner/sonic-cli-if.py) and [system hostname](https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/OpenConfig_System.md) | Requires a distribution exposing these models over RESTCONF with HTTP Basic authentication. Model, serial, software release and VLAN membership are unavailable. gNMI-only distributions are unsupported |
 
 HTTPS profiles use port 443. Ensure the management IP is in the certificate subject alternative names. For private PKI in Compose, mount the PEM bundle by placing it at trust/devices.pem and setting DEVICE_CA=/trust/devices.pem in .env. For classic IOS, provide a verified OpenSSH known_hosts file in trust/known_hosts. Validate keys independently before granting trust. For other deployments, mount read-only files and set DEVICE_CA and DEVICE_KNOWN_HOSTS to the worker paths. The older NX_CA setting remains the fallback CA bundle. Never commit trust files.
 
 Use a dedicated least-privilege device account. Restrict worker egress to the correct management networks. Sample counts cover reported interfaces, including logical interfaces when returned by a vendor. The UI displays unavailable data and partial polls separately from successful polls. No profile sends configuration changes.
+
+## Cisco Catalyst 9800
+
+1. Verify the intended IOS XE image and the controller's supported RESTCONF models in an isolated lab. Check [Cisco's Catalyst 9800 deployment guide](https://www.cisco.com/c/en/us/td/docs/wireless/controller/9800/technical-reference/catalyst-9800-programmability-telemetry-deployment-guide.html) and [17.12.x wireless guide](https://www.cisco.com/c/en/us/td/docs/wireless/controller/9800/17-12/config-guide/b_wl_17_12_cg.pdf#page=994). Physical verification is pending.
+2. Confirm the worker trusts the controller certificate and the management IPv4 address is allowed for this organization, site and collector. Provide a dedicated account authorized for read-only access to the resources below. The worker uses HTTP Basic authentication over verified HTTPS on port 443.
+3. Select the organization and site, then choose **Wireless → Add controller**. The [enrollment form](enroll-controller.png) preselects **Cisco Catalyst 9800 · IOS XE**. Fill in the details and choose **Save and poll**. The API accepts `platform` set to `c9800` on `POST /devices` with the existing enrollment fields.
+4. Check the controller's latest report on [desktop](controller.png) or [mobile](mobile-controller.png). **Clients** counts current client entries. **Joined APs** uses the controller's aggregate. The **Access points** tab lists available join records, including APs that have left. A **Not joined** record alone does not establish an outage. Site filters follow the controller's assigned site. One AP can have records on multiple controllers.
+
+The driver issues only the following fixed GET requests under `/restconf/data/`. These references use Cisco's IOS XE 17.12.1 YANG models.
+
+| Model | Paths after the module prefix |
+|---|---|
+| [Cisco-IOS-XE-native](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-native.yang) | `native/hostname`, `native/version` |
+| [Cisco-IOS-XE-device-hardware-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-device-hardware-oper.yang) | `device-hardware-data/device-hardware/device-inventory` |
+| [Cisco-IOS-XE-wireless-ap-global-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-ap-global-oper.yang) | `ap-global-oper-data/emltd-join-count-stat/joined-aps-count`, `ap-global-oper-data/ap-join-stats` |
+| [Cisco-IOS-XE-wireless-client-global-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-client-global-oper.yang) | `client-global-oper-data/client-global-stats-data/session-stats/cur-ms-entries` |
+
+Only the latest snapshot stores AP name, address and join state. Poll history keeps controller identity, counts and poll status. No station identities, AP MAC addresses or raw responses are retained. Unavailable values display as a dash. Zero means an explicit zero reading. When AP join data exceeds 16 MiB, Stratum omits the list and retains available counters. Stale data remains visible in the controller details and is excluded from the current wireless inventory counts.

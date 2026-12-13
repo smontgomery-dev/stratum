@@ -1,4 +1,5 @@
 import ipaddress
+import json
 import os
 import re
 import ssl
@@ -234,26 +235,34 @@ async def optional(client, path, field):
     return None
 
 
+async def ios_xe_identity(client):
+    native = "Cisco-IOS-XE-native:"
+    name = await optional(client, native + "native/hostname", native + "hostname")
+    release = await optional(client, native + "native/version", native + "version")
+    hardware = "Cisco-IOS-XE-device-hardware-oper:"
+    parts = await optional(
+        client,
+        hardware + "device-hardware-data/device-hardware/device-inventory",
+        hardware + "device-inventory",
+    )
+    chassis = [
+        p
+        for p in (parts if isinstance(parts, list) else [])
+        if isinstance(p, dict) and p.get("hw-type") == "hw-type-chassis"
+    ]
+    # Multiple chassis may indicate a stack. Don't attribute a member serial to the stack.
+    unit = chassis[0] if len(chassis) == 1 else {}
+    return {
+        "hostname": name,
+        "release": release,
+        "model": unit.get("part-number"),
+        "serial": unit.get("serial-number"),
+    }
+
+
 class Catalyst(StructuredMonitor):
     async def identity(self, client):
-        native = "Cisco-IOS-XE-native:"
-        name = await optional(client, native + "native/hostname", native + "hostname")
-        release = await optional(client, native + "native/version", native + "version")
-        hardware = "Cisco-IOS-XE-device-hardware-oper:"
-        parts = await optional(
-            client,
-            hardware + "device-hardware-data/device-hardware/device-inventory",
-            hardware + "device-inventory",
-        )
-        chassis = [p for p in parts or [] if p.get("hw-type") == "hw-type-chassis"]
-        # Multiple chassis may indicate a stack. Don't attribute a member serial to the stack.
-        unit = chassis[0] if len(chassis) == 1 else {}
-        return {
-            "hostname": name,
-            "release": release,
-            "model": unit.get("part-number"),
-            "serial": unit.get("serial-number"),
-        }
+        return await ios_xe_identity(client)
 
     async def interfaces(self, client):
         path = "Cisco-IOS-XE-interfaces-oper:interfaces"
@@ -262,6 +271,122 @@ class Catalyst(StructuredMonitor):
             port(r["name"], r["oper-status"], r.get("speed"), r.get("description"))
             for r in rows
         ]
+
+
+def wireless_count(value):
+    # These IOS XE 17.12.1 leaves are uint32. A missing counter is not a zero.
+    if type(value) is int and 0 <= value <= 0xFFFFFFFF:
+        return value
+    return None
+
+
+def wireless_text(value):
+    if isinstance(value, str) and value.strip() and len(value) <= 255:
+        return value.strip()
+    return None
+
+
+class Catalyst9800(HttpsMonitor):
+    """Read only the fixed IOS XE identity, aggregate counters and AP join records."""
+
+    AP = "Cisco-IOS-XE-wireless-ap-global-oper:"
+    CLIENT = "Cisco-IOS-XE-wireless-client-global-oper:"
+
+    async def access_points(self, client):
+        path = self.AP + "ap-global-oper-data/ap-join-stats"
+        # This list may include extensive join diagnostics. Bound the decoded body,
+        # normalize immediately and discard all fields except AP identity and state.
+        try:
+            async with client.stream(
+                "GET",
+                "/restconf/data/" + path,
+                headers={"Accept": "application/yang-data+json"},
+            ) as response:
+                response.raise_for_status()
+                data = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if len(data) + len(chunk) > 16 * 1024 * 1024:
+                        return None
+                    data.extend(chunk)
+            rows = json.loads(data)[self.AP + "ap-join-stats"]
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+            return None
+        except (KeyError, ValueError, TypeError):
+            return None
+        if not isinstance(rows, list):
+            return None
+        aps = []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(
+                row.get("ap-join-info"), dict
+            ):
+                return None
+            info = row["ap-join-info"]
+            joined = info.get("is-joined")
+            try:
+                address = str(
+                    ipaddress.ip_address(wireless_text(info.get("ap-ip-addr")))
+                )
+            except ValueError:
+                address = None
+            aps.append(
+                {
+                    "name": wireless_text(info.get("ap-name")),
+                    "address": address,
+                    "joined": joined if isinstance(joined, bool) else None,
+                }
+            )
+        return aps
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        async with self.client(address, username, password) as client:
+            identity = await ios_xe_identity(client)
+            result = {k: wireless_text(v) for k, v in identity.items()}
+            joined = wireless_count(
+                await optional(
+                    client,
+                    self.AP
+                    + "ap-global-oper-data/emltd-join-count-stat/joined-aps-count",
+                    self.AP + "joined-aps-count",
+                )
+            )
+            clients = wireless_count(
+                await optional(
+                    client,
+                    self.CLIENT
+                    + "client-global-oper-data/client-global-stats-data/session-stats/cur-ms-entries",
+                    self.CLIENT + "cur-ms-entries",
+                )
+            )
+            points = await self.access_points(client)
+
+        has_identity = any(result.values())
+        if not has_identity and joined is None and clients is None and not points:
+            raise ValueError("No supported controller responses")
+        missing = []
+        if not has_identity:
+            missing.append("identity")
+        if joined is None:
+            missing.append("joined AP count")
+        if clients is None:
+            missing.append("client count")
+        if (not points and joined != 0) or any(
+            p["joined"] is None for p in points or []
+        ):
+            missing.append("AP join data")
+        sample: dict = {
+            **result,
+            "ports": None,
+            "joined_aps": joined,
+            "clients": clients,
+            "access_points": points,
+            "status": "partial" if missing else "online",
+        }
+        if missing:
+            sample["reason"] = "Unavailable: " + ", ".join(missing)
+        return sample
 
 
 class Sonic(StructuredMonitor):
@@ -402,4 +527,5 @@ DRIVERS: dict[str, type[Monitor]] = {
     "eos": Arista,
     "sonic": Sonic,
     "iosxe": Catalyst,
+    "c9800": Catalyst9800,
 }

@@ -64,6 +64,7 @@
         <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
         <h3>Network</h3>
         <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
+        <button data-page="wireless" title="Wireless"><i data-icon="wifi"></i><span>Wireless</span></button>
         <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
         <h3 class="admin">Operations</h3>
         <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
@@ -97,16 +98,16 @@
           <p id="updated" role="status"></p>
           <div class="actions">
             <button id="reload" aria-label="Refresh console" title="Refresh console"><i data-icon="sync"></i></button>
-            <button id="add" class="primary admin"><i data-icon="plus"></i>Add switch</button>
+            <button id="add" class="primary admin"><i data-icon="plus"></i>Add device</button>
             <button id="create" class="primary" hidden></button>
           </div>
         </div>
         <section id="directory" hidden></section>
         <section class="panel" id="welcome" hidden>
           <div class="intro">
-            <h2 id="start-title">Connect your first switch</h2>
-            <p id="start-text">Add a switch to see its status, interfaces and polling history here.</p>
-            <button class="primary" id="first"><i data-icon="plus"></i>Add switch</button>
+            <h2 id="start-title">Connect your first device</h2>
+            <p id="start-text">Monitor switches and wireless controllers by site.</p>
+            <button class="primary" id="first"><i data-icon="plus"></i>Add device</button>
           </div>
           <div id="checklist">
             <article><i data-icon="pin"></i><h2>Management network</h2>
@@ -116,12 +117,12 @@
               <p>Verify HTTPS access on port 443, or SSH on port 22 with a pinned host key for classic IOS.</p>
             </article>
             <article><i data-icon="shield"></i><h2>Read-only account</h2>
-              <p>Use switch credentials that can read version and interface status. Stratum sends no configuration changes.</p>
+              <p>Use a dedicated account with read access to device identity and monitoring data.</p>
             </article>
           </div>
         </section>
         <section id="overview">
-          <div id="metrics"></div>
+          <div class="panel" id="metrics" role="group" aria-label="Network summary"></div>
           <div class="charts">
             <section class="panel">
               <div class="panel-title"><h2>Polling activity</h2>
@@ -138,6 +139,10 @@
         </section>
         <section id="records" class="panel records">
           <div class="panel-title">
+            <div id="wireless-tabs" role="group" aria-label="Wireless inventory" hidden>
+              <button data-page="wireless" aria-pressed="true">Controllers <small id="controllers-count"></small></button>
+              <button data-page="aps" aria-pressed="false">Access points <small id="aps-count"></small></button>
+            </div>
             <div class="records-label"><h2 id="table-title">Devices</h2><span id="result-count"></span></div>
             <div id="mobile-sort">
               <select id="order" aria-label="Sort inventory"></select>
@@ -158,14 +163,19 @@
   </div>
   <dialog id="modal" aria-labelledby="enroll-title">
     <form id="enroll" method="post" action="./devices">
-      <div class="dialog-head"><h2 id="enroll-title">Add switch</h2><button type="button" class="icon" aria-label="Close" data-close><i data-icon="close"></i></button></div>
+      <div class="dialog-head"><h2 id="enroll-title">Add device</h2><button type="button" class="icon" aria-label="Close" data-close><i data-icon="close"></i></button></div>
       <p id="enroll-org"></p>
       <label>Platform<select name="platform" id="platform">
+        <optgroup label="Switches">
         <option value="nxos">Cisco Nexus · NX-OS</option>
         <option value="eos">Arista · EOS</option>
         <option value="iosxe">Cisco Catalyst · IOS XE</option>
         <option value="ios">Cisco Catalyst · Classic IOS</option>
         <option value="sonic">SONiC · OpenConfig</option>
+        </optgroup>
+        <optgroup label="Wireless controllers">
+        <option value="c9800">Cisco Catalyst 9800 · IOS XE</option>
+        </optgroup>
       </select></label>
       <small id="protocol"></small>
       <label>Device name<input name="name" required pattern="[a-zA-Z0-9_.\-]{1,64}" placeholder="Hostname or display name"></label>
@@ -174,7 +184,7 @@
         <label>Site<input name="site" maxlength="80" required list="sites"></label><datalist id="sites"></datalist>
       </div>
       <label>Read-only username<input name="username" required autocomplete="off"></label>
-      <label>Switch password<input type="password" name="password" required autocomplete="new-password"></label>
+      <label>Device password<input type="password" name="password" required autocomplete="new-password"></label>
       <div class="alert" role="alert" id="enroll-error" hidden></div>
       <div class="actions"><button type="button" data-close>Cancel</button><button id="save" class="primary">Save and poll</button></div>
     </form>
