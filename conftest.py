@@ -1,0 +1,87 @@
+import os
+import tempfile
+from collections import deque
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def client(monkeypatch, request):
+    with tempfile.TemporaryDirectory() as folder:
+        server = None
+        monkeypatch.setenv("STATE", folder)
+        monkeypatch.setenv("DATABASE_URL", "sqlite:///" + folder + "/test.db")
+        monkeypatch.delenv("STRATUM_KEY", raising=False)
+        monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+        if os.getenv("STRATUM_TEST_POSTGRES") == "1":
+            import pgserver
+            from cryptography.fernet import Fernet
+
+            server = pgserver.get_server(Path(folder) / "postgres", cleanup_mode="stop")
+            monkeypatch.setenv("STRATUM_KEY", Fernet.generate_key().decode())
+            monkeypatch.setenv(
+                "DATABASE_URL",
+                server.get_uri().replace("postgresql://", "postgresql+psycopg://", 1),
+            )
+        monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+        monkeypatch.setenv("COLLECTOR", "local")
+        monkeypatch.delenv("DEVICE_CA", raising=False)
+        monkeypatch.delenv("NX_CA", raising=False)
+        import api
+        import db
+
+        monkeypatch.setattr(api, "attempts", deque())
+        original = db.engine
+        from sqlalchemy import create_engine
+
+        engine = create_engine(os.environ["DATABASE_URL"])
+        import poll
+
+        for module in (db, api, poll):
+            monkeypatch.setattr(module, "engine", engine)
+        monkeypatch.setattr(db, "root", Path(folder))
+        try:
+            if getattr(request, "param", None) == "legacy":
+                from cryptography.fernet import Fernet
+
+                monkeypatch.setenv("STRATUM_KEY", Fernet.generate_key().decode())
+                with engine.begin() as conn:
+                    db.run(conn, "CREATE TABLE migrations(version TEXT PRIMARY KEY)")
+                    for statement in Path("001.sql").read_text().split(";"):
+                        if statement.strip():
+                            db.run(conn, statement)
+                    db.run(conn, "INSERT INTO migrations VALUES('001.sql')")
+                    db.run(
+                        conn,
+                        "INSERT INTO users VALUES('legacy',:d,'viewer')",
+                        d=db.digest("only-for-testing"),
+                    )
+                    db.run(
+                        conn,
+                        "INSERT INTO devices(id,name,site,address,secret) VALUES('old','edge','Campus','192.0.2.110',:k)",
+                        k=db.vault().encrypt(b"[]").decode(),
+                    )
+                    db.run(conn, "INSERT INTO samples VALUES('old',1,'{}')")
+            with TestClient(
+                api.app, base_url="https://test", headers={"x-stratum": "1"}
+            ) as c:
+                with engine.begin() as conn:
+                    for role in ("admin", "viewer"):
+                        db.run(
+                            conn,
+                            "INSERT INTO users VALUES(:r,:d,:r)",
+                            r=role,
+                            d=db.digest("only-for-testing"),
+                        )
+                    db.run(
+                        conn,
+                        "INSERT INTO memberships(username,tenant,role) VALUES('viewer','default','viewer')",
+                    )
+                yield c
+        finally:
+            engine.dispose()
+            original.dispose()
+            if server is not None:
+                server.cleanup()

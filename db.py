@@ -2,11 +2,20 @@ import getpass
 import hashlib
 import os
 import secrets
+import sqlite3
 import time
 from pathlib import Path
 
 from cryptography.fernet import Fernet
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import Engine
+
+
+@event.listens_for(Engine, "connect")
+def enable_foreign_keys(connection, _):
+    if isinstance(connection, sqlite3.Connection):
+        connection.execute("PRAGMA foreign_keys=ON")
+
 
 root = Path(os.getenv("STATE", "state"))
 root.mkdir(exist_ok=True)
@@ -47,6 +56,8 @@ def init():
     with engine.begin() as c:
         if engine.dialect.name == "postgresql":
             run(c, "SELECT pg_advisory_xact_lock(712341)")
+        else:
+            run(c, "BEGIN IMMEDIATE")
         run(c, "CREATE TABLE IF NOT EXISTS migrations(version TEXT PRIMARY KEY)")
         for f in sorted(Path(__file__).parent.glob("[0-9][0-9][0-9].sql")):
             if run(
@@ -84,9 +95,16 @@ if __name__ == "__main__":
                 r=role,
             )
             run(c, "DELETE FROM sessions WHERE owner=:n", n=name)
+            run(c, "DELETE FROM memberships WHERE username=:n", n=name)
+            if role == "viewer":
+                run(
+                    c,
+                    "INSERT INTO memberships(username, tenant, role) VALUES(:n,'default','viewer')",
+                    n=name,
+                )
             run(
                 c,
-                "INSERT INTO audit VALUES(:t,'local','set account',:n)",
+                "INSERT INTO audit(stamp,actor,action,subject) VALUES(:t,'local','set account',:n)",
                 t=now(),
                 n=name,
             )

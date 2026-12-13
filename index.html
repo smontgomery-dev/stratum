@@ -60,11 +60,15 @@
       <nav aria-label="Console">
         <h3>Overview</h3>
         <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
+        <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
         <h3>Network</h3>
         <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
         <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
         <h3 class="admin">Operations</h3>
         <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
+        <h3 class="platform" hidden>Administration</h3>
+        <button class="platform" hidden data-page="organizations" title="Organizations"><i data-icon="building"></i><span>Organizations</span></button>
+        <button class="platform" hidden data-page="members" title="Access"><i data-icon="user"></i><span>Access</span></button>
       </nav>
       <div class="account">
         <div id="avatar"></div>
@@ -79,6 +83,7 @@
       </div>
       <header>
         <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><i data-icon="menu"></i></button>
+        <label class="site tenant-select"><i data-icon="building"></i><select id="tenant" aria-label="Organization"></select></label>
         <label class="site"><i data-icon="pin"></i><select id="site" aria-label="Filter by site"></select></label>
         <button id="find" title="Search console (Ctrl+K)" aria-label="Search console"><i data-icon="search"></i><span>Search console</span><kbd>Ctrl K</kbd></button>
         <span class="mode"><i data-icon="shield"></i> Monitoring only</span>
@@ -91,20 +96,22 @@
           <div class="actions">
             <button id="reload" aria-label="Refresh console" title="Refresh console"><i data-icon="sync"></i></button>
             <button id="add" class="primary admin"><i data-icon="plus"></i>Add switch</button>
+            <button id="create" class="primary" hidden></button>
           </div>
         </div>
+        <section id="directory" hidden></section>
         <section class="panel" id="welcome" hidden>
           <div class="intro">
             <h2 id="start-title">Connect your first switch</h2>
-            <p id="start-text">Add a Cisco Nexus switch to see its status, interfaces and polling history here.</p>
+            <p id="start-text">Add a switch to see its status, interfaces and polling history here.</p>
             <button class="primary" id="first"><i data-icon="plus"></i>Add switch</button>
           </div>
           <div id="checklist">
             <article><i data-icon="pin"></i><h2>Management network</h2>
               <p id="network-info"></p>
             </article>
-            <article><i data-icon="switch"></i><h2>NX-API access</h2>
-              <p>Check that the poller can reach the switch on HTTPS port 443 and trust its certificate.</p>
+            <article><i data-icon="switch"></i><h2>Device API</h2>
+              <p>Verify HTTPS access on port 443, or SSH on port 22 with a pinned host key for classic IOS.</p>
             </article>
             <article><i data-icon="shield"></i><h2>Read-only account</h2>
               <p>Use switch credentials that can read version and interface status. Stratum sends no configuration changes.</p>
@@ -145,7 +152,15 @@
   <dialog id="modal" aria-labelledby="enroll-title">
     <form id="enroll" method="post" action="./devices">
       <div class="dialog-head"><h2 id="enroll-title">Add switch</h2><button type="button" class="icon" aria-label="Close" data-close><i data-icon="close"></i></button></div>
-      <p>Cisco NX-OS · NX-API over HTTPS on port 443</p>
+      <p id="enroll-org"></p>
+      <label>Platform<select name="platform" id="platform">
+        <option value="nxos">Cisco Nexus · NX-OS</option>
+        <option value="eos">Arista · EOS</option>
+        <option value="iosxe">Cisco Catalyst · IOS XE</option>
+        <option value="ios">Cisco Catalyst · Classic IOS</option>
+        <option value="sonic">SONiC · OpenConfig</option>
+      </select></label>
+      <small id="protocol"></small>
       <label>Device name<input name="name" required pattern="[a-zA-Z0-9_.\-]{1,64}" placeholder="Hostname or display name"></label>
       <div class="pair">
         <label>Management IPv4<input name="address" required placeholder="IPv4 address"></label>
@@ -157,9 +172,19 @@
       <div class="actions"><button type="button" data-close>Cancel</button><button id="save" class="primary">Save and poll</button></div>
     </form>
   </dialog>
+  <dialog id="manage" aria-labelledby="manage-title">
+    <form id="editor" method="post">
+      <div class="dialog-head"><h2 id="manage-title"></h2><button type="button" class="icon" aria-label="Close editor" data-close><i data-icon="close"></i></button></div>
+      <p id="manage-help"></p>
+      <div id="editor-fields"></div>
+      <div class="alert" role="alert" id="editor-error" hidden></div>
+      <div class="actions"><button type="button" data-close>Cancel</button><button id="apply" class="primary">Save</button></div>
+    </form>
+  </dialog>
   <dialog id="detail" aria-labelledby="device-title">
     <div class="dialog-head">
       <h2 id="device-title"></h2>
+      <button id="move" hidden>Move site</button>
       <button class="admin" id="poll"><i data-icon="sync"></i>Poll now</button>
       <button class="icon" aria-label="Close device" data-close><i data-icon="close"></i></button>
     </div>

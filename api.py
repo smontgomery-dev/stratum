@@ -7,7 +7,7 @@ from collections import deque
 from contextlib import asynccontextmanager
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -15,8 +15,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
+import tenancy as access
 from db import digest, engine, init, now, run, vault
-from drivers import permitted
+from tenancy import Member, Organization, Site, audit, log, scope
 
 
 @asynccontextmanager
@@ -107,13 +108,12 @@ def who(request: Request):
 CurrentUser = Annotated[dict, Depends(who)]
 
 
-def admin(user: CurrentUser):
-    if user["role"] != "admin":
-        raise HTTPException(403, "Administrator required")
-    return user["name"]
+def active(request: Request, account: CurrentUser):
+    with engine.connect() as c:
+        return access.context(c, account, request.headers.get("X-Stratum-Organization"))
 
 
-AdminName = Annotated[str, Depends(admin)]
+ScopedUser = Annotated[dict, Depends(active)]
 
 
 class Credentials(BaseModel):
@@ -125,16 +125,14 @@ class Device(Credentials):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
+    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios"] = "nxos"
 
 
-def log(c, actor, action, subject=""):
-    run(
-        c,
-        "INSERT INTO audit VALUES(:t,:a,:b,:s)",
-        t=now(),
-        a=actor,
-        b=action,
-        s=subject,
+@app.exception_handler(IntegrityError)
+async def conflict(request, exc):
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "Name already in use or invalid site assignment"},
     )
 
 
@@ -154,6 +152,15 @@ def login(data: Credentials, response: Response):
         ok = secrets.compare_digest(
             stored, digest(data.password.get_secret_value(), stored.split(".")[0])
         )
+        if ok:
+            ok = bool(
+                run(
+                    c,
+                    """SELECT 1 FROM users u WHERE u.name=:n AND
+              (u.role='admin' OR EXISTS (SELECT 1 FROM memberships m WHERE m.username=u.name))""",
+                    n=data.username,
+                ).scalar()
+            )
         log(c, data.username, "login" if ok else "login failed")
         if ok:
             key = secrets.token_urlsafe(32)
@@ -192,21 +199,51 @@ def logout(request: Request, response: Response, user: CurrentUser):
 
 
 @app.get("/inventory")
-def inventory(user: CurrentUser):
+def inventory(user: ScopedUser):
     with engine.connect() as c:
+        sites = (
+            run(
+                c,
+                """SELECT name,location,networks FROM sites
+          WHERE tenant=:tenant AND (:scope='' OR name=:scope) ORDER BY name""",
+                **scope(user),
+            )
+            .mappings()
+            .all()
+        )
+        org_nets = run(
+            c, "SELECT networks FROM organizations WHERE id=:t", t=user["tenant"]
+        ).scalar_one()
         rows = run(
             c,
-            "SELECT id,name,address,site,latest,due,until_at FROM devices ORDER BY name",
+            """SELECT id,name,address,site,platform,latest,due,until_at FROM devices
+             WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY name""",
+            **scope(user),
         ).mappings()
         return {
             "user": user,
-            "enrollment_enabled": bool(os.getenv("MANAGEMENT_CIDRS", "").strip()),
+            "sites": [
+                dict(s)
+                if user["role"] == "admin"
+                else {"name": s.name, "location": s.location}
+                for s in sites
+            ],
+            "networks": org_nets
+            if user["role"] == "admin" and not user["scope"]
+            else "",
+            "enrollment_enabled": bool(
+                os.getenv("MANAGEMENT_CIDRS", "").strip()
+                and (
+                    user["platform_admin"]
+                    or (org_nets and (not user["scope"] or sites[0].networks))
+                )
+            ),
             "devices": [dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
         }
 
 
 @app.get("/activity")
-def activity(user: CurrentUser, hours: int = 1, site: str = ""):
+def activity(user: ScopedUser, hours: int = 1, site: str = ""):
     """Count poll results in 24 equal intervals, oldest first, including empty intervals."""
     if hours not in (1, 24, 168):
         raise HTTPException(422, "Choose 1, 24 or 168 hours")
@@ -229,12 +266,14 @@ def activity(user: CurrentUser, hours: int = 1, site: str = ""):
             f"""SELECT (s.stamp - :start) / :width, {result}, COUNT(*)
                 FROM samples s JOIN devices d ON d.id = s.device
                 WHERE s.stamp >= :start AND s.stamp < :end
+                AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
                 AND (:site = '' OR d.site = :site)
                 GROUP BY 1, 2""",
             start=start,
             width=width,
             end=end,
             site=site,
+            **scope(user),
         )
         for index, status, count in rows:
             if status in ("online", "partial", "error"):
@@ -243,10 +282,12 @@ def activity(user: CurrentUser, hours: int = 1, site: str = ""):
 
 
 @app.post("/devices", status_code=201)
-def enroll(data: Device, actor: AdminName):
+def enroll(data: Device, user: ScopedUser):
+    access.require_admin(user)
     address = str(data.address)
-    if not permitted(address):
-        raise HTTPException(422, "Address outside MANAGEMENT_CIDRS")
+    site = data.site.strip()
+    if not site:
+        raise HTTPException(422, "Site required")
     uid = secrets.token_hex(12)
     secret = (
         vault()
@@ -255,54 +296,174 @@ def enroll(data: Device, actor: AdminName):
     )
     try:
         with engine.begin() as c:
+            pool = access.enrollment_target(c, user, site, address)
             run(
                 c,
-                "INSERT INTO devices(id,name,address,site,secret) VALUES(:i,:n,:a,:s,:k)",
+                """INSERT INTO devices(id,name,address,site,secret,tenant,platform,collector)
+                VALUES(:i,:n,:a,:s,:k,:tenant,:platform,:pool)""",
                 i=uid,
                 n=data.name,
                 a=address,
-                s=data.site,
+                s=site,
+                tenant=user["tenant"],
+                platform=data.platform,
+                pool=pool,
                 k=secret,
             )
-            log(c, actor, "enroll", uid)
+            audit(c, user, "enroll", uid, site)
     except IntegrityError:
         raise HTTPException(409, "Name or address already registered") from None
     return {"id": uid}
 
 
 @app.post("/devices/{uid}/refresh")
-def refresh(uid: str, actor: AdminName):
+def refresh(uid: str, user: ScopedUser):
+    access.require_admin(user)
     with engine.begin() as c:
-        if not run(
-            c, "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t", i=uid, t=now()
-        ).rowcount:
+        site = run(
+            c,
+            """UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t
+          AND tenant=:tenant AND (:scope='' OR site=:scope) RETURNING site""",
+            i=uid,
+            t=now(),
+            **scope(user),
+        ).scalar()
+        if not site:
             raise HTTPException(409, "Device missing or already polling")
-        log(c, actor, "request poll", uid)
+        audit(c, user, "request poll", uid, site)
     return True
 
 
 @app.get("/devices/{uid}/history")
-def history(uid: str, user: CurrentUser):
+def history(uid: str, user: ScopedUser):
     with engine.connect() as c:
         return [
             json.loads(r[0])
             for r in run(
                 c,
-                "SELECT payload FROM samples WHERE device=:i ORDER BY stamp DESC LIMIT 100",
+                """SELECT s.payload FROM samples s JOIN devices d ON d.id=s.device
+                 WHERE d.id=:i AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+                 ORDER BY s.stamp DESC LIMIT 100""",
                 i=uid,
+                **scope(user),
             )
         ]
 
 
 @app.get("/audit")
-def audit(actor: AdminName):
+def audit_entries(user: ScopedUser):
+    access.require_admin(user)
     with engine.connect() as c:
         return [
             dict(r)
             for r in run(
-                c, "SELECT * FROM audit ORDER BY stamp DESC LIMIT 200"
+                c,
+                """SELECT stamp,actor,action,subject,site FROM audit
+                WHERE (tenant=:tenant AND (:scope='' OR site=:scope))
+                 OR (tenant IS NULL AND :platform=1) ORDER BY stamp DESC LIMIT 200""",
+                platform=int(user["platform_admin"] and user["tenant"] == "default"),
+                **scope(user),
             ).mappings()
         ]
+
+
+@app.post("/organizations", status_code=201)
+def add_organization(data: Organization, user: ScopedUser):
+    with engine.begin() as c:
+        return access.save_organization(c, user, data)
+
+
+@app.post("/organizations/current")
+def edit_organization(data: Organization, user: ScopedUser):
+    with engine.begin() as c:
+        return access.save_organization(c, user, data, edit=True)
+
+
+@app.post("/sites")
+def save_site(data: Site, user: ScopedUser, original: str | None = None):
+    with engine.begin() as c:
+        return access.save_site(c, user, data, original)
+
+
+@app.post("/sites/remove")
+def remove_site(data: Site, user: ScopedUser):
+    access.require_admin(user, organization=True)
+    with engine.begin() as c:
+        if not run(
+            c,
+            "DELETE FROM sites WHERE tenant=:t AND name=:s",
+            t=user["tenant"],
+            s=data.name,
+        ).rowcount:
+            raise HTTPException(404, "Unknown site")
+        run(
+            c,
+            "UPDATE audit SET site=NULL WHERE tenant=:t AND site=:s",
+            t=user["tenant"],
+            s=data.name,
+        )
+        audit(c, user, "remove site", data.name)
+        return True
+
+
+@app.post("/devices/{uid}/site")
+def relocate(uid: str, data: Site, user: ScopedUser):
+    access.require_admin(user, organization=True)
+    with engine.begin() as c:
+        address = run(
+            c,
+            "SELECT address FROM devices WHERE tenant=:t AND id=:i",
+            t=user["tenant"],
+            i=uid,
+        ).scalar()
+        if address is None:
+            raise HTTPException(404, "Unknown device")
+        access.enrollment_target(c, user, data.name, address)
+        run(
+            c,
+            "UPDATE devices SET site=:s WHERE id=:id AND tenant=:t",
+            s=data.name,
+            id=uid,
+            t=user["tenant"],
+        )
+        audit(c, user, "move device", uid, data.name)
+        return True
+
+
+@app.get("/members")
+def members(user: ScopedUser):
+    access.require_admin(user, platform=True)
+    with engine.connect() as c:
+        return [
+            dict(r)
+            for r in run(
+                c,
+                "SELECT username,role,site FROM memberships WHERE tenant=:t ORDER BY username",
+                t=user["tenant"],
+            ).mappings()
+        ]
+
+
+@app.post("/members")
+def set_member(data: Member, user: ScopedUser):
+    with engine.begin() as c:
+        return access.assign(c, user, data)
+
+
+@app.post("/members/revoke")
+def revoke(user: ScopedUser, username: str):
+    access.require_admin(user, platform=True)
+    with engine.begin() as c:
+        if not run(
+            c,
+            "DELETE FROM memberships WHERE tenant=:t AND username=:n",
+            t=user["tenant"],
+            n=username,
+        ).rowcount:
+            raise HTTPException(404, "Unknown member")
+        run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
+        audit(c, user, "revoke access", username)
+        return True
 
 
 @app.exception_handler(RequestValidationError)

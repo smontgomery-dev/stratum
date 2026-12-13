@@ -2,6 +2,8 @@
 
 ## Delivery gates
 
+The monitoring preview now includes the first multi-vendor and organization workflows. Physical device verification, PostgreSQL concurrency stress, worker isolation review, container smoke tests and lab recovery drills remain open. See [feature status](FEATURE_STATUS.md) for tested boundaries.
+
 1. Run fresh and upgrade migrations on SQLite and PostgreSQL. Verify session revocation, secret handling, concurrent leases, Compose restart and recovery. Validate the 3172PQ with a read-only lab account.
 2. Add credential rotation and retirement, counter deltas with reset detection, hardware sensors and endpoint aging. Compare rates with lab readings. Benchmark retention before adding TimescaleDB.
 3. Resolve LLDP and CDP links by chassis and port. Replay asymmetric and expired links. Require evidence for path hops. Isolate and audit terminal access.

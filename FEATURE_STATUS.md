@@ -3,13 +3,15 @@
 |---|---|
 |Accounts, roles, sessions, audit, inventory, migrations, polling activity query|Exercised with isolated SQLite and PostgreSQL databases|
 |NX-API CLI, show version, show interface status, poll history and leases|Tested with simulated devices only|
+|Arista EOS eAPI, IOS XE RESTCONF, SONiC OpenConfig RESTCONF, classic Catalyst IOS SSH exec|Read-only polling with synthetic HTTP or SSH fixtures. See [profile limitations](docs/administration.md)|
+|Organizations, sites, membership grants, scoped administration, collector routing, upgrade from schema 001|Exercised on SQLite and PostgreSQL. Browser checks cover site assignment, enrollment and organization switching|
 |Sign-in, first enrollment, audit log, path-prefixed deployment|Exercised in headless Edge with an isolated API and SQLite|
 |Local read-only demo, site filters, interface inventory, command palette, report-order port grid|Tested with simulated devices in desktop and mobile layouts|
 |Dashboard status, polling activity, 15-second refresh, sortable tables and fullscreen|Implemented. No physical switch validation|
 |Compose, PostgreSQL, Kubernetes, Helm|In development, runtime validation outstanding|
 |Hardware health, counters, topology, endpoints, alerts, assurance, distributed operations|Planned|
-|ChangeGuard, backups of switch configurations, rollback, SSH, vPC and EVPN/VXLAN orchestration|Planned. No write or terminal operations available|
-|Other vendors, SSH fallback, DME, SNMP, XML, configuration management|Unsupported in this build|
+|ChangeGuard, backups of switch configurations, rollback, browser SSH, vPC and EVPN/VXLAN orchestration|Planned. No write or terminal operations available|
+|Automatic protocol fallback, DME, SNMP, XML, configuration management, untrusted remote collectors|Unsupported in this build|
 
 ## Physical validation matrix
 No physical device has been validated. The driver attempts only structured CLI reads and makes no licensing or hardware capability claims.

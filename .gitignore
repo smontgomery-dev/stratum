@@ -5,3 +5,4 @@ state/
 __pycache__/
 .*_cache/
 .venv/
+trust/

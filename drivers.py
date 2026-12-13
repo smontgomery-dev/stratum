@@ -1,8 +1,11 @@
 import ipaddress
 import os
+import re
 import ssl
+from pathlib import Path
 from typing import Protocol
 
+import asyncssh
 import httpx
 
 
@@ -10,13 +13,15 @@ class Monitor(Protocol):
     async def collect(self, address: str, username: str, password: str) -> dict: ...
 
 
-def permitted(address):
+def permitted(address, networks=None):
     ip = ipaddress.IPv4Address(address)
     return not (
         ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
     ) and any(
         ip in ipaddress.ip_network(s.strip())
-        for s in os.getenv("MANAGEMENT_CIDRS", "").split(",")
+        for s in (
+            os.getenv("MANAGEMENT_CIDRS", "") if networks is None else networks
+        ).split(",")
         if s.strip()
     )
 
@@ -30,20 +35,28 @@ def body(data):
     return output["body"]
 
 
-class Nexus:
+class HttpsMonitor:
     def __init__(self, transport=None):
         self.transport = transport
 
-    async def collect(self, address: str, username: str, password: str) -> dict:
+    def client(self, address, username, password):
         if not permitted(address):
             raise PermissionError()
-        async with httpx.AsyncClient(
-            verify=ssl.create_default_context(cafile=os.getenv("NX_CA")),
+        return httpx.AsyncClient(
+            base_url=f"https://{address}",
+            verify=ssl.create_default_context(
+                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
+            ),
             auth=(username, password),
             trust_env=False,
             timeout=8,
             transport=self.transport,
-        ) as client:
+        )
+
+
+class Nexus(HttpsMonitor):
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        async with self.client(address, username, password) as client:
 
             async def show(command):
                 payload = {
@@ -88,3 +101,305 @@ class Nexus:
             except (ValueError, KeyError, TypeError, IndexError, httpx.HTTPError):
                 result["status"] = "partial"
             return result
+
+
+def speed(value):
+    if value is None:
+        return None
+    if str(value).isdigit():
+        for scale, unit in ((10**9, "G"), (10**6, "M"), (10**3, "K")):
+            if int(value) >= scale:
+                return f"{int(value) / scale:g}{unit}"
+        return str(value)
+    return (
+        str(value)
+        .split(":")[-1]
+        .removeprefix("SPEED_")
+        .replace("GB", "G")
+        .replace("MB", "M")
+    )
+
+
+def port(name, state, rate=None, description=None, vlan=None):
+    if not name or not isinstance(state, str) or not state:
+        raise ValueError("Missing interface identity or link state")
+    state = state.lower().removeprefix("if-oper-state-")
+    state = {"ready": "connected", "up": "connected", "no-pass": "down"}.get(
+        state, state
+    )
+    return {
+        "port": name,
+        "state": state,
+        "speed": speed(rate),
+        "description": description,
+        "vlan": vlan,
+    }
+
+
+class StructuredMonitor(HttpsMonitor):
+    async def identity(self, client) -> dict:
+        raise NotImplementedError
+
+    async def interfaces(self, client) -> list:
+        raise NotImplementedError
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        async with self.client(address, username, password) as client:
+            result: dict = {
+                "model": None,
+                "release": None,
+                "serial": None,
+                "hostname": None,
+                "ports": None,
+                "status": "online",
+            }
+            for method in (self.identity, self.interfaces):
+                try:
+                    if method == self.identity:
+                        result.update(await self.identity(client))
+                    else:
+                        rows = await self.interfaces(client)
+                        if rows:
+                            result["ports"] = rows
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code not in (403, 404, 405, 501):
+                        raise
+                except (KeyError, IndexError, ValueError, TypeError, AttributeError):
+                    continue
+            if not any(result[k] for k in ("hostname", "release", "serial", "model")):
+                result.update(status="partial", reason="Device identity unavailable")
+            if result["ports"] is None:
+                if result["status"] == "partial":
+                    raise ValueError("No supported responses")
+                result.update(status="partial", reason="Interface data unavailable")
+            return result
+
+
+class Arista(StructuredMonitor):
+    async def _show(self, client, command):
+        response = await client.post(
+            "/command-api",
+            json={
+                "jsonrpc": "2.0",
+                "method": "runCmds",
+                "id": 1,
+                "params": {"version": 1, "cmds": [command], "format": "json"},
+            },
+        )
+        response.raise_for_status()
+        rpc = response.json()
+        if "error" in rpc or rpc.get("id") != 1:
+            raise ValueError("Command unavailable")
+        return rpc["result"][0]
+
+    async def identity(self, client):
+        v = await self._show(client, "show version")
+        return {
+            "model": v.get("modelName"),
+            "release": v.get("version"),
+            "serial": v.get("serialNumber"),
+        }
+
+    async def interfaces(self, client):
+        rows = (await self._show(client, "show interfaces status"))["interfaceStatuses"]
+        return [
+            port(
+                name,
+                r["linkStatus"],
+                r.get("bandwidth"),
+                r.get("description"),
+                (r.get("vlanInformation") or {}).get("vlanId"),
+            )
+            for name, r in rows.items()
+        ]
+
+
+async def yang(client, path, field):
+    response = await client.get(
+        "/restconf/data/" + path, headers={"Accept": "application/yang-data+json"}
+    )
+    response.raise_for_status()
+    payload = response.json()
+    return payload[field]
+
+
+async def optional(client, path, field):
+    try:
+        return await yang(client, path, field)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (401, 429):
+            raise
+    except (KeyError, ValueError, TypeError):
+        return None
+    return None
+
+
+class Catalyst(StructuredMonitor):
+    async def identity(self, client):
+        native = "Cisco-IOS-XE-native:"
+        name = await optional(client, native + "native/hostname", native + "hostname")
+        release = await optional(client, native + "native/version", native + "version")
+        hardware = "Cisco-IOS-XE-device-hardware-oper:"
+        parts = await optional(
+            client,
+            hardware + "device-hardware-data/device-hardware/device-inventory",
+            hardware + "device-inventory",
+        )
+        chassis = [p for p in parts or [] if p.get("hw-type") == "hw-type-chassis"]
+        # Multiple chassis may indicate a stack. Don't attribute a member serial to the stack.
+        unit = chassis[0] if len(chassis) == 1 else {}
+        return {
+            "hostname": name,
+            "release": release,
+            "model": unit.get("part-number"),
+            "serial": unit.get("serial-number"),
+        }
+
+    async def interfaces(self, client):
+        path = "Cisco-IOS-XE-interfaces-oper:interfaces"
+        rows = (await yang(client, path, path))["interface"]
+        return [
+            port(r["name"], r["oper-status"], r.get("speed"), r.get("description"))
+            for r in rows
+        ]
+
+
+class Sonic(StructuredMonitor):
+    async def identity(self, client):
+        name = await yang(
+            client,
+            "openconfig-system:system/config/hostname",
+            "openconfig-system:hostname",
+        )
+        return {"hostname": name}
+
+    async def interfaces(self, client):
+        path = "openconfig-interfaces:interfaces"
+        rows = (await yang(client, path, path))["interface"]
+        ports = []
+        for row in rows:
+            state = row["state"]
+            ethernet = row.get("openconfig-if-ethernet:ethernet", {})
+            rate = ethernet.get("state", {}).get("port-speed") or ethernet.get(
+                "config", {}
+            ).get("port-speed")
+            ports.append(
+                port(
+                    row["name"],
+                    state["oper-status"],
+                    rate,
+                    state.get("description")
+                    or row.get("config", {}).get("description"),
+                )
+            )
+        return ports
+
+
+class ClassicCatalyst:
+    """IOS SSH exec only. Do not open an interactive terminal or enter enable mode."""
+
+    @staticmethod
+    def identity(output):
+        fields = {
+            "model": r"^\s*Model number\s*:\s*(\S+)",
+            "serial": r"^\s*System serial number\s*:\s*(\S+)",
+            "release": r"^Cisco IOS Software,.*? Version ([^\s,]+)",
+            "hostname": r"^(\S+) uptime is ",
+        }
+        result = {}
+        for field, pattern in fields.items():
+            hits = set(re.findall(pattern, output, re.MULTILINE | re.IGNORECASE))
+            result[field] = next(iter(hits)) if len(hits) == 1 else None
+        if not any(result.values()):
+            raise ValueError("Unrecognized IOS version output")
+        return result
+
+    @staticmethod
+    def interfaces(output):
+        if "--More--" in output:
+            raise ValueError("Truncated interface output")
+        rows = []
+        header = None
+        for line in output.splitlines():
+            if line.split()[:6] == [
+                "Port",
+                "Name",
+                "Status",
+                "Vlan",
+                "Duplex",
+                "Speed",
+            ]:
+                header = (line.index("Name"), line.index("Status"))
+                continue
+            if not line.strip() or header is None:
+                continue
+            first, last = header
+            name = line[:first].strip()
+            values = line[last:].split()
+            if len(values) < 4 or not name or " " in name:
+                raise ValueError("Unsupported IOS port table")
+            status, vlan, _, rate = values[:4]
+            reported = rate.removeprefix("a-")
+            if reported.isdigit():
+                reported += "M"
+            rows.append(port(name, status, reported, line[first:last].strip(), vlan))
+        if not rows:
+            raise ValueError("No interface table")
+        return rows
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        if not permitted(address):
+            raise PermissionError()
+        hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+        if not hosts or not Path(hosts).is_file():
+            return {
+                "status": "error",
+                "reason": "Configure DEVICE_KNOWN_HOSTS on the polling worker",
+            }
+        try:
+            async with asyncssh.connect(
+                address,
+                port=22,
+                username=username,
+                password=password,
+                known_hosts=hosts,
+                config=None,
+                agent_path=None,
+                client_keys=None,
+                preferred_auth="password",
+                login_timeout=8,
+            ) as session:
+                version = await session.run(
+                    "show version", check=True, timeout=8, encoding="utf-8"
+                )
+                result = self.identity(str(version.stdout))
+                try:
+                    report = await session.run(
+                        "show interfaces status",
+                        check=True,
+                        timeout=8,
+                        encoding="utf-8",
+                    )
+                    result.update(
+                        status="online", ports=self.interfaces(str(report.stdout))
+                    )
+                except (ValueError, asyncssh.ProcessError):
+                    result.update(
+                        status="partial",
+                        ports=None,
+                        reason="IOS port table unavailable",
+                    )
+                return result
+        except asyncssh.HostKeyNotVerifiable:
+            return {"status": "error", "reason": "SSH host key verification failed"}
+        except (asyncssh.Error, OSError):
+            return {"status": "error", "reason": "SSH connection or command failed"}
+
+
+DRIVERS: dict[str, type[Monitor]] = {
+    "ios": ClassicCatalyst,
+    "nxos": Nexus,
+    "eos": Arista,
+    "sonic": Sonic,
+    "iosxe": Catalyst,
+}

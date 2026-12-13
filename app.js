@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const icons = {
+  building: 'M4 21V3h11v18M15 9h5v12M2 21h20M8 7h3M8 11h3M8 15h3',
   user: 'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   lock: 'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm1 0V7a5 5 0 0 1 10 0v3m-5 5v2',
   eye: 'M2 12Q12-5 22 12 12 29 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
@@ -35,7 +36,12 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {dashboard:'Dashboard', devices:'Devices', interfaces:'Interfaces', audit:'Audit log'};
+const titles = {dashboard:'Dashboard', locations:'Sites',devices:'Devices', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
+const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC'};
+const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF'};
+const directoryPages = ['organizations','locations','members'];
+let currentUser = {}, locations = [], members = [], platformAdmin = false;
+let tenant = location.protocol === 'file:' ? '' : sessionStorage.getItem('stratum.org') || '';
 const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending'};
 let devices = [], admin = false, enrollmentEnabled = false, events = [], page = 'dashboard', selected = '';
 let offset = 0, sort = -1, ascending = true, epoch = 0, graphId = 0, detailId = 0;
@@ -52,18 +58,26 @@ function connection(state, text) {
 async function api(path, data) {
   if (location.protocol === 'file:') {
     if (data || !window.previewData) throw Error('This action needs the Stratum server.');
-    return window.previewData(path);
+    return window.previewData(path,tenant);
   }
   const options = data ? {
     method:'POST', headers:{'Content-Type':'application/json','X-Stratum':'1'}, body:JSON.stringify(data)
   } : {};
+  if (tenant) options.headers = {...options.headers,'X-Stratum-Organization':tenant};
   let r;
   try {
     r = await fetch('./' + path, {...options, signal:AbortSignal.timeout(15000)});
   } catch {
     throw Error('Cannot reach the Stratum server. Check the connection and retry.');
   }
+  if (r.status === 403 && path === 'inventory' && tenant) {
+    sessionStorage.removeItem('stratum.org');
+    location.reload();
+    return null;
+  }
   if (r.status === 401 && path !== 'login') {
+    tenant = '';
+    sessionStorage.removeItem('stratum.org');
     if (!$('shell').hidden) location.reload();
     return null;
   }
@@ -134,20 +148,28 @@ $('logout').onclick = async () => {
   catch (e) {message('warning',e.message)}
 };
 function showConsole(result) {
+  currentUser = result.user;
+  platformAdmin = !!currentUser.platform_admin;
+  tenant = currentUser.tenant || '';
+  locations = result.sites || [];
+  document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
   admin = result.user.role === 'admin';
   enrollmentEnabled = result.enrollment_enabled;
   $('access').hidden = true;
   $('shell').hidden = false;
   $('identity').textContent = result.user.name;
   $('avatar').textContent = result.user.name.slice(0,2).toUpperCase();
-  $('role').textContent = admin ? 'Administrator' : 'Viewer';
+  $('role').textContent = platformAdmin ? 'Platform admin' : admin ? currentUser.scope ? 'Site admin' : 'Org admin' : 'Viewer';
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
   setDevices(result.devices);
   navigate('dashboard');
 }
 function setDevices(data) {
   devices = data;
-  const sites = [...new Set(devices.map(d => d.site))].sort();
+  $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
+  $('tenant').value = currentUser.tenant;
+  const sites = locations.map(s=>s.name);
+  $('site-count').textContent = sites.length;
   const site = $('site').value;
   $('site').replaceChildren(new Option('All sites',''),...sites.map(s => new Option(s,s)));
   $('site').value = sites.includes(site) ? site : '';
@@ -179,7 +201,7 @@ function overview() {
   const states = Object.keys(labels).map(key => [key,rows.filter(d => status(d) === key).length]);
   const links = ports(rows);
   const count = Object.fromEntries(states);
-  const sites = new Set(rows.map(d => d.site)).size;
+  const sites = $('site').value ? 1 : locations.length;
   const reporting = rows.filter(d => status(d) !== 'stale' && Array.isArray(d.latest.ports)).length;
   $('metrics').innerHTML =
     metric('','Managed switches',rows.length,sites + (sites === 1 ? ' site' : ' sites'),'accent','switch') +
@@ -281,10 +303,10 @@ function drawTable() {
   const state = $('state').value;
   let headers, rows, values, cells;
   if (page === 'audit') {
-    headers = ['Time','Account','Action','Subject'];
+    headers = ['Time','Account','Action','Subject','Site'];
     rows = events;
-    values = r => [r.stamp,r.actor,r.action,r.subject];
-    cells = r => [date(r.stamp),r.actor,r.action,r.subject || '—'].map(escapeText);
+    values = r => [r.stamp,r.actor,r.action,r.subject,r.site];
+    cells = r => [date(r.stamp),r.actor,r.action,r.subject || '—',r.site].map(escapeText);
   } else if (page === 'interfaces') {
     headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
     rows = ports(scoped()).filter(({p})=>!state || (state==='connected') === connected(p));
@@ -292,12 +314,12 @@ function drawTable() {
     cells = ({p,d}) => [escapeText(p.port),deviceLink(d),linkBadge(p),escapeText(p.vlan),
       escapeText(p.speed),escapeText(p.description),lastPoll(d)];
   } else {
-    headers = ['Switch','Status','Address','Site','Model','NX-OS','Last poll'];
+    headers = ['Switch','Status','Address','Site','Platform','Model','Release','Last poll'];
     rows = scoped().filter(d=>!state || status(d)===state ||
       (state==='attention' && ['error','partial','stale'].includes(status(d))));
-    values = d => [d.name,status(d),d.address,d.site,d.latest.model,d.latest.release,d.latest.stamp,d.latest.serial];
+    values = d => [d.name,status(d),d.address,d.site,platforms[d.platform],d.latest.model,d.latest.release,d.latest.stamp,d.latest.serial];
     cells = d => [deviceLink(d),badge(status(d)),escapeText(d.address),escapeText(d.site),
-      escapeText(d.latest.model),escapeText(d.latest.release),lastPoll(d)];
+      escapeText(platforms[d.platform]),escapeText(d.latest.model),escapeText(d.latest.release),lastPoll(d)];
   }
   if (q) rows = rows.filter(row=>values(row).join(' ').toLowerCase().includes(q));
   if (sort >= 0) rows = [...rows].sort((a,b) => (ascending ? 1 : -1) *
@@ -332,14 +354,23 @@ function welcome() {
   }
   $('start-title').textContent = enrollmentEnabled ? 'Connect your first switch' : 'Set up switch access';
   $('start-text').textContent = enrollmentEnabled
-    ? 'Add a Cisco Nexus switch to see its status, interfaces and polling history here.'
+    ? 'Monitor Cisco Nexus, Catalyst, Arista EOS and SONiC switches from one console.'
     : 'Enrollment is off until you specify which management networks Stratum can reach.';
   $('network-info').classList.toggle('blocked',!enrollmentEnabled);
   $('network-info').innerHTML = enrollmentEnabled
     ? 'Use an IPv4 address within the configured management networks.'
-    : 'Set <code>MANAGEMENT_CIDRS</code> to approved IPv4 networks on the API and worker, then restart both services.';
+    : platformAdmin ? 'Set <code>MANAGEMENT_CIDRS</code> to approved IPv4 networks on the API and worker, then restart both services.'
+      : 'Ask your administrator to assign management networks to your organization and site.';
 }
 function render() {
+  const directory = directoryPages.includes(page);
+  $('directory').hidden = !directory;
+  $('create').hidden = true;
+  if (directory) {
+    for (const id of ['records','overview','welcome','add']) $(id).hidden=true;
+    drawDirectory();
+    return;
+  }
   const start = !devices.length && page !== 'audit';
   $('welcome').hidden = !start;
   $('records').hidden = start;
@@ -353,14 +384,14 @@ function render() {
   drawTable();
 }
 function navigate(next,filter='') {
-  if (next === 'audit' && !admin) return;
+  if (!accessible(next)) return;
   page = next;
   offset = 0;
   sort = -1;
   ascending = true;
   $('search').value = '';
-  $('site').disabled = page === 'audit';
-  $('site').parentElement.hidden = page === 'audit';
+  $('site').disabled = page === 'audit' || directoryPages.includes(page);
+  $('site').parentElement.hidden = $('site').disabled;
   $('title').textContent = titles[page];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
@@ -376,14 +407,20 @@ function navigate(next,filter='') {
   $('state').value = filter;
   closeMenu();
   render();
-  if (page === 'audit') sync();
+  if (page === 'audit' || page === 'members') sync();
   window.scrollTo(0,0);
 }
 async function sync() {
   const id = ++epoch;
   try {
-    const [result, logs] = await Promise.all([api('inventory'),page === 'audit' ? api('audit') : null]);
+    const [result, logs, grants] = await Promise.all([api('inventory'),page === 'audit' ? api('audit') : null,
+      page === 'members' ? api('members') : null]);
     if (!result || id !== epoch) return;
+    if (result.user.role!==currentUser.role || result.user.scope!==currentUser.scope ||
+        result.user.tenant!==currentUser.tenant || result.user.name!==currentUser.name) return location.reload();
+    currentUser = result.user;
+    locations = result.sites;
+    if (grants) members = grants;
     if (logs) events = logs;
     enrollmentEnabled = result.enrollment_enabled;
     message('warning');
@@ -420,6 +457,8 @@ async function inspect(id) {
     $('detail').showModal();
   }
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
+  $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
+  $('move').onclick = () => moveDevice(d);
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' +
     (d.until_at > now() ? 'Polling now' : !d.due ? 'Poll queued' : 'Next poll ' + date(d.due));
   $('poll').disabled = d.until_at > now() || !d.due;
@@ -427,7 +466,8 @@ async function inspect(id) {
     const history = await api('devices/'+id+'/history');
     if (request !== detailId || !history) return;
     const list = v.ports;
-    const facts = {'Status':labels[status(d)],'Model':v.model,'NX-OS':v.release,
+    const facts = {'Status':labels[status(d)],'Platform':platforms[d.platform],'Release':v.release,
+      'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${escapeText(val)}</dd></div>`);
     const board = list?.length ? `<div id="ports">${list.map((p,i) =>
@@ -460,6 +500,10 @@ $('poll').onclick = async () => {
 };
 function enroll() {
   if (!admin || !enrollmentEnabled) return;
+  $('enroll-org').textContent = activeOrganization().name + ' · Read-only monitoring';
+  $('enroll').elements.site.value = currentUser.scope || $('site').value || '';
+  $('enroll').elements.site.readOnly = !!currentUser.scope;
+  $('platform').onchange();
   message('enroll-error');
   $('modal').showModal();
 }
@@ -526,7 +570,7 @@ $('shell').addEventListener('click',e => {
 
 function matches() {
   const query = $('query').value.trim().toLowerCase();
-  const commands = Object.entries(titles).filter(([key])=>admin || key!=='audit')
+  const commands = Object.entries(titles).filter(([key])=>accessible(key))
     .map(([page,title])=>({title,run:()=>navigate(page)}));
   if (admin && enrollmentEnabled) commands.push({title:'Add switch',run:enroll});
   commands.push({title:'Refresh console',run:sync});
@@ -572,3 +616,152 @@ document.addEventListener('keydown',e => {
 });
 connect();
 setInterval(() => { if (!$('shell').hidden && !document.hidden) sync() },15000);
+
+function activeOrganization() {
+  return currentUser.organizations.find(o=>o.id===currentUser.tenant);
+}
+function accessible(next) {
+  if (next==='audit') return admin;
+  return !['organizations','members'].includes(next) || platformAdmin;
+}
+function switchTenant(id) {
+  if (location.protocol==='file:') {
+    epoch++;
+    $('site').value='';
+    showConsole(window.previewData('inventory',id));
+    return;
+  }
+  sessionStorage.setItem('stratum.org',id);
+  location.reload();
+}
+$('tenant').onchange = () => switchTenant($('tenant').value);
+$('platform').onchange = () => {
+  const platform = $('platform').value;
+  $('protocol').textContent = platform==='ios' ? 'SSH 22 · Requires a verified host key on the worker'
+    : apiNames[platform] + ' · HTTPS 443' + (platform === 'sonic' ? ' · Requires compatible YANG models' : '');
+};
+
+function drawDirectory() {
+  const isSites = page === 'locations';
+  const isOrgs = page === 'organizations';
+  const org = activeOrganization();
+  const entries = isSites ? locations : isOrgs ? currentUser.organizations : members;
+  const description = isSites ? 'Locations in ' + org.name :
+    isOrgs ? 'Separate customer inventories, networks and access' :
+    'Accounts assigned to ' + org.name + '. Platform administrators have access to every organization.';
+  const canEdit = isSites ? admin && !currentUser.scope : platformAdmin;
+  $('create').hidden = !canEdit;
+  $('create').innerHTML = icon('plus')+(isSites ? 'Add site' : isOrgs ? 'Add organization' : 'Assign access');
+  $('create').onclick = () => isSites ? editSite() : isOrgs ? editOrg() : editMember();
+  const grid = entries.map((row,i) => {
+    const name = escapeText(row.name || row.username);
+    const action = (key,title) => `<button data-entry="${i}" data-action="${key}">${title}</button>`;
+    const symbol = isSites ? 'pin' : isOrgs ? 'building' : 'user';
+    let body, actions;
+    if (isSites) {
+      const local = devices.filter(d=>d.site===row.name);
+      const online = local.filter(d=>status(d)==='online').length;
+      const issues = local.filter(d=>['stale','error','partial'].includes(status(d))).length;
+      const summary = [[local.length,'Switches'],[online,'Online'],[issues,'Attention']];
+      body = `<p>${escapeText(row.location || 'Location unspecified')}</p>
+        <div class="site-stats">${summary.map(([count,label])=>`<div><strong>${count}</strong><small>${label}</small></div>`).join('')}</div>
+        ${admin ? '<p class="network">'+escapeText(row.networks || 'No site-specific network')+'</p>' : ''}`;
+      actions = action('open','View devices') + (canEdit ? action('edit','Edit') + (!local.length ? action('remove','Remove') : '') : '');
+    } else if (isOrgs) {
+      body = '<p>Collector · '+escapeText(row.collector)+'</p><p class="network">'+escapeText(row.networks || 'No delegated networks')+'</p>';
+      actions = row.id === org.id ? '<span class="badge online">Active</span>'+action('edit','Edit')+action('access','Access') : action('switch','Switch organization');
+    } else {
+      body = '<p>'+ (row.role==='admin' ? 'Administrator' : 'Viewer') +' · '+escapeText(row.site || 'All sites')+'</p>';
+      actions = action('edit','Edit access')+action('revoke','Revoke');
+    }
+    return `<article class="panel entry"><h2>${icon(symbol)}${name}</h2>${body}<div class="actions">${actions}</div></article>`;
+  });
+  $('directory').innerHTML = '<p>'+escapeText(description)+'</p>'+(grid.length
+    ? '<div class="directory-grid">'+grid.join('')+'</div>'
+    : '<div class="panel">'+empty(isSites?'pin':'user',isSites?'No sites yet':'No delegated accounts',
+      !canEdit ? 'Ask your administrator for access.' : isSites ? 'Add a site to organize switches at this location.' : 'Assign an administrator or viewer to the organization or one site.')+'</div>');
+  $('directory').onclick = e => {
+    const button = e.target.closest('button[data-entry]');
+    if (!button) return;
+    const row = entries[button.dataset.entry];
+    switch (button.dataset.action) {
+      case 'open': $('site').value=row.name; $('site').onchange(); navigate('devices');break;
+      case 'access': navigate('members');break;
+      case 'switch': switchTenant(row.id);break;
+      case 'edit': isSites ? editSite(row) : isOrgs ? editOrg(row) : editMember(row);break;
+      case 'remove': editor('Remove site', 'Remove '+row.name+' from '+org.name+'? Only sites without switches or assigned accounts can be removed.',
+        '',()=>api('sites/remove',{name:row.name}),'Remove site');break;
+      case 'revoke': editor('Revoke access', 'Remove '+row.username+' from '+org.name+' and end their current sessions?',
+        '',()=>api('members/revoke?username='+encodeURIComponent(row.username),{}),'Revoke access');break;
+    }
+  };
+}
+
+function editor(title,help,fields,submit,confirm='Save') {
+  $('manage-title').textContent=title;
+  $('manage-help').textContent=help;
+  $('apply').textContent=confirm;
+  $('editor-fields').innerHTML=fields;
+  message('editor-error');
+  $('editor').onsubmit=async e=>{
+    e.preventDefault();
+    $('apply').disabled=true;
+    try {
+      await submit(form('editor'));
+      $('manage').close();
+      await sync();
+    } catch(err) {
+      message('editor-error',err.message);
+    } finally { $('apply').disabled=false }
+  };
+  $('manage').showModal();
+}
+$('manage').onclose = () => { $('editor-fields').replaceChildren();$('editor').onsubmit=null };
+function field(label,key,value='',attributes='') {
+  return `<label>${label}<input name="${key}" value="${escapeText(value)}" ${attributes}></label>`;
+}
+function dropdown(label,key,choices,selected) {
+  return `<label>${label}<select name="${key}">${choices.map(([v,text]) =>
+    `<option value="${escapeText(v)}" ${selected===v?'selected':''}>${escapeText(text)}</option>`).join('')}</select></label>`;
+}
+function editOrg(row) {
+  editor(row?'Edit organization':'Add organization',
+    'Each organization has its own inventory and members. Use separate collector pools for overlapping networks.',
+    field('Organization name','name',row?.name,'required maxlength="80"')+
+    field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
+    '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
+    field('Management networks','networks',row?.networks,'placeholder="IPv4 CIDRs, comma separated"')+
+    '<small>Use a subset of MANAGEMENT_CIDRS. Leave empty to allow only platform administrators to enroll switches.</small>',
+    async data=>{
+      const result=await api(row?'organizations/current':'organizations',data);
+      if(!row) switchTenant(result.id);
+    },row?'Save changes':'Create and open');
+}
+function editSite(row) {
+  editor(row?'Edit site':'Add site',activeOrganization().name,
+    field('Site name','name',row?.name,'required maxlength="80"')+
+    field('Location','location',row?.location,'maxlength="160" placeholder="City, building or campus"')+
+    field('Management networks','networks',row?.networks,'placeholder="Optional IPv4 CIDRs"')+
+    '<small>Site admins can enroll only within these networks. Leave blank for organization-level enrollment.</small>',
+    async data=>{
+      await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),data);
+    });
+}
+function editMember(row) {
+  editor(row?'Edit access':'Assign access',activeOrganization().name+' · One assignment per account in this organization.',
+    field('Username','username',row?.username,row?'readonly':'required maxlength="100" autocomplete="off"')+
+    (row?'':field('Password for a new account','password','','type="password" minlength="14" autocomplete="new-password"')+
+     '<small>Use at least 14 characters. Leave blank for an existing account.</small>')+
+    dropdown('Role','role',[['viewer','Viewer'],['admin','Administrator']],row?.role)+
+    dropdown('Access scope','site',[['','All sites'],...locations.map(s=>[s.name,s.name])],row?.site || ''),
+    data=>{
+      if(!data.password) delete data.password;
+      if(!data.site) data.site=null;
+      return api('members',data);
+    });
+}
+function moveDevice(d) {
+  editor('Move switch',d.name+' · The device and its poll history will be visible to the destination site.',
+    dropdown('Destination site','name',locations.filter(s=>s.name!==d.site).map(s=>[s.name,s.name])),
+    data=>api('devices/'+d.id+'/site',data),'Move switch');
+}

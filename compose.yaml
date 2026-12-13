@@ -5,6 +5,7 @@ services:
     ports: ["127.0.0.1:8000:8000"]
     environment: &common
       MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:-}
+      COLLECTOR: ${COLLECTOR:-local}
       LOCAL_HTTP: ${LOCAL_HTTP:-1}
       STRATUM_KEY: ${STRATUM_KEY:-}
       DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
@@ -18,8 +19,11 @@ services:
     build: .
     restart: unless-stopped
     command: ["python","poll.py"]
-    environment: *common
-    volumes: ["data:/state"]
+    environment:
+      <<: *common
+      DEVICE_KNOWN_HOSTS: /trust/known_hosts
+      DEVICE_CA: ${DEVICE_CA:-}
+    volumes: ["data:/state", "./trust:/trust:ro"]
     depends_on:
       api:
         condition: service_healthy

@@ -1,13 +1,17 @@
 <img src="stratum.png" width="92" alt="">
 
 # Stratum
-Read-only development preview for one operations team. No default accounts or simulated inventory. See [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
+Read-only development preview for multi-vendor switch monitoring across organizations and sites. No default accounts or simulated production inventory. See [administration and switch onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
+
+**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migration 002. Existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
 ## Preview the console
 
 Open `index.html` directly from a complete checkout and choose **Explore demo**. This mode runs offline, displays a simulation banner and never contacts a switch or the API. The sample data lives in `demo.js`, excluded from the container. For real monitoring, open the server URL using the instructions below.
 
-[Sign-in screen](docs/signin.png) · [Dashboard with simulated switches](docs/dashboard.png) · [Mobile sign-in](docs/mobile-login.png)
+[Sign-in screen](docs/signin.png) · [Dashboard with simulated switches](docs/dashboard.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png)
+
+Switch between the two simulated organizations using the selector at the top. Open Sites to see the switch counts for each location. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
 
 Use **Ctrl K** or **/** to search across switches and views. Filter the dashboard by site, select a status to inspect matching devices, or choose the connected port count to browse current interfaces. Select a switch name for its last report and poll history. The port grid follows report order, not physical slot positions. An overdue poll turns stale after a 60-second grace period. Stale readings stay visible on the device but are excluded from current interface totals.
 
@@ -19,7 +23,7 @@ Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 manageme
     docker compose up -d
     docker compose exec api python db.py operator admin
 
-The second command prompts for at least 14 characters. It creates or resets the account, revoking existing sessions. Use viewer instead of admin for read-only console users. Sign in at http://127.0.0.1:8000. The initial build needs dependency access. Import prebuilt images for offline use.
+The second command prompts for at least 14 characters. It creates or resets a platform administrator, revoking existing sessions. The CLI also replaces any previous grants. Use Access in the console to create scoped organization or site accounts. Sign in at http://127.0.0.1:8000. The initial build needs dependency access. Import prebuilt images for offline use.
 
 Compose publishes only to loopback and permits HTTP cookies locally. Before remote access place behind a TLS reverse proxy, set LOCAL_HTTP=0 and recreate both services. Restrict ingress to operators. Enforce upstream login limits. The process-local limit is shared across users. Never expose the development service directly. Protect the state volume containing both SQLite and the generated Fernet key. Separate the key before sensitive use by injecting the same STRATUM_KEY into both services via a secret manager. Generate once with python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" before enrollment. Changing keys without re-encryption prevents polling.
 
@@ -48,7 +52,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py
     node --check app.js
     node --check demo.js
 

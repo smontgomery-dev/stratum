@@ -7,7 +7,7 @@ import secrets
 import httpx
 
 from db import engine, init, now, run, vault
-from drivers import Monitor, Nexus
+from drivers import DRIVERS, Monitor
 
 
 def claim():
@@ -18,8 +18,9 @@ def claim():
             run(
                 c,
                 """UPDATE devices SET lease=:k,until_at=:u WHERE id=(
- SELECT id FROM devices WHERE due<=:t AND until_at<=:t ORDER BY due,id LIMIT 1)
- AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease""",
+ SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t ORDER BY due,id LIMIT 1)
+ AND collector=:pool AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease,platform""",
+                pool=os.getenv("COLLECTOR", "local"),
                 k=token,
                 u=t + 60,
                 t=t,
@@ -51,12 +52,14 @@ def record(d, result):
             )
 
 
-async def once(driver: Monitor):
+async def once(driver: Monitor | None = None):
     d = await asyncio.to_thread(claim)
     if not d:
         return False
     try:
         credentials = json.loads(vault().decrypt(d["secret"].encode()))
+        if driver is None:
+            driver = DRIVERS[d["platform"]]()
         result = await asyncio.wait_for(driver.collect(d["address"], *credentials), 25)
     except httpx.HTTPStatusError as e:
         result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
@@ -69,7 +72,7 @@ async def once(driver: Monitor):
     except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples
         result = {
             "status": "error",
-            "reason": "Check credential key and NX-API response format",
+            "reason": "Check credentials, platform and API support",
         }
     await asyncio.to_thread(record, d, result)
     return True
@@ -78,7 +81,7 @@ async def once(driver: Monitor):
 async def worker():
     while True:
         try:
-            if await once(Nexus()):
+            if await once():
                 continue
         except Exception:  # noqa: BLE001 - isolate failed jobs and retry after the lease
             logging.getLogger(__name__).error(

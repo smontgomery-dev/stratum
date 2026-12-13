@@ -1,0 +1,316 @@
+"""Sanitized fixtures. No DNS or live switch traffic."""
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from test_app import device, login
+
+TENANT = "X-Stratum-Organization"
+TEST_PASS = "only-for-testing"
+
+
+def test_classic_ios(client, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import drivers
+    import poll
+
+    calls = []
+    login(client)
+    client.post("/devices", json=dict(device, platform="ios")).raise_for_status()
+    monkeypatch.delenv("DEVICE_KNOWN_HOSTS", raising=False)
+    driver = drivers.ClassicCatalyst()
+    blocked = asyncio.run(driver.collect(device["address"], "mock", "fixture-secret"))
+    assert blocked["status"] == "error"
+    hosts = tmp_path / "known_hosts"
+    hosts.touch()
+    monkeypatch.setenv("DEVICE_KNOWN_HOSTS", str(hosts))
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def run(self, command, **options):
+            calls.append(command)
+            outputs = {
+                "show version": "Cisco IOS Software, C2960 Software, Version 15.2(7)E, RELEASE\nlab uptime is 1 day\nModel number : WS-C2960\nSystem serial number : DEMO",
+                "show interfaces status": "Port      Name               Status       Vlan       Duplex  Speed Type\nGi1/0/1   Server lab         connected    12         a-full  a-1000 10/100/1000BaseTX",
+            }
+            return SimpleNamespace(stdout=outputs[command])
+
+    def open_session(address, **options):
+        assert address == device["address"] and options["known_hosts"] == str(hosts)
+        assert options["port"] == 22 and options["config"] is None
+        return FakeSession()
+
+    monkeypatch.setattr(drivers.asyncssh, "connect", open_session)
+    assert asyncio.run(poll.once())
+    latest = client.get("/inventory").json()["devices"][0]["latest"]
+    assert calls == ["show version", "show interfaces status"]
+    assert (
+        latest["release"] == "15.2(7)E"
+        and latest["ports"][0]["description"] == "Server lab"
+    )
+    assert latest["ports"][0]["state"] == "connected"
+    with pytest.raises(ValueError):
+        driver.interfaces("--More--")
+
+
+@pytest.mark.parametrize("client", ["legacy"], indirect=True)
+def test_upgrade(client):
+    import db
+
+    db.init()
+    login(client, "legacy")
+    result = client.get("/inventory").json()
+    assert result["user"]["tenant"] == "default"
+    assert result["devices"][0]["platform"] == "nxos"
+    assert result["sites"][0]["name"] == "Campus"
+    assert client.get("/devices/old/history").json() == [{}]
+    with db.engine.connect() as c:
+        assert (
+            db.vault().decrypt(
+                db.run(c, "SELECT secret FROM devices").scalar_one().encode()
+            )
+            == b"[]"
+        )
+
+
+def rest_fixtures():
+    return {
+        "Cisco-IOS-XE-native:native/hostname": {
+            "Cisco-IOS-XE-native:hostname": "campus-lab"
+        },
+        "Cisco-IOS-XE-native:native/version": {"Cisco-IOS-XE-native:version": "17.12"},
+        "Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware/device-inventory": {
+            "Cisco-IOS-XE-device-hardware-oper:device-inventory": [
+                {
+                    "hw-type": "hw-type-chassis",
+                    "part-number": "C9300",
+                    "serial-number": "SIM-77",
+                }
+            ]
+        },
+        "Cisco-IOS-XE-interfaces-oper:interfaces": {
+            "Cisco-IOS-XE-interfaces-oper:interfaces": {
+                "interface": [
+                    {
+                        "name": "GigabitEthernet1/0/1",
+                        "oper-status": "if-oper-state-ready",
+                        "speed": "1000000000",
+                        "description": "Lab",
+                    }
+                ]
+            }
+        },
+        "openconfig-system:system/config/hostname": {
+            "openconfig-system:hostname": "sonic-lab"
+        },
+        "openconfig-interfaces:interfaces": {
+            "openconfig-interfaces:interfaces": {
+                "interface": [
+                    {
+                        "name": "Ethernet0",
+                        "state": {"oper-status": "UP", "description": "Lab"},
+                        "openconfig-if-ethernet:ethernet": {
+                            "state": {
+                                "port-speed": "openconfig-if-ethernet:SPEED_100GB"
+                            }
+                        },
+                    }
+                ]
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "platform,rate", [("eos", "10G"), ("iosxe", "1G"), ("sonic", "100G")]
+)
+def test_driver(client, monkeypatch, platform, rate):
+    import poll
+
+    login(client)
+    uid = client.post("/devices", json=dict(device, platform=platform)).json()["id"]
+    calls = []
+    partial = False
+
+    def reply(request):
+        assert request.url.host == "192.0.2.20" and request.url.scheme == "https"
+        if platform == "eos":
+            assert request.method == "POST" and request.url.path == "/command-api"
+            payload = json.loads(request.content)
+            assert payload["method"] == "runCmds" and payload["params"]["version"] == 1
+            (command,) = payload["params"]["cmds"]
+            calls.append(command)
+            response = {
+                "show version": {
+                    "modelName": "DCS-LAB",
+                    "version": "4.30",
+                    "serialNumber": "SIM-1",
+                },
+                "show interfaces status": {
+                    "interfaceStatuses": {
+                        "Ethernet1": {
+                            "linkStatus": "connected",
+                            "bandwidth": 10000000000,
+                            "description": "Lab",
+                            "vlanInformation": {"vlanId": 20},
+                        }
+                    }
+                },
+            }[command]
+            if partial and command == "show interfaces status":
+                return httpx.Response(200, json={"error": {"message": "unavailable"}})
+            return httpx.Response(200, json={"id": 1, "result": [response]})
+        assert (
+            request.method == "GET"
+            and request.headers["accept"] == "application/yang-data+json"
+        )
+        path = request.url.path.removeprefix("/restconf/data/")
+        calls.append(path)
+        if partial and "interfaces" in path:
+            return httpx.Response(404)
+        return httpx.Response(200, json=rest_fixtures()[path])
+
+    implementation = poll.DRIVERS[platform]
+    monkeypatch.setitem(
+        poll.DRIVERS, platform, lambda: implementation(httpx.MockTransport(reply))
+    )
+    assert asyncio.run(poll.once())
+    d = client.get("/inventory").json()["devices"][0]
+    assert d["platform"] == platform and d["latest"]["status"] == "online"
+    p = d["latest"]["ports"][0]
+    assert (
+        p["speed"] == rate and p["description"] == "Lab" and p["state"] == "connected"
+    )
+    assert len(calls) == (4 if platform == "iosxe" else 2)
+    assert (
+        d["latest"]["model"]
+        == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": None}[platform]
+    )
+    partial = True
+    client.post(f"/devices/{uid}/refresh")
+    assert asyncio.run(poll.once())
+    value = client.get("/inventory").json()["devices"][0]["latest"]
+    assert value["status"] == "partial" and value["ports"] is None
+
+
+def test_tenant_boundaries(client, monkeypatch):
+    import poll
+
+    monkeypatch.setenv("COLLECTOR", "local")
+    login(client)
+    first = client.post("/devices", json=device).json()["id"]
+    poll.record(poll.claim(), {"status": "online", "serial": "private"})
+    org = {"name": "Second", "networks": "192.0.2.0/24"}
+    assert client.post("/organizations", json=org).status_code == 409
+    tenant = client.post("/organizations", json=dict(org, collector="east")).json()[
+        "id"
+    ]
+    client.headers[TENANT] = tenant
+    assert not client.get("/inventory").json()["devices"]
+    second = client.post("/devices", json=dict(device, platform="eos")).json()["id"]
+    assert not poll.claim()
+    monkeypatch.setenv("COLLECTOR", "east")
+    job = poll.claim()
+    assert job["id"] == second and job["platform"] == "eos"
+    poll.record(job, {"status": "partial"})
+    assert client.post(
+        "/members",
+        json={"username": "regional", "role": "admin", "password": TEST_PASS},
+    ).is_success
+    login(client, "regional")
+    inventory = client.get("/inventory").json()
+    assert [d["id"] for d in inventory["devices"]] == [second]
+    assert len(inventory["user"]["organizations"]) == 1
+    assert client.get(f"/devices/{first}/history").json() == []
+    assert client.post(f"/devices/{first}/refresh").status_code == 409
+    assert (
+        client.post(f"/devices/{first}/site", json={"name": "sandbox"}).status_code
+        == 404
+    )
+    assert not sum(b["online"] for b in client.get("/activity").json()["buckets"])
+    assert first not in client.get("/audit").text
+    assert client.get("/members").status_code == 403
+    assert client.post("/organizations", json=org).status_code == 403
+    client.headers[TENANT] = "default"
+    for path in ("inventory", "activity", "audit", f"devices/{first}/history"):
+        assert client.get("/" + path).status_code == 403
+    del client.headers[TENANT]
+    assert client.get("/inventory").json()["user"]["tenant"] == tenant
+    login(client)
+    client.headers[TENANT] = tenant
+    assert client.post("/members/revoke?username=regional").is_success
+    assert (
+        client.post(
+            "/login", json={"username": "regional", "password": TEST_PASS}
+        ).status_code
+        == 401
+    )
+
+
+def test_site_access(client):
+    import poll
+
+    login(client)
+    assert client.post(
+        "/organizations/current", json={"name": "HQ", "networks": "192.0.2.0/24"}
+    ).is_success
+    assert client.post(
+        "/sites", json={"name": "West", "networks": "192.0.2.0/25"}
+    ).is_success
+    assert (
+        client.post(
+            "/sites", json={"name": "Bad", "networks": "192.0.2.0/26"}
+        ).status_code
+        == 409
+    )
+    other = client.post(
+        "/devices", json=dict(device, site="East", address="192.0.2.140")
+    ).json()["id"]
+    poll.record(poll.claim(), {"status": "online"})
+    member = {
+        "username": "site-admin",
+        "site": "West",
+        "role": "admin",
+        "password": TEST_PASS,
+    }
+    assert client.post("/members", json=member).is_success
+    assert client.post("/sites/remove", json={"name": "West"}).status_code == 409
+    assert client.post(
+        "/sites?original=West", json={"name": "North", "networks": "192.0.2.0/25"}
+    ).is_success
+    login(client, "site-admin")
+    result = client.get("/inventory").json()
+    assert not result["devices"] and [s["name"] for s in result["sites"]] == ["North"]
+    assert client.post("/devices", json=dict(device, site="East")).status_code == 403
+    assert (
+        client.post(
+            "/devices", json=dict(device, site="North", address="192.0.2.250")
+        ).status_code
+        == 422
+    )
+    assert client.post(
+        "/devices", json=dict(device, name="test", site="North")
+    ).is_success
+    assert client.post("/sites", json={"name": "secret"}).status_code == 403
+    assert client.get(f"/devices/{other}/history").json() == []
+    assert client.post(f"/devices/{other}/refresh").status_code == 409
+    assert other not in client.get("/audit").text
+    assert not sum(
+        b["online"] for b in client.get("/activity?site=East").json()["buckets"]
+    )
+    login(client)
+    assert client.post("/sites", json={"name": "Spare"}).is_success
+    assert client.post(f"/devices/{other}/site", json={"name": "Spare"}).is_success
+    assert client.post("/sites/remove", json={"name": "East"}).is_success
+    assert (
+        client.post("/devices", json=dict(device, platform="other")).status_code == 422
+    )

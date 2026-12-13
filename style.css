@@ -300,3 +300,42 @@ dd {overflow-wrap:anywhere;font-size:13px}
   #enter {height:42px;margin-top:17px}
   .access-foot {padding:13px 0}
 }
+
+/* Organization and site administration */
+.tenant-select {padding-right:14px;border-right:1px solid var(--line);max-width:245px}
+.tenant-select svg {color:var(--accent)}
+header .site select {min-width:0;max-width:100%;text-overflow:ellipsis}
+#directory>p {margin:-7px 0 22px}
+.directory-grid {display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+.entry {padding:21px;display:flex;flex-direction:column;gap:10px;min-height:177px}
+.entry h2 {display:flex;align-items:center;gap:10px;font-size:17px;overflow-wrap:anywhere}
+.entry h2 svg {color:var(--accent)}
+.entry p {font-size:13px;overflow-wrap:anywhere}
+.entry .network {font:12px/1.5 ui-monospace,monospace;margin:4px 0 8px}
+.entry .actions {border-top:1px solid var(--line);padding-top:14px;flex-wrap:wrap;margin-top:auto}
+.entry button {font-size:12px;min-height:31px;padding:0 10px}
+.entry button:first-child {color:#ffab54;background:#ff790010;border-color:#ff790032}
+.entry .badge {margin-right:auto}
+.site-stats {display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:7px 0}
+.site-stats strong {display:block;font-size:24px;font-weight:550}
+.site-stats div+div {border-left:1px solid var(--line);padding-left:14px}
+dialog select {display:block;margin-top:7px;width:100%;padding:11px;font-size:14px}
+dialog small {display:block;margin:6px 0 14px}
+input[readonly] {color:var(--muted)}
+@media(max-width:1250px) {
+  #find {width:auto}
+  #find kbd {display:none}
+}
+@media(max-width:1050px) {
+  #find span {display:none}
+  #find {padding:8px}
+}
+@media(max-width:740px) {
+  header {gap:6px;padding:0 8px}
+  header .site {gap:3px}
+  header .site select {padding:5px 2px;font-size:12px}
+  .tenant-select {padding-right:4px}
+  .tenant-select svg,header .site svg {display:none}
+  #noc {display:none}
+  #find {flex:none}
+}
