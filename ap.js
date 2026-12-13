@@ -29,7 +29,7 @@ const refreshAccessPoint = (() => {
     search.parentElement.hidden = !list?.length;
     const q = search.value.toLowerCase().trim();
     const filtered = list?.filter(c=>(ssid===null || c.ssid===ssid) &&
-      [c.mac,c.ssid].join(' ').toLowerCase().includes(q));
+      [c.mac,c.ssid,c.hostname,c.ip].join(' ').toLowerCase().includes(q));
     $('client-count').textContent = formatCount(filtered?.length);
     const area = $('ap-clients');
     if (!filtered?.length) {
@@ -39,8 +39,10 @@ const refreshAccessPoint = (() => {
     }
     const bands = new Map(report.radios?.map(r=>[r.slot,r.band]));
     const scroll = area.firstElementChild?.scrollTop || 0;
-    area.innerHTML = table(['Client MAC','SSID','Band','Channel','Signal strength'],filtered.map(c=>[
-      escapeText(c.mac),escapeText(c.ssid),escapeText(bands.get(c.slot)),formatCount(c.channel),signal(c.rssi)
+    area.innerHTML = table(['Client','SSID','Band','Channel','Signal strength'],filtered.map(c=>[
+      c.id ? `<button class="ap-link station-link" data-station="${escapeText(c.id)}" data-controller="${escapeText(target.controller)}">
+        <span>${escapeText(c.hostname || c.mac)}<small>${escapeText(c.ip || (c.hostname ? c.mac : 'Client details'))}</small></span>${icon('right')}</button>`
+        : escapeText(c.mac),escapeText(c.ssid),escapeText(bands.get(c.slot)),formatCount(c.channel),signal(c.rssi)
     ]));
     area.firstElementChild.scrollTop = scroll;
   }
@@ -117,6 +119,7 @@ const refreshAccessPoint = (() => {
     refresh();
   });
   panel.onclose = () => {
+    if ($('client-panel').open) $('client-panel').close();
     generation++;
     target = null;
     search.value = '';
@@ -125,5 +128,169 @@ const refreshAccessPoint = (() => {
     unavailable('');
   };
   search.oninput = () => { if (report) clients() };
+  return refresh;
+})();
+
+// Client requests follow the current association, even when the original AP changes.
+const refreshClient = (() => {
+  const panel = $('client-panel');
+  const chart = $('signal-chart');
+  const range = $('signal-range');
+  let target, report, generation = 0, hours = 1;
+
+  const localStamp = stamp => new Date(stamp*1000).toLocaleString([],{
+    month:'short',day:'numeric',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'
+  });
+
+  function plot() {
+    if (!report || !panel.open) return;
+    for (const button of range.children) button.setAttribute('aria-pressed',String(+button.dataset.hours===hours));
+    const readout = $('signal-readout');
+    const start = report.stamp - hours*3600;
+    const samples = report.observations.filter(s=>s.stamp>=start);
+    const valid = samples.filter(s=>Number.isInteger(s.rssi));
+    readout.replaceChildren();
+    chart.onpointermove = chart.onpointerdown = chart.onpointerleave = chart.onkeydown = null;
+    if (!valid.length) {
+      chart.removeAttribute('tabindex');
+      chart.textContent = 'No signal readings in the selected period.';
+      return;
+    }
+    const width = Math.max(200,chart.clientWidth), left = 34, right = width-9;
+    const high = Math.max(-30,Math.ceil(Math.max(...valid.map(p=>p.rssi))/10)*10);
+    const low = Math.min(-90,Math.floor(Math.min(...valid.map(p=>p.rssi))/10)*10);
+    const x = stamp => left+(right-left)*(stamp-start)/(hours*3600);
+    const y = rssi => 12+(high-rssi)/(high-low)*126;
+    const time = stamp => new Date(stamp*1000).toLocaleTimeString([], {hourCycle:'h23',hour:'2-digit',minute:'2-digit'});
+    let grid = '', lines = '', path = '', previous;
+    for (let level=high; level>=low; level-=high-low>80?30:20) {
+      grid += `<path d="M${left} ${y(level)}H${right}" stroke="#303741" stroke-dasharray="3 4"/>
+        <text y="${y(level)+4}">${level}</text>`;
+    }
+    const ticks = width>440 ? 6 : width>250 ? 3 : 2;
+    for (let i=0;i<=ticks;i++) {
+      const stamp = start+hours*3600*i/ticks;
+      grid += `<text x="${x(stamp)}" y="164" text-anchor="${!i?'start':i===ticks?'end':'middle'}">${time(stamp)}</text>`;
+    }
+    function finishLine() {
+      if (!previous) return;
+      lines += `<path d="${path}V138H${x(previous.first)}Z" fill="url(#signal-fill)"/>
+        <path d="${path}" fill="none" stroke="#43d9a0" stroke-width="2" stroke-linejoin="round"/>`;
+      if (previous.first===previous.stamp)
+        lines += `<circle cx="${x(previous.stamp)}" cy="${y(previous.rssi)}" r="3" fill="#43d9a0"/>`;
+      previous = null;
+      path = '';
+    }
+    for (const sample of samples) {
+      if (!Number.isInteger(sample.rssi)) { finishLine(); continue }
+      if (previous && sample.stamp-previous.stamp>report.interval*1.7) finishLine();
+      path += (previous?'L':'M')+x(sample.stamp)+' '+y(sample.rssi);
+      previous = {...sample,first:previous?.first ?? sample.stamp};
+    }
+    finishLine();
+    chart.tabIndex = 0;
+    chart.innerHTML = `<svg viewBox="0 0 ${width} 172" aria-hidden="true">
+      <defs><linearGradient id="signal-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#43d9a0" stop-opacity=".23"/><stop offset="1" stop-color="#43d9a0" stop-opacity="0"/>
+      </linearGradient></defs>
+      <g fill="#a4adbc" font-size="11">${grid}</g>${lines}
+      <g id="probe"><path d="M0 7V138" stroke="#9dabbf" stroke-dasharray="3 3"/>
+        <circle r="4.5" fill="#43d9a0" stroke="#14171c" stroke-width="2"/></g>
+      </svg>`;
+    let active;
+    function select(i) {
+      active = Math.max(0,Math.min(samples.length-1,i));
+      const s = samples[active];
+      const probe = $('probe');
+      probe.setAttribute('transform','translate('+x(s.stamp)+' 0)');
+      const dot = probe.querySelector('circle');
+      if (Number.isInteger(s.rssi)) dot.setAttribute('cy',y(s.rssi));
+      dot.setAttribute('visibility',Number.isInteger(s.rssi)?'visible':'hidden');
+      const value = Number.isInteger(s.rssi) ? s.rssi+' dBm' : 'Unavailable';
+      readout.innerHTML = `<strong>${value}</strong><span>${escapeText(s.ap_name)} · ${time(s.stamp)}</span>`;
+    }
+    chart.onpointermove = chart.onpointerdown = e => {
+      const pos = e.clientX-chart.getBoundingClientRect().left;
+      let best = 0;
+      for (let i=1;i<samples.length;i++)
+        if (Math.abs(x(samples[i].stamp)-pos)<Math.abs(x(samples[best].stamp)-pos)) best=i;
+      select(best);
+    };
+    chart.onpointerleave = () => select(samples.length-1);
+    chart.onkeydown = e => {
+      if (['ArrowLeft','ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        select(active+(e.key==='ArrowLeft'?-1:1));
+      }
+    };
+    select(samples.length-1);
+  }
+
+  function render() {
+    const c = report;
+    $('client-message').hidden = true;
+    $('client-content').hidden = false;
+    $('client-title').textContent = c.hostname || c.mac;
+    $('client-meta').textContent = [c.controller,'Last poll '+localStamp(c.stamp)].join(' · ');
+    const fields = [['Hostname',c.hostname],['IP address',c.ip],['MAC address',c.mac],
+      ['Connected AP',c.ap_name],['SSID',c.ssid],['Current signal',Number.isInteger(c.rssi)?c.rssi+' dBm':null]];
+    $('client-facts').innerHTML = fields.map(([label,value])=>
+      `<div><dt>${label}</dt><dd>${escapeText(value ?? 'Unavailable')}</dd></div>`).join('');
+    const native = c.mobility?.length;
+    const moves = native ? c.mobility : c.observations.filter((s,i,all)=>!i || s.ap_id!==all[i-1].ap_id);
+    $('roam-source').textContent = (native?'Controller associations':'Observed from polls')+' · 24h';
+    $('roaming').innerHTML = moves.map((s,i)=>{
+      const previous = moves[i-1];
+      const action = !previous ? (native?'Associated':'First seen') :
+        native && previous.ap_name===s.ap_name ? 'Reassociated' : (native?'Roamed':'AP changed');
+      return `<div class="move"><time>${localStamp(s.stamp)}</time><strong>${escapeText(s.ap_name || 'Unknown AP')}</strong>
+        <span>${action}</span></div>`;
+    }).reverse().join('');
+    plot();
+  }
+
+  function clear(reason) {
+    report = null;
+    $('client-content').hidden = true;
+    $('client-title').textContent = 'Wireless client';
+    $('client-message').hidden = false;
+    $('client-message').textContent = reason;
+    chart.onpointermove = chart.onpointerdown = chart.onpointerleave = chart.onkeydown = null;
+    for (const id of ['client-meta','client-facts','signal-readout','signal-chart','roaming','roam-source']) $(id).replaceChildren();
+  }
+
+  async function refresh() {
+    if (!target || !panel.open) return;
+    const d = scoped().find(row=>row.id===target.controller);
+    if (!d) return panel.close();
+    const request = ++generation;
+    if (status(d)==='stale') return clear('The controller report is stale. Waiting for a new poll.');
+    if (report && report.stamp===d.latest.stamp) return;
+    try {
+      const data = await api('devices/'+encodeURIComponent(d.id)+'/clients/'+encodeURIComponent(target.station));
+      if (!data || !panel.open || request!==generation) return;
+      report = data;
+      render();
+    } catch(e) {
+      if (panel.open && request===generation) clear(e.message);
+    }
+  }
+
+  range.onclick = e => {
+    const value = e.target.closest('button')?.dataset.hours;
+    if (value) { hours = Number(value); plot() }
+  };
+  $('ap-clients').onclick = e => {
+    const button = e.target.closest('[data-station]') || e.target.closest('tr')?.querySelector('[data-station]');
+    if (!button) return;
+    target = {...button.dataset};
+    hours = 1;
+    clear('Loading client…');
+    panel.showModal();
+    panel.scrollTop = 0;
+    refresh();
+  };
+  panel.onclose = () => { generation++; target = null; clear('') };
+  new ResizeObserver(plot).observe(panel);
   return refresh;
 })();

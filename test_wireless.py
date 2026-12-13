@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -21,6 +22,9 @@ STA = "Cisco-IOS-XE-wireless-client-oper:"
 RADIO = "Cisco-IOS-XE-wireless-access-point-oper:"
 RRM = "Cisco-IOS-XE-wireless-rrm-oper:"
 ASSOC = STA + "client-oper-data/dot11-oper-data"
+HOSTS = STA + "client-oper-data/client-wsa-info"
+BINDINGS = STA + "client-oper-data/sisf-db-mac"
+ROAMS = STA + "client-oper-data/mm-if-client-history"
 SIGNALS = STA + "client-oper-data/traffic-stats"
 RADIOS = RADIO + "access-point-oper-data/radio-oper-data"
 UTIL = RRM + "rrm-oper-data/rrm-measurement"
@@ -29,6 +33,8 @@ STATION = "02:AB:CD:01:23:45"
 
 
 def controller_responses():
+    at = datetime.now(UTC).replace(microsecond=0).isoformat()
+    event = {"ms-assoc-time": at, "ap-name": "Lab-1", "ignored": "private diagnostic"}
     hardware = "Cisco-IOS-XE-device-hardware-oper:"
     entries = rest_fixtures()
     identity = {
@@ -117,6 +123,40 @@ def controller_responses():
                 {"ms-mac-address": STATION.lower(), "most-recent-rssi": -57}
             ]
         },
+        HOSTS: {
+            STA + "client-wsa-info": [
+                {"client-mac": STATION.lower(), "device-hostname": "lab-notebook"},
+                {
+                    "client-mac": "02:00:11:22:33:44",
+                    "device-hostname": "other-notebook",
+                },
+            ]
+        },
+        BINDINGS: {
+            STA + "sisf-db-mac": [
+                {
+                    "mac-addr": STATION,
+                    "ipv4-binding": {"ip-key": {"ip-addr": "192.0.2.77"}},
+                    "ipv6-binding": [{"ip-key": {"ip-addr": "2001:db8::1"}}],
+                }
+            ]
+        },
+        ROAMS: {
+            STA + "mm-if-client-history": [
+                {
+                    "client-mac": STATION,
+                    "mobility-history": {
+                        "entry": [
+                            event,
+                            event,
+                            dict(event, **{"ms-assoc-time": "invalid"}),
+                            {"ms-assoc-time": at},
+                            None,
+                        ]
+                    },
+                }
+            ]
+        },
     }
 
 
@@ -166,9 +206,23 @@ def test_c9800(client, monkeypatch):
     report = client.get(report_url).json()
     assert report["stamp"] == latest["stamp"]
     assert report["ssids"] == ["Lab WiFi", "Unused network"]
+    token = report["clients"][0]["id"]
+    assert len(token) == 32
+    url = f"/devices/{uid}/clients/{token}"
+    detail = client.get(url).json()
+    assert detail["controller"] == device["name"] and detail["ap_name"] == "Lab-1"
+    assert detail["observations"] == [
+        {"stamp": latest["stamp"], "rssi": -57, "ap_name": "Lab-1", "ap_id": p1["id"]}
+    ]
+    assert len(detail["mobility"]) == 1 and detail["mobility"][0]["ap_name"] == "Lab-1"
+    assert "private diagnostic" not in str(detail)
+    assert client.get(url + "1").status_code == 404
     assert report["clients"] == [
         {
             "mac": STATION.lower(),
+            "ip": "192.0.2.77",
+            "hostname": "lab-notebook",
+            "id": token,
             "ssid": "Lab WiFi",
             "slot": 1,
             "channel": 44,
@@ -192,10 +246,14 @@ def test_c9800(client, monkeypatch):
         STATION.lower(),
         "Lab WiFi",
         "_ap_reports",
+        "lab-notebook",
+        "192.0.2.77",
+        token,
     ):
         assert value not in json.dumps([d, history])
     login(client, "viewer")
     assert client.post(f"/devices/{uid}/refresh").status_code == 403
+    assert client.get(url).json()["mac"] == "••:••:••:01:23:45"
     assert client.get(report_url).json()["clients"][0]["mac"] == "••:••:••:01:23:45"
     login(client)
     client.post("/sites", json={"name": "Other site"}).raise_for_status()
@@ -210,6 +268,7 @@ def test_c9800(client, monkeypatch):
     ).raise_for_status()
     login(client, "restricted")
     assert client.get(report_url).status_code == 404
+    assert client.get(url).status_code == 404
     login(client)
     other = client.post(
         "/organizations", json={"name": "Other", "collector": "isolated"}
@@ -218,15 +277,73 @@ def test_c9800(client, monkeypatch):
     assert client.get("/inventory").json()["devices"] == []
     assert client.get(f"/devices/{uid}/history").json() == []
     assert client.get(report_url).status_code == 404
+    assert client.get(url).status_code == 404
     del client.headers["X-Stratum-Organization"]
     import api
 
     with monkeypatch.context() as expired:
         expired.setattr(api, "now", lambda: d["due"] + 61)
         assert client.get(report_url).status_code == 409
+        assert client.get(url).status_code == 409
     client.post(f"/devices/{uid}/refresh").raise_for_status()
     poll.record(poll.claim(), {"status": "error", "reason": "Timeout"})
     assert client.get(report_url).status_code == 404
+    assert client.get(url).status_code == 404
+
+
+def test_station_moves(client, monkeypatch):
+    import db
+    import poll
+
+    login(client)
+    uid = client.post("/devices", json=dict(device, platform="c9800")).json()["id"]
+    responses = controller_responses()
+    responses[ROAMS] = {}
+    responses[ASSOC][STA + "dot11-oper-data"].pop()
+
+    def respond(request):
+        return httpx.Response(
+            200, json=responses[request.url.path.removeprefix("/restconf/data/")]
+        )
+
+    driver = poll.DRIVERS["c9800"](httpx.MockTransport(respond))
+    now = db.now()
+
+    def snapshot(stamp):
+        client.post(f"/devices/{uid}/refresh").raise_for_status()
+        monkeypatch.setattr(poll, "now", lambda: stamp)
+        assert asyncio.run(poll.once(driver))
+
+    snapshot(now - 87000)
+    snapshot(now - 120)
+    p = client.get("/inventory").json()["devices"][0]["latest"]["access_points"][0]
+    report = client.get(f"/devices/{uid}/access-points/" + p["id"]).json()
+    token = report["clients"][0]["id"]
+    path = f"/devices/{uid}/clients/{token}"
+    second = responses[APS][AP + "ap-join-stats"][1]
+    second["ap-join-info"]["is-joined"] = True
+    responses[ASSOC][STA + "dot11-oper-data"][0]["ap-mac-address"] = second["wtp-mac"]
+    responses[SIGNALS] = {}
+    snapshot(now)
+    detail = client.get(path).json()
+    assert detail["ap_name"] == "Lab-2" and detail["mobility"] is None
+    assert [(o["ap_name"], o["rssi"]) for o in detail["observations"]] == [
+        ("Lab-1", -57),
+        ("Lab-2", None),
+    ]
+    poll.record(
+        {"lease": "expired", "id": uid, "platform": "c9800"}, {"status": "error"}
+    )
+    assert client.get(path).json() == detail
+    with db.engine.connect() as c:
+        rows = db.run(c, "SELECT * FROM client_observations").all()
+        assert len(rows) == 2
+        assert all(
+            x not in str(rows) for x in (STATION.lower(), "192.0.2.77", "lab-notebook")
+        )
+    responses[ASSOC] = {STA + "dot11-oper-data": []}
+    snapshot(now + 120)
+    assert client.get(path).status_code == 404
 
 
 def test_controller_unavailable(monkeypatch):
@@ -247,6 +364,13 @@ def test_controller_unavailable(monkeypatch):
         return asyncio.run(driver.collect(device["address"], "fixture", "placeholder"))
 
     responses[SIGNALS] = 403
+    responses[HOSTS] = 404
+    responses[ROAMS] = 403
+    binding = responses[BINDINGS][STA + "sisf-db-mac"][0]
+    binding["ipv4-binding"]["ip-key"]["ip-addr"] = "0.0.0.0"
+    key = read()["access_points"][0]["id"]
+    assert read()["_ap_reports"][key]["clients"][0]["ip"] == "2001:db8::1"
+    binding["ipv6-binding"] = [None, {"ip-key": {"ip-addr": "bad"}}]
     responses[UTIL] = {
         RRM + "rrm-measurement": [
             {
@@ -259,7 +383,9 @@ def test_controller_unavailable(monkeypatch):
     result = read()
     key = result["access_points"][0]["id"]
     detail = result["_ap_reports"][key]
-    assert detail["clients"][0]["rssi"] is None
+    assert all(
+        detail["clients"][0][k] is None for k in ("ip", "hostname", "mobility", "rssi")
+    )
     assert detail["radios"][0]["utilization"] is None
     responses[ASSOC] = 404
     assert read()["_ap_reports"][key]["clients"] is None

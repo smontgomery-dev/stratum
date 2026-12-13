@@ -1,7 +1,10 @@
 """Normalize IOS XE 17.12.1 wireless operational tables, one controller at a time."""
 
 import hashlib
+import ipaddress
 import re
+import time
+from datetime import datetime
 
 BANDS = {
     "dot11-2-dot-4-ghz-band": "2.4 GHz",
@@ -35,6 +38,27 @@ def ssid(value):
 def child(row, name):
     value = row.get(name)
     return value if isinstance(value, dict) else {}
+
+
+def label(value):
+    if isinstance(value, str) and value.isprintable() and len(value) <= 255:
+        return value.strip() or None
+    return None
+
+
+def address(binding, version):
+    if not isinstance(binding, dict):
+        return None
+    value = child(binding, "ip-key").get("ip-addr")
+    if not isinstance(value, str):
+        return None
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    if ip.version != version or ip.is_unspecified or ip.is_multicast:
+        return None
+    return str(ip)
 
 
 class Reports:
@@ -118,6 +142,9 @@ class Reports:
                 "slot": number(row.get("ms-ap-slot-id"), 0, 254),
                 "channel": number(row.get("current-channel"), 1, 233),
                 "rssi": None,
+                "hostname": None,
+                "ip": None,
+                "mobility": None,
             }
             groups[key].append(station)
             self.clients[address] = station
@@ -129,3 +156,52 @@ class Reports:
             station = self.clients.get(mac(row.get("ms-mac-address")))
             if station:
                 station["rssi"] = number(row.get("most-recent-rssi"), -127, -1)
+
+    def hostnames(self, rows):
+        for row in rows:
+            station = self.clients.get(mac(row.get("client-mac")))
+            if station:
+                station["hostname"] = label(row.get("device-hostname"))
+
+    def bindings(self, rows):
+        for row in rows:
+            station = self.clients.get(mac(row.get("mac-addr")))
+            if not station:
+                continue
+            ip = address(row.get("ipv4-binding"), 4)
+            other = row.get("ipv6-binding")
+            if not ip and isinstance(other, list):
+                for binding in other[:8]:
+                    ip = address(binding, 6)
+                    if ip:
+                        break
+            station["ip"] = ip
+
+    def mobility(self, rows):
+        now = int(time.time())
+        for row in rows:
+            station = self.clients.get(mac(row.get("client-mac")))
+            entries = child(row, "mobility-history").get("entry")
+            if not station or not isinstance(entries, list):
+                continue
+            events = set()
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                name = label(entry.get("ap-name"))
+                when = entry.get("ms-assoc-time")
+                if not name or not isinstance(when, str):
+                    continue
+                try:
+                    dt = datetime.fromisoformat(when)
+                    if dt.tzinfo is None:
+                        continue
+                    stamp = int(dt.timestamp())
+                except (ValueError, OverflowError, OSError):
+                    continue
+                if now - 86400 <= stamp <= now:
+                    events.add((stamp, name))
+            station["mobility"] = [
+                {"stamp": stamp, "ap_name": name}
+                for stamp, name in sorted(events)[-64:]
+            ]

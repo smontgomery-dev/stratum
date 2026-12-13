@@ -24,6 +24,18 @@ with tempfile.TemporaryDirectory() as folder:
     sock.bind(("127.0.0.1",0))
     print(sock.getsockname()[1], flush=True)
     service = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    @app.post("/fixture")
+    async def fixture():
+        # Inject only sanitized controller data in this temporary loopback harness.
+        import httpx, poll
+        from test_wireless import controller_responses
+        responses = controller_responses()
+        def respond(request):
+            return httpx.Response(200,json=responses[request.url.path.removeprefix("/restconf/data/")])
+        driver = poll.DRIVERS["c9800"](httpx.MockTransport(respond))
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE devices SET due=:t WHERE platform!='c9800'", t=db.now()+3600)
+        assert await poll.once(driver)
     @app.post("/quit")
     def quit():
         service.should_exit = True
@@ -98,6 +110,18 @@ with tempfile.TemporaryDirectory() as folder:
     assert.deepEqual(await page.locator('.radio-summary strong').allTextContents(),['—','—']);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#list tbody tr').count(),1);
+    assert.equal((await fetch(origin+'/fixture',{method:'POST'})).status,200);
+    await page.reload();
+    await page.click('nav [data-page=wireless]');
+    await page.click('#wireless-tabs [data-page=aps]');
+    await page.locator('#list').getByText('Lab-1',{exact:true}).click();
+    await page.locator('#ap-clients').getByRole('button',{name:/lab-notebook/}).click();
+    await page.waitForSelector('#signal-chart svg');
+    assert.match(await page.locator('#client-facts').innerText(),/192\.0\.2\.77/);
+    assert.match(await page.locator('#signal-readout').innerText(),/-57 dBm/);
+    assert.equal(await page.locator('#roaming .move strong').innerText(),'Lab-1');
+    await page.click('#client-panel [data-close]');
+    await page.click('#ap-panel [data-close]');
     await page.click('[data-page=organizations]');
     await page.click('#create');
     await page.fill('#editor [name=name]','Branch offices');
@@ -166,6 +190,29 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#ap-radios meter').count(),3);
     assert.equal(await page.locator('#ap-title').innerText(),'dc1-ap-lobby');
     await shot('access-point');
+    await page.fill('#client-search','192.0.2.100');
+    assert.equal(await page.locator('#ap-clients [data-station]').count(),1);
+    await page.click('#ap-clients [data-station]');
+    await page.waitForSelector('#signal-chart svg');
+    assert.equal(await page.locator('#client-title').textContent(),'Studio-MacBook-01');
+    assert.match(await page.locator('#client-facts').innerText(),/192\.0\.2\.100/);
+    assert.match(await page.locator('#client-facts').innerText(),/dc1-ap-lobby/);
+    assert.equal(await page.locator('#roaming .move').count(),3);
+    assert.match(await page.locator('#roam-source').textContent(),/Controller/);
+    await shot('client');
+    const current = await page.locator('#signal-readout').innerText();
+    await page.locator('#signal-chart').press('ArrowLeft');
+    assert.notEqual(current,await page.locator('#signal-readout').innerText());
+    await page.click('#signal-range [data-hours="24"]');
+    assert.equal(await page.locator('#signal-range [aria-pressed=true]').innerText(),'24h');
+    assert.equal(await page.locator('#signal-chart path[stroke="#43d9a0"]').count(),2);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#client-search').inputValue(),'192.0.2.100');
+    await page.fill('#client-search','');
+    await page.click('[data-station="client-0-10"]');
+    await page.locator('#signal-chart').getByText(/No signal readings/).waitFor();
+    assert.match(await page.locator('#client-facts').innerText(),/Unavailable/);
+    await page.click('#client-panel [data-close]');
     await page.getByRole('button',{name:'Guest',exact:true}).click();
     const names = await page.locator('#ap-clients td[data-column=SSID]').allTextContents();
     assert(names.length>0 && names.every(name=>name==='Guest'));
@@ -182,6 +229,10 @@ with tempfile.TemporaryDirectory() as folder:
     await page.getByText('dc1-ap-atrium',{exact:true}).and(page.locator('#ap-title')).waitFor();
     await page.waitForSelector('#ap-clients .signal');
     assert.equal(await page.locator('#client-search').inputValue(),'');
+    await page.click('#ap-clients [data-station]');
+    assert.match(await page.locator('#roam-source').textContent(),/Observed from polls/);
+    assert.equal(await page.locator('#roaming .move').count(),3);
+    await page.click('#client-panel [data-close]');
     await page.click('#ap-panel [data-close]');
     await page.selectOption('#state','unjoined');
     assert.equal(await page.locator('#list tbody tr').count(),1);
@@ -219,6 +270,27 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#detail [data-close]').evaluate(el=>el.getBoundingClientRect().top>=0));
     await page.locator('#detail').evaluate(el=>el.scrollTop=0);
     await shot('device');
+    await page.locator('#port-info').scrollIntoViewIfNeeded();
+    assert.equal(await page.locator('#port-info li').count(),2);
+    assert.match(await page.locator('#port-info').innerText(),/VLAN 120 → 100/);
+    await page.locator('#inspection h3').first().evaluate(el=>el.scrollIntoView({block:'start'}));
+    await shot('port');
+    const gaps = await page.evaluate(()=>{
+      const current = {port:'Ethernet1',state:'connected',speed:'1G',vlan:null};
+      const old = {...current,state:'notconnect',speed:'10G',vlan:'100'};
+      return portHistory(current,[{stamp:3,ports:[current]},{stamp:2,ports:null},{stamp:1,ports:[old]}]);
+    });
+    assert.match(gaps,/Waiting for consecutive readings/);
+    assert.match(gaps,/class="missing"/);
+    assert(!gaps.includes('→'));
+    await page.fill('#port-search','Ethernet1/12');
+    assert.equal(await page.locator('#port-list tbody tr').count(),1);
+    assert.equal(await page.locator('#ports button:enabled').count(),1);
+    await page.click('#port-list [data-interface]');
+    assert.match(await page.locator('#port-info').innerText(),/No changes/);
+    await page.selectOption('#port-state','other');
+    await page.getByText('No matching interfaces.').waitFor();
+    assert.equal(await page.locator('#ports [aria-pressed=true]').count(),0);
     await page.click('#detail [data-close]');
     await page.click('[data-device="3"]');
     await page.getByText('No interface data reported.').waitFor();
@@ -228,6 +300,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-filter=connected]');
     await page.fill('#search','Gi1/0/1');
     await page.getByText('Gi1/0/12',{exact:true}).first().waitFor();
+    await page.getByText('Gi1/0/12',{exact:true}).first().click();
+    await page.locator('#port-info strong').getByText('Gi1/0/12',{exact:true}).waitFor();
+    await page.click('#detail [data-close]');
     await page.keyboard.press('Control+k');
     await page.fill('#query','dashboard');
     await page.keyboard.press('Enter');
@@ -256,6 +331,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#ports button');
     await page.locator('#detail').evaluate(el=>el.scrollTop=0);
     await shot('mobile-detail');
+    await page.click('#ports button');
+    assert(await page.locator('#port-list .scroll').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    assert(await page.locator('#detail').evaluate(el=>el.scrollWidth<=el.clientWidth));
     await page.click('#detail [data-close]');
     await page.setViewportSize({width:320,height:844});
     await inventoryFits();
@@ -275,6 +353,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#ap-clients .signal');
     assert(await page.locator('#ap-panel,#ap-clients .scroll').evaluateAll(els=>els.length===2 && els.every(el=>el.scrollWidth<=el.clientWidth)));
     await shot('mobile-access-point');
+    await page.click('#ap-clients [data-station]');
+    await page.waitForSelector('#signal-chart svg');
+    assert(await page.locator('#client-panel').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await shot('mobile-client');
+    await page.click('#client-panel [data-close]');
     await page.click('#ap-panel [data-close]');
     await page.locator('#list [data-device]').first().click();
     await page.waitForSelector('.radio-summary');

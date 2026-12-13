@@ -365,13 +365,20 @@ class Catalyst9800(HttpsMonitor):
                 reports.measurements,
             ),
             (stations + "traffic-stats", reports.signals),
+            (stations + "client-wsa-info", reports.hostnames),
+            (stations + "sisf-db-mac", reports.bindings),
+            (stations + "mm-if-client-history", reports.mobility),
         )
         # Fetch each table once per controller, even for a site with many APs.
         # Optional tables must not exhaust the worker's 25 second deadline.
         try:
             async with asyncio.timeout_at(deadline):
                 for path, normalize in resources:
-                    if normalize == reports.signals and not reports.clients:
+                    if (
+                        path.startswith(stations)
+                        and normalize != reports.associations
+                        and not reports.clients
+                    ):
                         continue
                     rows = await self.operational_rows(client, path)
                     if rows is not None:

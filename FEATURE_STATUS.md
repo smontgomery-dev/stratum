@@ -6,6 +6,8 @@
 |Arista EOS eAPI, IOS XE RESTCONF, SONiC OpenConfig RESTCONF, classic Catalyst IOS SSH exec|Read-only polling with synthetic HTTP or SSH fixtures. See [profile limitations](docs/administration.md)|
 |Cisco Catalyst 9800 wireless controllers, AP join records, client counts and migration 003|Read-only IOS XE 17.12.1 model paths tested with sanitized HTTP fixtures. SQLite and PostgreSQL upgrades and headless browser enrollment tested. Controller lab checks pending. See [setup and limits](docs/administration.md#cisco-catalyst-9800)|
 |C9800 access point details and migration 004|Associated clients, SSIDs, RSSI and channel utilization with synthetic RESTCONF responses. Tested encrypted report replacement, scope restrictions, viewer masking and desktop and mobile detail panels. Lab confirmation pending. See [collection limits](docs/administration.md#access-point-details)|
+|C9800 client details and migration 005|Hostname, IP binding, current AP, association history and 24-hour RSSI trends. Tested with sanitized RESTCONF fixtures, isolated SQLite and PostgreSQL, and Edge. Includes site and organization restrictions, expiry, roaming and missing data. [Lab checks pending](docs/administration.md#wireless-client-details)|
+|Switch interface search, link filters and port history|Browser checks cover interface selection, filtering and observed link, speed and VLAN changes across simulated polls. Read-only.|
 |Organizations, sites, membership grants, scoped administration, collector routing, upgrade from schema 001|Exercised on SQLite and PostgreSQL. Browser checks cover site assignment, enrollment and organization switching|
 |Sign-in, first enrollment, audit log, path-prefixed deployment|Exercised in headless Edge with an isolated API and SQLite|
 |Local read-only demo, site filters, interface inventory, command palette, report-order port grid|Tested with simulated devices in desktop and mobile layouts|
@@ -16,7 +18,7 @@
 |Automatic protocol fallback, DME, SNMP, XML, configuration management, untrusted remote collectors|Unsupported in this build|
 
 ## Physical validation matrix
-No physical device has been validated. All collection profiles are monitoring only. The following matrix covers Nexus switches. For Catalyst 9800, confirm the installed models, read permissions, counts and AP join records on a lab controller before deployment.
+No physical device has been validated. All collection profiles are monitoring only. The following matrix covers Nexus switches. For Catalyst 9800, confirm the installed models, read permissions, counts, AP join records, station bindings, RSSI and mobility events on a lab controller before deployment.
 
 |Priority|Target|Release gates|
 |---|---|---|

@@ -49,7 +49,13 @@
     const last = end - (state === 'stale' ? 900 : (index*11+12)%120);
     return Array.from({length:count},(_,n) => {
       const status = state === 'stale' || n > 8 ? 'online' : state;
-      return sample(index,last - n*120,status);
+      const reading = sample(index,last - n*120,status);
+      if (reading.ports && n>=3 && n<=8) {
+        Object.assign(reading.ports[0],{state:'connected',speed:'1G'});
+        if (reading.ports[0].vlan) reading.ports[0].vlan = '120';
+        reading.ports[2].state = 'notconnect';
+      }
+      return reading;
     });
   }
   const locations = [
@@ -98,6 +104,30 @@
     }
     if (route.startsWith('devices/')) {
       const idx = Number(route.split('/')[1]);
+      if (route.includes('/clients/')) {
+        const id = route.split('/').at(-1);
+        const index = Number(id.split('-')[1]);
+        const controller = window.previewData('inventory',tenant).devices.find(d=>d.id===String(idx));
+        const points = controller.latest.access_points;
+        const ap = points[index];
+        const report = window.previewData('devices/'+idx+'/access-points/'+ap.id,tenant);
+        const station = report.clients.find(c=>c.id===id);
+        if (!station) throw Error('Client unavailable.');
+        const observations = Array.from({length:721},(_,i)=>{
+          const age = 720-i;
+          const point = points[(index+(age>24 ? 2 : age>10 ? 1 : 0))%7];
+          const drift = age ? Math.round(2.3*Math.sin(age*1.7)+1.9*Math.cos(age*3.4)) : 0;
+          const loss = age>24 ? 11 : age>10 ? 7+(24-age)*1.35 : (10-age)*.5;
+          const rssi = station.rssi===null || (age>86 && age<95) ? null :
+            Math.max(-93,Math.round(station.rssi+drift-(age?loss:0)));
+          return {stamp:report.stamp-age*120,ap_id:point.id,ap_name:point.name,rssi};
+        });
+        const mobility = index%2 ? null : [680,696,710].map(i=>({
+          stamp:observations[i].stamp-30,ap_name:observations[i].ap_name
+        }));
+        return {...station,stamp:report.stamp,controller:controller.name,ap_id:ap.id,ap_name:ap.name,
+          observations,mobility,interval:120};
+      }
       if (route.includes('/access-points/')) {
         const id = route.split('/').at(-1);
         const controller = window.previewData('inventory',tenant).devices.find(d=>d.id===String(idx));
@@ -115,6 +145,9 @@
         const clients = Array.from({length:count},(_,i)=>{
           const radio = radios[[1,1,0,2,1][i%5]];
           return {
+            id:'client-'+index+'-'+i,
+            hostname:i===10 ? null : ['Studio-MacBook','Guest-Phone','Lobby-Sensor','Design-iPad','Ops-Laptop'][i%5]+'-'+String(index*20+i+1).padStart(2,'0'),
+            ip:i===10 ? null : '192.0.2.'+(100+index*20+i),
             mac:'••:••:••:'+octet(16+index)+':'+octet(35+i*7)+':'+octet(70+i*9),
             slot:radio.slot,channel:radio.channel,ssid:ssids[[0,1,2,0,0][i%5]],
             rssi:i===10 ? null : -46-((i*13+index*5)%37)

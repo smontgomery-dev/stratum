@@ -283,8 +283,19 @@ async function activity() {
 function badge(state) {
   return `<span class="badge ${state}">${labels[state]}</span>`;
 }
+function linkName(value) {
+  switch (String(value).toLowerCase()) {
+    case 'connected': return 'Connected';
+    case 'notconnect': return 'Not connected';
+    case 'up': return 'Up';
+    case 'down': return 'Down';
+    case 'disabled': return 'Disabled';
+    case 'err-disabled': return 'Error disabled';
+    default: return value;
+  }
+}
 function linkBadge(p) {
-  return `<span class="badge ${connected(p) ? 'connected' : 'unknown'}">${escapeText(p.state)}</span>`;
+  return `<span class="badge ${connected(p) ? 'connected' : 'unknown'}">${escapeText(linkName(p.state))}</span>`;
 }
 function deviceLink(d) {
   return `<button data-device="${escapeText(d.id)}">${icon(isController(d)?'wifi':'switch')}<span>${escapeText(d.name)}</span></button>`;
@@ -340,9 +351,9 @@ function drawTable() {
   } else if (page === 'interfaces') {
     headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
     rows = ports(scoped()).filter(({p})=>!state || (state==='connected') === connected(p));
-    values = ({p,d}) => [p.port,d.name,p.state,p.vlan,p.speed,p.description,d.latest.stamp,d.address,d.site];
-    cells = ({p,d}) => [escapeText(p.port),deviceLink(d),linkBadge(p),escapeText(p.vlan),
-      escapeText(p.speed),escapeText(p.description),lastPoll(d)];
+    values = ({p,d}) => [p.port,d.name,p.state,p.vlan,p.speed,p.description,d.latest.stamp,d.address,d.site,linkName(p.state)];
+    cells = ({p,d}) => [portLink(p,d),deviceLink(d),linkBadge(p),escapeText(p.vlan),
+      escapeText(p.speed),escapeText(p.description || null),lastPoll(d)];
   } else {
     rows = scoped().filter(d=>!state || status(d)===state ||
       (state==='attention' && ['error','partial','stale'].includes(status(d))));
@@ -497,6 +508,7 @@ async function sync() {
     render();
     if ($('detail').open) inspect(selected);
     if ($('ap-panel').open) refreshAccessPoint();
+    if ($('client-panel').open) refreshClient();
   } catch(e) {
     if (id !== epoch) return;
     if ($('ap-panel').open) $('ap-panel').close();
@@ -504,28 +516,102 @@ async function sync() {
     message('warning','Refresh failed. Showing the last received data. ' + e.message);
   }
 }
-function showPorts(list) {
-  if (!list?.length) return;
-  const group = $('ports');
-  group.onclick = e => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
-    group.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
-    btn.setAttribute('aria-pressed','true');
-    const p = list[btn.dataset.port];
-    group.dataset.selected = p.port;
-    $('port-info').textContent = [p.port,p.state,p.speed,p.vlan && 'VLAN '+p.vlan,p.description].filter(Boolean).join(' · ');
-  };
+function portLink(p,d) {
+  const device = d ? ` data-device="${escapeText(d.id)}"` : '';
+  return `<button class="ap-link" data-interface="${escapeText(p.port)}"${device}>
+    <span>${escapeText(p.port)}</span>${icon('right')}</button>`;
 }
+
+function portHistory(port,history) {
+  // Responses are newest first. Missing samples break the comparison.
+  const rows = history.map(h=>({stamp:h.stamp,p:h.ports?.find(p=>p.port===port.port)}));
+  const changes = [];
+  let comparisons = 0;
+  for (let i=0; i<rows.length-1; i++) {
+    const {p,stamp} = rows[i], before = rows[i+1].p;
+    if (!p || !before) continue;
+    const fields = [['state','Link'],['speed','Speed'],['vlan','VLAN']].filter(([key])=>
+      [p[key],before[key]].every(value=>value!=null && value!==''));
+    if (fields.length) comparisons++;
+    const display = (p,key) => escapeText(key==='state'?linkName(p[key]):p[key]);
+    const delta = fields.filter(([key])=>String(p[key])!==String(before[key]))
+      .map(([key,label])=>`<span>${label} <b>${display(before,key)} → ${display(p,key)}</b></span>`);
+    if (delta.length) changes.push(`<li><time>${date(stamp)}</time><div>${delta.join('')}</div></li>`);
+  }
+  const values = [port.description,port.speed,port.vlan!=null ? 'VLAN '+port.vlan : null].filter(Boolean);
+  const ticks = rows.reverse().map(({stamp,p})=>{
+    const state = !p?.state ? 'missing' : connected(p) ? 'up' : 'other';
+    return `<i class="${state}" title="${date(stamp)} · ${escapeText(linkName(p?.state) ?? 'Unavailable')}"></i>`;
+  }).join('');
+  const empty = comparisons ? 'No changes between comparable polls.' : 'Waiting for consecutive readings.';
+  return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port)}<span>${escapeText(values.join(' · '))}</span></div>
+    <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
+    <div class="link-ticks" aria-hidden="true">${ticks}</div>
+    <ul>${changes.length?changes.join(''):'<li>'+empty+'</li>'}</ul>`;
+}
+
+function showPorts(list,history,saved,requested) {
+  if (!list?.length) return;
+  const group = $('ports'), search = $('port-search'), state = $('port-state');
+  const info = $('port-info'), inventory = $('port-list');
+  function select(name,scroll) {
+    const selectedIndex = list.findIndex(p=>p.port===name);
+    const btn = group.children[selectedIndex];
+    group.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+    if (!btn || btn.disabled) {
+      delete group.dataset.selected;
+      info.textContent = 'Select a port to see link history.';
+      return;
+    }
+    btn.setAttribute('aria-pressed','true');
+    group.dataset.selected = name;
+    info.innerHTML = portHistory(list[selectedIndex],history);
+    if (scroll) info.scrollIntoView({block:'nearest'});
+  }
+  function filter() {
+    const q = search.value.trim().toLowerCase();
+    const filtered = list.filter((p,i)=>{
+      const match = (!state.value || (state.value==='connected')===connected(p)) &&
+        [p.port,p.description,p.speed,p.vlan,p.state,linkName(p.state)].join(' ').toLowerCase().includes(q);
+      group.children[i].disabled = !match;
+      return match;
+    });
+    if (group.querySelector('[aria-pressed=true]:disabled')) select(null);
+    $('port-total').textContent = q || state.value ? filtered.length+' of '+list.length+' matching' :
+      list.filter(connected).length+' of '+list.length+' connected';
+    inventory.innerHTML = filtered.length ? table(['Interface','Description','Link','VLAN','Speed'],filtered.map(p=>[
+      portLink(p),escapeText(p.description || ''),linkBadge(p),escapeText(p.vlan),escapeText(p.speed)
+    ])) : '<p>No matching interfaces.</p>';
+  }
+  group.onclick = e => {
+    const button = e.target.closest('button');
+    if (button) select(list[button.dataset.port].port,true);
+  };
+  inventory.onclick = e => {
+    const button = e.target.closest('button[data-interface]');
+    if (button) select(button.dataset.interface,true);
+  };
+  search.value = saved.query || '';
+  state.value = saved.state || '';
+  search.oninput = state.onchange = filter;
+  filter();
+  if (requested || saved.name) select(requested || saved.name,Boolean(requested));
+  if (saved.focus) search.focus({preventScroll:true});
+}
+
 function switchReport(v,history) {
   const list = v.ports;
-  const board = list?.length ? `<div class="port-panel"><div class="port-caption"><b>${list.filter(connected).length} of ${list.length} connected</b><small>Report order</small></div><div id="ports">${list.map((p,i) =>
-    `<button class="${connected(p) ? 'connected' : 'unknown'}" data-port="${i}" aria-pressed="false"
-      aria-label="${escapeText(p.port+' '+p.state)}" title="${escapeText(p.port+' · '+p.state)}">${i+1}</button>`).join('')}</div>
-    <p id="port-info">Select a port to see link details.</p></div>` +
-    table(['Interface','Description','Link','VLAN','Speed'],list.map(p=>[
-      escapeText(p.port),escapeText(p.description),linkBadge(p),escapeText(p.vlan),escapeText(p.speed)
-    ])) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
+  const board = list?.length ? `<div class="port-panel">
+    <div class="port-tools">
+      <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Find a port" title="Search by interface, description, speed or VLAN" aria-label="Find interface, description or VLAN"></div>
+      <select id="port-state" aria-label="Filter by link state"><option value="">All links</option><option value="connected">Connected</option><option value="other">Other states</option></select>
+    </div>
+    <div class="port-caption"><b id="port-total"></b><small>Report order</small></div>
+    <div id="ports">${list.map((p,i) =>
+      `<button class="${connected(p) ? 'connected' : 'unknown'}" data-port="${i}" aria-pressed="false"
+        aria-label="${escapeText(p.port+' '+linkName(p.state))}" title="${escapeText(p.port+' · '+p.state)}">${i+1}</button>`).join('')}</div>
+    <div id="port-info" aria-live="polite">Select a port to see link history.</div></div>
+    <div id="port-list"></div>` : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
@@ -548,7 +634,7 @@ function controllerReport(d,history) {
   return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + summary +
     '<h3>Access points</h3>'+list+'<h3>Recent polls</h3>'+log;
 }
-async function inspect(id) {
+async function inspect(id,requested) {
   selected = id;
   const request = ++detailId;
   const d = devices.find(row => row.id === id);
@@ -574,15 +660,15 @@ async function inspect(id) {
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
-    const report = isController(d) ? controllerReport(d,history) : switchReport(v,history);
+    const report = isController(d) ? controllerReport(d,history) : (status(d)==='stale' ? '<p class="report-note">Last reported values. The next poll is overdue.</p>' : '') + switchReport(v,history);
     const markup = '<dl>'+summary.join('')+'</dl>'+report;
     if (lastInspection !== markup) {
-      const activePort = $('ports')?.dataset.selected;
+      const saved = {name:$('ports')?.dataset.selected, query:$('port-search')?.value,
+        state:$('port-state')?.value, focus:document.activeElement===$('port-search')};
       const scroll = Array.from($('inspection').querySelectorAll('.scroll'),el=>[el.scrollLeft,el.scrollTop]);
       $('inspection').innerHTML = markup;
       lastInspection = markup;
-      showPorts(list);
-      if (activePort) $('ports')?.children[list.findIndex(p=>p.port===activePort)]?.click();
+      showPorts(list,history,saved,requested);
       $('inspection').querySelectorAll('.scroll').forEach((el,i)=>{
         if (scroll[i]) el.scrollTo(...scroll[i]);
       });
@@ -662,7 +748,7 @@ $('shell').addEventListener('click',e => {
   const data = button.dataset;
   if (data.page) navigate(data.page);
   if (data.filter !== undefined) navigate(data.filter==='connected' ? 'interfaces' : 'devices',data.filter);
-  if (data.device) inspect(data.device);
+  if (data.device) inspect(data.device,data.interface);
   if (data.sort !== undefined) {
     const next = Number(data.sort);
     ascending = sort !== next || !ascending;

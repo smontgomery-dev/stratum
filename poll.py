@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -7,7 +8,7 @@ import secrets
 import httpx
 from sqlalchemy import text
 
-from db import engine, init, now, run, vault
+from db import engine, init, installation_key, now, run, vault
 from drivers import DRIVERS, Monitor
 
 
@@ -36,17 +37,40 @@ def record(d, result):
     result = dict(result, stamp=t)
     details = result.pop("_ap_reports", {})
     encrypted = []
+    observations = []
     if details:
         cipher = vault()
-        encrypted = [
-            {
-                "d": d["id"],
-                "ap": ap,
-                "t": t,
-                "data": cipher.encrypt(json.dumps(report).encode()).decode(),
-            }
-            for ap, report in details.items()
-        ]
+        # A station cannot be correlated by token across controllers.
+        key = hmac.digest(
+            installation_key(), b"stratum.station.v1/" + d["id"].encode(), "sha256"
+        )
+        for ap, report in details.items():
+            snapshot = dict(report)
+            if report.get("clients"):
+                clients = []
+                for station in report["clients"]:
+                    token = hmac.digest(key, station["mac"].encode(), "sha256").hex()[
+                        :32
+                    ]
+                    clients.append(dict(station, id=token))
+                    observations.append(
+                        {
+                            "d": d["id"],
+                            "station": token,
+                            "ap": ap,
+                            "t": t,
+                            "rssi": station["rssi"],
+                        }
+                    )
+                snapshot["clients"] = clients
+            encrypted.append(
+                {
+                    "d": d["id"],
+                    "ap": ap,
+                    "t": t,
+                    "data": cipher.encrypt(json.dumps(snapshot).encode()).decode(),
+                }
+            )
     payload = json.dumps(result)
     with engine.begin() as c:
         if run(
@@ -60,6 +84,20 @@ def record(d, result):
             if d["platform"] == "c9800":
                 # Replace the private snapshot inside the same lease-fenced transaction.
                 run(c, "DELETE FROM ap_reports WHERE device=:d", d=d["id"])
+                run(
+                    c,
+                    """DELETE FROM client_observations
+                    WHERE device=:d AND (stamp<:cut OR stamp=:t)""",
+                    d=d["id"],
+                    cut=t - 86400,
+                    t=t,
+                )
+                if observations:
+                    c.execute(
+                        text("""INSERT INTO client_observations
+                        (device,station,stamp,ap_id,rssi) VALUES(:d,:station,:t,:ap,:rssi)"""),
+                        observations,
+                    )
                 if encrypted:
                     c.execute(
                         text(

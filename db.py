@@ -32,9 +32,13 @@ def run(c, q, **kw):
     return c.execute(text(q), kw)
 
 
-def vault():
+def installation_key():
     key = os.getenv("STRATUM_KEY") or (root / "key").read_text().strip()
-    return Fernet(key.encode())
+    return key.encode()
+
+
+def vault():
+    return Fernet(installation_key())
 
 
 def digest(password, salt=None):

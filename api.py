@@ -371,8 +371,15 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
             .mappings()
             .first()
         )
+    report = read_report(row, user)
+    for station in report.get("clients") or []:
+        station.pop("mobility", None)
+    return report
+
+
+def read_report(row, user):
     if not row:
-        raise HTTPException(404, "Access point report unavailable")
+        raise HTTPException(404, "Wireless report unavailable")
     if (
         now()
         > (row["due"] or row["stamp"] + max(30, int(os.getenv("INTERVAL", "120")))) + 60
@@ -383,6 +390,65 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
         for station in report.get("clients") or []:
             station["mac"] = "••:••:••:" + station["mac"][-8:]
     return {**report, "stamp": row["stamp"]}
+
+
+@app.get("/devices/{uid}/clients/{client_id}")
+def wireless_client(uid: str, client_id: str, user: ScopedUser):
+    """Only stations in the latest report of an authorized controller are addressable."""
+    with engine.connect() as c:
+        row = (
+            run(
+                c,
+                """
+            SELECT r.encrypted,r.stamp,r.ap_id,d.due,d.latest,d.name
+            FROM client_observations o JOIN devices d ON d.id=o.device
+            JOIN ap_reports r ON r.device=o.device AND r.ap_id=o.ap_id AND r.stamp=o.stamp
+            WHERE d.id=:uid AND o.station=:station AND d.platform='c9800'
+            AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+                uid=uid,
+                station=client_id,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+        report = read_report(row, user)
+        client = next(
+            (
+                item
+                for item in report.get("clients") or []
+                if item.get("id") == client_id
+            ),
+            None,
+        )
+        if not client:
+            raise HTTPException(404, "Client unavailable")
+        points = json.loads(row["latest"]).get("access_points") or []
+        names = {p["id"]: p.get("name") for p in points}
+        samples = run(
+            c,
+            """
+            SELECT o.stamp,o.rssi,o.ap_id FROM client_observations o
+            JOIN devices d ON d.id=o.device
+            WHERE d.id=:uid AND o.station=:station AND o.stamp BETWEEN :cut AND :end_at
+            AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+            ORDER BY o.stamp""",
+            uid=uid,
+            station=client_id,
+            cut=now() - 86400,
+            end_at=row["stamp"],
+            **scope(user),
+        ).mappings()
+        observations = [dict(s, ap_name=names.get(s["ap_id"])) for s in samples]
+    return {
+        **client,
+        "ap_id": row["ap_id"],
+        "ap_name": names.get(row["ap_id"]),
+        "controller": row["name"],
+        "stamp": row["stamp"],
+        "interval": max(30, int(os.getenv("INTERVAL", "120"))),
+        "observations": observations,
+    }
 
 
 @app.get("/devices/{uid}/history")

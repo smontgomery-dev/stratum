@@ -3,7 +3,7 @@
 # Stratum
 Read-only development preview for monitoring switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
 
-**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. New AP links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
+**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
 ## Preview the console
 
@@ -11,11 +11,15 @@ Open `index.html` directly from a complete checkout and choose **Explore demo**.
 
 [![Network overview with simulated switches and controllers](docs/overview.png)](docs/dashboard.png)
 
-[Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Wireless](docs/wireless.png) · [Controller](docs/controller.png) · [Access points](docs/access-points.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
+[Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Port history](docs/port.png) · [Client details](docs/client.png) · [Wireless](docs/wireless.png) · [Controller](docs/controller.png) · [Access points](docs/access-points.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
 
 Switch between the two simulated organizations using the selector at the top. Open Sites to see the device counts for each location. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
 
-Use **Ctrl K** or **/** to search across devices and views. Filter the dashboard by site, select a status to inspect matching devices, or choose the connected port count to browse current interfaces. Select a device name for its last report and poll history. The port grid follows report order, not physical slot positions. An overdue poll turns stale after a 60-second grace period. Stale readings stay visible on the device but are excluded from current interface totals.
+Use **Ctrl K** or **/** to search across devices and views. Filter the dashboard by site, select a status to inspect matching devices, or choose the connected port count to browse current interfaces. Select a device name for its last report and poll history.
+
+Select an interface name or a numbered port to see [link history](docs/port.png). On mobile you can open the same view from [Interfaces](docs/mobile-interfaces.png) or [switch details](docs/mobile-detail.png). Search within a switch by interface, description, speed or VLAN and filter by link state. Grid numbers follow report order. The timeline compares link state, speed and VLAN by interface name across up to 100 polls. Green means connected, gray indicates another reported state and stripes indicate missing data. Timestamps show when a change was observed. Changes between polls can be missed.
+
+An overdue poll turns stale after a 60-second grace period. Stale readings stay visible on the device but are excluded from current interface totals.
 
 Polling activity groups recorded outcomes into 24 intervals over one hour, one day or seven days. The green line tracks successful polls. The yellow and red bars show partial results and errors. Use the chart button to switch to stacked bars. Hover over or focus an interval for counts. A failed poll indicates a collection failure and does not establish that a device is offline.
 
@@ -27,7 +31,9 @@ From the connected console, an administrator can choose **Wireless → Add contr
 
 **Wireless → Controllers** shows joined AP and client counts. Select a controller to inspect AP join records and historical counts. **Access points** searches across controllers in the selected site. The dashboard counts controllers as devices. APs and wireless clients stay separate from switch port totals.
 
-Select an AP name in **Wireless → Access points** or in the controller panel to see SSIDs, connected clients, signal strength and channel utilization by radio. Filter by SSID or search for a MAC address. Viewers see masked addresses. See [desktop](docs/access-point.png), [mobile](docs/mobile-access-point.png) and [data handling and limits](docs/administration.md#access-point-details).
+Select an AP name in **Wireless → Access points** or in the controller panel to see SSIDs, connected clients, signal strength and channel utilization by radio. Filter by SSID or search by hostname, IP, visible MAC or SSID. Viewers see masked MAC addresses. See [desktop](docs/access-point.png), [mobile](docs/mobile-access-point.png) and [data handling and limits](docs/administration.md#access-point-details).
+
+Select a **connected client** for hostname, IP address, current AP, SSID and signal strength. Inspect the RSSI chart over 1, 6 or 24 hours using the pointer or arrow keys. Roaming history shows controller associations when available and falls back to AP changes observed in polls. History builds per controller after the upgrade. See [desktop](docs/client.png), [mobile](docs/mobile-client.png) and [collection details](docs/administration.md#wireless-client-details).
 
 ## Local Compose
 Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.

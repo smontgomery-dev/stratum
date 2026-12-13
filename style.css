@@ -404,17 +404,17 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #matches {padding-top:8px}
 #matches button {width:100%;justify-content:flex-start;min-height:42px;background:none;border:none}
 #matches small {margin-left:auto}
-#detail,#ap-panel {--inset:26px;width:min(810px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px}
-#detail .dialog-head,#ap-panel .dialog-head {
+#detail,#ap-panel,#client-panel {--inset:26px;width:min(810px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px}
+#detail .dialog-head,#ap-panel .dialog-head,#client-panel .dialog-head {
   flex-wrap:wrap;position:sticky;top:0;z-index:1;background:var(--base);
   padding:16px var(--inset);margin:0 calc(-1 * var(--inset)) 15px;border-bottom:1px solid var(--line)
 }
-#detail h3,#ap-panel h3 {margin:26px 0 12px;color:#d8dfe8;letter-spacing:1px}
+#detail h3,#ap-panel h3,#client-panel h3 {margin:26px 0 12px;color:#d8dfe8;letter-spacing:1px}
 #detail .scroll,#ap-panel .scroll {background:var(--panel);border:1px solid var(--line);border-radius:9px;max-height:385px}
 #detail thead,#ap-panel thead {position:sticky;top:0;z-index:1}
 .ap-link {color:#edf1f6;font-weight:550;gap:6px}
 .ap-link svg {width:13px;height:13px;color:#838c9a}
-#ap-panel .dialog-head>svg {color:var(--accent);width:21px;height:21px}
+#ap-panel .dialog-head>svg,#client-panel .dialog-head>svg {color:var(--accent);width:21px;height:21px}
 #ap-meta {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 #ap-meta span {overflow-wrap:anywhere}
 #ap-message {margin-top:26px}
@@ -437,7 +437,42 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #client-count {padding:2px 6px;border-radius:5px;background:#252b34;letter-spacing:0}
 #client-search {margin:0}
 #ap-clients .scroll {max-height:clamp(240px,46vh,640px)}
-#ap-clients td:first-child {font:12px var(--mono);color:var(--text)}
+#ap-clients tr:has(.station-link) {cursor:pointer}
+#ap-clients tr:hover .station-link {color:var(--accent)}
+.station-link {text-align:left;line-height:1.45}
+.station-link small {font:11.5px/1.6 var(--mono);margin:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.station-link svg {flex:none}
+#client-panel::backdrop,#detail[open] ~ #ap-panel::backdrop {background:#03050921;backdrop-filter:none}
+#client-meta {margin:0 0 18px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+#client-facts dd {white-space:pre-wrap}
+#client-panel .trend-head {display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;margin:24px 0 12px}
+#client-panel .trend-head h3 {margin:0}
+#signal-range {display:flex;background:var(--panel);border:1px solid var(--line);padding:3px;border-radius:8px}
+#signal-range button {font-size:12px;min-height:27px;padding:0 12px;background:none;border:none;color:var(--muted);border-radius:5px}
+#signal-range button:hover {color:var(--text)}
+#signal-range button[aria-pressed=true] {background:#333842;color:var(--text)}
+.trend-card,#roaming {background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:15px 18px}
+#signal-readout {display:flex;align-items:center;gap:6px 13px;flex-wrap:wrap;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+#signal-readout strong {color:var(--text);font-size:21px;letter-spacing:-.6px;font-weight:580}
+#signal-chart {color:var(--muted);font-size:13px}
+#signal-chart svg {width:100%;height:auto;display:block;margin-top:9px;cursor:crosshair}
+#roam-source {font-size:12px;color:var(--muted)}
+#roaming {padding:0 17px;max-height:330px;overflow:auto}
+.move {display:grid;align-items:center;grid-template-columns:12px 1fr 1fr 88px;gap:12px;font-size:12px;padding:15px 0;color:var(--muted)}
+.move span {text-align:right}
+.move+.move {border-top:1px solid var(--line)}
+.move::before {content:"";border-radius:50%;width:7px;height:7px;background:#747d8a}
+.move:first-child::before {background:var(--green);box-shadow:0 0 0 4px #43d9a018}
+.move strong {font-size:13px;font-weight:560;color:var(--text);overflow-wrap:anywhere}
+@media(max-width:550px) {
+  #client-facts {gap:13px;padding:13px}
+  #signal-range button {padding:0 9px}
+  .trend-card {padding:12px}
+  .move {grid-template-columns:10px minmax(0,1fr) auto;gap:4px 9px;padding:11px 0}
+  .move time {grid-row:2;grid-column:2/-1}
+  #client-panel .dialog-head {flex-wrap:nowrap}
+  #client-title {min-width:0}
+}
 #ap-clients td[data-column=SSID] {white-space:pre-wrap;overflow-wrap:anywhere;max-width:175px}
 .signal {display:inline-flex;align-items:center;gap:9px;font-variant-numeric:tabular-nums}
 .signal svg {width:17px;opacity:.93;color:var(--green)}
@@ -481,7 +516,43 @@ dd {overflow-wrap:anywhere;font-size:13px}
 #ports .connected::before {border-color:#328569;box-shadow:inset 0 -2px var(--tone),0 2px 6px #43d9a029}
 #ports button:hover,#ports button[aria-pressed=true] {border-color:var(--orange);color:var(--text)}
 #ports button[aria-pressed=true] {box-shadow:0 0 0 1px var(--orange)}
-#port-info {margin:12px 0 0;min-height:18px;color:#b2bdcc;font-size:12px;overflow-wrap:anywhere}
+.port-tools {display:flex;gap:8px;align-items:center;margin-bottom:15px;flex-wrap:wrap}
+.port-tools .filter {flex:1;min-width:min(190px,100%);max-width:none}
+#port-search {margin:0}
+#detail #port-state {margin:0;height:33px;padding:0 8px;font-size:12px;width:auto}
+#ports button:disabled {opacity:.22}
+#port-info:has(.port-current) {border-top:1px solid var(--line);padding-top:14px}
+.port-current {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:20px}
+.port-current strong {font-size:14px;color:var(--text)}
+.port-current .badge {font-size:12px}
+#port-info .port-caption {margin-bottom:7px}
+.link-ticks {display:flex;gap:2px}
+.link-ticks i {flex:1;height:14px;border-radius:2px;background:#6a7482}
+.link-ticks .up {background:#38bd8c}
+.link-ticks .missing {background:repeating-linear-gradient(135deg,#343b44 0 2px,transparent 2px 5px)}
+#port-info ul {margin:8px 0 0;padding:0;max-height:168px;overflow:auto}
+#port-info li {list-style:none;display:flex;gap:5px 16px;flex-wrap:wrap;padding:7px 0}
+#port-info li+li {border-top:1px solid var(--line)}
+#port-info li div {display:flex;flex-wrap:wrap;gap:5px 14px}
+#port-info b {font-weight:540;color:var(--text)}
+#port-info time {color:var(--muted)}
+@media(max-width:570px) {
+  #detail #port-state {flex:1}
+  #port-list :is(table,tbody) {display:block;white-space:normal}
+  #port-list thead {display:none}
+  #port-list tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;padding:12px;border-top:1px solid var(--line)}
+  #port-list tr:first-child {border:0}
+  #detail #port-list td {padding:0;max-width:none;border:0;overflow-wrap:anywhere;font-size:12px}
+  #port-list button {white-space:normal;text-align:left}
+  #port-list td[data-column=Description] {grid-column:1/-1}
+  #port-list td[data-column=Description]:empty {display:none}
+  #port-list td[data-column=Link] {grid-column:2;grid-row:1;text-align:right}
+  #port-list td[data-column=VLAN]::before {content:"VLAN "}
+  #port-list td[data-column=Speed] {text-align:right}
+  #port-info li {display:block}
+  #port-info li div {margin-top:6px}
+}
+#port-info {scroll-margin:12px;margin:12px 0 0;min-height:18px;color:#b2bdcc;font-size:12px;overflow-wrap:anywhere}
 @media(max-width:570px) {
   #ports {grid-template-columns:repeat(6,minmax(0,1fr))}
   .port-panel {padding:10px}
@@ -589,9 +660,9 @@ input[readonly] {color:var(--muted)}
   .panel-title {padding:12px 14px}
   .filter {flex:1;max-width:none;min-width:120px}
   #shell {--gutter:14px}
-  #detail,#ap-panel {--inset:13px}
-  #detail dl {grid-template-columns:1fr 1fr}
-  #detail .dialog-head h2,#ap-panel .dialog-head h2 {font-size:17px}
+  #detail,#ap-panel,#client-panel {--inset:13px}
+  #detail dl,#client-panel dl {grid-template-columns:1fr 1fr}
+  #detail .dialog-head h2,#ap-panel .dialog-head h2,#client-panel .dialog-head h2 {font-size:17px}
   #detail th,#detail td {padding:10px}
   #add,#create {padding:0 10px;font-size:12px}
   #activity {padding:4px 14px 15px}

@@ -225,9 +225,35 @@
       <div id="ap-ssids" role="group" aria-label="Filter clients by SSID"></div>
       <div class="ap-clients-head">
         <h3>Connected clients <span id="client-count"></span></h3>
-        <div class="field filter"><i data-icon="search"></i><input id="client-search" type="search" aria-label="Search clients" placeholder="Filter by MAC or SSID"></div>
+        <div class="field filter"><i data-icon="search"></i><input id="client-search" type="search" aria-label="Search clients" placeholder="Find client, IP or SSID"></div>
       </div>
       <div id="ap-clients"></div>
+    </div>
+  </dialog>
+  <dialog id="client-panel" aria-labelledby="client-title">
+    <div class="dialog-head">
+      <i data-icon="wifi"></i>
+      <h2 id="client-title">Wireless client</h2>
+      <button class="icon" aria-label="Close client" data-close><i data-icon="close"></i></button>
+    </div>
+    <p id="client-message" role="status"></p>
+    <div id="client-content" hidden>
+      <div id="client-meta"></div>
+      <dl id="client-facts"></dl>
+      <div class="trend-head">
+        <h3>Signal strength</h3>
+        <div id="signal-range" role="group" aria-label="Signal history period">
+          <button data-hours="1">1h</button>
+          <button data-hours="6">6h</button>
+          <button data-hours="24">24h</button>
+        </div>
+      </div>
+      <div class="trend-card">
+        <div id="signal-readout" aria-live="polite"></div>
+        <div id="signal-chart" role="group" aria-label="Signal history. Use the left and right arrows to inspect individual polls."></div>
+      </div>
+      <div class="trend-head"><h3>Roaming history</h3><span id="roam-source"></span></div>
+      <div id="roaming"></div>
     </div>
   </dialog>
   <dialog id="palette" aria-label="Search console">
