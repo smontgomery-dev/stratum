@@ -45,11 +45,18 @@ with tempfile.TemporaryDirectory() as folder:
     const errors = [];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('requestfailed',r=>errors.push(r.url()));
-    const shot = name => page.screenshot({path:'.ui_cache/'+name+'.png',fullPage:name==='dashboard'});
+    const shot = async name => {
+      await page.evaluate(()=>document.fonts.ready.then(()=>{}));
+      await page.mouse.move(1,1);
+      return page.screenshot({path:'.ui_cache/'+name+'.png',animations:'disabled',fullPage:name==='dashboard'});
+    };
     const fit = async () => assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    const inventoryFits = async () => assert(await page.locator('#list .scroll').evaluate(
+      el=>el.scrollWidth <= el.clientWidth), 'Clipped inventory at '+page.viewportSize().width+'px');
     await page.goto(origin+'/console/');
     await page.waitForSelector('#connection.ready');
     await shot('signin');
+    assert(await page.evaluate(()=>[...document.fonts].some(f=>f.family==='Inter' && f.status==='loaded')));
     await page.fill('#username','tester');
     await page.fill('#password','wrong');
     await page.click('#enter');
@@ -119,7 +126,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.isHidden('#add'));
     assert.match(await page.locator('[data-filter=connected] small').innerText(),/432/);
     assert.equal(await page.locator('#list tbody tr').count(),12);
+    await shot('overview');
     await shot('dashboard');
+    await page.click('#chart-type');
+    await page.waitForSelector('.chart rect.online');
+    await page.click('#chart-type');
+    await page.waitForSelector('.chart polyline');
     await page.selectOption('#tenant','north');
     assert.equal(await page.locator('#list tbody tr').count(),2);
     await page.selectOption('#tenant','demo');
@@ -138,6 +150,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-page=dashboard]');
     await page.click('[data-device="0"]');
     await page.click('#ports button');
+    await page.locator('#detail').evaluate(el=>el.scrollTop=el.scrollHeight);
+    assert(await page.locator('#detail [data-close]').evaluate(el=>el.getBoundingClientRect().top>=0));
+    await page.locator('#detail').evaluate(el=>el.scrollTop=0);
     await shot('device');
     await page.click('#detail [data-close]');
     await page.click('[data-device="3"]');
@@ -153,11 +168,35 @@ with tempfile.TemporaryDirectory() as folder:
     await page.keyboard.press('Enter');
     await page.selectOption('#site','');
     await page.locator('#title').click();
-    for (const width of [805,390,320]) {
+    for (const width of [1024,901,805,390,320]) {
       await page.setViewportSize({width,height:844});
       await fit();
+      await inventoryFits();
       await shot('dashboard-'+width);
     }
+    await page.setViewportSize({width:390,height:844});
+    await page.click('#menu');
+    await page.click('[data-page=devices]');
+    await page.selectOption('#order','0');
+    const ascending = await page.locator('#list [data-device]').allTextContents();
+    await page.click('#direction');
+    assert.deepEqual(await page.locator('#list [data-device]').allTextContents(),ascending.reverse());
+    await inventoryFits();
+    await shot('mobile-devices');
+    await page.click('#menu');
+    await page.click('[data-page=interfaces]');
+    await inventoryFits();
+    await shot('mobile-interfaces');
+    await page.locator('#list [data-device]').first().click();
+    await page.waitForSelector('#ports button');
+    await page.locator('#detail').evaluate(el=>el.scrollTop=0);
+    await shot('mobile-detail');
+    await page.click('#detail [data-close]');
+    await page.setViewportSize({width:320,height:844});
+    await inventoryFits();
+    await page.fill('#search','no-such-port');
+    await page.click('#clear');
+    await inventoryFits();
     await page.click('#exit-demo');
     await page.waitForSelector('#local:not([hidden])');
     await fit();

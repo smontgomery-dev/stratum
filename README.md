@@ -7,15 +7,19 @@ Read-only development preview for multi-vendor switch monitoring across organiza
 
 ## Preview the console
 
-Open `index.html` directly from a complete checkout and choose **Explore demo**. This mode runs offline, displays a simulation banner and never contacts a switch or the API. The sample data lives in `demo.js`, excluded from the container. For real monitoring, open the server URL using the instructions below.
+Open `index.html` directly from a complete checkout and choose **Explore demo**. This mode runs offline, displays a **Simulation** badge and never contacts a switch or the API. The sample data lives in `demo.js`, excluded from the container. For real monitoring, open the server URL using the instructions below.
 
-[Sign-in screen](docs/signin.png) · [Dashboard with simulated switches](docs/dashboard.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png)
+[![Network overview with simulated switches](docs/overview.png)](docs/dashboard.png)
+
+[Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
 
 Switch between the two simulated organizations using the selector at the top. Open Sites to see the switch counts for each location. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
 
 Use **Ctrl K** or **/** to search across switches and views. Filter the dashboard by site, select a status to inspect matching devices, or choose the connected port count to browse current interfaces. Select a switch name for its last report and poll history. The port grid follows report order, not physical slot positions. An overdue poll turns stale after a 60-second grace period. Stale readings stay visible on the device but are excluded from current interface totals.
 
-Polling activity groups recorded outcomes into 24 intervals over one hour, one day or seven days. Hover over or focus an interval for counts. A failed poll indicates a collection failure and does not establish that a device is offline.
+Polling activity groups recorded outcomes into 24 intervals over one hour, one day or seven days. The green line tracks successful polls. The yellow and red bars show partial results and errors. Use the chart button to switch to stacked bars. Hover over or focus an interval for counts. A failed poll indicates a collection failure and does not establish that a device is offline.
+
+On narrow screens, inventory rows expand into labeled fields. Use **Sort by** to select a field and the arrow to reverse the order. The console bundles [Inter](https://fontsource.org/fonts/inter) under the [SIL Open Font License](INTER-LICENSE.txt) so typography works offline.
 
 ## Local Compose
 Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
@@ -54,6 +58,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     ruff check .
     mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py
     node --check app.js
+    node --check visuals.js
     node --check demo.js
 
 For browser tests, install Playwright for Node and Chromium in your development environment. Run `node tests/browser.cjs` from this directory. Set TEST_BROWSER to msedge to use installed Edge, or TEST_PYTHON to the path of your Python interpreter. Tests start a temporary loopback server with a new database, exercise authentication and the local demo, then save screenshots under .ui_cache/.

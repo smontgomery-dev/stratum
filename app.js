@@ -2,6 +2,11 @@
 
 const $ = id => document.getElementById(id);
 const icons = {
+  down: 'M6 9l6 6 6-6',
+  flask: 'M9 3h6M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3m-6 11h8',
+  bars: 'M4 20V10h3v10zm7 0V4h3v16zm7 0V8h3v12z',
+  sort: 'm8 9 4-4 4 4m-8 6 4 4 4-4',
+  up: 'm6 15 6-6 6 6',
   building: 'M4 21V3h11v18M15 9h5v12M2 21h20M8 7h3M8 11h3M8 15h3',
   user: 'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   lock: 'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm1 0V7a5 5 0 0 1 10 0v3m-5 5v2',
@@ -194,7 +199,7 @@ function ports(rows) {
 }
 function metric(filter, title, value, hint, style, glyph) {
   return `<button class="metric ${style}" data-filter="${filter}"><span>${title}</span>
-    <i>${icon(glyph)}</i><strong>${value}</strong><small>${hint}</small></button>`;
+    ${illustration(glyph)}<strong>${value}</strong><small>${hint}</small></button>`;
 }
 function overview() {
   const rows = scoped();
@@ -204,33 +209,60 @@ function overview() {
   const sites = $('site').value ? 1 : locations.length;
   const reporting = rows.filter(d => status(d) !== 'stale' && Array.isArray(d.latest.ports)).length;
   $('metrics').innerHTML =
-    metric('','Managed switches',rows.length,sites + (sites === 1 ? ' site' : ' sites'),'accent','switch') +
-    metric('online','Online',count.online,count.pending + ' pending','online','check') +
+    metric('','Managed switches',rows.length,'Across ' + sites + (sites === 1 ? ' site' : ' sites'),'accent','switch') +
+    metric('online','Online',count.online,count.pending ? count.pending + ' pending' : rows.length + ' managed in total','online','check') +
     metric('attention','Needs attention',count.partial + count.stale + count.error,
       count.error + (count.error === 1 ? ' error' : ' errors') + ' · ' + count.partial + ' partial · ' + count.stale + ' stale','attention','warning') +
     metric('connected','Connected ports',reporting ? links.filter(({p})=>connected(p)).length : '—',
-      reporting ? 'Of ' + links.length + ' reported' : 'No port data','accent','ports');
+      reporting ? links.length + ' reported' : 'No port data','accent','ports');
+  const segmented = states.filter(([,n])=>n).length>1;
   let sum = 0;
   const arcs = states.map(([key,n]) => {
     const length = rows.length ? n * 100 / rows.length : 0;
+    const gap = segmented ? Math.min(.85,length/4) : 0;
     const arc = `<circle class="${key}" cx="60" cy="60" r="50" pathLength="100"
-      stroke="var(--tone)" stroke-dasharray="${length} ${100-length}" stroke-dashoffset="-${sum}"/>`;
+      stroke="var(--tone)" stroke-dasharray="${length-gap} ${100-length+gap}" stroke-dashoffset="-${sum+gap/2}"/>`;
     sum += length;
     return n ? arc : '';
   });
   $('distribution').innerHTML = `<div class="ring">
-    <svg viewBox="0 0 120 120" fill="none" stroke-width="12" aria-hidden="true">
+    <svg viewBox="0 0 120 120" fill="none" stroke-width="10" aria-hidden="true">
     <circle cx="60" cy="60" r="50" stroke="#272c34"/>${arcs.join('')}</svg>
-    <div><strong>${rows.length}</strong><small>Devices</small></div></div>
+    <div><strong>${rows.length ? Math.round(100*count.online/rows.length)+'%' : '—'}</strong><small>Online</small></div></div>
     <div id="breakdown">${states.map(([key,n]) => `<button data-filter="${key}">${badge(key)}<b>${n}</b></button>`).join('')}</div>`;
 }
 function empty(glyph,heading,text,action='') {
   return `<div class="empty">${icon(glyph)}<b>${heading}</b><p>${escapeText(text)}</p>${action}</div>`;
 }
+let stacked = false;
+function drawActivity(buckets,hours,peak) {
+  const area = $('activity');
+  const toggle = $('chart-type');
+  toggle.disabled = false;
+  toggle.title = stacked ? 'Show trend' : 'Show stacked bars';
+  toggle.setAttribute('aria-label',toggle.title);
+  toggle.innerHTML = icon(stacked ? 'activity' : 'bars');
+  toggle.onclick = () => {
+    stacked = !stacked;
+    drawActivity(buckets,hours,peak);
+  };
+  area.innerHTML = pollPlot(buckets,hours,stacked,peak);
+  const read = el => {
+    area.querySelector('.legend').hidden = !!el;
+    $('readout').hidden = !el;
+    $('readout').textContent = el?.getAttribute('aria-label') || '';
+  };
+  area.querySelectorAll('button').forEach(el => {
+    el.onfocus = el.onmouseenter = el.onclick = () => read(el);
+    el.onblur = el.onmouseleave = () => read(null);
+  });
+}
 async function activity() {
   const id = ++graphId;
   const area = $('activity');
   const noData = empty('activity','No polls in this period','The chart fills in as switches report.');
+  $('chart-type').disabled = true;
+  $('chart-type').onclick = null;
   if (!scoped().length) {area.innerHTML = noData;return}
   const hours = $('range').value;
   const params = new URLSearchParams({hours,site:$('site').value});
@@ -239,33 +271,7 @@ async function activity() {
     if (id !== graphId || !data) return;
     const peak = Math.max(...data.buckets.map(b => b.online+b.error+b.partial));
     if (!peak) {area.innerHTML = noData;return}
-    const top = 4 * Math.ceil(peak/4);
-    const keys = ['online','partial','error'];
-    const legend = keys.map(k=>`<span class="${k}">${labels[k]}</span>`).join('');
-    const time = stamp => new Date(stamp * 1000).toLocaleString([],hours === '168'
-      ? {weekday:'short',hour:'numeric'} : {hour:'2-digit',minute:'2-digit'});
-    const buttons = data.buckets.map(b => {
-      let y = top;
-      const parts = keys.map(k => {
-        y -= b[k];
-        return `<rect y="${y}" width="1" height="${b[k]}" class="${k}" fill="var(--tone)"/>`;
-      });
-      const tip = `${time(b.start)} · ${b.online} online · ${b.partial} partial · ${b.error} errors`;
-      return `<button aria-label="${escapeText(tip)}"><svg viewBox="0 0 1 ${top}" preserveAspectRatio="none">${parts.join('')}</svg></button>`;
-    });
-    area.innerHTML = `<div class="legend">${legend}</div><div id="readout" hidden></div>
-      <div class="plot"><div class="grid">${[4,3,2,1,0].map(i=>`<span><small>${(top*i/4).toLocaleString('en',{notation:'compact'})}</small></span>`).join('')}</div>
-      <div class="bars">${buttons.join('')}</div></div>
-      <div class="axis">${[0,6,12,18].map(i=>`<span>${time(data.buckets[i].start)}</span>`).join('')}<span>Now</span></div>`;
-    const read = el => {
-      area.querySelector('.legend').hidden = !!el;
-      $('readout').hidden = !el;
-      $('readout').textContent = el?.getAttribute('aria-label') || '';
-    };
-    area.querySelectorAll('button').forEach(el => {
-      el.onfocus = el.onmouseenter = el.onclick = () => read(el);
-      el.onblur = el.onmouseleave = () => read(null);
-    });
+    drawActivity(data.buckets,hours,peak);
   } catch(e) {
     if (id === graphId) area.innerHTML = empty('warning','Chart unavailable',e.message);
   }
@@ -292,9 +298,9 @@ function table(headers,rows,sortable=false) {
     if (!sortable) return '<th>'+title+'</th>';
     const active = i === sort;
     const direction = ascending ? 'ascending' : 'descending';
-    return `<th aria-sort="${active ? direction : 'none'}"><button data-sort="${i}">${title}${active ? ascending ? ' ↑' : ' ↓' : ''}</button></th>`;
+    return `<th aria-sort="${active ? direction : 'none'}"><button data-sort="${i}">${title}${icon(active ? ascending ? 'up' : 'down' : 'sort')}</button></th>`;
   });
-  const body = rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>');
+  const body = rows.map(row=>'<tr>'+row.map((cell,i)=>`<td data-column="${headers[i]}">${cell}</td>`).join('')+'</tr>');
   return '<div class="scroll"><table><thead><tr>'+heading.join('')+'</tr></thead><tbody>'+body.join('')+'</tbody></table></div>';
 }
 const collator = new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
@@ -325,6 +331,17 @@ function drawTable() {
   if (sort >= 0) rows = [...rows].sort((a,b) => (ascending ? 1 : -1) *
     collator.compare(values(a)[sort] ?? '',values(b)[sort] ?? ''));
   if (offset >= rows.length) offset = 0;
+  $('list').dataset.view = page;
+  $('mobile-sort').hidden = !rows.length;
+  if ($('order').dataset.page !== page) {
+    $('order').dataset.page = page;
+    $('order').replaceChildren(new Option('Sort by','-1'),...headers.map((h,i)=>new Option(h,String(i))));
+  }
+  $('order').value = String(sort);
+  $('direction').disabled = sort < 0;
+  $('direction').innerHTML = icon(ascending ? 'up' : 'down');
+  $('direction').setAttribute('aria-label',ascending ? 'Sort descending' : 'Sort ascending');
+  $('result-count').textContent = rows.length.toLocaleString();
   $('pagination').hidden = !rows.length;
   $('total').textContent = `${offset+1}–${Math.min(offset+pageSize,rows.length)} of ${rows.length}`;
   $('prev').disabled = !offset;
@@ -392,7 +409,7 @@ function navigate(next,filter='') {
   $('search').value = '';
   $('site').disabled = page === 'audit' || directoryPages.includes(page);
   $('site').parentElement.hidden = $('site').disabled;
-  $('title').textContent = titles[page];
+  $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[page];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
     b.classList.toggle('active',b.dataset.page === page);
@@ -442,6 +459,7 @@ function showPorts(list) {
     group.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
     btn.setAttribute('aria-pressed','true');
     const p = list[btn.dataset.port];
+    group.dataset.selected = p.port;
     $('port-info').textContent = [p.port,p.state,p.speed,p.vlan && 'VLAN '+p.vlan,p.description].filter(Boolean).join(' · ');
   };
 }
@@ -455,6 +473,7 @@ async function inspect(id) {
     $('inspection').textContent = 'Loading…';
     message('detail-error');
     $('detail').showModal();
+    $('detail').scrollTop = 0;
   }
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
@@ -469,11 +488,11 @@ async function inspect(id) {
     const facts = {'Status':labels[status(d)],'Platform':platforms[d.platform],'Release':v.release,
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
-    const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${escapeText(val)}</dd></div>`);
-    const board = list?.length ? `<div id="ports">${list.map((p,i) =>
+    const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
+    const board = list?.length ? `<div class="port-panel"><div class="port-caption"><b>${list.filter(connected).length} of ${list.length} connected</b><small>Report order</small></div><div id="ports">${list.map((p,i) =>
       `<button class="${connected(p) ? 'connected' : 'unknown'}" data-port="${i}" aria-pressed="false"
         aria-label="${escapeText(p.port+' '+p.state)}" title="${escapeText(p.port+' · '+p.state)}">${i+1}</button>`).join('')}</div>
-      <p id="port-info">Select a cell to inspect its link. Cells follow report order.</p>` +
+      <p id="port-info">Select a port to see link details.</p></div>` +
       table(['Interface','Description','Link','VLAN','Speed'],list.map(p=>[
         escapeText(p.port),escapeText(p.description),linkBadge(p),escapeText(p.vlan),escapeText(p.speed)
       ])) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
@@ -482,9 +501,15 @@ async function inspect(id) {
     ])) : '<p>Waiting for the first poll.</p>';
     const markup = '<dl>'+summary.join('')+'</dl><h3>Interfaces</h3>'+board+'<h3>Recent polls</h3>'+log;
     if (lastInspection !== markup) {
+      const activePort = $('ports')?.dataset.selected;
+      const scroll = Array.from($('inspection').querySelectorAll('.scroll'),el=>[el.scrollLeft,el.scrollTop]);
       $('inspection').innerHTML = markup;
       lastInspection = markup;
       showPorts(list);
+      if (activePort) $('ports')?.children[list.findIndex(p=>p.port===activePort)]?.click();
+      $('inspection').querySelectorAll('.scroll').forEach((el,i)=>{
+        if (scroll[i]) el.scrollTo(...scroll[i]);
+      });
     }
     message('detail-error');
   } catch(e) {
@@ -550,6 +575,8 @@ $('site').onchange = () => {
   render();
 };
 $('search').oninput = $('state').onchange = () => {offset=0;drawTable()};
+$('order').onchange = () => {sort=Number($('order').value);ascending=true;offset=0;drawTable()};
+$('direction').onclick = () => {ascending=!ascending;offset=0;drawTable()};
 $('prev').onclick = () => {offset -= pageSize;drawTable()};
 $('next').onclick = () => {offset += pageSize;drawTable()};
 $('shell').addEventListener('click',e => {
@@ -655,8 +682,9 @@ function drawDirectory() {
   $('create').onclick = () => isSites ? editSite() : isOrgs ? editOrg() : editMember();
   const grid = entries.map((row,i) => {
     const name = escapeText(row.name || row.username);
-    const action = (key,title) => `<button data-entry="${i}" data-action="${key}">${title}</button>`;
-    const symbol = isSites ? 'pin' : isOrgs ? 'building' : 'user';
+    const action = (key,title) => `<button data-entry="${i}" data-action="${key}">${title}${['open','switch'].includes(key)?icon('arrow'):''}</button>`;
+    const art = isSites || isOrgs ? illustration(isSites ? 'location' : 'building') : '';
+    const mark = isSites || isOrgs ? '' : icon('user');
     let body, actions;
     if (isSites) {
       const local = devices.filter(d=>d.site===row.name);
@@ -674,7 +702,7 @@ function drawDirectory() {
       body = '<p>'+ (row.role==='admin' ? 'Administrator' : 'Viewer') +' · '+escapeText(row.site || 'All sites')+'</p>';
       actions = action('edit','Edit access')+action('revoke','Revoke');
     }
-    return `<article class="panel entry"><h2>${icon(symbol)}${name}</h2>${body}<div class="actions">${actions}</div></article>`;
+    return `<article class="panel entry ${art?'illustrated':''}">${art}<h2>${mark}${name}</h2>${body}<div class="actions">${actions}</div></article>`;
   });
   $('directory').innerHTML = '<p>'+escapeText(description)+'</p>'+(grid.length
     ? '<div class="directory-grid">'+grid.join('')+'</div>'

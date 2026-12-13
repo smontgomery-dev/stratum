@@ -105,10 +105,10 @@ def test_web(client):
     page = client.get("/")
     assert page.status_code == 200
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
-    js = client.get("/app.js").text
+    js = client.get("/app.js").text + client.get("/visuals.js").text
     assert client.get("/style.css").status_code == 200
-    refs = set(re.findall(r"\$\('([a-z]+)'\)", js))
-    assert refs <= set(re.findall(r'id="([a-z]+)"', page.text + js))
+    refs = set(re.findall(r"\$\('([a-z-]+)'\)", js))
+    assert refs <= set(re.findall(r'id="([a-z-]+)"', page.text + js))
     assert "/devices" in client.get("/openapi.json").json()["paths"]
     assert client.get("/health").json()["ready"]
 
@@ -134,11 +134,22 @@ def test_relative_assets(client, monkeypatch, tmp_path):
     assets = set(re.findall(r'(?:src|href)="(\./[^"]+)"', page))
     css = client.get("/style.css").text
     assets.update(re.findall(r'url\("([^"]+)"\)', css))
-    assert assets == {"./stratum.png", "./style.css", "./app.js", "./fabric.svg"}
+    assert assets == {
+        "./stratum.png",
+        "./style.css",
+        "./app.js",
+        "./visuals.js",
+        "./fabric.svg",
+        "./inter.woff2",
+    }
     for asset in assets:
         assert urljoin("/console/", asset) == "/console/" + asset[2:]
         assert client.get(asset[1:]).status_code == 200
     assert client.get("/fabric.svg").headers["content-type"] == "image/svg+xml"
+    font = client.get("/inter.woff2")
+    assert font.content.startswith(b"wOF2")
+    assert font.headers["content-type"] == "font/woff2"
+    assert "SIL Open Font License" in client.get("/INTER-LICENSE.txt").text
 
 
 def test_activity(client, monkeypatch):

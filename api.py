@@ -62,6 +62,11 @@ def script():
     return FileResponse(ASSETS / "app.js", media_type="application/javascript")
 
 
+@app.get("/visuals.js", include_in_schema=False)
+def visuals():
+    return FileResponse(ASSETS / "visuals.js", media_type="application/javascript")
+
+
 @app.get("/style.css", include_in_schema=False)
 def style():
     return FileResponse(ASSETS / "style.css", media_type="text/css")
@@ -75,6 +80,16 @@ def logo():
 @app.get("/fabric.svg", include_in_schema=False)
 def fabric():
     return FileResponse(ASSETS / "fabric.svg", media_type="image/svg+xml")
+
+
+@app.get("/inter.woff2", include_in_schema=False)
+def console_font():
+    return FileResponse(ASSETS / "inter.woff2", media_type="font/woff2")
+
+
+@app.get("/INTER-LICENSE.txt", include_in_schema=False)
+def font_license():
+    return FileResponse(ASSETS / "INTER-LICENSE.txt", media_type="text/plain")
 
 
 @app.get("/health")
