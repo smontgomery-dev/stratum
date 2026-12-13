@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stratum}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: stratum}
+  template:
+    metadata:
+      labels: {app: stratum}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      containers:
+      - name: api
+        image: stratum:local
+        envFrom: [{secretRef: {name: stratum}}]
+        ports: [{containerPort: 8000}]
+        readinessProbe: {httpGet: {path: /health, port: 8000}}
+        livenessProbe: {tcpSocket: {port: 8000}}
+        startupProbe: {httpGet: {path: /health, port: 8000}, failureThreshold: 30}
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: "2", memory: 1Gi}
+      - name: worker
+        image: stratum:local
+        command: ["python","poll.py"]
+        envFrom: [{secretRef: {name: stratum}}]
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: "1", memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: stratum}
+spec:
+  selector: {app: stratum}
+  ports: [{port: 80, targetPort: 8000}]

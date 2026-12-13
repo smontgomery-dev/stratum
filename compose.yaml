@@ -1,0 +1,27 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+    environment: &common
+      MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:-}
+      LOCAL_HTTP: ${LOCAL_HTTP:-1}
+      STRATUM_KEY: ${STRATUM_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
+    volumes: ["data:/state"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["python","poll.py"]
+    environment: *common
+    volumes: ["data:/state"]
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  data: {}

@@ -1,0 +1,7 @@
+.deps/
+.env
+state/
+*.db*
+__pycache__/
+.*_cache/
+.venv/

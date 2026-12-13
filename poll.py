@@ -1,0 +1,93 @@
+import asyncio
+import json
+import logging
+import os
+import secrets
+
+import httpx
+
+from db import engine, init, now, run, vault
+from drivers import Monitor, Nexus
+
+
+def claim():
+    with engine.begin() as c:
+        t = now()
+        token = secrets.token_hex()
+        return (
+            run(
+                c,
+                """UPDATE devices SET lease=:k,until_at=:u WHERE id=(
+ SELECT id FROM devices WHERE due<=:t AND until_at<=:t ORDER BY due,id LIMIT 1)
+ AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease""",
+                k=token,
+                u=t + 60,
+                t=t,
+            )
+            .mappings()
+            .first()
+        )
+
+
+def record(d, result):
+    t = now()
+    result["stamp"] = t
+    payload = json.dumps(result)
+    with engine.begin() as c:
+        if run(
+            c,
+            "UPDATE devices SET lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
+            due=t + max(30, int(os.getenv("INTERVAL", "120"))),
+            p=payload,
+            i=d["id"],
+            k=d["lease"],
+        ).rowcount:
+            run(c, "INSERT INTO samples VALUES(:i,:t,:p)", i=d["id"], t=t, p=payload)
+            run(
+                c,
+                "DELETE FROM samples WHERE device=:i AND stamp<:cut",
+                i=d["id"],
+                cut=t - 604800,
+            )
+
+
+async def once(driver: Monitor):
+    d = await asyncio.to_thread(claim)
+    if not d:
+        return False
+    try:
+        credentials = json.loads(vault().decrypt(d["secret"].encode()))
+        result = await asyncio.wait_for(driver.collect(d["address"], *credentials), 25)
+    except httpx.HTTPStatusError as e:
+        result = dict(status="error", reason=f"HTTP {e.response.status_code}")
+    except (TimeoutError, httpx.TimeoutException):
+        result = dict(status="error", reason="Timeout")
+    except httpx.RequestError:
+        result = dict(status="error", reason="Connection or TLS failure")
+    except PermissionError:
+        result = dict(status="error", reason="Outside permitted ranges")
+    except Exception:
+        result = dict(
+            status="error", reason="Check credential key and NX-API response format"
+        )
+    await asyncio.to_thread(record, d, result)
+    return True
+
+
+async def worker():
+    while True:
+        try:
+            if await once(Nexus()):
+                continue
+        except Exception:
+            logging.error("Polling failed. Check database and worker configuration.")
+        await asyncio.sleep(3)
+
+
+async def main():
+    init()
+    await asyncio.gather(*(worker() for _ in range(4)))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

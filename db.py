@@ -1,0 +1,92 @@
+import getpass
+import hashlib
+import os
+import secrets
+import time
+from pathlib import Path
+
+from cryptography.fernet import Fernet
+from sqlalchemy import create_engine, text
+
+root = Path(os.getenv("STATE", "state"))
+root.mkdir(exist_ok=True)
+engine = create_engine(
+    os.getenv("DATABASE_URL", f"sqlite:///{root}/stratum.db"), pool_pre_ping=True
+)
+
+
+def now() -> int:
+    return int(time.time())
+
+
+def run(c, q, **kw):
+    return c.execute(text(q), kw)
+
+
+def vault():
+    key = os.getenv("STRATUM_KEY") or (root / "key").read_text().strip()
+    return Fernet(key.encode())
+
+
+def digest(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    return (
+        salt
+        + "."
+        + hashlib.scrypt(
+            password.encode(), salt=salt.encode(), n=32768, r=8, p=3, maxmem=67108864
+        ).hex()
+    )
+
+
+def init():
+    if engine.dialect.name == "postgresql" and not os.getenv("STRATUM_KEY"):
+        raise RuntimeError("PostgreSQL requires a shared STRATUM_KEY")
+    if os.getenv("KUBERNETES_SERVICE_HOST") and engine.dialect.name != "postgresql":
+        raise RuntimeError("Configure PostgreSQL before starting Stratum in Kubernetes")
+    with engine.begin() as c:
+        if engine.dialect.name == "postgresql":
+            run(c, "SELECT pg_advisory_xact_lock(712341)")
+        run(c, "CREATE TABLE IF NOT EXISTS migrations(version TEXT PRIMARY KEY)")
+        for f in sorted(Path(__file__).parent.glob("[0-9][0-9][0-9].sql")):
+            if run(
+                c, "SELECT version FROM migrations WHERE version=:v", v=f.name
+            ).first():
+                continue
+            for sql in f.read_text().split(";"):
+                if sql.strip():
+                    run(c, sql)
+            run(c, "INSERT INTO migrations VALUES(:v)", v=f.name)
+        if not os.getenv("STRATUM_KEY") and not (root / "key").exists():
+            if run(c, "SELECT id FROM devices LIMIT 1").first():
+                raise RuntimeError("Restore encryption key")
+            with (root / "key").open("x") as out:
+                out.write(Fernet.generate_key().decode())
+            (root / "key").chmod(0o600)
+        vault()
+
+
+if __name__ == "__main__":
+    import sys
+
+    init()
+    if len(sys.argv) == 3:
+        name, role = sys.argv[1:]
+        password = getpass.getpass("New password (14+ characters): ")
+        if len(password) < 14 or role not in ("admin", "viewer"):
+            raise SystemExit("Invalid password or role")
+        with engine.begin() as c:
+            run(
+                c,
+                "INSERT INTO users VALUES(:n,:d,:r) ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role",
+                n=name,
+                d=digest(password),
+                r=role,
+            )
+            run(c, "DELETE FROM sessions WHERE owner=:n", n=name)
+            run(
+                c,
+                "INSERT INTO audit VALUES(:t,'local','set account',:n)",
+                t=now(),
+                n=name,
+            )

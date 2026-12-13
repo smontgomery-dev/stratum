@@ -1,0 +1,22 @@
+# Feature status
+|Scope|Evidence|
+|---|---|
+|Accounts, roles, sessions, audit, inventory, migrations|Implemented and exercised with SQLite|
+|NX-API CLI, show version, show interface status, poll history and leases|Tested with simulated devices only|
+|Dark console, search, site filter, port table, recent history, fullscreen|Implemented, static and API checks only|
+|Compose, PostgreSQL, Kubernetes, Helm|In development, runtime validation outstanding|
+|Hardware health, counters, topology, endpoints, alerts, assurance, distributed operations|Planned|
+|ChangeGuard, backups of switch configurations, rollback, SSH, vPC and EVPN/VXLAN orchestration|Planned. No write or terminal operations available|
+|Other vendors, SSH fallback, DME, SNMP, XML, configuration management|Unsupported in this build|
+
+## Physical validation matrix
+No physical device has been validated. The driver attempts only structured CLI reads and makes no licensing or hardware capability claims.
+
+|Priority|Target|Release gates|
+|---|---|---|
+|1|3172PQ|Check installed image support first. Capture sanitized success and denial results for supported 7.x and 9.3.x images|
+|2|Other 3000 and 3100|Verify per SKU and release|
+|3|9000, 9300, 9500, 9000v|Check supported 9.3.x and 10.x images independently|
+|4|5000, 5600, 6000, 7000, 7700|Confirm NX-API HTTPS availability before any tests|
+
+The [Nexus 3000 sandbox guide](https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus3000/sw/programmability/93x/guide/b-cisco-nexus-3000-series-nx-os-programmability-guide-93x/b-cisco-nexus-3000-series-nx-os-programmability-guide-93x_chapter_0100101.html) describes structured CLI limitations. Cross-family examples establish a candidate response shape only.

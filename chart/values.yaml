@@ -1,0 +1,3 @@
+image: stratum:local
+existingSecret: stratum
+replicas: 1

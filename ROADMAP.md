@@ -1,0 +1,105 @@
+# Stratum roadmap
+
+## Delivery gates
+
+1. Run fresh and upgrade migrations on SQLite and PostgreSQL. Verify session revocation, secret handling, concurrent leases, Compose restart and recovery. Validate the 3172PQ with a read-only lab account.
+2. Add credential rotation and retirement, counter deltas with reset detection, hardware sensors and endpoint aging. Compare rates with lab readings. Benchmark retention before adding TimescaleDB.
+3. Resolve LLDP and CDP links by chassis and port. Replay asymmetric and expired links. Require evidence for path hops. Isolate and audit terminal access.
+4. Encrypt archives and test restore first. Require immutable plans, review, maintenance windows, preflight and lab rollback evidence before enabling separate write workers.
+5. Exercise peer loss and abort unsafe paired changes in simulation.
+6. Reconcile observed VRFs, routing and VNIs before adding intent. Validate staged deployments in an isolated fabric.
+7. Test organization boundaries across API, queues and storage. Verify alert deduplication, retries and collector recovery during partitions.
+8. Benchmark sustained polling load. Test eviction, database failover and disaster restoration. Publish measured limits and offline deployment instructions.
+
+Require tests, lint, type checks, deployment checks and a status update at each gate.
+
+Develop the platform incrementally using production-quality implementation standards.
+
+## Phase 1: Foundation
+
+- Repository architecture.
+- Docker deployment.
+- Database models.
+- Authentication.
+- RBAC.
+- Application branding.
+- Navigation.
+- Device inventory.
+- Cisco NX-API integration.
+- Device capability detection.
+
+## Phase 2: Monitoring and Visibility
+
+- Device polling.
+- Historical telemetry.
+- Hardware health.
+- Interface visualization.
+- Port analytics.
+- Client discovery.
+- Network dashboard.
+
+## Phase 3: Topology and Troubleshooting
+
+- CDP and LLDP discovery.
+- Physical topology.
+- Logical topology.
+- Historical topology.
+- Path Explorer.
+- Browser-based SSH terminal.
+
+## Phase 4: Configuration Management
+
+- Configuration backups.
+- Configuration history.
+- Configuration diffs.
+- Configuration drift.
+- ChangeGuard.
+- Approval workflows.
+- Checkpoint and rollback.
+- Individual interface management.
+- VLAN management.
+
+## Phase 5: Advanced Switching
+
+- Port-channel orchestration.
+- vPC monitoring.
+- vPC configuration wizard.
+- Spanning-tree management.
+- Multi-device configuration workflows.
+
+## Phase 6: Routing and Fabric Orchestration
+
+- VRF management.
+- Routing protocol visibility.
+- Routing configuration.
+- EVPN/VXLAN visibility.
+- Fabric discovery.
+- Fabric designer.
+- Tenant provisioning.
+- Coordinated fabric deployment.
+
+## Phase 7: Enterprise Operations
+
+- Automation workflows.
+- Centralized logging.
+- Alerting.
+- Advanced analytics.
+- Compliance.
+- Reports.
+- Distributed collectors.
+
+## Phase 8: Enterprise Scalability
+
+- Kubernetes deployments.
+- Helm charts.
+- High availability.
+- Performance testing.
+- Security hardening.
+- Disaster recovery testing.
+- Production deployment documentation.
+
+Each phase must produce working, testable functionality.
+
+Do not prioritize visual mockups over actual backend functionality.
+
+---

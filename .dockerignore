@@ -1,0 +1,8 @@
+**
+!*.py
+!*.sql
+!requirements.txt
+!index.html
+!style.css
+!app.js
+!stratum.png

@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stratum · Network operations</title>
+<link rel="icon" type="image/png" href="/stratum.png">
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<form id="login" class="panel">
+<strong class="brand"><img src="/stratum.png" alt="" width="68" height="64">STRATUM</strong>
+<h1>Network operations</h1>
+<label>Username<input required name="username" autocomplete="username"></label>
+<label>Password<input required type="password" name="password" autocomplete="current-password"></label>
+<button class="primary">Sign in</button></form>
+<section id="shell" hidden>
+<aside>
+<strong class="brand"><img src="/stratum.png" alt="" width="48" height="45">STRATUM</strong>
+<small>OPERATIONS</small><button id="fleet">▦　Inventory</button><button id="logs">≡　Audit log</button><footer><p id="identity"></p><button id="logout">Sign out</button></footer></aside>
+<main><header><button id="menu" aria-label="Toggle sidebar">☰</button><span>Workspace　 /　 <b id="page">Inventory</b></span><em>Monitoring only</em><button id="noc">Full screen</button></header>
+<div id="inventory"><div class="row"><h1>Switch inventory</h1><button class="primary" id="add">＋ Add switch</button></div>
+<div id="metrics"></div>
+<div class="row"><input id="search" placeholder="Search switches or addresses　 /" aria-label="Search switches"><select id="site" aria-label="Site"></select><span id="updated"></span></div>
+<div class="panel" id="list"></div><div id="detail"></div></div>
+<div id="audit" hidden><h1>Audit log</h1><div class="panel" id="events"></div></div></main></section>
+<dialog id="modal"><form id="enroll"><h2>Add switch</h2><p>Cisco NX-OS · HTTPS / 443</p>
+<label>Device name<input name="name" required pattern="[a-zA-Z0-9_.\-]{1,64}"></label>
+<label>Management IPv4<input name="address" required></label><label>Site<input name="site" required></label>
+<label>Read-only username<input name="username" required autocomplete="off"></label><label>Switch password<input type="password" name="password" required autocomplete="new-password"></label>
+<div class="row"><button type="button" id="cancel">Cancel</button><button class="primary">Save and poll</button></div><output></output></form></dialog>
+<div id="notice" role="alert" hidden></div></body></html>
