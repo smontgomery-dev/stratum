@@ -46,14 +46,14 @@ class Nexus:
         ) as client:
 
             async def show(command):
-                payload = dict(
-                    version="1.0",
-                    type="cli_show",
-                    chunk="0",
-                    sid="1",
-                    input=command,
-                    output_format="json",
-                )
+                payload = {
+                    "version": "1.0",
+                    "type": "cli_show",
+                    "chunk": "0",
+                    "sid": "1",
+                    "input": command,
+                    "output_format": "json",
+                }
                 response = await client.post(
                     f"https://{address}/ins", json={"ins_api": payload}
                 )
@@ -61,14 +61,14 @@ class Nexus:
                 return body(response.json())
 
             v = await show("show version")
-            result: dict = dict(
-                status="online",
-                model=v.get("chassis_id") or v.get("chassis_id_str"),
-                release=v.get("kickstart_ver_str") or v.get("sys_ver_str"),
-                serial=v.get("proc_board_id"),
-                hostname=v.get("host_name"),
-                ports=None,
-            )
+            result: dict = {
+                "status": "online",
+                "model": v.get("chassis_id") or v.get("chassis_id_str"),
+                "release": v.get("kickstart_ver_str") or v.get("sys_ver_str"),
+                "serial": v.get("proc_board_id"),
+                "hostname": v.get("host_name"),
+                "ports": None,
+            }
             try:
                 rows = (await show("show interface status"))["TABLE_interface"][
                     "ROW_interface"
@@ -76,13 +76,13 @@ class Nexus:
                 if isinstance(rows, dict):
                     rows = [rows]
                 result["ports"] = [
-                    dict(
-                        port=r["interface"],
-                        state=r["state"],
-                        speed=r.get("speed"),
-                        vlan=r.get("vlan"),
-                        description=r.get("name"),
-                    )
+                    {
+                        "port": r["interface"],
+                        "state": r["state"],
+                        "speed": r.get("speed"),
+                        "vlan": r.get("vlan"),
+                        "description": r.get("name"),
+                    }
                     for r in rows
                 ]
             except (ValueError, KeyError, TypeError, IndexError, httpx.HTTPError):

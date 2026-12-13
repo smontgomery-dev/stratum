@@ -6,6 +6,8 @@ import threading
 from collections import deque
 from contextlib import asynccontextmanager
 from ipaddress import IPv4Address
+from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -24,6 +26,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Stratum", lifespan=lifespan, docs_url=None, redoc_url=None)
+ASSETS = Path(__file__).resolve().parent
 attempts: deque[int] = deque()
 lock = threading.Lock()
 
@@ -45,22 +48,32 @@ async def protect(request: Request, call_next):
 
 @app.get("/", include_in_schema=False)
 def home():
-    return FileResponse("index.html")
+    return FileResponse(ASSETS / "index.html")
+
+
+@app.get("/index.html", include_in_schema=False)
+def index():
+    return home()
 
 
 @app.get("/app.js", include_in_schema=False)
 def script():
-    return FileResponse("app.js", media_type="application/javascript")
+    return FileResponse(ASSETS / "app.js", media_type="application/javascript")
 
 
 @app.get("/style.css", include_in_schema=False)
 def style():
-    return FileResponse("style.css", media_type="text/css")
+    return FileResponse(ASSETS / "style.css", media_type="text/css")
 
 
 @app.get("/stratum.png", include_in_schema=False)
 def logo():
-    return FileResponse("stratum.png", media_type="image/png")
+    return FileResponse(ASSETS / "stratum.png", media_type="image/png")
+
+
+@app.get("/fabric.svg", include_in_schema=False)
+def fabric():
+    return FileResponse(ASSETS / "fabric.svg", media_type="image/svg+xml")
 
 
 @app.get("/health")
@@ -91,10 +104,16 @@ def who(request: Request):
     return dict(row)
 
 
-def admin(user=Depends(who)):
+CurrentUser = Annotated[dict, Depends(who)]
+
+
+def admin(user: CurrentUser):
     if user["role"] != "admin":
         raise HTTPException(403, "Administrator required")
     return user["name"]
+
+
+AdminName = Annotated[str, Depends(admin)]
 
 
 class Credentials(BaseModel):
@@ -160,7 +179,7 @@ def login(data: Credentials, response: Response):
 
 
 @app.post("/logout")
-def logout(request: Request, response: Response, user=Depends(who)):
+def logout(request: Request, response: Response, user: CurrentUser):
     with engine.begin() as c:
         run(
             c,
@@ -173,20 +192,58 @@ def logout(request: Request, response: Response, user=Depends(who)):
 
 
 @app.get("/inventory")
-def inventory(user=Depends(who)):
+def inventory(user: CurrentUser):
     with engine.connect() as c:
         rows = run(
             c,
             "SELECT id,name,address,site,latest,due,until_at FROM devices ORDER BY name",
         ).mappings()
-        return dict(
-            user=user,
-            devices=[dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
+        return {
+            "user": user,
+            "enrollment_enabled": bool(os.getenv("MANAGEMENT_CIDRS", "").strip()),
+            "devices": [dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
+        }
+
+
+@app.get("/activity")
+def activity(user: CurrentUser, hours: int = 1, site: str = ""):
+    """Count poll results in 24 equal intervals, oldest first, including empty intervals."""
+    if hours not in (1, 24, 168):
+        raise HTTPException(422, "Choose 1, 24 or 168 hours")
+    end = now() + 1
+    start = end - 3600 * hours
+    width = (end - start) // 24
+    buckets = [
+        {"start": start + i * width, "online": 0, "partial": 0, "error": 0}
+        for i in range(24)
+    ]
+    # Group on the server so the dashboard never downloads historic interface lists.
+    result = (
+        "CAST(s.payload AS json)->>'status'"
+        if engine.dialect.name == "postgresql"
+        else "json_extract(s.payload, '$.status')"
+    )
+    with engine.connect() as c:
+        rows = run(
+            c,
+            f"""SELECT (s.stamp - :start) / :width, {result}, COUNT(*)
+                FROM samples s JOIN devices d ON d.id = s.device
+                WHERE s.stamp >= :start AND s.stamp < :end
+                AND (:site = '' OR d.site = :site)
+                GROUP BY 1, 2""",
+            start=start,
+            width=width,
+            end=end,
+            site=site,
         )
+        for index, status, count in rows:
+            if status in ("online", "partial", "error"):
+                buckets[index][status] = count
+    return {"buckets": buckets}
 
 
 @app.post("/devices", status_code=201)
-def enroll(data: Device, actor=Depends(admin)):
+def enroll(data: Device, actor: AdminName):
     address = str(data.address)
     if not permitted(address):
         raise HTTPException(422, "Address outside MANAGEMENT_CIDRS")
@@ -214,7 +271,7 @@ def enroll(data: Device, actor=Depends(admin)):
 
 
 @app.post("/devices/{uid}/refresh")
-def refresh(uid: str, actor=Depends(admin)):
+def refresh(uid: str, actor: AdminName):
     with engine.begin() as c:
         if not run(
             c, "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t", i=uid, t=now()
@@ -225,7 +282,7 @@ def refresh(uid: str, actor=Depends(admin)):
 
 
 @app.get("/devices/{uid}/history")
-def history(uid: str, user=Depends(who)):
+def history(uid: str, user: CurrentUser):
     with engine.connect() as c:
         return [
             json.loads(r[0])
@@ -238,7 +295,7 @@ def history(uid: str, user=Depends(who)):
 
 
 @app.get("/audit")
-def audit(actor=Depends(admin)):
+def audit(actor: AdminName):
     with engine.connect() as c:
         return [
             dict(r)

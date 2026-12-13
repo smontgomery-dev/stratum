@@ -2,7 +2,7 @@ FROM python:3.12-slim
 WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state && chown stratum /state
-COPY api.py db.py poll.py drivers.py *.sql index.html style.css app.js stratum.png ./
+COPY api.py db.py poll.py drivers.py *.sql index.html style.css app.js stratum.png fabric.svg ./
 ENV STATE=/state
 USER 10001
 CMD ["python","-m","uvicorn","api:app","--host","0.0.0.0","--port","8000"]

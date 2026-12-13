@@ -59,17 +59,18 @@ async def once(driver: Monitor):
         credentials = json.loads(vault().decrypt(d["secret"].encode()))
         result = await asyncio.wait_for(driver.collect(d["address"], *credentials), 25)
     except httpx.HTTPStatusError as e:
-        result = dict(status="error", reason=f"HTTP {e.response.status_code}")
+        result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
     except (TimeoutError, httpx.TimeoutException):
-        result = dict(status="error", reason="Timeout")
+        result = {"status": "error", "reason": "Timeout"}
     except httpx.RequestError:
-        result = dict(status="error", reason="Connection or TLS failure")
+        result = {"status": "error", "reason": "Connection or TLS failure"}
     except PermissionError:
-        result = dict(status="error", reason="Outside permitted ranges")
-    except Exception:
-        result = dict(
-            status="error", reason="Check credential key and NX-API response format"
-        )
+        result = {"status": "error", "reason": "Outside permitted ranges"}
+    except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples
+        result = {
+            "status": "error",
+            "reason": "Check credential key and NX-API response format",
+        }
     await asyncio.to_thread(record, d, result)
     return True
 
@@ -79,8 +80,10 @@ async def worker():
         try:
             if await once(Nexus()):
                 continue
-        except Exception:
-            logging.error("Polling failed. Check database and worker configuration.")
+        except Exception:  # noqa: BLE001 - isolate failed jobs and retry after the lease
+            logging.getLogger(__name__).error(
+                "Polling failed. Check database and worker configuration."
+            )
         await asyncio.sleep(3)
 
 

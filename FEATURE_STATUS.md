@@ -1,9 +1,11 @@
 # Feature status
 |Scope|Evidence|
 |---|---|
-|Accounts, roles, sessions, audit, inventory, migrations|Implemented and exercised with SQLite|
+|Accounts, roles, sessions, audit, inventory, migrations, polling activity query|Exercised with isolated SQLite and PostgreSQL databases|
 |NX-API CLI, show version, show interface status, poll history and leases|Tested with simulated devices only|
-|Dark console, search, site filter, port table, recent history, fullscreen|Implemented, static and API checks only|
+|Sign-in, first enrollment, audit log, path-prefixed deployment|Exercised in headless Edge with an isolated API and SQLite|
+|Local read-only demo, site filters, interface inventory, command palette, report-order port grid|Tested with simulated devices in desktop and mobile layouts|
+|Dashboard status, polling activity, 15-second refresh, sortable tables and fullscreen|Implemented. No physical switch validation|
 |Compose, PostgreSQL, Kubernetes, Helm|In development, runtime validation outstanding|
 |Hardware health, counters, topology, endpoints, alerts, assurance, distributed operations|Planned|
 |ChangeGuard, backups of switch configurations, rollback, SSH, vPC and EVPN/VXLAN orchestration|Planned. No write or terminal operations available|

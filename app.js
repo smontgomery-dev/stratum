@@ -1,92 +1,574 @@
+'use strict';
+
 const $ = id => document.getElementById(id);
-let devices=[], selected='', admin=false, generation=0;
-const escapeText = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const icons = {
+  user: 'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  lock: 'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm1 0V7a5 5 0 0 1 10 0v3m-5 5v2',
+  eye: 'M2 12Q12-5 22 12 12 29 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  hidden: 'M3 3l18 18M10 5q7-1 12 7l-3 4M6 6l-4 6q6 9 15 6M9 10a3 3 0 0 0 4 4',
+  shield: 'M12 2Q7 5 3 5v5q0 8 9 12 9-4 9-12V5q-4 0-9-3ZM8 12l3 3 5-6',
+  arrow: 'M4 12h16m-7-7 7 7-7 7',
+  left: 'M15 6l-6 6 6 6',
+  right: 'M9 6l6 6-6 6',
+  dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  switch: 'M2 4h20v6H2zM2 14h20v6H2zM5 7h2m-2 10h2m9-10h.1m2.8 0h.1m-3 10h.1m2.8 0h.1',
+  ports: 'M3 5h18v12h-5v3H8v-3H3ZM7 8v3m3-3v3m4-3v3m3-3v3',
+  history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l4 2',
+  menu: 'M3 4h18v16H3zM9 4v16',
+  logout: 'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+  pin: 'M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  expand: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  sync: 'M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14A9 9 0 0 1 5 18l-2-3m0 6v-6h6',
+  plus: 'M5 12h14m-7-7v14',
+  close: 'M5 5l14 14M5 19 19 5',
+  check: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM7 12l4 4 6-8',
+  warning: 'M12 3 1.5 21h21ZM12 10v4m0 3v.1',
+  activity: 'M2 12h5l3-8 4 16 3-8h5'
+};
+function icon(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
+}
+document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon));
+const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
+  .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
-function report(err){
- if($('modal').open) return document.querySelector('output').textContent=err.message;
- $('notice').textContent=err.message;
- $('notice').hidden=false;
+const now = () => Date.now()/1000;
+const titles = {dashboard:'Dashboard', devices:'Devices', interfaces:'Interfaces', audit:'Audit log'};
+const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending'};
+let devices = [], admin = false, enrollmentEnabled = false, events = [], page = 'dashboard', selected = '';
+let offset = 0, sort = -1, ascending = true, epoch = 0, graphId = 0, detailId = 0;
+const pageSize = 20;
+
+function message(id, text = '') {
+  $(id).textContent = text;
+  $(id).hidden = !text;
 }
-window.addEventListener('unhandledrejection',e=>report(e.reason));
-async function api(path,data){
- const r=await fetch('/'+path,data?{method:'POST',headers:{'Content-Type':'application/json','X-Stratum':'1'},body:JSON.stringify(data)}:{});
- if(r.status===401 && path!=='login'){
-   if(!$('shell').hidden) location.reload();
-   return null;
- }
- if(!r.ok)throw Error((await r.json()).detail || 'Request failed');
- return r.json();
+function connection(state, text) {
+  $('connection').className = state;
+  $('connection').textContent = text;
 }
-function table(headers,rows){
- return '<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+async function api(path, data) {
+  if (location.protocol === 'file:') {
+    if (data || !window.previewData) throw Error('This action needs the Stratum server.');
+    return window.previewData(path);
+  }
+  const options = data ? {
+    method:'POST', headers:{'Content-Type':'application/json','X-Stratum':'1'}, body:JSON.stringify(data)
+  } : {};
+  let r;
+  try {
+    r = await fetch('./' + path, {...options, signal:AbortSignal.timeout(15000)});
+  } catch {
+    throw Error('Cannot reach the Stratum server. Check the connection and retry.');
+  }
+  if (r.status === 401 && path !== 'login') {
+    if (!$('shell').hidden) location.reload();
+    return null;
+  }
+  const body = await r.json().catch(() => null);
+  if (!r.ok || !body) {
+    throw Error(typeof body?.detail === 'string' ? body.detail : 'Stratum API unavailable. Check the server and URL.');
+  }
+  return body;
 }
-function status(d){
- if(!d.latest.stamp)return 'pending';
- if(d.due && Date.now()/1000>d.due+60)return 'stale';
- return d.latest.status;
+async function connect() {
+  if (location.protocol === 'file:') {
+    $('login').hidden = true;
+    $('local').hidden = false;
+    connection('offline', 'Preview only');
+    $('demo').onclick = () => {
+      $('demo').disabled = true;
+      const script = document.createElement('script');
+      script.src = './demo.js';
+      script.onload = () => {
+        $('simulation').hidden = false;
+        $('logout').hidden = true;
+        $('exit-demo').onclick = () => location.reload();
+        showConsole(window.previewData('inventory'));
+      };
+      script.onerror = () => {
+        $('demo').textContent = 'Demo unavailable · check demo.js';
+      };
+      document.head.append(script);
+    };
+    return;
+  }
+  try {
+    const result = await api('inventory');
+    if (result) showConsole(result);
+    connection('ready','Server connected');
+    $('credentials').disabled = false;
+  } catch (e) {
+    connection('offline','Server unavailable');
+    message('login-error',e.message);
+    setTimeout(() => {message('login-error');connect()}, 10000);
+  }
 }
-function draw(){
- const q=$('search').value.toLowerCase();
- const rows=devices.filter(d=>(!$('site').value||d.site===$('site').value)&&[d.site,d.name,d.address,d.latest.model,d.latest.release].join(' ').toLowerCase().includes(q));
- const count=s=>rows.filter(d=>status(d)===s).length;
- $('metrics').innerHTML=[['Switches',rows.length,''],['Online',count('online'),'online'],['Partial / stale',count('partial')+count('stale'),'partial'],['Poll errors',count('error'),'error']].map(([label,n,cls])=>'<article><span>'+label+'</span><b class="'+cls+'">'+n+'</b></article>').join('');
- $('list').innerHTML=rows.length?table(['Switch','State','Address','Site','Model','NX-OS','Last poll'],rows.map(d=>['<button data-id="'+d.id+'">'+escapeText(d.name)+'</button>','<span class="'+status(d)+'">● '+status(d)+'</span>',d.address,escapeText(d.site),escapeText(d.latest.model),escapeText(d.latest.release),date(d.latest.stamp)])):'<p>'+(devices.length?'No matching switches.':'No switches enrolled. '+(admin?'Add a switch to begin monitoring.':'Ask an administrator to enroll a switch.'))+'</p>';
- if(!rows.some(d=>d.id===selected)){selected='';$('detail').innerHTML=''}
+$('reveal').onclick = () => {
+  const show = $('password').type === 'password';
+  $('password').type = show ? 'text' : 'password';
+  $('reveal').setAttribute('aria-label',show ? 'Hide password' : 'Show password');
+  $('reveal').innerHTML = icon(show ? 'hidden' : 'eye');
+};
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  message('login-error');
+  const data = form('login');
+  $('credentials').disabled = true;
+  try {
+    await api('login',data);
+    $('login').reset();
+    const result = await api('inventory');
+    if (!result) throw Error('Session unavailable. Use HTTPS and allow cookies for this server.');
+    showConsole(result);
+  } catch (err) {
+    message('login-error',err.message);
+  } finally {
+    $('credentials').disabled = false;
+  }
+};
+$('logout').onclick = async () => {
+  try { await api('logout',{}); location.reload() }
+  catch (e) {message('warning',e.message)}
+};
+function showConsole(result) {
+  admin = result.user.role === 'admin';
+  enrollmentEnabled = result.enrollment_enabled;
+  $('access').hidden = true;
+  $('shell').hidden = false;
+  $('identity').textContent = result.user.name;
+  $('avatar').textContent = result.user.name.slice(0,2).toUpperCase();
+  $('role').textContent = admin ? 'Administrator' : 'Viewer';
+  document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
+  setDevices(result.devices);
+  navigate('dashboard');
 }
-async function detail(id){
- selected=id;
- const seq=++generation;
- const d=devices.find(x=>x.id===id);
- const history=await api('devices/'+id+'/history');
- if(seq!==generation||selected!==id||!history)return;
- const v=history[0]||{};
- $('detail').innerHTML='<div class="row"><h2>'+escapeText(d.name)+'</h2>'+(admin?'<button id="poll">Poll now</button>':'')+'</div><p>Serial '+escapeText(v.serial)+' · '+escapeText(v.hostname)+' · '+(d.until_at>Date.now()/1000?'Polling':!d.due?'Queued':'Next poll '+date(d.due))+'</p><div class="panel">'+(v.ports?table(['Port','Description','Link','VLAN','Speed'],v.ports.map(p=>[p.port,p.description,p.state,p.vlan,p.speed].map(escapeText))):'<p>'+escapeText(v.reason||'Interface data unavailable')+'</p>')+'</div><h3>Recent polls</h3><div class="panel">'+table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[date(h.stamp),escapeText(h.status),h.ports?h.ports.filter(p=>p.state==='connected').length+' / '+h.ports.length:'—',escapeText(h.reason)]))+'</div>';
- if(admin)$('poll').onclick=async()=>{await api('devices/'+id+'/refresh',{});await sync()};
+function setDevices(data) {
+  devices = data;
+  const sites = [...new Set(devices.map(d => d.site))].sort();
+  const site = $('site').value;
+  $('site').replaceChildren(new Option('All sites',''),...sites.map(s => new Option(s,s)));
+  $('site').value = sites.includes(site) ? site : '';
+  $('sites').replaceChildren(...sites.map(s => new Option(s,s)));
+  $('count').textContent = scoped().length;
+  $('updated').className = 'live';
+  $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
 }
-async function sync(){
- const r=await api('inventory');
- if(!r)return;
- $('notice').hidden=true;
- devices=r.devices;
- admin=r.user.role==='admin';
- $('login').hidden=true;
- $('shell').hidden=false;
- $('identity').textContent=r.user.username||r.user.name;
- $('logs').hidden=$('add').hidden=!admin;
- const old=$('site').value;
- $('site').replaceChildren(new Option('All sites',''),...[...new Set(devices.map(d=>d.site))].sort().map(s=>new Option(s,s)));
- $('site').value=old;
- $('updated').textContent='Updated '+new Date().toLocaleTimeString();
- draw();
- if(selected)await detail(selected);
- if(!$('audit').hidden)await logs();
+function scoped() {
+  return devices.filter(d => !$('site').value || d.site === $('site').value);
 }
-async function logs(){
- const entries=await api('audit');
- $('events').innerHTML=table(['Time','Actor','Action','Subject'],entries.map(r=>[date(r.stamp),r.actor,r.action,r.subject].map(escapeText)));
+function status(d) {
+  if (!d.latest.stamp) return 'pending';
+  if (d.due && now() > d.due + 60) return 'stale';
+  return Object.hasOwn(labels,d.latest.status) ? d.latest.status : 'pending';
 }
-function page(audit){
- $('inventory').hidden=audit;
- $('audit').hidden=!audit;
- $('page').textContent=audit?'Audit log':'Inventory';
- $('logs').classList.toggle('active',audit);
- $('fleet').classList.toggle('active',!audit);
- if(audit)logs();
+function connected(p) {
+  return ['connected','up'].includes(String(p.state).toLowerCase());
 }
-$('login').onsubmit=async e=>{e.preventDefault();await api('login',form('login'));$('login').reset();await sync()};
-$('logout').onclick=async()=>{await api('logout',{});location.reload()};
-$('add').onclick=()=>{document.querySelector('output').textContent='';$('modal').showModal()};
-$('cancel').onclick=()=>$('modal').close();
-$('modal').onclose=()=>$('enroll').reset();
-$('enroll').onsubmit=async e=>{e.preventDefault();const r=await api('devices',form('enroll'));$('modal').close();$('search').value='';$('site').value='';selected=r.id;await sync()};
-$('menu').onclick=()=>{const a=document.querySelector('aside');a.hidden=!a.hidden};
-$('noc').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
-$('list').onclick=e=>{if(e.target.dataset.id)detail(e.target.dataset.id)};
-$('search').oninput=$('site').onchange=draw;
-$('fleet').onclick=()=>page(false);
-$('logs').onclick=()=>page(true);
-document.onkeydown=e=>{if(e.key==='/'&&!$('shell').hidden&&!$('modal').open&&e.target.tagName!=='INPUT'){e.preventDefault();page(false);$('search').focus()}};
-page(false);
-sync();
-setInterval(()=>{if(!$('shell').hidden)sync()},15000);
+function ports(rows) {
+  return rows.flatMap(d => status(d) === 'stale' ? [] : (d.latest.ports || []).map(p => ({d,p})));
+}
+function metric(filter, title, value, hint, style, glyph) {
+  return `<button class="metric ${style}" data-filter="${filter}"><span>${title}</span>
+    <i>${icon(glyph)}</i><strong>${value}</strong><small>${hint}</small></button>`;
+}
+function overview() {
+  const rows = scoped();
+  const states = Object.keys(labels).map(key => [key,rows.filter(d => status(d) === key).length]);
+  const links = ports(rows);
+  const count = Object.fromEntries(states);
+  const sites = new Set(rows.map(d => d.site)).size;
+  const reporting = rows.filter(d => status(d) !== 'stale' && Array.isArray(d.latest.ports)).length;
+  $('metrics').innerHTML =
+    metric('','Managed switches',rows.length,sites + (sites === 1 ? ' site' : ' sites'),'accent','switch') +
+    metric('online','Online',count.online,count.pending + ' pending','online','check') +
+    metric('attention','Needs attention',count.partial + count.stale + count.error,
+      count.error + (count.error === 1 ? ' error' : ' errors') + ' · ' + count.partial + ' partial · ' + count.stale + ' stale','attention','warning') +
+    metric('connected','Connected ports',reporting ? links.filter(({p})=>connected(p)).length : '—',
+      reporting ? 'Of ' + links.length + ' reported' : 'No port data','accent','ports');
+  let sum = 0;
+  const arcs = states.map(([key,n]) => {
+    const length = rows.length ? n * 100 / rows.length : 0;
+    const arc = `<circle class="${key}" cx="60" cy="60" r="50" pathLength="100"
+      stroke="var(--tone)" stroke-dasharray="${length} ${100-length}" stroke-dashoffset="-${sum}"/>`;
+    sum += length;
+    return n ? arc : '';
+  });
+  $('distribution').innerHTML = `<div class="ring">
+    <svg viewBox="0 0 120 120" fill="none" stroke-width="12" aria-hidden="true">
+    <circle cx="60" cy="60" r="50" stroke="#272c34"/>${arcs.join('')}</svg>
+    <div><strong>${rows.length}</strong><small>Devices</small></div></div>
+    <div id="breakdown">${states.map(([key,n]) => `<button data-filter="${key}">${badge(key)}<b>${n}</b></button>`).join('')}</div>`;
+}
+function empty(glyph,heading,text,action='') {
+  return `<div class="empty">${icon(glyph)}<b>${heading}</b><p>${escapeText(text)}</p>${action}</div>`;
+}
+async function activity() {
+  const id = ++graphId;
+  const area = $('activity');
+  const noData = empty('activity','No polls in this period','The chart fills in as switches report.');
+  if (!scoped().length) {area.innerHTML = noData;return}
+  const hours = $('range').value;
+  const params = new URLSearchParams({hours,site:$('site').value});
+  try {
+    const data = await api('activity?' + params);
+    if (id !== graphId || !data) return;
+    const peak = Math.max(...data.buckets.map(b => b.online+b.error+b.partial));
+    if (!peak) {area.innerHTML = noData;return}
+    const top = 4 * Math.ceil(peak/4);
+    const keys = ['online','partial','error'];
+    const legend = keys.map(k=>`<span class="${k}">${labels[k]}</span>`).join('');
+    const time = stamp => new Date(stamp * 1000).toLocaleString([],hours === '168'
+      ? {weekday:'short',hour:'numeric'} : {hour:'2-digit',minute:'2-digit'});
+    const buttons = data.buckets.map(b => {
+      let y = top;
+      const parts = keys.map(k => {
+        y -= b[k];
+        return `<rect y="${y}" width="1" height="${b[k]}" class="${k}" fill="var(--tone)"/>`;
+      });
+      const tip = `${time(b.start)} · ${b.online} online · ${b.partial} partial · ${b.error} errors`;
+      return `<button aria-label="${escapeText(tip)}"><svg viewBox="0 0 1 ${top}" preserveAspectRatio="none">${parts.join('')}</svg></button>`;
+    });
+    area.innerHTML = `<div class="legend">${legend}</div><div id="readout" hidden></div>
+      <div class="plot"><div class="grid">${[4,3,2,1,0].map(i=>`<span><small>${(top*i/4).toLocaleString('en',{notation:'compact'})}</small></span>`).join('')}</div>
+      <div class="bars">${buttons.join('')}</div></div>
+      <div class="axis">${[0,6,12,18].map(i=>`<span>${time(data.buckets[i].start)}</span>`).join('')}<span>Now</span></div>`;
+    const read = el => {
+      area.querySelector('.legend').hidden = !!el;
+      $('readout').hidden = !el;
+      $('readout').textContent = el?.getAttribute('aria-label') || '';
+    };
+    area.querySelectorAll('button').forEach(el => {
+      el.onfocus = el.onmouseenter = el.onclick = () => read(el);
+      el.onblur = el.onmouseleave = () => read(null);
+    });
+  } catch(e) {
+    if (id === graphId) area.innerHTML = empty('warning','Chart unavailable',e.message);
+  }
+}
+
+function badge(state) {
+  return `<span class="badge ${state}">${labels[state]}</span>`;
+}
+function linkBadge(p) {
+  return `<span class="badge ${connected(p) ? 'connected' : 'unknown'}">${escapeText(p.state)}</span>`;
+}
+function deviceLink(d) {
+  return `<button data-device="${escapeText(d.id)}">${icon('switch')}<span>${escapeText(d.name)}</span></button>`;
+}
+function lastPoll(d) {
+  if (!d.latest.stamp) return d.until_at > now() ? 'Polling' : 'Queued';
+  const age = Math.max(0,Math.floor(now()-d.latest.stamp));
+  const value = age < 60 ? age+'s' : age < 3600 ? Math.floor(age/60)+'m' :
+    age < 86400 ? Math.floor(age/3600)+'h' : Math.floor(age/86400)+'d';
+  return `<time title="${date(d.latest.stamp)}">${value} ago</time>`;
+}
+function table(headers,rows,sortable=false) {
+  const heading = headers.map((title,i) => {
+    if (!sortable) return '<th>'+title+'</th>';
+    const active = i === sort;
+    const direction = ascending ? 'ascending' : 'descending';
+    return `<th aria-sort="${active ? direction : 'none'}"><button data-sort="${i}">${title}${active ? ascending ? ' ↑' : ' ↓' : ''}</button></th>`;
+  });
+  const body = rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>');
+  return '<div class="scroll"><table><thead><tr>'+heading.join('')+'</tr></thead><tbody>'+body.join('')+'</tbody></table></div>';
+}
+const collator = new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+function drawTable() {
+  const q = $('search').value.trim().toLowerCase();
+  const state = $('state').value;
+  let headers, rows, values, cells;
+  if (page === 'audit') {
+    headers = ['Time','Account','Action','Subject'];
+    rows = events;
+    values = r => [r.stamp,r.actor,r.action,r.subject];
+    cells = r => [date(r.stamp),r.actor,r.action,r.subject || '—'].map(escapeText);
+  } else if (page === 'interfaces') {
+    headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
+    rows = ports(scoped()).filter(({p})=>!state || (state==='connected') === connected(p));
+    values = ({p,d}) => [p.port,d.name,p.state,p.vlan,p.speed,p.description,d.latest.stamp,d.address,d.site];
+    cells = ({p,d}) => [escapeText(p.port),deviceLink(d),linkBadge(p),escapeText(p.vlan),
+      escapeText(p.speed),escapeText(p.description),lastPoll(d)];
+  } else {
+    headers = ['Switch','Status','Address','Site','Model','NX-OS','Last poll'];
+    rows = scoped().filter(d=>!state || status(d)===state ||
+      (state==='attention' && ['error','partial','stale'].includes(status(d))));
+    values = d => [d.name,status(d),d.address,d.site,d.latest.model,d.latest.release,d.latest.stamp,d.latest.serial];
+    cells = d => [deviceLink(d),badge(status(d)),escapeText(d.address),escapeText(d.site),
+      escapeText(d.latest.model),escapeText(d.latest.release),lastPoll(d)];
+  }
+  if (q) rows = rows.filter(row=>values(row).join(' ').toLowerCase().includes(q));
+  if (sort >= 0) rows = [...rows].sort((a,b) => (ascending ? 1 : -1) *
+    collator.compare(values(a)[sort] ?? '',values(b)[sort] ?? ''));
+  if (offset >= rows.length) offset = 0;
+  $('pagination').hidden = !rows.length;
+  $('total').textContent = `${offset+1}–${Math.min(offset+pageSize,rows.length)} of ${rows.length}`;
+  $('prev').disabled = !offset;
+  $('next').disabled = offset + pageSize >= rows.length;
+  if (rows.length) {
+    const scroll = $('list').querySelector('.scroll')?.scrollLeft || 0;
+    $('list').innerHTML = table(headers,rows.slice(offset,offset+pageSize).map(cells),true);
+    $('list').firstChild.scrollLeft = scroll;
+  } else if (state || q) {
+    $('list').innerHTML = empty('search','No results','Try a different search or status.','<button id="clear">Clear filters</button>');
+    $('clear').onclick = () => { $('state').value = $('search').value = '';drawTable() };
+  } else if (page === 'interfaces') {
+    $('list').innerHTML = empty('ports','No interface data','Interfaces appear after a switch reports port status.');
+  } else if (page === 'audit') {
+    $('list').innerHTML = empty('history','No audit entries','Account and device actions appear here.');
+  } else {
+    $('list').innerHTML = empty('switch','No switches enrolled','Add a switch to begin monitoring.');
+  }
+}
+function welcome() {
+  $('first').hidden = !admin || !enrollmentEnabled;
+  $('checklist').hidden = !admin;
+  if (!admin) {
+    $('start-title').textContent = 'No switches enrolled';
+    $('start-text').textContent = 'An administrator can enroll the first switch. The console will refresh automatically.';
+    return;
+  }
+  $('start-title').textContent = enrollmentEnabled ? 'Connect your first switch' : 'Set up switch access';
+  $('start-text').textContent = enrollmentEnabled
+    ? 'Add a Cisco Nexus switch to see its status, interfaces and polling history here.'
+    : 'Enrollment is off until you specify which management networks Stratum can reach.';
+  $('network-info').classList.toggle('blocked',!enrollmentEnabled);
+  $('network-info').innerHTML = enrollmentEnabled
+    ? 'Use an IPv4 address within the configured management networks.'
+    : 'Set <code>MANAGEMENT_CIDRS</code> to approved IPv4 networks on the API and worker, then restart both services.';
+}
+function render() {
+  const start = !devices.length && page !== 'audit';
+  $('welcome').hidden = !start;
+  $('records').hidden = start;
+  $('overview').hidden = start || page !== 'dashboard';
+  $('add').hidden = start || !admin || !enrollmentEnabled || page === 'audit';
+  if (start) return welcome();
+  if (page === 'dashboard') {
+    overview();
+    activity();
+  }
+  drawTable();
+}
+function navigate(next,filter='') {
+  if (next === 'audit' && !admin) return;
+  page = next;
+  offset = 0;
+  sort = -1;
+  ascending = true;
+  $('search').value = '';
+  $('site').disabled = page === 'audit';
+  $('site').parentElement.hidden = page === 'audit';
+  $('title').textContent = titles[page];
+  document.title = titles[page] + ' · Stratum';
+  document.querySelectorAll('nav button').forEach(b=>{
+    b.classList.toggle('active',b.dataset.page === page);
+    if (b.dataset.page === page) b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
+  });
+  $('table-title').textContent = page === 'dashboard' ? 'Devices' : page === 'audit' ? 'Recent events' : 'Inventory';
+  $('search').placeholder = page === 'audit' ? 'Filter events' : page === 'interfaces' ? 'Filter interfaces' : 'Filter devices';
+  $('state').hidden = page === 'audit';
+  const opts = page === 'interfaces' ? {connected:'Connected',other:'Other states'} : {...labels,attention:'Needs attention'};
+  $('state').replaceChildren(new Option('All states',''),...Object.entries(opts).map(([k,v])=>new Option(v,k)));
+  $('state').value = filter;
+  closeMenu();
+  render();
+  if (page === 'audit') sync();
+  window.scrollTo(0,0);
+}
+async function sync() {
+  const id = ++epoch;
+  try {
+    const [result, logs] = await Promise.all([api('inventory'),page === 'audit' ? api('audit') : null]);
+    if (!result || id !== epoch) return;
+    if (logs) events = logs;
+    enrollmentEnabled = result.enrollment_enabled;
+    message('warning');
+    setDevices(result.devices);
+    render();
+    if ($('detail').open) inspect(selected);
+  } catch(e) {
+    if (id !== epoch) return;
+    $('updated').className = '';
+    message('warning','Refresh failed. Showing the last received data. ' + e.message);
+  }
+}
+function showPorts(list) {
+  if (!list?.length) return;
+  const group = $('ports');
+  group.onclick = e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    group.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+    btn.setAttribute('aria-pressed','true');
+    const p = list[btn.dataset.port];
+    $('port-info').textContent = [p.port,p.state,p.speed,p.vlan && 'VLAN '+p.vlan,p.description].filter(Boolean).join(' · ');
+  };
+}
+async function inspect(id) {
+  selected = id;
+  const request = ++detailId;
+  const d = devices.find(row => row.id === id);
+  if (!d) return $('detail').close();
+  const v = d.latest;
+  if (!$('detail').open) {
+    $('inspection').textContent = 'Loading…';
+    message('detail-error');
+    $('detail').showModal();
+  }
+  $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
+  $('schedule').textContent = d.address + ' · ' + d.site + ' · ' +
+    (d.until_at > now() ? 'Polling now' : !d.due ? 'Poll queued' : 'Next poll ' + date(d.due));
+  $('poll').disabled = d.until_at > now() || !d.due;
+  try {
+    const history = await api('devices/'+id+'/history');
+    if (request !== detailId || !history) return;
+    const list = v.ports;
+    const facts = {'Status':labels[status(d)],'Model':v.model,'NX-OS':v.release,
+      'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
+    const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${escapeText(val)}</dd></div>`);
+    const board = list?.length ? `<div id="ports">${list.map((p,i) =>
+      `<button class="${connected(p) ? 'connected' : 'unknown'}" data-port="${i}" aria-pressed="false"
+        aria-label="${escapeText(p.port+' '+p.state)}" title="${escapeText(p.port+' · '+p.state)}">${i+1}</button>`).join('')}</div>
+      <p id="port-info">Select a cell to inspect its link. Cells follow report order.</p>` +
+      table(['Interface','Description','Link','VLAN','Speed'],list.map(p=>[
+        escapeText(p.port),escapeText(p.description),linkBadge(p),escapeText(p.vlan),escapeText(p.speed)
+      ])) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
+    const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
+      date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
+    ])) : '<p>Waiting for the first poll.</p>';
+    const markup = '<dl>'+summary.join('')+'</dl><h3>Interfaces</h3>'+board+'<h3>Recent polls</h3>'+log;
+    if (lastInspection !== markup) {
+      $('inspection').innerHTML = markup;
+      lastInspection = markup;
+      showPorts(list);
+    }
+    message('detail-error');
+  } catch(e) {
+    if (request === detailId) message('detail-error',e.message);
+  }
+}
+let lastInspection = '';
+$('detail').onclose = () => {selected='';detailId++;lastInspection=''};
+$('poll').onclick = async () => {
+  $('poll').disabled = true;
+  try { await api('devices/'+selected+'/refresh',{}); await sync() }
+  catch (e) {message('detail-error',e.message);$('poll').disabled=false}
+};
+function enroll() {
+  if (!admin || !enrollmentEnabled) return;
+  message('enroll-error');
+  $('modal').showModal();
+}
+$('enroll').onsubmit = async e => {
+  e.preventDefault();
+  $('save').disabled = true;
+  try {
+    const result = await api('devices',form('enroll'));
+    if (!result) return;
+    $('modal').close();
+    $('site').value = '';
+    navigate('devices');
+    await sync();
+    inspect(result.id);
+  } catch(err) {message('enroll-error',err.message)}
+  finally {$('save').disabled=false}
+};
+$('modal').onclose = () => $('enroll').reset();
+document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => button.closest('dialog').close());
+
+function closeMenu() {
+  $('shell').classList.remove('open');
+  $('backdrop').hidden = true;
+}
+$('backdrop').onclick = closeMenu;
+$('menu').onclick = () => {
+  if (matchMedia('(max-width:900px)').matches) {
+    $('backdrop').hidden = !$('shell').classList.toggle('open');
+  } else $('shell').classList.toggle('compact');
+};
+$('noc').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { message('warning','Full screen is unavailable in this browser.') }
+};
+$('add').onclick = enroll;
+$('first').onclick = enroll;
+$('reload').onclick = sync;
+$('range').onchange = activity;
+$('site').onchange = () => {
+  offset = 0;
+  $('count').textContent = scoped().length;
+  render();
+};
+$('search').oninput = $('state').onchange = () => {offset=0;drawTable()};
+$('prev').onclick = () => {offset -= pageSize;drawTable()};
+$('next').onclick = () => {offset += pageSize;drawTable()};
+$('shell').addEventListener('click',e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  const data = button.dataset;
+  if (data.page) navigate(data.page);
+  if (data.filter !== undefined) navigate(data.filter==='connected' ? 'interfaces' : 'devices',data.filter);
+  if (data.device) inspect(data.device);
+  if (data.sort !== undefined) {
+    const next = Number(data.sort);
+    ascending = sort !== next || !ascending;
+    sort = next;
+    offset = 0;
+    drawTable();
+  }
+});
+
+function matches() {
+  const query = $('query').value.trim().toLowerCase();
+  const commands = Object.entries(titles).filter(([key])=>admin || key!=='audit')
+    .map(([page,title])=>({title,run:()=>navigate(page)}));
+  if (admin && enrollmentEnabled) commands.push({title:'Add switch',run:enroll});
+  commands.push({title:'Refresh console',run:sync});
+  for (const d of devices) {
+    commands.push({title:d.name,hint:d.address+' · '+d.site,run:()=>inspect(d.id)});
+  }
+  const items = commands.filter(c=>[c.title,c.hint].join(' ').toLowerCase().includes(query)).slice(0,12);
+  $('matches').replaceChildren(...items.map(c=>{
+    const btn = document.createElement('button');
+    btn.innerHTML = icon(c.hint ? 'switch' : 'arrow')+escapeText(c.title)+'<small>'+escapeText(c.hint || 'Command')+'</small>';
+    btn.onclick = () => { $('palette').close(); c.run() };
+    return btn;
+  }));
+  if (!items.length) $('matches').textContent = 'No matches';
+  $('matches').firstElementChild?.classList.add('current');
+}
+$('find').onclick = () => {
+  $('query').value = '';
+  matches();
+  $('palette').showModal();
+};
+$('query').oninput = matches;
+$('query').onkeydown = e => {
+  const current = $('matches').querySelector('.current');
+  if (!current) return;
+  if (e.key === 'Enter') current.click();
+  if (['ArrowDown','ArrowUp'].includes(e.key)) {
+    e.preventDefault();
+    const next = (e.key === 'ArrowDown' ? current.nextElementSibling : current.previousElementSibling) || current;
+    current.classList.remove('current');
+    next.classList.add('current');
+    next.scrollIntoView({block:'nearest'});
+  }
+};
+document.addEventListener('keydown',e => {
+  if ($('shell').hidden || document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape') closeMenu();
+  if ((e.key.toLowerCase()==='k' && (e.metaKey || e.ctrlKey)) ||
+      (e.key==='/' && !e.target.matches('input,select'))) {
+    e.preventDefault();
+    $('find').click();
+  }
+});
+connect();
+setInterval(() => { if (!$('shell').hidden && !document.hidden) sync() },15000);

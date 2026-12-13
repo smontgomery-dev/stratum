@@ -1,26 +1,175 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stratum · Network operations</title>
-<link rel="icon" type="image/png" href="/stratum.png">
-<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Stratum · Network operations</title>
+  <link rel="icon" type="image/png" href="./stratum.png">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
 <body>
-<form id="login" class="panel">
-<strong class="brand"><img src="/stratum.png" alt="" width="68" height="64">STRATUM</strong>
-<h1>Network operations</h1>
-<label>Username<input required name="username" autocomplete="username"></label>
-<label>Password<input required type="password" name="password" autocomplete="current-password"></label>
-<button class="primary">Sign in</button></form>
-<section id="shell" hidden>
-<aside>
-<strong class="brand"><img src="/stratum.png" alt="" width="48" height="45">STRATUM</strong>
-<small>OPERATIONS</small><button id="fleet">▦　Inventory</button><button id="logs">≡　Audit log</button><footer><p id="identity"></p><button id="logout">Sign out</button></footer></aside>
-<main><header><button id="menu" aria-label="Toggle sidebar">☰</button><span>Workspace　 /　 <b id="page">Inventory</b></span><em>Monitoring only</em><button id="noc">Full screen</button></header>
-<div id="inventory"><div class="row"><h1>Switch inventory</h1><button class="primary" id="add">＋ Add switch</button></div>
-<div id="metrics"></div>
-<div class="row"><input id="search" placeholder="Search switches or addresses　 /" aria-label="Search switches"><select id="site" aria-label="Site"></select><span id="updated"></span></div>
-<div class="panel" id="list"></div><div id="detail"></div></div>
-<div id="audit" hidden><h1>Audit log</h1><div class="panel" id="events"></div></div></main></section>
-<dialog id="modal"><form id="enroll"><h2>Add switch</h2><p>Cisco NX-OS · HTTPS / 443</p>
-<label>Device name<input name="name" required pattern="[a-zA-Z0-9_.\-]{1,64}"></label>
-<label>Management IPv4<input name="address" required></label><label>Site<input name="site" required></label>
-<label>Read-only username<input name="username" required autocomplete="off"></label><label>Switch password<input type="password" name="password" required autocomplete="new-password"></label>
-<div class="row"><button type="button" id="cancel">Cancel</button><button class="primary">Save and poll</button></div><output></output></form></dialog>
-<div id="notice" role="alert" hidden></div></body></html>
+  <div id="access">
+    <section class="art" aria-label="Stratum">
+      <div class="brand"><img src="./stratum.png" alt="">STRATUM</div>
+      <div class="product">Network operations</div>
+    </section>
+    <section class="signin">
+      <form id="login" method="post" action="./login">
+        <h1>Sign in</h1>
+        <p>Access your Stratum console.</p>
+        <fieldset disabled id="credentials">
+          <label for="username">Username</label>
+          <div class="field">
+            <i data-icon="user"></i>
+            <input id="username" name="username" autocomplete="username" placeholder="Enter your username" required maxlength="100">
+          </div>
+          <label for="password">Password</label>
+          <div class="field">
+            <i data-icon="lock"></i>
+            <input id="password" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required maxlength="512">
+            <button type="button" id="reveal" class="icon" aria-label="Show password"><i data-icon="eye"></i></button>
+          </div>
+          <button id="enter" class="primary">Sign in <i data-icon="arrow"></i></button>
+        </fieldset>
+        <div role="alert" class="alert" id="login-error" hidden></div>
+        <noscript>Enable JavaScript to sign in to Stratum.</noscript>
+      </form>
+      <div id="local" hidden>
+        <h1>Network console</h1>
+        <p>Sign in through your local Stratum server or explore the console with simulated devices.</p>
+        <a href="http://127.0.0.1:8000/">Open local console <i data-icon="arrow"></i></a>
+        <button id="demo"><i data-icon="dashboard"></i>Explore demo</button>
+        <details>
+          <summary>Starting Stratum with Docker</summary>
+          <p>Run these commands in the project directory. Create the operator account only on first setup.</p>
+          <code>docker compose up -d<br>docker compose exec api python db.py operator admin</code>
+        </details>
+      </div>
+      <div class="access-foot">
+        <span id="connection" role="status">Connecting…</span>
+        <span><i data-icon="shield"></i> Monitoring only</span>
+      </div>
+    </section>
+  </div>
+  <div id="shell" hidden>
+    <button id="backdrop" hidden aria-label="Close navigation"></button>
+    <aside id="sidebar">
+      <div class="brand"><img src="./stratum.png" alt=""><span>STRATUM</span></div>
+      <nav aria-label="Console">
+        <h3>Overview</h3>
+        <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
+        <h3>Network</h3>
+        <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
+        <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
+        <h3 class="admin">Operations</h3>
+        <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
+      </nav>
+      <div class="account">
+        <div id="avatar"></div>
+        <div><b id="identity"></b><small id="role"></small></div>
+        <button id="logout" class="icon" aria-label="Sign out" title="Sign out"><i data-icon="logout"></i></button>
+      </div>
+    </aside>
+    <main>
+      <div id="simulation" hidden>
+        <span><b>Simulation</b> · Sample devices and polls</span>
+        <button id="exit-demo">Exit demo <i data-icon="logout"></i></button>
+      </div>
+      <header>
+        <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><i data-icon="menu"></i></button>
+        <label class="site"><i data-icon="pin"></i><select id="site" aria-label="Filter by site"></select></label>
+        <button id="find" title="Search console (Ctrl+K)" aria-label="Search console"><i data-icon="search"></i><span>Search console</span><kbd>Ctrl K</kbd></button>
+        <span class="mode"><i data-icon="shield"></i> Monitoring only</span>
+        <button class="icon" id="noc" title="Full screen" aria-label="Toggle full screen"><i data-icon="expand"></i></button>
+      </header>
+      <div class="workspace">
+        <div id="warning" role="alert" class="alert" hidden></div>
+        <div class="heading">
+          <div><h1 id="title">Dashboard</h1><p id="updated" role="status"></p></div>
+          <div class="actions">
+            <button id="reload" aria-label="Refresh console" title="Refresh console"><i data-icon="sync"></i></button>
+            <button id="add" class="primary admin"><i data-icon="plus"></i>Add switch</button>
+          </div>
+        </div>
+        <section class="panel" id="welcome" hidden>
+          <div class="intro">
+            <h2 id="start-title">Connect your first switch</h2>
+            <p id="start-text">Add a Cisco Nexus switch to see its status, interfaces and polling history here.</p>
+            <button class="primary" id="first"><i data-icon="plus"></i>Add switch</button>
+          </div>
+          <div id="checklist">
+            <article><i data-icon="pin"></i><h2>Management network</h2>
+              <p id="network-info"></p>
+            </article>
+            <article><i data-icon="switch"></i><h2>NX-API access</h2>
+              <p>Check that the poller can reach the switch on HTTPS port 443 and trust its certificate.</p>
+            </article>
+            <article><i data-icon="shield"></i><h2>Read-only account</h2>
+              <p>Use switch credentials that can read version and interface status. Stratum sends no configuration changes.</p>
+            </article>
+          </div>
+        </section>
+        <section id="overview">
+          <div id="metrics"></div>
+          <div class="charts">
+            <section class="panel">
+              <div class="panel-title"><h2>Polling activity</h2>
+                <select aria-label="Time range" id="range"><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option></select>
+              </div>
+              <div id="activity"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-title"><h2>Device status</h2></div>
+              <div id="distribution"></div>
+            </section>
+          </div>
+        </section>
+        <section id="records" class="panel records">
+          <div class="panel-title">
+            <h2 id="table-title">Devices</h2>
+            <div class="field filter"><i data-icon="search"></i><input id="search" type="search" aria-label="Filter table" placeholder="Filter devices"></div>
+            <select aria-label="Filter status" id="state"></select>
+          </div>
+          <div id="list"></div>
+          <div id="pagination" hidden>
+            <span id="total"></span>
+            <button class="icon" aria-label="Previous page" id="prev"><i data-icon="left"></i></button>
+            <button class="icon" aria-label="Next page" id="next"><i data-icon="right"></i></button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="modal" aria-labelledby="enroll-title">
+    <form id="enroll" method="post" action="./devices">
+      <div class="dialog-head"><h2 id="enroll-title">Add switch</h2><button type="button" class="icon" aria-label="Close" data-close><i data-icon="close"></i></button></div>
+      <p>Cisco NX-OS · NX-API over HTTPS on port 443</p>
+      <label>Device name<input name="name" required pattern="[a-zA-Z0-9_.\-]{1,64}" placeholder="Hostname or display name"></label>
+      <div class="pair">
+        <label>Management IPv4<input name="address" required placeholder="IPv4 address"></label>
+        <label>Site<input name="site" maxlength="80" required list="sites"></label><datalist id="sites"></datalist>
+      </div>
+      <label>Read-only username<input name="username" required autocomplete="off"></label>
+      <label>Switch password<input type="password" name="password" required autocomplete="new-password"></label>
+      <div class="alert" role="alert" id="enroll-error" hidden></div>
+      <div class="actions"><button type="button" data-close>Cancel</button><button id="save" class="primary">Save and poll</button></div>
+    </form>
+  </dialog>
+  <dialog id="detail" aria-labelledby="device-title">
+    <div class="dialog-head">
+      <h2 id="device-title"></h2>
+      <button class="admin" id="poll"><i data-icon="sync"></i>Poll now</button>
+      <button class="icon" aria-label="Close device" data-close><i data-icon="close"></i></button>
+    </div>
+    <p id="schedule"></p>
+    <div class="alert" id="detail-error" role="alert" hidden></div>
+    <div id="inspection"></div>
+  </dialog>
+  <dialog id="palette" aria-label="Search console">
+    <div class="field"><i data-icon="search"></i><input type="search" id="query" autocomplete="off" aria-label="Search devices or commands" placeholder="Search devices or commands" autofocus><kbd>Esc</kbd></div>
+    <div id="matches"></div>
+  </dialog>
+</body>
+</html>

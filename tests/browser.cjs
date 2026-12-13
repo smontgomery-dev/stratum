@@ -1,0 +1,130 @@
+// Run with Node, Playwright and an installed Chromium browser. No switches accessed.
+const {chromium} = require('playwright');
+const {spawn} = require('node:child_process');
+const {once} = require('node:events');
+const {pathToFileURL} = require('node:url');
+const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const {createInterface} = require('node:readline');
+
+const server = `
+import os, socket, tempfile
+from fastapi import FastAPI
+import uvicorn
+with tempfile.TemporaryDirectory() as folder:
+    os.environ.update(STATE=folder, LOCAL_HTTP="1", MANAGEMENT_CIDRS="192.0.2.0/24",
+                      DATABASE_URL="sqlite:///" + folder + "/browser.db",STRATUM_KEY="")
+    import api, db
+    db.init()
+    with db.engine.begin() as c:
+        db.run(c,"INSERT INTO users VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
+    app = FastAPI()
+    app.mount("/console", api.app)
+    sock = socket.socket()
+    sock.bind(("127.0.0.1",0))
+    print(sock.getsockname()[1], flush=True)
+    service = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    @app.post("/quit")
+    def quit():
+        service.should_exit = True
+    service.run(sockets=[sock])
+    db.engine.dispose()
+`;
+(async () => {
+  const password = randomUUID();
+  const proc = spawn(process.env.TEST_PYTHON || 'python',['-c',server],
+    {stdio:['ignore','pipe','inherit'],env:{...process.env,TEST_PASSWORD:password}});
+  let origin, browser;
+  try {
+    const lines = createInterface({input:proc.stdout});
+    const [port] = await Promise.race([once(lines,'line'),once(proc,'exit').then(()=>{throw Error('Test server exited')})]);
+    origin = 'http://127.0.0.1:'+port;
+    browser = await chromium.launch({channel:process.env.TEST_BROWSER,headless:true});
+    const page = await browser.newPage({viewport:{width:1376,height:816}});
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('requestfailed',r=>errors.push(r.url()));
+    const shot = name => page.screenshot({path:'.ui_cache/'+name+'.png',fullPage:name==='dashboard'});
+    const fit = async () => assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    await page.goto(origin+'/console/');
+    await page.waitForSelector('#connection.ready');
+    await shot('signin');
+    await page.fill('#username','tester');
+    await page.fill('#password','wrong');
+    await page.click('#enter');
+    await page.waitForSelector('#login-error:not([hidden])');
+    await page.fill('#password',password);
+    await page.click('#enter');
+    await page.waitForSelector('#first');
+    await shot('empty');
+    await page.click('#first');
+    await page.fill('#enroll [name=name]','lab-test');
+    await page.fill('#enroll [name=address]','192.0.2.7');
+    await page.fill('#enroll [name=site]','Test lab');
+    await page.fill('#enroll [name=username]','mock');
+    await page.fill('#enroll [name=password]',randomUUID());
+    await page.click('#save');
+    await page.waitForSelector('#detail[open] dl');
+    await page.keyboard.press('Escape');
+    await page.click('[data-page=dashboard]');
+    await page.waitForSelector('#activity .empty');
+    await page.click('[data-page=audit]');
+    await page.getByText('enroll',{exact:true}).waitFor();
+    await page.click('#logout');
+    await page.waitForSelector('#connection.ready');
+    await page.setViewportSize({width:390,height:844});
+    await fit();
+    await shot('mobile-login');
+    await page.setViewportSize({width:1376,height:816});
+    await page.goto(pathToFileURL('index.html').href);
+    await page.waitForSelector('#local:not([hidden])');
+    assert(await page.locator('img').first().evaluate(img=>img.naturalWidth > 0));
+    await shot('file');
+    await page.click('#demo');
+    await page.waitForSelector('.bars button');
+    assert(await page.isHidden('#add'));
+    assert.match(await page.locator('[data-filter=connected] small').innerText(),/432/);
+    assert.equal(await page.locator('#list tbody tr').count(),12);
+    await shot('dashboard');
+    await page.selectOption('#range','168');
+    await page.locator('.bars button').first().focus();
+    assert.match(await page.locator('#readout').innerText(),/online/);
+    await page.selectOption('#range','1');
+    await page.click('[data-filter=attention]');
+    assert.equal(await page.locator('#list tbody tr').count(),3);
+    await page.click('[data-page=dashboard]');
+    await page.click('[data-device="0"]');
+    await page.click('#ports button');
+    await shot('device');
+    await page.click('#detail [data-close]');
+    await page.click('[data-device="3"]');
+    await page.getByText('No interface data reported.').waitFor();
+    await page.keyboard.press('Escape');
+    await page.selectOption('#site','East DC');
+    assert.equal(await page.locator('#list tbody tr').count(),4);
+    await page.click('[data-filter=connected]');
+    await page.fill('#search','Ethernet1/1');
+    await page.getByText('Ethernet1/12',{exact:true}).first().waitFor();
+    await page.keyboard.press('Control+k');
+    await page.fill('#query','dashboard');
+    await page.keyboard.press('Enter');
+    await page.selectOption('#site','');
+    await page.locator('#title').click();
+    for (const width of [805,390,320]) {
+      await page.setViewportSize({width,height:844});
+      await fit();
+      await shot('dashboard-'+width);
+    }
+    await page.click('#exit-demo');
+    await page.waitForSelector('#local:not([hidden])');
+    await fit();
+    await shot('file-mobile');
+    assert.deepEqual(errors,[]);
+    console.log('Browser checks passed');
+  } finally {
+    if (browser) await browser.close();
+    if (origin) await fetch(origin+'/quit',{method:'POST'}).catch(()=>proc.kill());
+    else proc.kill();
+  }
+})().catch(e=>{console.error(e);process.exitCode=1});
