@@ -39,7 +39,7 @@ Develop the platform incrementally using production-quality implementation stand
 - Port analytics.
 - Client discovery.
 - Network dashboard.
-- Validate the Catalyst 9800 read-only monitoring preview in an isolated IOS XE 17.12 lab. Compare joined APs and client counts with the controller, check missing permissions and stale data, then measure large AP inventories.
+- Validate the Catalyst 9800 read-only monitoring preview in an isolated IOS XE 17.12 lab. Compare joined APs and client counts with the controller, check missing permissions and stale data, verify AP association, SSID, RSSI and radio slot mappings, then measure large AP inventories.
 
 ## Phase 3: Topology and Troubleshooting
 

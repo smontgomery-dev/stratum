@@ -69,7 +69,7 @@
           const lab = site==='Lab';
           const names = lab ? ['lab-ap-01'] : ['lobby','atrium','north-hall','south-hall','office-01','office-02','cafe','mezzanine'];
           latest.access_points = names.map((ap,j)=>({
-            name:lab ? ap : 'dc1-ap-'+ap, address:'192.0.2.'+(lab?90:71+j), joined:j<latest.joined_aps
+            id:'ap-'+j,name:lab ? ap : 'dc1-ap-'+ap, address:'192.0.2.'+(lab?90:71+j), joined:j<latest.joined_aps
           }));
         }
         return {id:String(i),platform,address:'192.0.2.'+(i+1),name,site,latest,due:latest.stamp+120,until_at:0};
@@ -98,6 +98,30 @@
     }
     if (route.startsWith('devices/')) {
       const idx = Number(route.split('/')[1]);
+      if (route.includes('/access-points/')) {
+        const id = route.split('/').at(-1);
+        const controller = window.previewData('inventory',tenant).devices.find(d=>d.id===String(idx));
+        const report = controller?.latest;
+        const index = report?.access_points?.findIndex(p=>p.id===id && p.joined);
+        if (!(index>=0)) throw Error('AP report unavailable.');
+        const count = Math.floor(report.clients/report.joined_aps) + (index<report.clients%report.joined_aps ? 1 : 0);
+        const ssids = idx===13 ? ['Lab'] : ['Staff','Guest','IoT'];
+        const radios = [
+          {slot:0,band:'2.4 GHz',channel:[1,6,11][index%3],utilization:36+index*4},
+          {slot:1,band:'5 GHz',channel:[44,149,36,48][index%4],utilization:54-index*6},
+          {slot:2,band:'6 GHz',channel:37,utilization:idx===13 ? null : 12+index*2}
+        ];
+        const octet = n=>n.toString(16).padStart(2,'0').toUpperCase();
+        const clients = Array.from({length:count},(_,i)=>{
+          const radio = radios[[1,1,0,2,1][i%5]];
+          return {
+            mac:'••:••:••:'+octet(16+index)+':'+octet(35+i*7)+':'+octet(70+i*9),
+            slot:radio.slot,channel:radio.channel,ssid:ssids[[0,1,2,0,0][i%5]],
+            rssi:i===10 ? null : -46-((i*13+index*5)%37)
+          };
+        });
+        return {stamp:report.stamp,ssids,radios,clients};
+      }
       return visible(idx) ? history(idx,end,20) : [];
     }
     throw Error('This view is unavailable in the demo.');

@@ -5,6 +5,7 @@
 |NX-API CLI, show version, show interface status, poll history and leases|Tested with simulated devices only|
 |Arista EOS eAPI, IOS XE RESTCONF, SONiC OpenConfig RESTCONF, classic Catalyst IOS SSH exec|Read-only polling with synthetic HTTP or SSH fixtures. See [profile limitations](docs/administration.md)|
 |Cisco Catalyst 9800 wireless controllers, AP join records, client counts and migration 003|Read-only IOS XE 17.12.1 model paths tested with sanitized HTTP fixtures. SQLite and PostgreSQL upgrades and headless browser enrollment tested. Controller lab checks pending. See [setup and limits](docs/administration.md#cisco-catalyst-9800)|
+|C9800 access point details and migration 004|Associated clients, SSIDs, RSSI and channel utilization with synthetic RESTCONF responses. Tested encrypted report replacement, scope restrictions, viewer masking and desktop and mobile detail panels. Lab confirmation pending. See [collection limits](docs/administration.md#access-point-details)|
 |Organizations, sites, membership grants, scoped administration, collector routing, upgrade from schema 001|Exercised on SQLite and PostgreSQL. Browser checks cover site assignment, enrollment and organization switching|
 |Sign-in, first enrollment, audit log, path-prefixed deployment|Exercised in headless Edge with an isolated API and SQLite|
 |Local read-only demo, site filters, interface inventory, command palette, report-order port grid|Tested with simulated devices in desktop and mobile layouts|

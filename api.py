@@ -62,6 +62,11 @@ def script():
     return FileResponse(ASSETS / "app.js", media_type="application/javascript")
 
 
+@app.get("/ap.js", include_in_schema=False)
+def access_point_script():
+    return FileResponse(ASSETS / "ap.js", media_type="application/javascript")
+
+
 @app.get("/visuals.js", include_in_schema=False)
 def visuals():
     return FileResponse(ASSETS / "visuals.js", media_type="application/javascript")
@@ -347,6 +352,37 @@ def refresh(uid: str, user: ScopedUser):
             raise HTTPException(409, "Device missing or already polling")
         audit(c, user, "request poll", uid, site)
     return True
+
+
+@app.get("/devices/{uid}/access-points/{ap_id}")
+def access_point(uid: str, ap_id: str, user: ScopedUser):
+    """Return a single current AP report in the caller's organization and site."""
+    with engine.connect() as c:
+        row = (
+            run(
+                c,
+                """SELECT r.encrypted,r.stamp,d.due FROM ap_reports r
+            JOIN devices d ON d.id=r.device WHERE d.id=:uid AND r.ap_id=:ap
+            AND d.platform='c9800' AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+                uid=uid,
+                ap=ap_id,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+    if not row:
+        raise HTTPException(404, "Access point report unavailable")
+    if (
+        now()
+        > (row["due"] or row["stamp"] + max(30, int(os.getenv("INTERVAL", "120")))) + 60
+    ):
+        raise HTTPException(409, "Controller report is stale. Waiting for a new poll.")
+    report = json.loads(vault().decrypt(row["encrypted"].encode()))
+    if user["role"] != "admin":
+        for station in report.get("clients") or []:
+            station["mac"] = "••:••:••:" + station["mac"][-8:]
+    return {**report, "stamp": row["stamp"]}
 
 
 @app.get("/devices/{uid}/history")

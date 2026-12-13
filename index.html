@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./style.css">
   <script defer src="./visuals.js"></script>
   <script defer src="./app.js"></script>
+  <script defer src="./ap.js"></script>
 </head>
 <body>
   <div id="access">
@@ -208,6 +209,26 @@
     <p id="schedule"></p>
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <div id="inspection"></div>
+  </dialog>
+  <dialog id="ap-panel" aria-labelledby="ap-title">
+    <div class="dialog-head">
+      <i data-icon="wifi"></i>
+      <h2 id="ap-title"></h2>
+      <button class="icon" aria-label="Close access point" data-close><i data-icon="close"></i></button>
+    </div>
+    <div id="ap-meta"></div>
+    <p id="ap-message" role="status"></p>
+    <div id="ap-content" hidden>
+      <h3>Channel utilization</h3>
+      <div id="ap-radios"></div>
+      <h3>SSIDs</h3>
+      <div id="ap-ssids" role="group" aria-label="Filter clients by SSID"></div>
+      <div class="ap-clients-head">
+        <h3>Connected clients <span id="client-count"></span></h3>
+        <div class="field filter"><i data-icon="search"></i><input id="client-search" type="search" aria-label="Search clients" placeholder="Filter by MAC or SSID"></div>
+      </div>
+      <div id="ap-clients"></div>
+    </div>
   </dialog>
   <dialog id="palette" aria-label="Search console">
     <div class="field"><i data-icon="search"></i><input type="search" id="query" autocomplete="off" aria-label="Search devices or commands" placeholder="Search devices or commands" autofocus><kbd>Esc</kbd></div>

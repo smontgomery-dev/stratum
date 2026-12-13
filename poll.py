@@ -5,6 +5,7 @@ import os
 import secrets
 
 import httpx
+from sqlalchemy import text
 
 from db import engine, init, now, run, vault
 from drivers import DRIVERS, Monitor
@@ -32,7 +33,20 @@ def claim():
 
 def record(d, result):
     t = now()
-    result["stamp"] = t
+    result = dict(result, stamp=t)
+    details = result.pop("_ap_reports", {})
+    encrypted = []
+    if details:
+        cipher = vault()
+        encrypted = [
+            {
+                "d": d["id"],
+                "ap": ap,
+                "t": t,
+                "data": cipher.encrypt(json.dumps(report).encode()).decode(),
+            }
+            for ap, report in details.items()
+        ]
     payload = json.dumps(result)
     with engine.begin() as c:
         if run(
@@ -43,6 +57,16 @@ def record(d, result):
             i=d["id"],
             k=d["lease"],
         ).rowcount:
+            if d["platform"] == "c9800":
+                # Replace the private snapshot inside the same lease-fenced transaction.
+                run(c, "DELETE FROM ap_reports WHERE device=:d", d=d["id"])
+                if encrypted:
+                    c.execute(
+                        text(
+                            "INSERT INTO ap_reports(device,ap_id,stamp,encrypted) VALUES(:d,:ap,:t,:data)"
+                        ),
+                        encrypted,
+                    )
             # Keep AP inventory in the latest snapshot only. History needs counts.
             if "access_points" in result:
                 payload = json.dumps(

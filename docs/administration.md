@@ -8,6 +8,8 @@ On startup migration 002 places every existing switch in **Default organization*
 
 Migration 003 runs at startup on both SQLite and PostgreSQL. It replaces the platform check with a lookup table and copies both the device inventory and poll samples. Allow maintenance time and free space for those copies. The upgrade keeps site and organization assignments, collector routing, encrypted credentials, leases and history. Upgrade workers and the API together before enrolling a controller.
 
+Migration 004 creates the encrypted AP report table. Upgrade both the API and workers. Existing controllers gain AP links after their next successful join inventory poll. Review the [wireless data permissions](#access-point-details) before upgrading.
+
 ## Set up a customer
 
 1. Sign in as a platform administrator. Choose **Organizations → Add organization**. Enter the customer name and collector pool. Use `local` for a shared worker with nonoverlapping destinations. A collector name selects a worker pool and cannot be changed after creation.
@@ -20,6 +22,7 @@ Migration 003 runs at startup on both SQLite and PostgreSQL. It replaces the pla
 | Permission | Platform admin | Organization admin | Site admin | Viewer |
 |---|---|---|---|---|
 | Read inventory, wireless data, interfaces, polling activity and history | Any organization | Assigned organization | Assigned site | Granted scope |
+| Read client MAC addresses | Full | Full in organization | Full in site | Last three octets only |
 | Read operational audit, request polls | Any organization | Assigned organization | Assigned site | No |
 | Enroll with read-only credentials | Allowed networks | Delegated organization ranges | Delegated site ranges | No |
 | Edit sites and move devices | Yes | Within organization | No | No |
@@ -52,7 +55,7 @@ All hardware and firmware combinations require lab validation. The platform sele
 | Cisco Nexus / nxos | NX-API HTTPS, show version and show interface status | Structured JSON only |
 | Arista EOS / eos | [eAPI JSON-RPC](https://labguides.testdrive.arista.com/2025.3/automation/eapi/) with show version and [show interfaces status](https://anta.arista.com/v0.8.0/api/tests.interfaces/) | Requires command authorization and JSON support. Hostname is not collected |
 | Cisco Catalyst IOS XE / iosxe | RESTCONF [native hostname and version](https://developer.cisco.com/codeexchange/github/repo/jillesca/xe_hello_world_restconf/), [device inventory](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-device-hardware-oper.yang), [operational interfaces](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-interfaces-oper.yang) | Reference models from 17.12.1. Multiple chassis do not produce a single serial number. VLAN membership is unavailable |
-| Cisco Catalyst 9800 / c9800 | RESTCONF over HTTPS, device identity, joined APs, current client count and AP join records | [IOS XE 17.12.1 model reference](#cisco-catalyst-9800). No switch port polling or per-client records |
+| Cisco Catalyst 9800 / c9800 | RESTCONF over HTTPS, device identity, joined APs, current client count and AP join records | [IOS XE 17.12.1 model reference](#cisco-catalyst-9800). Includes current associations only. No switch port polling or client history |
 | Cisco Catalyst classic IOS / ios | SSH exec, [show version](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960/software/release/15-2_3_e/command/reference/cr_2960/cli2.html) and [show interfaces status](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960xr/software/15_2_7_e/command_reference/b_1527e_2960xr_cr/interface_and_hardware_commands.pdf#page=45) | Targets 2960-family IOS 15.2 style output. Requires noninteractive exec and password authentication. No enable mode, interactive terminal, paging or legacy algorithm exceptions |
 | SONiC / sonic | RESTCONF [OpenConfig interfaces](https://github.com/sonic-net/sonic-mgmt-framework/blob/master/CLI/actioner/sonic-cli-if.py) and [system hostname](https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/OpenConfig_System.md) | Requires a distribution exposing these models over RESTCONF with HTTP Basic authentication. Model, serial, software release and VLAN membership are unavailable. gNMI-only distributions are unsupported |
 
@@ -75,5 +78,19 @@ The driver issues only the following fixed GET requests under `/restconf/data/`.
 | [Cisco-IOS-XE-device-hardware-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-device-hardware-oper.yang) | `device-hardware-data/device-hardware/device-inventory` |
 | [Cisco-IOS-XE-wireless-ap-global-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-ap-global-oper.yang) | `ap-global-oper-data/emltd-join-count-stat/joined-aps-count`, `ap-global-oper-data/ap-join-stats` |
 | [Cisco-IOS-XE-wireless-client-global-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-client-global-oper.yang) | `client-global-oper-data/client-global-stats-data/session-stats/cur-ms-entries` |
+| [Cisco-IOS-XE-wireless-client-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-client-oper.yang) | `client-oper-data/dot11-oper-data`, `client-oper-data/traffic-stats` |
+| [Cisco-IOS-XE-wireless-access-point-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-access-point-oper.yang) | `access-point-oper-data/radio-oper-data` |
+| [Cisco-IOS-XE-wireless-rrm-oper](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-rrm-oper.yang) | `rrm-oper-data/rrm-measurement` |
 
-Only the latest snapshot stores AP name, address and join state. Poll history keeps controller identity, counts and poll status. No station identities, AP MAC addresses or raw responses are retained. Unavailable values display as a dash. Zero means an explicit zero reading. When AP join data exceeds 16 MiB, Stratum omits the list and retains available counters. Stale data remains visible in the controller details and is excluded from the current wireless inventory counts.
+## Access point details
+
+Select an AP name in **Wireless → Access points** or in a controller's list. The [desktop](access-point.png) and [mobile](mobile-access-point.png) panels show the same report. Select an SSID to filter connected clients, or search the visible MAC address or SSID. The **All** button clears the SSID selection.
+
+- **Channel utilization** shows the controller's clear channel assessment percentage per radio slot. The band and channel come from radio operational data. A dash or **Unavailable** indicates a missing reading. A reported 0% is valid.
+- **SSIDs** includes names from the AP's operational virtual AP configuration and the observed client associations. If the radio table is unavailable, unoccupied SSIDs may be missing.
+- **Connected clients** includes only [associated stations](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-client-types.yang) on joined APs. The controller's total counts other client states too. Each client's latest RSSI comes from [Cisco traffic statistics](https://developer.cisco.com/docs/wireless-troubleshooting-tools/9800-telemetry-pipeline-sample-output/). More negative readings indicate weaker signals. The numeric reading is displayed alongside an approximate four-bar indicator.
+- **Privacy and scope** determine how much of a client address is visible. Authorized administrators see full client MAC addresses. Viewers see the last three octets. Client names, usernames, addresses other than the client MAC, and raw responses are excluded from the stored AP report. Client details never enter inventory or poll history. The worker encrypts the latest AP reports using the installation key and replaces them with each completed controller poll. Backups may contain those encrypted snapshots.
+
+The console requests `GET /devices/{uid}/access-points/{ap_id}` with the AP ID from the controller's latest inventory. Organization and site restrictions apply to each request. The endpoint returns 404 when no accessible report exists and 409 for a stale poll. Opening the panel sends no additional requests to the controller.
+
+The worker reads each optional table once per controller poll when joined APs are present. It skips traffic statistics when no associated clients were identified. These reads share a 23-second deadline from the start of collection. Each decoded table is limited to 16 MiB. Denied, oversized, incomplete or unsupported tables can leave detail fields unavailable even if the controller summary is online. Verify the required models, radio identifiers, field units and expected table sizes in an isolated lab.

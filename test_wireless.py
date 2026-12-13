@@ -17,6 +17,15 @@ CLIENTS = (
     + "client-global-oper-data/client-global-stats-data/session-stats/cur-ms-entries"
 )
 APS = AP + "ap-global-oper-data/ap-join-stats"
+STA = "Cisco-IOS-XE-wireless-client-oper:"
+RADIO = "Cisco-IOS-XE-wireless-access-point-oper:"
+RRM = "Cisco-IOS-XE-wireless-rrm-oper:"
+ASSOC = STA + "client-oper-data/dot11-oper-data"
+SIGNALS = STA + "client-oper-data/traffic-stats"
+RADIOS = RADIO + "access-point-oper-data/radio-oper-data"
+UTIL = RRM + "rrm-oper-data/rrm-measurement"
+AP_MAC = "02:00:00:00:00:01"
+STATION = "02:AB:CD:01:23:45"
 
 
 def controller_responses():
@@ -34,7 +43,7 @@ def controller_responses():
     return {
         **identity,
         JOINED: {AP + "joined-aps-count": 1},
-        CLIENTS: {CLIENT + "cur-ms-entries": 0},
+        CLIENTS: {CLIENT + "cur-ms-entries": 1},
         APS: {
             AP + "ap-join-stats": [
                 {
@@ -50,6 +59,62 @@ def controller_responses():
                     "wtp-mac": "02:00:00:00:00:02",
                     "ap-join-info": {"ap-name": "Lab-2", "is-joined": False},
                 },
+            ]
+        },
+        ASSOC: {
+            STA + "dot11-oper-data": [
+                {
+                    "ap-mac-address": AP_MAC,
+                    "ms-mac-address": STATION,
+                    "dot11-state": "associated",
+                    "ms-ap-slot-id": 1,
+                    "vap-ssid": "Lab WiFi",
+                    "current-channel": 44,
+                    "policy-profile": "private diagnostic",
+                },
+                {
+                    "ap-mac-address": AP_MAC,
+                    "ms-mac-address": "02:00:11:22:33:44",
+                    "dot11-state": "deleting",
+                },
+                {
+                    "ap-mac-address": "02:00:00:00:00:02",
+                    "ms-mac-address": "02:00:11:22:33:77",
+                    "dot11-state": "associated",
+                },
+            ]
+        },
+        RADIOS: {
+            RADIO + "radio-oper-data": [
+                {
+                    "wtp-mac": AP_MAC,
+                    "radio-slot-id": 1,
+                    "current-active-band": "dot11-5-ghz-band",
+                    "phy-ht-cfg": {"cfg-data": {"curr-freq": 44}},
+                    "vap-oper-config": [
+                        {"ssid": "Lab WiFi"},
+                        {"ssid": "Unused network"},
+                    ],
+                }
+            ]
+        },
+        UTIL: {
+            RRM + "rrm-measurement": [
+                {
+                    "wtp-mac": "02:00:00:00:00:02",
+                    "radio-slot-id": 1,
+                    "load": {"cca-util-percentage": 91},
+                },
+                {
+                    "wtp-mac": AP_MAC,
+                    "radio-slot-id": 1,
+                    "load": {"cca-util-percentage": 0},
+                },
+            ]
+        },
+        SIGNALS: {
+            STA + "traffic-stats": [
+                {"ms-mac-address": STATION.lower(), "most-recent-rssi": -57}
             ]
         },
     }
@@ -91,17 +156,60 @@ def test_c9800(client, monkeypatch):
     assert d["platform"] == "c9800" and latest["status"] == "online"
     assert latest["model"] == "C9800-L-F-K9" and latest["release"] == "17.12"
     assert latest["ports"] is None
-    assert latest["clients"] == 0 and latest["joined_aps"] == 1
-    assert latest["access_points"] == [
-        {"name": "Lab-1", "address": "192.0.2.40", "joined": True},
-        {"name": "Lab-2", "address": None, "joined": False},
+    assert latest["clients"] == 1 and latest["joined_aps"] == 1
+    p1, p2 = latest["access_points"]
+    assert p1["name"] == "Lab-1" and p1["address"] == "192.0.2.40" and p1["joined"]
+    assert p2["name"] == "Lab-2" and p2["joined"] is False
+    path = f"/devices/{uid}/access-points/"
+    report_url = path + p1["id"]
+    assert client.get(path + p2["id"]).status_code == 404
+    report = client.get(report_url).json()
+    assert report["stamp"] == latest["stamp"]
+    assert report["ssids"] == ["Lab WiFi", "Unused network"]
+    assert report["clients"] == [
+        {
+            "mac": STATION.lower(),
+            "ssid": "Lab WiFi",
+            "slot": 1,
+            "channel": 44,
+            "rssi": -57,
+        }
     ]
+    assert report["radios"] == [
+        {"slot": 1, "band": "5 GHz", "channel": 44, "utilization": 0}
+    ]
+    import db
+
+    with db.engine.connect() as c:
+        encrypted = db.run(c, "SELECT encrypted FROM ap_reports").scalar_one()
+    assert STATION.lower() not in encrypted and "Lab WiFi" not in encrypted
     history = client.get(f"/devices/{uid}/history").json()
     assert history == [{k: v for k, v in latest.items() if k != "access_points"}]
-    for value in ("fixture-secret", "private diagnostic", "02:00:00:00:00:01"):
+    for value in (
+        "fixture-secret",
+        "private diagnostic",
+        AP_MAC,
+        STATION.lower(),
+        "Lab WiFi",
+        "_ap_reports",
+    ):
         assert value not in json.dumps([d, history])
     login(client, "viewer")
     assert client.post(f"/devices/{uid}/refresh").status_code == 403
+    assert client.get(report_url).json()["clients"][0]["mac"] == "••:••:••:01:23:45"
+    login(client)
+    client.post("/sites", json={"name": "Other site"}).raise_for_status()
+    client.post(
+        "/members",
+        json={
+            "username": "restricted",
+            "password": "only-for-testing",
+            "site": "Other site",
+            "role": "viewer",
+        },
+    ).raise_for_status()
+    login(client, "restricted")
+    assert client.get(report_url).status_code == 404
     login(client)
     other = client.post(
         "/organizations", json={"name": "Other", "collector": "isolated"}
@@ -109,6 +217,16 @@ def test_c9800(client, monkeypatch):
     client.headers["X-Stratum-Organization"] = other
     assert client.get("/inventory").json()["devices"] == []
     assert client.get(f"/devices/{uid}/history").json() == []
+    assert client.get(report_url).status_code == 404
+    del client.headers["X-Stratum-Organization"]
+    import api
+
+    with monkeypatch.context() as expired:
+        expired.setattr(api, "now", lambda: d["due"] + 61)
+        assert client.get(report_url).status_code == 409
+    client.post(f"/devices/{uid}/refresh").raise_for_status()
+    poll.record(poll.claim(), {"status": "error", "reason": "Timeout"})
+    assert client.get(report_url).status_code == 404
 
 
 def test_controller_unavailable(monkeypatch):
@@ -128,6 +246,26 @@ def test_controller_unavailable(monkeypatch):
     def read():
         return asyncio.run(driver.collect(device["address"], "fixture", "placeholder"))
 
+    responses[SIGNALS] = 403
+    responses[UTIL] = {
+        RRM + "rrm-measurement": [
+            {
+                "wtp-mac": AP_MAC,
+                "radio-slot-id": 1,
+                "load": {"cca-util-percentage": 101},
+            }
+        ]
+    }
+    result = read()
+    key = result["access_points"][0]["id"]
+    detail = result["_ap_reports"][key]
+    assert detail["clients"][0]["rssi"] is None
+    assert detail["radios"][0]["utilization"] is None
+    responses[ASSOC] = 404
+    assert read()["_ap_reports"][key]["clients"] is None
+    responses[ASSOC] = {STA + "dot11-oper-data": []}
+    assert read()["_ap_reports"][key]["clients"] == []
+    responses[CLIENTS] = {CLIENT + "cur-ms-entries": 0}
     responses[JOINED] = {AP + "joined-aps-count": 0}
     responses[APS] = {AP + "ap-join-stats": []}
     result = read()
@@ -145,7 +283,7 @@ def test_controller_unavailable(monkeypatch):
         ]
     }
     point = read()["access_points"][0]
-    assert point == {"name": None, "address": None, "joined": None}
+    assert point == {"name": None, "address": None, "joined": None, "id": None}
     responses[APS] = 401
     with pytest.raises(httpx.HTTPStatusError):
         read()

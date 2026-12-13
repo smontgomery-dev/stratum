@@ -1,3 +1,4 @@
+import asyncio
 import ipaddress
 import json
 import os
@@ -8,6 +9,8 @@ from typing import Protocol
 
 import asyncssh
 import httpx
+
+import wireless
 
 
 class Monitor(Protocol):
@@ -287,15 +290,14 @@ def wireless_text(value):
 
 
 class Catalyst9800(HttpsMonitor):
-    """Read only the fixed IOS XE identity, aggregate counters and AP join records."""
+    """Read fixed IOS XE inventory, summary and AP operational data."""
 
     AP = "Cisco-IOS-XE-wireless-ap-global-oper:"
     CLIENT = "Cisco-IOS-XE-wireless-client-global-oper:"
 
-    async def access_points(self, client):
-        path = self.AP + "ap-global-oper-data/ap-join-stats"
-        # This list may include extensive join diagnostics. Bound the decoded body,
-        # normalize immediately and discard all fields except AP identity and state.
+    async def operational_rows(self, client, path):
+        # Bound each decoded list. Do not retain the original JSON.
+        field = path.split(":")[0] + ":" + path.split("/")[-1]
         try:
             async with client.stream(
                 "GET",
@@ -308,20 +310,26 @@ class Catalyst9800(HttpsMonitor):
                     if len(data) + len(chunk) > 16 * 1024 * 1024:
                         return None
                     data.extend(chunk)
-            rows = json.loads(data)[self.AP + "ap-join-stats"]
+            rows = json.loads(data)[field]
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code in (401, 429):
                 raise
             return None
         except (KeyError, ValueError, TypeError):
             return None
-        if not isinstance(rows, list):
+        if isinstance(rows, list) and all(isinstance(row, dict) for row in rows):
+            return rows
+        return None
+
+    async def access_points(self, client):
+        rows = await self.operational_rows(
+            client, self.AP + "ap-global-oper-data/ap-join-stats"
+        )
+        if rows is None:
             return None
         aps = []
         for row in rows:
-            if not isinstance(row, dict) or not isinstance(
-                row.get("ap-join-info"), dict
-            ):
+            if not isinstance(row.get("ap-join-info"), dict):
                 return None
             info = row["ap-join-info"]
             joined = info.get("is-joined")
@@ -333,6 +341,7 @@ class Catalyst9800(HttpsMonitor):
                 address = None
             aps.append(
                 {
+                    "id": wireless.ap_id(row.get("wtp-mac")),
                     "name": wireless_text(info.get("ap-name")),
                     "address": address,
                     "joined": joined if isinstance(joined, bool) else None,
@@ -340,7 +349,41 @@ class Catalyst9800(HttpsMonitor):
             )
         return aps
 
+    async def ap_reports(self, client, points, deadline):
+        reports = wireless.Reports(points)
+        if not reports.reports:
+            return {}
+        stations = "Cisco-IOS-XE-wireless-client-oper:client-oper-data/"
+        resources = (
+            (stations + "dot11-oper-data", reports.associations),
+            (
+                "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/radio-oper-data",
+                reports.radio_data,
+            ),
+            (
+                "Cisco-IOS-XE-wireless-rrm-oper:rrm-oper-data/rrm-measurement",
+                reports.measurements,
+            ),
+            (stations + "traffic-stats", reports.signals),
+        )
+        # Fetch each table once per controller, even for a site with many APs.
+        # Optional tables must not exhaust the worker's 25 second deadline.
+        try:
+            async with asyncio.timeout_at(deadline):
+                for path, normalize in resources:
+                    if normalize == reports.signals and not reports.clients:
+                        continue
+                    rows = await self.operational_rows(client, path)
+                    if rows is not None:
+                        normalize(rows)
+                    del rows
+        except (TimeoutError, httpx.HTTPError):
+            # Preserve the controller and any completed tables.
+            pass
+        return reports.reports
+
     async def collect(self, address: str, username: str, password: str) -> dict:
+        deadline = asyncio.get_running_loop().time() + 23
         async with self.client(address, username, password) as client:
             identity = await ios_xe_identity(client)
             result = {k: wireless_text(v) for k, v in identity.items()}
@@ -361,6 +404,7 @@ class Catalyst9800(HttpsMonitor):
                 )
             )
             points = await self.access_points(client)
+            reports = await self.ap_reports(client, points, deadline)
 
         has_identity = any(result.values())
         if not has_identity and joined is None and clients is None and not points:
@@ -382,6 +426,7 @@ class Catalyst9800(HttpsMonitor):
             "joined_aps": joined,
             "clients": clients,
             "access_points": points,
+            "_ap_reports": reports,
             "status": "partial" if missing else "online",
         }
         if missing:

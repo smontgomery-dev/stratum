@@ -3,7 +3,7 @@
 # Stratum
 Read-only development preview for monitoring switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
 
-**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
+**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. New AP links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
 ## Preview the console
 
@@ -26,6 +26,8 @@ On narrow screens, inventory rows expand into labeled fields. Use **Sort by** to
 From the connected console, an administrator can choose **Wireless → Add controller**. Select the organization and site, enter the management IPv4 address and a read-only account, then choose **Save and poll**. The controller must expose the required RESTCONF resources over trusted HTTPS. See the [setup guide and release limits](docs/administration.md#cisco-catalyst-9800).
 
 **Wireless → Controllers** shows joined AP and client counts. Select a controller to inspect AP join records and historical counts. **Access points** searches across controllers in the selected site. The dashboard counts controllers as devices. APs and wireless clients stay separate from switch port totals.
+
+Select an AP name in **Wireless → Access points** or in the controller panel to see SSIDs, connected clients, signal strength and channel utilization by radio. Filter by SSID or search for a MAC address. Viewers see masked addresses. See [desktop](docs/access-point.png), [mobile](docs/mobile-access-point.png) and [data handling and limits](docs/administration.md#access-point-details).
 
 ## Local Compose
 Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
@@ -62,8 +64,9 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py
     node --check app.js
+    node --check ap.js
     node --check visuals.js
     node --check demo.js
 

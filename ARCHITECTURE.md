@@ -4,4 +4,8 @@ The installation has a trusted platform operator. Resolve tenant membership and 
 
 Only admins enroll addresses inside explicit management ranges. Encrypt device secrets separately from password hashes. Dispatch a leased device to its configured driver. No arbitrary CLI, discovery sweeps or device writes. Track capabilities by successful observation only.
 
-Migration 003 moves platform validation to a lookup table so future vendor additions can preserve the device and sample tables. Wireless controllers share the device scope and poll queue. AP join records belong to the controller's latest snapshot. The worker stores only aggregate wireless counters in its history alongside device identity and poll status. Separate future write workers with scoped identities, durable approvals and rollback gates.
+Migration 003 moves platform validation to a lookup table so future vendor additions can preserve the device and sample tables. Wireless controllers share the device scope and poll queue. AP join records belong to the controller's latest snapshot. The worker stores only aggregate wireless counters in its history alongside device identity and poll status.
+
+Migration 004 stores one encrypted report per joined AP. The worker joins association, radio, signal and channel measurements within a single controller poll. It replaces the reports in the same transaction as the device snapshot after verifying the lease. A separate endpoint scopes a single report by device, organization and site and masks client MAC addresses for viewers. Client identifiers are excluded from the main inventory and historical samples.
+
+Separate future write workers with scoped identities, durable approvals and rollback gates.

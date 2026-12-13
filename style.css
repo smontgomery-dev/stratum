@@ -404,14 +404,59 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #matches {padding-top:8px}
 #matches button {width:100%;justify-content:flex-start;min-height:42px;background:none;border:none}
 #matches small {margin-left:auto}
-#detail {--inset:26px;width:min(810px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px}
-#detail .dialog-head {
+#detail,#ap-panel {--inset:26px;width:min(810px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base);scroll-padding-top:105px}
+#detail .dialog-head,#ap-panel .dialog-head {
   flex-wrap:wrap;position:sticky;top:0;z-index:1;background:var(--base);
   padding:16px var(--inset);margin:0 calc(-1 * var(--inset)) 15px;border-bottom:1px solid var(--line)
 }
-#detail h3 {margin:26px 0 12px;color:#d8dfe8;letter-spacing:1px}
-#detail .scroll {background:var(--panel);border:1px solid var(--line);border-radius:9px;max-height:385px}
-#detail thead {position:sticky;top:0}
+#detail h3,#ap-panel h3 {margin:26px 0 12px;color:#d8dfe8;letter-spacing:1px}
+#detail .scroll,#ap-panel .scroll {background:var(--panel);border:1px solid var(--line);border-radius:9px;max-height:385px}
+#detail thead,#ap-panel thead {position:sticky;top:0;z-index:1}
+.ap-link {color:#edf1f6;font-weight:550;gap:6px}
+.ap-link svg {width:13px;height:13px;color:#838c9a}
+#ap-panel .dialog-head>svg {color:var(--accent);width:21px;height:21px}
+#ap-meta {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+#ap-meta span {overflow-wrap:anywhere}
+#ap-message {margin-top:26px}
+#ap-content {font-size:13px;color:var(--muted)}
+#ap-radios {display:grid;gap:13px}
+.radio-line {display:grid;align-items:center;grid-template-columns:76px 92px 1fr 44px;gap:10px}
+.radio-line strong,.radio-line b {font-size:13px;color:var(--text);font-weight:550}
+.radio-line b {text-align:right;font-variant-numeric:tabular-nums}
+.radio-line meter {display:block;appearance:none;width:100%;height:7px;border:0;background:#252b34;border-radius:7px}
+.radio-line meter::-webkit-meter-bar {background:#252b34;border:0;border-radius:7px;height:7px}
+.radio-line meter::-webkit-meter-optimum-value {background:var(--green);border-radius:7px}
+.radio-line meter::-moz-meter-bar {background:var(--green);border-radius:7px}
+.no-reading {grid-column:3/-1;text-align:right}
+#ap-ssids {display:flex;gap:7px;flex-wrap:wrap}
+#ap-ssids button {background:transparent;min-height:32px;font-size:12px;padding:5px 12px;white-space:pre-wrap;overflow-wrap:anywhere;color:#c8d0db}
+#ap-ssids button[aria-pressed=true] {background:#ff79001c;border-color:#ff790065;color:#ffa34c}
+#ap-ssids button:hover {border-color:var(--accent)}
+.ap-clients-head {margin:26px 0 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#ap-panel .ap-clients-head h3 {display:flex;align-items:center;gap:9px;margin:0}
+#client-count {padding:2px 6px;border-radius:5px;background:#252b34;letter-spacing:0}
+#client-search {margin:0}
+#ap-clients .scroll {max-height:clamp(240px,46vh,640px)}
+#ap-clients td:first-child {font:12px var(--mono);color:var(--text)}
+#ap-clients td[data-column=SSID] {white-space:pre-wrap;overflow-wrap:anywhere;max-width:175px}
+.signal {display:inline-flex;align-items:center;gap:9px;font-variant-numeric:tabular-nums}
+.signal svg {width:17px;opacity:.93;color:var(--green)}
+@media(max-width:660px) {
+  #ap-meta {gap:7px}
+  .radio-line {grid-template-columns:62px 78px 1fr 36px;gap:6px;font-size:12px}
+  .radio-line strong,.radio-line b {font-size:12px}
+  #ap-ssids button {min-height:36px}
+  #ap-clients :is(table,tbody) {display:block}
+  #ap-clients thead {display:none}
+  #ap-clients tr {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 10px;padding:14px 10px}
+  #ap-clients tr+tr {border-top:1px solid var(--line)}
+  #ap-clients td {padding:0;border:0;max-width:none;font-size:12px}
+  #ap-clients td:first-child {grid-column:1/3;align-self:center}
+  #ap-clients td:last-child {grid-row:1;grid-column:3;text-align:right}
+  #ap-clients td[data-column=Channel]::before {content:"Ch "}
+  #ap-clients td[data-column=Channel] {text-align:right}
+  .ap-clients-head .filter {flex-basis:100%;max-width:none}
+}
 dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;background:#191d24;border:1px solid #303642;padding:17px;border-radius:10px}
 dt {font-size:10px;letter-spacing:.8px;margin-bottom:4px}
 dd {overflow-wrap:anywhere;font-size:13px}
@@ -544,9 +589,9 @@ input[readonly] {color:var(--muted)}
   .panel-title {padding:12px 14px}
   .filter {flex:1;max-width:none;min-width:120px}
   #shell {--gutter:14px}
-  #detail {--inset:13px}
+  #detail,#ap-panel {--inset:13px}
   #detail dl {grid-template-columns:1fr 1fr}
-  #detail .dialog-head h2 {font-size:17px}
+  #detail .dialog-head h2,#ap-panel .dialog-head h2 {font-size:17px}
   #detail th,#detail td {padding:10px}
   #add,#create {padding:0 10px;font-size:12px}
   #activity {padding:4px 14px 15px}

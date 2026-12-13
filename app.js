@@ -293,6 +293,12 @@ function apState(p) {
   return p.joined===true ? 'joined' : p.joined===false ? 'unjoined' : 'unknown';
 }
 const joinLabels = {joined:'Joined',unjoined:'Not joined',unknown:'Unknown'};
+function apLink(d,p) {
+  const name = escapeText(p.name || p.address || 'Unnamed AP');
+  if (!p.id) return name;
+  return `<button class="ap-link" data-ap="${escapeText(p.id)}" data-controller="${escapeText(d.id)}">
+    <span>${name}</span>${icon('right')}</button>`;
+}
 function apBadge(p) {
   const state = apState(p);
   return `<span class="badge ${state}">${joinLabels[state]}</span>`;
@@ -330,7 +336,7 @@ function drawTable() {
       .flatMap(d=>(d.latest.access_points || []).map(p=>({d,p})))
       .filter(({p})=>!state || apState(p)===state);
     values = ({p,d})=>[p.name,joinLabels[apState(p)],p.address,d.name,d.site,d.latest.stamp];
-    cells = ({p,d})=>[escapeText(p.name),apBadge(p),escapeText(p.address),deviceLink(d),escapeText(d.site),lastPoll(d)];
+    cells = ({p,d})=>[apLink(d,p),apBadge(p),escapeText(p.address),deviceLink(d),escapeText(d.site),lastPoll(d)];
   } else if (page === 'interfaces') {
     headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
     rows = ports(scoped()).filter(({p})=>!state || (state==='connected') === connected(p));
@@ -490,8 +496,10 @@ async function sync() {
     setDevices(result.devices);
     render();
     if ($('detail').open) inspect(selected);
+    if ($('ap-panel').open) refreshAccessPoint();
   } catch(e) {
     if (id !== epoch) return;
+    if ($('ap-panel').open) $('ap-panel').close();
     $('updated').className = '';
     message('warning','Refresh failed. Showing the last received data. ' + e.message);
   }
@@ -532,7 +540,7 @@ function controllerReport(d,history) {
     <div>Clients<strong>${formatCount(v.clients)}</strong></div>
     </div>`;
   const list = aps?.length ? table(['Access point','Address','Join status'],
-    aps.map(p=>[escapeText(p.name),escapeText(p.address),apBadge(p)]))
+    aps.map(p=>[apLink(d,p),escapeText(p.address),apBadge(p)]))
     : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
   const log = history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
