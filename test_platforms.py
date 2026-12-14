@@ -112,6 +112,21 @@ def rest_fixtures():
         "openconfig-system:system/config/hostname": {
             "openconfig-system:hostname": "sonic-lab"
         },
+        "openconfig-system:system/state/software-version": {
+            "openconfig-system:software-version": "SONiC-lab"
+        },
+        "openconfig-platform:components/component": {
+            "openconfig-platform:component": [
+                {
+                    "state": {
+                        "type": "openconfig-platform-types:CHASSIS",
+                        "part-no": "LAB-48",
+                        "serial-no": "LAB-725",
+                    }
+                },
+                {"state": {"type": "FAN", "serial-no": "FAN-1"}},
+            ]
+        },
         "openconfig-interfaces:interfaces": {
             "openconfig-interfaces:interfaces": {
                 "interface": [
@@ -190,10 +205,10 @@ def test_driver(client, monkeypatch, platform, rate):
     assert (
         p["speed"] == rate and p["description"] == "Lab" and p["state"] == "connected"
     )
-    assert len(calls) == (4 if platform == "iosxe" else 2)
+    assert len(calls) == (2 if platform == "eos" else 4)
     assert (
         d["latest"]["model"]
-        == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": None}[platform]
+        == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": "LAB-48"}[platform]
     )
     partial = True
     client.post(f"/devices/{uid}/refresh")

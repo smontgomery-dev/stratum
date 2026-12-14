@@ -220,17 +220,34 @@ function buildPlan(nx,k,port,p) {
   return [...out,'end'];
 }
 
+// Keep the terminal outside the report fragments replaced by polling.
+let activeTerminal=null;
+function closeTerminal() {
+  activeTerminal?.dispose();
+}
+function terminalVisibility(open) {
+  $('terminal-open').hidden=open;
+  $('terminal-panel').hidden=!open;
+  for (const id of ['switch-console','terminal-open']) $(id).setAttribute('aria-expanded',String(open));
+}
+
 async function openConsole(d,plan=[]) {
   const panel=$('terminal-panel'),button=$('terminal-connect');
-  if (!d || isController(d) || panel.open || !(admin||routingDemo)) return;
+  if (!d || isController(d) || !(admin||routingDemo)) return;
+  if (!$('detail').open || selected!==d.id) await inspect(d.id);
+  if (!$('detail').open || selected!==d.id || $('terminal-dock').hidden) return;
+  if (activeTerminal) {
+    activeTerminal.reveal(plan);
+    return;
+  }
   let socket=null,finished=false,access=null,ready=false,step=0;
   const state=(v,enabled=false)=>{
     $('terminal-state').textContent=v;
     $('terminal-state').classList.toggle('rt-good',enabled);
   };
   const note=v=>message('terminal-notice',v);
-  $('terminal-title').textContent='Remote console · '+d.name;
-  $('terminal-address').textContent=d.address+' · '+platforms[d.platform]+' · '+d.site;
+  $('terminal-title').textContent='Terminal';
+  $('terminal-address').textContent=d.name+' · '+d.address;
   $('terminal-plan').hidden=!plan.length;
   $('terminal-plan').open=!!plan.length;
   $('terminal-commands').textContent=plan.join('\n');
@@ -240,7 +257,7 @@ async function openConsole(d,plan=[]) {
   button.textContent='Connect';
   note('');
   state('Checking access');
-  panel.showModal();
+  terminalVisibility(true);
   const term=new Terminal({
     fontFamily:'Consolas, monospace',fontSize:14,lineHeight:1.24,cursorBlink:true,
     disableStdin:true,scrollback:1500,allowProposedApi:false,
@@ -249,7 +266,7 @@ async function openConsole(d,plan=[]) {
   const fit=new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open($('terminal'));
-  const resize=()=>{if (!finished && panel.open && $('terminal').clientWidth>30) fit.fit()};
+  const resize=()=>{if (!finished && !panel.hidden && $('terminal').clientWidth>30) fit.fit()};
   const observer=new ResizeObserver(resize);
   observer.observe($('terminal'));
   resize();
@@ -263,16 +280,47 @@ async function openConsole(d,plan=[]) {
     socket?.close();
     socket=null;
   };
-  panel.onclose=()=>{
+  const dispose=()=>{
+    activeTerminal=null;
+    terminalVisibility(false);
+    panel.classList.remove('expanded');
+    $('terminal-size').setAttribute('aria-pressed','false');
     finished=true;
     stop();
     observer.disconnect();
     term.dispose();
     $('terminal').replaceChildren();
     $('terminal-commands').textContent='';
-    $('terminal-step').onclick=$('terminal-size').onclick=$('terminal-copy').onclick=$('terminal-clear').onclick=button.onclick=panel.onclose=null;
+    $('terminal-step').onclick=$('terminal-size').onclick=$('terminal-copy').onclick=$('terminal-clear').onclick=button.onclick=$('terminal-close').onclick=null;
   };
-  $('terminal-size').onclick=()=>{panel.classList.toggle('expanded');resize();term.focus()};
+  const reveal=lines=>{
+    if (lines.length) {
+      plan=lines;
+      step=0;
+      $('terminal-plan').hidden=false;
+      $('terminal-plan').open=true;
+      $('terminal-commands').textContent=plan.join('\n');
+      $('terminal-step').hidden=false;
+      $('terminal-step').textContent='Type next line';
+      $('terminal-step').disabled=!ready || access!=='configure';
+      if (access==='observe') note('This session is for observation. A configure grant is required for the plan.');
+    }
+    panel.scrollIntoView({block:'nearest'});
+    if (ready) term.focus();
+    else if (!button.disabled) button.focus({preventScroll:true});
+  };
+  activeTerminal={dispose,reveal};
+  $('terminal-close').onclick=()=>{
+    dispose();
+    $('terminal-open').focus({preventScroll:true});
+    $('terminal-open').scrollIntoView({block:'nearest'});
+  };
+  $('terminal-size').onclick=()=>{
+    const expanded=panel.classList.toggle('expanded');
+    $('terminal-size').setAttribute('aria-pressed',String(expanded));
+    resize();
+    reveal([]);
+  };
   $('terminal-clear').onclick=()=>{term.clear();term.focus()};
   $('terminal-copy').onclick=async()=>{
     if (!term.hasSelection()) return note('Select terminal text before copying.');
@@ -298,10 +346,11 @@ async function openConsole(d,plan=[]) {
     note('Simulation only. Type help for commands. No SSH connection or device changes.');
     state('Demo console',true);
     window.demoTerminal(term,d);
-    term.focus();
+    reveal([]);
     return;
   }
   button.hidden=false;
+  reveal([]);
   const endpoint='devices/'+encodeURIComponent(d.id);
   try {
     const result=await api(endpoint+'/access');
@@ -317,6 +366,7 @@ async function openConsole(d,plan=[]) {
     state('Monitoring only');
     note('An administrator must grant '+(plan.length?'configuration':'SSH')+' access to this switch for your account. Monitoring credentials cannot open a console.');
     term.writeln('No session opened.');
+    reveal([]);
     return;
   }
   const configure=access==='configure';
@@ -325,6 +375,7 @@ async function openConsole(d,plan=[]) {
   button.disabled=false;
   state(configure?'Configure access':'Observe access');
   term.writeln('Select Connect to start an interactive SSH session.');
+  reveal([]);
   term.onResize(({cols,rows})=>{if (ready) send({resize:[cols,rows]})});
   term.onData(data=>{
     if (!ready) return;

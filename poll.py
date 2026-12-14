@@ -8,6 +8,7 @@ import secrets
 import httpx
 from sqlalchemy import text
 
+import connection_checks
 from db import engine, init, installation_key, now, run, vault
 from drivers import DRIVERS, Monitor, RoutingMonitor
 
@@ -180,7 +181,7 @@ async def worker():
 
 async def main():
     init()
-    await asyncio.gather(*(worker() for _ in range(4)))
+    await asyncio.gather(connection_checks.worker(), *(worker() for _ in range(4)))
 
 
 if __name__ == "__main__":

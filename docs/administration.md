@@ -49,6 +49,7 @@ Use GET /inventory after login. The response includes user.organizations, user.t
 
 - POST /organizations and /organizations/current create and update the active customer.
 - POST /sites creates a site. Supply the original name in the original query parameter to edit one. POST /sites/remove accepts a name.
+- POST /devices/test-connection accepts the switch platform, address, site, username and password. It checks a single identity on the assigned collector without enrolling the device. Allow at least 28 seconds at the proxy. Never log request bodies.
 - POST /devices/{uid}/site moves a device within its current organization.
 - GET /members and POST /members list and assign scoped access. POST /members/revoke accepts a username query parameter.
 
@@ -56,10 +57,19 @@ Use GET /inventory after login. The response includes user.organizations, user.t
 
 1. Select the organization and optional site. Open **Devices → Add switch**. The [platform picker](add-switch.png) offers Cisco Nexus NX-OS, Cisco Catalyst IOS XE, Cisco Catalyst classic IOS, Arista EOS and SONiC OpenConfig. The selection fixes the polling driver and protocol.
 2. Enter the name, management IPv4 address and site on the [connection screen](switch-connection.png). Confirm the site hint before entering a new name. Use a dedicated read-only monitoring account. Changing the platform clears credentials.
-3. Check the [review screen](switch-review.png) and use **Add switch and poll**. This queues the first inventory read. Check the switch detail panel for the actual result. Registration alone cannot confirm reachability.
-4. To enroll several switches, select **Add another switch at this site** before submitting. The site and platform carry forward. Enter a new name, address and credentials each time. Use **Back** to change vendor.
+3. Choose **Test connection** for a [read-only identity check](switch-tested.png). A successful check displays the model, serial number and software version on the connection and review screens. Changing the address, site, account, password or platform clears the result. Testing is optional.
+4. Check the [review screen](switch-review.png) and use **Add switch and poll**. This queues the first inventory read. Check the switch detail panel for the actual result. Registration alone cannot confirm reachability.
+5. To enroll several switches, select **Add another switch at this site** before submitting. The site and platform carry forward. Enter a new name, address and credentials each time. Use **Back** to change vendor.
 
-The offline demo has a [mobile-friendly picker](mobile-add-switch.png) in Devices. Simulated switches stay in memory for the current page session. It does not request credentials.
+The offline demo has a [mobile-friendly picker](mobile-add-switch.png) in Devices. It displays a [simulated identity](mobile-test.png) without credentials or network access. Simulated switches stay in memory for the current page session.
+
+### Connection checks
+
+Only administrators can request a check. The API and worker enforce the current organization, site, collector, session and address rules. Checks use the same driver, trust store and management network as inventory. The worker reads identity only. A successful read verifies access to those resources. Interface, routing and interactive SSH permissions are independent. A partial response lists unavailable fields explicitly. For a stack with multiple chassis, Stratum avoids assigning an individual member's serial to the whole stack.
+
+Use the upgraded worker and API with migration 008. A single-use encrypted request waits for the assigned collector. A worker clears the encrypted credentials from the queue when it claims the test. Requests expire after 22 seconds. The API removes the temporary row on completion or cancellation, and the worker sweeps expired rows. Cancel stops waiting for the result. A device read already in flight may finish. No device, site or poll history is created. The audit log records the requesting actor, address, site and time. There is a limit of one active check per account and twelve requests per minute.
+
+If the collector does not respond, check that a worker for the organization's pool is running and uses the same database and encryption key. Check the selected platform, TLS trust or SSH host keys and account permissions if the switch identity is unavailable. The test never retries with another protocol.
 
 ## Platform profiles
 
@@ -67,12 +77,12 @@ All hardware and firmware combinations require lab validation. The platform sele
 
 | Profile | Read-only collection | Current limitations |
 |---|---|---|
-| Cisco Nexus / nxos | NX-API HTTPS, show version and show interface status | Structured JSON only |
+| Cisco Nexus / nxos | NX-API HTTPS, [show version](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/command-reference/show/b_n9k_show_commands_103x/m_v_showcmds.pdf#page=10) and show interface status | Structured JSON only |
 | Arista EOS / eos | [eAPI JSON-RPC](https://labguides.testdrive.arista.com/2025.3/automation/eapi/) with show version and [show interfaces status](https://anta.arista.com/v0.8.0/api/tests.interfaces/) | Requires command authorization and JSON support. Hostname is not collected |
 | Cisco Catalyst IOS XE / iosxe | RESTCONF [native hostname and version](https://developer.cisco.com/codeexchange/github/repo/jillesca/xe_hello_world_restconf/), [device inventory](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-device-hardware-oper.yang), [operational interfaces](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-interfaces-oper.yang) | Reference models from 17.12.1. Multiple chassis do not produce a single serial number. VLAN membership is unavailable |
 | Cisco Catalyst 9800 / c9800 | RESTCONF over HTTPS, device identity, joined APs, current client count and AP join records | [IOS XE 17.12.1 model reference](#cisco-catalyst-9800). Client details and up to 24 hours of observations for currently associated stations |
 | Cisco Catalyst classic IOS / ios | SSH exec, [show version](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960/software/release/15-2_3_e/command/reference/cr_2960/cli2.html) and [show interfaces status](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960xr/software/15_2_7_e/command_reference/b_1527e_2960xr_cr/interface_and_hardware_commands.pdf#page=45) | Targets 2960-family IOS 15.2 style output. Requires noninteractive exec and password authentication. No enable mode, interactive terminal, paging or legacy algorithm exceptions |
-| SONiC / sonic | RESTCONF [OpenConfig interfaces](https://github.com/sonic-net/sonic-mgmt-framework/blob/master/CLI/actioner/sonic-cli-if.py) and [system hostname](https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/OpenConfig_System.md) | Requires a distribution exposing these models over RESTCONF with HTTP Basic authentication. Model, serial, software release and VLAN membership are unavailable. gNMI-only distributions are unsupported |
+| SONiC / sonic | RESTCONF [OpenConfig interfaces](https://github.com/sonic-net/sonic-mgmt-framework/blob/master/CLI/actioner/sonic-cli-if.py) and [system hostname](https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/OpenConfig_System.md) | Requires a distribution exposing these models over RESTCONF with HTTP Basic authentication. Model and serial depend on [OpenConfig chassis state](https://github.com/openconfig/public/blob/master/release/models/platform/openconfig-platform.yang). Version uses [system software-version](https://github.com/openconfig/public/blob/master/release/models/system/openconfig-system.yang) or chassis state. VLAN membership and gNMI-only distributions are unsupported |
 
 HTTPS profiles use port 443. Ensure the management IP is in the certificate subject alternative names. For private PKI in Compose, mount the PEM bundle by placing it at trust/devices.pem and setting DEVICE_CA=/trust/devices.pem in .env. For classic IOS, provide a verified OpenSSH known_hosts file in trust/known_hosts. Validate keys independently before granting trust. For other deployments, mount read-only files and set DEVICE_CA and DEVICE_KNOWN_HOSTS to the worker paths. The older NX_CA setting remains the fallback CA bundle. Never commit trust files.
 

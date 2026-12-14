@@ -251,6 +251,13 @@
         <p id="enroll-result"></p>
         <label class="enroll-more"><input type="checkbox" id="enroll-another">Add another switch at this site</label>
       </section>
+      <div id="connection-test" hidden>
+        <div class="check-head">
+          <span id="test-state" role="status" aria-live="polite"></span>
+          <button type="button" id="test-connection">Test connection</button>
+        </div>
+        <div id="test-result" hidden></div>
+      </div>
       <div class="alert" role="alert" id="enroll-error" hidden></div>
       <div class="actions">
         <button type="button" data-close>Cancel</button>
@@ -280,11 +287,36 @@
       <div id="switch-actions" hidden>
         <button id="switch-routes"><i data-icon="routing"></i>Routing</button>
         <button id="switch-config"><i data-icon="configure"></i>Configure</button>
-        <button id="switch-console" class="primary"><i data-icon="console"></i>Remote console</button>
+        <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
-    <div id="inspection"></div>
+    <div id="inspection">
+      <div id="device-report"></div>
+      <div id="terminal-dock" hidden>
+        <button id="terminal-open" aria-expanded="false" aria-controls="terminal-panel">
+          <i data-icon="console"></i><strong>Terminal</strong><span id="terminal-host"></span>
+          <span class="open-label">Open terminal</span><i data-icon="down"></i>
+        </button>
+        <section id="terminal-panel" aria-labelledby="terminal-title" hidden>
+          <div class="terminal-head"><i data-icon="console"></i><h2 id="terminal-title">Terminal</h2>
+            <span id="terminal-state" role="status"></span><span id="terminal-address"></span>
+            <button class="icon" id="terminal-size" aria-label="Toggle expanded terminal"><i data-icon="expand"></i></button>
+            <button class="icon" id="terminal-close" aria-label="Close terminal and disconnect" title="Close terminal and disconnect"><i data-icon="close"></i></button>
+          </div>
+          <div id="terminal-notice" role="status"></div>
+          <details id="terminal-plan" hidden><summary>Reviewed configuration</summary><pre id="terminal-commands"></pre></details>
+          <div id="terminal"></div>
+          <div class="actions">
+            <button id="terminal-step" title="Type one command without pressing Enter">Type next line</button>
+            <button id="terminal-clear">Clear</button>
+            <button id="terminal-copy">Copy selection</button>
+            <button id="terminal-connect" class="primary">Connect</button>
+          </div>
+        </section>
+      </div>
+      <div id="switch-tables"></div>
+    </div>
   </dialog>
   <dialog id="ap-panel" aria-labelledby="ap-title">
     <div class="dialog-head">
@@ -362,21 +394,6 @@
       <p id="config-note"></p>
       <div class="actions"><button id="config-back">Edit</button><button id="config-copy">Copy plan</button>
         <button id="config-open" class="primary">Open remote console</button></div>
-    </div>
-  </dialog>
-  <dialog id="terminal-panel" aria-labelledby="terminal-title">
-    <div class="dialog-head"><i data-icon="console"></i><h2 id="terminal-title"></h2>
-      <button class="icon" id="terminal-size" aria-label="Toggle expanded terminal"><i data-icon="expand"></i></button>
-      <button class="icon" data-close aria-label="Close remote console"><i data-icon="close"></i></button></div>
-    <div id="terminal-meta"><span id="terminal-state"></span><span id="terminal-address"></span></div>
-    <div id="terminal-notice" role="status"></div>
-    <details id="terminal-plan" hidden><summary>Reviewed configuration</summary><pre id="terminal-commands"></pre></details>
-    <div id="terminal"></div>
-    <div class="actions">
-      <button id="terminal-step" title="Type one command without pressing Enter">Type next line</button>
-      <button id="terminal-clear">Clear</button>
-      <button id="terminal-copy">Copy selection</button>
-      <button id="terminal-connect" class="primary">Connect</button>
     </div>
   </dialog>
   <dialog id="vpc" aria-labelledby="vpc-title">

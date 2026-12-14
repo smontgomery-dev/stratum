@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
+import connection_checks
 import gateway
 import routing
 import tenancy as access
@@ -434,6 +435,19 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
             if status in ("online", "partial", "error"):
                 buckets[index][status] = count
     return {"buckets": buckets}
+
+
+class SwitchCheck(Credentials):
+    address: IPv4Address
+    site: str = Field(min_length=1, max_length=80)
+    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios"]
+
+
+@app.post("/devices/test-connection")
+async def check_switch(data: SwitchCheck, user: ScopedUser, request: Request):
+    return await connection_checks.run_check(
+        user, token(request.cookies["session"]), data, request
+    )
 
 
 @app.post("/devices", status_code=201)

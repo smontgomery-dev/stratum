@@ -3,7 +3,7 @@
 # Stratum
 Development preview with monitoring-only defaults for switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
 
-**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. Migration 006 adds vPC change records and per-peer reservations. Migration 007 adds normalized routing snapshots and console session reservations. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
+**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. Migration 006 adds vPC change records and per-peer reservations. Migration 007 adds normalized routing snapshots and console session reservations. Migration 008 adds short-lived switch connection checks. Update both the API and the polling worker. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
 ## Preview the console
 
@@ -27,7 +27,7 @@ On narrow screens, inventory rows expand into labeled fields. Use **Sort by** to
 
 ## Add a switch
 
-Choose **Devices → Add switch**, select Cisco, Arista or SONiC and confirm the platform. Stratum selects the corresponding polling driver. Enter the connection details and review the site and management address before adding the switch. Select **Add another switch at this site** to reuse the platform and site with fresh credentials. You can try this in the offline demo without credentials.
+Choose **Devices → Add switch**, select Cisco, Arista or SONiC and confirm the platform. Stratum selects the corresponding polling driver. Enter the connection details. Choose **Test connection** to check the monitoring account with the assigned collector and preview the [model, serial number and software version](docs/switch-tested.png). The test does not enroll the switch. Review the site, identity and management address before adding it. Select **Add another switch at this site** to reuse the platform and site with fresh credentials. You can try this in the offline demo without credentials.
 
 [Platform picker](docs/add-switch.png) · [Connection](docs/switch-connection.png) · [Review](docs/switch-review.png) · [Mobile](docs/mobile-add-switch.png) · [Supported profiles](docs/administration.md#platform-profiles)
 
@@ -35,7 +35,7 @@ Choose **Devices → Add switch**, select Cisco, Arista or SONiC and confirm the
 
 Open **Network → Routing** or select **Devices → a switch → Routing**. Inspect routes and neighbors, compare the two latest snapshots and look up IPv4 or IPv6 destinations. Select a neighbor for its previous state and troubleshooting steps.
 
-Select a switch or numbered port and choose **Configure** to prepare a Cisco command plan. **Remote console** opens an interactive SSH session for an explicitly authorized administrator. Manual changes have no automatic rollback. Routing collection and console access are separately disabled by default. See [setup, permissions and platform coverage](docs/routing.md).
+Select a switch or numbered port and choose **Configure** to prepare a Cisco command plan. **Remote console** opens the [inline terminal](docs/terminal.png) below the switch face. Choose **Connect** to start SSH with an explicit grant. Closing the terminal or the switch details ends the session. Manual changes have no automatic rollback. Routing collection and console access are separately disabled by default. See [setup, permissions and platform coverage](docs/routing.md).
 
 [Routing](docs/routing.png) · [Neighbor details](docs/peer.png) · [Configure](docs/configure.png) · [Remote console](docs/terminal.png) · [Mobile routing](docs/mobile-routing.png)
 
@@ -92,7 +92,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py
     node --check enroll.js
     node --check network.js
     node --check switch.js

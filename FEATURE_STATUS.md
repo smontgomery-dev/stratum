@@ -11,13 +11,14 @@
 |Organizations, sites, membership grants, scoped administration, collector routing, upgrade from schema 001|Exercised on SQLite and PostgreSQL. Browser checks cover site assignment, enrollment and organization switching|
 |Sign-in, first enrollment, audit log, path-prefixed deployment|Exercised in headless Edge with an isolated API and SQLite|
 |[Switch enrollment wizard](docs/administration.md#add-switches)|All five switch profiles registered through the browser against an isolated API. Checks include review, invalid IPv4, repeat entry, credential clearing and mobile simulation. Hardware polling remains unverified.|
+|[Pre-enrollment connection test](docs/administration.md#connection-checks), migration 008|Identity checks for all five switch profiles, encrypted single-use requests, missing fields, scope and credential rejection tested in isolation. Physical hardware verification pending.|
 |Offline demo, site filters, interface inventory, command palette, two-row switch faces with numbered jacks and optical banks|Tested with simulated devices in desktop and mobile layouts|
 |Dashboard status, polling activity, 15-second refresh, sortable tables and fullscreen|Implemented. No physical switch validation|
 |Compose, PostgreSQL, Kubernetes, Helm|Compose configuration, Helm lint and template rendering checked. Image and cluster runtime verification outstanding|
 |Hardware health, counters, topology, endpoints, alerts, assurance, distributed operations|Planned|
 |Guided vPC setup and ChangeGuard preview|Scoped dual-peer plans, conflict checks, 60-second rehearsal expiry and audit tested with SQLite, PostgreSQL and browser fixtures. [Lab-only native replacement](docs/vpc.md) exercised with simulated SSH replies. No physical timer or recovery validation. Disabled by default.|
 |Routing and migration 007|Optional release-specific monitors, two normalized snapshots, protocol views, peer details, route lookup and troubleshooting. Sanitized fixtures only. [Coverage and limits](docs/routing.md)|
-|Switch configuration and remote console|Reviewable Nexus and Catalyst plans and grant-gated interactive SSH. Browser and mock SSH checks include selected ports, ticket reuse, denied access and revocation. Manual changes have no automated rollback. Physical validation pending.|
+|Switch configuration and remote console|Reviewable Nexus and Catalyst plans and grant-gated interactive SSH in the switch detail panel. Browser checks cover terminal resizing and refresh continuity. Browser and mock SSH checks include selected ports, ticket reuse, denied access and revocation. Manual changes have no automated rollback. Physical validation pending.|
 |General configuration management, vPC adoption, downstream vPCs and EVPN/VXLAN orchestration|Planned|
 |Automatic protocol fallback, DME, SNMP, XML, unattended general configuration, untrusted remote collectors|Unsupported in this build|
 

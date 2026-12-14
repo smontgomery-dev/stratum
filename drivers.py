@@ -41,6 +41,9 @@ def body(data):
 
 
 class HttpsMonitor:
+    async def identity(self, client) -> dict:
+        raise NotImplementedError
+
     def __init__(self, transport=None):
         self.transport = transport
 
@@ -60,37 +63,37 @@ class HttpsMonitor:
 
 
 class Nexus(HttpsMonitor):
+    async def _show(self, client, command):
+        payload = {
+            "version": "1.0",
+            "type": "cli_show",
+            "chunk": "0",
+            "sid": "1",
+            "input": command,
+            "output_format": "json",
+        }
+        response = await client.post("/ins", json={"ins_api": payload})
+        response.raise_for_status()
+        return body(response.json())
+
+    async def identity(self, client):
+        v = await self._show(client, "show version")
+        return {
+            "model": v.get("chassis_id") or v.get("chassis_id_str"),
+            "release": v.get("kickstart_ver_str") or v.get("sys_ver_str"),
+            "serial": v.get("proc_board_id"),
+            "hostname": v.get("host_name"),
+        }
+
     async def collect(self, address: str, username: str, password: str) -> dict:
         async with self.client(address, username, password) as client:
-
-            async def show(command):
-                payload = {
-                    "version": "1.0",
-                    "type": "cli_show",
-                    "chunk": "0",
-                    "sid": "1",
-                    "input": command,
-                    "output_format": "json",
-                }
-                response = await client.post(
-                    f"https://{address}/ins", json={"ins_api": payload}
-                )
-                response.raise_for_status()
-                return body(response.json())
-
-            v = await show("show version")
-            result: dict = {
-                "status": "online",
-                "model": v.get("chassis_id") or v.get("chassis_id_str"),
-                "release": v.get("kickstart_ver_str") or v.get("sys_ver_str"),
-                "serial": v.get("proc_board_id"),
-                "hostname": v.get("host_name"),
-                "ports": None,
-            }
+            result: dict = dict(
+                await self.identity(client), status="online", ports=None
+            )
             try:
-                rows = (await show("show interface status"))["TABLE_interface"][
-                    "ROW_interface"
-                ]
+                rows = (await self._show(client, "show interface status"))[
+                    "TABLE_interface"
+                ]["ROW_interface"]
                 if isinstance(rows, dict):
                     rows = [rows]
                 result["ports"] = [
@@ -142,9 +145,6 @@ def port(name, state, rate=None, description=None, vlan=None):
 
 
 class StructuredMonitor(HttpsMonitor):
-    async def identity(self, client) -> dict:
-        raise NotImplementedError
-
     async def interfaces(self, client) -> list:
         raise NotImplementedError
 
@@ -444,12 +444,34 @@ class Catalyst9800(HttpsMonitor):
 
 class Sonic(StructuredMonitor):
     async def identity(self, client):
-        name = await yang(
-            client,
-            "openconfig-system:system/config/hostname",
-            "openconfig-system:hostname",
+        system = "openconfig-system:"
+        name = await optional(
+            client, system + "system/config/hostname", system + "hostname"
         )
-        return {"hostname": name}
+        version = await optional(
+            client,
+            system + "system/state/software-version",
+            system + "software-version",
+        )
+        components = await optional(
+            client,
+            "openconfig-platform:components/component",
+            "openconfig-platform:component",
+        )
+        chassis = [
+            row["state"]
+            for row in (components if isinstance(components, list) else [])
+            if isinstance(row, dict)
+            and isinstance(row.get("state"), dict)
+            and str(row["state"].get("type")).split(":")[-1] == "CHASSIS"
+        ]
+        unit = chassis[0] if len(chassis) == 1 else {}
+        return {
+            "hostname": name,
+            "model": unit.get("model-name") or unit.get("part-no"),
+            "serial": unit.get("serial-no"),
+            "release": version or unit.get("software-version"),
+        }
 
     async def interfaces(self, client):
         path = "openconfig-interfaces:interfaces"
@@ -525,7 +547,9 @@ class ClassicCatalyst:
             raise ValueError("No interface table")
         return rows
 
-    async def collect(self, address: str, username: str, password: str) -> dict:
+    async def collect(
+        self, address: str, username: str, password: str, *, identity_only=False
+    ) -> dict:
         if not permitted(address):
             raise PermissionError()
         hosts = os.getenv("DEVICE_KNOWN_HOSTS")
@@ -551,6 +575,8 @@ class ClassicCatalyst:
                     "show version", check=True, timeout=8, encoding="utf-8"
                 )
                 result = self.identity(str(version.stdout))
+                if identity_only:
+                    return result
                 try:
                     report = await session.run(
                         "show interfaces status",
@@ -568,10 +594,99 @@ class ClassicCatalyst:
                         reason="IOS port table unavailable",
                     )
                 return result
+        except asyncssh.PermissionDenied:
+            return {
+                "status": "error",
+                "reason": "SSH authentication failed. Check the monitoring account.",
+            }
         except asyncssh.HostKeyNotVerifiable:
             return {"status": "error", "reason": "SSH host key verification failed"}
         except (asyncssh.Error, OSError):
             return {"status": "error", "reason": "SSH connection or command failed"}
+
+
+class ConnectionMonitor(HttpsMonitor):
+    """One identity read with the same scope, transport and trust as inventory."""
+
+    def __init__(self, platform, transport=None):
+        super().__init__(transport)
+        self.platform = platform
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        empty = dict.fromkeys(("model", "serial", "release", "hostname"))
+
+        def failure(reason):
+            return {**empty, "status": "error", "reason": reason}
+
+        try:
+            if self.platform == "ios":
+                result = await ClassicCatalyst().collect(
+                    address, username, password, identity_only=True
+                )
+                if result.get("status") == "error":
+                    return failure(result["reason"])
+            else:
+                driver = {
+                    "nxos": Nexus,
+                    "eos": Arista,
+                    "iosxe": Catalyst,
+                    "sonic": Sonic,
+                }[self.platform](self.transport)
+                async with driver.client(address, username, password) as client:
+                    result = await driver.identity(client)
+        except httpx.HTTPStatusError as exc:
+            return failure(
+                {
+                    401: "Authentication failed. Check the monitoring username and password.",
+                    403: "Access denied. Check the account's read permissions.",
+                    404: "Management endpoint unavailable. Check the selected platform and API.",
+                    429: "Device request limit reached. Wait before testing again.",
+                }.get(
+                    exc.response.status_code,
+                    "The management API did not accept the request.",
+                )
+            )
+        except (httpx.TimeoutException, TimeoutError):
+            return failure(
+                "The switch did not respond in time. Check the address and management path."
+            )
+        except PermissionError:
+            return failure(
+                "Address outside the collector's permitted management networks."
+            )
+        except (httpx.RequestError, OSError):
+            return failure(
+                "Connection failed. Check reachability and the collector's trust settings."
+            )
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+            return failure(
+                "Identity unavailable. Check the platform, API and read permissions."
+            )
+
+        fields: dict = {}
+        for key in empty:
+            raw = result.get(key)
+            value = (
+                str(raw).strip()
+                if isinstance(raw, (str, int)) and not isinstance(raw, bool)
+                else ""
+            )
+            fields[key] = (
+                value
+                if (
+                    value
+                    and len(value) <= 160
+                    and value.isprintable()
+                    and password not in value
+                )
+                else None
+            )
+        if not any(fields.values()):
+            return failure(
+                "No readable device identity. Check the platform and account permissions."
+            )
+        complete = all(fields[k] for k in ("model", "serial", "release"))
+        return {**fields, "status": "online" if complete else "partial"}
 
 
 class RoutingMonitor(HttpsMonitor):

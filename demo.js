@@ -132,9 +132,9 @@ window.demoTerminal=function(term,d) {
         description:connected ? 'Server '+(j+1) : ''
       };
     });
-    const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',sonic:null,
+    const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
-    return {stamp,status,model,hostname,serial:platform==='sonic'?null:'SIM-'+(index+1),
+    return {stamp,status,model,hostname,serial:platform==='sonic'&&!model?null:'SIM-'+(index+1),
       release:versions[platform],ports};
   }
   function history(index, end, count) {
@@ -158,8 +158,12 @@ window.demoTerminal=function(term,d) {
   ];
   const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'}];
   const addedSites={demo:[],north:[]};
+  const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:'SONiC-LAB-48'};
+  window.demoTest=platform=>({
+    status:'online',model:models[platform],serial:'SIM-'+(fixtures.length+1),
+    release:{nxos:'10.3(4)',eos:'4.30',iosxe:'17.12',ios:'15.2(7)E',sonic:'SONiC.202405'}[platform]
+  });
   window.demoEnroll = ({name,site,address,platform},tenant) => {
-    const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:null};
     const inventory=window.previewData('inventory',tenant);
     if (!inventory.sites.some(s=>s.name===site)) addedSites[tenant].push({name:site,location:'Simulated site'});
     const id=fixtures.push([name,site,models[platform],'online',platform,address,tenant])-1;

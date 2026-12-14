@@ -18,7 +18,31 @@ with tempfile.TemporaryDirectory() as folder:
     db.init()
     with db.engine.begin() as c:
         db.run(c,"INSERT INTO users VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
-    app = FastAPI(lifespan=api.lifespan)
+    # Run the real claim loop with an isolated HTTP transport. No inventory poller.
+    import asyncio, base64, httpx, connection_checks, drivers
+    from contextlib import asynccontextmanager
+    os.environ.pop('DEVICE_CA',None)
+    os.environ.pop('NX_CA',None)
+    def identity(request):
+        assert request.url.host=='192.0.2.7' and request.url.path=='/command-api'
+        user=base64.b64decode(request.headers["authorization"].split()[1]).split(b":",1)[0]
+        if user!=b"mock":
+            return httpx.Response(401)
+        return httpx.Response(200,json={"id":1,"result":[{"modelName":"DCS-7050SX3-48YC8","serialNumber":"SIM-7050-01","version":"4.30.5M"}]})
+    def mock_monitor(platform):
+        assert platform=="eos"
+        return drivers.ConnectionMonitor(platform,httpx.MockTransport(identity))
+    connection_checks.ConnectionMonitor=mock_monitor
+    @asynccontextmanager
+    async def test_lifespan(app):
+        async with api.lifespan(app):
+            task=asyncio.create_task(connection_checks.worker())
+            try:
+                yield
+            finally:
+                task.cancel()
+                await asyncio.gather(task,return_exceptions=True)
+    app = FastAPI(lifespan=test_lifespan)
     os.environ.pop('STRATUM_VPC_LAB_PLAN', None)
     os.environ.pop('STRATUM_CONSOLE_GRANTS',None)
     os.environ.pop('STRATUM_CONSOLE_ORIGIN',None)
@@ -143,10 +167,36 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.getAttribute('#device-secret','type'),'text');
     await page.click('#enroll-reveal');
     await shot('switch-connection');
+    await page.fill('#enroll [name=username]','missing');
+    await page.click('#test-connection');
+    await page.locator('#test-result').getByText(/Authentication failed/).waitFor();
+    await page.fill('#enroll [name=username]','mock');
+    assert(await page.isHidden('#test-result'));
+    await page.click('#test-connection');
+    await page.locator('#test-state').getByText('Connection verified').waitFor();
+    assert.match(await page.innerText('#test-result'),/DCS-7050SX3-48YC8/);
+    assert.match(await page.innerText('#test-result'),/SIM-7050-01/);
+    assert.match(await page.innerText('#test-result'),/4.30.5M/);
+    const unsaved=await (await page.request.get(origin+'/console/inventory')).json();
+    assert.equal(unsaved.devices.length,0);
+    assert.equal(unsaved.sites.length,0);
+    await shot('switch-tested');
+    await page.fill('#device-secret',randomUUID());
+    assert(await page.isHidden('#test-result'));
+    await page.fill('#device-secret',deviceSecret);
+    await page.click('#test-connection');
+    await page.waitForSelector('#test-result dl');
+    await page.fill('#enroll [name=address]','192.0.2.9');
+    assert(await page.isHidden('#test-result'));
+    await page.fill('#enroll [name=address]','192.0.2.7');
+    await page.click('#test-connection');
+    await page.waitForSelector('#test-result dl');
     await page.click('#save');
     await page.waitForSelector('#enroll-review:visible');
     assert(!(await page.innerHTML('#enroll-review')).includes(deviceSecret));
     assert.match(await page.innerText('#enroll-summary'),/Arista Networks/);
+    assert.match(await page.innerText('#test-result'),/SIM-7050-01/);
+    assert(await page.isHidden('#test-connection'));
     await shot('switch-review');
     await page.click('#enroll-back');
     assert.equal(await page.inputValue('#enroll [name=address]'),'192.0.2.7');
@@ -158,7 +208,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#switch-console');
     await page.locator('#terminal-state').getByText('Monitoring only').waitFor();
     assert(await page.isDisabled('#terminal-connect'));
-    await page.click('#terminal-panel [data-close]');
+    await page.click('#terminal-close');
     await page.keyboard.press('Escape');
     await page.click('[data-page=dashboard]');
     await page.waitForSelector('#activity .empty');
@@ -168,6 +218,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.getByText('No controllers in this view').waitFor();
     await page.click('#add');
     assert.equal(await page.locator('#platform').inputValue(),'c9800');
+    assert(await page.isHidden('#test-connection'));
     await shot('enroll-controller');
     await page.fill('#enroll [name=name]','lab-wlc');
     await page.fill('#enroll [name=address]','192.0.2.8');
@@ -203,8 +254,14 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#terminal-state').getByText('Connected · Configure').waitFor();
     await page.keyboard.type('show version');
     await page.waitForFunction(()=>document.querySelector('#terminal .xterm-rows').textContent.includes('show version'));
+    assert(await page.isVisible('#detail #terminal-panel'));
+    await page.evaluate(()=>sync());
+    assert.match(await page.innerText('#terminal-state'),/Connected/);
+    await page.click('#terminal-size');
+    assert(await page.isVisible('#terminal-panel.expanded'));
+    await page.click('#terminal-size');
     await page.click('#terminal-connect');
-    await page.click('#terminal-panel [data-close]');
+    await page.click('#terminal-close');
     await page.click('#switch-routes');
     await page.locator('#route-message').getByText(/No current routing snapshot/).waitFor();
     await page.click('[data-page=dashboard]');
@@ -413,6 +470,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#detail [data-close]').evaluate(el=>el.getBoundingClientRect().top>=0));
     await page.locator('#detail').evaluate(el=>el.scrollTop=0);
     assert(await page.locator('#face-window').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.setViewportSize({width:1376,height:1070});
     await shot('device');
     await page.click('#switch-config');
     assert.equal(await page.inputValue('#config-port'),'Ethernet1/1');
@@ -423,13 +481,22 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-step');
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('#terminal .xterm-rows').textContent.includes('(config)'));
-    await page.click('#terminal-panel [data-close]');
-    await page.click('#switch-console');
+    await page.click('#terminal-close');
+    await page.click('#terminal-open');
     await page.keyboard.type('show ip route');
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('#terminal .xterm-rows').textContent.includes('198.51.100.0'));
+    await page.locator('#terminal-panel').evaluate(el=>el.scrollIntoView({block:'end'}));
+    assert(await page.isVisible('#detail #ports'));
+    assert(await page.isVisible('#detail #terminal-panel'));
+    await page.waitForFunction(()=>{
+      const screen=document.querySelector('#terminal .xterm-screen').getBoundingClientRect();
+      const box=document.querySelector('#terminal').getBoundingClientRect();
+      return screen.bottom<=box.bottom && screen.right<=box.right;
+    });
     await shot('terminal');
-    await page.click('#terminal-panel [data-close]');
+    await page.setViewportSize({width:1376,height:816});
+    await page.click('#terminal-close');
     await page.locator('#port-info').scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#port-info li').count(),2);
     assert.match(await page.locator('#port-info').innerText(),/VLAN 120 → 100/);
@@ -514,7 +581,10 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('mobile-routing');
     await page.click('#route-console');
     assert(await page.locator('#terminal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth));
-    await page.click('#terminal-panel [data-close]');
+    assert(await page.isVisible('#detail #terminal-panel'));
+    await shot('mobile-terminal');
+    await page.click('#terminal-close');
+    await page.click('#detail [data-close]');
     await page.setViewportSize({width:1376,height:816});
     await page.click('[data-page=dashboard]');
     await page.click('#vpc-open');
@@ -639,6 +709,10 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#enroll [name=name]','demo-campus-11');
     await page.fill('#enroll [name=address]','192.0.2.200');
     await page.fill('#enroll [name=site]','Lab');
+    await page.click('#test-connection');
+    await page.locator('#test-state').getByText('Simulated identity').waitFor();
+    assert(await page.locator('#modal').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await shot('mobile-test');
     await page.click('#save');
     await page.click('#save');
     await page.locator('#detail').getByText('Catalyst IOS XE',{exact:true}).waitFor();

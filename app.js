@@ -65,7 +65,7 @@ function connection(state, text) {
   $('connection').className = state;
   $('connection').textContent = text;
 }
-async function api(path, data) {
+async function api(path, data, signal) {
   if (location.protocol === 'file:') {
     if (data || !window.previewData) throw Error('This action needs the Stratum server.');
     return window.previewData(path,tenant);
@@ -76,7 +76,7 @@ async function api(path, data) {
   if (tenant) options.headers = {...options.headers,'X-Stratum-Organization':tenant};
   let r;
   try {
-    r = await fetch('./' + path, {...options, signal:AbortSignal.timeout(15000)});
+    r = await fetch('./' + path, {...options, signal:signal || AbortSignal.timeout(15000)});
   } catch {
     throw Error('Cannot reach the Stratum server. Check the connection and retry.');
   }
@@ -671,11 +671,12 @@ function switchReport(d,history) {
     </div>
     ${switchFace.render(d)}
     <div id="port-info" aria-live="polite">Select a port to see link history.</div></div>
-    <div id="port-list"></div>` : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
+    ` : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
-  return (list?.length?'':'<h3>Interfaces</h3>')+board+'<h3>Recent polls</h3>'+log;
+  return [(list?.length?'':'<h3>Interfaces</h3>')+board,
+    (list?.length?'<div id="port-list"></div>':'')+'<h3>Recent polls</h3>'+log];
 }
 function controllerReport(d,history) {
   const v = d.latest;
@@ -695,13 +696,15 @@ function controllerReport(d,history) {
     '<h3>Access points</h3>'+list+'<h3>Recent polls</h3>'+log;
 }
 async function inspect(id,requested) {
+  if (selected && selected!==id) closeTerminal();
   selected = id;
   const request = ++detailId;
   const d = devices.find(row => row.id === id);
   if (!d) return $('detail').close();
   const v = d.latest;
   if (!$('detail').open) {
-    $('inspection').textContent = 'Loading…';
+    $('device-report').textContent = 'Loading…';
+    $('switch-tables').replaceChildren();
     message('detail-error');
     $('detail').showModal();
     $('detail').scrollTop = 0;
@@ -711,7 +714,9 @@ async function inspect(id,requested) {
   $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
   $('switch-config').onclick=()=>configureSwitch(d,$('ports')?.dataset.selected);
-  $('switch-console').onclick=()=>openConsole(d);
+  $('terminal-dock').hidden=isController(d) || $('switch-console').hidden;
+  $('terminal-host').textContent=d.address+' · SSH';
+  $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
   $('move').onclick = () => moveDevice(d);
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' +
@@ -725,14 +730,17 @@ async function inspect(id,requested) {
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
-    const report = isController(d) ? controllerReport(d,history) : (status(d)==='stale' ? '<p class="report-note">Last reported values. The next poll is overdue.</p>' : '') + switchReport(d,history);
-    const markup = '<dl>'+summary.join('')+'</dl>'+report;
+    const [report,tables]=isController(d)?[controllerReport(d,history),'']:switchReport(d,history);
+    const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+report;
+    const markup=summaryBlock+tables;
     if (lastInspection !== markup) {
       faceSize?.disconnect();
       const saved = {left:$('face-window')?.scrollLeft,name:$('ports')?.dataset.selected, query:$('port-search')?.value,
         state:$('port-state')?.value, focus:document.activeElement===$('port-search')};
       const scroll = Array.from($('inspection').querySelectorAll('.scroll'),el=>[el.scrollLeft,el.scrollTop]);
-      $('inspection').innerHTML = markup;
+      $('device-report').innerHTML=summaryBlock;
+      $('switch-tables').innerHTML=tables;
       lastInspection = markup;
       showPorts(list,history,saved,requested,v.model);
       $('inspection').querySelectorAll('.scroll').forEach((el,i)=>{
@@ -745,7 +753,7 @@ async function inspect(id,requested) {
   }
 }
 let lastInspection = '';
-$('detail').onclose = () => {faceSize?.disconnect();selected='';detailId++;lastInspection=''};
+$('detail').onclose = () => {closeTerminal();faceSize?.disconnect();selected='';detailId++;lastInspection=''};
 $('poll').onclick = async () => {
   $('poll').disabled = true;
   try { await api('devices/'+selected+'/refresh',{}); await sync() }

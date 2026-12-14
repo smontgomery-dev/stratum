@@ -26,7 +26,63 @@ const enroll = (() => {
   const fullName=()=>profile().name+' · '+profile().os;
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
-  let step=0,busy=false;
+  let step=0,busy=false,testing=null,tested=false;
+
+  function checkState(kind,label) {
+    $('connection-test').dataset.state=kind;
+    $('test-state').innerHTML=icon(({online:'check',partial:'warning',error:'warning',working:'sync'})[kind]||'shield')+e(label);
+    $('test-connection').textContent=kind==='working'?'Cancel test':kind?'Test again':'Test connection';
+  }
+  function clearTest() {
+    testing?.abort();
+    testing=null;
+    tested=false;
+    $('test-result').replaceChildren();
+    $('test-result').hidden=true;
+    $('enroll-back').disabled=$('save').disabled=busy;
+    checkState('',demo?'Preview a simulated switch':'Check access before adding');
+  }
+  function showTest(result) {
+    const box=$('test-result');
+    tested=true;
+    box.hidden=false;
+    if (result.status==='error') {
+      checkState('error','Connection not verified');
+      box.textContent=result.reason;
+    } else {
+      const partial=result.status==='partial';
+      checkState(result.status,demo?'Simulated identity':partial?'Connected · Partial identity':'Connection verified');
+      box.innerHTML='<dl>'+[['Model',result.model],['Serial number',result.serial],['Software version',result.release]]
+        .map(([k,v])=>`<div><dt>${k}</dt><dd>${e(v||'Unavailable')}</dd></div>`).join('')+'</dl>';
+      if (partial && !demo) box.insertAdjacentHTML('beforeend','<p>The switch returned only part of its identity. Check inventory permissions and platform support.</p>');
+    }
+    $('connection-test').scrollIntoView({block:'nearest'});
+  }
+  $('test-connection').onclick=async()=>{
+    if (busy || controller() || step!==1) return;
+    if (testing) return clearTest();
+    clearTest();
+    message('enroll-error');
+    if (!validate(true)) return;
+    mask();
+    const request=new AbortController();
+    testing=request;
+    $('enroll-back').disabled=$('save').disabled=true;
+    checkState('working',demo?'Loading sample…':'Checking credentials and identity…');
+    const {platform,address,site,username,password}=form('enroll');
+    try {
+      const result=demo?window.demoTest(platform):await api('devices/test-connection',
+        {platform,address,site,username,password},AbortSignal.any([request.signal,AbortSignal.timeout(28000)]));
+      if (testing===request && result) showTest(result);
+    } catch(error) {
+      if (testing===request) showTest({status:'error',reason:error.message});
+    } finally {
+      if (testing===request) {
+        testing=null;
+        $('enroll-back').disabled=$('save').disabled=false;
+      }
+    }
+  };
 
   function mask(reveal=false) {
     fields.password.type=reveal?'text':'password';
@@ -43,6 +99,7 @@ const enroll = (() => {
   }
   function selectPlatform(key) {
     if (key!==platform()) {
+      clearTest();
       fields.username.value=fields.password.value='';
       mask();
     }
@@ -94,6 +151,8 @@ const enroll = (() => {
       (step===0?'Continue':'Review')+icon('right');
     if (step===1) updateSite();
     if (step!==2) $('enroll-summary').replaceChildren();
+    $('connection-test').hidden=controller()||step===0||(step===2&&!tested);
+    $('test-connection').hidden=step!==1;
     if (step===2) review();
     dialog.scrollTop=0;
     if (focus) {
@@ -101,7 +160,7 @@ const enroll = (() => {
       target.focus({preventScroll:true});
     }
   }
-  function validate() {
+  function validate(testOnly=false) {
     const invalid=(field,why)=>{
       message('enroll-error',why);
       field.setAttribute('aria-invalid','true');
@@ -110,9 +169,9 @@ const enroll = (() => {
     };
     for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
     for (const name of ['name','address','site','username']) fields[name].value=fields[name].value.trim();
-    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(fields.name.value))
+    if (!testOnly && !/^[a-zA-Z0-9_.-]{1,64}$/.test(fields.name.value))
       return invalid(fields.name,'Use 1–64 letters, digits, dots, underscores or dashes for the device name.');
-    if (devices.some(d=>d.name===fields.name.value))
+    if (!testOnly && devices.some(d=>d.name===fields.name.value))
       return invalid(fields.name,'This name is already in the organization. Choose a unique name.');
     const ip=fields.address.value;
     const first=Number(ip.split('.')[0]);
@@ -144,6 +203,7 @@ const enroll = (() => {
   $('enroll-back').onclick=()=>show(step-1);
   fields.site.oninput=updateSite;
   wizard.oninput=event=>{
+    if (['site','address','username','password'].includes(event.target.name)) clearTest();
     event.target.removeAttribute('aria-invalid');
     message('enroll-error');
   };
@@ -155,6 +215,7 @@ const enroll = (() => {
   }
   dialog.oncancel=event=>{if (busy) event.preventDefault()};
   dialog.onclose=()=>{
+    clearTest();
     wizard.reset();
     fields.password.value='';
     mask();
@@ -162,7 +223,7 @@ const enroll = (() => {
   };
   wizard.onsubmit=async event=>{
     event.preventDefault();
-    if (busy) return;
+    if (busy || testing) return;
     if (step===0) return show(1);
     if (step===1) {
       if (!validate()) return;
@@ -179,6 +240,7 @@ const enroll = (() => {
       navigate(controller()?'wireless':'devices');
       await sync();
       if (another) {
+        clearTest();
         fields.name.value=fields.address.value='';
         show(1);
         message('enroll-success',data.name+' added. Enter the next switch or go back to change platform.');
@@ -196,6 +258,7 @@ const enroll = (() => {
   return function openEnrollment(wireless=wirelessView()) {
     if (busy || (demo?wireless:!admin||!enrollmentEnabled)) return;
     wizard.reset();
+    clearTest();
     for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
     fields.site.value=currentUser.scope || $('site').value || '';
     fields.site.readOnly=!!currentUser.scope;

@@ -275,7 +275,7 @@ def assign(c, user, data):
     return True
 
 
-def enrollment_target(c, user, site, address):
+def enrollment_target(c, user, site, address, *, create_site=True):
     require_admin(user)
     if user["scope"] and user["scope"] != site:
         raise HTTPException(403, "Site outside your scope")
@@ -290,7 +290,8 @@ def enrollment_target(c, user, site, address):
     if site_nets is None:
         if user["scope"]:
             raise HTTPException(403, "Site unavailable")
-        save_site(c, user, Site(name=site))
+        if create_site:
+            save_site(c, user, Site(name=site))
         site_nets = ""
     if not permitted(address):
         raise HTTPException(422, "Address outside MANAGEMENT_CIDRS")
