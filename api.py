@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
 import tenancy as access
+import vpc
 from db import digest, engine, init, now, run, vault
 from tenancy import Member, Organization, Site, audit, log, scope
 
@@ -23,7 +24,8 @@ from tenancy import Member, Organization, Site, audit, log, scope
 @asynccontextmanager
 async def lifespan(app):
     init()
-    yield
+    async with vpc.guard():
+        yield
 
 
 app = FastAPI(title="Stratum", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -60,6 +62,11 @@ def index():
 @app.get("/app.js", include_in_schema=False)
 def script():
     return FileResponse(ASSETS / "app.js", media_type="application/javascript")
+
+
+@app.get("/vpc.js", include_in_schema=False)
+def vpc_script():
+    return FileResponse(ASSETS / "vpc.js", media_type="application/javascript")
 
 
 @app.get("/ap.js", include_in_schema=False)
@@ -260,6 +267,48 @@ def inventory(user: ScopedUser):
             ),
             "devices": [dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
         }
+
+
+@app.post("/vpc/preview")
+def preview_vpc(data: vpc.Setup, user: ScopedUser):
+    with engine.connect() as c:
+        return vpc.validate(c, user, data)
+
+
+@app.post("/vpc/stage")
+def stage_vpc(data: vpc.Stage, user: ScopedUser):
+    return vpc.stage(user, data)
+
+
+@app.get("/vpc")
+def list_vpc(user: ScopedUser):
+    access.require_admin(user)
+    with engine.begin() as c:
+        vpc.expire(c)
+        return [
+            vpc.public(r)
+            for r in run(
+                c,
+                """SELECT * FROM vpc_changes
+            WHERE tenant=:tenant AND (:scope='' OR site=:scope)
+            ORDER BY CASE WHEN status IN ('confirmed','rolled_back','rejected','cancelled') THEN 1 ELSE 0 END,
+            created DESC,id DESC LIMIT 50""",
+                **scope(user),
+            ).mappings()
+        ]
+
+
+@app.get("/vpc/{uid}")
+def get_vpc(uid: str, user: ScopedUser):
+    access.require_admin(user)
+    with engine.begin() as c:
+        vpc.expire(c)
+        return vpc.public(vpc.lookup(c, user, uid))
+
+
+@app.post("/vpc/{uid}/{decision}")
+def decide_vpc(uid: str, decision: Literal["confirm", "rollback", "verify"], user: ScopedUser):
+    return vpc.decide(user, uid, decision)
 
 
 @app.get("/activity")
@@ -536,13 +585,15 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         if address is None:
             raise HTTPException(404, "Unknown device")
         access.enrollment_target(c, user, data.name, address)
-        run(
+        if not run(
             c,
-            "UPDATE devices SET site=:s WHERE id=:id AND tenant=:t",
+            """UPDATE devices SET site=:s WHERE id=:id AND tenant=:t
+               AND NOT EXISTS(SELECT device FROM vpc_locks WHERE device=:id)""",
             s=data.name,
             id=uid,
             t=user["tenant"],
-        )
+        ).rowcount:
+            raise HTTPException(409, "A vPC change is active for this device.")
         audit(c, user, "move device", uid, data.name)
         return True
 

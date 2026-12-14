@@ -12,4 +12,6 @@ Migration 005 adds a rolling 24-hour client observation table. The worker comput
 
 A client lookup joins the observation to the current AP report by device, AP and poll time. It requires an authorized, fresh controller snapshot and matches the token in the decrypted client list. History reads are scoped to the same device, organization, site and station. The console derives switch port changes from existing device samples by comparing the same interface name in consecutive polls. Opening either view causes no additional device reads.
 
-Separate future write workers with scoped identities, durable approvals and rollback gates.
+Migration 006 records reviewed vPC plans, the actor, site, two peer states and an absolute deadline. A unique reservation per device and a partial unique index per active domain prevent overlapping work. Expiry runs in the API lifespan and also during reads, reservations and decisions. Conditional database transitions arbitrate concurrent workers and requests. The browser countdown is advisory.
+
+The API and polling worker never open configuration sessions. A separate, disabled-by-default lab process accepts only a pinned plan and independent full-file and baseline hashes. NX-OS owns each switch's native rollback timer. A lost reply leaves the change locked until both baselines can be verified. See [vPC safety boundaries](docs/vpc.md).

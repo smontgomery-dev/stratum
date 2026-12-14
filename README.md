@@ -1,9 +1,9 @@
 <img src="stratum.png" width="92" alt="">
 
 # Stratum
-Read-only development preview for monitoring switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
+Development preview with monitoring-only defaults for switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
 
-**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
+**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. Migration 006 adds vPC change records and per-peer reservations. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
 ## Preview the console
 
@@ -11,19 +11,27 @@ Open `index.html` directly from a complete checkout and choose **Explore demo**.
 
 [![Network overview with simulated switches and controllers](docs/overview.png)](docs/dashboard.png)
 
-[Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Port history](docs/port.png) · [Client details](docs/client.png) · [Wireless](docs/wireless.png) · [Controller](docs/controller.png) · [Access points](docs/access-points.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
+[Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Port history](docs/port.png) · [Guided vPC setup](docs/vpc-setup.png) · [Client details](docs/client.png) · [Wireless](docs/wireless.png) · [Controller](docs/controller.png) · [Access points](docs/access-points.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
 
 Switch between the two simulated organizations using the selector at the top. Open Sites to see the device counts for each location. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
 
 Use **Ctrl K** or **/** to search across devices and views. Filter the dashboard by site, select a status to inspect matching devices, or choose the connected port count to browse current interfaces. Select a device name for its last report and poll history.
 
-Select an interface name or a numbered port to see [link history](docs/port.png). On mobile you can open the same view from [Interfaces](docs/mobile-interfaces.png) or [switch details](docs/mobile-detail.png). Search within a switch by interface, description, speed or VLAN and filter by link state. Grid numbers follow report order. The timeline compares link state, speed and VLAN by interface name across up to 100 polls. Green means connected, gray indicates another reported state and stripes indicate missing data. Timestamps show when a change was observed. Changes between polls can be missed.
+Select an interface name or a numbered port to see [link history](docs/port.png). On mobile you can open the same view from [Interfaces](docs/mobile-interfaces.png) or [switch details](docs/mobile-detail.png). Search within a switch by interface, description, speed or VLAN and filter by link state. The switch face uses interface numbers. Known hardware profiles distinguish copper and optical banks. Generic layouts group reported ports by interface prefix. Logical interfaces stay in the table. The timeline compares link state, speed and VLAN by interface name across up to 100 polls. Green indicates connected, dark green indicates a 10 or 100 Mbps link, black indicates disconnected and gray indicates disabled. Dashed outlines indicate unreported sockets. Status colors follow [Cisco Meraki’s switch port guide](https://documentation.meraki.com/Switching/MS_-_Switches/Operate_and_Maintain/Monitoring_and_Reporting/Switch_Port_View) where the collector has supporting data. Timestamps show when a change was observed. Changes between polls can be missed.
 
 An overdue poll turns stale after a 60-second grace period. Stale readings stay visible on the device but are excluded from current interface totals.
 
 Polling activity groups recorded outcomes into 24 intervals over one hour, one day or seven days. The green line tracks successful polls. The yellow and red bars show partial results and errors. Use the chart button to switch to stacked bars. Hover over or focus an interval for counts. A failed poll indicates a collection failure and does not establish that a device is offline.
 
 On narrow screens, inventory rows expand into labeled fields. Use **Sort by** to select a field and the arrow to reverse the order. The console bundles [Inter](https://fontsource.org/fonts/inter) under the [SIL Open Font License](INTER-LICENSE.txt) so typography works offline.
+
+## Guided vPC setup
+
+Open **Network → vPC setup** as an administrator or use **Explore demo**. Choose two Nexus peers in the same site, set the domain and port-channel IDs, then choose two dedicated links on each switch. Verify the management keepalive path and [review both proposals](docs/vpc-review.png).
+
+The default **Start rehearsal** action exercises a [60-second confirmation window](docs/vpc-timer.png) without sending switch commands. Confirm the rehearsal or choose **Roll back now**. When time runs out, the server discards the pending rehearsal even if the page is closed. The offline demo uses a local simulation.
+
+The separate lab executor is disabled by default. It requires independently approved full configurations on both switches. See [vPC safeguards and limits](docs/vpc.md) before any lab work. Physical rollback is unverified.
 
 ## Cisco Catalyst 9800 wireless controllers
 
@@ -70,13 +78,14 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py
+    node --check vpc.js
     node --check app.js
     node --check ap.js
     node --check visuals.js
     node --check demo.js
 
-For browser tests, install Playwright for Node and Chromium in your development environment. Run `node tests/browser.cjs` from this directory. Set TEST_BROWSER to msedge to use installed Edge, or TEST_PYTHON to the path of your Python interpreter. Tests start a temporary loopback server with a new database, exercise authentication and the local demo, then save screenshots under .ui_cache/.
+For browser tests, install Playwright for Node and Chromium in your development environment. Run `node tests/browser.cjs` from this directory. Set TEST_BROWSER to msedge to use installed Edge, or TEST_PYTHON to the path of your Python interpreter. Set STRATUM_TEST_DEADLINE=1 to include a real 60-second rehearsal timeout with the page closed. Tests start a temporary loopback server with a new database, exercise authentication and the local demo, then save screenshots under .ui_cache/.
 
 To exercise PostgreSQL instead of SQLite, optionally install pgserver 0.1.4 and run pytest with STRATUM_TEST_POSTGRES=1. Tests create isolated temporary clusters and never use the deployment database URL.
 

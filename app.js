@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const icons = {
+  vpc:'M2 4h7v5H2zM15 4h7v5h-7zM9 6.5h6M5 9v5l7 4 7-4V9M9 17v4h6v-4',
   wifi: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01',
   down: 'M6 9l6 6 6-6',
   flask: 'M9 3h6M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3m-6 11h8',
@@ -19,7 +20,7 @@ const icons = {
   right: 'M9 6l6 6-6 6',
   dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   switch: 'M2 4h20v6H2zM2 14h20v6H2zM5 7h2m-2 10h2m9-10h.1m2.8 0h.1m-3 10h.1m2.8 0h.1',
-  ports: 'M3 5h18v12h-5v3H8v-3H3ZM7 8v3m3-3v3m4-3v3m3-3v3',
+  ports: 'M2 8h5V5h2V3h6v2h2v3h5v13H2ZM7 16v2m3-2v2m4-2v2m3-2v2',
   history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l4 2',
   menu: 'M3 4h18v16H3zM9 4v16',
   logout: 'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
@@ -160,6 +161,7 @@ function showConsole(result) {
   locations = result.sites || [];
   document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
   admin = result.user.role === 'admin';
+  $('vpc-open').hidden = !admin && location.protocol!=='file:';
   enrollmentEnabled = result.enrollment_enabled;
   $('access').hidden = true;
   $('shell').hidden = false;
@@ -168,6 +170,7 @@ function showConsole(result) {
   $('role').textContent = platformAdmin ? 'Platform admin' : admin ? currentUser.scope ? 'Site admin' : 'Org admin' : 'Viewer';
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
   setDevices(result.devices);
+  window.reloadVpc?.();
   navigate('dashboard');
 }
 function setDevices(data) {
@@ -294,8 +297,10 @@ function linkName(value) {
     default: return value;
   }
 }
-function linkBadge(p) {
-  return `<span class="badge ${connected(p) ? 'connected' : 'unknown'}">${escapeText(linkName(p.state))}</span>`;
+function linkBadge(p,model) {
+  const tone = switchFace.state(p);
+  const reduced = tone==='slow' ? ' · 10/100' : '';
+  return `<span class="port-status">${switchFace.symbol(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
 }
 function deviceLink(d) {
   return `<button data-device="${escapeText(d.id)}">${icon(isController(d)?'wifi':'switch')}<span>${escapeText(d.name)}</span></button>`;
@@ -352,7 +357,7 @@ function drawTable() {
     headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
     rows = ports(scoped()).filter(({p})=>!state || (state==='connected') === connected(p));
     values = ({p,d}) => [p.port,d.name,p.state,p.vlan,p.speed,p.description,d.latest.stamp,d.address,d.site,linkName(p.state)];
-    cells = ({p,d}) => [portLink(p,d),deviceLink(d),linkBadge(p),escapeText(p.vlan),
+    cells = ({p,d}) => [portLink(p,d),deviceLink(d),linkBadge(p,d.latest.model),escapeText(p.vlan),
       escapeText(p.speed),escapeText(p.description || null),lastPoll(d)];
   } else {
     rows = scoped().filter(d=>!state || status(d)===state ||
@@ -505,6 +510,7 @@ async function sync() {
     enrollmentEnabled = result.enrollment_enabled;
     message('warning');
     setDevices(result.devices);
+    window.reloadVpc?.();
     render();
     if ($('detail').open) inspect(selected);
     if ($('ap-panel').open) refreshAccessPoint();
@@ -522,7 +528,7 @@ function portLink(p,d) {
     <span>${escapeText(p.port)}</span>${icon('right')}</button>`;
 }
 
-function portHistory(port,history) {
+function portHistory(port,history,model) {
   // Responses are newest first. Missing samples break the comparison.
   const rows = history.map(h=>({stamp:h.stamp,p:h.ports?.find(p=>p.port===port.port)}));
   const changes = [];
@@ -540,32 +546,58 @@ function portHistory(port,history) {
   }
   const values = [port.description,port.speed,port.vlan!=null ? 'VLAN '+port.vlan : null].filter(Boolean);
   const ticks = rows.reverse().map(({stamp,p})=>{
-    const state = !p?.state ? 'missing' : connected(p) ? 'up' : 'other';
+    const state = !p?.state ? 'missing' : 'tone-'+switchFace.state(p);
     return `<i class="${state}" title="${date(stamp)} · ${escapeText(linkName(p?.state) ?? 'Unavailable')}"></i>`;
   }).join('');
   const empty = comparisons ? 'No changes between comparable polls.' : 'Waiting for consecutive readings.';
-  return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port)}<span>${escapeText(values.join(' · '))}</span></div>
+  return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port,model)}<span>${escapeText(values.join(' · '))}</span></div>
     <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
     <div class="link-ticks" aria-hidden="true">${ticks}</div>
     <ul>${changes.length?changes.join(''):'<li>'+empty+'</li>'}</ul>`;
 }
 
-function showPorts(list,history,saved,requested) {
+function showPorts(list,history,saved,requested,model) {
   if (!list?.length) return;
   const group = $('ports'), search = $('port-search'), state = $('port-state');
   const info = $('port-info'), inventory = $('port-list');
+  const jacks = new Map(Array.from(group.querySelectorAll('button[data-port]'),b=>[Number(b.dataset.port),b]));
+  const viewport = $('face-window');
+  const backward = $('face-back'), forward = $('face-next');
+  if (viewport) {
+    const buttons = $('face-nav');
+    function update() {
+      buttons.hidden = viewport.scrollWidth<=viewport.clientWidth+1;
+      backward.disabled = viewport.scrollLeft<1;
+      forward.disabled = viewport.scrollLeft+viewport.clientWidth>=viewport.scrollWidth-1;
+    }
+    backward.onclick = () => viewport.scrollBy({left:-viewport.clientWidth*.8});
+    forward.onclick = () => viewport.scrollBy({left:viewport.clientWidth*.8});
+    viewport.onscroll = update;
+    faceSize?.disconnect();
+    faceSize = new ResizeObserver(update);
+    faceSize.observe(viewport);
+    viewport.scrollLeft = saved.left || 0;
+    update();
+  }
+  function reveal(btn) {
+    if (!viewport || !btn) return;
+    const frame = viewport.getBoundingClientRect(), rect = btn.getBoundingClientRect();
+    if (rect.left<frame.left || rect.right>frame.right)
+      viewport.scrollLeft += rect.left-frame.left-(frame.width-rect.width)/2;
+  }
   function select(name,scroll) {
     const selectedIndex = list.findIndex(p=>p.port===name);
-    const btn = group.children[selectedIndex];
+    const btn = jacks.get(selectedIndex);
     group.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
-    if (!btn || btn.disabled) {
+    if (selectedIndex<0 || btn?.disabled) {
       delete group.dataset.selected;
       info.textContent = 'Select a port to see link history.';
       return;
     }
-    btn.setAttribute('aria-pressed','true');
+    btn?.setAttribute('aria-pressed','true');
+    if (scroll) reveal(btn);
     group.dataset.selected = name;
-    info.innerHTML = portHistory(list[selectedIndex],history);
+    info.innerHTML = portHistory(list[selectedIndex],history,model);
     if (scroll) info.scrollIntoView({block:'nearest'});
   }
   function filter() {
@@ -573,16 +605,31 @@ function showPorts(list,history,saved,requested) {
     const filtered = list.filter((p,i)=>{
       const match = (!state.value || (state.value==='connected')===connected(p)) &&
         [p.port,p.description,p.speed,p.vlan,p.state,linkName(p.state)].join(' ').toLowerCase().includes(q);
-      group.children[i].disabled = !match;
+      const jack = jacks.get(i);
+      if (jack) jack.disabled = !match;
       return match;
     });
-    if (group.querySelector('[aria-pressed=true]:disabled')) select(null);
+    if (group.dataset.selected && !filtered.some(p=>p.port===group.dataset.selected)) select(null);
+    if (q && filtered.length===1) reveal(jacks.get(list.indexOf(filtered[0])));
     $('port-total').textContent = q || state.value ? filtered.length+' of '+list.length+' matching' :
       list.filter(connected).length+' of '+list.length+' connected';
     inventory.innerHTML = filtered.length ? table(['Interface','Description','Link','VLAN','Speed'],filtered.map(p=>[
-      portLink(p),escapeText(p.description || ''),linkBadge(p),escapeText(p.vlan),escapeText(p.speed)
+      portLink(p),escapeText(p.description || ''),linkBadge(p,model),escapeText(p.vlan),escapeText(p.speed)
     ])) : '<p>No matching interfaces.</p>';
   }
+  group.onkeydown = e => {
+    const button = e.target.closest('button[data-port]');
+    const offset = {ArrowLeft:-2,ArrowRight:2,ArrowUp:-1,ArrowDown:1}[e.key];
+    if (!button || !offset) return;
+    const all = Array.from(button.closest('.chassis').querySelectorAll('button[data-port]'));
+    let i = all.indexOf(button)+offset;
+    while (all[i]?.disabled) i+=offset;
+    if (all[i]) {
+      e.preventDefault();
+      all[i].focus();
+      reveal(all[i]);
+    }
+  };
   group.onclick = e => {
     const button = e.target.closest('button');
     if (button) select(list[button.dataset.port].port,true);
@@ -599,23 +646,25 @@ function showPorts(list,history,saved,requested) {
   if (saved.focus) search.focus({preventScroll:true});
 }
 
-function switchReport(v,history) {
+let faceSize;
+function switchReport(d,history) {
+  const v = d.latest;
   const list = v.ports;
   const board = list?.length ? `<div class="port-panel">
     <div class="port-tools">
+      <div class="face-summary"><strong>Switch face</strong><span id="port-total"></span></div>
       <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Find a port" title="Search by interface, description, speed or VLAN" aria-label="Find interface, description or VLAN"></div>
       <select id="port-state" aria-label="Filter by link state"><option value="">All links</option><option value="connected">Connected</option><option value="other">Other states</option></select>
+      <div id="face-nav" hidden><button id="face-back" aria-label="Earlier ports">${icon('left')}</button>
+        <button id="face-next" aria-label="Later ports">${icon('right')}</button></div>
     </div>
-    <div class="port-caption"><b id="port-total"></b><small>Report order</small></div>
-    <div id="ports">${list.map((p,i) =>
-      `<button class="${connected(p) ? 'connected' : 'unknown'}" data-port="${i}" aria-pressed="false"
-        aria-label="${escapeText(p.port+' '+linkName(p.state))}" title="${escapeText(p.port+' · '+p.state)}">${i+1}</button>`).join('')}</div>
+    ${switchFace.render(d)}
     <div id="port-info" aria-live="polite">Select a port to see link history.</div></div>
     <div id="port-list"></div>` : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
-  return '<h3>Interfaces</h3>'+board+'<h3>Recent polls</h3>'+log;
+  return (list?.length?'':'<h3>Interfaces</h3>')+board+'<h3>Recent polls</h3>'+log;
 }
 function controllerReport(d,history) {
   const v = d.latest;
@@ -660,15 +709,16 @@ async function inspect(id,requested) {
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
-    const report = isController(d) ? controllerReport(d,history) : (status(d)==='stale' ? '<p class="report-note">Last reported values. The next poll is overdue.</p>' : '') + switchReport(v,history);
+    const report = isController(d) ? controllerReport(d,history) : (status(d)==='stale' ? '<p class="report-note">Last reported values. The next poll is overdue.</p>' : '') + switchReport(d,history);
     const markup = '<dl>'+summary.join('')+'</dl>'+report;
     if (lastInspection !== markup) {
-      const saved = {name:$('ports')?.dataset.selected, query:$('port-search')?.value,
+      faceSize?.disconnect();
+      const saved = {left:$('face-window')?.scrollLeft,name:$('ports')?.dataset.selected, query:$('port-search')?.value,
         state:$('port-state')?.value, focus:document.activeElement===$('port-search')};
       const scroll = Array.from($('inspection').querySelectorAll('.scroll'),el=>[el.scrollLeft,el.scrollTop]);
       $('inspection').innerHTML = markup;
       lastInspection = markup;
-      showPorts(list,history,saved,requested);
+      showPorts(list,history,saved,requested,v.model);
       $('inspection').querySelectorAll('.scroll').forEach((el,i)=>{
         if (scroll[i]) el.scrollTo(...scroll[i]);
       });
@@ -679,7 +729,7 @@ async function inspect(id,requested) {
   }
 }
 let lastInspection = '';
-$('detail').onclose = () => {selected='';detailId++;lastInspection=''};
+$('detail').onclose = () => {faceSize?.disconnect();selected='';detailId++;lastInspection=''};
 $('poll').onclick = async () => {
   $('poll').disabled = true;
   try { await api('devices/'+selected+'/refresh',{}); await sync() }

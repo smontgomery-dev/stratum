@@ -2,21 +2,21 @@
 (() => {
   if (location.protocol !== 'file:') return;
   const fixtures = [
-    ['dc1-spine-01','Central DC','Nexus 9300','online'],
-    ['dc1-spine-02','Central DC','Nexus 9300','online'],
+    ['dc1-spine-01','Central DC','N9K-C93108TC-EX','online'],
+    ['dc1-spine-02','Central DC','N9K-C93180YC-EX','online'],
     ['dc1-leaf-01','Central DC','Nexus 3172PQ','online'],
     ['dc1-leaf-02','Central DC','Nexus 3172PQ','partial'],
     ['dc1-leaf-03','Central DC','DCS-7050','online','eos'],
     ['dc1-leaf-04','Central DC','DCS-7050','online','eos'],
-    ['dc2-core-01','East DC','C9300','online','iosxe'],
-    ['dc2-core-02','East DC','C9300','online','iosxe'],
+    ['dc2-core-01','East DC','C9300-48P','online','iosxe'],
+    ['dc2-core-02','East DC','C9300-48P','online','iosxe'],
     ['dc2-edge-01','East DC','Nexus 3172PQ','error'],
     ['dc2-edge-02','East DC','WS-C2960','online','ios'],
     ['lab-sw-01','Lab','Nexus 3172PQ','stale'],
     ['lab-sw-02','Lab',null,'online','sonic'],
     ['dc1-wlc-01','Central DC','C9800-L-F-K9','online','c9800'],
     ['lab-wlc-01','Lab','C9800-CL-K9','online','c9800'],
-    ['north-sw-01','North campus','C9300','online','iosxe'],
+    ['north-sw-01','North campus','C9300-48P','online','iosxe'],
     ['north-sw-02','North campus','DCS-7050','online','eos']
   ];
   function sample(index, stamp, status) {
@@ -29,13 +29,22 @@
     }
     const campus = platform.startsWith('ios');
     if (status === 'error') return {stamp,status,reason:'Timeout'};
-    const ports = status !== 'online' ? null : Array.from({length:48},(_,j) => {
+    const optical = platform==='nxos' ? 6 : platform==='iosxe' ? 4 : 0;
+    const ports = status !== 'online' ? null : Array.from({length:48+optical},(_,j) => {
+      if (j>=48) {
+        const used = j<50 || j===52;
+        const uplink = campus ? 'Te1/1/'+(j-47) : 'Ethernet1/'+(j+1);
+        const speed = campus ? '10G' : model.endsWith('PQ') ? '40G' : '100G';
+        return {port:uplink,speed:used?speed:null,state:used?'connected':'notconnect',
+          vlan:'trunk',description:used?'Distribution '+(j-47):''};
+      }
       const connected = (j + index*2) % 7 > 1;
       return {
         port:campus ? 'Gi1/0/'+(j+1) : platform==='sonic' ? 'Ethernet'+(j*4) :
           platform==='eos' ? 'Ethernet'+(j+1) : 'Ethernet1/'+(j+1),
-        speed:campus ? '1G' : '10G', vlan:platform==='sonic' ? null : String(100+Math.floor(j/8)),
-        state:connected ? 'connected' : 'notconnect',
+        speed:(index===0 || campus) && j===10 ? '100M' : campus ? '1G' : '10G', vlan:platform==='sonic' ? null : String(100+Math.floor(j/8)),
+        state:(index===0 || campus) && j===21 ? 'disabled' :
+          index===0 && j===35 ? 'err-disabled' : connected ? 'connected' : 'notconnect',
         description:connected ? 'Server '+(j+1) : ''
       };
     });

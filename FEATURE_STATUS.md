@@ -10,11 +10,12 @@
 |Switch interface search, link filters and port history|Browser checks cover interface selection, filtering and observed link, speed and VLAN changes across simulated polls. Read-only.|
 |Organizations, sites, membership grants, scoped administration, collector routing, upgrade from schema 001|Exercised on SQLite and PostgreSQL. Browser checks cover site assignment, enrollment and organization switching|
 |Sign-in, first enrollment, audit log, path-prefixed deployment|Exercised in headless Edge with an isolated API and SQLite|
-|Local read-only demo, site filters, interface inventory, command palette, report-order port grid|Tested with simulated devices in desktop and mobile layouts|
+|Local read-only demo, site filters, interface inventory, command palette, two-row switch faces with numbered jacks and optical banks|Tested with simulated devices in desktop and mobile layouts|
 |Dashboard status, polling activity, 15-second refresh, sortable tables and fullscreen|Implemented. No physical switch validation|
 |Compose, PostgreSQL, Kubernetes, Helm|Compose configuration, Helm lint and template rendering checked. Image and cluster runtime verification outstanding|
 |Hardware health, counters, topology, endpoints, alerts, assurance, distributed operations|Planned|
-|ChangeGuard, backups of switch configurations, rollback, browser SSH, vPC and EVPN/VXLAN orchestration|Planned. No write or terminal operations available|
+|Guided vPC setup and ChangeGuard preview|Scoped dual-peer plans, conflict checks, 60-second rehearsal expiry and audit tested with SQLite, PostgreSQL and browser fixtures. [Lab-only native replacement](docs/vpc.md) exercised with simulated SSH replies. No physical timer or recovery validation. Disabled by default.|
+|General configuration management, browser SSH, vPC adoption, downstream vPCs and EVPN/VXLAN orchestration|Planned|
 |Automatic protocol fallback, DME, SNMP, XML, configuration management, untrusted remote collectors|Unsupported in this build|
 
 ## Physical validation matrix

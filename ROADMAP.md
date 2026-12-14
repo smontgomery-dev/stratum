@@ -66,7 +66,7 @@ Develop the platform incrementally using production-quality implementation stand
 
 - Port-channel orchestration.
 - vPC monitoring.
-- vPC configuration wizard.
+- Validate the guided vPC wizard on two isolated Nexus peers. Check timed reversion during management loss, health failures, a worker restart and asymmetric confirmation before considering deployment. Add adoption and downstream vPC workflows after recovery tests.
 - Spanning-tree management.
 - Multi-device configuration workflows.
 

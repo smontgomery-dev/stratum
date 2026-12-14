@@ -70,3 +70,154 @@ function pollPlot(buckets, hours, stacked, peak) {
     <div class="bars">${controls.join('')}</div></div>
     <div class="axis">${[0,6,12,18].map(i=>`<span>${time(buckets[i].start)}</span>`).join('')}<span>Now</span></div>`;
 }
+
+// Switch face. A slot number, the position in a report, and the interface name
+// are separate identities. Only hardware profiles may create unreported sockets.
+const switchFace = (() => {
+  const profiles = [
+    {match:/\b93108TC-EX\b/i, ports:[[1,48,'10GBASE-T'],[49,54,'QSFP28']]},
+    {match:/\b93180YC-(?:EX|FX3)\b/i, ports:[[1,48,'SFP28'],[49,54,'QSFP28']]},
+    {match:/\b3172PQ\b/i, ports:[[1,48,'SFP+'],[49,54,'QSFP+']]},
+    {match:/\b3172TQ(?:-XL)?(?:\s|$)/i, ports:[[1,48,'10GBASE-T'],[49,54,'QSFP+']]}
+  ];
+  const labels = {
+    live:'Connected', slow:'10 / 100 Mbps', down:'Disconnected', disabled:'Disabled',
+    warn:'Warning', fault:'Error', blocked:'Blocked', unknown:'Unknown', missing:'Not reported'
+  };
+
+  function state(p) {
+    if (!p) return 'missing';
+    if (connected(p)) {
+      const speed = String(p.speed).trim().replace(/^a-/i,'');
+      return /^(?:10|100)(?:m(?:b(?:ps|\/s)?)?)?$/i.test(speed) ? 'slow' : 'live';
+    }
+    const value = String(p.state).toLowerCase().replace(/[\s_-]/g,'');
+    if (['errdisabled','errdisable','error','fault','failed','linkfault'].includes(value)) return 'fault';
+    if (['warning','suspended','inactive','sfpinvalid'].includes(value)) return 'warn';
+    if (['blocking','blocked','discarding'].includes(value)) return 'blocked';
+    if (['admindown','administrativelydown','disabled','shutdown'].includes(value)) return 'disabled';
+    if (['notconnect','notconnected','disconnected','down','linkdown','sfpabsent','xcvrabsent','nopresent','notpresent','lowerlayerdown'].includes(value)) return 'down';
+    return 'unknown';
+  }
+
+  // An original stepped jack and transceiver silhouette, shared by the face and lists.
+  function symbol(tone,optic=false) {
+    const shape = optic ? 'M1 3H11L13 5H19L21 3H31V21H1Z' :
+      'M1 7H7V4H11V1H21V4H25V7H31V23H1Z';
+    const statusIcon = tone==='blocked' ? '<circle cx="16" cy="14" r="6"/><path d="m12 10 8 8"/>' :
+      ['warn','fault'].includes(tone) ? '<path d="M16 9v6m0 4v.1"/>' :
+      tone==='unknown' ? '<path d="M13 11a3 3 0 1 1 4 3l-1 1v.5m0 3.5v.1"/>' : '';
+    return `<svg class="socket tone-${tone}" viewBox="0 0 32 24" aria-hidden="true">
+      <path class="opening" d="${shape}" fill="currentColor"/>
+      ${statusIcon?`<g fill="none" stroke="#11151b" stroke-width="2.6" stroke-linecap="round">${statusIcon}</g>`:''}</svg>`;
+  }
+
+  function readSlot(p,index,platform,model,profile) {
+    const match = /^(eth(?:ernet)?|gi(?:gabitethernet)?|fa(?:stethernet)?|te(?:ngigabitethernet)?|twe(?:ntyfivegige)?|fo(?:rtygigabitethernet)?|hu(?:ndredgige)?|twohundredgige|fourhundredgige)\s*(\d+(?:\/\d+){0,3})$/i.exec(p.port);
+    if (!match) return null;
+    const path = match[2].split('/').map(Number);
+    const number = path.pop();
+    const prefix = match[1]+(path.length ? path.join('/')+'/' : '');
+    const slot = {number,index,p};
+    if (platform==='nxos' && profile && path.length===1 && path[0]===1) {
+      const bank = profile.ports.find(([first,last])=>number>=first && number<=last);
+      if (bank) return {slot,prefix:'',banks:profile.ports};
+    }
+    const ios = platform==='ios' || platform==='iosxe';
+    const access = ios && path.length===2 && path[1]===0 && /^gi/i.test(match[1]);
+    const fixed = access && /\bC9300-(24|48)[TP]\b/i.exec(model);
+    if (fixed && number>=1 && number<=Number(fixed[1]))
+      return {slot,prefix:'Member '+path[0],banks:[[1,Number(fixed[1]),'RJ45']]};
+    // Reported layouts keep original suffixes, including sparse SONiC indices
+    // and breakout lanes. Never infer a media type from negotiated speed.
+    return {slot,prefix,banks:null};
+  }
+
+  function profileFor(model) {
+    return profiles.find(p=>p.match.test(String(model).replace(/\b(?:N[39]K-)?C(?=\d)/i,'')));
+  }
+
+  function layout(d) {
+    const {ports,model} = d.latest;
+    const profile = profileFor(model);
+    const groups = new Map();
+    ports.forEach((p,index)=>{
+      const mapped = readSlot(p,index,d.platform,model,profile);
+      if (!mapped) return;
+      const {slot,prefix,banks} = mapped;
+      if (!groups.has(prefix)) groups.set(prefix,{prefix,banks,items:[]});
+      groups.get(prefix).items.push(slot);
+    });
+    const faces = [...groups.values()].sort((a,b)=>Number(!!b.banks)-Number(!!a.banks) || collator.compare(a.prefix,b.prefix))
+      .map(group=>{
+        const items = group.items.sort((a,b)=>a.number-b.number);
+        const byNumber = new Map(items.map(item=>[item.number,item]));
+        if (!group.banks || byNumber.size!==items.length)
+          return {prefix:group.prefix,banks:[{type:'',slots:items}]};
+        return {prefix:group.prefix,banks:group.banks.map(([first,last,type])=>({
+          type,slots:Array.from({length:last-first+1},(_,i)=>byNumber.get(i+first) || {number:i+first})
+        }))};
+      });
+    // A Catalyst network module shares its member's face. Its slot count and
+    // connector type can vary, so display only interfaces that were reported.
+    return faces.filter(face=>{
+      const match = /^(?:[a-z]+)(\d+)\/1\/$/i.exec(face.prefix);
+      if (!match) return true;
+      const member = faces.find(f=>f.prefix==='Member '+Number(match[1]));
+      if (!member) return true;
+      member.banks.push({type:face.prefix,slots:face.banks[0].slots});
+      return false;
+    });
+  }
+
+  function port(slot,type) {
+    const {p,index,number} = slot;
+    const tone = state(p);
+    const graphic = `<span>${number}</span>${symbol(tone,type.includes('SFP'))}`;
+    if (!p) return `<span class="jack absent" title="${number} · Not reported">${graphic}</span>`;
+    const hint = [p.port,linkName(p.state),p.speed,p.vlan!=null?'VLAN '+p.vlan:null,p.description].filter(Boolean).join(' · ');
+    return `<button class="jack" data-port="${index}" aria-pressed="false"
+      aria-label="${escapeText(hint)}" title="${escapeText(hint)}">${graphic}</button>`;
+  }
+
+  function chassis({prefix,banks}) {
+    const caption = [prefix,...banks.filter(b=>b.type).map(({type,slots})=>
+      type.endsWith('/') ? type+'…' : slots[0].number+'–'+slots.at(-1).number+' '+type)].filter(Boolean).join('   ·   ');
+    const body = banks.map(({type,slots})=>{
+      const sections = [];
+      for (let i=0;i<slots.length;i+=12) {
+        const chunk = slots.slice(i,i+12);
+        sections.push(`<div class="socket-bank${type.startsWith('Q')||type.endsWith('/')?' wide':''}" role="group" aria-label="${escapeText(type||prefix)}">
+          ${chunk.map(item=>port(item,type)).join('')}</div>`);
+      }
+      return sections.join('');
+    }).join('');
+    return `<div class="face-unit"><div class="face-label">${escapeText(caption)}</div>
+      <div class="chassis">
+        <div class="rack-ear" aria-hidden="true"></div>
+        <div class="grille" aria-hidden="true"><img src="./stratum.png" alt=""></div>
+        ${body}
+        <div class="rack-ear" aria-hidden="true"></div>
+      </div></div>`;
+  }
+
+  function render(d) {
+    const groups = layout(d);
+    const slots = groups.flatMap(g=>g.banks.flatMap(b=>b.slots));
+    const tones = new Set(slots.map(s=>state(s.p)));
+    const legend = Object.keys(labels).filter(t=>tones.has(t)).map(t=>
+      `<span>${symbol(t)}${labels[t]}</span>`).join('');
+    return `<div id="ports">${groups.length?`<div id="face-window">${groups.map(chassis).join('')}</div>
+      <div class="face-key">${legend}</div>`:''}</div>`;
+  }
+
+  function optical(model,port) {
+    const id = /^(?:Eth|Ethernet)1\/(\d+)$/i.exec(port);
+    if (!id || !model) return false;
+    const profile = profileFor(model);
+    return !!profile?.ports.some(([first,last,type])=>Number(id[1])>=first &&
+      Number(id[1])<=last && type.includes('SFP'));
+  }
+
+  return {render,symbol,state,layout,optical};
+})();

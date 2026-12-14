@@ -12,6 +12,8 @@ Migration 004 creates the encrypted AP report table. Upgrade both the API and wo
 
 Migration 005 adds wireless client observations. Each associated station contributes up to one row per poll. At the default two-minute interval, budget about 720 observations per continuously associated client per day. Include indexes and backup retention in capacity planning. Review [client visibility](#wireless-client-details) with site administrators before deployment.
 
+Migration 006 creates vPC change and lock tables. It enables guided plans and rehearsals for administrators. The normal deployment has no write worker or configuration credentials. Read the [vPC guide](vpc.md) for scope, recovery and isolated lab requirements.
+
 ## Set up a customer
 
 1. Sign in as a platform administrator. Choose **Organizations → Add organization**. Enter the customer name and collector pool. Use `local` for a shared worker with nonoverlapping destinations. A collector name selects a worker pool and cannot be changed after creation.

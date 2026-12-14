@@ -10,6 +10,7 @@
   <script defer src="./visuals.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./ap.js"></script>
+  <script defer src="./vpc.js"></script>
 </head>
 <body>
   <div id="access">
@@ -67,6 +68,7 @@
         <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
         <button data-page="wireless" title="Wireless"><i data-icon="wifi"></i><span>Wireless</span></button>
         <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
+        <button id="vpc-open" hidden title="vPC setup"><i data-icon="vpc"></i><span>vPC setup</span><small id="vpc-active" hidden></small></button>
         <h3 class="admin">Operations</h3>
         <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
         <h3 class="platform" hidden>Administration</h3>
@@ -255,6 +257,42 @@
       <div class="trend-head"><h3>Roaming history</h3><span id="roam-source"></span></div>
       <div id="roaming"></div>
     </div>
+  </dialog>
+  <dialog id="vpc" aria-labelledby="vpc-title">
+    <div class="dialog-head"><i data-icon="vpc"></i><h2 id="vpc-title">Guided vPC setup</h2>
+      <button class="icon" data-close aria-label="Close setup"><i data-icon="close"></i></button>
+    </div>
+    <ol id="vpc-steps"><li>Peers</li><li>Peer link</li><li>Review</li><li>Confirm</li></ol>
+    <div id="vpc-alert" role="alert" class="alert" hidden></div>
+    <form id="vpc-form">
+      <section id="vpc-pair">
+        <h3>Select two Nexus switches</h3>
+        <p>Use peers at the same site with matching NX-OS versions. The management addresses provide the keepalive path.</p>
+        <div class="vpc-grid">
+          <label>Preferred primary<select id="vpc-a" required></select></label>
+          <label>Secondary<select id="vpc-b" required></select></label>
+          <label>vPC domain ID<input id="vpc-domain" type="number" min="1" max="1000" required value="10"></label>
+          <label>Peer-link port-channel<input id="vpc-channel" type="number" min="1" max="4096" required value="100"></label>
+        </div>
+      </section>
+      <section id="vpc-links" hidden>
+        <h3>Choose two dedicated links per peer</h3>
+        <p>Verify the cables connect these switches directly. The links form an LACP trunk. Keep management traffic on a separate path.</p>
+        <div id="vpc-interfaces" class="vpc-grid"></div>
+      </section>
+      <div id="vpc-map"></div>
+      <section id="vpc-review" hidden>
+        <div id="vpc-changes"></div>
+        <label id="vpc-approval"><input id="vpc-check" type="checkbox"> <span id="vpc-consent"></span></label>
+      </section>
+      <section id="vpc-result" hidden></section>
+      <div id="vpc-note"></div>
+      <div class="actions">
+        <button id="vpc-back" type="button">Back</button>
+        <button id="vpc-next" type="submit" class="primary">Continue</button>
+      </div>
+    </form>
+    <div id="vpc-recent"></div>
   </dialog>
   <dialog id="palette" aria-label="Search console">
     <div class="field"><i data-icon="search"></i><input type="search" id="query" autocomplete="off" aria-label="Search devices or commands" placeholder="Search devices or commands" autofocus><kbd>Esc</kbd></div>

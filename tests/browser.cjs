@@ -18,7 +18,8 @@ with tempfile.TemporaryDirectory() as folder:
     db.init()
     with db.engine.begin() as c:
         db.run(c,"INSERT INTO users VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
-    app = FastAPI()
+    app = FastAPI(lifespan=api.lifespan)
+    os.environ.pop('STRATUM_VPC_LAB_PLAN', None)
     app.mount("/console", api.app)
     sock = socket.socket()
     sock.bind(("127.0.0.1",0))
@@ -36,6 +37,21 @@ with tempfile.TemporaryDirectory() as folder:
         with db.engine.begin() as c:
             db.run(c, "UPDATE devices SET due=:t WHERE platform!='c9800'", t=db.now()+3600)
         assert await poll.once(driver)
+    @app.post("/vpc-fixture")
+    def pair():
+        import json
+        with db.engine.begin() as c:
+            for i in (1,2):
+                sample=dict(ports=[dict(port='Eth1/'+str(j),state='notconnect',speed='10G',vlan='1') for j in (1,2)],
+                            status='online',stamp=db.now(),release='10.3(4)',model='N9K-C93108TC-EX',serial='SIM-'+str(i))
+                db.run(c, """INSERT INTO devices(id,tenant,collector,site,name,address,platform,secret,latest,due)
+                        VALUES(:id,'default','local','Test lab',:id,:ip,'nxos',:secret,:sample,:due)""",
+                        id='lab-nexus-'+str(i),ip='192.0.2.'+str(20+i),secret=db.vault().encrypt(b'[]').decode(),
+                        sample=json.dumps(sample),due=db.now()+120)
+    @app.get("/vpc-state")
+    def check_state():
+        with db.engine.connect() as c:
+            return db.run(c,"SELECT status FROM vpc_changes").scalar_one()
     @app.post("/quit")
     def quit():
         service.should_exit = True
@@ -122,6 +138,28 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#roaming .move strong').innerText(),'Lab-1');
     await page.click('#client-panel [data-close]');
     await page.click('#ap-panel [data-close]');
+    assert.equal((await fetch(origin+'/vpc-fixture',{method:'POST'})).status,200);
+    await page.reload();
+    await page.click('#vpc-open');
+    await page.click('#vpc-next');
+    for(const [i,el] of (await page.locator('#vpc-interfaces select').all()).entries())
+      await el.selectOption('Eth1/'+(1+i%2));
+    await page.click('#vpc-next');
+    await page.check('#vpc-check');
+    await page.click('#vpc-next');
+    await page.waitForSelector('#vpc-clock');
+    assert.equal(await (await fetch(origin+'/vpc-state')).json(),'pending');
+    if (process.env.STRATUM_TEST_DEADLINE) {
+      await page.goto('about:blank');
+      await new Promise(resolve=>setTimeout(resolve,62500));
+      assert.equal(await (await fetch(origin+'/vpc-state')).json(),'rolled_back');
+      console.log('Verified unattended 60-second rehearsal expiry');
+      await page.goto(origin+'/console/');
+    } else {
+      await page.click('#vpc-next');
+      await page.locator('#vpc-result').getByText('Confirmed',{exact:true}).waitFor();
+      await page.click('#vpc [data-close]');
+    }
     await page.click('[data-page=organizations]');
     await page.click('#create');
     await page.fill('#editor [name=name]','Branch offices');
@@ -151,6 +189,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#enter');
     await page.waitForSelector('#shell:not([hidden])');
     assert(await page.isHidden('[data-page=members]'));
+    assert(await page.isHidden('#vpc-open'));
     assert.equal(await page.locator('#tenant option').count(),1);
     assert.equal(await page.locator('#count').innerText(),'0');
     await page.click('#logout');
@@ -166,7 +205,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#demo');
     await page.waitForSelector('.bars button');
     assert(await page.isHidden('#add'));
-    assert.match(await page.locator('[data-filter=connected] small').innerText(),/432/);
+    assert.match(await page.locator('[data-filter=connected] small').innerText(),/458/);
     assert.equal(await page.locator('#list tbody tr').count(),14);
     assert.equal(await page.locator('#metrics svg').count(),0);
     assert.equal(await page.locator('#metrics .metric').count(),4);
@@ -265,15 +304,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#list tbody tr').count(),3);
     await page.click('[data-page=dashboard]');
     await page.click('[data-device="0"]');
+    await page.waitForSelector('#ports button');
+    assert.equal(await page.locator('#ports button').count(),54);
+    assert.equal(await page.locator('#ports .wide button').count(),6);
+    assert.equal(await page.locator('#ports .tone-slow').count(),2);
+    assert.equal(await page.locator('#ports .jack .tone-disabled').count(),1);
+    assert.equal(await page.locator('#ports .jack .tone-fault').count(),1);
     await page.click('#ports button');
     await page.locator('#detail').evaluate(el=>el.scrollTop=el.scrollHeight);
     assert(await page.locator('#detail [data-close]').evaluate(el=>el.getBoundingClientRect().top>=0));
     await page.locator('#detail').evaluate(el=>el.scrollTop=0);
+    assert(await page.locator('#face-window').evaluate(el=>el.scrollWidth<=el.clientWidth));
     await shot('device');
     await page.locator('#port-info').scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#port-info li').count(),2);
     assert.match(await page.locator('#port-info').innerText(),/VLAN 120 → 100/);
-    await page.locator('#inspection h3').first().evaluate(el=>el.scrollIntoView({block:'start'}));
+    await page.locator('.port-panel').evaluate(el=>el.scrollIntoView({block:'start'}));
     await shot('port');
     const gaps = await page.evaluate(()=>{
       const current = {port:'Ethernet1',state:'connected',speed:'1G',vlan:null};
@@ -292,6 +338,44 @@ with tempfile.TemporaryDirectory() as folder:
     await page.getByText('No matching interfaces.').waitFor();
     assert.equal(await page.locator('#ports [aria-pressed=true]').count(),0);
     await page.click('#detail [data-close]');
+    await page.click('#vpc-open');
+    await page.waitForSelector('#vpc-pair:visible');
+    await shot('vpc-setup');
+    await page.setViewportSize({width:360,height:800});
+    assert(await page.locator('#vpc').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await shot('mobile-vpc');
+    await page.setViewportSize({width:1376,height:816});
+    await page.click('#vpc-next');
+    await page.waitForSelector('#vpc-links:visible');
+    const links=page.locator('#vpc-interfaces select');
+    assert.equal(await links.count(),4);
+    const previous=await links.nth(1).inputValue();
+    await links.nth(1).selectOption(await links.first().inputValue());
+    await page.click('#vpc-next');
+    await page.locator('#vpc-alert').getByText(/different interfaces/).waitFor();
+    await links.nth(1).selectOption(previous);
+    await page.click('#vpc-next');
+    await page.waitForSelector('#vpc-review:visible');
+    assert.equal(await page.locator('#vpc-review pre').count(),2);
+    await page.check('#vpc-check');
+    await shot('vpc-review');
+    await page.click('#vpc-next');
+    await page.waitForSelector('#vpc-clock');
+    await shot('vpc-timer');
+    await page.click('#vpc [data-close]');
+    await page.click('#vpc-open');
+    await page.waitForSelector('#vpc-clock');
+    await page.click('#vpc-back');
+    await page.locator('#vpc-result').getByText('Rolled back').waitFor();
+    await page.click('#vpc-next');
+    await page.click('#vpc-next');
+    await page.click('#vpc-next');
+    await page.check('#vpc-check');
+    await page.click('#vpc-next');
+    await page.waitForSelector('#vpc-clock');
+    await page.click('#vpc-next');
+    await page.locator('#vpc-result').getByText('Confirmed',{exact:true}).waitFor();
+    await page.click('#vpc [data-close]');
     await page.click('[data-device="3"]');
     await page.getByText('No interface data reported.').waitFor();
     await page.keyboard.press('Escape');
