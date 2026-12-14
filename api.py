@@ -9,12 +9,14 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
+import gateway
+import routing
 import tenancy as access
 import vpc
 from db import digest, engine, init, now, run, vault
@@ -42,7 +44,7 @@ async def protect(request: Request, call_next):
     response.headers.update(
         {
             "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
             "X-Content-Type-Options": "nosniff",
         }
     )
@@ -62,6 +64,37 @@ def index():
 @app.get("/app.js", include_in_schema=False)
 def script():
     return FileResponse(ASSETS / "app.js", media_type="application/javascript")
+
+
+@app.get("/enroll.js", include_in_schema=False)
+def enrollment_script():
+    return FileResponse(ASSETS / "enroll.js", media_type="application/javascript")
+
+
+@app.get("/network.js", include_in_schema=False)
+def network_script():
+    return FileResponse(ASSETS / "network.js", media_type="application/javascript")
+
+
+@app.get("/switch.js", include_in_schema=False)
+def switch_script():
+    return FileResponse(ASSETS / "switch.js", media_type="application/javascript")
+
+
+@app.get("/vendor/{asset}", include_in_schema=False)
+def terminal_asset(
+    asset: Literal[
+        "xterm.js",
+        "addon-fit.js",
+        "xterm.css",
+        "xterm-LICENSE.txt",
+        "addon-fit-LICENSE.txt",
+    ],
+):
+    return FileResponse(
+        ASSETS / "vendor" / asset,
+        media_type="application/javascript" if asset.endswith(".js") else None,
+    )
 
 
 @app.get("/vpc.js", include_in_schema=False)
@@ -269,6 +302,57 @@ def inventory(user: ScopedUser):
         }
 
 
+@app.get("/devices/{uid}/routing")
+def route_view(uid: str, user: ScopedUser):
+    with engine.connect() as c:
+        target = gateway.device(c, user, uid)
+        sample = json.loads(target["latest"] or "{}")
+        profile = routing.profile(target["platform"], sample.get("release"))
+        row = (
+            run(c, "SELECT * FROM routing_views WHERE device=:id", id=uid)
+            .mappings()
+            .first()
+        )
+        if not row or row["stamp"] != sample.get("stamp") or not profile:
+            return {
+                "stamp": None,
+                "tables": {},
+                "previous": {},
+                "supported": bool(profile),
+            }
+        if now() > (target["due"] or row["stamp"] + 120) + 60:
+            raise HTTPException(409, "Routing data is stale. Request a fresh poll.")
+        return {
+            "stamp": row["stamp"],
+            "tables": json.loads(row["current_view"]),
+            "previous": json.loads(row["previous_view"] or "{}"),
+            "previous_stamp": row["previous_stamp"],
+            "supported": True,
+        }
+
+
+@app.get("/devices/{uid}/access")
+def console_access(uid: str, user: ScopedUser):
+    access.require_admin(user)
+    with engine.connect() as c:
+        entry = gateway.grant(user, gateway.device(c, user, uid))
+        return {"access": entry["access"] if entry else None}
+
+
+class ConsoleAccess(BaseModel):
+    purpose: Literal["observe", "configure"]
+
+
+@app.post("/devices/{uid}/console")
+def console_ticket(uid: str, data: ConsoleAccess, user: ScopedUser, request: Request):
+    return gateway.issue(user, uid, request.cookies["session"], data.purpose)
+
+
+@app.websocket("/devices/{uid}/console")
+async def ssh_console(uid: str, ws: WebSocket):
+    await gateway.terminal(ws, uid)
+
+
 @app.post("/vpc/preview")
 def preview_vpc(data: vpc.Setup, user: ScopedUser):
     with engine.connect() as c:
@@ -307,7 +391,9 @@ def get_vpc(uid: str, user: ScopedUser):
 
 
 @app.post("/vpc/{uid}/{decision}")
-def decide_vpc(uid: str, decision: Literal["confirm", "rollback", "verify"], user: ScopedUser):
+def decide_vpc(
+    uid: str, decision: Literal["confirm", "rollback", "verify"], user: ScopedUser
+):
     return vpc.decide(user, uid, decision)
 
 
@@ -588,12 +674,16 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         if not run(
             c,
             """UPDATE devices SET site=:s WHERE id=:id AND tenant=:t
-               AND NOT EXISTS(SELECT device FROM vpc_locks WHERE device=:id)""",
+               AND NOT EXISTS(SELECT device FROM vpc_locks WHERE device=:id)
+               AND NOT EXISTS(SELECT device FROM console_sessions WHERE device=:id AND expires>:now)""",
+            now=now(),
             s=data.name,
             id=uid,
             t=user["tenant"],
         ).rowcount:
-            raise HTTPException(409, "A vPC change is active for this device.")
+            raise HTTPException(
+                409, "A console or vPC change is active for this device."
+            )
         audit(c, user, "move device", uid, data.name)
         return True
 

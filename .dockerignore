@@ -8,6 +8,13 @@
 !visuals.js
 !ap.js
 !vpc.js
+!network.js
+!enroll.js
+!switch.js
+!vendor/
+!vendor/*.js
+!vendor/*.css
+!vendor/*-LICENSE.txt
 !stratum.png
 !fabric.svg
 !inter.woff2

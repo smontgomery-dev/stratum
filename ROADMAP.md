@@ -48,7 +48,7 @@ Develop the platform incrementally using production-quality implementation stand
 - Logical topology.
 - Historical topology.
 - Path Explorer.
-- Browser-based SSH terminal.
+- Verify the browser SSH preview in an isolated lab. Check real switch authorization, host key failures, revocation, proxy behavior and AAA accounting.
 
 ## Phase 4: Configuration Management
 
@@ -73,8 +73,8 @@ Develop the platform incrementally using production-quality implementation stand
 ## Phase 6: Routing and Fabric Orchestration
 
 - VRF management.
-- Routing protocol visibility.
-- Routing configuration.
+- Compare reported paths and peers with isolated devices on every supported release. Add per-VRF and per-address-family coverage and alert history.
+- Validate guided switch and routing plans in the lab. Extend managed change protection to routing before adding unattended application.
 - EVPN/VXLAN visibility.
 - Fabric discovery.
 - Fabric designer.

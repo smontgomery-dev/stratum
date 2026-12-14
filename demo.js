@@ -1,4 +1,88 @@
 // Only loaded from a local file. The production image excludes this dataset.
+function sampleRoutes(d) {
+  const [a,b,c]=(d.latest.ports || []).map(p=>p.port);
+  const tables={IPv4:[],IPv6:[],BGP:[],OSPF:[],OSPFv3:[],'IS-IS':[],EIGRP:[],RIP:[],PIM:[]};
+  function path(prefix,protocol,next_hop,port,distance,metric,vrf='default') {
+    tables[prefix.includes(':')?'IPv6':'IPv4'].push({prefix,protocol,next_hop,interface:port,distance,metric,vrf});
+  }
+  function neighbor(protocol,peer,state,port,asn=null,prefixes=null) {
+    tables[protocol].push({protocol,peer,state,interface:port,vrf:'default',asn,prefixes});
+  }
+  path('0.0.0.0/0','Static','192.0.2.1',a,1,0);
+  path('192.0.2.0/24','Connected',null,a,0,0);
+  path('198.51.100.0/24','BGP','192.0.2.2',a,20,0);
+  path('203.0.113.0/24','BGP','192.0.2.2',a,20,0);
+  path('10.20.0.0/16','OSPF','192.0.2.3',b,110,20);
+  path('10.20.0.0/16','OSPF','192.0.2.4',c,110,20);
+  path('10.20.5.0/24','Connected',null,'Vlan105',0,0);
+  path('2001:db8:1::/48','OSPFv3','fe80::3',b,110,10);
+  path('2001:db8::/64','Connected',null,b,0,0);
+  path('10.70.0.0/16','Static','192.0.2.254',a,1,0,'management');
+  neighbor('BGP','192.0.2.2','Established',a,64512,2);
+  neighbor('BGP','192.0.2.5','Active',a,64513);
+  neighbor('OSPF','192.0.2.3','FULL',b);
+  neighbor('OSPF','192.0.2.4','FULL',c);
+  neighbor('OSPFv3','fe80::3','FULL',b);
+  neighbor('PIM','192.0.2.3','Present',b);
+  const previous=structuredClone(tables);
+  Object.assign(previous.BGP[1],{state:'Established',prefixes:1});
+  previous.IPv4.push({...previous.IPv4[2],prefix:'10.30.0.0/16',next_hop:'192.0.2.5'});
+  return {stamp:d.latest.stamp,tables,previous,previous_stamp:d.latest.stamp-120,supported:true};
+}
+
+
+window.demoTerminal=function(term,d) {
+  const {tables}=sampleRoutes(d);
+  const commands=['show version','show interface status','show ip route','show ipv6 route','show ip bgp summary','show ip ospf neighbor','show running-config','configure terminal','exit','end','clear'];
+  const conf=[];
+  let line='',mode='';
+  const prompt=()=>term.write('\x1b[32m'+d.name+mode+'\x1b[0m# ');
+  const print=s=>term.writeln(String(s));
+  function command(input) {
+    const cmd=input.toLowerCase().trim();
+    if (!cmd) return;
+    if (cmd==='help'||cmd==='?') return commands.forEach(print);
+    if (cmd==='clear') return term.clear();
+    if (cmd==='end') {mode='';return}
+    if (cmd==='exit') {mode=mode==='(config)'?'':'(config)';return}
+    if (/^(configure terminal|conf t)$/.test(cmd)) {mode='(config)';return}
+    if (cmd==='show version') return print(`${d.latest.model} · ${platforms[d.platform]} ${d.latest.release} · simulated`);
+    if (/^show interfaces? status$/.test(cmd)) return (d.latest.ports||[]).forEach(p=>print(p.port.padEnd(21)+String(p.state).padEnd(18)+'VLAN '+(p.vlan||'-')));
+    if (cmd==='show ip route'||cmd==='show ipv6 route') {
+      print('VRF default');
+      print('Source      Destination                 Next hop              Interface');
+      return tables[cmd.includes('ipv6')?'IPv6':'IPv4'].filter(p=>p.vrf==='default').forEach(p=>
+        print(p.protocol.padEnd(12)+p.prefix.padEnd(28)+(p.next_hop||'direct').padEnd(22)+(p.interface||'-')));
+    }
+    if (/^show (ip )?bgp summary$/.test(cmd)||/^show ip ospf neighbors?$/.test(cmd)) {
+      return tables[cmd.includes('bgp')?'BGP':'OSPF'].forEach(n=>print(n.peer.padEnd(20)+n.state.padEnd(18)+(n.asn||n.interface||'')));
+    }
+    if (cmd==='show running-config') return (conf.length?conf:['No commands entered in this simulation.']).forEach(print);
+    if (mode && /^(?:no |interface |vlan |description |name |shutdown|feature |ip |ipv6 |router |router-id |switchport|neighbor |net |version |address-family |network |bgp )/.test(cmd)) {
+      if (cmd.startsWith('interface ')) mode='(config-if)';
+      if (cmd.startsWith('router ')) mode='(config-router)';
+      conf.push(input.trim());
+      return;
+    }
+    print('Command unavailable in the demo. Type help.');
+  }
+  print('Stratum · Simulated session');
+  print('Type help for supported commands.');
+  prompt();
+  term.onData(data=>{
+    if (data.startsWith('\x1b')) return;
+    for (const ch of data) {
+      if (ch==='\r'||ch==='\n') {
+        print('');
+        command(line);
+        line='';
+        prompt();
+      } else if (ch==='\x7f' && line.length) {line=line.slice(0,-1);term.write('\b \b')}
+      else if (ch>=' '&&ch<='\x7e'&&line.length<256) {term.write(ch);line+=ch}
+    }
+  });
+};
+
 (() => {
   if (location.protocol !== 'file:') return;
   const fixtures = [
@@ -73,8 +157,16 @@
     {name:'Lab',location:'Integration lab'}
   ];
   const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'}];
+  const addedSites={demo:[],north:[]};
+  window.demoEnroll = ({name,site,address,platform},tenant) => {
+    const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:null};
+    const inventory=window.previewData('inventory',tenant);
+    if (!inventory.sites.some(s=>s.name===site)) addedSites[tenant].push({name:site,location:'Simulated site'});
+    const id=fixtures.push([name,site,models[platform],'online',platform,address,tenant])-1;
+    return {id:String(id)};
+  };
   window.previewData = (path,tenant='demo') => {
-    const visible = i => (tenant==='north') === (fixtures[i]?.[1]==='North campus');
+    const visible = i => tenant===(fixtures[i]?.[6] || (fixtures[i]?.[1]==='North campus'?'north':'demo'));
     const end = Math.floor(Date.now()/1000);
     const [route, query] = path.split('?');
     if (route === 'inventory') {
@@ -87,10 +179,10 @@
             id:'ap-'+j,name:lab ? ap : 'dc1-ap-'+ap, address:'192.0.2.'+(lab?90:71+j), joined:j<latest.joined_aps
           }));
         }
-        return {id:String(i),platform,address:'192.0.2.'+(i+1),name,site,latest,due:latest.stamp+120,until_at:0};
+        return {id:String(i),platform,address:fixtures[i][5]||'192.0.2.'+(i+1),name,site,latest,due:latest.stamp+120,until_at:0};
       }).filter((_,i)=>visible(i));
       return {user:{role:'viewer',name:'Demo viewer',tenant,organizations},devices,
-        sites:tenant==='north'?[{name:'North campus',location:'Campus network'}]:locations};
+        sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network'}]:locations),...addedSites[tenant]]};
     }
     if (route === 'activity') {
       const params = new URLSearchParams(query);

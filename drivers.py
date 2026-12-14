@@ -10,6 +10,7 @@ from typing import Protocol
 import asyncssh
 import httpx
 
+import routing
 import wireless
 
 
@@ -571,6 +572,110 @@ class ClassicCatalyst:
             return {"status": "error", "reason": "SSH host key verification failed"}
         except (asyncssh.Error, OSError):
             return {"status": "error", "reason": "SSH connection or command failed"}
+
+
+class RoutingMonitor(HttpsMonitor):
+    """Supplemental read-only monitor. Only the release profile chooses commands."""
+
+    def __init__(self, platform, release, transport=None):
+        super().__init__(transport)
+        self.platform = platform
+        self.commands = routing.profile(platform, release)
+
+    async def read(self, client, command):
+        if self.platform == "nxos":
+            payload = {
+                "version": "1.0",
+                "type": "cli_show_ascii",
+                "chunk": "0",
+                "sid": "1",
+                "input": command,
+                "output_format": "json",
+            }
+            path = "/ins"
+            payload = {"ins_api": payload}
+        else:
+            payload = {
+                "jsonrpc": "2.0",
+                "method": "runCmds",
+                "id": 1,
+                "params": {"version": 1, "cmds": [command], "format": "text"},
+            }
+            path = "/command-api"
+        data = bytearray()
+        async with client.stream("POST", path, json=payload) as response:
+            response.raise_for_status()
+            async for block in response.aiter_bytes():
+                if len(data) + len(block) > 5 * 1024 * 1024:
+                    return None
+                data.extend(block)
+        result = json.loads(data)
+        if self.platform == "nxos":
+            output = result["ins_api"]["outputs"]["output"]
+            if isinstance(output, list):
+                output = output[0]
+            return output["body"] if str(output["code"]) == "200" else None
+        return result["result"][0]["output"]
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        if not permitted(address):
+            raise PermissionError()
+        report = dict.fromkeys(self.commands)
+        if not self.commands:
+            return report
+        try:
+            async with asyncio.timeout(18):
+                if self.platform in ("nxos", "eos"):
+                    async with self.client(address, username, password) as client:
+                        for key, command in self.commands.items():
+                            try:
+                                report[key] = routing.normalize(
+                                    key, await self.read(client, command)
+                                )
+                            except httpx.HTTPStatusError as exc:
+                                if exc.response.status_code in (401, 403, 429):
+                                    break
+                            except (KeyError, ValueError, IndexError, TypeError):
+                                continue
+                else:
+                    hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+                    if not hosts or not Path(hosts).is_file():
+                        return report
+                    async with asyncssh.connect(
+                        address,
+                        port=22,
+                        username=username,
+                        password=password,
+                        known_hosts=hosts,
+                        config=None,
+                        agent_path=None,
+                        client_keys=None,
+                        preferred_auth="password",
+                        login_timeout=6,
+                    ) as session:
+                        for key, command in self.commands.items():
+                            async with (
+                                asyncio.timeout(5),
+                                session.create_process(
+                                    command, encoding="utf-8", stderr=asyncssh.DEVNULL
+                                ) as proc,
+                            ):
+                                blocks = []
+                                length = 0
+                                while block := await proc.stdout.read(65536):
+                                    length += len(block)
+                                    if length > 4194304:
+                                        break
+                                    blocks.append(block)
+                                else:
+                                    await proc.wait_closed()
+                                    if proc.exit_status == 0:
+                                        report[key] = routing.normalize(
+                                            key, "".join(blocks)
+                                        )
+        except (TimeoutError, asyncssh.Error, httpx.HTTPError, OSError):
+            pass
+        return report
 
 
 DRIVERS: dict[str, type[Monitor]] = {

@@ -308,6 +308,15 @@ def stage(user, request):
                     **scope(user),
                 )
             expire(c)
+            if db.run(
+                c,
+                """SELECT device FROM console_sessions WHERE device IN (:a,:b)
+                AND expires>:t""",
+                a=request.setup.primary,
+                b=request.setup.secondary,
+                t=db.now(),
+            ).first():
+                raise HTTPException(409, "Close the active console before staging vPC.")
             plan = validate(c, user, request.setup)
             if plan["digest"] != request.digest:
                 raise HTTPException(409, "The plan changed. Review both peers again.")

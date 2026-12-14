@@ -1,3 +1,6 @@
 image: stratum:local
 existingSecret: stratum
 replicas: 1
+routing: false
+consoleSecret: ""
+consoleOrigin: ""

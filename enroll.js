@@ -1,0 +1,207 @@
+'use strict';
+
+// The platform key is also the poller's driver key. The controller has a separate entry point.
+const enroll = (() => {
+  const profiles={
+    nxos:{vendor:'cisco',name:'Cisco Nexus',os:'NX-OS',protocol:'NX-API',example:'dc1-leaf-01',
+      requirement:'Enable NX-API over HTTPS with read access to version and interface status.'},
+    iosxe:{vendor:'cisco',name:'Cisco Catalyst',os:'IOS XE',protocol:'RESTCONF',example:'campus-sw-01',
+      requirement:'Enable RESTCONF with read access to the IOS XE inventory and interface models.'},
+    ios:{vendor:'cisco',name:'Cisco Catalyst',os:'Classic IOS',protocol:'SSH',example:'access-sw-01',
+      requirement:'Pin the switch host key on the worker. Use an account that supports read-only SSH exec without paging.'},
+    eos:{vendor:'arista',name:'Arista Networks',os:'EOS',protocol:'eAPI',example:'dc1-spine-01',
+      requirement:'Enable eAPI over HTTPS. Allow read-only JSON requests for version and interface status.'},
+    sonic:{vendor:'sonic',name:'SONiC',os:'OpenConfig',protocol:'RESTCONF',example:'rack-sw-01',
+      requirement:'Use a distribution with OpenConfig system and interface models over RESTCONF and HTTP Basic authentication.'},
+    c9800:{name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
+      requirement:'Enable read-only access to the controller inventory, wireless AP and client statistics.'}
+  };
+  const dialog=$('modal'),wizard=$('enroll'),fields=wizard.elements;
+  const demo=location.protocol==='file:';
+  const e=escapeText;
+  const platform=()=>$('platform').value;
+  const profile=()=>profiles[platform()];
+  const controller=()=>platform()==='c9800';
+  const endpoint=()=>platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS 443';
+  const fullName=()=>profile().name+' · '+profile().os;
+  const currentSite=()=>fields.site.value.trim();
+  const knownSite=()=>locations.some(s=>s.name===currentSite());
+  let step=0,busy=false;
+
+  function mask(reveal=false) {
+    fields.password.type=reveal?'text':'password';
+    $('enroll-reveal').innerHTML=icon(reveal?'hidden':'eye');
+    $('enroll-reveal').setAttribute('aria-label',reveal?'Hide device password':'Show device password');
+  }
+  function updateSite() {
+    const known=locations.find(s=>s.name===currentSite());
+    const hint=known?.networks?'Assigned networks · '+known.networks:
+      currentUser.scope?'Your account is assigned to this site.':
+      !currentSite()?'Choose an existing site or enter a new site name.':
+      known?'Existing site in '+activeOrganization().name:'A new site will be created in '+activeOrganization().name+'.';
+    message('enroll-site-help',hint);
+  }
+  function selectPlatform(key) {
+    if (key!==platform()) {
+      fields.username.value=fields.password.value='';
+      mask();
+    }
+    $('platform').value=key;
+    const item=profile();
+    for (const b of $('enroll-vendors').querySelectorAll('button')) {
+      b.setAttribute('aria-pressed',String(b.dataset.vendor===item.vendor));
+    }
+    const options=Object.entries(profiles).filter(([,p])=>p.vendor && p.vendor===item.vendor);
+    $('enroll-profiles').innerHTML=options.map(([id,p])=>
+      `<button type="button" aria-pressed="${id===key}" data-profile="${id}">
+        <span class="enroll-radio"></span><span>${e(p.name)} <b>${e(p.os)}</b></span>
+        <small>${e(p.protocol)} · ${id==='ios'?'22':'443'}</small>
+      </button>`).join('');
+    fields.name.placeholder=item.example;
+    $('enroll-name').textContent=controller()?'Controller name':'Switch name';
+    $('enroll-profile').innerHTML=icon(controller()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
+    $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
+    message('enroll-error');
+  }
+  function review() {
+    const rows=[['Switch',fields.name.value],['Management IP',fields.address.value],
+      ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
+      ['Site',currentSite()+(knownSite()?'':' (new)')]];
+    if (!demo) rows.push(['Read-only account',fields.username.value]);
+    $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
+    $('enroll-result').textContent=demo?'This simulated switch will be available until the page reloads.':
+      'Stratum will save the switch and queue its first read-only poll. Remote console access requires a separate grant.';
+  }
+  function show(next,focus=true) {
+    step=next;
+    mask();
+    message('enroll-error');
+    message('enroll-success');
+    $('enroll-steps').hidden=controller();
+    $('enroll-choice').hidden=step!==0;
+    $('enroll-connection').hidden=step!==1;
+    $('enroll-review').hidden=step!==2;
+    $('enroll-back').hidden=controller()||step===0;
+    $('enroll-title').textContent=controller()?'Add wireless controller':'Add switch';
+    $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
+    $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
+      if (i===step) li.setAttribute('aria-current','step');
+      else li.removeAttribute('aria-current');
+      li.classList.toggle('done',i<step);
+      li.firstElementChild.innerHTML=i<step?icon('check'):String(i+1);
+    });
+    $('save').innerHTML=controller()?'Save and poll':step===2?(demo?'Add simulated switch':'Add switch and poll'):
+      (step===0?'Continue':'Review')+icon('right');
+    if (step===1) updateSite();
+    if (step!==2) $('enroll-summary').replaceChildren();
+    if (step===2) review();
+    dialog.scrollTop=0;
+    if (focus) {
+      const target=step===0?$('enroll-vendors').querySelector('[aria-pressed=true]'):step===1?fields.name:$('save');
+      target.focus({preventScroll:true});
+    }
+  }
+  function validate() {
+    const invalid=(field,why)=>{
+      message('enroll-error',why);
+      field.setAttribute('aria-invalid','true');
+      field.focus();
+      return false;
+    };
+    for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
+    for (const name of ['name','address','site','username']) fields[name].value=fields[name].value.trim();
+    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(fields.name.value))
+      return invalid(fields.name,'Use 1–64 letters, digits, dots, underscores or dashes for the device name.');
+    if (devices.some(d=>d.name===fields.name.value))
+      return invalid(fields.name,'This name is already in the organization. Choose a unique name.');
+    const ip=fields.address.value;
+    const first=Number(ip.split('.')[0]);
+    if (ipNumber(ip)?.bits!==32 || !first || first===127 || first>=224 || ip.startsWith('169.254.'))
+      return invalid(fields.address,'Enter a valid unicast management IPv4 address.');
+    if (devices.some(d=>d.address===ip))
+      return invalid(fields.address,'This management address is already registered.');
+    if (!currentSite()) return invalid(fields.site,'Select or enter a site for this device.');
+    if (currentUser.scope && currentSite()!==currentUser.scope)
+      return invalid(fields.site,'Use your assigned site.');
+    if (!demo) {
+      if (!fields.username.value) return invalid(fields.username,'Enter a read-only monitoring username.');
+      if (!fields.password.value) return invalid(fields.password,'Enter the password for this monitoring account.');
+    }
+    return true;
+  }
+  $('enroll-vendors').onclick=event=>{
+    const b=event.target.closest('[data-vendor]');
+    if (b && profile().vendor!==b.dataset.vendor)
+      selectPlatform(Object.keys(profiles).find(k=>profiles[k].vendor===b.dataset.vendor));
+  };
+  $('enroll-profiles').onclick=event=>{
+    const b=event.target.closest('[data-profile]');
+    if (!b) return;
+    selectPlatform(b.dataset.profile);
+    $('enroll-profiles').querySelector('[aria-pressed=true]').focus({preventScroll:true});
+  };
+  $('enroll-reveal').onclick=()=>mask(fields.password.type==='password');
+  $('enroll-back').onclick=()=>show(step-1);
+  fields.site.oninput=updateSite;
+  wizard.oninput=event=>{
+    event.target.removeAttribute('aria-invalid');
+    message('enroll-error');
+  };
+  function lock(value) {
+    busy=value;
+    for (const b of wizard.querySelectorAll('button')) b.disabled=value;
+    $('enroll-another').disabled=value;
+    if (value) $('save').textContent='Adding…';
+  }
+  dialog.oncancel=event=>{if (busy) event.preventDefault()};
+  dialog.onclose=()=>{
+    wizard.reset();
+    fields.password.value='';
+    mask();
+    $('enroll-summary').replaceChildren();
+  };
+  wizard.onsubmit=async event=>{
+    event.preventDefault();
+    if (busy) return;
+    if (step===0) return show(1);
+    if (step===1) {
+      if (!validate()) return;
+      if (!controller()) return show(2);
+    }
+    const data=form('enroll'),another=!controller()&&$('enroll-another').checked;
+    lock(true);
+    try {
+      const result=demo?window.demoEnroll(data,tenant):await api('devices',data);
+      if (!result) return;
+      fields.password.value='';
+      fields.username.value='';
+      $('site').value='';
+      navigate(controller()?'wireless':'devices');
+      await sync();
+      if (another) {
+        fields.name.value=fields.address.value='';
+        show(1);
+        message('enroll-success',data.name+' added. Enter the next switch or go back to change platform.');
+      } else {
+        dialog.close();
+        if (devices.some(d=>d.id===result.id)) await inspect(result.id);
+      }
+    } catch(error) {
+      show(1);
+      message('enroll-error',error.message);
+    } finally {
+      lock(false);
+    }
+  };
+  return function openEnrollment(wireless=wirelessView()) {
+    if (busy || (demo?wireless:!admin||!enrollmentEnabled)) return;
+    wizard.reset();
+    for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
+    fields.site.value=currentUser.scope || $('site').value || '';
+    fields.site.readOnly=!!currentUser.scope;
+    $('enroll-auth').hidden=fields.username.disabled=fields.password.disabled=demo;
+    selectPlatform(wireless?'c9800':'nxos');
+    show(wireless?1:0,false);
+    dialog.showModal();
+  };
+})();

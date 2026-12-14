@@ -20,6 +20,9 @@ with tempfile.TemporaryDirectory() as folder:
         db.run(c,"INSERT INTO users VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
     app = FastAPI(lifespan=api.lifespan)
     os.environ.pop('STRATUM_VPC_LAB_PLAN', None)
+    os.environ.pop('STRATUM_CONSOLE_GRANTS',None)
+    os.environ.pop('STRATUM_CONSOLE_ORIGIN',None)
+    os.environ['COLLECTOR']='local'
     app.mount("/console", api.app)
     sock = socket.socket()
     sock.bind(("127.0.0.1",0))
@@ -39,7 +42,29 @@ with tempfile.TemporaryDirectory() as folder:
         assert await poll.once(driver)
     @app.post("/vpc-fixture")
     def pair():
-        import json
+        import asyncio, json, gateway
+        from pathlib import Path
+        from contextlib import asynccontextmanager
+        from types import SimpleNamespace
+        @asynccontextmanager
+        async def fake_connect(host,**opts):
+            assert host=='192.0.2.21'
+            @asynccontextmanager
+            async def process(**kwargs):
+                queue=asyncio.Queue()
+                queue.put_nowait("lab-nexus-1# ")
+                async def read(n):
+                    return await queue.get()
+                stdin=SimpleNamespace(write=queue.put_nowait,drain=lambda:asyncio.sleep(0))
+                yield SimpleNamespace(stdin=stdin,stdout=SimpleNamespace(read=read),change_terminal_size=lambda *a:None)
+            yield SimpleNamespace(create_process=process)
+        gateway.asyncssh.connect=fake_connect
+        pins=Path(folder)/'mock-hosts'
+        pins.write_text('mock')
+        policy=Path(folder)/'mock-policy.json'
+        policy.write_text(json.dumps([dict(tenant='default',actor='tester',device='lab-nexus-1',address='192.0.2.21',
+            site='Test lab',expires=db.now()+300,access='configure',username='fixture',password='fixture',known_hosts=str(pins))]))
+        os.environ['STRATUM_CONSOLE_GRANTS']=str(policy)
         with db.engine.begin() as c:
             for i in (1,2):
                 sample=dict(ports=[dict(port='Eth1/'+str(j),state='notconnect',speed='10G',vlan='1') for j in (1,2)],
@@ -94,15 +119,46 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#first');
     await shot('empty');
     await page.click('#first');
-    await page.selectOption('#platform','eos');
+    await shot('add-switch');
+    assert.equal(await page.locator('#enroll-profiles button').count(),3);
+    await page.click('[data-profile=ios]');
+    assert.equal(await page.inputValue('#platform'),'ios');
+    await page.click('[data-vendor=sonic]');
+    assert.equal(await page.inputValue('#platform'),'sonic');
+    await page.click('[data-vendor=arista]');
+    assert.equal(await page.inputValue('#platform'),'eos');
+    await page.click('#save');
+    assert.match(await page.innerText('#protocol'),/eAPI/);
+    await page.fill('#enroll [name=name]','lab-test');
+    await page.fill('#enroll [name=address]','300.0.0.2');
+    await page.click('#save');
+    await page.locator('#enroll-error').getByText(/valid unicast/).waitFor();
     await page.fill('#enroll [name=name]','lab-test');
     await page.fill('#enroll [name=address]','192.0.2.7');
     await page.fill('#enroll [name=site]','Test lab');
     await page.fill('#enroll [name=username]','mock');
-    await page.fill('#enroll [name=password]',randomUUID());
+    const deviceSecret=randomUUID();
+    await page.fill('#enroll [name=password]',deviceSecret);
+    await page.click('#enroll-reveal');
+    assert.equal(await page.getAttribute('#device-secret','type'),'text');
+    await page.click('#enroll-reveal');
+    await shot('switch-connection');
+    await page.click('#save');
+    await page.waitForSelector('#enroll-review:visible');
+    assert(!(await page.innerHTML('#enroll-review')).includes(deviceSecret));
+    assert.match(await page.innerText('#enroll-summary'),/Arista Networks/);
+    await shot('switch-review');
+    await page.click('#enroll-back');
+    assert.equal(await page.inputValue('#enroll [name=address]'),'192.0.2.7');
+    await page.click('#save');
     await page.click('#save');
     await page.waitForSelector('#detail[open] dl');
+    assert.equal(await page.inputValue('#device-secret'),'');
     await page.locator('#detail').getByText('Arista EOS').waitFor();
+    await page.click('#switch-console');
+    await page.locator('#terminal-state').getByText('Monitoring only').waitFor();
+    assert(await page.isDisabled('#terminal-connect'));
+    await page.click('#terminal-panel [data-close]');
     await page.keyboard.press('Escape');
     await page.click('[data-page=dashboard]');
     await page.waitForSelector('#activity .empty');
@@ -140,6 +196,18 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#ap-panel [data-close]');
     assert.equal((await fetch(origin+'/vpc-fixture',{method:'POST'})).status,200);
     await page.reload();
+    await page.click('nav [data-page=devices]');
+    await page.click('[data-device="lab-nexus-1"]');
+    await page.click('#switch-console');
+    await page.click('#terminal-connect');
+    await page.locator('#terminal-state').getByText('Connected · Configure').waitFor();
+    await page.keyboard.type('show version');
+    await page.waitForFunction(()=>document.querySelector('#terminal .xterm-rows').textContent.includes('show version'));
+    await page.click('#terminal-connect');
+    await page.click('#terminal-panel [data-close]');
+    await page.click('#switch-routes');
+    await page.locator('#route-message').getByText(/No current routing snapshot/).waitFor();
+    await page.click('[data-page=dashboard]');
     await page.click('#vpc-open');
     await page.click('#vpc-next');
     for(const [i,el] of (await page.locator('#vpc-interfaces select').all()).entries())
@@ -160,6 +228,36 @@ with tempfile.TemporaryDirectory() as folder:
       await page.locator('#vpc-result').getByText('Confirmed',{exact:true}).waitFor();
       await page.click('#vpc [data-close]');
     }
+    await page.click('[data-page=devices]');
+    await page.click('#add');
+    const enrollments=[['nxos','Cisco NX-OS'],['iosxe','Catalyst IOS XE'],['ios','Catalyst IOS'],['sonic','SONiC']];
+    for (const [i,[key,label]] of enrollments.entries()) {
+      if (i) {
+        assert.equal(await page.inputValue('#enroll [name=site]'),'Test lab');
+        assert.equal(await page.inputValue('#device-secret'),'');
+        assert.equal(await page.inputValue('#enroll [name=username]'),'');
+        await page.click('#enroll-back');
+      }
+      if (key==='sonic') await page.click('[data-vendor=sonic]');
+      await page.click('[data-profile='+key+']');
+      await page.click('#save');
+      assert.equal(await page.inputValue('#platform'),key);
+      await page.fill('#enroll [name=name]','test-'+key);
+      await page.fill('#enroll [name=site]','Test lab');
+      await page.fill('#enroll [name=address]','192.0.2.'+(41+i));
+      await page.fill('#enroll [name=username]','mock');
+      await page.fill('#device-secret',randomUUID());
+      await page.click('#save');
+      await page.setChecked('#enroll-another',i!==3);
+      await page.click('#save');
+      if (i!==3) await page.waitForSelector('#enroll-success:visible');
+      else {
+        await page.locator('#detail').getByText(label,{exact:true}).waitFor();
+        await page.click('#detail [data-close]');
+      }
+    }
+    const records=await (await page.request.get(origin+'/console/inventory')).json();
+    assert.deepEqual(records.devices.filter(d=>d.name.startsWith('test-')).map(d=>d.platform).sort(),enrollments.map(v=>v[0]).sort());
     await page.click('[data-page=organizations]');
     await page.click('#create');
     await page.fill('#editor [name=name]','Branch offices');
@@ -316,6 +414,22 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#detail').evaluate(el=>el.scrollTop=0);
     assert(await page.locator('#face-window').evaluate(el=>el.scrollWidth<=el.clientWidth));
     await shot('device');
+    await page.click('#switch-config');
+    assert.equal(await page.inputValue('#config-port'),'Ethernet1/1');
+    await page.fill('#config-fields [name=description]','Server 1');
+    await page.click('#config-preview');
+    assert.match(await page.innerText('#config-lines'),/description Server 1/);
+    await page.click('#config-open');
+    await page.click('#terminal-step');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#terminal .xterm-rows').textContent.includes('(config)'));
+    await page.click('#terminal-panel [data-close]');
+    await page.click('#switch-console');
+    await page.keyboard.type('show ip route');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#terminal .xterm-rows').textContent.includes('198.51.100.0'));
+    await shot('terminal');
+    await page.click('#terminal-panel [data-close]');
     await page.locator('#port-info').scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#port-info li').count(),2);
     assert.match(await page.locator('#port-info').innerText(),/VLAN 120 → 100/);
@@ -337,7 +451,72 @@ with tempfile.TemporaryDirectory() as folder:
     await page.selectOption('#port-state','other');
     await page.getByText('No matching interfaces.').waitFor();
     assert.equal(await page.locator('#ports [aria-pressed=true]').count(),0);
-    await page.click('#detail [data-close]');
+    await page.click('#switch-routes');
+    await page.waitForSelector('#route-output [data-plan=BGP]');
+    assert.equal(await page.inputValue('#route-device'),'0');
+    await shot('routing');
+    const validated=await page.evaluate(()=>{
+      const config={
+        Interface:{state:'Enable'},'Access VLAN':{vlan:'10'},Trunk:{vlans:'10,11'},
+        VLAN:{vlan:'20',name:'Servers'},'Routed port':{address:'192.0.2.1/31'},
+        SVI:{vlan:'20',address:'192.0.2.1/24'},Static:{network:'2001:db8::/48',hop:'2001:db8:1::2'},
+        BGP:{local:'64512',remote:'64513',peer:'192.0.2.2',id:'192.0.2.1'},
+        OSPF:{process:'10',id:'192.0.2.1',area:'0.0.0.0'},OSPFv3:{process:'1',id:'192.0.2.1',area:'0'},
+        'IS-IS':{tag:'CORE',net:'49.0001.0000.0000.0001.00'},
+        EIGRP:{as:'100',network:'192.0.2.0/24'},RIP:{tag:'EDGE',major:'10.0.0.0'},PIM:{}
+      };
+      const plans=[true,false].flatMap(nx=>editKinds.map(k=>buildPlan(nx,k,nx?'Ethernet1/1':'Gi1/0/1',config[k])));
+      try {
+        buildPlan(false,'Interface','Gi1/0/1',{description:'bad;shutdown'});
+        return false;
+      } catch {
+        return plans.length===28 && plans.every(lines=>lines[0]==='configure terminal' &&
+          lines.at(-1)==='end' && !lines.join(' ').includes('undefined'));
+      }
+    });
+    assert(validated);
+    await page.click('#route-output [data-plan=BGP]');
+    for (const [name,value] of Object.entries({local:'64512',remote:'64513',peer:'192.0.2.2',id:'192.0.2.1'}))
+      await page.fill('#config-fields [name='+name+']',value);
+    await shot('configure');
+    await page.click('#config-preview');
+    assert.match(await page.innerText('#config-lines'),/neighbor 192.0.2.2 remote-as 64513/);
+    await page.click('#config-panel [data-close]');
+    await page.click('[data-route=diagnostics]');
+    for (const [address,count] of [['10.20.1.1',2],['2001:db8:1::2',1],['10.20.5.4',1]]) {
+      await page.fill('#route-ip',address);
+      await page.click('#route-lookup button');
+      assert.equal(await page.locator('#route-output tbody tr').count(),count);
+    }
+    await page.click('[data-route=changes]');
+    assert.match(await page.innerText('#route-output'),/Removed/);
+    await page.click('[data-route=neighbors]');
+    await page.selectOption('#route-protocol','BGP');
+    assert.equal(await page.locator('#route-output tbody tr').count(),2);
+    await page.click('[data-peer="1"]');
+    await page.locator('#peer-title').getByText(/192.0.2.5/).waitFor();
+    assert.match(await page.innerText('#peer-facts'),/Established/);
+    await shot('peer');
+    await page.click('#peer-lookup');
+    assert.match(await page.innerText('#route-output'),/192.0.2.0\/24/);
+    await page.selectOption('#route-device','6');
+    await page.click('#route-edit');
+    await page.fill('#config-fields [name=network]','198.51.100.2/24');
+    await page.fill('#config-fields [name=hop]','192.0.2.2');
+    await page.click('#config-preview');
+    await page.waitForSelector('#config-error:visible');
+    await page.fill('#config-fields [name=network]','198.51.100.0/24');
+    await page.click('#config-preview');
+    assert.match(await page.innerText('#config-lines'),/255.255.255.0/);
+    await page.click('#config-panel [data-close]');
+    await page.setViewportSize({width:360,height:800});
+    await fit();
+    await shot('mobile-routing');
+    await page.click('#route-console');
+    assert(await page.locator('#terminal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.click('#terminal-panel [data-close]');
+    await page.setViewportSize({width:1376,height:816});
+    await page.click('[data-page=dashboard]');
     await page.click('#vpc-open');
     await page.waitForSelector('#vpc-pair:visible');
     await shot('vpc-setup');
@@ -448,6 +627,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#inspection .scroll').evaluateAll(rows=>rows.length===2 &&
       rows.every(el=>el.scrollWidth <= el.clientWidth)));
     await shot('mobile-controller');
+    await page.click('#detail [data-close]');
+    await page.click('#menu');
+    await page.click('[data-page=devices]');
+    await page.click('#add');
+    await page.click('[data-profile=iosxe]');
+    assert(await page.locator('#modal').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await shot('mobile-add-switch');
+    await page.click('#save');
+    assert(await page.isHidden('#device-secret'));
+    await page.fill('#enroll [name=name]','demo-campus-11');
+    await page.fill('#enroll [name=address]','192.0.2.200');
+    await page.fill('#enroll [name=site]','Lab');
+    await page.click('#save');
+    await page.click('#save');
+    await page.locator('#detail').getByText('Catalyst IOS XE',{exact:true}).waitFor();
     await page.click('#detail [data-close]');
     await page.click('#exit-demo');
     await page.waitForSelector('#local:not([hidden])');

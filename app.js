@@ -2,6 +2,9 @@
 
 const $ = id => document.getElementById(id);
 const icons = {
+  routing: 'M3 3h6v6H3zM15 15h6v6h-6zM15 3h6v6h-6zM3 15h6v6H3zM6 9v6m12-6v6M9 6h6M9 18h6',
+  console: 'M3 4h18v16H3zM6 9l3 3-3 3m6 0h5',
+  configure:'M4 6h5m4 0h7M4 18h11m4 0h1M4 12h1m4 0h11M9 4h4v4H9zM5 10h4v4H5zm10 6h4v4h-4z',
   vpc:'M2 4h7v5H2zM15 4h7v5h-7zM9 6.5h6M5 9v5l7 4 7-4V9M9 17v4h6v-4',
   wifi: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01',
   down: 'M6 9l6 6 6-6',
@@ -43,7 +46,7 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {dashboard:'Dashboard', locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
+const titles = {routing:'Routing',dashboard:'Dashboard', locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',c9800:'Catalyst 9800'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
@@ -422,9 +425,9 @@ function welcome() {
     $('start-text').textContent = 'An administrator can enroll the first device. The console will refresh automatically.';
     return;
   }
-  $('start-title').textContent = enrollmentEnabled ? 'Connect your first device' : 'Set up device access';
+  $('start-title').textContent = enrollmentEnabled ? 'Connect your first switch' : 'Set up device access';
   $('start-text').textContent = enrollmentEnabled
-    ? 'Monitor switches and Cisco Catalyst 9800 wireless controllers by site.'
+    ? 'Choose a switch platform and site to start monitoring. Add controllers from Wireless.'
     : 'Enrollment is off until you specify which management networks Stratum can reach.';
   $('network-info').classList.toggle('blocked',!enrollmentEnabled);
   $('network-info').innerHTML = enrollmentEnabled
@@ -435,6 +438,13 @@ function welcome() {
 function render() {
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
+  $('routing-view').hidden=page!=='routing';
+  if (page==='routing') {
+    $('wireless-tabs').hidden=true;
+    for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
+    routingPage();
+    return;
+  }
   $('wireless-tabs').hidden = !wirelessView();
   if (wirelessView()) {
     const controllers = scoped().filter(isController);
@@ -445,7 +455,7 @@ function render() {
     $('aps-count').title = current.length===controllers.length ? 'Current AP join records' : 'Some controller reports are unavailable';
     document.querySelectorAll('#wireless-tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.page===page)));
   }
-  $('add').innerHTML = icon('plus')+(wirelessView() ? 'Add controller' : 'Add device');
+  $('add').innerHTML = icon('plus')+(wirelessView() ? 'Add controller' : 'Add switch');
   $('create').hidden = true;
   if (directory) {
     for (const id of ['records','overview','welcome','add']) $(id).hidden=true;
@@ -456,7 +466,8 @@ function render() {
   $('welcome').hidden = !start;
   $('records').hidden = start;
   $('overview').hidden = start || page !== 'dashboard';
-  $('add').hidden = start || !admin || !enrollmentEnabled || page === 'audit';
+  const demoEnrollment = location.protocol==='file:' && page==='devices';
+  $('add').hidden = start || (!demoEnrollment && (!admin || !enrollmentEnabled)) || page === 'audit';
   if (start) return welcome();
   if (page === 'dashboard') {
     overview();
@@ -696,6 +707,11 @@ async function inspect(id,requested) {
     $('detail').scrollTop = 0;
   }
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
+  $('switch-actions').hidden=isController(d);
+  $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
+  $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
+  $('switch-config').onclick=()=>configureSwitch(d,$('ports')?.dataset.selected);
+  $('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
   $('move').onclick = () => moveDevice(d);
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' +
@@ -735,32 +751,6 @@ $('poll').onclick = async () => {
   try { await api('devices/'+selected+'/refresh',{}); await sync() }
   catch (e) {message('detail-error',e.message);$('poll').disabled=false}
 };
-function enroll(controller=wirelessView()) {
-  if (!admin || !enrollmentEnabled) return;
-  $('platform').value = controller ? 'c9800' : 'nxos';
-  $('enroll-org').textContent = activeOrganization().name + ' · Read-only monitoring';
-  $('enroll').elements.site.value = currentUser.scope || $('site').value || '';
-  $('enroll').elements.site.readOnly = !!currentUser.scope;
-  $('platform').onchange();
-  message('enroll-error');
-  $('modal').showModal();
-}
-$('enroll').onsubmit = async e => {
-  e.preventDefault();
-  $('save').disabled = true;
-  try {
-    const data = form('enroll');
-    const result = await api('devices',data);
-    if (!result) return;
-    $('modal').close();
-    $('site').value = '';
-    navigate(data.platform==='c9800' ? 'wireless' : 'devices');
-    await sync();
-    inspect(result.id);
-  } catch(err) {message('enroll-error',err.message)}
-  finally {$('save').disabled=false}
-};
-$('modal').onclose = () => $('enroll').reset();
 document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => button.closest('dialog').close());
 
 function closeMenu() {
@@ -813,7 +803,7 @@ function matches() {
   const commands = Object.entries(titles).filter(([key])=>accessible(key))
     .map(([page,title])=>({title,run:()=>navigate(page)}));
   if (admin && enrollmentEnabled) commands.push(
-    {title:'Add device',run:()=>enroll(false)},
+    {title:'Add switch',run:()=>enroll(false)},
     {title:'Add wireless controller',run:()=>enroll(true)}
   );
   commands.push({title:'Refresh console',run:sync});
@@ -878,14 +868,6 @@ function switchTenant(id) {
   location.reload();
 }
 $('tenant').onchange = () => switchTenant($('tenant').value);
-$('platform').onchange = () => {
-  const platform = $('platform').value;
-  $('enroll-title').textContent = platform==='c9800' ? 'Add wireless controller' : 'Add device';
-  $('protocol').textContent = platform==='c9800' ? 'RESTCONF · HTTPS 443 · Read-only AP and client statistics'
-    : platform==='ios' ? 'SSH 22 · Requires a verified host key on the worker'
-    : apiNames[platform] + ' · HTTPS 443' + (platform === 'sonic' ? ' · Requires compatible YANG models' : '');
-};
-
 function drawDirectory() {
   const isSites = page === 'locations';
   const isOrgs = page === 'organizations';

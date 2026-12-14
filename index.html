@@ -6,11 +6,17 @@
   <meta name="color-scheme" content="dark">
   <title>Stratum · Network operations</title>
   <link rel="icon" type="image/png" href="./stratum.png">
+  <link rel="stylesheet" href="./vendor/xterm.css">
   <link rel="stylesheet" href="./style.css">
+  <script defer src="./vendor/xterm.js"></script>
+  <script defer src="./vendor/addon-fit.js"></script>
   <script defer src="./visuals.js"></script>
   <script defer src="./app.js"></script>
+  <script defer src="./enroll.js"></script>
   <script defer src="./ap.js"></script>
   <script defer src="./vpc.js"></script>
+  <script defer src="./network.js"></script>
+  <script defer src="./switch.js"></script>
 </head>
 <body>
   <div id="access">
@@ -68,6 +74,7 @@
         <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
         <button data-page="wireless" title="Wireless"><i data-icon="wifi"></i><span>Wireless</span></button>
         <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
+        <button data-page="routing" title="Routing"><i data-icon="routing"></i><span>Routing</span></button>
         <button id="vpc-open" hidden title="vPC setup"><i data-icon="vpc"></i><span>vPC setup</span><small id="vpc-active" hidden></small></button>
         <h3 class="admin">Operations</h3>
         <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
@@ -75,7 +82,7 @@
         <button class="platform" hidden data-page="organizations" title="Organizations"><i data-icon="building"></i><span>Organizations</span></button>
         <button class="platform" hidden data-page="members" title="Access"><i data-icon="user"></i><span>Access</span></button>
       </nav>
-      <div class="mode" title="Monitoring only"><i data-icon="shield"></i><span>Monitoring only</span></div>
+      <div class="mode" title="Console access requires a separate grant"><i data-icon="shield"></i><span>Read-only polling</span></div>
       <div class="account">
         <div id="avatar"></div>
         <div><b id="identity"></b><small id="role"></small></div>
@@ -101,16 +108,45 @@
           <p id="updated" role="status"></p>
           <div class="actions">
             <button id="reload" aria-label="Refresh console" title="Refresh console"><i data-icon="sync"></i></button>
-            <button id="add" class="primary admin"><i data-icon="plus"></i>Add device</button>
+            <button id="add" class="primary admin"><i data-icon="plus"></i>Add switch</button>
             <button id="create" class="primary" hidden></button>
           </div>
         </div>
+        <section id="routing-view" hidden>
+          <div id="route-tools">
+            <label>Switch<select id="route-device"></select></label>
+            <label>VRF<select id="route-vrf"></select></label>
+            <label>Protocol<select id="route-protocol"></select></label>
+            <div class="actions">
+              <button id="route-console"><i data-icon="console"></i>Remote console</button>
+              <button id="route-edit" class="primary"><i data-icon="configure"></i>Configure</button>
+            </div>
+          </div>
+          <div class="rt-stamp"><span id="route-message" role="status"></span><button id="route-refresh" hidden><i data-icon="sync"></i>Poll now</button></div>
+          <div id="route-metrics" class="panel"></div>
+          <div id="route-data" class="panel">
+            <div id="route-tabs" role="group" aria-label="Routing views">
+              <button data-route="protocols">Protocols</button>
+              <button data-route="routes">Routing table</button>
+              <button data-route="neighbors">Neighbors</button>
+              <button data-route="diagnostics">Troubleshoot</button>
+              <button data-route="changes">Changes</button>
+            </div>
+            <div id="route-find">
+              <div class="field filter"><i data-icon="search"></i><input type="search" id="route-search" aria-label="Filter route results" placeholder="Filter routes"></div>
+              <select id="route-af" aria-label="Address family"><option value="">IPv4 &amp; IPv6</option><option>IPv4</option><option>IPv6</option></select>
+              <form id="route-lookup"><input aria-label="Destination IP" id="route-ip" placeholder="Destination IP" required><button>Look up</button></form>
+            </div>
+            <div id="route-output"></div>
+            <div id="route-pages"><span id="route-count"></span><button class="icon" aria-label="Previous results" id="route-prev"><i data-icon="left"></i></button><button class="icon" aria-label="Next results" id="route-next"><i data-icon="right"></i></button></div>
+          </div>
+        </section>
         <section id="directory" hidden></section>
         <section class="panel" id="welcome" hidden>
           <div class="intro">
             <h2 id="start-title">Connect your first device</h2>
             <p id="start-text">Monitor switches and wireless controllers by site.</p>
-            <button class="primary" id="first"><i data-icon="plus"></i>Add device</button>
+            <button class="primary" id="first"><i data-icon="plus"></i>Add switch</button>
           </div>
           <div id="checklist">
             <article><i data-icon="pin"></i><h2>Management network</h2>
@@ -165,31 +201,62 @@
     </main>
   </div>
   <dialog id="modal" aria-labelledby="enroll-title">
-    <form id="enroll" method="post" action="./devices">
-      <div class="dialog-head"><h2 id="enroll-title">Add device</h2><button type="button" class="icon" aria-label="Close" data-close><i data-icon="close"></i></button></div>
-      <p id="enroll-org"></p>
-      <label>Platform<select name="platform" id="platform">
-        <optgroup label="Switches">
-        <option value="nxos">Cisco Nexus · NX-OS</option>
-        <option value="eos">Arista · EOS</option>
-        <option value="iosxe">Cisco Catalyst · IOS XE</option>
-        <option value="ios">Cisco Catalyst · Classic IOS</option>
-        <option value="sonic">SONiC · OpenConfig</option>
-        </optgroup>
-        <optgroup label="Wireless controllers">
-        <option value="c9800">Cisco Catalyst 9800 · IOS XE</option>
-        </optgroup>
-      </select></label>
-      <small id="protocol"></small>
-      <label>Device name<input name="name" required pattern="[a-zA-Z0-9_.\-]{1,64}" placeholder="Hostname or display name"></label>
-      <div class="pair">
-        <label>Management IPv4<input name="address" required placeholder="IPv4 address"></label>
-        <label>Site<input name="site" maxlength="80" required list="sites"></label><datalist id="sites"></datalist>
+    <form id="enroll" method="post" action="./devices" novalidate>
+      <div class="dialog-head">
+        <h2 id="enroll-title">Add switch</h2>
+        <button type="button" class="icon" aria-label="Close enrollment" data-close><i data-icon="close"></i></button>
       </div>
-      <label>Read-only username<input name="username" required autocomplete="off"></label>
-      <label>Device password<input type="password" name="password" required autocomplete="new-password"></label>
+      <div id="enroll-meta"><i data-icon="building"></i><span id="enroll-org"></span></div>
+      <ol id="enroll-steps" aria-label="Enrollment progress">
+        <li><span>1</span>Platform</li><li><span>2</span>Connection</li><li><span>3</span>Review</li>
+      </ol>
+      <div id="enroll-success" role="status" hidden></div>
+      <input id="platform" name="platform" type="hidden">
+      <section id="enroll-choice">
+        <h3>Vendor or network OS</h3>
+        <div id="enroll-vendors" role="group" aria-label="Vendor or network OS">
+          <button type="button" data-vendor="cisco">Cisco</button>
+          <button type="button" data-vendor="arista">Arista</button>
+          <button type="button" data-vendor="sonic">SONiC</button>
+        </div>
+        <h3>Switch platform</h3>
+        <div id="enroll-profiles" role="group" aria-label="Switch platform"></div>
+      </section>
+      <section id="enroll-connection" hidden>
+        <div id="enroll-profile"></div>
+        <div class="pair">
+          <label><span id="enroll-name">Switch name</span>
+            <input name="name" maxlength="64" required autocapitalize="none" spellcheck="false" placeholder="core-sw-01" autocomplete="off">
+          </label>
+          <label>Management IPv4
+            <input name="address" maxlength="15" required inputmode="decimal" placeholder="192.0.2.10" autocomplete="off">
+          </label>
+        </div>
+        <label>Site<input name="site" maxlength="80" required list="sites" placeholder="Select a site or enter a new name" autocomplete="off"></label>
+        <datalist id="sites"></datalist>
+        <small id="enroll-site-help"></small>
+        <div id="enroll-auth" class="pair">
+          <label>Read-only username<input name="username" maxlength="100" required autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Monitoring account"></label>
+          <div>
+            <label for="device-secret">Device password</label>
+            <div class="field"><input type="password" id="device-secret" name="password" maxlength="512" required autocomplete="new-password">
+              <button type="button" class="icon" id="enroll-reveal" aria-label="Show device password"><i data-icon="eye"></i></button>
+            </div>
+          </div>
+        </div>
+        <div id="enroll-guidance"><i data-icon="shield"></i><span id="protocol"></span></div>
+      </section>
+      <section id="enroll-review" hidden>
+        <div id="enroll-summary"></div>
+        <p id="enroll-result"></p>
+        <label class="enroll-more"><input type="checkbox" id="enroll-another">Add another switch at this site</label>
+      </section>
       <div class="alert" role="alert" id="enroll-error" hidden></div>
-      <div class="actions"><button type="button" data-close>Cancel</button><button id="save" class="primary">Save and poll</button></div>
+      <div class="actions">
+        <button type="button" data-close>Cancel</button>
+        <button type="button" id="enroll-back">Back</button>
+        <button type="submit" id="save" class="primary">Continue</button>
+      </div>
     </form>
   </dialog>
   <dialog id="manage" aria-labelledby="manage-title">
@@ -208,7 +275,14 @@
       <button class="admin" id="poll"><i data-icon="sync"></i>Poll now</button>
       <button class="icon" aria-label="Close device" data-close><i data-icon="close"></i></button>
     </div>
-    <p id="schedule"></p>
+    <div class="switch-bar">
+      <p id="schedule"></p>
+      <div id="switch-actions" hidden>
+        <button id="switch-routes"><i data-icon="routing"></i>Routing</button>
+        <button id="switch-config"><i data-icon="configure"></i>Configure</button>
+        <button id="switch-console" class="primary"><i data-icon="console"></i>Remote console</button>
+      </div>
+    </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <div id="inspection"></div>
   </dialog>
@@ -256,6 +330,53 @@
       </div>
       <div class="trend-head"><h3>Roaming history</h3><span id="roam-source"></span></div>
       <div id="roaming"></div>
+    </div>
+  </dialog>
+  <dialog id="peer-panel" aria-labelledby="peer-title">
+    <div class="dialog-head"><i data-icon="routing"></i><h2 id="peer-title"></h2>
+      <button class="icon" data-close aria-label="Close neighbor"><i data-icon="close"></i></button>
+    </div>
+    <p id="peer-context"></p>
+    <div id="peer-facts"></div>
+    <div class="actions">
+      <button id="peer-lookup">Look up route</button>
+      <button id="peer-console" class="primary"><i data-icon="console"></i>Remote console</button>
+    </div>
+  </dialog>
+  <dialog id="config-panel" aria-labelledby="config-title">
+    <div class="dialog-head"><i data-icon="configure"></i><h2 id="config-title"></h2><button class="icon" data-close aria-label="Close configuration"><i data-icon="close"></i></button></div>
+    <p id="config-context"></p>
+    <form id="config-form">
+      <div id="config-selectors" class="vpc-grid">
+        <label>Configuration<select id="config-kind"></select></label>
+        <label id="config-port-label">Interface<select id="config-port"></select></label>
+      </div>
+      <div id="config-fields" class="vpc-grid"></div>
+      <p id="config-help"></p>
+      <div id="config-error" role="alert" class="alert" hidden></div>
+      <div class="actions"><button id="config-preview" class="primary">Review configuration</button></div>
+    </form>
+    <div id="config-review" hidden>
+      <div class="vpc-risk" id="config-risk"></div>
+      <pre id="config-lines"></pre>
+      <p id="config-note"></p>
+      <div class="actions"><button id="config-back">Edit</button><button id="config-copy">Copy plan</button>
+        <button id="config-open" class="primary">Open remote console</button></div>
+    </div>
+  </dialog>
+  <dialog id="terminal-panel" aria-labelledby="terminal-title">
+    <div class="dialog-head"><i data-icon="console"></i><h2 id="terminal-title"></h2>
+      <button class="icon" id="terminal-size" aria-label="Toggle expanded terminal"><i data-icon="expand"></i></button>
+      <button class="icon" data-close aria-label="Close remote console"><i data-icon="close"></i></button></div>
+    <div id="terminal-meta"><span id="terminal-state"></span><span id="terminal-address"></span></div>
+    <div id="terminal-notice" role="status"></div>
+    <details id="terminal-plan" hidden><summary>Reviewed configuration</summary><pre id="terminal-commands"></pre></details>
+    <div id="terminal"></div>
+    <div class="actions">
+      <button id="terminal-step" title="Type one command without pressing Enter">Type next line</button>
+      <button id="terminal-clear">Clear</button>
+      <button id="terminal-copy">Copy selection</button>
+      <button id="terminal-connect" class="primary">Connect</button>
     </div>
   </dialog>
   <dialog id="vpc" aria-labelledby="vpc-title">

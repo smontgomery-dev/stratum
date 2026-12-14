@@ -1,15 +1,19 @@
+x-common: &common
+  MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:-}
+  COLLECTOR: ${COLLECTOR:-local}
+  LOCAL_HTTP: ${LOCAL_HTTP:-1}
+  STRATUM_KEY: ${STRATUM_KEY:-}
+  DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
 services:
   api:
     build: .
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
-    environment: &common
-      MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:-}
-      COLLECTOR: ${COLLECTOR:-local}
-      LOCAL_HTTP: ${LOCAL_HTTP:-1}
-      STRATUM_KEY: ${STRATUM_KEY:-}
-      DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
-    volumes: ["data:/state"]
+    environment:
+      <<: *common
+      STRATUM_CONSOLE_ORIGIN: ${STRATUM_CONSOLE_ORIGIN:-}
+      STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
+    volumes: ["data:/state", "./console-secrets:/console-secrets:ro"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -22,6 +26,7 @@ services:
     environment:
       <<: *common
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
       DEVICE_CA: ${DEVICE_CA:-}
     volumes: ["data:/state", "./trust:/trust:ro"]
     depends_on:

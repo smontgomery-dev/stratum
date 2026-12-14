@@ -20,7 +20,7 @@ Migration 006 creates vPC change and lock tables. It enables guided plans and re
 2. Set management networks to comma-separated IPv4 CIDRs within the API's MANAGEMENT_CIDRS. Networks must not overlap those delegated to other customers on the same pool. Only platform administrators may enroll devices when an organization has no assigned ranges. An empty global allowlist disables all enrollment.
 3. Open **Sites → Add site**. Add a location and optional subnets within the organization's assigned networks. Assign disjoint site subnets if site administrators need to enroll devices. With no assigned networks, site administrators can still view devices and request polls.
 4. Open **Access → Assign access**. Choose an administrator or viewer role and all sites or one site. For a new account enter a password of at least 14 characters. For a known existing username leave the password blank. Usernames are installation-wide. Check the intended identity before granting access. Each account has one grant per organization. Editing changes that grant. Revoking ends its current sessions across the installation.
-5. Use **Add device**, select the exact platform and set a site. Organization administrators may also create an unscoped site by entering a new site name during enrollment. A site administrator can enroll only at their assigned site. Recheck the active organization before adding a device.
+5. Use **Devices → Add switch**, select the vendor or network OS, then choose the exact switch platform and site. Controllers use **Wireless → Add controller**. Organization administrators may also create an unscoped site by entering a new site name during enrollment. A site administrator can enroll only at their assigned site. Recheck the active organization before adding a device.
 6. From **Sites**, use **View devices** to filter by site. An organization administrator can change site names and locations, remove empty sites without assignments, or use **Move site** from device details. A move stays inside the same organization and transfers visibility of the device and its full sample history, including available client observations. Devices must satisfy destination network rules.
 
 | Permission | Platform admin | Organization admin | Site admin | Viewer |
@@ -31,7 +31,9 @@ Migration 006 creates vPC change and lock tables. It enables guided plans and re
 | Enroll with read-only credentials | Allowed networks | Delegated organization ranges | Delegated site ranges | No |
 | Edit sites and move devices | Yes | Within organization | No | No |
 | Create organizations and manage access | Yes | No | No | No |
-| Write device configuration | No | No | No | No |
+| Open an interactive switch console | Separate grant | Separate grant in scope | Separate grant in scope | No |
+
+The [console grant and device account](routing.md#enable-an-interactive-session) determine interactive access. Read-only enrollment does not authorize configuration. Manual SSH changes have no automatic rollback.
 
 ## Collector boundaries
 
@@ -49,6 +51,15 @@ Use GET /inventory after login. The response includes user.organizations, user.t
 - POST /sites creates a site. Supply the original name in the original query parameter to edit one. POST /sites/remove accepts a name.
 - POST /devices/{uid}/site moves a device within its current organization.
 - GET /members and POST /members list and assign scoped access. POST /members/revoke accepts a username query parameter.
+
+## Add switches
+
+1. Select the organization and optional site. Open **Devices → Add switch**. The [platform picker](add-switch.png) offers Cisco Nexus NX-OS, Cisco Catalyst IOS XE, Cisco Catalyst classic IOS, Arista EOS and SONiC OpenConfig. The selection fixes the polling driver and protocol.
+2. Enter the name, management IPv4 address and site on the [connection screen](switch-connection.png). Confirm the site hint before entering a new name. Use a dedicated read-only monitoring account. Changing the platform clears credentials.
+3. Check the [review screen](switch-review.png) and use **Add switch and poll**. This queues the first inventory read. Check the switch detail panel for the actual result. Registration alone cannot confirm reachability.
+4. To enroll several switches, select **Add another switch at this site** before submitting. The site and platform carry forward. Enter a new name, address and credentials each time. Use **Back** to change vendor.
+
+The offline demo has a [mobile-friendly picker](mobile-add-switch.png) in Devices. Simulated switches stay in memory for the current page session. It does not request credentials.
 
 ## Platform profiles
 

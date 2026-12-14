@@ -3,7 +3,7 @@
 # Stratum
 Development preview with monitoring-only defaults for switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
 
-**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. Migration 006 adds vPC change records and per-peer reservations. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
+**Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. Migration 006 adds vPC change records and per-peer reservations. Migration 007 adds normalized routing snapshots and console session reservations. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
 ## Preview the console
 
@@ -24,6 +24,20 @@ An overdue poll turns stale after a 60-second grace period. Stale readings stay 
 Polling activity groups recorded outcomes into 24 intervals over one hour, one day or seven days. The green line tracks successful polls. The yellow and red bars show partial results and errors. Use the chart button to switch to stacked bars. Hover over or focus an interval for counts. A failed poll indicates a collection failure and does not establish that a device is offline.
 
 On narrow screens, inventory rows expand into labeled fields. Use **Sort by** to select a field and the arrow to reverse the order. The console bundles [Inter](https://fontsource.org/fonts/inter) under the [SIL Open Font License](INTER-LICENSE.txt) so typography works offline.
+
+## Add a switch
+
+Choose **Devices → Add switch**, select Cisco, Arista or SONiC and confirm the platform. Stratum selects the corresponding polling driver. Enter the connection details and review the site and management address before adding the switch. Select **Add another switch at this site** to reuse the platform and site with fresh credentials. You can try this in the offline demo without credentials.
+
+[Platform picker](docs/add-switch.png) · [Connection](docs/switch-connection.png) · [Review](docs/switch-review.png) · [Mobile](docs/mobile-add-switch.png) · [Supported profiles](docs/administration.md#platform-profiles)
+
+## Routing and switch access
+
+Open **Network → Routing** or select **Devices → a switch → Routing**. Inspect routes and neighbors, compare the two latest snapshots and look up IPv4 or IPv6 destinations. Select a neighbor for its previous state and troubleshooting steps.
+
+Select a switch or numbered port and choose **Configure** to prepare a Cisco command plan. **Remote console** opens an interactive SSH session for an explicitly authorized administrator. Manual changes have no automatic rollback. Routing collection and console access are separately disabled by default. See [setup, permissions and platform coverage](docs/routing.md).
+
+[Routing](docs/routing.png) · [Neighbor details](docs/peer.png) · [Configure](docs/configure.png) · [Remote console](docs/terminal.png) · [Mobile routing](docs/mobile-routing.png)
 
 ## Guided vPC setup
 
@@ -58,7 +72,7 @@ Rebuild existing containers after updating the UI with `docker compose up -d --b
 ## Nexus onboarding
 Have the switch administrator check release-specific NX-API availability and enable HTTPS using the matching [Cisco programmability guide](https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus3000/sw/programmability/7_x/b_Cisco_Nexus_3000_Series_NX-OS_Programmability_Guide_7x.pdf). Verify that the account can only read required operational data. Allow worker egress to approved switch IPs on TCP 443. The switch certificate must include the management IP as a subject alternative name. For private PKI mount a PEM CA bundle read-only into the worker and set NX_CA to its container path. Do not disable verification.
 
-Use **Add device** with a unique name, IPv4, site and switch account. Select the name to inspect ports and the last 100 polls. Poll now queues a read. The worker runs four loops with a 120-second default interval and a 25-second collection deadline. Samples are retained for seven days during active polling. Browser refresh is every 15 seconds. Online means the read requests succeeded. Partial means version worked but structured port data was unavailable. A poll error does not establish physical failure.
+Use **Devices → Add switch → Cisco → Cisco Nexus** with a unique name, IPv4, site and switch account. Select the name to inspect ports and the last 100 polls. Poll now queues a read. The worker runs four loops with a 120-second default interval and a 25-second collection deadline. Samples are retained for seven days during active polling. Browser refresh is every 15 seconds. Online means the read requests succeeded. Partial means version worked but structured port data was unavailable. A poll error does not establish physical failure.
 
 For queued or stale devices check docker compose logs worker and verify both processes share the database, key and allowlist. For HTTP errors verify NX-API access and permissions. For TLS errors check the CA chain, certificate dates and IP. For partial results compare the response with [Cisco interface examples](https://developer.cisco.com/docs/nx-api-cli-reference-for-the-cisco-nexus-7000-series-platform/interface-commands/). Collect redacted fixtures before adding a parser variant.
 
@@ -78,7 +92,10 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py
+    node --check enroll.js
+    node --check network.js
+    node --check switch.js
     node --check vpc.js
     node --check app.js
     node --check ap.js

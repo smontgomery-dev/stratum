@@ -1,0 +1,74 @@
+# Routing and switch access
+
+## Start with a switch
+
+Open **Network → Devices** and select a switch. The actions above its existing switch face keep that switch selected. A wireless controller has its own workflow. Choose a numbered port before **Configure** to start with that port.
+
+- **Routing** opens the selected switch in the [routing workspace](routing.png). The sidebar also opens Routing directly. Select a site, switch and reported VRF. The protocol filter narrows the table while the summary counts cover the entire VRF.
+- **Configure** creates a [reviewable plan](configure.png) on supported releases. Administrators can prepare and copy a plan without connecting. The plan is held in the page. Check current settings, licensing, interface mode, routing policies and an independent recovery path first.
+- **Remote console** opens a [terminal](terminal.png). An administrator needs an explicit server-side grant. Connect starts an interactive session with the switch account in that grant. Neither enrollment credentials nor credentials entered into the browser can open this session.
+
+**Manual SSH changes can interrupt connectivity immediately. There is no automatic rollback for this work.** The vPC rehearsal timer is separate. With a reviewed plan, **Type next line** types one line into the active terminal. Verify the prompt and text before pressing Enter, then inspect the response before continuing. The line counter tracks typing only. Reconnecting resets it. The operator owns verification, reversal and any decision to persist changes.
+
+For offline exploration open `index.html` and choose **Explore demo**. Type `help` in the simulated console. The demo models selected commands and a session-local configuration buffer. It does not run a network OS or converge a routing topology.
+
+## Read the observations
+
+Select a path or neighbor count on **Protocols** to see records. **Routing table** shows IPv4 and IPv6 prefixes, next hops, interfaces, distances and metrics as available. Select a [neighbor](peer.png) to compare its latest state with the previous sample and inspect a reported path to the peer when the identifier is routable. A change of peer address, interface or VRF starts a new identity. **Changes** compares normalized records across the latest two reports. A state transition can appear as a removal and an addition. An unavailable table is excluded from comparisons.
+
+**Troubleshoot** offers protocol-specific checks. Enter a destination IP to find the longest reported prefix and all matching paths of that length across protocols in the selected VRF. This uses the reported routing table. It cannot verify actual forwarding, recursive resolution, policy routing, hardware programming or end-to-end connectivity. A missing match can reflect a collection gap. For live diagnostics use an authorized console.
+
+“Observed” means a matching path or adjacency was reported. “Present” is a membership observation only. Transient states can be normal. Missing, incomplete, denied or oversized tables may be unavailable. Unrecognized individual rows may be omitted. A reported zero applies only to parsed records. The display does not establish whether a protocol is configured or healthy.
+
+## Enable read-only collection
+
+Upgrade with migration `007.sql` after following the backup and worker shutdown guidance in the [README](../README.md). The migration adds two normalized routing snapshots per switch and short-lived console reservations. Database access exposes network topology. Protect the database and backups accordingly.
+
+Enable `STRATUM_ROUTING=1` on the worker. For Compose set this variable in `.env` and recreate the worker. For Helm set `routing=true`. SSH-based reads require the worker's `DEVICE_KNOWN_HOSTS` path to an independently verified OpenSSH known-hosts file. Compose mounts `./trust/known_hosts` at `/trust/known_hosts`. Mount that file separately for Kubernetes. Permit the fixed reads below on the enrolled monitoring account. Do not grant configuration privileges to that account.
+
+After an inventory poll, a supported switch gets at most 18 additional seconds for routing. **Poll now** queues an inventory poll. Neither opening Routing nor looking up an address sends a new command. Check the routing timestamp separately from the inventory refresh. Each normalized table is limited to 4,096 rows and 4 Mi characters of output. The fixed commands generally cover the default VRF. The selector includes additional VRFs only when the display identifies them. Avoid full Internet tables. Check load and command duration in an isolated lab before enabling a profile.
+
+| Profile | Read transport and scope | Guided configuration |
+|---|---|---|
+| Nexus NX-OS 10.3(x) | NX-API HTTPS text. IPv4, IPv6, BGP, OSPF, OSPFv3, IS-IS, EIGRP, RIP and PIM | Cisco plans below |
+| Catalyst IOS XE 17.12.x | Pinned SSH exec. IPv4, IPv6, IPv4 BGP, OSPF, OSPFv3, EIGRP and PIM. IS-IS and RIP routes may be visible without peer records | Cisco plans below |
+| Catalyst IOS 15.2 | Pinned SSH exec. IPv4 routes only | Manual SSH |
+| Arista EOS 4.3x | HTTPS eAPI text. IPv4, IPv6, BGP, OSPF, IS-IS and PIM | Manual SSH |
+| SONiC | Pinned SSH exec. IPv4, IPv6 and BGP where supported by the distribution and account shell | Manual SSH |
+| Other switch releases | No matching automatic profile | Manual SSH with separate permission |
+
+The [fixed read lists](../routing.py) and [plan generator](../switch.js) are release-specific starting points. The release match alone cannot establish support for a particular SKU or license. Cisco plans cover interface description and state, VLAN creation, access and trunk membership, routed ports, SVIs, adding or removing IPv4 and IPv6 static routes, IPv4 unicast BGP peering, OSPFv2, OSPFv3, IS-IS, EIGRP, RIP and PIM sparse mode. Plans target the default routing context. Redistribution, authentication, policy, advanced BGP address families and non-default VRF configuration require manual review and entry. These are partial workflows and have not been exercised on physical hardware.
+
+- Nexus commands reference the [10.3(x) show command index](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/command-reference/show/b_n9k_show_commands_103x/n9k_show_commands_103x_CLT_chapter.html), [unicast routing](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide-release-103x.pdf), [multicast routing](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/multicast/cisco-nexus-9000-series-nx-os-multicast-routing-configuration-guide-release-103x.pdf) and [interfaces](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-103x.pdf) guides.
+- Catalyst commands reference the [9300 IOS XE 17.12 routing guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/rtng/b_1712_rtng_9300_cg.pdf), [multicast routing](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/ip_mcast_rtng/b_1712_ip_mcast_rtng_9300_cg.pdf), [VLANs](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/vlan/b_1712_vlan_9300_cg.pdf) and [2960-L IOS 15.2(7)E routing](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960l/software/15-2_7_e/configuration_guide/rtng/b_1527e_routing_2960l.pdf) guides.
+- Check [Arista EOS](https://www.arista.com/assets/data/pdf/user-manual/EOS-User-Manual.pdf) and the installed [SONiC utilities](https://github.com/sonic-net/sonic-utilities) against your release. A CLI variant may require a separate sanitized fixture and parser.
+
+## Enable an interactive session
+
+Keep the gateway off by leaving `STRATUM_CONSOLE_GRANTS` unset. Access requires an administrator for the switch's organization and site, a matching collector, a permitted management address and an unexpired device grant. Discovery, monitoring and console credentials are separate. A console reservation blocks another console, a device move and vPC staging on the switch.
+
+1. Use an isolated management network, TLS and trusted operators. Restrict API egress to approved management endpoints on SSH port 22. Configure the proxy to forward WebSocket upgrades, preserve the public host and scheme and keep the same URL prefix as the app. Set `LOCAL_HTTP=0` outside loopback. Set `STRATUM_CONSOLE_ORIGIN` to the exact HTTPS origin including a nonstandard port if present, without a path or trailing slash. Avoid third-party page scripts, session recording and logging WebSocket contents. See the [xterm.js security guidance](https://xtermjs.org/docs/guides/security/).
+2. Create a dedicated device account with the required CLI permissions. **The switch must enforce command authorization.** An `observe` grant requires a device account restricted to observation. A `configure` grant permits the reviewed plan workflow. Both are raw interactive sessions. A label cannot constrain the capabilities of a privileged shell. On platforms with a system shell, restrict the account to the intended CLI.
+3. Verify the host key independently. Provision the pinned known-hosts file and a UTF-8 JSON grant array through a secret manager. Limit permissions to the API service. Use the exact organization and device IDs returned by `GET /inventory`, the site name and the signed-in username. The example below is intentionally expired. Replace every placeholder and set a short expiry in Unix seconds.
+
+```json
+[
+  {
+    "tenant": "default",
+    "actor": "operator",
+    "device": "replace-with-device-id",
+    "address": "192.0.2.21",
+    "site": "Test lab",
+    "expires": 0,
+    "access": "observe",
+    "username": "dedicated-cli-user",
+    "password": "replace-at-deployment",
+    "known_hosts": "/console-secrets/known_hosts"
+  }
+]
+```
+
+4. Set `STRATUM_CONSOLE_GRANTS` to the absolute path of the grant file on the API only. Compose mounts the ignored `./console-secrets` directory read-only at `/console-secrets`. Set `STRATUM_CONSOLE_GRANTS=/console-secrets/grants.json` in `.env` and recreate the API. Helm accepts `consoleSecret` naming a separate Secret containing `grants.json` and `known_hosts`, with `consoleOrigin` set to the public HTTPS origin. Keep passwords out of Git, chart values and logs.
+5. Verify scope, expiry, host key rejection and actual device authorization in an isolated lab. A requested ticket expires in 30 seconds and can be claimed only once by its browser session. Access is rechecked before input and every five seconds. Remove the matching grant to revoke access, allowing for secret propagation. Sessions expire after five minutes without keyboard input or thirty minutes total. Inspect **Audit log** for request, open and close events. Stratum does not retain keystrokes or device output. Use protected device-side AAA accounting when command accountability is required.
+
+The terminal bundles @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0 with their [terminal](../vendor/xterm-LICENSE.txt) and [fit addon](../vendor/addon-fit-LICENSE.txt) licenses. It runs without a CDN.

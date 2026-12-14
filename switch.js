@@ -1,0 +1,381 @@
+// This editor prepares a reviewable plan. It has no device write endpoint.
+const editKinds=['Interface','Access VLAN','Trunk','VLAN','Routed port','SVI',...routingProtocols];
+function portList(d) {
+  return (d.latest.ports||[]).map(p=>p.port).filter(name=>
+    /^(?:Eth(?:ernet)?|Gi(?:gabitEthernet)?|Te(?:nGigabitEthernet)?|Fa(?:stEthernet)?|Fo(?:rtyGigabitEthernet)?|Hu(?:ndredGigE)?|Twe(?:ntyFiveGigE)?|Po(?:rt-channel)?|Vlan|Lo(?:opback)?)\d+(?:[/.]\d+){0,4}$/i.test(name));
+}
+function configureSwitch(d,selectedPort,kind='Interface') {
+  if (!d || isController(d) || !(admin||routingDemo)) return;
+  const nx=d.platform==='nxos' && /^10\.3\(/.test(d.latest.release);
+  const xe=d.platform==='iosxe' && /^17\.12(?:\.|$)/.test(d.latest.release);
+  const supported=nx||xe;
+  const panel=$('config-panel'),ports=portList(d);
+  $('config-title').textContent='Configure '+d.name;
+  $('config-context').textContent=`${platforms[d.platform]} ${d.latest.release||''} · ${d.address} · ${d.site}`;
+  routeOptions('config-kind',editKinds.map(k=>[k,k==='Static'?'Static route':k]),kind);
+  routeOptions('config-port',ports.map(k=>[k,k]),selectedPort);
+  const form=$('config-form');
+  let plan=[];
+  function fields() {
+    message('config-error');
+    const k=$('config-kind').value;
+    const viaPort=['Interface','Access VLAN','Trunk','Routed port','OSPF','OSPFv3','IS-IS','PIM'].includes(k) || nx&&['EIGRP','RIP'].includes(k);
+    $('config-selectors').hidden=!supported;
+    $('config-port-label').hidden=!viaPort;
+    $('config-preview').disabled=supported && viaPort && !ports.length;
+    const controls=[];
+    const field=(id,label,hint='',optional=false)=>{
+      controls.push(`<label>${label}<input name="${id}" autocomplete="off" maxlength="64" placeholder="${hint}" ${optional?'':'required'}></label>`);
+    };
+    const select=(id,label,options)=>controls.push(`<label>${label}<select name="${id}">${options.map(v=>`<option>${v}</option>`).join('')}</select></label>`);
+    const vlan=()=>field('vlan','VLAN ID','1–4094');
+    const process=()=>field('process','Process ID','1–65535');
+    const network=()=>field('network','Network prefix','10.10.0.0/16');
+    if (k==='Interface') {
+      field('description','Description (optional)','Server rack 4',true);
+      select('state','Administrative state',['Keep current','Enable','Disable']);
+    } else if (k==='VLAN') {
+      vlan();field('name','VLAN name','Servers');
+    } else if (k==='Access VLAN') vlan();
+    else if (k==='Trunk') field('vlans','Add allowed VLANs','100,105,120');
+    else if (k==='Routed port' || k==='SVI') {
+      if (k==='SVI') vlan();
+      field('address','Interface IP and prefix','192.0.2.5/30');
+    } else if (k==='Static') {
+      select('operation','Action',['Add route','Remove route']);
+      field('network','IPv4 or IPv6 prefix','198.51.100.0/24');
+      field('hop','Next hop','192.0.2.1');
+      field('distance','Distance (optional)','1–255',true);
+    } else if (k==='BGP') {
+      field('local','Local AS','64512');
+      field('id','Router ID','192.0.2.1');
+      field('peer','Peer IPv4 address','192.0.2.2');
+      field('remote','Remote AS','64513');
+    } else if (k==='OSPF'||k==='OSPFv3') {
+      process();field('id','Router ID','192.0.2.1');field('area','Area ID','0.0.0.0');
+    } else if (k==='IS-IS') {
+      field('tag','Process tag','CORE');field('net','Network entity title','49.0001.0000.0000.0001.00');
+    } else if (k==='EIGRP') {
+      field('as','Autonomous system','1–65535');
+      if (!nx) network();
+    } else if (k==='RIP') {
+      if (nx) field('tag','Process tag','EDGE');
+      else field('major','Major network address','10.0.0.0');
+    }
+    $('config-fields').innerHTML=supported?controls.join(''):'';
+    $('config-preview').textContent=supported?'Review configuration':'Open remote console';
+    const hints={
+      'Routed port':'Converting a switchport removes Layer 2 service. Verify out-of-band access first.',
+      'Access VLAN':'The port will become an access port. Verify the VLAN exists and this is not an uplink.',
+      'Trunk':'Adds VLANs to the allowed list. Check the native VLAN and the existing list on both ends.',
+      'SVI':'Verify the VLAN exists and the subnet does not overlap an existing interface.',
+      'BGP':'IPv4 unicast session. Confirm the existing router ID, authentication requirements and route policies before peering.',
+      'PIM':'Sparse mode on a routed interface. Confirm unicast reachability, multicast policy and RP mapping first.',
+      'Static':'Use a directly reachable, same-family next hop in the default VRF.',
+      'RIP':'Use on a trusted segment only. Verify route filters and passive interfaces.'
+    };
+    $('config-help').textContent=!supported?'Guided commands are unavailable for this release. You can configure the switch directly through an authorized SSH session.':
+      viaPort&&!ports.length?'No usable interfaces were reported. Request a fresh poll or use the remote console.':
+      hints[k] || (routingProtocols.includes(k)?'Default VRF only. Verify Layer 3 addressing, license, process identifiers and routing policy before applying.':'Review current settings and check that your management path will remain available.');
+    if (k==='Interface'&&supported) {
+      const current=d.latest.ports?.find(p=>p.port===$('config-port').value);
+      if (current) $('config-help').textContent=`Last poll · ${current.state||'Unknown link'} · VLAN ${current.vlan||'—'} · ${current.description||'No description'}`;
+    }
+  }
+  function edit() {
+    form.hidden=false;
+    $('config-review').hidden=true;
+    message('config-error');
+    panel.scrollTop=0;
+  }
+  $('config-kind').onchange=fields;
+  $('config-port').onchange=()=>{if ($('config-kind').value==='Interface') fields()};
+  $('config-back').onclick=edit;
+  function handoff() {
+    panel.close();
+    openConsole(d,plan);
+  }
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if (!supported) return handoff();
+    try {
+      const params=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
+      const port=$('config-port').value;
+      if (!$('config-port-label').hidden && !ports.includes(port)) throw Error('Select a reported interface.');
+      plan=buildPlan(nx,$('config-kind').value,port,params);
+      $('config-risk').textContent='Manual SSH changes take effect immediately. ChangeGuard cannot roll them back. Confirm your recovery path and check each command against the running configuration.';
+      $('config-lines').textContent=plan.join('\n');
+      $('config-note').textContent='Nothing has been sent. A configure grant is required to enter these commands on the switch.';
+      $('config-review').hidden=false;
+      form.hidden=true;
+      panel.scrollTop=0;
+    } catch(error) {message('config-error',error.message)}
+  };
+  $('config-open').onclick=handoff;
+  $('config-copy').onclick=async()=>{
+    try {
+      await navigator.clipboard.writeText(plan.join('\n'));
+      $('config-note').textContent='Plan copied. No commands were sent.';
+    } catch {
+      const range=document.createRange();
+      range.selectNodeContents($('config-lines'));
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      $('config-note').textContent='Press Ctrl+C or ⌘C to copy the selection.';
+    }
+  };
+  edit();
+  fields();
+  panel.showModal();
+}
+function buildPlan(nx,k,port,p) {
+  const out=['configure terminal'];
+  const put=(...lines)=>out.push(...lines);
+  function requireValue(ok,why) {if (!ok) throw Error(why)}
+  function number(value,name,max=65535,min=1) {
+    requireValue(/^(?:0|[1-9]\d*)$/.test(value) && +value>=min && +value<=max,`${name} must be between ${min} and ${max}.`);
+    return +value;
+  }
+  const checkIP=(address,bits=32)=>requireValue(ipNumber(address)?.bits===bits,'Enter a valid '+(bits===32?'IPv4':'IPv6')+' address.');
+  function cidr(value,network=true) {
+    const [ip,len,...rest]=value.split('/'),addr=ipNumber(ip);
+    requireValue(addr && !rest.length,'Enter an address with a prefix length.');
+    const size=number(len,'Prefix length',addr.bits,network?0:1);
+    const mask=(1n<<BigInt(addr.bits-size))-1n;
+    requireValue(!network || !(addr.n&mask),'Use the network address with all host bits set to zero.');
+    const dotted=n=>[24n,16n,8n,0n].map(s=>Number((n>>s)&255n)).join('.');
+    return {addr,ip,mask:dotted(~mask),wildcard:dotted(mask),v6:addr.bits===128};
+  }
+  const tag=()=>requireValue(/^[A-Za-z][\w-]{0,18}$/.test(p.tag),'Use a process tag of up to 19 letters, digits, dashes or underscores.');
+  if (p.vlan!==undefined) number(p.vlan,'VLAN ID',4094);
+  const iface='interface '+port;
+  if (k==='Interface') {
+    put(iface);
+    requireValue(p.description || p.state!=='Keep current','Enter a description or change the port state.');
+    if (p.description) {
+      requireValue(/^[A-Za-z0-9 _.:/-]{1,64}$/.test(p.description),'Use letters, numbers, spaces, underscores, dots, colons, slashes or dashes.');
+      put(' description '+p.description);
+    }
+    if (p.state!=='Keep current') put(p.state==='Enable'?' no shutdown':' shutdown');
+  } else if (k==='VLAN') {
+    requireValue(/^[A-Za-z0-9_-]{1,32}$/.test(p.name),'Use a VLAN name of up to 32 letters, digits, dashes or underscores.');
+    put('vlan '+p.vlan,' name '+p.name);
+  } else if (k==='Access VLAN') put(iface,' switchport',' switchport mode access',' switchport access vlan '+p.vlan);
+  else if (k==='Trunk') {
+    const vlans=p.vlans.split(',').map(v=>number(v.trim(),'VLAN ID',4094));
+    put(iface,' switchport',' switchport mode trunk',' switchport trunk allowed vlan add '+vlans.join(','));
+  } else if (k==='Routed port'||k==='SVI') {
+    const addr=cidr(p.address,false);
+    if (k==='SVI'&&nx) put('feature interface-vlan');
+    put(k==='SVI'?'interface Vlan'+p.vlan:iface);
+    if (k==='Routed port') put(' no switchport');
+    put(addr.v6?' ipv6 address '+p.address:' ip address '+(nx?p.address:addr.ip+' '+addr.mask),' no shutdown');
+  } else if (k==='Static') {
+    const dest=cidr(p.network);
+    checkIP(p.hop,dest.addr.bits);
+    const distance=p.distance?' '+number(p.distance,'Distance',255):'';
+    put((p.operation==='Remove route'?'no ':'')+(dest.v6?'ipv6':'ip')+' route '+(nx||dest.v6?p.network:dest.ip+' '+dest.mask)+' '+p.hop+distance);
+  } else if (k==='BGP') {
+    number(p.local,'Local AS',4294967294);number(p.remote,'Remote AS',4294967294);
+    checkIP(p.id);checkIP(p.peer);
+    if (nx) put('feature bgp');
+    put('router bgp '+p.local,(nx?' router-id ':' bgp router-id ')+p.id,' neighbor '+p.peer+' remote-as '+p.remote);
+    if (nx) put('  address-family ipv4 unicast');
+    else put(' address-family ipv4 unicast','  neighbor '+p.peer+' activate');
+  } else if (k==='OSPF'||k==='OSPFv3') {
+    const v6=k==='OSPFv3',proto=k.toLowerCase();
+    number(p.process,'Process ID');
+    checkIP(p.id);
+    if (p.area.includes('.')) checkIP(p.area);
+    else number(p.area,'Area',4294967295,0);
+    if (nx) put('feature '+proto);
+    put((!nx&&v6?'ipv6 router ospf ':'router '+proto+' ')+p.process,' router-id '+p.id,' exit',iface,
+      (v6?' ipv6 ':' ip ')+(nx?'router '+proto:'ospf')+' '+p.process+' area '+p.area);
+  } else if (k==='IS-IS') {
+    tag();
+    requireValue(/^\w{2}(?:\.[\da-f]{4}){4,7}\.00$/i.test(p.net)&&/^[\da-f.]+$/i.test(p.net),'Use a dotted hexadecimal NET ending in .00.');
+    if (nx) put('feature isis');
+    put('router isis '+p.tag,' net '+p.net,' exit',iface,' ip router isis '+p.tag);
+  } else if (k==='EIGRP') {
+    number(p.as,'Autonomous system');
+    if (nx) put('feature eigrp','router eigrp '+p.as,' exit',iface,' ip router eigrp '+p.as);
+    else {
+      const net=cidr(p.network);
+      checkIP(net.ip);
+      put('router eigrp '+p.as,' network '+net.ip+' '+net.wildcard);
+    }
+  } else if (k==='RIP') {
+    if (nx) {
+      tag();
+      put('feature rip','router rip '+p.tag,' exit',iface,' ip router rip '+p.tag);
+    } else {
+      checkIP(p.major);
+      const first=+p.major.split('.')[0];
+      requireValue(first>0&&first<224&&first!==127,'Use a unicast major network.');
+      cidr(p.major+'/'+(first<128?8:first<192?16:24));
+      put('router rip',' version 2',' no auto-summary',' network '+p.major);
+    }
+  } else if (k==='PIM') put(nx?'feature pim':'ip multicast-routing',iface,' ip pim sparse-mode');
+  else throw Error('Select a supported configuration.');
+  return [...out,'end'];
+}
+
+async function openConsole(d,plan=[]) {
+  const panel=$('terminal-panel'),button=$('terminal-connect');
+  if (!d || isController(d) || panel.open || !(admin||routingDemo)) return;
+  let socket=null,finished=false,access=null,ready=false,step=0;
+  const state=(v,enabled=false)=>{
+    $('terminal-state').textContent=v;
+    $('terminal-state').classList.toggle('rt-good',enabled);
+  };
+  const note=v=>message('terminal-notice',v);
+  $('terminal-title').textContent='Remote console · '+d.name;
+  $('terminal-address').textContent=d.address+' · '+platforms[d.platform]+' · '+d.site;
+  $('terminal-plan').hidden=!plan.length;
+  $('terminal-plan').open=!!plan.length;
+  $('terminal-commands').textContent=plan.join('\n');
+  $('terminal').replaceChildren();
+  panel.classList.remove('expanded');
+  button.disabled=true;
+  button.textContent='Connect';
+  note('');
+  state('Checking access');
+  panel.showModal();
+  const term=new Terminal({
+    fontFamily:'Consolas, monospace',fontSize:14,lineHeight:1.24,cursorBlink:true,
+    disableStdin:true,scrollback:1500,allowProposedApi:false,
+    theme:{background:'#090c10',foreground:'#e2e8ed',cursor:'#ff940b',selectionBackground:'#444b5a',green:'#53dbb0'}
+  });
+  const fit=new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.open($('terminal'));
+  const resize=()=>{if (!finished && panel.open && $('terminal').clientWidth>30) fit.fit()};
+  const observer=new ResizeObserver(resize);
+  observer.observe($('terminal'));
+  resize();
+  const send=payload=>{if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify(payload))};
+  const stop=()=>{
+    ready=false;
+    term.options.disableStdin=true;
+    button.textContent='Connect';
+    button.disabled=!access;
+    $('terminal-step').disabled=true;
+    socket?.close();
+    socket=null;
+  };
+  panel.onclose=()=>{
+    finished=true;
+    stop();
+    observer.disconnect();
+    term.dispose();
+    $('terminal').replaceChildren();
+    $('terminal-commands').textContent='';
+    $('terminal-step').onclick=$('terminal-size').onclick=$('terminal-copy').onclick=$('terminal-clear').onclick=button.onclick=panel.onclose=null;
+  };
+  $('terminal-size').onclick=()=>{panel.classList.toggle('expanded');resize();term.focus()};
+  $('terminal-clear').onclick=()=>{term.clear();term.focus()};
+  $('terminal-copy').onclick=async()=>{
+    if (!term.hasSelection()) return note('Select terminal text before copying.');
+    try {await navigator.clipboard.writeText(term.getSelection());term.focus()}
+    catch {note('Clipboard unavailable. Copy the selected text using the browser.')}
+  };
+  $('terminal-step').hidden=!plan.length;
+  $('terminal-step').disabled=true;
+  $('terminal-step').textContent='Type next line';
+  $('terminal-step').onclick=()=>{
+    if (!ready || access!=='configure' || step>=plan.length) return;
+    term.paste(plan[step++].trim());
+    $('terminal-step').disabled=step===plan.length;
+    $('terminal-step').textContent=step===plan.length?'All lines typed':'Type line '+(step+1);
+    term.focus();
+  };
+  if (routingDemo) {
+    access='configure';
+    ready=true;
+    term.options.disableStdin=false;
+    $('terminal-step').disabled=false;
+    button.hidden=true;
+    note('Simulation only. Type help for commands. No SSH connection or device changes.');
+    state('Demo console',true);
+    window.demoTerminal(term,d);
+    term.focus();
+    return;
+  }
+  button.hidden=false;
+  const endpoint='devices/'+encodeURIComponent(d.id);
+  try {
+    const result=await api(endpoint+'/access');
+    if (finished) return;
+    access=result?.access;
+  } catch(error) {
+    if (finished) return;
+    state('Unavailable');
+    note(error.message);
+    return;
+  }
+  if (!access || (plan.length && access!=='configure')) {
+    state('Monitoring only');
+    note('An administrator must grant '+(plan.length?'configuration':'SSH')+' access to this switch for your account. Monitoring credentials cannot open a console.');
+    term.writeln('No session opened.');
+    return;
+  }
+  const configure=access==='configure';
+  const warning=configure?'Manual configuration · No automatic rollback. Verify the prompt before each command.':'Observation account · Permissions are enforced by the switch.';
+  note(warning+' Sessions expire after 5 minutes idle or 30 minutes total.');
+  button.disabled=false;
+  state(configure?'Configure access':'Observe access');
+  term.writeln('Select Connect to start an interactive SSH session.');
+  term.onResize(({cols,rows})=>{if (ready) send({resize:[cols,rows]})});
+  term.onData(data=>{
+    if (!ready) return;
+    if (data.length>8192) return note('Input exceeds 8,192 characters. Send smaller blocks.');
+    send({data});
+  });
+  button.onclick=async()=>{
+    if (socket) {
+      stop();
+      state('Disconnected');
+      term.writeln('\r\nSession closed.');
+      return;
+    }
+    button.disabled=true;
+    state('Connecting…');
+    note(warning);
+    try {
+      const ticket=await api(endpoint+'/console',{purpose:access});
+      if (finished || !ticket) return;
+      const url=new URL('./'+endpoint+'/console',location.href);
+      url.protocol=location.protocol==='https:'?'wss:':'ws:';
+      const ws=socket=new WebSocket(url);
+      ws.onopen=()=>{if (ws===socket) send(ticket)};
+      ws.onmessage=event=>{
+        if (ws!==socket || finished) return;
+        const msg=JSON.parse(event.data);
+        if (msg.ready) {
+          term.reset();
+          step=0;
+          ready=true;
+          term.options.disableStdin=false;
+          $('terminal-step').disabled=!configure;
+          $('terminal-step').textContent='Type next line';
+          button.disabled=false;
+          button.textContent='Disconnect';
+          state(configure?'Connected · Configure':'Connected · Observe',true);
+          send({resize:[term.cols,term.rows]});
+          term.focus();
+        } else if (ready && typeof msg.data==='string') term.write(msg.data);
+      };
+      ws.onclose=()=>{
+        if (ws!==socket || finished) return;
+        state(ready?'Disconnected':'Connection unavailable');
+        note(ready?'Session ended. Reconnect to continue.':'Check your grant, the pinned host key and gateway connectivity.');
+        stop();
+      };
+    } catch(error) {
+      if (finished) return;
+      stop();
+      state('Unavailable');
+      note(error.message);
+    }
+  };
+}

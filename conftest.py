@@ -13,6 +13,12 @@ def client(monkeypatch, request):
         server = None
         monkeypatch.setenv("STATE", folder)
         monkeypatch.setenv("DATABASE_URL", "sqlite:///" + folder + "/test.db")
+        for name in (
+            "STRATUM_ROUTING",
+            "STRATUM_CONSOLE_GRANTS",
+            "STRATUM_CONSOLE_ORIGIN",
+        ):
+            monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv("STRATUM_KEY", raising=False)
         monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
         if os.getenv("STRATUM_TEST_POSTGRES") == "1":

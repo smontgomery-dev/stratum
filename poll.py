@@ -9,7 +9,7 @@ import httpx
 from sqlalchemy import text
 
 from db import engine, init, installation_key, now, run, vault
-from drivers import DRIVERS, Monitor
+from drivers import DRIVERS, Monitor, RoutingMonitor
 
 
 def claim():
@@ -36,6 +36,7 @@ def record(d, result):
     t = now()
     result = dict(result, stamp=t)
     details = result.pop("_ap_reports", {})
+    routing_report = result.pop("_routing", None)
     encrypted = []
     observations = []
     if details:
@@ -105,6 +106,16 @@ def record(d, result):
                         ),
                         encrypted,
                     )
+            if routing_report:
+                run(
+                    c,
+                    """INSERT INTO routing_views(device,stamp,current_view) VALUES(:id,:t,:sample)
+                    ON CONFLICT(device) DO UPDATE SET previous_view=routing_views.current_view,
+                    previous_stamp=routing_views.stamp,current_view=excluded.current_view,stamp=excluded.stamp""",
+                    id=d["id"],
+                    t=t,
+                    sample=json.dumps(routing_report),
+                )
             # Keep AP inventory in the latest snapshot only. History needs counts.
             if "access_points" in result:
                 payload = json.dumps(
@@ -141,6 +152,16 @@ async def once(driver: Monitor | None = None):
             "status": "error",
             "reason": "Check credentials, platform and API support",
         }
+    if (
+        os.getenv("STRATUM_ROUTING") == "1"
+        and d["platform"] != "c9800"
+        and result["status"] in ("online", "partial")
+    ):
+        try:
+            monitor = RoutingMonitor(d["platform"], result.get("release"))
+            result["_routing"] = await monitor.collect(d["address"], *credentials)
+        except Exception:  # noqa: BLE001 - preserve the device poll when optional reads fail
+            logging.getLogger(__name__).warning("Routing observations unavailable")
     await asyncio.to_thread(record, d, result)
     return True
 

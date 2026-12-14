@@ -106,7 +106,16 @@ def test_web(client):
     assert page.status_code == 200
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
     js = "".join(
-        client.get(p).text for p in ("/app.js", "/visuals.js", "/ap.js", "/vpc.js")
+        client.get(p).text
+        for p in (
+            "/app.js",
+            "/visuals.js",
+            "/ap.js",
+            "/vpc.js",
+            "/network.js",
+            "/enroll.js",
+            "/switch.js",
+        )
     )
     assert client.get("/style.css").status_code == 200
     refs = set(re.findall(r"\$\('([a-z-]+)'\)", js))
@@ -142,6 +151,12 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./app.js",
         "./ap.js",
         "./vpc.js",
+        "./network.js",
+        "./enroll.js",
+        "./switch.js",
+        "./vendor/xterm.js",
+        "./vendor/addon-fit.js",
+        "./vendor/xterm.css",
         "./visuals.js",
         "./fabric.svg",
         "./inter.woff2",

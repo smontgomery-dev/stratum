@@ -849,3 +849,191 @@ input[readonly] {color:var(--muted)}
   #vpc-form .actions {flex-wrap:wrap}
   #vpc-form button {font-size:12px;padding:0 10px}
 }
+
+/* Shared switch actions and routing workspace */
+.switch-bar,#switch-actions,#route-tools,#route-tabs,#route-find,#route-pages,#route-lookup,#terminal-meta {
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap
+}
+.switch-bar {margin:14px 0 20px;justify-content:space-between}
+.switch-bar #schedule {margin:0;overflow-wrap:anywhere}
+#switch-actions {gap:7px}
+#switch-actions button,#route-tools button,#route-lookup button,#terminal-panel .actions button {font-size:12.5px;padding:0 12px;min-height:35px;gap:7px}
+#switch-actions svg,#route-tools svg {width:16px;height:16px}
+#routing-view {min-width:0}
+#route-tools {align-items:end;gap:12px}
+#route-tools label {font-size:12px;color:#acb5c4;min-width:125px;flex:1}
+#route-tools label:first-child {flex:2}
+#route-tools select {display:block;width:100%;color:var(--text);margin-top:6px;height:37px}
+#route-tools .actions {margin-left:auto}
+#route-tools button {min-height:37px}
+#route-message,.rt-note,#route-pages,#terminal-meta,#config-context,#config-help,#config-note,#terminal-notice {
+  font-size:12px;line-height:1.6;color:#a8b2c0;overflow-wrap:anywhere
+}
+.rt-stamp {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:11px 0 17px}
+#route-refresh {min-height:26px;color:#c6cdd7;border:0;background:none;padding:0 4px;font-size:12px}
+#route-refresh:hover {color:var(--accent)}
+#route-refresh svg {width:14px;height:14px}
+#peer-panel {width:min(580px,94vw)}
+#peer-panel .dialog-head>svg {color:var(--accent)}
+#peer-panel dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:15px}
+#peer-panel h3 {margin-top:20px}
+#peer-panel p {color:#bec6d1;margin:7px 0 17px;overflow-wrap:anywhere}
+#peer-panel .actions {flex-wrap:wrap}
+#config-selectors:has(#config-port-label[hidden]) {grid-template-columns:1fr}
+#route-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:18px;padding:16px 0}
+#route-metrics div {color:#aeb7c4;font-size:12px;padding:0 20px}
+#route-metrics div+div {border-left:1px solid var(--line)}
+#route-metrics strong {display:block;color:var(--text);font-size:22px;line-height:1.3;font-weight:590;margin-top:5px;font-variant-numeric:tabular-nums}
+#route-tabs {padding:0 14px;gap:10px;overflow:auto;flex-wrap:nowrap;scrollbar-width:thin}
+#route-tabs button {background:none;min-height:50px;padding:0 8px;color:#aab2be;font-size:13px;border:0;border-radius:0;border-bottom:2px solid transparent}
+#route-tabs button[aria-pressed=true] {color:var(--accent);border-bottom-color:var(--orange)}
+#route-tabs button:hover {color:var(--text)}
+#route-find {padding:12px 19px;border-top:1px solid var(--line)}
+#route-find input,#route-find select {height:34px;font-size:12.5px}
+#route-lookup {width:min(100%,480px);flex-wrap:nowrap}
+#route-lookup button {color:var(--accent)}
+#route-output .scroll {max-height:62vh}
+#route-output thead {position:sticky;top:0;z-index:1}
+#route-output :is(strong,code) {color:var(--text);font-size:12.5px}
+#route-output strong {font-weight:570}
+#route-output code {font-family:var(--mono)}
+#route-output td {padding-block:10px}
+#route-output .rt-link {font-weight:500;gap:3px;color:#c6cdd7}
+#route-output .rt-link:hover {color:var(--accent)}
+.rt-link svg {width:13px;height:13px}
+#route-output [data-plan] {margin-left:auto}
+.rt-pill {display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.rt-pill::before,#terminal-state::before {content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor}
+.rt-warn,#route-metrics .rt-warn {color:#ffc150}
+.rt-good {color:var(--green)}
+.rt-note,#route-pages {border-top:1px solid var(--line);padding:13px 20px}
+.rt-empty {border-top:1px solid var(--line);padding:35px 20px;text-align:center;color:#acb5c2;font-size:13px}
+.rt-tip {padding:6px 0}
+#route-output .rt-tip strong {color:#ffc478;display:block;margin-bottom:3px}
+.rt-note p {margin-top:12px;color:var(--text)}
+#route-pages {justify-content:flex-end;padding-block:6px}
+#config-panel {width:min(620px,96vw)}
+#config-context {margin:9px 0 17px}
+#config-panel .dialog-head>svg,#terminal-panel .dialog-head>svg {color:var(--accent);width:21px;height:21px}
+#config-panel .vpc-grid {margin-bottom:12px}
+#config-help,#config-note {margin:16px 0 0}
+#config-panel pre,#terminal-panel pre {background:#090c10;white-space:pre-wrap;overflow-wrap:anywhere;color:#d9e1ec;padding:13px 17px;font:13px/1.65 var(--mono);border:1px solid #262d36;border-radius:8px}
+#terminal-panel {width:min(1040px,96vw);background:#111419;padding:21px 24px}
+#terminal-panel.expanded {width:100vw;height:100dvh;max-height:100dvh;max-width:100vw;border-radius:0}
+#terminal-panel[open] {display:flex;flex-direction:column}
+#terminal-panel .actions,#config-panel .actions {flex-wrap:wrap;gap:8px;margin-top:16px}
+#terminal-meta {margin:9px 0 12px;gap:12px}
+#terminal-state {font-weight:570;display:flex;gap:8px;align-items:center}
+#terminal-notice {margin-bottom:13px}
+#terminal {background:#090c10;padding:10px;border:1px solid var(--line);border-radius:8px;overflow:hidden;min-height:140px;height:min(55dvh,495px);flex:1 1 auto}
+#terminal .xterm {height:100%}
+#terminal .xterm textarea {box-shadow:none}
+#terminal-plan {color:#cdd5df;font-size:12px;margin-bottom:12px}
+#terminal-plan summary {cursor:pointer}
+#terminal-plan pre {max-height:16dvh;overflow:auto;margin-bottom:0}
+#terminal-step {margin-right:auto;color:var(--accent)}
+@media(max-width:760px) {
+  #switch-actions,#route-tools .actions {margin:0;width:100%}
+  #switch-actions button,#route-tools button {flex:1;font-size:12px;padding:0 6px}
+  #route-tools label:first-child {flex-basis:100%}
+  #route-metrics {grid-template-columns:1fr 1fr;row-gap:16px;padding:13px 0}
+  #route-metrics div:nth-child(3) {border-left:0}
+  #route-metrics div {padding:0 14px}
+  #route-metrics strong {font-size:19px}
+  #route-tabs {padding:0 10px;gap:5px;flex-wrap:wrap}
+  #route-tabs button {font-size:12px;min-height:40px}
+  #route-find {padding:12px}
+  #route-find .filter {min-width:100px}
+  #route-output :is(table,tbody) {display:block;white-space:normal}
+  #route-output thead {display:none}
+  #route-output tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px;border-top:1px solid var(--line)}
+  #route-output td {padding:0;border:0;max-width:none;overflow-wrap:anywhere}
+  #route-output td::before {content:attr(data-column);display:block;font-size:10.5px;color:#959eac;margin-bottom:3px}
+  #route-output [data-plan] {margin:0}
+  #route-output td[data-column=""] {align-self:center}
+  #route-output .scroll {max-height:none}
+  #terminal-panel,#config-panel {padding:14px}
+  #terminal-panel h2,#config-panel h2 {font-size:16px}
+  #terminal-panel .actions button,#config-panel .actions button {font-size:12px;padding:0 8px}
+  #terminal {padding:5px}
+}
+@media(max-width:460px) {
+  #switch-actions button {font-size:11.5px;padding:0 5px;gap:4px}
+  #switch-actions svg {display:none}
+  #terminal-step {flex-basis:100%}
+}
+
+/* Platform selection and switch enrollment */
+#modal {width:min(590px,95vw);padding:0;background:#14171c}
+#enroll {padding:23px 26px 20px;--form-line:#30353f}
+#enroll h2 {font-size:21px;letter-spacing:-.5px}
+#enroll-meta,#enroll-steps,#enroll-steps li,#enroll-steps span,#enroll-guidance,#enroll-profile,#enroll .enroll-more {display:flex;align-items:center}
+#enroll-meta {font-size:12px;color:#a9b2bf;gap:7px;margin-top:3px;overflow-wrap:anywhere}
+#enroll-meta svg {width:14px;height:14px}
+#enroll-steps {padding:17px 26px;margin:19px -26px 22px;list-style:none;gap:12px;background:#111419;border-block:1px solid var(--line)}
+#enroll-steps li {font-size:12px;color:#9ca5b4;gap:8px;font-weight:560}
+#enroll-steps li+li {flex:1}
+#enroll-steps li+li::before {content:'';height:1px;flex:1;background:#353b43;margin-right:4px}
+#enroll-steps span {justify-content:center;font-size:11px;border:1px solid #454d57;border-radius:50%;width:23px;height:23px}
+#enroll-steps svg {width:14px;height:14px}
+#enroll-steps li[aria-current] {color:#ff9c3d}
+#enroll-steps li[aria-current] span {background:var(--orange);color:#18120a;border-color:var(--orange);font-weight:700}
+#enroll-steps .done span {color:var(--green);border-color:#255749;background:#112b26}
+#enroll h3 {font-size:13px;font-weight:580;letter-spacing:0;text-transform:none;margin:18px 0 9px;color:#dee3ec}
+#enroll-vendors {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#enroll-vendors button {min-height:45px;background:#101318;font-size:14px;font-weight:610}
+#enroll-profiles {display:grid;gap:8px}
+#enroll-profiles button {background:#101318;gap:13px;padding:12px 15px;min-height:58px;font-size:13px;white-space:normal;text-align:left;justify-content:start}
+#enroll-profiles b {font-weight:450;color:#a8b0bd;display:inline-block;margin-left:3px}
+#enroll-profiles small {font-size:11px;margin:0 0 0 auto;color:#b7c0cc;white-space:nowrap}
+#enroll .enroll-radio {width:15px;height:15px;background:#101318;border-radius:50%;border:1px solid #5b6473;flex:none}
+#enroll-choice button:hover {background:#1c2129;border-color:#546071}
+#enroll-choice button[aria-pressed=true] {background:#ff84110d;border-color:#ba671d}
+#enroll-choice #enroll-vendors button[aria-pressed=true] {color:#ffa449}
+#enroll-choice button[aria-pressed=true] .enroll-radio {border:4px solid var(--orange)}
+#enroll-profile {gap:9px;flex-wrap:wrap;font-size:13px;margin:17px 0;padding:13px 15px;border:1px solid var(--form-line);background:#1a1e24;border-radius:8px}
+#enroll-profile strong {font-weight:590}
+#enroll-profile svg {color:var(--accent)}
+#enroll-profile span {font-size:12px;margin-left:auto;color:#bfcbdb}
+#enroll label {color:#cbd2dc;font-size:12px;margin:0}
+#enroll .pair {margin-block:16px}
+#enroll input,#enroll .field {font-size:13px;margin:6px 0 0;height:39px;color:var(--text)}
+#enroll input[readonly] {color:#acb5c3;background:#191d23}
+#enroll .field input {height:100%;margin:0;min-width:0}
+#enroll [aria-invalid=true] {border-color:var(--red)}
+#enroll-site-help {margin:5px 0 0;font-size:11.5px;overflow-wrap:anywhere}
+#enroll-auth {padding-top:17px;border-top:1px solid var(--line)}
+#enroll-guidance {gap:9px;align-items:flex-start;font-size:12px;color:#abb6c5;line-height:1.6}
+#enroll-guidance svg {color:#6edbb5;width:16px;margin-top:1px}
+#enroll-summary dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 15px;padding:19px}
+#enroll-summary dd {overflow-wrap:anywhere;font-size:13px}
+#enroll-result {font-size:12px;line-height:1.6;margin:15px 0 18px}
+#enroll .enroll-more {gap:10px;font-size:13px;cursor:pointer}
+#enroll .enroll-more input {height:16px;width:16px;margin:0;accent-color:var(--orange)}
+#enroll .actions {margin:22px -26px 0;border-top:1px solid var(--line);padding:18px 26px 0}
+#enroll .actions button {font-size:13px}
+#enroll .actions button:first-child {margin-right:auto;color:#b2bbc9;background:none;border-color:transparent;padding-inline:3px}
+#enroll .actions .primary svg {width:15px}
+#enroll-success {padding:10px 13px;background:#132e27;color:#79e3ba;border-radius:8px;font-size:12px;margin:10px 0;overflow-wrap:anywhere}
+@media(max-width:740px) {
+  #enroll .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:510px) {
+  #enroll {padding:13px 16px 15px}
+  #enroll h2 {font-size:19px}
+  #enroll-steps {margin:14px -16px 15px;padding:14px 16px;gap:6px}
+  #enroll-steps li {font-size:11px;gap:5px}
+  #enroll-steps li+li::before {margin-right:0}
+  #enroll-steps span {height:19px;width:19px;font-size:10px}
+  #enroll-vendors button {padding:0 5px;min-height:40px;font-size:13px}
+  #enroll-profiles button {gap:9px;padding:10px 11px}
+  #enroll-profiles b {display:block;margin:1px 0 0;font-size:12px}
+  #enroll-profile {padding:9px 11px;gap:5px}
+  #enroll-profile span {margin-left:23px;width:100%}
+  #enroll .pair {grid-template-columns:1fr;gap:10px;margin-block:11px}
+  #enroll-auth {padding-top:11px}
+  #enroll .actions {margin:16px -16px 0;padding:13px 16px 0;gap:6px;flex-wrap:wrap}
+  #enroll .actions button {font-size:12px;padding:0 9px}
+  #enroll-summary dl {padding:13px;gap:14px 10px}
+  #enroll-summary dd {font-size:12px}
+}
