@@ -220,7 +220,8 @@ def package(payload, destination):
                 TITLE,
                 16,
                 2,
-                2049,
+                0x8000
+                | 1,  # msidbServiceInstallErrorControlVital | SERVICE_ERROR_NORMAL
                 None,
                 None,
                 r"NT AUTHORITY\LocalService",
