@@ -1,0 +1,670 @@
+"""In-app update service for Docker Compose installations.
+
+Runs in its own opt-in container (Compose profile "updater") with the project
+checkout and the Docker socket. The API only queues requests in the shared
+state volume. Every command here is a fixed argument list: nothing from a
+request or a repository is executed by a shell.
+
+An update fast-forwards the checkout to the configured branch, stops the
+services, backs up the database and key, rebuilds and starts them, then runs a
+series of health checks. If any step after the backup fails, the database,
+key and code are restored and the previous version is started again.
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
+SERVICES = ("api", "worker", "hub")
+CREDENTIALS = re.compile(r"(\w+://)[^/@\s]+@")
+
+
+class StepFailed(Exception):
+    pass
+
+
+def redact(text):
+    # Strip credentials from URLs and keep error text short.
+    return CREDENTIALS.sub(r"\1", str(text or "")).strip()[-400:]
+
+
+def now():
+    return int(time.time())
+
+
+def run_command(argv, *, cwd=None, env=None, user=None, timeout=900, check=True):
+    """Run a fixed argument list. Never a shell."""
+    options = {}
+    if user is not None and is_root():
+        options = {"user": user[0], "group": user[1], "extra_groups": []}
+    try:
+        done = subprocess.run(
+            argv,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            **options,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise StepFailed(
+            f"{argv[0]} {argv[1] if len(argv) > 1 else ''}: {type(exc).__name__}"
+        )
+    if check and done.returncode:
+        raise StepFailed(
+            redact(done.stderr or done.stdout) or f"{argv[0]} exited {done.returncode}"
+        )
+    return done
+
+
+def http_get(url, timeout=5):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            return response.status, response.read(65536)
+    except urllib.error.HTTPError as exc:
+        return exc.code, b""
+    except (OSError, ValueError):
+        return None, b""
+
+
+@dataclass
+class Settings:
+    state: Path = field(default_factory=lambda: Path(os.getenv("STATE", "/state")))
+    repo: Path = field(default_factory=lambda: Path(os.getenv("STRATUM_REPO", "/repo")))
+    branch: str = field(
+        default_factory=lambda: os.getenv("STRATUM_UPDATE_BRANCH", "main")
+    )
+    remote: str = field(
+        default_factory=lambda: os.getenv("STRATUM_UPDATE_REMOTE", "origin")
+    )
+    api: str = field(
+        default_factory=lambda: os.getenv("API_URL", "http://api:8000").rstrip("/")
+    )
+    database: str = field(
+        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:////state/stratum.db")
+    )
+    project: str = field(
+        default_factory=lambda: os.getenv("STRATUM_COMPOSE_PROJECT", "")
+    )
+    keep: int = field(
+        default_factory=lambda: int(os.getenv("STRATUM_UPDATE_KEEP", "5"))
+    )
+    check_hours: float = field(
+        default_factory=lambda: float(os.getenv("STRATUM_UPDATE_CHECK_HOURS", "6"))
+    )
+    health_timeout: int = 240
+    health_interval: float = 5.0
+    health_passes: int = 3
+
+
+class Updater:
+    def __init__(
+        self, settings=None, runner=run_command, fetch=http_get, sleep=time.sleep
+    ):
+        self.s = settings or Settings()
+        self.run_command = runner
+        self.fetch = fetch
+        self.sleep = sleep
+        self.folder = self.s.state / "update"
+        self.backups = self.s.state / "backups"
+        self.status: dict[str, Any] = {
+            "branch": self.s.branch,
+            "commits": [],
+            "backups": [],
+        }
+        self.last_check = 0.0
+
+    # Status shared with the API through the state volume.
+    def save(self):
+        if not self.folder.exists():
+            self.folder.mkdir(parents=True)
+            # The API queues requests here, so the folder belongs to the state volume's owner.
+            if is_root():
+                owner = self.s.state.stat()
+                os.chown(self.folder, owner.st_uid, owner.st_gid)  # type: ignore[attr-defined,unused-ignore]
+        self.status["heartbeat"] = now()
+        self.status["backups"] = self.list_backups()
+        temporary = self.folder / ".status.tmp"
+        temporary.write_text(json.dumps(self.status))
+        temporary.chmod(0o644)
+        os.replace(temporary, self.folder / "status.json")
+
+    def step(self, name, action):
+        entry = {"name": name, "state": "running", "started": now()}
+        self.status["run"]["steps"].append(entry)
+        self.save()
+        try:
+            detail = action()
+        except StepFailed as exc:
+            entry.update(state="failed", finished=now(), detail=redact(exc))
+            self.save()
+            raise
+        entry.update(state="passed", finished=now())
+        if detail:
+            entry["detail"] = redact(detail)
+        self.save()
+
+    # Git runs as the owner of the checkout so files keep their ownership.
+    def git(self, *args, check=True):
+        info = self.s.repo.stat()
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": "/tmp",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        if os.getenv("GIT_SSH_COMMAND"):
+            env["GIT_SSH_COMMAND"] = os.environ["GIT_SSH_COMMAND"]
+        done = self.run_command(
+            ["git", "-C", str(self.s.repo), *args],
+            env=env,
+            user=(info.st_uid, info.st_gid),
+            timeout=300,
+            check=check,
+        )
+        return done.stdout.strip()
+
+    def compose(self, *args, timeout=1800, check=True):
+        return self.run_command(
+            [
+                "docker",
+                "compose",
+                "--project-directory",
+                str(self.s.repo),
+                "-p",
+                self.project(),
+                *args,
+            ],
+            cwd=str(self.s.repo),
+            timeout=timeout,
+            check=check,
+        ).stdout
+
+    def project(self):
+        if not self.s.project:
+            # Compose labels the updater's own container with the project name.
+            label = '{{ index .Config.Labels "com.docker.compose.project" }}'
+            self.s.project = self.run_command(
+                ["docker", "inspect", "--format", label, os.getenv("HOSTNAME", "")],
+                timeout=30,
+            ).stdout.strip()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", self.s.project or ""):
+            raise StepFailed("Compose project name unavailable")
+        return self.s.project
+
+    def current(self):
+        head = self.git("rev-parse", "HEAD")
+        subject = self.git("log", "-1", "--format=%s%x1f%ct", head)
+        text, _, stamp = subject.partition("\x1f")
+        return {"commit": head, "subject": text[:200], "stamp": int(stamp or 0)}
+
+    def check(self):
+        self.status["current"] = self.current()
+        remote_url = self.git("remote", "get-url", self.s.remote, check=False)
+        self.status["source"] = redact(remote_url) + " · " + self.s.branch
+        self.git("fetch", "--quiet", "--no-tags", self.s.remote, self.s.branch)
+        target = self.git("rev-parse", "FETCH_HEAD")
+        head = self.status["current"]["commit"]
+        self.status["checked"] = now()
+        self.status["available"] = None
+        self.status["commits"] = []
+        self.status["reason"] = ""
+        if target == head:
+            self.status["reason"] = "up to date"
+        elif self.is_ancestor(head, target):
+            log = self.git(
+                "log",
+                "--format=%H%x1f%an%x1f%ct%x1f%s",
+                "-n",
+                "50",
+                f"{head}..{target}",
+            )
+            self.status["available"] = target
+            self.status["commits"] = [
+                dict(
+                    zip(("commit", "author", "stamp", "subject"), line.split("\x1f", 3))
+                )
+                for line in log.splitlines()
+                if line.count("\x1f") == 3
+            ]
+            for item in self.status["commits"]:
+                item["stamp"] = int(item["stamp"] or 0)
+                item["subject"] = item["subject"][:200]
+                item["author"] = item["author"][:80]
+        else:
+            self.status["reason"] = (
+                "The local checkout has commits that are not on the update branch"
+            )
+        self.last_check = time.time()
+        self.save()
+
+    def is_ancestor(self, older, newer):
+        return (
+            self.run_command(
+                [
+                    "git",
+                    "-C",
+                    str(self.s.repo),
+                    "merge-base",
+                    "--is-ancestor",
+                    older,
+                    newer,
+                ],
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/tmp"},
+                user=(self.s.repo.stat().st_uid, self.s.repo.stat().st_gid),
+                timeout=60,
+                check=False,
+            ).returncode
+            == 0
+        )
+
+    # Backups hold the database and its key. They stay in the state volume.
+    def sqlite_path(self):
+        if not self.s.database.startswith("sqlite:///"):
+            return None
+        path = Path(self.s.database.removeprefix("sqlite:///"))
+        if self.s.state not in path.parents:
+            raise StepFailed("The SQLite database must live in the state volume")
+        return path
+
+    def backup(self, commit):
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+        target = self.backups / f"{stamp}-{commit[:12]}"
+        target.mkdir(parents=True, exist_ok=False)
+        target.chmod(0o700)
+        files = {}
+        database = self.sqlite_path()
+        if database:
+            if not database.exists():
+                raise StepFailed("Database file not found")
+            free = shutil.disk_usage(self.s.state).free
+            if free < database.stat().st_size * 2 + 50 * 2**20:
+                raise StepFailed("Not enough free space for a backup")
+            for suffix in ("", "-wal", "-shm"):
+                source = Path(str(database) + suffix)
+                if source.exists():
+                    shutil.copy2(source, target / source.name)
+                    files[source.name] = digest(target / source.name)
+        else:
+            dump = target / "database.sql"
+            self.run_command(
+                ["pg_dump", "--no-owner", "--no-privileges", "--file", str(dump)],
+                env=pg_env(self.s.database),
+                timeout=1800,
+            )
+            files[dump.name] = digest(dump)
+        key = self.s.state / "key"
+        if key.exists():
+            shutil.copy2(key, target / "key")
+            files["key"] = digest(target / "key")
+        manifest = {
+            "commit": commit,
+            "stamp": now(),
+            "files": files,
+            "database": "sqlite" if database else "postgresql",
+        }
+        (target / "manifest.json").write_text(json.dumps(manifest))
+        return target
+
+    def restore(self, target):
+        manifest = json.loads((target / "manifest.json").read_text())
+        for name, expected in manifest["files"].items():
+            if digest(target / name) != expected:
+                raise StepFailed(f"Backup file {name} failed its checksum")
+        database = self.sqlite_path()
+        if manifest["database"] == "sqlite":
+            if not database:
+                raise StepFailed("Backup does not match the configured database")
+            for suffix in ("", "-wal", "-shm"):
+                path = Path(str(database) + suffix)
+                if path.name in manifest["files"]:
+                    shutil.copy2(target / path.name, path)
+                elif path.exists():
+                    path.unlink()
+        else:
+            # Replace the whole schema in one transaction, so tables added by
+            # the failed version's migrations are removed too.
+            self.run_command(
+                [
+                    "psql",
+                    "--quiet",
+                    "--no-psqlrc",
+                    "--single-transaction",
+                    "--set",
+                    "ON_ERROR_STOP=1",
+                    "--command",
+                    "DROP SCHEMA public CASCADE; CREATE SCHEMA public;",
+                    "--file",
+                    str(target / "database.sql"),
+                ],
+                env=pg_env(self.s.database),
+                timeout=1800,
+            )
+        if "key" in manifest["files"]:
+            shutil.copy2(target / "key", self.s.state / "key")
+
+    def list_backups(self):
+        items = []
+        if self.backups.exists():
+            for path in sorted(self.backups.iterdir(), reverse=True):
+                try:
+                    manifest = json.loads((path / "manifest.json").read_text())
+                except (OSError, ValueError):
+                    continue
+                size = sum(f.stat().st_size for f in path.iterdir() if f.is_file())
+                items.append(
+                    {
+                        "name": path.name,
+                        "commit": manifest.get("commit"),
+                        "stamp": manifest.get("stamp"),
+                        "size": size,
+                    }
+                )
+        return items
+
+    def prune(self):
+        for item in self.list_backups()[self.s.keep :]:
+            shutil.rmtree(self.backups / item["name"], ignore_errors=True)
+
+    # The series of checks a new version must pass before it is kept.
+    def healthy(self, services):
+        deadline = time.monotonic() + self.s.health_timeout
+        passes = 0
+        while passes < self.s.health_passes:
+            if time.monotonic() > deadline:
+                raise StepFailed("The API did not report ready in time")
+            code, body = self.fetch(self.s.api + "/health")
+            try:
+                ready = code == 200 and json.loads(body).get("ready") is True
+            except ValueError:
+                ready = False
+            passes = passes + 1 if ready else 0
+            if passes < self.s.health_passes:
+                self.sleep(self.s.health_interval)
+        code, body = self.fetch(self.s.api + "/")
+        if code != 200 or b"STRATUM" not in body:
+            raise StepFailed("The console page did not load")
+        done = self.run_command(
+            [
+                "docker",
+                "compose",
+                "--project-directory",
+                str(self.s.repo),
+                "-p",
+                self.project(),
+                "exec",
+                "-T",
+                "api",
+                "python",
+                "update_check.py",
+            ],
+            cwd=str(self.s.repo),
+            timeout=120,
+            check=False,
+        )
+        try:
+            result = json.loads(done.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            result = {}
+        if done.returncode or not result.get("ok"):
+            missing = ", ".join(result.get("missing") or [])
+            raise StepFailed(
+                "Database check failed"
+                + (
+                    f": missing {missing}"
+                    if missing
+                    else f" ({result.get('error', 'no result')})"
+                )
+            )
+        for attempt in range(2):
+            states = self.service_states()
+            down = [s for s in services if states.get(s) != "running"]
+            if down:
+                raise StepFailed("Not running: " + ", ".join(down))
+            if attempt == 0:
+                self.sleep(10)
+        return "API ready, console served, migrations applied, key verified, services stable"
+
+    def service_states(self):
+        states = {}
+        for line in self.compose(
+            "ps", "--all", "--format", "json", timeout=60
+        ).splitlines():
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            for entry in item if isinstance(item, list) else [item]:
+                states[entry.get("Service")] = entry.get("State")
+        return states
+
+    def apply(self, request):
+        target = request.get("commit") or ""
+        run = {
+            "id": request["id"],
+            "action": "apply",
+            "actor": str(request.get("actor"))[:100],
+            "state": "running",
+            "started": now(),
+            "steps": [],
+            "to": target,
+        }
+        self.status["run"] = run
+        self.save()
+        previous = None
+        backup = None
+        services: list[str] = []
+        changed = False
+        try:
+
+            def preflight():
+                nonlocal previous
+                if not COMMIT.fullmatch(target) or target != self.status.get(
+                    "available"
+                ):
+                    raise StepFailed(
+                        "The requested version is no longer the available update"
+                    )
+                if self.git("status", "--porcelain", "--untracked-files=no"):
+                    raise StepFailed(
+                        "The checkout has local changes. Commit or remove them first"
+                    )
+                previous = self.git("rev-parse", "HEAD")
+                if not self.is_ancestor(previous, target):
+                    raise StepFailed(
+                        "The update is not a fast-forward of the running version"
+                    )
+                run["from"] = previous
+                return f"{previous[:12]} → {target[:12]}"
+
+            def stop():
+                running = self.service_states()
+                services.extend(s for s in SERVICES if running.get(s) == "running")
+                if "api" not in services:
+                    services.insert(0, "api")
+                if "worker" not in services:
+                    services.insert(1, "worker")
+                self.compose("stop", *services, timeout=300)
+                return "Stopped " + ", ".join(services)
+
+            def save_backup():
+                nonlocal backup
+                backup = self.backup(previous)
+                return "Saved " + backup.name
+
+            def code():
+                nonlocal changed
+                self.git("merge", "--ff-only", "--quiet", target)
+                changed = True
+
+            self.step("Check the update", preflight)
+            self.step("Stop services", stop)
+            self.step("Back up database and key", save_backup)
+            self.step("Download the new version", code)
+            self.step("Build", lambda: self.compose("build", *services) and None)
+            self.step(
+                "Start services",
+                lambda: self.compose("up", "-d", "--no-deps", *services) and None,
+            )
+            self.step("Health checks", lambda: self.healthy(services))
+        except StepFailed as exc:
+            run["error"] = redact(exc)
+            if backup is None:
+                # Nothing changed yet. Bring back whatever was stopped.
+                if services:
+                    self.compose("up", "-d", "--no-deps", *services, check=False)
+                run["state"] = "failed"
+            else:
+                self.rollback(run, previous, backup, services, changed)
+        else:
+            run["state"] = "succeeded"
+            self.prune()
+        run["finished"] = now()
+        self.status["current"] = self.current()
+        self.status["available"] = None
+        self.status["commits"] = []
+        self.save()
+        if run["state"] == "succeeded":
+            self.check()
+
+    def rollback(self, run, previous, backup, services, changed):
+        run["state"] = "rolling back"
+        self.save()
+        try:
+            self.step(
+                "Stop new version",
+                lambda: self.compose("stop", *services, timeout=300) and None,
+            )
+            self.step("Restore database and key", lambda: self.restore(backup))
+            if changed:
+                self.step(
+                    "Restore previous code",
+                    lambda: self.git("reset", "--keep", previous) and None,
+                )
+                self.step(
+                    "Rebuild previous version",
+                    lambda: self.compose("build", *services) and None,
+                )
+            self.step(
+                "Start previous version",
+                lambda: self.compose("up", "-d", "--no-deps", *services) and None,
+            )
+            self.step("Health checks after rollback", lambda: self.healthy(services))
+            run["state"] = "rolled back"
+        except StepFailed:
+            run["state"] = "rollback failed"
+
+    def handle(self):
+        path = self.folder / "request.json"
+        if not path.exists():
+            return False
+        try:
+            request = json.loads(path.read_text())
+        except (OSError, ValueError):
+            request = {}
+        path.unlink(missing_ok=True)
+        if not isinstance(request, dict) or not re.fullmatch(
+            r"[0-9a-f]{16}", str(request.get("id", ""))
+        ):
+            return True
+        try:
+            if request.get("action") == "check":
+                self.check()
+            elif request.get("action") == "apply":
+                self.check()
+                self.apply(request)
+        except StepFailed as exc:
+            self.status["reason"] = redact(exc)
+            self.save()
+        return True
+
+    def serve(self):
+        try:
+            self.status["current"] = self.current()
+        except StepFailed as exc:
+            self.status["reason"] = redact(exc)
+        previous = self.load_previous_run()
+        if previous:
+            self.status["run"] = previous
+        while True:
+            try:
+                handled = self.handle()
+                due = (
+                    self.s.check_hours > 0
+                    and time.time() - self.last_check > self.s.check_hours * 3600
+                )
+                if not handled and due:
+                    self.check()
+                self.save()
+            except StepFailed as exc:
+                self.status["reason"] = redact(exc)
+                self.last_check = time.time()
+                self.save()
+            self.sleep(3)
+
+    def load_previous_run(self):
+        try:
+            run = json.loads((self.folder / "status.json").read_text()).get("run")
+        except (OSError, ValueError, AttributeError):
+            return None
+        if isinstance(run, dict) and run.get("state") in ("running", "rolling back"):
+            # The updater stopped mid-run. Say so rather than report success.
+            run["state"] = "interrupted"
+            run["error"] = (
+                "The updater restarted during this run. Check the services and backups."
+            )
+        return run
+
+
+def is_root():
+    uid = getattr(os, "getuid", None)
+    return uid is not None and uid() == 0
+
+
+def digest(path):
+    hasher = hashlib.sha256()
+    with open(path, "rb") as source:
+        for block in iter(lambda: source.read(1 << 20), b""):
+            hasher.update(block)
+    return hasher.hexdigest()
+
+
+def pg_env(url):
+    """Connection settings as libpq variables, so the password is not in argv."""
+    parts = urllib.parse.urlsplit(re.sub(r"^postgresql\+\w+://", "postgresql://", url))
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PGCONNECT_TIMEOUT": "10"}
+    if os.getenv("SYSTEMROOT"):  # Windows sockets need it. Unset on Linux.
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    values = {
+        "PGHOST": parts.hostname,
+        "PGPORT": str(parts.port) if parts.port else None,
+        "PGUSER": urllib.parse.unquote(parts.username or ""),
+        "PGPASSWORD": urllib.parse.unquote(parts.password or ""),
+        "PGDATABASE": urllib.parse.unquote(parts.path.lstrip("/")),
+    }
+    for name, value in urllib.parse.parse_qsl(parts.query):
+        if name == "host":
+            values["PGHOST"] = value
+        elif name == "sslmode":
+            values["PGSSLMODE"] = value
+    env.update({k: v for k, v in values.items() if v})
+    return env
+
+
+if __name__ == "__main__":
+    if not os.getenv("STRATUM_REPO"):
+        sys.exit("Set STRATUM_REPO to the project checkout")
+    Updater().serve()

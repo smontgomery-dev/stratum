@@ -48,7 +48,7 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {routing:'Routing',dashboard:'Dashboard',health:'Health',diagram:'Network diagram',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
+const titles = {routing:'Routing',dashboard:'Dashboard',health:'Health',diagram:'Network diagram',updates:'Updates',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',c9800:'Catalyst 9800'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
@@ -180,6 +180,7 @@ function showConsole(result) {
   tenant = currentUser.tenant || '';
   locations = result.sites || [];
   document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
+  $('updates-nav').hidden = !accessible('updates');
   admin = result.user.role === 'admin';
   $('vpc-open').hidden = !admin && location.protocol!=='file:';
   enrollmentEnabled = result.enrollment_enabled;
@@ -462,11 +463,12 @@ function render() {
   $('routing-view').hidden=page!=='routing';
   $('health-view').hidden=page!=='health';
   $('diagram-view').hidden=page!=='diagram';
+  $('updates-view').hidden=page!=='updates';
   healthIndicator();
-  if (page==='health' || page==='diagram') {
+  if (['health','diagram','updates'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
-    return page==='health' ? healthPage() : diagramPage();
+    return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : updatesPage();
   }
   if (page==='routing') {
     $('wireless-tabs').hidden=true;
@@ -543,7 +545,7 @@ function routeHash() {
   const values = {org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : ''};
-  if (['routing','health','diagram',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (['routing','health','diagram','updates',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
   const query = params.toString();
@@ -1013,6 +1015,8 @@ function activeOrganization() {
 }
 function accessible(next) {
   if (next==='audit') return admin;
+  // Updates replace code for every organization. The demo shows a simulated status.
+  if (next==='updates') return (platformAdmin && currentUser.tenant==='default') || location.protocol==='file:';
   return !['organizations','members'].includes(next) || platformAdmin;
 }
 function switchTenant(id,keepRoute=false) {

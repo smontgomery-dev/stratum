@@ -46,5 +46,27 @@ services:
     depends_on:
       api:
         condition: service_healthy
+  # In-app updates. Off by default because it controls Docker on this host.
+  # Start from the project directory with: docker compose --profile updater up -d
+  updater:
+    profiles: ["updater"]
+    build:
+      context: .
+      dockerfile: Dockerfile.updater
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
+      STATE: /state
+      STRATUM_REPO: ${PWD}
+      STRATUM_UPDATE_BRANCH: ${STRATUM_UPDATE_BRANCH:-main}
+      STRATUM_UPDATE_CHECK_HOURS: ${STRATUM_UPDATE_CHECK_HOURS:-6}
+      API_URL: http://api:8000
+    volumes:
+      - data:/state
+      - ${PWD}:${PWD}
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      api:
+        condition: service_healthy
 volumes:
   data: {}

@@ -194,6 +194,22 @@ window.demoTerminal=function(term,d) {
       return {user:{role:'viewer',name:'Demo viewer',tenant,organizations},devices,
         sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',remote:false,connected:0}]:locations),...addedSites[tenant]]};
     }
+    if (route === 'system/update') {
+      // A simulated history: the last update failed its checks and was rolled back.
+      const sha = n => n.repeat(40).slice(0,40);
+      const steps = ['Check the update','Stop services','Back up database and key','Download the new version','Build','Start services']
+        .map(name=>({name,state:'passed'}));
+      return {enabled:true,pending:false,branch:'main',source:'github.com/example/stratum.git · main',checked:end-1800,
+        current:{commit:sha('4c1d'),subject:'Simulated running version',stamp:end-86400*3},available:sha('9e7a'),reason:'',
+        commits:[['9e7a','Add interface error counters'],['8b2f','Show uplink neighbors in device details'],['77c0','Tighten connector heartbeat timing']]
+          .map(([c,subject],i)=>({commit:sha(c),author:'Simulated author',stamp:end-3600*(i+2),subject})),
+        run:{id:'0000000000000001',action:'apply',actor:'Simulated admin',state:'rolled back',started:end-86400,finished:end-86200,
+          from:sha('4c1d'),to:sha('3aa9'),error:'Database check failed: missing 011.sql',
+          steps:[...steps,{name:'Health checks',state:'failed',detail:'Database check failed: missing 011.sql'},
+            ...['Stop new version','Restore database and key','Restore previous code','Rebuild previous version','Start previous version','Health checks after rollback']
+              .map(name=>({name,state:'passed'}))]},
+        backups:[{name:'simulated-backup-1',stamp:end-86400,commit:sha('4c1d'),size:18874368}]};
+    }
     if (route === 'connectors') {
       const site = new URLSearchParams(query).get('site');
       const list = tenant==='demo' && connectors[site] || [];

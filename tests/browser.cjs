@@ -416,6 +416,14 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('diagram');
     await page.selectOption('#site','');
     assert.equal(await page.locator('.site-pick').count(),3);
+    await page.click('nav [data-page=updates]');
+    await page.waitForSelector('#updates-view .update-steps');
+    assert.match(await page.locator('#updates-view .view-note').textContent(),/Simulated update status/);
+    assert.equal(await page.locator('#updates-view > section.panel').first().locator('tbody tr').count(),3);
+    assert.equal(await page.locator('.update-steps li.error').count(),1);
+    assert.ok(await page.locator('#update-apply').isDisabled());
+    await fit();
+    await shot('updates');
     await page.click('nav [data-page=wireless]');
     await inventoryFits();
     assert.equal(await page.locator('#list tbody tr').count(),2);

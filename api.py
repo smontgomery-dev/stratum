@@ -20,6 +20,7 @@ import connectors
 import gateway
 import routing
 import tenancy as access
+import updates
 import vpc
 from db import digest, engine, init, now, run, vault
 from tenancy import Member, Organization, Site, audit, log, scope
@@ -766,6 +767,21 @@ def revoke(user: ScopedUser, username: str):
         run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
         audit(c, user, "revoke access", username)
         return True
+
+
+@app.get("/system/update")
+def update_status(user: ScopedUser):
+    return updates.status(user)
+
+
+@app.post("/system/update/check")
+def update_check(user: ScopedUser):
+    return updates.queue(user, "check")
+
+
+@app.post("/system/update/apply")
+def update_apply(data: updates.Apply, user: ScopedUser):
+    return updates.queue(user, "apply", data.commit)
 
 
 @app.exception_handler(RequestValidationError)

@@ -1,0 +1,9 @@
+# Opt-in in-app update service. It needs the Docker socket, so it is not part
+# of the default Compose profile. See docs/updates.md before enabling it.
+FROM python:3.12-alpine
+# pg_dump must be at least the PostgreSQL server's major version.
+RUN apk add --no-cache git openssh-client docker-cli docker-cli-compose docker-cli-buildx postgresql17-client
+WORKDIR /srv
+COPY updater.py ./
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+CMD ["python","updater.py"]
