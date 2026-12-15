@@ -12,6 +12,7 @@
 !network.js
 !enroll.js
 !switch.js
+!operations.js
 !vendor/
 !vendor/*.js
 !vendor/*.css

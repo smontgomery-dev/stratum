@@ -113,6 +113,9 @@ const switchFace = (() => {
   }
 
   function readSlot(p,index,platform,model,profile) {
+    // Junos names count from zero within FPC/PIC, for example ge-0/0/0 and xe-0/2/1.
+    const junos = /^(ge|xe|et|mge|fe)-(\d+)\/(\d+)\/(\d+)$/i.exec(p.port);
+    if (junos) return {slot:{number:Number(junos[4]),index,p},prefix:`${junos[1]}-${junos[2]}/${junos[3]}/`,banks:null};
     const match = /^(eth(?:ernet)?|gi(?:gabitethernet)?|fa(?:stethernet)?|te(?:ngigabitethernet)?|twe(?:ntyfivegige)?|fo(?:rtygigabitethernet)?|hu(?:ndredgige)?|twohundredgige|fourhundredgige)\s*(\d+(?:\/\d+){0,3})$/i.exec(p.port);
     if (!match) return null;
     const path = match[2].split('/').map(Number);

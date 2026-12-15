@@ -115,6 +115,7 @@ def test_web(client):
             "/network.js",
             "/enroll.js",
             "/switch.js",
+            "/operations.js",
         )
     )
     assert client.get("/style.css").status_code == 200
@@ -154,6 +155,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./network.js",
         "./enroll.js",
         "./switch.js",
+        "./operations.js",
         "./vendor/xterm.js",
         "./vendor/addon-fit.js",
         "./vendor/xterm.css",

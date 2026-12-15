@@ -17,6 +17,7 @@
   <script defer src="./vpc.js"></script>
   <script defer src="./network.js"></script>
   <script defer src="./switch.js"></script>
+  <script defer src="./operations.js"></script>
 </head>
 <body>
   <div id="access">
@@ -69,8 +70,10 @@
       <nav aria-label="Console">
         <h3>Overview</h3>
         <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
+        <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
         <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
         <h3>Network</h3>
+        <button data-page="diagram" title="Network diagram"><i data-icon="topology"></i><span>Network diagram</span></button>
         <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
         <button data-page="wireless" title="Wireless"><i data-icon="wifi"></i><span>Wireless</span></button>
         <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
@@ -142,6 +145,8 @@
           </div>
         </section>
         <section id="directory" hidden></section>
+        <section id="health-view" hidden></section>
+        <section id="diagram-view" hidden></section>
         <section class="panel" id="welcome" hidden>
           <div class="intro">
             <h2 id="start-title">Connect your first device</h2>
@@ -217,6 +222,7 @@
         <div id="enroll-vendors" role="group" aria-label="Vendor or network OS">
           <button type="button" data-vendor="cisco">Cisco</button>
           <button type="button" data-vendor="arista">Arista</button>
+          <button type="button" data-vendor="juniper">Juniper</button>
           <button type="button" data-vendor="sonic">SONiC</button>
         </div>
         <h3>Switch platform</h3>

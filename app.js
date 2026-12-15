@@ -35,7 +35,9 @@ const icons = {
   close: 'M5 5l14 14M5 19 19 5',
   check: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM7 12l4 4 6-8',
   warning: 'M12 3 1.5 21h21ZM12 10v4m0 3v.1',
-  activity: 'M2 12h5l3-8 4 16 3-8h5'
+  activity: 'M2 12h5l3-8 4 16 3-8h5',
+  pulse: 'M3 12h4l2-4 3 8 2-4h7M12 21q-9-5-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3',
+  topology: 'M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5'
 };
 function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
@@ -46,9 +48,9 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {routing:'Routing',dashboard:'Dashboard', locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
-const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',c9800:'Catalyst 9800'};
-const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',c9800:'IOS XE RESTCONF'};
+const titles = {routing:'Routing',dashboard:'Dashboard',health:'Health',diagram:'Network diagram',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
+const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',c9800:'Catalyst 9800'};
+const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -458,6 +460,14 @@ function render() {
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
   $('routing-view').hidden=page!=='routing';
+  $('health-view').hidden=page!=='health';
+  $('diagram-view').hidden=page!=='diagram';
+  healthIndicator();
+  if (page==='health' || page==='diagram') {
+    $('wireless-tabs').hidden=true;
+    for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
+    return page==='health' ? healthPage() : diagramPage();
+  }
   if (page==='routing') {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
@@ -533,7 +543,7 @@ function routeHash() {
   const values = {org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : ''};
-  if (['routing',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (['routing','health','diagram',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
   const query = params.toString();
@@ -609,6 +619,8 @@ function showOffline() {
   const since = lastSync ? ' Showing data from ' + new Date(lastSync).toLocaleTimeString() + '.' : '';
   connectionWarning('You are offline.' + since + ' Stratum refreshes when the connection returns.');
   freshness();
+  if (page === 'health') render();
+  else healthIndicator();
 }
 addEventListener('offline',showOffline);
 addEventListener('online',() => { if (!$('shell').hidden) sync() });
@@ -645,6 +657,8 @@ async function sync() {
     freshness();
     const since = lastSync ? ' Showing data from ' + new Date(lastSync).toLocaleTimeString() + '.' : '';
     connectionWarning(`Refresh failed.${since} Retrying in ${wait/1000} seconds. ${e.message}`);
+    if (page === 'health') render();
+    else healthIndicator();
   }
 }
 function portLink(p,d) {
@@ -1006,6 +1020,7 @@ function switchTenant(id,keepRoute=false) {
   if (!keepRoute) setHash('#/dashboard?org=' + encodeURIComponent(id));
   if (location.protocol==='file:') {
     epoch++;
+    connectorDetail.clear();
     $('site').value='';
     showConsole(window.previewData('inventory',id));
     return;
@@ -1041,7 +1056,7 @@ function drawDirectory() {
         <div class="site-stats">${summary.map(([count,label])=>`<div><strong>${count}</strong><small>${label}</small></div>`).join('')}</div>
         ${admin ? '<p class="network">'+escapeText(row.networks || 'No site-specific network')+'</p>' : ''}`;
       if (row.remote) body += '<p class="badge '+(row.connected?'online':'stale')+'">'+(row.connected ? 'Remote · '+row.connected+' connected' : 'Remote · waiting for connection')+'</p>';
-      actions = action('open','View devices') + (platformAdmin ? action('connectors','Connectors') : '') + (canEdit ? action('edit','Edit') + (!local.length && !row.remote ? action('remove','Remove') : '') : '');
+      actions = action('open','View devices') + action('diagram','Diagram') + (platformAdmin ? action('connectors','Connectors') : '') + (canEdit ? action('edit','Edit') + (!local.length && !row.remote ? action('remove','Remove') : '') : '');
     } else if (isOrgs) {
       body = '<p>Collector · '+escapeText(row.collector)+'</p><p class="network">'+escapeText(row.networks || 'No delegated networks')+'</p>';
       actions = row.id === org.id ? '<span class="badge online">Active</span>'+action('edit','Edit')+action('access','Access') : action('switch','Switch organization');
@@ -1061,6 +1076,7 @@ function drawDirectory() {
     const row = entries[button.dataset.entry];
     switch (button.dataset.action) {
       case 'open': $('site').value=row.name; $('site').onchange(); navigate('devices');break;
+      case 'diagram': $('site').value=row.name; $('count').textContent=scoped().length; navigate('diagram');break;
       case 'connectors': manageConnectors(row);break;
       case 'access': navigate('members');break;
       case 'switch': switchTenant(row.id);break;

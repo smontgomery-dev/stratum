@@ -78,6 +78,11 @@ def network_script():
     return FileResponse(ASSETS / "network.js", media_type="application/javascript")
 
 
+@app.get("/operations.js", include_in_schema=False)
+def operations_script():
+    return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
+
+
 @app.get("/switch.js", include_in_schema=False)
 def switch_script():
     return FileResponse(ASSETS / "switch.js", media_type="application/javascript")
@@ -187,7 +192,7 @@ class Device(Credentials):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "c9800"] = "nxos"
+    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "junos", "c9800"] = "nxos"
 
 
 @app.exception_handler(IntegrityError)
@@ -445,7 +450,7 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
 class SwitchCheck(Credentials):
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios"]
+    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "junos"]
 
 
 @app.post("/devices/test-connection")

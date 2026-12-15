@@ -13,6 +13,8 @@ const enroll = (() => {
       requirement:'Enable eAPI over HTTPS. Allow read-only JSON requests for version and interface status.'},
     sonic:{vendor:'sonic',name:'SONiC',os:'OpenConfig',protocol:'RESTCONF',example:'rack-sw-01',
       requirement:'Use a distribution with OpenConfig system and interface models over RESTCONF and HTTP Basic authentication.'},
+    junos:{vendor:'juniper',name:'Juniper Networks',os:'Junos OS',protocol:'REST API',port:3443,example:'campus-ex-01',
+      requirement:'Enable the Junos REST API over HTTPS on port 3443 with a trusted certificate. Use a read-only login class.'},
     c9800:{name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, wireless AP and client statistics.'}
   };
@@ -22,7 +24,8 @@ const enroll = (() => {
   const platform=()=>$('platform').value;
   const profile=()=>profiles[platform()];
   const controller=()=>platform()==='c9800';
-  const endpoint=()=>platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS 443';
+  const portOf=(id,p)=>id==='ios'?22:p.port||443;
+  const endpoint=()=>platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
   const fullName=()=>profile().name+' · '+profile().os;
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
@@ -112,7 +115,7 @@ const enroll = (() => {
     $('enroll-profiles').innerHTML=options.map(([id,p])=>
       `<button type="button" aria-pressed="${id===key}" data-profile="${id}">
         <span class="enroll-radio"></span><span>${e(p.name)} <b>${e(p.os)}</b></span>
-        <small>${e(p.protocol)} · ${id==='ios'?'22':'443'}</small>
+        <small>${e(p.protocol)} · ${portOf(id,p)}</small>
       </button>`).join('');
     fields.name.placeholder=item.example;
     $('enroll-name').textContent=controller()?'Controller name':'Switch name';

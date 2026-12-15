@@ -217,6 +217,190 @@ def test_driver(client, monkeypatch, platform, rate):
     assert value["status"] == "partial" and value["ports"] is None
 
 
+def junos(value):
+    return [{"data": value}]
+
+
+def junos_fixtures(members=1):
+    software = {
+        "host-name": junos("campus-ex-01"),
+        "product-model": junos("ex4300-48p"),
+        "junos-version": junos("23.4R2-S3"),
+    }
+    if members == 1:
+        version = {"software-information": [software]}
+    else:
+        version = {
+            "multi-routing-engine-results": [
+                {
+                    "multi-routing-engine-item": [
+                        {
+                            "re-name": junos(f"fpc{i}"),
+                            "software-information": [software],
+                        }
+                        for i in range(members)
+                    ]
+                }
+            ]
+        }
+    return {
+        "get-software-information": version,
+        "get-chassis-inventory": {
+            "chassis-inventory": [
+                {
+                    "chassis": [
+                        {
+                            "name": junos("Chassis"),
+                            "serial-number": junos("SIM-JN-01"),
+                            "description": junos("EX4300-48P"),
+                        }
+                    ]
+                }
+            ]
+        },
+        "get-interface-information": {
+            "interface-information": [
+                {
+                    "physical-interface": [
+                        {
+                            "name": junos("\nge-0/0/0\n"),
+                            "admin-status": junos("up"),
+                            "oper-status": junos("up"),
+                            "description": junos("Lab"),
+                            "speed": junos("1000mbps"),
+                        },
+                        {
+                            "name": junos("ge-0/0/1"),
+                            "admin-status": junos("down"),
+                            "oper-status": junos("down"),
+                            "speed": junos("Auto"),
+                        },
+                        {
+                            "name": junos("xe-0/2/0"),
+                            "admin-status": junos("up"),
+                            "oper-status": junos("down"),
+                            "speed": junos("10Gbps"),
+                        },
+                        # Internal interfaces never reach samples.
+                        {"name": junos("lo0"), "oper-status": junos("up")},
+                        {"name": junos("vme"), "oper-status": junos("up")},
+                    ]
+                }
+            ]
+        },
+    }
+
+
+def test_junos_driver(client, monkeypatch):
+    import drivers
+    import poll
+
+    login(client)
+    uid = client.post("/devices", json=dict(device, platform="junos")).json()["id"]
+    calls = []
+    partial = False
+
+    def reply(request):
+        assert request.url.host == "192.0.2.20" and request.url.scheme == "https"
+        assert request.url.port == 3443 and request.method == "GET"
+        assert request.headers["accept"] == "application/json"
+        name = request.url.path.removeprefix("/rpc/")
+        calls.append(name)
+        if partial and name == "get-interface-information":
+            return httpx.Response(403)
+        return httpx.Response(200, json=junos_fixtures()[name])
+
+    monkeypatch.setitem(
+        poll.DRIVERS, "junos", lambda: drivers.Junos(httpx.MockTransport(reply))
+    )
+    assert asyncio.run(poll.once())
+    d = client.get("/inventory").json()["devices"][0]
+    latest = d["latest"]
+    assert d["platform"] == "junos" and latest["status"] == "online"
+    assert (
+        latest["hostname"],
+        latest["model"],
+        latest["serial"],
+        latest["release"],
+    ) == (
+        "campus-ex-01",
+        "EX4300-48P",
+        "SIM-JN-01",
+        "23.4R2-S3",
+    )
+    assert calls == [
+        "get-software-information",
+        "get-chassis-inventory",
+        "get-interface-information",
+    ]
+    assert latest["ports"] == [
+        {
+            "port": "ge-0/0/0",
+            "state": "connected",
+            "speed": "1G",
+            "description": "Lab",
+            "vlan": None,
+        },
+        {
+            "port": "ge-0/0/1",
+            "state": "disabled",
+            "speed": None,
+            "description": None,
+            "vlan": None,
+        },
+        {
+            "port": "xe-0/2/0",
+            "state": "down",
+            "speed": "10G",
+            "description": None,
+            "vlan": None,
+        },
+    ]
+    partial = True
+    client.post(f"/devices/{uid}/refresh")
+    assert asyncio.run(poll.once())
+    value = client.get("/inventory").json()["devices"][0]["latest"]
+    assert value["status"] == "partial" and value["ports"] is None
+
+
+def test_junos_identity(monkeypatch):
+    import drivers
+
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+
+    def transport(members, inventory=200):
+        def reply(request):
+            name = request.url.path.removeprefix("/rpc/")
+            if name == "get-chassis-inventory" and inventory != 200:
+                return httpx.Response(inventory)
+            return httpx.Response(200, json=junos_fixtures(members)[name])
+
+        return httpx.MockTransport(reply)
+
+    check = drivers.ConnectionMonitor("junos", transport(1))
+    result = asyncio.run(check.collect("192.0.2.20", "mock", TEST_PASS))
+    assert result == {
+        "model": "EX4300-48P",
+        "serial": "SIM-JN-01",
+        "release": "23.4R2-S3",
+        "hostname": "campus-ex-01",
+        "status": "online",
+    }
+    # A Virtual Chassis reports one software block per member. Keep shared values only.
+    stack = drivers.ConnectionMonitor("junos", transport(2, inventory=403))
+    result = asyncio.run(stack.collect("192.0.2.20", "mock", TEST_PASS))
+    assert result["model"] is None and result["serial"] is None
+    assert result["release"] == "23.4R2-S3" and result["status"] == "partial"
+    denied = drivers.ConnectionMonitor(
+        "junos", httpx.MockTransport(lambda request: httpx.Response(401))
+    )
+    result = asyncio.run(denied.collect("192.0.2.20", "mock", TEST_PASS))
+    assert result["status"] == "error" and "Authentication" in result["reason"]
+    assert drivers.junos_speed("100mbps") == "100M"
+    assert drivers.junos_speed("40Gbps") == "40G"
+    assert drivers.junos_speed("Unlimited") is None
+
+
 def test_tenant_boundaries(client, monkeypatch):
     import poll
 

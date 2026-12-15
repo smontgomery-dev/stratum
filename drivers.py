@@ -496,6 +496,114 @@ class Sonic(StructuredMonitor):
         return ports
 
 
+def junos_value(node, key):
+    # Junos JSON wraps each leaf as [{"data": value, "attributes": {...}}].
+    item = node.get(key) if isinstance(node, dict) else None
+    if isinstance(item, list) and item and isinstance(item[0], dict):
+        value = item[0].get("data")
+        if isinstance(value, str) and value.strip() and len(value) <= 255:
+            return value.strip()
+    return None
+
+
+def junos_speed(value):
+    match = re.fullmatch(
+        r"(\d+(?:\.\d+)?)\s*([mg])bps", str(value or "").strip(), re.IGNORECASE
+    )
+    if not match:
+        return None
+    rate, unit = float(match[1]), match[2].upper()
+    if unit == "M" and rate >= 1000:
+        rate, unit = rate / 1000, "G"
+    return f"{rate:g}{unit}"
+
+
+class Junos(StructuredMonitor):
+    """Read-only Junos REST API RPCs. Junos serves the API on TCP 3443 by default."""
+
+    PORT = 3443
+    # Front-panel media and aggregate interfaces. Internal and logical units stay out of samples.
+    PHYSICAL = re.compile(r"^(?:ge|xe|et|mge|fe|ae)-?\d+(?:/\d+){0,3}(?::\d+)?$")
+
+    def client(self, address, username, password):
+        session = super().client(address, username, password)
+        session.base_url = httpx.URL(f"https://{address}:{self.PORT}")
+        return session
+
+    async def _rpc(self, client, name):
+        # Bound the decoded reply. A large chassis returns several megabytes.
+        data = bytearray()
+        async with client.stream(
+            "GET", "/rpc/" + name, headers={"Accept": "application/json"}
+        ) as response:
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes(chunk_size=65536):
+                if len(data) + len(chunk) > 8 * 1024 * 1024:
+                    raise ValueError("Reply too large")
+                data.extend(chunk)
+        return json.loads(data)
+
+    async def identity(self, client):
+        reply = await self._rpc(client, "get-software-information")
+        if "software-information" in reply:
+            members = reply["software-information"]
+        else:
+            # Dual routing engines and Virtual Chassis return one item per member.
+            items = reply["multi-routing-engine-results"][0][
+                "multi-routing-engine-item"
+            ]
+            members = [i["software-information"][0] for i in items]
+        names = {junos_value(m, "host-name") for m in members} - {None}
+        versions = {junos_value(m, "junos-version") for m in members} - {None}
+        models = {junos_value(m, "product-model") for m in members} - {None}
+        result = {
+            "hostname": next(iter(names)) if len(names) == 1 else None,
+            "release": next(iter(versions)) if len(versions) == 1 else None,
+            # Don't attribute one member's model to a multi-member system.
+            "model": next(iter(models)).upper()
+            if len(models) == 1 and len(members) == 1
+            else None,
+            "serial": None,
+        }
+        try:
+            inventory = await self._rpc(client, "get-chassis-inventory")
+            chassis = inventory["chassis-inventory"][0]["chassis"]
+            if len(chassis) == 1:
+                result["serial"] = junos_value(chassis[0], "serial-number")
+                result["model"] = result["model"] or junos_value(
+                    chassis[0], "description"
+                )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+        except (KeyError, IndexError, TypeError, ValueError):
+            pass
+        return result
+
+    async def interfaces(self, client):
+        reply = await self._rpc(client, "get-interface-information")
+        rows = reply["interface-information"][0]["physical-interface"]
+        ports = []
+        for row in rows:
+            name = junos_value(row, "name")
+            if not name or not self.PHYSICAL.match(name):
+                continue
+            admin = (junos_value(row, "admin-status") or "").lower()
+            oper = junos_value(row, "oper-status")
+            ports.append(
+                port(
+                    name,
+                    "disabled" if admin == "down" else oper,
+                    None,
+                    junos_value(row, "description"),
+                )
+                | {"speed": junos_speed(junos_value(row, "speed"))}
+            )
+        if not ports:
+            raise ValueError("No physical interfaces reported")
+        return ports
+
+
 class ClassicCatalyst:
     """IOS SSH exec only. Do not open an interactive terminal or enter enable mode."""
 
@@ -632,6 +740,7 @@ class ConnectionMonitor(HttpsMonitor):
                     "eos": Arista,
                     "iosxe": Catalyst,
                     "sonic": Sonic,
+                    "junos": Junos,
                 }[self.platform](self.transport)
                 async with driver.client(address, username, password) as client:
                     result = await driver.identity(client)
@@ -801,6 +910,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "sonic": Sonic,
     "iosxe": Catalyst,
     "c9800": Catalyst9800,
+    "junos": Junos,
 }
 
 
