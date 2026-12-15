@@ -1035,7 +1035,7 @@ input[readonly] {color:var(--muted)}
 #enroll-steps li[aria-current] span {background:var(--orange);color:#18120a;border-color:var(--orange);font-weight:700}
 #enroll-steps .done span {color:var(--green);border-color:#255749;background:#112b26}
 #enroll h3 {font-size:13px;font-weight:580;letter-spacing:0;text-transform:none;margin:18px 0 9px;color:#dee3ec}
-#enroll-vendors {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+#enroll-vendors {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
 #enroll-vendors button {min-height:45px;background:#101318;font-size:14px;font-weight:610}
 #enroll-profiles {display:grid;gap:8px}
 #enroll-profiles button {background:#101318;gap:13px;padding:12px 15px;min-height:58px;font-size:13px;white-space:normal;text-align:left;justify-content:start}
@@ -1080,6 +1080,7 @@ input[readonly] {color:var(--muted)}
   #enroll-steps li {font-size:11px;gap:5px}
   #enroll-steps li+li::before {margin-right:0}
   #enroll-steps span {height:19px;width:19px;font-size:10px}
+  #enroll-vendors {grid-template-columns:repeat(3,minmax(0,1fr))}
   #enroll-vendors button {padding:0 5px;min-height:40px;font-size:13px}
   #enroll-profiles button {gap:9px;padding:10px 11px}
   #enroll-profiles b {display:block;margin:1px 0 0;font-size:12px}

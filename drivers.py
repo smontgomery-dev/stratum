@@ -604,6 +604,94 @@ class Junos(StructuredMonitor):
         return ports
 
 
+def os10_text(value):
+    if isinstance(value, str) and value.strip() and len(value) <= 255:
+        return value.strip()
+    return None
+
+
+class DellOS10(StructuredMonitor):
+    """Dell SmartFabric OS10 RESTCONF on HTTPS 443 (enable with `rest api restconf`).
+
+    The paths are the ones OS10's own `cli mode rest-translate` gives for `show version`
+    in the 10.5.1 user guide. Interfaces use the standard ietf-interfaces model.
+    """
+
+    SOFTWARE = "dell-system-software:system-sw-state/sw-version"
+    HOSTNAME = "dell-system:system/hostname"
+    # Front-panel ports (ethernet1/1/1, breakouts ethernet1/1/1:1) and port channels.
+    PHYSICAL = re.compile(r"^(?:ethernet\d+/\d+/\d+(?::\d+)?|port-channel\d+)$")
+
+    async def _get(self, client, path):
+        # Dell's examples send Accept: application/json.
+        response = await client.get(
+            "/restconf/data/" + path, headers={"Accept": "application/json"}
+        )
+        response.raise_for_status()
+        if len(response.content) > 8 * 1024 * 1024:
+            raise ValueError("Reply too large")
+        return response.json()
+
+    async def _optional(self, client, path):
+        try:
+            return await self._get(client, path)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+        except (ValueError, TypeError):
+            pass
+        return None
+
+    async def identity(self, client):
+        reply = await self._get(client, self.SOFTWARE)
+        software = reply.get("dell-system-software:sw-version") or reply.get(
+            "sw-version"
+        )
+        if not isinstance(software, dict):
+            raise TypeError("Software version unavailable")
+        named = await self._optional(client, self.HOSTNAME) or {}
+        hostname = named.get("dell-system:hostname") or named.get("hostname")
+        return {
+            "hostname": os10_text(hostname),
+            "release": os10_text(software.get("sw-version")),
+            "model": os10_text(software.get("sw-platform")),
+            # The service tag is not part of this response. Leave it unavailable.
+            "serial": None,
+        }
+
+    async def interfaces(self, client):
+        rows = None
+        # NMDA servers report oper-status in interfaces; older ones in interfaces-state.
+        for path in ("ietf-interfaces:interfaces-state", "ietf-interfaces:interfaces"):
+            reply = await self._optional(client, path)
+            if isinstance(reply, dict):
+                found = reply.get(path) or reply.get(path.split(":")[1])
+                listed = found.get("interface") if isinstance(found, dict) else None
+                if isinstance(listed, list) and any("oper-status" in r for r in listed):
+                    rows = listed
+                    break
+        if rows is None:
+            raise ValueError("Interface status unavailable")
+        ports = []
+        for row in rows:
+            name = os10_text(row.get("name"))
+            if not name or not self.PHYSICAL.match(name):
+                continue
+            admin = str(row.get("admin-status") or "").lower()
+            disabled = admin == "down" or row.get("enabled") is False
+            ports.append(
+                port(
+                    name,
+                    "disabled" if disabled else row.get("oper-status"),
+                    row.get("speed"),
+                    os10_text(row.get("description")),
+                )
+            )
+        if not ports:
+            raise ValueError("No physical interfaces reported")
+        return ports
+
+
 class ClassicCatalyst:
     """IOS SSH exec only. Do not open an interactive terminal or enter enable mode."""
 
@@ -741,6 +829,7 @@ class ConnectionMonitor(HttpsMonitor):
                     "iosxe": Catalyst,
                     "sonic": Sonic,
                     "junos": Junos,
+                    "os10": DellOS10,
                 }[self.platform](self.transport)
                 async with driver.client(address, username, password) as client:
                     result = await driver.identity(client)
@@ -911,6 +1000,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "iosxe": Catalyst,
     "c9800": Catalyst9800,
     "junos": Junos,
+    "os10": DellOS10,
 }
 
 

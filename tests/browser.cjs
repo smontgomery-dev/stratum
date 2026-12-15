@@ -152,6 +152,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-vendor=juniper]');
     assert.equal(await page.inputValue('#platform'),'junos');
     assert.match(await page.innerText('#enroll-profiles'),/REST API · 3443/);
+    await page.click('[data-vendor=dell]');
+    assert.equal(await page.inputValue('#platform'),'os10');
+    assert.match(await page.innerText('#enroll-profiles'),/SmartFabric OS10[\s\S]*RESTCONF · 443/);
     await page.click('[data-vendor=arista]');
     assert.equal(await page.inputValue('#platform'),'eos');
     await page.click('#save');

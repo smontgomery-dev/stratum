@@ -15,6 +15,8 @@ const enroll = (() => {
       requirement:'Use a distribution with OpenConfig system and interface models over RESTCONF and HTTP Basic authentication.'},
     junos:{vendor:'juniper',name:'Juniper Networks',os:'Junos OS',protocol:'REST API',port:3443,example:'campus-ex-01',
       requirement:'Enable the Junos REST API over HTTPS on port 3443 with a trusted certificate. Use a read-only login class.'},
+    os10:{vendor:'dell',name:'Dell PowerSwitch',os:'SmartFabric OS10',protocol:'RESTCONF',example:'dc1-leaf-dell-01',
+      requirement:'Enable RESTCONF with rest api restconf and a trusted HTTPS certificate. Use a sysadmin or netoperator account.'},
     c9800:{name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, wireless AP and client statistics.'}
   };

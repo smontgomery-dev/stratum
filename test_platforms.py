@@ -401,6 +401,165 @@ def test_junos_identity(monkeypatch):
     assert drivers.junos_speed("Unlimited") is None
 
 
+def os10_fixtures(state_tree=True):
+    # Sanitized, synthetic OS10 RESTCONF replies. Names follow ietf-interfaces.
+    rows = [
+        {
+            "name": "ethernet1/1/1",
+            "admin-status": "up",
+            "oper-status": "up",
+            "speed": "25000000000",
+            "description": "Uplink",
+        },
+        {"name": "ethernet1/1/2", "admin-status": "down", "oper-status": "down"},
+        {
+            "name": "ethernet1/1/49:1",
+            "admin-status": "up",
+            "oper-status": "down",
+            "speed": 100000000000,
+        },
+        {"name": "port-channel10", "admin-status": "up", "oper-status": "up"},
+        {"name": "mgmt1/1/1", "admin-status": "up", "oper-status": "up"},
+        {"name": "vlan1", "admin-status": "up", "oper-status": "up"},
+    ]
+    config = [{"name": r["name"], "enabled": r["admin-status"] == "up"} for r in rows]
+    return {
+        "dell-system-software:system-sw-state/sw-version": {
+            "dell-system-software:sw-version": {
+                "sw-version": "10.5.6.2",
+                "sw-name": "Dell SmartFabric OS10 Enterprise",
+                "sw-platform": "S5248F-ON",
+            }
+        },
+        "dell-system:system/hostname": {"dell-system:hostname": "dc1-leaf-dell-01"},
+        "ietf-interfaces:interfaces-state": (
+            {"ietf-interfaces:interfaces-state": {"interface": rows}}
+            if state_tree
+            else None
+        ),
+        "ietf-interfaces:interfaces": {
+            "ietf-interfaces:interfaces": {
+                "interface": config
+                if state_tree
+                else [{**r, "enabled": r["admin-status"] == "up"} for r in rows]
+            }
+        },
+    }
+
+
+def test_os10_driver(client, monkeypatch):
+    import drivers
+    import poll
+
+    login(client)
+    uid = client.post("/devices", json=dict(device, platform="os10")).json()["id"]
+    calls = []
+    mode = {"state_tree": True, "denied": False}
+
+    def reply(request):
+        assert request.url.host == "192.0.2.20" and request.url.scheme == "https"
+        assert request.url.port is None and request.method == "GET"
+        assert request.headers["accept"] == "application/json"
+        path = request.url.path.removeprefix("/restconf/data/")
+        calls.append(path)
+        if mode["denied"] and path.startswith("ietf-interfaces"):
+            return httpx.Response(403)
+        body = os10_fixtures(mode["state_tree"])[path]
+        return httpx.Response(200, json=body) if body else httpx.Response(404)
+
+    monkeypatch.setitem(
+        poll.DRIVERS, "os10", lambda: drivers.DellOS10(httpx.MockTransport(reply))
+    )
+    assert asyncio.run(poll.once())
+    d = client.get("/inventory").json()["devices"][0]
+    latest = d["latest"]
+    assert d["platform"] == "os10" and latest["status"] == "online"
+    assert (
+        latest["hostname"],
+        latest["model"],
+        latest["serial"],
+        latest["release"],
+    ) == (
+        "dc1-leaf-dell-01",
+        "S5248F-ON",
+        None,
+        "10.5.6.2",
+    )
+    assert calls == [
+        "dell-system-software:system-sw-state/sw-version",
+        "dell-system:system/hostname",
+        "ietf-interfaces:interfaces-state",
+    ]
+    assert [(p["port"], p["state"], p["speed"]) for p in latest["ports"]] == [
+        ("ethernet1/1/1", "connected", "25G"),
+        ("ethernet1/1/2", "disabled", None),
+        ("ethernet1/1/49:1", "down", "100G"),
+        ("port-channel10", "connected", None),
+    ]
+    assert latest["ports"][0]["description"] == "Uplink"
+    # NMDA servers return oper-status in the interfaces tree only.
+    mode["state_tree"] = False
+    calls.clear()
+    client.post(f"/devices/{uid}/refresh")
+    assert asyncio.run(poll.once())
+    value = client.get("/inventory").json()["devices"][0]["latest"]
+    assert value["status"] == "online" and len(value["ports"]) == 4
+    assert calls[-2:] == [
+        "ietf-interfaces:interfaces-state",
+        "ietf-interfaces:interfaces",
+    ]
+    mode["denied"] = True
+    client.post(f"/devices/{uid}/refresh")
+    assert asyncio.run(poll.once())
+    value = client.get("/inventory").json()["devices"][0]["latest"]
+    assert value["status"] == "partial" and value["ports"] is None
+
+
+def test_os10_identity(monkeypatch):
+    import drivers
+
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+
+    def transport(hostname=200):
+        def reply(request):
+            path = request.url.path.removeprefix("/restconf/data/")
+            if path == "dell-system:system/hostname" and hostname != 200:
+                return httpx.Response(hostname)
+            return httpx.Response(200, json=os10_fixtures()[path])
+
+        return httpx.MockTransport(reply)
+
+    result = asyncio.run(
+        drivers.ConnectionMonitor("os10", transport()).collect(
+            "192.0.2.20", "mock", TEST_PASS
+        )
+    )
+    # The service tag is not in the version reply, so the check is partial.
+    assert result == {
+        "model": "S5248F-ON",
+        "serial": None,
+        "release": "10.5.6.2",
+        "hostname": "dc1-leaf-dell-01",
+        "status": "partial",
+    }
+    result = asyncio.run(
+        drivers.ConnectionMonitor("os10", transport(403)).collect(
+            "192.0.2.20", "mock", TEST_PASS
+        )
+    )
+    assert result["hostname"] is None and result["release"] == "10.5.6.2"
+    denied = drivers.ConnectionMonitor(
+        "os10", httpx.MockTransport(lambda request: httpx.Response(401))
+    )
+    result = asyncio.run(denied.collect("192.0.2.20", "mock", TEST_PASS))
+    assert result["status"] == "error" and "Authentication" in result["reason"]
+    missing = drivers.ConnectionMonitor(
+        "os10", httpx.MockTransport(lambda request: httpx.Response(404))
+    )
+    result = asyncio.run(missing.collect("192.0.2.20", "mock", TEST_PASS))
+    assert result["status"] == "error" and "endpoint" in result["reason"]
+
+
 def test_tenant_boundaries(client, monkeypatch):
     import poll
 

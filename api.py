@@ -193,7 +193,9 @@ class Device(Credentials):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "junos", "c9800"] = "nxos"
+    platform: Literal[
+        "nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10", "c9800"
+    ] = "nxos"
 
 
 @app.exception_handler(IntegrityError)
@@ -451,7 +453,7 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
 class SwitchCheck(Credentials):
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "junos"]
+    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10"]
 
 
 @app.post("/devices/test-connection")
