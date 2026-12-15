@@ -57,6 +57,14 @@ Select an AP name in **Wireless → Access points** or in the controller panel t
 
 Select a **connected client** for hostname, IP address, current AP, SSID and signal strength. Inspect the RSSI chart over 1, 6 or 24 hours using the pointer or arrow keys. Roaming history shows controller associations when available and falls back to AP changes observed in polls. History builds per controller after the upgrade. See [desktop](docs/client.png), [mobile](docs/mobile-client.png) and [collection details](docs/administration.md#wireless-client-details).
 
+## Remote sites over TCP 443
+
+**Windows x64** has a [separate MSI and configuration menu](docs/windows-connector.md). Install it at the remote site, point it to your hub hostname, test mutual TLS and choose **Save & connect**. The Windows service initiates every connection. The full installation never opens a connection to the service. See the [Windows configuration screen](docs/windows-connector.png).
+
+Use **Sites → Connectors** to pair a trusted remote collector with the full installation. The optional hub accepts outbound site connections over mutual TLS. The site service needs no inbound port or database access. It handles scheduled read-only monitoring and the Add switch connection test. Creating the first code pauses local collection for that site until it pairs or you restore its polling worker.
+
+Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for a site host. Only the monitoring service, dependencies list, deployment files and guide are included. Provision keys separately. See the [setup guide and network diagram](docs/connectors.md) and [pairing screen](docs/connector.png). The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
+
 ## Local Compose
 Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
 
@@ -65,7 +73,7 @@ Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 manageme
 
 The second command prompts for at least 14 characters. It creates or resets a platform administrator, revoking existing sessions. The CLI also replaces any previous grants. Use Access in the console to create scoped organization or site accounts. Sign in at http://127.0.0.1:8000. The initial build needs dependency access. Import prebuilt images for offline use.
 
-Compose publishes only to loopback and permits HTTP cookies locally. Before remote access place behind a TLS reverse proxy, set LOCAL_HTTP=0 and recreate both services. Restrict ingress to operators. Enforce upstream login limits. The process-local limit is shared across users. Never expose the development service directly. Protect the state volume containing both SQLite and the generated Fernet key. Separate the key before sensitive use by injecting the same STRATUM_KEY into both services via a secret manager. Generate once with python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" before enrollment. Changing keys without re-encryption prevents polling.
+The default Compose stack publishes only to loopback and permits HTTP cookies locally. Before remote access place behind a TLS reverse proxy, set LOCAL_HTTP=0 and recreate both services. Restrict ingress to operators. Enforce upstream login limits. The process-local limit is shared across users. Never expose the development service directly. Protect the state volume containing both SQLite and the generated Fernet key. Separate the key before sensitive use by injecting the same STRATUM_KEY into both services via a secret manager. Generate once with python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" before enrollment. Changing keys without re-encryption prevents polling.
 
 Rebuild existing containers after updating the UI with `docker compose up -d --build`. For a proxy mount such as `/console/`, redirect the bare prefix to the trailing slash and forward the entire subtree to the API with the prefix removed. The browser resolves all assets and requests relative to the page.
 
@@ -85,14 +93,14 @@ Build and load stratum:local on the cluster nodes or set image to a private regi
 Choose one deployment method. Create the account with kubectl exec -it deployment/stratum -c api -- python db.py operator admin. Route the internal service through an HTTPS ingress. Keep one replica until PostgreSQL concurrency, secret distribution and failover are validated. No HA guarantee. The manifests require runtime validation.
 
 ## Recovery
-Stop both services before copying the complete state volume for SQLite. With PostgreSQL take a consistent database dump and separately escrow the matching key. Encrypt backups. Restore into an isolated environment with polling egress blocked, verify migration versions, account access and sample counts, then verify decryption against an authorized lab device before resuming. Never start two independent restored schedulers against the same fleet.
+Stop the API, all workers and any connector hub before copying the complete state volume for SQLite. With PostgreSQL take a consistent database dump and separately escrow the matching key. Encrypt backups. Restore into an isolated environment with polling egress blocked, verify migration versions, account access and sample counts, then verify decryption against an authorized lab device before resuming. Never start two independent restored schedulers against the same fleet.
 
 ## Development
-Use Python 3.12 in a virtual environment. Install with python -m pip install -r requirements-dev.txt. Run python db.py operator admin, then python -m uvicorn api:app and python poll.py in separate shells sharing the same environment and working directory. Set LOCAL_HTTP=1 for loopback development only.
+Use Python 3.12 in a virtual environment. Install with python -m pip install -r requirements-dev.txt. Run python db.py operator admin, then python -m uvicorn api:app --ws wsproto and python poll.py in separate shells sharing the same environment and working directory. Set LOCAL_HTTP=1 for loopback development only.
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py connectors.py connector_link.py connector_hub.py connector.py connector_lab.py remote_results.py
     node --check enroll.js
     node --check network.js
     node --check switch.js
@@ -101,6 +109,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check ap.js
     node --check visuals.js
     node --check demo.js
+    node --check tests/browser.cjs
 
 For browser tests, install Playwright for Node and Chromium in your development environment. Run `node tests/browser.cjs` from this directory. Set TEST_BROWSER to msedge to use installed Edge, or TEST_PYTHON to the path of your Python interpreter. Set STRATUM_TEST_DEADLINE=1 to include a real 60-second rehearsal timeout with the page closed. Tests start a temporary loopback server with a new database, exercise authentication and the local demo, then save screenshots under .ui_cache/.
 

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
 import connection_checks
+import connectors
 import gateway
 import routing
 import tenancy as access
@@ -265,8 +266,12 @@ def inventory(user: ScopedUser):
         sites = (
             run(
                 c,
-                """SELECT name,location,networks FROM sites
-          WHERE tenant=:tenant AND (:scope='' OR name=:scope) ORDER BY name""",
+                """SELECT name,location,networks,
+              EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=sites.tenant AND r.site=sites.name) AS remote,
+              (SELECT COUNT(*) FROM site_connectors a WHERE a.tenant=sites.tenant AND a.site=sites.name
+                  AND a.session_id IS NOT NULL AND a.revoked IS NULL AND a.last_seen>:cut) AS connected
+          FROM sites WHERE tenant=:tenant AND (:scope='' OR name=:scope) ORDER BY name""",
+                cut=now() - connectors.OFFLINE_SECONDS,
                 **scope(user),
             )
             .mappings()
@@ -651,6 +656,26 @@ def save_site(data: Site, user: ScopedUser, original: str | None = None):
         return access.save_site(c, user, data, original)
 
 
+@app.get("/connectors")
+def list_connectors(site: str, user: ScopedUser):
+    return connectors.status(user, site)
+
+
+@app.post("/connectors")
+def new_connector(data: connectors.Pair, user: ScopedUser):
+    return connectors.issue(user, data)
+
+
+@app.post("/connectors/{uid}/revoke")
+def revoke_connector(uid: str, user: ScopedUser):
+    return connectors.revoke(user, uid)
+
+
+@app.post("/connectors/local")
+def restore_worker(data: Site, user: ScopedUser):
+    return connectors.restore(user, data.name)
+
+
 @app.post("/sites/remove")
 def remove_site(data: Site, user: ScopedUser):
     access.require_admin(user, organization=True)
@@ -687,7 +712,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         access.enrollment_target(c, user, data.name, address)
         if not run(
             c,
-            """UPDATE devices SET site=:s WHERE id=:id AND tenant=:t
+            """UPDATE devices SET site=:s WHERE id=:id AND tenant=:t AND until_at<=:now
                AND NOT EXISTS(SELECT device FROM vpc_locks WHERE device=:id)
                AND NOT EXISTS(SELECT device FROM console_sessions WHERE device=:id AND expires>:now)""",
             now=now(),
@@ -696,7 +721,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
             t=user["tenant"],
         ).rowcount:
             raise HTTPException(
-                409, "A console or vPC change is active for this device."
+                409, "A poll, console or vPC change is active for this device."
             )
         audit(c, user, "move device", uid, data.name)
         return True

@@ -216,6 +216,16 @@ def save_site(c, user, data, original=None):
             raise HTTPException(409, "Network conflicts with enrolled switches")
     fields = {"t": tenant, "n": data.name, "r": data.networks, "l": data.location}
     if original is not None:
+        if (
+            not nets
+            and run(
+                c,
+                "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s",
+                t=tenant,
+                s=original,
+            ).first()
+        ):
+            raise HTTPException(409, "Remote sites require a management network.")
         if not run(
             c,
             """UPDATE sites SET name=:n,location=:l,networks=:r

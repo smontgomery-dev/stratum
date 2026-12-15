@@ -24,7 +24,8 @@ def device(c, user, uid):
     row = (
         db.run(
             c,
-            """SELECT id,name,address,platform,site,collector,due,latest FROM devices
+            """SELECT id,name,address,platform,site,collector,due,latest,
+        EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site) AS remote FROM devices
         WHERE id=:id AND tenant=:tenant AND (:scope='' OR site=:scope) AND platform<>'c9800'""",
             id=uid,
             **tenancy.scope(user),
@@ -41,6 +42,7 @@ def grant(user, row):
     path = os.getenv("STRATUM_CONSOLE_GRANTS")
     if (
         not path
+        or row["remote"]
         or user["role"] != "admin"
         or row["collector"] != os.getenv("COLLECTOR", "local")
     ):

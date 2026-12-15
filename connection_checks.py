@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import secrets
+from contextlib import nullcontext
 
 from fastapi import HTTPException
 
@@ -71,28 +72,37 @@ def schedule(user, session, data):
         sealed = db.vault().encrypt(json.dumps(payload).encode()).decode()
         db.run(
             c,
-            """INSERT INTO connection_checks(id,actor,collector,expires,request_body)
-            VALUES(:id,:a,:pool,:exp,:body)""",
+            """INSERT INTO connection_checks(id,actor,collector,expires,request_body,tenant,site)
+            VALUES(:id,:a,:pool,:exp,:body,:tenant,:site)""",
             id=uid,
             a=user["name"],
             pool=pool,
             exp=t + LIFETIME,
             body=sealed,
+            tenant=user["tenant"],
+            site=site,
         )
         tenancy.audit(c, user, "test connection", address, site)
     return uid
 
 
-def claim():
-    pool = os.getenv("COLLECTOR", "local")
+def claim(connection=None, remote=None):
+    pool = remote["collector"] if remote else os.getenv("COLLECTOR", "local")
     t = db.now()
-    with db.engine.begin() as c:
+    with nullcontext(connection) if connection is not None else db.engine.begin() as c:
         row = (
             db.run(
                 c,
                 """SELECT id,actor,expires,request_body FROM connection_checks
             WHERE collector=:pool AND request_body IS NOT NULL AND expires>:t
+            AND tenant IS NOT NULL AND (
+                (:local=1 AND NOT EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=connection_checks.tenant
+                     AND r.site=connection_checks.site)) OR
+                (:local=0 AND tenant=:tenant AND site=:site))
             ORDER BY expires,id LIMIT 1""",
+                local=int(remote is None),
+                tenant=remote["tenant"] if remote else "",
+                site=remote["site"] if remote else "",
                 pool=pool,
                 t=t,
             )
@@ -103,9 +113,10 @@ def claim():
             return None
         if not db.run(
             c,
-            """UPDATE connection_checks SET request_body=NULL
+            """UPDATE connection_checks SET request_body=NULL,remote_owner=:owner
                 WHERE id=:id AND request_body IS NOT NULL AND expires>:t""",
             id=row["id"],
+            owner=remote["id"] if remote else None,
             t=t,
         ).rowcount:
             return None
@@ -132,13 +143,28 @@ def check_scope(c, actor, session, tenant):
     return user
 
 
-def unpack(row):
+def unpack(row, connection=None, remote=None):
     data = json.loads(db.vault().decrypt(row["request_body"].encode(), ttl=LIFETIME))
-    with db.engine.begin() as c:
+    with nullcontext(connection) if connection is not None else db.engine.begin() as c:
         user = check_scope(c, row["actor"], data["session"], data["tenant"])
         pool = authorized_target(c, user, data["site"], data["address"])
         if (
-            pool != os.getenv("COLLECTOR", "local")
+            pool != (remote["collector"] if remote else os.getenv("COLLECTOR", "local"))
+            or (
+                remote
+                and (
+                    remote["tenant"] != data["tenant"] or remote["site"] != data["site"]
+                )
+            )
+            or (
+                not remote
+                and db.run(
+                    c,
+                    "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s",
+                    t=data["tenant"],
+                    s=data["site"],
+                ).first()
+            )
             or not db.run(
                 c,
                 "SELECT id FROM connection_checks WHERE id=:id AND expires>:now",

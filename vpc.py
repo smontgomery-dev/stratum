@@ -90,7 +90,8 @@ def validate(c, user, setup):
             db.run(
                 c,
                 """SELECT id,name,address,site,platform,latest,due,collector
-                FROM devices WHERE tenant=:tenant AND (:scope='' OR site=:scope) AND id=:uid""",
+                FROM devices WHERE tenant=:tenant AND (:scope='' OR site=:scope) AND id=:uid
+                AND NOT EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site)""",
                 uid=uid,
                 **scope(user),
             )

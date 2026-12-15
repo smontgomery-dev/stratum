@@ -1,0 +1,81 @@
+# Remote site connectors
+
+Stratum can poll devices behind a site firewall. The connector opens an outbound WebSocket over TLS to the full installation on **TCP 443**. Only the hub listens for connector traffic. The dashboard and the existing polling worker continue serving other sites.
+
+```text
+Remote site                                      Full installation
+switches / C9800                                 operator browser
+       ↑                                                ↓
+read-only device APIs                             Stratum API
+       ↑                                                ↓
+site connector ─── outbound WSS 443 ───→ hub ─── database + vault
+```
+
+The hub accepts only a versioned monitoring protocol. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads require `STRATUM_ROUTING=1` at both ends.
+
+## 1. Prepare the installation
+
+Use the same Stratum version on both ends. Back up the full installation before upgrading. Stop old pollers before enabling remote sites. Migration 009 adds site assignments, connector sessions and job ownership. Pre-upgrade polling workers do not honor remote assignments. Set the full installation's `MANAGEMENT_CIDRS` to the approved management networks. Set the organization's ranges and a more specific network under **Sites → Edit**. Use distinct collector pools for organizations with overlapping addresses.
+
+Give the hub its own reachable DNS name, for example `hub.example.net`. Route **TCP 443** to its listener on port 8443. If the dashboard already occupies 443, use a separate IP or route by SNI with TLS passthrough. The hub verifies the client's certificate itself. A conventional HTTP reverse proxy that terminates TLS will break pairing. Keep the UI behind its usual HTTPS access controls. Allow only approved site sources where practical.
+
+Use a dedicated private CA and a unique client certificate per connector. The hub certificate needs server authentication and a subject alternative name matching the configured DNS name. Client certificates need client authentication. Keep the signing key offline. Store PEM files outside source control, readable only by the service account (container UID 10001). Include the leaf and any intermediate certificates in `cert.pem`.
+
+| File | Central host in `connector-secrets/hub/` | Site host in `connector-secrets/site/` |
+|---|---|---|
+| `cert.pem` | Hub certificate chain | Unique client chain |
+| `key.pem` | Hub private key | Client private key |
+| `ca.pem` | CA trusted to sign clients | CA trusted to sign the hub |
+| `pairing-code` | Never needed | Temporary file from step 3 |
+
+**Isolated lab only.** Run `python connector_lab.py hub.example.net --sites 2` in a trusted, empty staging directory using the script's absolute path if needed. This generates seven-day credentials under a new `connector-secrets` directory and discards the signing key. The second client lives under `site-2`. Securely transfer just the appropriate directory to each machine. Use the name `site` on each site host. Never distribute another site's key. Use managed certificates for long-lived deployments.
+
+## 2. Start the hub
+
+On the **central host** with the existing Compose project, put the hub files in place and set `CONNECTOR_BIND` to the IP that should serve 443. The opt-in profile otherwise publishes 443 on all interfaces. Confirm that the firewall allows the intended site egress addresses. Leave the profile off to keep the default installation unchanged.
+
+```sh
+docker compose --profile connectors up -d --build
+docker compose --profile connectors logs --tail 30 hub
+```
+
+The hub shares the API's state volume, database configuration and installation key. Keep these exclusively on the central side. A native installation can run `python connector_hub.py` with the same environment as the API. Set `CONNECTOR_TLS` to the hub directory and forward TCP 443 to `HUB_BIND` and `HUB_PORT` (default 8443).
+
+For Helm, set `connectorHubSecret` to an existing Secret containing `cert.pem`, `key.pem` and `ca.pem`. The chart adds a hub Deployment and an internal `stratum-hub` Service on TCP 443. Provide an external TCP load balancer with passthrough. Leave this value empty to omit both resources.
+
+## 3. Pair a site
+
+**Windows x64** users can follow the [MSI and Start menu instructions](windows-connector.md) after starting the hub. The menu handles the certificate files, pairing code, service startup and reconnection. The following steps cover Docker and native Python installations.
+
+1. Sign in as a platform administrator. Choose the organization, then **Sites → Connectors**. Prepare the remote host before creating the code. **Creating the first code pauses local polling for the site immediately.** Wait for any active local poll, check, console or vPC change to finish first.
+2. Enter a unique connector name. Choose **Create pairing code**. The code is shown once and expires in ten minutes. The server stores its hash.
+3. Transfer the code securely to the site's `connector-secrets/site/pairing-code` file as a single ASCII line. Keep it out of command lines, logs, URLs and version control. Use the site archive built with `python package_connector.py` on the central checkout, a dedicated site checkout or a site image. Never copy the central `.env` file.
+4. Set the following variables in the **site host's** `.env`. Replace the example network with the smallest permitted local management range. It is checked independently by the site process.
+
+```dotenv
+CONNECTOR_HOST=hub.example.net
+MANAGEMENT_CIDRS=192.0.2.0/25
+```
+
+5. For private device HTTPS trust, mount the CA as `trust/devices.pem` and set `DEVICE_CA=/trust/devices.pem`. For fixed SSH reads, provision verified host keys under `trust/known_hosts`. Start the site service.
+
+```sh
+docker compose -f compose.connector.yaml up -d --build
+docker compose -f compose.connector.yaml logs --tail 30 connector
+```
+
+A native site host can install `requirements-connector.txt` and run `python connector.py` with the same environment variables exported and `CONNECTOR_TLS` pointing to the site directory. The site process always dials port 443. A native process does not read Compose's `.env` automatically.
+
+6. Check for **Connected** and a fresh heartbeat in the site dialog. Compare the SHA-256 fingerprint with the client certificate issued for this site. Remove the pairing-code file once connected. The bound certificate handles subsequent reconnects. Use **Devices → Add switch → Test connection** against an approved lab device, then verify its first poll and history.
+
+![Pairing status in the Sites dialog](connector.png)
+
+## Operation and limits
+
+- The hub derives the tenant, site and collector from the authenticated registration. It sends the read-only credentials for one assigned poll or identity test over mutual TLS. The site host is trusted with those credentials in memory. Isolate it, limit outbound device access with firewall rules, and use dedicated low-privilege accounts. A compromised site host can misreport its own observations.
+- Each connector has a poll slot and an independent identity check slot. Pair additional connectors with separate certificates for parallel work and failover. Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
+- The site sends exchanges roughly every 1.5 seconds. A lost session goes offline on disconnect or after 15 seconds without a heartbeat. Reconnects use increasing delays up to about 30 seconds. A completed result waits in memory until acknowledgement or the job time limit. Expired leases, revoked sessions and duplicate results cannot update history. A service restart loses the memory buffer. No new polling occurs without the hub. Reports are limited to 16 MiB and timestamps represent central receipt.
+- **Revoke** invalidates the registration at the hub. A read already delivered to a site can finish. Rotate device credentials if a site is compromised. For planned certificate rotation, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. Restart the hub when changing its TLS files.
+- With no paired connector, monitoring stays paused. To return to the original worker, revoke every connector, including expired codes, then choose **Restore polling worker**. Confirm the worker has an authorized network path first.
+- For a pending or offline site, check the DNS name, certificate expiry, clock, mutual trust, pairing deadline, firewall and TLS passthrough. Check the host process can read the key. For missing data, compare the central and site CIDRs, collector pool and device trust files.
+- Under Python 3.12 with development dependencies installed, `python -m pytest -q test_connectors.py` runs isolated simulated monitoring. `python tests/connector_install.py` requires free loopback TCP 443 and stages the two Dockerfile file sets in temporary directories. It runs separate API, worker, hub and site processes and verifies pairing, disconnect, hub restart and certificate-only reconnect. It does not build container images or contact switches.

@@ -1,6 +1,7 @@
 import asyncio
 import ipaddress
 import json
+import logging
 import os
 import re
 import ssl
@@ -801,3 +802,37 @@ DRIVERS: dict[str, type[Monitor]] = {
     "iosxe": Catalyst,
     "c9800": Catalyst9800,
 }
+
+
+async def observe(
+    platform, address, credentials, with_routing, driver: Monitor | None = None
+):
+    """The same bounded monitoring path runs on either side of the WAN."""
+    try:
+        if driver is None:
+            driver = DRIVERS[platform]()
+        result = await asyncio.wait_for(driver.collect(address, *credentials), 25)
+    except httpx.HTTPStatusError as e:
+        result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
+    except (TimeoutError, httpx.TimeoutException):
+        result = {"status": "error", "reason": "Timeout"}
+    except httpx.RequestError:
+        result = {"status": "error", "reason": "Connection or TLS failure"}
+    except PermissionError:
+        result = {"status": "error", "reason": "Outside permitted ranges"}
+    except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples
+        result = {
+            "status": "error",
+            "reason": "Check credentials, platform and API support",
+        }
+    if (
+        with_routing
+        and platform != "c9800"
+        and result["status"] in ("online", "partial")
+    ):
+        try:
+            monitor = RoutingMonitor(platform, result.get("release"))
+            result["_routing"] = await monitor.collect(address, *credentials)
+        except Exception:  # noqa: BLE001 - preserve the device poll when optional reads fail
+            logging.getLogger(__name__).warning("Routing observations unavailable")
+    return result

@@ -902,7 +902,8 @@ function drawDirectory() {
       body = `<p>${escapeText(row.location || 'Location unspecified')}</p>
         <div class="site-stats">${summary.map(([count,label])=>`<div><strong>${count}</strong><small>${label}</small></div>`).join('')}</div>
         ${admin ? '<p class="network">'+escapeText(row.networks || 'No site-specific network')+'</p>' : ''}`;
-      actions = action('open','View devices') + (canEdit ? action('edit','Edit') + (!local.length ? action('remove','Remove') : '') : '');
+      if (row.remote) body += '<p class="badge '+(row.connected?'online':'stale')+'">'+(row.connected ? 'Remote · '+row.connected+' connected' : 'Remote · waiting for connection')+'</p>';
+      actions = action('open','View devices') + (platformAdmin ? action('connectors','Connectors') : '') + (canEdit ? action('edit','Edit') + (!local.length && !row.remote ? action('remove','Remove') : '') : '');
     } else if (isOrgs) {
       body = '<p>Collector · '+escapeText(row.collector)+'</p><p class="network">'+escapeText(row.networks || 'No delegated networks')+'</p>';
       actions = row.id === org.id ? '<span class="badge online">Active</span>'+action('edit','Edit')+action('access','Access') : action('switch','Switch organization');
@@ -922,6 +923,7 @@ function drawDirectory() {
     const row = entries[button.dataset.entry];
     switch (button.dataset.action) {
       case 'open': $('site').value=row.name; $('site').onchange(); navigate('devices');break;
+      case 'connectors': manageConnectors(row);break;
       case 'access': navigate('members');break;
       case 'switch': switchTenant(row.id);break;
       case 'edit': isSites ? editSite(row) : isOrgs ? editOrg(row) : editMember(row);break;
@@ -931,6 +933,106 @@ function drawDirectory() {
         '',()=>api('members/revoke?username='+encodeURIComponent(row.username),{}),'Revoke access');break;
     }
   };
+}
+
+function manageConnectors(site) {
+  const modal = $('connectors'), form = $('pair-connector'), list = $('connector-list');
+  const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
+  let timer, pairing, generation = 0;
+  function clearCode() {
+    pairing = null;
+    code.value = '';
+    $('connector-code').hidden = true;
+    $('copy-code').textContent = 'Copy';
+  }
+  function render({remote,connectors}) {
+    const states = {connected:['online','Connected'], offline:['stale','Offline'], pending:['pending','Pending'], expired:['error','Expired']};
+    const activeCode = pairing && connectors.find(c=>c.id===pairing && c.state==='pending');
+    if (!activeCode) clearCode();
+    const rows = connectors.map(c=>{
+      const [tone,label] = states[c.state];
+      const when = c.last_seen ? 'Last seen '+date(c.last_seen) : (c.state==='expired'?'Expired ':'Expires ')+date(c.expires);
+      const cert = c.fingerprint ? `<details><summary>Certificate SHA-256</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
+      return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>
+        <small>${escapeText(when)}</small>${cert}</div>
+        <button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></article>`;
+    }).join('');
+    if (list.innerHTML !== rows) list.innerHTML = rows;
+    $('connector-help').textContent = !site.networks ? 'Edit this site and assign a management network before pairing.' :
+      remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
+      'Start the hub and prepare a client certificate first. Creating a code moves monitoring to this site. Polling pauses until a connector pairs.';
+    form.hidden = !site.networks || !!activeCode;
+    restore.hidden = !remote || connectors.length>0;
+  }
+  async function refresh() {
+    const ticket=++generation;
+    try {
+      const data=await api('connectors?site='+encodeURIComponent(site.name));
+      if (modal.open && ticket===generation && data) render(data);
+    } catch(err) {
+      if (ticket===generation) message('connector-error',err.message);
+    } finally {
+      if (modal.open && ticket===generation) timer=setTimeout(refresh,4000);
+    }
+  }
+  async function change(path,body) {
+    const ticket=++generation;
+    clearTimeout(timer);
+    message('connector-error');
+    submit.disabled=restore.disabled=true;
+    list.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try {
+      const result=await api(path,body);
+      if (!modal.open || ticket!==generation) return;
+      if (result?.code) {
+        pairing=result.id;
+        code.value=result.code;
+        $('pairing-help').textContent='Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
+        $('connector-code').hidden=false;
+        form.reset();
+      }
+    } catch(err) {
+      if (ticket===generation) message('connector-error',err.message);
+    } finally {
+      if (modal.open && ticket===generation) {
+        submit.disabled=restore.disabled=false;
+        refresh();
+      }
+    }
+  }
+  $('connector-site').textContent=[site.name,site.networks].filter(Boolean).join(' · ');
+  $('connector-help').textContent='Loading site assignment…';
+  list.replaceChildren();
+  message('connector-error');
+  form.hidden=restore.hidden=true;
+  submit.disabled=restore.disabled=false;
+  form.onsubmit=e=>{
+    e.preventDefault();
+    change('connectors',{site:site.name,name:$('connector-name').value.trim()});
+  };
+  $('copy-code').onclick=async()=>{
+    code.select();
+    try { await navigator.clipboard.writeText(code.value); $('copy-code').textContent='Copied' }
+    catch { message('connector-error','Copy the selected code with your keyboard.') }
+  };
+  list.onclick=e=>{
+    const button=e.target.closest('[data-revoke]');
+    if (button && confirm('Revoke this connector? If it is the last connector, polling will pause.'))
+      change('connectors/'+button.dataset.revoke+'/revoke',{});
+  };
+  restore.onclick=()=>{
+    if (confirm('Return monitoring to the organization’s polling worker?')) change('connectors/local',{name:site.name});
+  };
+  modal.onclose=()=>{
+    generation++;
+    clearTimeout(timer);
+    clearCode();
+    list.replaceChildren();
+    form.reset();
+    sync();
+  };
+  modal.showModal();
+  refresh();
 }
 
 function editor(title,help,fields,submit,confirm='Save') {

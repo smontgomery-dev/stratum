@@ -1,0 +1,305 @@
+"""Isolated controller, temporary PKI and a loopback-only WAN with simulated devices."""
+
+import asyncio
+import json
+import os
+import ssl
+
+import httpx
+import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
+
+from test_app import device, login
+
+SITE = device["site"]
+PAIR = {"name": "branch-1", "site": SITE}
+STATUS = "/connectors?site=" + SITE
+EMPTY = {"poll": None, "check": None}
+
+
+def prepare(client):
+    login(client)
+    assert client.post(
+        "/organizations/current", json={"name": "Main", "networks": "192.0.2.0/24"}
+    ).is_success
+    assert client.post(
+        "/sites", json={"name": SITE, "networks": "192.0.2.0/25"}
+    ).is_success
+    assert client.post("/devices", json=device).is_success
+    assert client.post(
+        "/devices", json=dict(device, site="local", name="other", address="192.0.2.160")
+    ).is_success
+    pairing = client.post("/connectors", json=PAIR)
+    assert pairing.is_success
+    return pairing.json()
+
+
+def test_assignment(client):
+    import connector_hub as hub
+    import connectors
+    import db
+    import poll
+
+    pairing = prepare(client)
+    assert pairing["code"] not in client.get(STATUS).text + client.get("/audit").text
+    assert client.get(STATUS).json()["connectors"][0]["state"] == "pending"
+    local = poll.claim()
+    assert local["address"] == "192.0.2.160" and not poll.claim()
+    assert (
+        client.post("/sites?original=" + SITE, json={"name": SITE}).status_code == 409
+    )
+    assert client.post("/connectors/local", json={"name": SITE}).status_code == 409
+    identity = connectors.authenticate("cert1", pairing["code"])
+    with pytest.raises(PermissionError):
+        connectors.authenticate("cert2", pairing["code"])
+    other = client.post("/connectors", json=dict(PAIR, name="backup")).json()
+    backup = connectors.authenticate("cert2", other["code"])
+    job = hub.exchange(identity, EMPTY)["poll"]
+    assert job["address"] == device["address"]
+    assert not hub.exchange(backup, EMPTY)
+    invalid = {
+        "poll": {
+            "id": job["id"],
+            "result": {"status": "online", "raw": "vendor-output"},
+        },
+        "check": None,
+    }
+    with pytest.raises(ValueError):
+        hub.exchange(identity, invalid)
+    assert not hub.exchange(backup, invalid)
+    assert client.post(f"/connectors/{pairing['id']}/revoke", json={}).is_success
+    with pytest.raises(PermissionError):
+        hub.exchange(identity, EMPTY)
+    with pytest.raises(PermissionError):
+        connectors.authenticate("cert1", "")
+    assert client.post(f"/connectors/{other['id']}/revoke", json={}).is_success
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET until_at=0 WHERE remote_owner IS NOT NULL")
+        assert not db.run(c, "SELECT 1 FROM samples").first()
+    assert not poll.claim()
+    assert client.post("/connectors/local", json={"name": SITE}).is_success
+    assert poll.claim()["address"] == device["address"]
+
+
+def test_permissions_and_expiry(client):
+    import connectors
+    import db
+
+    pairing = prepare(client)
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_connectors SET expires=0")
+    with pytest.raises(PermissionError):
+        connectors.authenticate("new", pairing["code"])
+    assert client.get(STATUS).json()["connectors"][0]["state"] == "expired"
+    assert (
+        client.post(
+            "/connectors", json={"name": "unscoped", "site": "local"}
+        ).status_code
+        == 422
+    )
+    org = client.post(
+        "/organizations", json={"name": "Other", "collector": "east"}
+    ).json()
+    client.headers["X-Stratum-Organization"] = org["id"]
+    assert client.get(STATUS).status_code == 404
+    assert (
+        client.post(f"/connectors/{pairing['id']}/revoke", json={}).status_code == 404
+    )
+    del client.headers["X-Stratum-Organization"]
+    login(client, "viewer")
+    assert client.get(STATUS).status_code == 403
+    assert client.post("/connectors", json=PAIR).status_code == 403
+
+
+def test_loopback(client, monkeypatch, tmp_path):
+    import connection_checks
+    import connector
+    import connector_hub
+    import connector_lab
+    import db
+    import drivers
+    import poll
+
+    pairing = prepare(client)
+    host = "127.0.0.1"
+    root = tmp_path / "pki"
+    connector_lab.generate(root, host, 2)
+    site = root / "site"
+    code = site / "pairing-code"
+    code.write_text(pairing["code"])
+    monkeypatch.setattr(connector, "PERIOD", 0.08)
+    calls = []
+    version = {
+        "chassis_id": "Lab-N9K",
+        "proc_board_id": "SIM-20",
+        "kickstart_ver_str": "10.3(4)",
+        "unwanted": "vendor-output",
+    }
+    port = {"interface": "Eth1/1", "state": "connected", "vlan": "10", "speed": "10G"}
+
+    def responder(request):
+        command = json.loads(request.content)["ins_api"]["input"]
+        calls.append((request.url.host, command))
+        assert request.headers["authorization"].startswith("Basic ")
+        body = (
+            version
+            if command == "show version"
+            else {"TABLE_interface": {"ROW_interface": port}}
+        )
+        return httpx.Response(
+            200,
+            json={"ins_api": {"outputs": {"output": {"body": body, "code": "200"}}}},
+        )
+
+    transport = httpx.MockTransport(responder)
+    monkeypatch.setitem(drivers.DRIVERS, "nxos", lambda: drivers.Nexus(transport))
+    monkeypatch.setattr(
+        connector,
+        "ConnectionMonitor",
+        lambda p: drivers.ConnectionMonitor(p, transport),
+    )
+
+    async def wait_for(fn):
+        async with asyncio.timeout(15):
+            while not fn():
+                await asyncio.sleep(0.05)
+
+    async def exercise():
+        requested = int(os.getenv("STRATUM_TEST_CONNECTOR_PORT", "0"))
+        async with connector_hub.listener(host, requested, root / "hub") as server:
+            bound = server.sockets[0].getsockname()[1]
+            assert not requested or bound == requested
+            endpoint = f"wss://{host}:{bound}{connector.PATH}"
+            # A code alone is insufficient. A trusted but unpaired certificate also fails.
+            anonymous = ssl.create_default_context(cafile=site / "ca.pem")
+            with pytest.raises((OSError, connector.WebSocketException, EOFError)):
+                async with connect(endpoint, ssl=anonymous, proxy=None) as ws:
+                    await ws.send(pairing["code"])
+                    await ws.recv()
+            monkeypatch.setattr(connector, "PORT", bound)
+            await connector.probe(host, site)
+            assert client.get(STATUS).json()["connectors"][0]["state"] == "pending"
+            assert not calls
+            agent = asyncio.create_task(connector.run(host, site, port=bound))
+            try:
+                await wait_for(lambda: len(calls) >= 2 or agent.done())
+                if agent.done():
+                    agent.result()
+                assert calls == [
+                    (device["address"], "show version"),
+                    (device["address"], "show interface status"),
+                ]
+                code.unlink()
+                # Lose the link before the first sample is acknowledged.
+                for ws in list(server.connections):
+                    await ws.close()
+
+                def saved():
+                    with db.engine.connect() as c:
+                        return db.run(c, "SELECT COUNT(*) FROM samples").scalar() == 1
+
+                await wait_for(saved)
+                assert len(calls) == 2
+                assert (
+                    client.get(STATUS).json()["connectors"][0]["state"] == "connected"
+                )
+                with pytest.raises(ConnectionClosed):
+                    async with connect(
+                        endpoint,
+                        ssl=connector.tls(root / "site-2", server=False),
+                        proxy=None,
+                    ) as ws:
+                        await ws.send(pairing["code"])
+                        await ws.recv()
+                test = dict(device, address="192.0.2.21", platform="nxos")
+                del test["name"]
+                response = await asyncio.to_thread(
+                    client.post, "/devices/test-connection", json=test
+                )
+                assert response.is_success and response.json()["serial"] == "SIM-20"
+                assert calls[-1] == ("192.0.2.21", "show version")
+                assert not connection_checks.claim()
+                inventory = client.get("/inventory")
+                assert (
+                    "vendor-output" not in inventory.text
+                    and "fixture-secret" not in inventory.text
+                )
+                assert (
+                    inventory.json()["devices"][0]["latest"]["ports"][0]["state"]
+                    == "connected"
+                )
+                assert poll.claim()["address"] == "192.0.2.160"
+                assert not poll.claim()
+                assert client.post(
+                    f"/connectors/{pairing['id']}/revoke", json={}
+                ).is_success
+                await wait_for(lambda: not server.connections)
+            finally:
+                agent.cancel()
+                await asyncio.gather(agent, return_exceptions=True)
+
+    asyncio.run(exercise())
+
+
+def test_remote_controller_and_routes(client, monkeypatch):
+    import connector
+    import connector_hub as hub
+    import connectors
+    import db
+    import drivers
+    import routing
+    from test_wireless import controller_responses
+
+    pairing = prepare(client)
+    monkeypatch.setenv("STRATUM_ROUTING", "1")
+    identity = connectors.authenticate("lab", pairing["code"])
+    job = hub.exchange(identity, EMPTY)["poll"]
+    tables = dict.fromkeys(routing.NX)
+    tables["BGP"] = routing.normalize(
+        "BGP", "192.0.2.2 4 64512 501 500 145 0 0 00:12:34 30"
+    )
+    sample = {"status": "online", "release": "10.3(4)", "_routing": tables}
+    result = {"poll": {"id": job["id"], "result": sample}, "check": None}
+    assert not hub.exchange(identity, result)
+    assert not hub.exchange(identity, result)
+    with db.engine.connect() as c:
+        assert db.run(c, "SELECT COUNT(*) FROM samples").scalar_one() == 1
+        uid = db.run(c, "SELECT id FROM devices WHERE name='lab'").scalar_one()
+    routes = client.get(f"/devices/{uid}/routing").json()
+    assert routes["tables"]["BGP"][0]["prefixes"] == 30
+
+    fixtures = controller_responses()
+
+    def respond(request):
+        path = request.url.path.removeprefix("/restconf/data/")
+        return httpx.Response(200, json=fixtures[path])
+
+    monkeypatch.setitem(
+        drivers.DRIVERS,
+        "c9800",
+        lambda: drivers.Catalyst9800(httpx.MockTransport(respond)),
+    )
+    ap_device = dict(device, name="wireless", address="192.0.2.22", platform="c9800")
+    controller = client.post("/devices", json=ap_device).json()["id"]
+    dispatched = hub.exchange(identity, EMPTY)["poll"]
+    assert dispatched["address"] == ap_device["address"]
+    report = asyncio.run(connector.perform("poll", dispatched))
+    assert report["result"]["status"] == "online"
+    assert not hub.exchange(identity, {"poll": report, "check": None})
+    inventory = client.get("/inventory")
+    assert "_ap_reports" not in inventory.text
+    ap = report["result"]["access_points"][0]["id"]
+    private = client.get(f"/devices/{controller}/access-points/{ap}").json()
+    assert private["ssids"] == ["Lab WiFi", "Unused network"]
+    assert len(private["clients"][0]["id"]) == 32
+
+
+def test_edge_scope(monkeypatch):
+    import connector
+
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/25")
+    assert (
+        asyncio.run(connector.execute("poll", {"address": "192.0.2.190"}))["reason"]
+        == "Outside permitted ranges"
+    )

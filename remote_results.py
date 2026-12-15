@@ -1,0 +1,141 @@
+"""Only normalized observations cross the connector boundary. Reject unknown keys."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+import routing
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        str_max_length=512,
+        hide_input_in_errors=True,
+        allow_inf_nan=False,
+    )
+
+
+class Identity(Record):
+    status: Literal["online", "partial", "error"]
+    reason: str | None = None
+    model: str | None = None
+    hostname: str | None = None
+    serial: str | None = None
+    release: str | None = None
+
+
+class Port(Record):
+    port: str
+    state: str
+    speed: str | int | None
+    vlan: str | int | None
+    description: str | None
+
+
+class Switch(Identity):
+    ports: list[Port] | None = None
+
+
+APId = Annotated[str, Field(pattern=r"^[a-f0-9]{24}$")]
+
+
+class AccessPoint(Record):
+    id: APId | None
+    name: str | None
+    address: str | None
+    joined: bool | None
+
+
+class Event(Record):
+    stamp: int
+    ap_name: str
+
+
+class Station(Record):
+    mac: str = Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
+    ssid: str | None
+    slot: int | None
+    channel: int | None
+    rssi: int | None
+    hostname: str | None
+    ip: str | None
+    mobility: list[Event] | None
+
+
+class Radio(Record):
+    slot: int
+    band: str | None
+    channel: int | None
+    utilization: int | None
+
+
+class Report(Record):
+    clients: list[Station] | None
+    radios: list[Radio] | None
+    ssids: list[str] | None
+
+
+class Controller(Identity):
+    ports: None = None
+    joined_aps: int | None = None
+    clients: int | None = None
+    access_points: list[AccessPoint] | None = None
+    reports: dict[APId, Report] = Field(default_factory=dict, alias="_ap_reports")
+
+
+class Route(Record):
+    vrf: str
+    prefix: str
+    next_hop: str | None
+    interface: str | None
+    protocol: str
+    distance: int | None
+    metric: int | None
+
+
+class Peer(Record):
+    vrf: str
+    protocol: str
+    peer: str
+    state: str
+    interface: str | None
+    asn: str | int | None
+    prefixes: int | None
+
+
+def normalize(payload, platform, *, routing_enabled=False):
+    if not isinstance(payload, dict):
+        raise TypeError()
+    if platform == "c9800":
+        controller = Controller.model_validate(payload)
+        if not controller.reports.keys() <= {
+            ap.id for ap in controller.access_points or []
+        }:
+            raise ValueError()
+        return controller.model_dump(by_alias=True, exclude_unset=True)
+    sample = dict(payload)
+    tables = sample.pop("_routing", None)
+    result = Switch.model_validate(sample).model_dump(exclude_unset=True)
+    if tables:
+        if (
+            not routing_enabled
+            or not isinstance(tables, dict)
+            or tables.keys() != routing.profile(platform, result.get("release")).keys()
+        ):
+            raise ValueError()
+        parsed: dict = {}
+        for key, rows in tables.items():
+            model = Route if key in routing.TABLES else Peer
+            if rows is not None and (
+                not isinstance(rows, list) or len(rows) > routing.MAX_ROWS
+            ):
+                raise ValueError()
+            parsed[key] = (
+                None
+                if rows is None
+                else [model.model_validate(row).model_dump() for row in rows]
+            )
+        result["_routing"] = parsed
+    return result

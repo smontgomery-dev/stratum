@@ -266,6 +266,37 @@
       </div>
     </form>
   </dialog>
+  <dialog id="connectors" aria-labelledby="connector-title">
+    <div class="dialog-head">
+      <h2 id="connector-title">Remote connectors</h2>
+      <button type="button" class="icon" data-close aria-label="Close connectors"><i data-icon="close"></i></button>
+    </div>
+    <p id="connector-site"></p>
+    <div class="connector-path">
+      <span><i data-icon="building"></i>Remote site</span>
+      <span><i data-icon="lock"></i>TCP 443</span>
+      <span><i data-icon="switch"></i>Stratum hub</span>
+    </div>
+    <p id="connector-help">Loading site assignment…</p>
+    <div id="connector-list"></div>
+    <section id="connector-code" hidden>
+      <label for="pairing-code">One-time pairing code</label>
+      <div><input readonly spellcheck="false" id="pairing-code" autocomplete="off"><button id="copy-code">Copy</button></div>
+      <small id="pairing-help"></small>
+    </section>
+    <form id="pair-connector" hidden>
+      <label for="connector-name">Connector name</label>
+      <div>
+        <input id="connector-name" required maxlength="64" autocomplete="off" placeholder="branch-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens">
+        <button id="issue-code" class="primary">Create pairing code</button>
+      </div>
+    </form>
+    <div id="connector-error" class="alert" role="alert" hidden></div>
+    <div class="actions">
+      <button id="restore-worker" hidden>Restore polling worker</button>
+      <button data-close>Done</button>
+    </div>
+  </dialog>
   <dialog id="manage" aria-labelledby="manage-title">
     <form id="editor" method="post">
       <div class="dialog-head"><h2 id="manage-title"></h2><button type="button" class="icon" aria-label="Close editor" data-close><i data-icon="close"></i></button></div>

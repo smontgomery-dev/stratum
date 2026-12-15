@@ -2,6 +2,7 @@
 !*.py
 !*.sql
 !requirements.txt
+!requirements-connector.txt
 !index.html
 !style.css
 !app.js

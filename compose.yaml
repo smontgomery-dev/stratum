@@ -32,5 +32,19 @@ services:
     depends_on:
       api:
         condition: service_healthy
+  hub:
+    profiles: ["connectors"]
+    build: .
+    restart: unless-stopped
+    command: ["python", "connector_hub.py"]
+    environment:
+      <<: *common
+      CONNECTOR_TLS: /hub-tls
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+    ports: ["${CONNECTOR_BIND:-0.0.0.0}:443:8443"]
+    volumes: ["data:/state", "./connector-secrets/hub:/hub-tls:ro"]
+    depends_on:
+      api:
+        condition: service_healthy
 volumes:
   data: {}

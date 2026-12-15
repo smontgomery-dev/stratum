@@ -1,0 +1,192 @@
+"""Outbound-only site service. No web server, database, installation key or shell."""
+
+import asyncio
+import json
+import logging
+import os
+import random
+import re
+import socket
+import ssl
+import weakref
+from contextlib import asynccontextmanager
+from ipaddress import IPv4Network
+from pathlib import Path
+
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, WebSocketException
+
+from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
+from drivers import ConnectionMonitor, observe, permitted
+
+PERIOD = 1.5
+PORT = 443
+
+
+async def execute(kind, job):
+    try:
+        address = job["address"]
+        if not permitted(address):
+            return {"status": "error", "reason": "Outside permitted ranges"}
+        account = [job["username"], job["password"]]
+        if kind == "check":
+            monitor = ConnectionMonitor(job["platform"])
+            return await asyncio.wait_for(monitor.collect(address, *account), 14)
+        return await observe(
+            job["platform"],
+            address,
+            account,
+            job["routing"] and os.getenv("STRATUM_ROUTING") == "1",
+        )
+    except Exception:  # noqa: BLE001 - never send vendor responses or exception text to the hub
+        return {"status": "error", "reason": "Monitoring unavailable"}
+
+
+async def perform(kind, job):
+    result = await execute(kind, job)
+    if len(json.dumps(result)) > MAX_RESULT - 16384:
+        result = {
+            "status": "error",
+            "reason": "Observation exceeds the connector size limit",
+        }
+    return {"id": job["id"], "result": result}
+
+
+def expire(pending, kind, reference):
+    # A prolonged outage must not retain site observations indefinitely.
+    task = pending.get(kind)
+    if task and task is reference():
+        task.cancel()
+        del pending[kind]
+
+
+@asynccontextmanager
+async def outbound(host, port, context):
+    # A preconnected socket fixes the destination, including during HTTP redirects.
+    sock = await asyncio.to_thread(socket.create_connection, (host, port), 8)
+    try:
+        sock.setblocking(False)
+        async with connect(
+            f"wss://{host}:{port}{PATH}",
+            sock=sock,
+            server_hostname=host,
+            ssl=context,
+            proxy=None,
+            compression=None,
+            logger=WIRE_LOG,
+            open_timeout=10,
+            close_timeout=3,
+            max_size=32768,
+        ) as ws:
+            yield ws
+    finally:
+        sock.close()
+
+
+async def probe(host, folder):
+    """Verify mutual trust and protocol without registering or claiming a job."""
+    async with outbound(host, PORT, tls(folder, server=False)) as ws:
+        await ws.send("probe")
+        if await asyncio.wait_for(ws.recv(), 8) != "ready":
+            raise PermissionError()
+
+
+async def channel(host, port, context, folder, pending, connected, notify):
+    async with outbound(host, port, context) as ws:
+        path = folder / "pairing-code"
+        code = path.read_text(encoding="ascii").strip() if path.is_file() else ""
+        await ws.send(code or "resume")
+        del code
+        if await asyncio.wait_for(ws.recv(), 8) != "paired":
+            raise PermissionError()
+        logging.getLogger(__name__).info(
+            "Connected to the Stratum hub using mutual TLS."
+        )
+        connected.set()
+        notify("connected")
+        while True:
+            # Two independent slots keep enrollment tests responsive during long polls.
+            message = {}
+            for kind in ("poll", "check"):
+                task = pending.get(kind)
+                message[kind] = (
+                    None if task is None else task.result() if task.done() else "busy"
+                )
+            await ws.send(json.dumps(message))
+            jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            for kind, value in message.items():
+                if value != "busy":
+                    pending.pop(kind, None)
+                    if kind in jobs:
+                        pending[kind] = asyncio.create_task(perform(kind, jobs[kind]))
+                        asyncio.get_running_loop().call_later(
+                            60 if kind == "poll" else 22,
+                            expire,
+                            pending,
+                            kind,
+                            weakref.ref(pending[kind]),
+                        )
+            del jobs, message
+            await asyncio.sleep(PERIOD)
+
+
+def validate(host, cidrs):
+    if len(host) > 253 or any(
+        not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+        for part in host.split(".")
+    ):
+        raise ValueError(
+            "Set CONNECTOR_HOST to the hub DNS name without a scheme or port."
+        )
+    networks = [IPv4Network(net.strip()) for net in cidrs.split(",") if net.strip()]
+    if not networks or any(net.prefixlen == 0 for net in networks):
+        raise ValueError("Set MANAGEMENT_CIDRS to explicit site networks.")
+    return ",".join(map(str, networks))
+
+
+async def run(host, folder, *, port=PORT, notify=lambda state: None):
+    validate(host, os.getenv("MANAGEMENT_CIDRS", ""))
+    context = tls(folder, server=False)
+    pending: dict[str, asyncio.Task] = {}
+    delay = 1
+    try:
+        while True:
+            connected = asyncio.Event()
+            try:
+                await channel(host, port, context, folder, pending, connected, notify)
+            except ConnectionClosed as error:
+                notify(
+                    "rejected" if error.rcvd and error.rcvd.code == 1008 else "retrying"
+                )
+                logging.getLogger(__name__).warning(
+                    "Hub closed the connection. Check the pairing and service status."
+                )
+            except ssl.SSLCertVerificationError:
+                notify("certificate")
+                logging.getLogger(__name__).warning(
+                    "Hub certificate verification failed. Check DNS, clock and CA."
+                )
+            except (OSError, WebSocketException, ValueError, TimeoutError):
+                notify("retrying")
+                logging.getLogger(__name__).warning(
+                    "Link unavailable. Check TCP 443, certificates and pairing. Retrying."
+                )
+            if connected.is_set():
+                delay = 1
+            await asyncio.sleep(delay + random.random())
+            delay = min(30, delay * 2)
+    finally:
+        for task in pending.values():
+            task.cancel()
+        await asyncio.gather(*pending.values(), return_exceptions=True)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.WARNING)
+    logging.getLogger(__name__).setLevel(logging.INFO)
+    asyncio.run(
+        run(
+            os.getenv("CONNECTOR_HOST", ""),
+            Path(os.getenv("CONNECTOR_TLS", "connector-secrets/site")),
+        )
+    )

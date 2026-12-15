@@ -89,7 +89,7 @@ Develop the platform incrementally using production-quality implementation stand
 - Advanced analytics.
 - Compliance.
 - Reports.
-- Distributed collectors.
+- Verify the [remote monitoring connector](docs/connectors.md) across a real lab WAN. Exercise certificate rotation, redundant connectors under load, prolonged partitions, large controller reports and upgrades. Evaluate durable buffering and separately authorized automation after isolation review.
 
 ## Phase 8: Enterprise Scalability
 

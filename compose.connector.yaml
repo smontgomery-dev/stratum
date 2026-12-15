@@ -1,0 +1,20 @@
+name: stratum-site
+services:
+  connector:
+    build:
+      context: .
+      dockerfile: Dockerfile.connector
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CONNECTOR_HOST: ${CONNECTOR_HOST:?Set the hub DNS name}
+      CONNECTOR_TLS: /site-tls
+      MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:?Assign only this site's management ranges}
+      DEVICE_CA: ${DEVICE_CA:-}
+      DEVICE_KNOWN_HOSTS: /trust/known_hosts
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+    volumes:
+      - ./connector-secrets/site:/site-tls:ro
+      - ./trust:/trust:ro

@@ -1,0 +1,218 @@
+"""Windows SCM host and installation-local connector configuration."""
+
+import asyncio
+import ctypes
+import json
+import logging
+import os
+import re
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+import servicemanager
+import win32security
+import win32service
+import win32serviceutil
+
+import connector
+from connector_link import tls
+
+SERVICE = "StratumSiteConnector"
+DISPLAY = "Stratum Site Connector"
+HOME = (
+    Path(sys.executable).parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
+SETTINGS = HOME / "Site"
+REQUIRED = ("ca.pem", "cert.pem", "key.pem")
+OPTIONAL = ("devices.pem", "known_hosts")
+PROFILE = "connection.json"
+
+
+def secure(path, sid, extra=""):
+    """Only Administrators, SYSTEM and this service can read copied material."""
+    inherit = "OICI" if path.is_dir() else ""
+    acl = f"D:P(A;{inherit};FA;;;SY)(A;{inherit};FA;;;BA)(A;{inherit};FRFX{extra};;;{sid})"
+    sd = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(acl, 1)
+    win32security.SetNamedSecurityInfo(
+        str(path),
+        win32security.SE_FILE_OBJECT,
+        win32security.DACL_SECURITY_INFORMATION
+        | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        sd.GetSecurityDescriptorDacl(),
+        None,
+    )
+
+
+def service_identity():
+    manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+    try:
+        handle = win32service.OpenService(
+            manager, SERVICE, win32service.SERVICE_CHANGE_CONFIG
+        )
+        try:
+            win32service.ChangeServiceConfig2(
+                handle,
+                win32service.SERVICE_CONFIG_SERVICE_SID_INFO,
+                win32service.SERVICE_SID_TYPE_UNRESTRICTED,
+            )
+        finally:
+            win32service.CloseServiceHandle(handle)
+    finally:
+        win32service.CloseServiceHandle(manager)
+    sid, _, _ = win32security.LookupAccountName(None, "NT SERVICE\\" + SERVICE)
+    return win32security.ConvertSidToStringSid(sid)
+
+
+def config(root):
+    return json.loads((root / PROFILE).read_text(encoding="utf-8"))
+
+
+def check_inputs(host, networks, source, code):
+    ranges = connector.validate(host, networks)
+    if code and not re.fullmatch(r"[a-zA-Z0-9_-]{43}", code):
+        raise ValueError("Invalid pairing code")
+    if any(not (source / name).is_file() for name in REQUIRED):
+        raise FileNotFoundError()
+    tls(source, server=False)
+    return ranges
+
+
+def save(root, sid, host, networks, source, code, routing):
+    """Stage and validate before replacing the last working profile."""
+    ranges = check_inputs(host, networks, source, code)
+    root.mkdir(exist_ok=True)
+    secure(root, sid)
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        stage = Path(temp)
+        for name in REQUIRED + OPTIONAL:
+            path = source / name
+            if path.is_file():
+                (stage / name).write_bytes(path.read_bytes())
+        tls(stage, server=False)
+        data = {"host": host, "networks": ranges, "routing": bool(routing)}
+        (stage / PROFILE).write_text(json.dumps(data), encoding="utf-8")
+        (stage / "status").write_text("connecting", encoding="ascii")
+        for name in (*REQUIRED, *OPTIONAL, PROFILE):
+            if (stage / name).is_file():
+                secure(stage / name, sid)
+        secure(stage / "status", sid, "FW")
+        if code:
+            (stage / "pairing-code").write_text(code, encoding="ascii")
+            secure(stage / "pairing-code", sid, "SD")
+        names = (*REQUIRED, *OPTIONAL, "pairing-code", "status", PROFILE)
+        previous = stage / "previous"
+        previous.mkdir()
+        replaced = []
+        try:
+            for name in names:
+                target = root / name
+                if target.is_file():
+                    target.replace(previous / name)
+                replaced.append(name)
+                if (stage / name).is_file():
+                    (stage / name).replace(target)
+        except OSError:
+            for name in reversed(replaced):
+                (root / name).unlink(missing_ok=True)
+                if (previous / name).is_file():
+                    (previous / name).replace(root / name)
+            raise
+
+
+def state(root, value):
+    if value == "connected":
+        # The code is already invalidated at the hub before this acknowledgement.
+        try:
+            (root / "pairing-code").unlink(missing_ok=True)
+        except OSError:
+            value = "cleanup"
+    try:
+        (root / "status").write_text(value, encoding="ascii")
+    except OSError:
+        logging.getLogger(__name__).warning("Unable to update the local status.")
+
+
+async def work(root):
+    profile = config(root)
+    os.environ["MANAGEMENT_CIDRS"] = profile["networks"]
+    os.environ["STRATUM_ROUTING"] = "1" if profile["routing"] else "0"
+    # Never inherit unrelated device trust paths from the Windows host.
+    for key in ("NX_CA", "DEVICE_CA", "DEVICE_KNOWN_HOSTS"):
+        os.environ.pop(key, None)
+    for key, file in (
+        ("DEVICE_CA", "devices.pem"),
+        ("DEVICE_KNOWN_HOSTS", "known_hosts"),
+    ):
+        if (root / file).is_file():
+            os.environ[key] = str(root / file)
+    state(root, "connecting")
+    await connector.run(profile["host"], root, notify=lambda value: state(root, value))
+
+
+class SiteService(win32serviceutil.ServiceFramework):
+    _svc_name_ = SERVICE
+    _svc_display_name_ = DISPLAY
+
+    def __init__(self, args):
+        super().__init__(args)
+        self.stop = threading.Event()
+        self.loop = None
+        self.task = None
+
+    def SvcStop(self):
+        self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING, waitHint=20000)
+        self.stop.set()
+        if self.loop and self.task and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self.task.cancel)
+
+    SvcShutdown = SvcStop
+
+    async def serve(self):
+        self.loop = asyncio.get_running_loop()
+        self.task = asyncio.create_task(work(SETTINGS))
+        if self.stop.is_set():
+            self.task.cancel()
+        try:
+            await self.task
+        except asyncio.CancelledError:
+            state(SETTINGS, "stopped")
+
+    def SvcDoRun(self):
+        if not (SETTINGS / PROFILE).is_file():
+            return
+        try:
+            asyncio.run(self.serve())
+        except Exception:  # noqa: BLE001 - SCM must never receive secrets or vendor exceptions
+            state(SETTINGS, "configuration")
+            servicemanager.LogErrorMsg(
+                "Stratum connector could not start. Check the site settings and certificate files."
+            )
+
+
+def main():
+    if sys.argv[1:] == ["--service"]:
+        servicemanager.Initialize()
+        servicemanager.PrepareToHostSingle(SiteService)
+        servicemanager.StartServiceCtrlDispatcher()
+    elif sys.argv[1:] == ["--foreground"]:
+        # Diagnostic run of exactly the installed profile, without SCM.
+        asyncio.run(work(SETTINGS))
+    elif not sys.argv[1:]:
+        if getattr(sys, "frozen", False) and not ctypes.windll.shell32.IsUserAnAdmin():
+            ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", sys.executable, None, str(HOME), 1
+            )
+            return
+        from site_menu import show
+
+        show()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,226 @@
+"""Optional mTLS listener beside the API. The database and vault stay here."""
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import secrets
+import ssl
+
+from fastapi import HTTPException
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
+
+import connection_checks as checks
+import connectors
+import db
+import poll
+import remote_results
+from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
+from db import now, run
+from drivers import permitted
+
+
+def allowed(remote, address):
+    return (
+        permitted(address)
+        and permitted(address, remote["networks"])
+        and permitted(address, remote["parent"])
+    )
+
+
+def claim_poll(c, remote):
+    row = (
+        run(
+            c,
+            """UPDATE devices SET lease=:lease,until_at=:until,remote_owner=:owner
+        WHERE id=(SELECT id FROM devices WHERE tenant=:t AND site=:s AND collector=:pool
+             AND due<=:now AND until_at<=:now ORDER BY due,id LIMIT 1)
+        AND tenant=:t AND site=:s AND collector=:pool AND until_at<=:now AND due<=:now
+        AND NOT EXISTS (SELECT 1 FROM devices WHERE remote_owner=:owner AND until_at>:now)
+        RETURNING id,address,secret,lease,platform""",
+            t=remote["tenant"],
+            s=remote["site"],
+            pool=remote["collector"],
+            owner=remote["id"],
+            lease=secrets.token_hex(32),
+            until=now() + 60,
+            now=now(),
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return None
+    if not allowed(remote, row["address"]):
+        poll.record(
+            row, {"status": "error", "reason": "Outside permitted ranges"}, connection=c
+        )
+        return None
+    username, password = json.loads(db.vault().decrypt(row["secret"].encode()))
+    return {
+        "id": row["lease"],
+        "platform": row["platform"],
+        "address": row["address"],
+        "username": username,
+        "password": password,
+        "routing": os.getenv("STRATUM_ROUTING") == "1",
+    }
+
+
+def claim_check(c, remote):
+    row = checks.claim(c, remote)
+    if not row:
+        return None
+    try:
+        data = checks.unpack(row, c, remote)
+        if not allowed(remote, data["address"]):
+            raise PermissionError()
+    except (HTTPException, PermissionError):
+        run(
+            c,
+            "UPDATE connection_checks SET result=:r WHERE id=:id",
+            id=row["id"],
+            r=json.dumps(
+                {
+                    "status": "error",
+                    "reason": "Site or access changed. Review the site and address.",
+                }
+            ),
+        )
+        return None
+    # Never forward the Stratum account, session, tenant or vault key.
+    return {
+        "id": row["id"],
+        "platform": data["platform"],
+        "address": data["address"],
+        "username": data["username"],
+        "password": data["password"],
+    }
+
+
+def accept(c, remote, kind, report):
+    token = report["id"]
+    if not isinstance(token, str) or len(token) > 64:
+        raise ValueError()
+    scope = {
+        "t": remote["tenant"],
+        "s": remote["site"],
+        "owner": remote["id"],
+        "token": token,
+        "now": now(),
+    }
+    if kind == "check":
+        identity = remote_results.Identity.model_validate(report["result"])
+        run(
+            c,
+            """UPDATE connection_checks SET result=:r WHERE id=:token AND remote_owner=:owner
+                AND tenant=:t AND site=:s AND expires>:now AND result IS NULL""",
+            r=identity.model_dump_json(exclude_unset=True),
+            **scope,
+        )
+        return
+    device = (
+        run(
+            c,
+            """SELECT id,lease,address,platform FROM devices WHERE lease=:token AND remote_owner=:owner
+        AND tenant=:t AND site=:s AND until_at>:now""",
+            **scope,
+        )
+        .mappings()
+        .first()
+    )
+    if device and allowed(remote, device["address"]):
+        result = remote_results.normalize(
+            report["result"],
+            device["platform"],
+            routing_enabled=os.getenv("STRATUM_ROUTING") == "1",
+        )
+        poll.record(device, result, connection=c)
+
+
+def exchange(identity, message):
+    # Each response acknowledges only after commit. Replayed leases cannot write twice.
+    with db.engine.begin() as c:
+        remote = connectors.heartbeat(c, identity)
+        jobs = {}
+        for kind, claim in (("check", claim_check), ("poll", claim_poll)):
+            slot = message[kind]
+            if slot == "busy":
+                continue
+            if slot is not None:
+                accept(c, remote, kind, slot)
+            job = claim(c, remote)
+            if job:
+                jobs[kind] = job
+        return jobs
+
+
+async def handle(ws):
+    identity = None
+    try:
+        if ws.request.path != PATH:
+            raise PermissionError()
+        peer = ws.transport.get_extra_info("ssl_object")
+        fingerprint = hashlib.sha256(peer.getpeercert(binary_form=True)).hexdigest()
+        expires = ssl.cert_time_to_seconds(peer.getpeercert()["notAfter"])
+        hello = await asyncio.wait_for(ws.recv(), 5)
+        if not isinstance(hello, str) or len(hello) > 128:
+            raise PermissionError()
+        if hello == "probe":
+            # Mutual TLS already succeeded. No registration, lease or metadata.
+            await ws.send("ready")
+            return
+        identity = await asyncio.to_thread(
+            connectors.authenticate, fingerprint, hello if hello != "resume" else ""
+        )
+        await ws.send("paired")
+        while now() < expires:
+            data = await asyncio.wait_for(ws.recv(), 12)
+            jobs = await asyncio.to_thread(exchange, identity, json.loads(data))
+            await ws.send(json.dumps(jobs))
+            del jobs, data
+            await asyncio.sleep(0.15)
+    except (PermissionError, ValueError, TypeError, KeyError, IndexError):
+        await ws.close(1008, "Registration or report rejected")
+    except (ConnectionClosed, TimeoutError):
+        pass
+    except Exception:  # noqa: BLE001 - never log frame contents, database parameters or vendor errors
+        logging.getLogger(__name__).warning(
+            "Connector exchange failed. Check the hub and database."
+        )
+        await ws.close(1011, "Hub unavailable")
+    finally:
+        if identity:
+            await asyncio.to_thread(connectors.disconnect, identity)
+
+
+def listener(host, port, folder):
+    return serve(
+        handle,
+        host,
+        port,
+        ssl=tls(folder, server=True),
+        origins=[None],
+        compression=None,
+        max_size=MAX_RESULT,
+        max_queue=2,
+        open_timeout=7,
+        close_timeout=3,
+        logger=WIRE_LOG,
+    )
+
+
+async def main():
+    db.init()
+    async with listener(
+        os.getenv("HUB_BIND", "0.0.0.0"),
+        int(os.getenv("HUB_PORT", "8443")),
+        os.getenv("CONNECTOR_TLS", "connector-secrets/hub"),
+    ) as hub:
+        await hub.serve_forever()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -4,24 +4,28 @@ import json
 import logging
 import os
 import secrets
+from contextlib import nullcontext
 
-import httpx
+from cryptography.fernet import InvalidToken
 from sqlalchemy import text
 
 import connection_checks
 from db import engine, init, installation_key, now, run, vault
-from drivers import DRIVERS, Monitor, RoutingMonitor
+from drivers import DRIVERS as DRIVERS  # noqa: PLC0414 - public registry shared with the site monitor
+from drivers import Monitor, observe
 
 
 def claim():
     with engine.begin() as c:
         t = now()
         token = secrets.token_hex()
-        return (
+        row = (
             run(
                 c,
-                """UPDATE devices SET lease=:k,until_at=:u WHERE id=(
- SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t ORDER BY due,id LIMIT 1)
+                """UPDATE devices SET remote_owner=NULL,lease=:k,until_at=:u WHERE id=(
+ SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t
+ AND NOT EXISTS (SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site)
+ ORDER BY due,id LIMIT 1)
  AND collector=:pool AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease,platform""",
                 pool=os.getenv("COLLECTOR", "local"),
                 k=token,
@@ -31,9 +35,24 @@ def claim():
             .mappings()
             .first()
         )
+        # A site can be switched to remote while a PostgreSQL worker waits for the row lock.
+        if (
+            row
+            and run(
+                c,
+                """SELECT 1 FROM devices d JOIN remote_sites r ON d.tenant=r.tenant AND d.site=r.site
+            WHERE d.id=:id""",
+                id=row["id"],
+            ).first()
+        ):
+            run(
+                c, "UPDATE devices SET lease=NULL,until_at=0 WHERE id=:id", id=row["id"]
+            )
+            return None
+        return row
 
 
-def record(d, result):
+def record(d, result, *, connection=None):
     t = now()
     result = dict(result, stamp=t)
     details = result.pop("_ap_reports", {})
@@ -74,10 +93,10 @@ def record(d, result):
                 }
             )
     payload = json.dumps(result)
-    with engine.begin() as c:
+    with nullcontext(connection) if connection is not None else engine.begin() as c:
         if run(
             c,
-            "UPDATE devices SET lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
+            "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
             due=t + max(30, int(os.getenv("INTERVAL", "120"))),
             p=payload,
             i=d["id"],
@@ -137,32 +156,19 @@ async def once(driver: Monitor | None = None):
         return False
     try:
         credentials = json.loads(vault().decrypt(d["secret"].encode()))
-        if driver is None:
-            driver = DRIVERS[d["platform"]]()
-        result = await asyncio.wait_for(driver.collect(d["address"], *credentials), 25)
-    except httpx.HTTPStatusError as e:
-        result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
-    except (TimeoutError, httpx.TimeoutException):
-        result = {"status": "error", "reason": "Timeout"}
-    except httpx.RequestError:
-        result = {"status": "error", "reason": "Connection or TLS failure"}
-    except PermissionError:
-        result = {"status": "error", "reason": "Outside permitted ranges"}
-    except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples
+    except (ValueError, TypeError, InvalidToken):
         result = {
             "status": "error",
             "reason": "Check credentials, platform and API support",
         }
-    if (
-        os.getenv("STRATUM_ROUTING") == "1"
-        and d["platform"] != "c9800"
-        and result["status"] in ("online", "partial")
-    ):
-        try:
-            monitor = RoutingMonitor(d["platform"], result.get("release"))
-            result["_routing"] = await monitor.collect(d["address"], *credentials)
-        except Exception:  # noqa: BLE001 - preserve the device poll when optional reads fail
-            logging.getLogger(__name__).warning("Routing observations unavailable")
+    else:
+        result = await observe(
+            d["platform"],
+            d["address"],
+            credentials,
+            os.getenv("STRATUM_ROUTING") == "1",
+            driver,
+        )
     await asyncio.to_thread(record, d, result)
     return True
 
