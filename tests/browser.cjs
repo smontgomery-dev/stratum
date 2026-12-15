@@ -476,6 +476,18 @@ with tempfile.TemporaryDirectory() as folder:
     await page.selectOption('#range','1');
     await page.click('[data-filter=attention]');
     assert.equal(await page.locator('#list tbody tr').count(),3);
+    assert.equal(await page.evaluate(()=>location.hash),'#/devices?org=demo&state=attention');
+    await page.locator('#list tbody tr').first().locator('td').nth(3).click();
+    await page.waitForSelector('#detail[open]');
+    assert.match(await page.evaluate(()=>location.hash),/&device=/);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>!location.hash.includes('device='));
+    await page.reload();
+    await page.click('#demo');
+    await page.waitForSelector('#list tbody tr');
+    assert.equal(await page.locator('#title').innerText(),'Devices');
+    assert.equal(await page.locator('#state').inputValue(),'attention');
+    assert.equal(await page.locator('#list tbody tr').count(),3);
     await page.click('[data-page=dashboard]');
     await page.click('[data-device="0"]');
     await page.waitForSelector('#ports button');

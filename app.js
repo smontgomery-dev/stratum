@@ -51,7 +51,20 @@ const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',i
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
-let tenant = location.protocol === 'file:' ? '' : sessionStorage.getItem('stratum.org') || '';
+// Console state lives in the URL hash so a refresh, a shared link or Back and Forward
+// return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
+const routeKeys = ['org','site','q','state','sort','dir','device','port'];
+function readRoute() {
+  const [path,query=''] = location.hash.replace(/^#\/?/,'').split('?');
+  const params = new URLSearchParams(query);
+  return {page:path,...Object.fromEntries(routeKeys.map(key=>[key,params.get(key) || '']))};
+}
+function setHash(hash,push=false) {
+  try { history[push ? 'pushState' : 'replaceState'](null,'',hash || location.pathname + location.search) } catch {}
+}
+const refreshEvery = 15000;
+let lastSync = 0, failures = 0, nextRefresh = 0;
+let tenant = location.protocol === 'file:' ? '' : readRoute().org || sessionStorage.getItem('stratum.org') || '';
 const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending'};
 let devices = [], admin = false, enrollmentEnabled = false, events = [], page = 'dashboard', selected = '';
 let offset = 0, sort = -1, ascending = true, epoch = 0, graphId = 0, detailId = 0;
@@ -82,6 +95,8 @@ async function api(path, data, signal) {
   }
   if (r.status === 403 && path === 'inventory' && tenant) {
     sessionStorage.removeItem('stratum.org');
+    // Drop an unavailable organization from a shared link so the reload cannot repeat this request.
+    if (readRoute().org) setHash('#/' + readRoute().page);
     location.reload();
     return null;
   }
@@ -154,7 +169,7 @@ $('login').onsubmit = async e => {
   }
 };
 $('logout').onclick = async () => {
-  try { await api('logout',{}); location.reload() }
+  try { await api('logout',{}); setHash(''); location.reload() }
   catch (e) {message('warning',e.message)}
 };
 function showConsole(result) {
@@ -174,7 +189,8 @@ function showConsole(result) {
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
   setDevices(result.devices);
   window.reloadVpc?.();
-  navigate('dashboard');
+  if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
+  applyRoute();
 }
 function setDevices(data) {
   devices = data;
@@ -187,8 +203,10 @@ function setDevices(data) {
   $('site').value = sites.includes(site) ? site : '';
   $('sites').replaceChildren(...sites.map(s => new Option(s,s)));
   $('count').textContent = scoped().length;
-  $('updated').className = 'live';
-  $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  lastSync = Date.now();
+  nextRefresh = lastSync + refreshEvery;
+  failures = 0;
+  freshness();
 }
 function scoped() {
   return devices.filter(d => !$('site').value || d.site === $('site').value);
@@ -378,6 +396,7 @@ function drawTable() {
         escapeText(platforms[d.platform]),escapeText(d.latest.model),escapeText(d.latest.release),lastPoll(d)];
     }
   }
+  if (sort >= headers.length) sort = -1;
   if (q) rows = rows.filter(row=>values(row).join(' ').toLowerCase().includes(q));
   if (sort >= 0) rows = [...rows].sort((a,b) => (ascending ? 1 : -1) *
     collator.compare(values(a)[sort] ?? '',values(b)[sort] ?? ''));
@@ -403,7 +422,7 @@ function drawTable() {
     $('list').firstChild.scrollLeft = scroll;
   } else if (state || q) {
     $('list').innerHTML = empty('search','No results','Try a different search or status.','<button id="clear">Clear filters</button>');
-    $('clear').onclick = () => { $('state').value = $('search').value = '';drawTable() };
+    $('clear').onclick = () => { $('state').value = $('search').value = '';drawTable();writeRoute() };
   } else if (page === 'wireless') {
     $('list').innerHTML = empty('wifi','No controllers in this view',admin && enrollmentEnabled
       ? 'Add a Cisco Catalyst 9800 to monitor access points and clients.' : 'Controllers will appear here after enrollment.');
@@ -475,13 +494,13 @@ function render() {
   }
   drawTable();
 }
-function navigate(next,filter='') {
+function navigate(next,filter='',view={}) {
   if (!accessible(next)) return;
   page = next;
   offset = 0;
-  sort = -1;
-  ascending = true;
-  $('search').value = '';
+  sort = Number.isInteger(view.sort) ? view.sort : -1;
+  ascending = view.ascending ?? true;
+  $('search').value = view.query || '';
   $('site').disabled = page === 'audit' || directoryPages.includes(page);
   $('site').parentElement.hidden = $('site').disabled;
   const section = page==='aps' ? 'wireless' : page;
@@ -501,13 +520,102 @@ function navigate(next,filter='') {
   const opts = page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',other:'Other states'} : {...labels,attention:'Needs attention'};
   $('state').replaceChildren(new Option('All states',''),...Object.entries(opts).map(([k,v])=>new Option(v,k)));
   $('state').value = filter;
+  if ($('state').selectedIndex < 0) $('state').value = '';
   closeMenu();
   render();
   if (page === 'audit' || page === 'members') sync();
   window.scrollTo(0,0);
+  writeRoute(true);
 }
+let restoring = false;
+function routeHash() {
+  const open = $('detail').open && selected;
+  const values = {org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
+    state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
+    device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : ''};
+  if (['routing',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  const params = new URLSearchParams();
+  for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
+  const query = params.toString();
+  return '#/' + page + (query ? '?' + query : '');
+}
+// Page changes add a history entry. Filters, sorting and the open device replace the current one.
+function writeRoute(push=false) {
+  if (restoring || $('shell').hidden) return;
+  const hash = routeHash();
+  if (hash !== location.hash) setHash(hash,push);
+}
+let switching = '';
+function applyRoute(route=readRoute()) {
+  // Follow a link or history entry for another permitted organization once, then use what the server returned.
+  if (route.org && route.org !== tenant && route.org !== switching &&
+      currentUser.organizations.some(o=>o.id===route.org)) {
+    switching = route.org;
+    return switchTenant(route.org,true);
+  }
+  switching = '';
+  restoring = true;
+  try {
+    const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page : 'dashboard';
+    $('site').value = Array.from($('site').options).some(o=>o.value===route.site) ? route.site : '';
+    $('count').textContent = scoped().length;
+    const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;
+    navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc'});
+    if (route.device && devices.some(d=>d.id===route.device)) inspect(route.device,route.port || undefined);
+    else if ($('detail').open) $('detail').close();
+  } finally {
+    restoring = false;
+  }
+  writeRoute();
+}
+addEventListener('popstate',() => {
+  if (!$('shell').hidden) applyRoute();
+});
+const preview = () => location.protocol === 'file:';
+const isOffline = () => navigator.onLine === false && !preview();
+function elapsed(ms) {
+  const minutes = Math.floor(ms/60000);
+  return minutes < 1 ? 'less than a minute ago' : minutes < 60 ? minutes + ' min ago' :
+    Math.floor(minutes/60) + ' h ago';
+}
+// The heading timestamp says how current the page is. It turns amber once refreshes stop succeeding.
+function freshness() {
+  if (!lastSync) return;
+  const time = new Date(lastSync).toLocaleTimeString();
+  const behind = failures > 0 || isOffline();
+  const text = behind ? `Last updated ${time} · ${elapsed(Date.now()-lastSync)}` : 'Updated ' + time;
+  $('updated').className = behind ? 'behind' : 'live';
+  if ($('updated').textContent !== text) $('updated').textContent = text;
+}
+function connectionWarning(text) {
+  const box = $('warning');
+  const note = document.createElement('span');
+  note.textContent = text;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = 'Retry now';
+  retry.disabled = isOffline();
+  retry.onclick = () => sync();
+  box.replaceChildren(note,retry);
+  box.classList.add('connection');
+  box.hidden = false;
+}
+function clearConnectionWarning() {
+  $('warning').classList.remove('connection');
+  message('warning');
+}
+function showOffline() {
+  if (!isOffline() || $('shell').hidden) return;
+  const since = lastSync ? ' Showing data from ' + new Date(lastSync).toLocaleTimeString() + '.' : '';
+  connectionWarning('You are offline.' + since + ' Stratum refreshes when the connection returns.');
+  freshness();
+}
+addEventListener('offline',showOffline);
+addEventListener('online',() => { if (!$('shell').hidden) sync() });
 async function sync() {
   const id = ++epoch;
+  nextRefresh = Date.now() + refreshEvery;
+  if (isOffline()) return showOffline();
   try {
     const [result, logs, grants] = await Promise.all([api('inventory'),page === 'audit' ? api('audit') : null,
       page === 'members' ? api('members') : null]);
@@ -519,7 +627,7 @@ async function sync() {
     if (grants) members = grants;
     if (logs) events = logs;
     enrollmentEnabled = result.enrollment_enabled;
-    message('warning');
+    clearConnectionWarning();
     setDevices(result.devices);
     window.reloadVpc?.();
     render();
@@ -529,8 +637,14 @@ async function sync() {
   } catch(e) {
     if (id !== epoch) return;
     if ($('ap-panel').open) $('ap-panel').close();
-    $('updated').className = '';
-    message('warning','Refresh failed. Showing the last received data. ' + e.message);
+    if (isOffline()) return showOffline();
+    // Back off to 30, 60 and then 120 seconds so an unavailable server is not polled every 15 seconds.
+    failures++;
+    const wait = Math.min(refreshEvery * 2 ** failures,120000);
+    nextRefresh = Date.now() + wait;
+    freshness();
+    const since = lastSync ? ' Showing data from ' + new Date(lastSync).toLocaleTimeString() + '.' : '';
+    connectionWarning(`Refresh failed.${since} Retrying in ${wait/1000} seconds. ${e.message}`);
   }
 }
 function portLink(p,d) {
@@ -603,6 +717,7 @@ function showPorts(list,history,saved,requested,model) {
     if (selectedIndex<0 || btn?.disabled) {
       delete group.dataset.selected;
       info.textContent = 'Select a port to see link history.';
+      writeRoute();
       return;
     }
     btn?.setAttribute('aria-pressed','true');
@@ -610,6 +725,7 @@ function showPorts(list,history,saved,requested,model) {
     group.dataset.selected = name;
     info.innerHTML = portHistory(list[selectedIndex],history,model);
     if (scroll) info.scrollIntoView({block:'nearest'});
+    writeRoute();
   }
   function filter() {
     const q = search.value.trim().toLowerCase();
@@ -709,6 +825,7 @@ async function inspect(id,requested) {
     $('detail').showModal();
     $('detail').scrollTop = 0;
   }
+  writeRoute();
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
   $('switch-actions').hidden=isController(d);
   $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
@@ -753,7 +870,7 @@ async function inspect(id,requested) {
   }
 }
 let lastInspection = '';
-$('detail').onclose = () => {closeTerminal();faceSize?.disconnect();selected='';detailId++;lastInspection=''};
+$('detail').onclose = () => {closeTerminal();faceSize?.disconnect();selected='';detailId++;lastInspection='';writeRoute()};
 $('poll').onclick = async () => {
   $('poll').disabled = true;
   try { await api('devices/'+selected+'/refresh',{}); await sync() }
@@ -766,10 +883,15 @@ function closeMenu() {
   $('backdrop').hidden = true;
 }
 $('backdrop').onclick = closeMenu;
+const preference = {
+  get: key => { try { return localStorage.getItem('stratum.' + key) } catch { return null } },
+  set: (key,value) => { try { localStorage.setItem('stratum.' + key,value) } catch { /* storage disabled */ } }
+};
+$('shell').classList.toggle('compact',preference.get('rail') === 'compact');
 $('menu').onclick = () => {
   if (matchMedia('(max-width:900px)').matches) {
     $('backdrop').hidden = !$('shell').classList.toggle('open');
-  } else $('shell').classList.toggle('compact');
+  } else preference.set('rail',$('shell').classList.toggle('compact') ? 'compact' : 'full');
 };
 $('noc').onclick = async () => {
   try {
@@ -784,10 +906,11 @@ $('site').onchange = () => {
   offset = 0;
   $('count').textContent = scoped().length;
   render();
+  writeRoute();
 };
-$('search').oninput = $('state').onchange = () => {offset=0;drawTable()};
-$('order').onchange = () => {sort=Number($('order').value);ascending=true;offset=0;drawTable()};
-$('direction').onclick = () => {ascending=!ascending;offset=0;drawTable()};
+$('search').oninput = $('state').onchange = () => {offset=0;drawTable();writeRoute()};
+$('order').onchange = () => {sort=Number($('order').value);ascending=true;offset=0;drawTable();writeRoute()};
+$('direction').onclick = () => {ascending=!ascending;offset=0;drawTable();writeRoute()};
 $('prev').onclick = () => {offset -= pageSize;drawTable()};
 $('next').onclick = () => {offset += pageSize;drawTable()};
 $('shell').addEventListener('click',e => {
@@ -803,7 +926,15 @@ $('shell').addEventListener('click',e => {
     sort = next;
     offset = 0;
     drawTable();
+    writeRoute();
   }
+});
+// The whole row opens the record named in its first cell. Buttons, fields and text selection keep their own behavior.
+document.addEventListener('click',e => {
+  if (e.button !== 0 || e.target.closest('button,a,input,select,textarea,label,summary')) return;
+  const row = e.target.closest('tbody tr');
+  if (!row || getSelection().toString()) return;
+  row.querySelector(':scope > td:first-child button')?.click();
 });
 
 function matches() {
@@ -856,7 +987,12 @@ document.addEventListener('keydown',e => {
   }
 });
 connect();
-setInterval(() => { if (!$('shell').hidden && !document.hidden) sync() },15000);
+// Refresh every 15 seconds while visible. A tab returning from the background refreshes within a second.
+setInterval(() => {
+  if ($('shell').hidden) return;
+  freshness();
+  if (!document.hidden && !isOffline() && Date.now() >= nextRefresh) sync();
+},1000);
 
 function activeOrganization() {
   return currentUser.organizations.find(o=>o.id===currentUser.tenant);
@@ -865,7 +1001,9 @@ function accessible(next) {
   if (next==='audit') return admin;
   return !['organizations','members'].includes(next) || platformAdmin;
 }
-function switchTenant(id) {
+function switchTenant(id,keepRoute=false) {
+  // Choosing another organization starts at its dashboard. A followed link keeps its page and filters.
+  if (!keepRoute) setHash('#/dashboard?org=' + encodeURIComponent(id));
   if (location.protocol==='file:') {
     epoch++;
     $('site').value='';
