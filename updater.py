@@ -189,6 +189,8 @@ class Updater:
                 *args,
             ],
             cwd=str(self.s.repo),
+            # compose.yaml uses ${PWD} for the checkout. Match the host path.
+            env={**os.environ, "PWD": str(self.s.repo)},
             timeout=timeout,
             check=check,
         ).stdout
