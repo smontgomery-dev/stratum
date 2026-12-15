@@ -153,7 +153,7 @@ def package(payload, destination):
             ("SiteRoot", "ProgramFiles64Folder", "STRATUM|Stratum Site Connector"),
         ],
     )
-    m.add_data(db, "Feature", [("Connector", None, TITLE, None, 1, 1, "SiteRoot", 0)])
+    m.add_data(db, "Feature", [("Connector", None, TITLE, None, 1, 1, None, 8)])
     cab = m.CAB("Site.cab")
     folders = {Path("."): "SiteRoot"}
     paths = sorted(payload.rglob("*"), key=lambda p: (len(p.parts), str(p).lower()))

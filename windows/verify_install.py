@@ -32,11 +32,29 @@ def install(action):
         timeout=100,
         check=False,
     )
-    if process.returncode:
-        for line in log.read_text(encoding="utf-16", errors="replace").splitlines():
-            if "error " in line.lower() or "return value 3" in line.lower():
-                print(line[:240])
-        process.check_returncode()
+    raw = log.read_bytes()
+    text = raw.decode(
+        "utf-16" if raw.startswith(b"\xff\xfe") else "mbcs", errors="replace"
+    )
+    for line in text.splitlines():
+        if any(
+            term in line.lower()
+            for term in (
+                "component: servicehost",
+                "feature: connector",
+                "installservices",
+                "op: serviceinstall",
+                "servicecontrol(",
+                "op: servicestop",
+                "op: servicedelete",
+                "installation completed",
+                "installation failed",
+                "skipping action: install",
+                "return value 3",
+            )
+        ):
+            print(line[:320])
+    process.check_returncode()
 
 
 class Installed:
@@ -80,6 +98,14 @@ def main():
     absent()
     install("i")
     try:
+        print(
+            "Service executable present:",
+            (
+                Path(os.environ["ProgramFiles"])
+                / "Stratum Site Connector"
+                / "StratumConnector.exe"
+            ).is_file(),
+        )
         smoke(installed_service=Installed)
     finally:
         install("x")
