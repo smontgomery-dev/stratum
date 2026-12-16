@@ -257,7 +257,9 @@ def test_loopback(client, monkeypatch, tmp_path):
 
                 await wait_for(logged)
                 assert tuple(logged()) == ("link_down", "Eth1/1", pairing["id"])
-                assert not boxes[0].buffer and boxes[0].status()["listening"]["udp"]
+                # The connector drops its copy only after the hub's reply arrives.
+                await wait_for(lambda: not boxes[0].buffer)
+                assert boxes[0].status()["listening"]["udp"]
                 report = next(iter(client.get("/wired").json().values()))
                 assert report["entries"][0]["ip"] == "192.0.2.99"
                 assert "02:00:00:00:00:ab" not in client.get("/inventory").text

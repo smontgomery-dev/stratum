@@ -490,11 +490,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#connectors [data-close]');
     await page.waitForFunction(()=>!document.querySelector('#pairing-code').value);
     await page.click('[data-do=connectors]');
-    await page.waitForSelector('[data-revoke]');
+    await page.waitForSelector('[data-forget]');
     assert.equal(await page.inputValue('#pairing-code'),'');
     await shot('connector-pending');
     page.once('dialog',d=>d.accept());
-    await page.click('[data-revoke]');
+    await page.click('[data-forget]');
     await page.waitForSelector('#restore-worker');
     page.once('dialog',d=>d.accept());
     await page.click('#restore-worker');

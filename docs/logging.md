@@ -100,6 +100,8 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1608 | `connector.update.confirmed` | connector | info | Connector update confirmed |
 | 1609 | `connector.update.rejected` | connector | warning | Connector update rejected |
 | 1610 | `connector.tunnel.unavailable` | connector | warning | Connector tunnel unavailable |
+| 1611 | `connector.uninstall` | connector | info | Site connector uninstall requested |
+| 1612 | `connector.uninstalled` | connector | warning | Site connector uninstalled |
 | 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
 | 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
 | 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |
