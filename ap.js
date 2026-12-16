@@ -11,7 +11,7 @@ const refreshAccessPoint = (() => {
     const level = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
     return `<span class="signal"><svg aria-hidden="true" viewBox="0 0 20 16">
       ${[1,2,3,4].map(i=>`<rect x="${(i-1)*5}" y="${16-i*4}" width="3" height="${i*4}" rx=".8"
-        fill="${i<=level?'currentColor':'#393f48'}"/>`).join('')}</svg>${rssi} dBm</span>`;
+        fill="${i<=level?'currentColor':'var(--border)'}"/>`).join('')}</svg>${rssi} dBm</span>`;
   }
 
   function radioLine(radio) {
@@ -164,7 +164,7 @@ const refreshClient = (() => {
     const time = stamp => new Date(stamp*1000).toLocaleTimeString([], {hourCycle:'h23',hour:'2-digit',minute:'2-digit'});
     let grid = '', lines = '', path = '', previous;
     for (let level=high; level>=low; level-=high-low>80?30:20) {
-      grid += `<path d="M${left} ${y(level)}H${right}" stroke="#303741" stroke-dasharray="3 4"/>
+      grid += `<path d="M${left} ${y(level)}H${right}" stroke="var(--line)" stroke-dasharray="3 4"/>
         <text y="${y(level)+4}">${level}</text>`;
     }
     const ticks = width>440 ? 6 : width>250 ? 3 : 2;
@@ -175,9 +175,9 @@ const refreshClient = (() => {
     function finishLine() {
       if (!previous) return;
       lines += `<path d="${path}V138H${x(previous.first)}Z" fill="url(#signal-fill)"/>
-        <path d="${path}" fill="none" stroke="#43d9a0" stroke-width="2" stroke-linejoin="round"/>`;
+        <path class="signal-segment" d="${path}" fill="none" stroke="var(--green)" stroke-width="2" stroke-linejoin="round"/>`;
       if (previous.first===previous.stamp)
-        lines += `<circle cx="${x(previous.stamp)}" cy="${y(previous.rssi)}" r="3" fill="#43d9a0"/>`;
+        lines += `<circle cx="${x(previous.stamp)}" cy="${y(previous.rssi)}" r="3" fill="var(--green)"/>`;
       previous = null;
       path = '';
     }
@@ -191,11 +191,11 @@ const refreshClient = (() => {
     chart.tabIndex = 0;
     chart.innerHTML = `<svg viewBox="0 0 ${width} 172" aria-hidden="true">
       <defs><linearGradient id="signal-fill" x1="0" y1="0" x2="0" y2="1">
-        <stop stop-color="#43d9a0" stop-opacity=".23"/><stop offset="1" stop-color="#43d9a0" stop-opacity="0"/>
+        <stop stop-color="var(--green)" stop-opacity=".23"/><stop offset="1" stop-color="var(--green)" stop-opacity="0"/>
       </linearGradient></defs>
-      <g fill="#a4adbc" font-size="11">${grid}</g>${lines}
-      <g id="probe"><path d="M0 7V138" stroke="#9dabbf" stroke-dasharray="3 3"/>
-        <circle r="4.5" fill="#43d9a0" stroke="#14171c" stroke-width="2"/></g>
+      <g fill="var(--muted)" font-size="11">${grid}</g>${lines}
+      <g id="probe"><path d="M0 7V138" stroke="var(--muted)" stroke-dasharray="3 3"/>
+        <circle r="4.5" fill="var(--green)" stroke="var(--panel)" stroke-width="2"/></g>
       </svg>`;
     let active;
     function select(i) {

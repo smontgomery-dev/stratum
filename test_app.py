@@ -108,6 +108,7 @@ def test_web(client):
     js = "".join(
         client.get(p).text
         for p in (
+            "/appearance.js",
             "/app.js",
             "/visuals.js",
             "/ap.js",
@@ -123,6 +124,7 @@ def test_web(client):
         )
     )
     assert client.get("/style.css").status_code == 200
+    assert client.get("/appearance.css").status_code == 200
     refs = set(re.findall(r"\$\('([a-z-]+)'\)", js))
     assert refs <= set(re.findall(r'id="([a-z-]+)"', page.text + js))
     assert client.get("/openapi.json").status_code == 401
@@ -155,6 +157,8 @@ def test_relative_assets(client, monkeypatch, tmp_path):
     assert assets == {
         "./stratum.png",
         "./style.css",
+        "./appearance.js",
+        "./appearance.css",
         "./app.js",
         "./ap.js",
         "./vpc.js",

@@ -184,6 +184,16 @@ def index():
     return home()
 
 
+@app.get("/appearance.js", include_in_schema=False)
+def appearance_script():
+    return FileResponse(ASSETS / "appearance.js", media_type="application/javascript")
+
+
+@app.get("/appearance.css", include_in_schema=False)
+def appearance_styles():
+    return FileResponse(ASSETS / "appearance.css", media_type="text/css")
+
+
 @app.get("/app.js", include_in_schema=False)
 def script():
     return FileResponse(ASSETS / "app.js", media_type="application/javascript")

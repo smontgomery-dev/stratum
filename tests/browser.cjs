@@ -156,6 +156,26 @@ with tempfile.TemporaryDirectory() as folder:
     await page.goto(origin+'/console/');
     await page.waitForSelector('#connection.ready');
     await shot('signin');
+    const theme = async id => {
+      await page.click('[data-theme-choice="'+id+'"]');
+      assert.equal(await page.locator('#appearance [aria-pressed=true]').getAttribute('data-theme-choice'),id);
+    };
+    const currentTheme = () => page.locator('html').getAttribute('data-theme');
+    assert.equal(await currentTheme(),'stratum');
+    await page.emulateMedia({colorScheme:'light'});
+    await page.click('#access .appearance-button');
+    await theme('system');
+    assert.equal(await currentTheme(),'daylight');
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.waitForSelector('html[data-theme=stratum]');
+    await theme('harbor');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await page.waitForSelector('#connection.ready');
+    assert.equal(await currentTheme(),'harbor');
+    await page.click('#access .appearance-button');
+    await theme('stratum');
+    await page.click('#appearance [data-close]');
     assert(await page.evaluate(()=>[...document.fonts].some(f=>f.family==='Inter' && f.status==='loaded')));
     await page.fill('#username','tester');
     await page.fill('#password','wrong');
@@ -551,7 +571,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.innerText('#title'),'Organizations');
     assert.equal(await page.locator('#directory .org-table tbody tr').count(),3);
     assert.match(await page.locator('#directory tr',{hasText:'Residential'}).innerText(),/Needs attention[\s\S]*Residential/);
+    assert(await page.isVisible('header #scope-bar #choose-org'));
+    assert(await page.isVisible('header #scope-bar #choose-site'));
     await shot('organizations-list');
+    assert.equal(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollTop),0);
+    assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
+      b.title && b.querySelector('.object-icon path'))));
     // The current organization opens its overview: every site with its health.
     await page.click('#directory [data-org="demo"].org-link');
     await page.waitForSelector('#directory .org-link[data-site="Central DC"]');
@@ -635,9 +660,28 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#site option:not([hidden])').count(),3);
     await page.click('#menu');
     assert(await page.isVisible('#tenant'));
+    assert(await page.isVisible('#sidebar #scope-bar #choose-site'));
+    assert(await page.locator('#scope-bar').evaluate(el=>el.scrollWidth<=el.clientWidth));
     await chooseScope('site','Central DC');
     await page.click('#menu');
     await shot('dashboard');
+    await page.click('header .appearance-button');
+    const palettes = new Set();
+    for (const id of ['daylight','midnight','sage','violet','sand','harbor','stratum']) {
+      await theme(id);
+      assert.equal(await currentTheme(),id);
+      palettes.add(await page.locator('header').evaluate(el=>getComputedStyle(el).backgroundColor));
+      await fit();
+    }
+    assert.equal(palettes.size,7);
+    await page.keyboard.press('Escape');
+    await page.click('[data-more=network] summary');
+    assert.equal(await page.isVisible('#sidebar [data-page=devices]'),false);
+    await page.click('#menu');
+    assert(await page.isVisible('#sidebar [data-page=devices]'));
+    await page.click('#menu');
+    assert.equal(await page.isVisible('#sidebar [data-page=devices]'),false);
+    await page.click('[data-more=network] summary');
     await page.click('#chart-type');
     await page.waitForSelector('.chart rect.online');
     await page.click('#chart-type');
@@ -776,7 +820,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.notEqual(current,await page.locator('#signal-readout').innerText());
     await page.click('#signal-range [data-hours="24"]');
     assert.equal(await page.locator('#signal-range [aria-pressed=true]').innerText(),'24h');
-    assert.equal(await page.locator('#signal-chart path[stroke="#43d9a0"]').count(),2);
+    assert.equal(await page.locator('#signal-chart .signal-segment').count(),2);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#client-search').inputValue(),'192.0.2.100');
     await page.fill('#client-search','');

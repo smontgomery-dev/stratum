@@ -13,7 +13,7 @@ const wirelessClients = (() => {
     if (!Number.isInteger(rssi)) return '<span class="no-reading">—</span>';
     const level = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
     return `<span class="signal ${quality(rssi)}"><svg aria-hidden="true" viewBox="0 0 20 16">
-      ${[1,2,3,4].map(i=>`<rect x="${(i-1)*5}" y="${16-i*4}" width="3" height="${i*4}" rx=".8" fill="${i<=level?'currentColor':'#393f48'}"/>`).join('')}</svg>${rssi} dBm</span>`;
+      ${[1,2,3,4].map(i=>`<rect x="${(i-1)*5}" y="${16-i*4}" width="3" height="${i*4}" rx=".8" fill="${i<=level?'currentColor':'var(--border)'}"/>`).join('')}</svg>${rssi} dBm</span>`;
   }
   const controllers = () => scoped().filter(isController);
   const scopeKey = () => JSON.stringify([tenant,$('site').value,controllers().map(d=>d.id+':'+d.latest.stamp)]);

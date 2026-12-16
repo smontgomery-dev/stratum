@@ -2,6 +2,9 @@
 
 const $ = id => document.getElementById(id);
 const icons = {
+  palette:'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.4A2.2 2.2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4-4-8-9-8z M7 12h.15M10 8h.15M15 8h.15',
+  desktop:'M3 4h18v13H3zM12 17v3m-4 0h8',
+  spark:'M10 3l2.6 6.4L19 12l-6.4 2.6L10 21l-2.6-6.4L1 12l6.4-2.6ZM19 3v5m-2.5-2.5h5',
   routing: 'M3 3h6v6H3zM15 15h6v6h-6zM15 3h6v6h-6zM3 15h6v6H3zM6 9v6m12-6v6M9 6h6M9 18h6',
   console: 'M3 4h18v16H3zM6 9l3 3-3 3m6 0h5',
   configure:'M4 6h5m4 0h7M4 18h11m4 0h1M4 12h1m4 0h11M9 4h4v4H9zM5 10h4v4H5zm10 6h4v4h-4z',
@@ -50,6 +53,40 @@ const icons = {
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   guide: 'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zm0 15a2 2 0 0 0 2 2h13v-4M8 7l2 2-2 2m4 0h3'
 };
+// Small filled object symbols for navigation and inventory. Keep action icons outlined.
+const navigationIcons = {
+  dashboard: '<path d="M1 1h6v7H1zm8 0h6v4H9zm0 6h6v8H9z"/><path class="leaf" d="M1 10h6v5H1z"/>',
+  organizations: '<path d="M1 2h8v13H1z"/><path class="steel" d="M10 5h5v10h-5z"/><path class="cut" d="M3 4h1v2H3zm3 0h1v2H6zM3 8h1v2H3zm3 0h1v2H6zm-2 4h2v3H4zm8-5h1v2h-1zm0 4h1v2h-1z"/>',
+  locations: '<path class="leaf" d="M2 6a6 6 0 0 1 12 0q0 4-6 10Q2 10 2 6"/><circle class="cut" cx="8" cy="6" r="2.5"/>',
+  monitoring: '<rect x="1" y="1" width="14" height="11" rx="2"/><path class="steel" d="M5 13h6v2H5z"/><path class="wire cut" d="M3 7h2l2-3 2 5 2-3h2"/>',
+  noc: '<path class="steel wire" d="M1.5 2v12h13"/><path d="M4 7h2.5v5H4zm8-4h2.5v9H12z"/><path class="leaf" d="M8 5h2.5v7H8z"/>',
+  recommendations: '<path class="gold" d="M3 6a5 5 0 1 1 10 0c0 3-3 3-3 6H6C6 9 3 9 3 6"/><path class="steel" d="M6 13h4v2H6z"/><path class="wire cut" d="M5.5 6Q6 3.5 8 3.5"/>',
+  devices: '<rect class="steel" x="0" y="3" width="16" height="10" rx="2"/><path d="M1 4h14v4H1z"/><path class="cut" d="M2 5h2v2H2zm3 0h2v2H5zm3 0h2v2H8zm3 0h2v2h-2z"/><path class="led" d="M2 9h2v2H2zm3 0h2v2H5z"/>',
+  interfaces: '<rect class="steel" x="1" y="2" width="14" height="12" rx="1.5"/><path class="cut" d="M3 5h3V4h4v1h3v7H3z"/><path d="M4 6h8v5H4z"/><path class="led" d="M5 9h1v2H5zm2 0h1v2H7zm2 0h1v2H9z"/>',
+  wireless: '<path class="wire radio" d="M1 5q7-6 14 0M3.5 8q4.5-4 9 0M6 11q2-2 4 0"/><circle class="leaf" cx="8" cy="14" r="1.5"/>',
+  wired: '<path class="steel" d="M5 0h2v4H5zm4 0h2v4H9zM7 11h2v5H7z"/><path class="leaf" d="M3 5h10v3a5 5 0 1 1-10 0z"/><path class="cut" d="M5 7h6v1H5z"/>',
+  routing: '<circle cx="8" cy="8" r="7.5"/><path class="wire cut" d="M4 6h8l-2-2m2 6H4l2 2"/>',
+  diagram: '<path class="wire steel" d="M8 5v3m-5 3V8h10v3"/><path d="M5 1h6v5H5z"/><path class="leaf" d="M0 10h6v5H0zm10 0h6v5h-6z"/>',
+  wizards: '<path d="M1 13 10 4l2 2-9 9z"/><path class="gold" d="M12 0l1.2 3L16 4l-2.8 1L12 8l-1-3-3-1 3-1zM4 1l1 2 2 1-2 1-1 2-1-2-2-1 2-1zm8 8 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
+  commands: '<rect class="steel" x="0" y="2" width="16" height="12" rx="2"/><path class="wire led" d="m3 5 3 3-3 3m5 0h4"/>',
+  syslog: '<path class="steel" d="M2 1h12v14H2z"/><path class="wire cut" d="M7 5h5M7 8h5M7 11h5"/><path class="led" d="M4 4h2v2H4zm0 3h2v2H4zm0 3h2v2H4z"/>',
+  backups: '<path class="gold" d="M1 2h5l2 2h7v10H1z"/><path class="wire cut" d="M8 12V6L5.5 8.5M8 6l2.5 2.5"/>',
+  alerts: '<path class="gold" d="M1 12c4-4 0-9 6-10V0h2v2c6 1 2 6 6 10z"/><path class="steel" d="M6 13h4a2 2 0 0 1-4 0"/>',
+  compliance: '<path class="leaf" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="wire cut" d="m5 8 2 2 4-5"/>',
+  offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
+  health: '<path class="leaf" d="M8 15C-8 4 5-2 8 4c3-6 16 0 0 11"/><path class="wire cut" d="M3 8h3l1-2 2 4 1-2h3"/>',
+  inventory: '<path class="gold" d="m1 4 7-4 7 4-7 4zM1 5.5l6.5 3.7V16L1 12z"/><path class="steel" d="M15 5.5 9 9v7l6-4z"/>',
+  firmware: '<path class="wire steel" d="M5 1v14M8 1v14M11 1v14M1 5h14M1 8h14M1 11h14"/><path class="leaf" d="M3 3h10v10H3z"/><path class="cut" d="M6 6h4v4H6z"/>',
+  site: '<path class="wire steel" d="M1 4h14M1 8h14M1 12h14"/><circle cx="5" cy="4" r="2.3"/><circle class="leaf" cx="11" cy="8" r="2.3"/><circle cx="6" cy="12" r="2.3"/>',
+  members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
+  audit: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M8 4v4l3 2"/>',
+  events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
+  settings: '<path class="steel" fill-rule="evenodd" d="M6 0h4v2l2 1 2-1 2 4-2 1v2l2 1-2 4-2-1-2 1v2H6v-2l-2-1-2 1-2-4 2-1V7L0 6l2-4 2 1 2-1zm2 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8"/><circle cx="8" cy="8" r="2.5"/>'
+};
+function objectIcon(name) {
+  return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}</svg>`;
+}
+document.querySelectorAll('[data-nav-icon]').forEach(el => el.outerHTML = objectIcon(el.dataset.navIcon));
 function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
 }
@@ -67,7 +104,7 @@ const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',i
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
-// works on the one site chosen at the top of the sidebar.
+// works on the one site chosen in the site selector.
 const orgPages = ['organizations','locations','health','inventory','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
@@ -252,12 +289,7 @@ function showConsole(result) {
   document.querySelectorAll('nav .nav-group').forEach(g=>g.hidden=![...g.querySelectorAll('button[data-page]')].some(b=>!b.hidden));
   const orgs = currentUser.organizations.filter(o=>o.access!=='none').length;
   $('org-count').textContent = orgs > 1 ? orgs : '';
-  // A More list with nothing the user may open is left out, and lists remember being open.
-  document.querySelectorAll('.nav-more').forEach(more=>{
-    more.hidden = ![...more.querySelectorAll('button')].some(b=>!b.hidden);
-    if (preference.get('more-'+more.dataset.more)==='open') more.open = true;
-    more.ontoggle = () => preference.set('more-'+more.dataset.more,more.open ? 'open' : 'closed');
-  });
+  layoutNavigation();
   setDevices(result.devices);
   window.reloadVpc?.(); window.refreshChanges?.();
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
@@ -281,7 +313,6 @@ function setDevices(data) {
   whole.hidden = true;
   $('site').replaceChildren(whole,...sites.map(s=>new Option(s,s)));
   $('site').value = orgPage(page) ? '' : pickSite($('site').value);
-  $('site-heading').textContent = 'Site' + ($('site').value ? ' · ' + $('site').value : '');
   $('sites').replaceChildren(...sites.map(s => new Option(s,s)));
   $('count').textContent = scoped().length;
   lastSync = Date.now();
@@ -335,7 +366,7 @@ function overview() {
   });
   $('distribution').innerHTML = `<div class="ring">
     <svg viewBox="0 0 120 120" fill="none" stroke-width="10" aria-hidden="true">
-    <circle cx="60" cy="60" r="50" stroke="#272c34"/>${arcs.join('')}</svg>
+    <circle cx="60" cy="60" r="50" stroke="var(--line)"/>${arcs.join('')}</svg>
     <div><strong>${rows.length ? Math.round(100*count.online/rows.length)+'%' : '—'}</strong><small>Online</small></div></div>
     <div id="breakdown">${states.map(([key,n]) => `<button data-filter="${key}">${badge(key)}<b>${n}</b></button>`).join('')}</div>`;
 }
@@ -405,7 +436,7 @@ function linkBadge(p,model) {
   return `<span class="port-status">${switchFace.symbol(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
 }
 function deviceLink(d) {
-  return `<button data-device="${escapeText(d.id)}">${icon(isController(d)?'wifi':'switch')}<span>${escapeText(d.name)}</span></button>`;
+  return `<button data-device="${escapeText(d.id)}">${objectIcon(isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span></button>`;
 }
 function apState(p) {
   return p.joined===true ? 'joined' : p.joined===false ? 'unjoined' : 'unknown';
@@ -620,7 +651,6 @@ function navigate(next,filter='',view={}) {
     $('site').value = pickSite($('site').value);
   }
   $('site').parentElement.hidden = $('site').disabled;
-  $('site-heading').textContent = 'Site' + ($('site').value ? ' · ' + $('site').value : '');
   const section = page==='aps' || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
@@ -629,8 +659,7 @@ function navigate(next,filter='',view={}) {
     if (b.dataset.page === section) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   });
-  // A tucked-away page opens its More list so the sidebar always shows where you are.
-  document.querySelector('nav button.active')?.closest('.nav-more')?.setAttribute('open','');
+  revealPage();
   // The title text keeps the section on wireless tabs, such as Wireless clients.
   if (page==='clients') $('title').textContent = titles.clients;
   const tableNames = {dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points'};
@@ -1083,17 +1112,54 @@ document.querySelectorAll('[data-close]').forEach(button => button.onclick = () 
 function closeMenu() {
   $('shell').classList.remove('open');
   $('backdrop').hidden = true;
+  if (mobileNavigation.matches) $('menu').setAttribute('aria-expanded','false');
 }
 $('backdrop').onclick = closeMenu;
 const preference = {
   get: key => { try { return localStorage.getItem('stratum.' + key) } catch { return null } },
   set: (key,value) => { try { localStorage.setItem('stratum.' + key,value) } catch { /* storage disabled */ } }
 };
+const mobileNavigation=matchMedia('(max-width:900px)');
+const groups=[...document.querySelectorAll('#sidebar .nav-group')];
+function revealPage(){
+  const item=document.querySelector('#sidebar [aria-current="page"]');
+  const group=item?.closest('.nav-group');
+  if(!group)return;
+  group.open=true;
+  const scroller=group.parentElement;
+  const bounds=scroller.getBoundingClientRect(),box=item.getBoundingClientRect();
+  if(box.top<bounds.top||box.bottom>bounds.bottom){
+    scroller.scrollTop+=box.top-bounds.top-scroller.clientHeight/3;
+  }
+}
+function layoutNavigation(){
+  const slim=!mobileNavigation.matches && $('shell').classList.contains('compact');
+  const expanded=!mobileNavigation.matches&&!slim;
+  const anchor=expanded?$('menu'):document.querySelector('#sidebar .brand');
+  if(anchor.nextElementSibling!==$('scope-bar'))anchor.after($('scope-bar'));
+  $('menu').setAttribute('aria-expanded',String(expanded || $('shell').classList.contains('open')));
+  for(const group of groups){
+    const saved=preference.get('more-'+group.dataset.more);
+    group.open=slim || (saved ? saved==='open' : group.dataset.more!=='ops');
+  }
+  revealPage();
+}
+for(const group of groups){
+  group.querySelector('summary').addEventListener('click',()=>{
+    preference.set('more-'+group.dataset.more,group.open?'closed':'open');
+  });
+}
+mobileNavigation.addEventListener('change',()=>{ closeMenu();layoutNavigation() });
 $('shell').classList.toggle('compact',preference.get('rail') === 'compact');
 $('menu').onclick = () => {
   if (matchMedia('(max-width:900px)').matches) {
     $('backdrop').hidden = !$('shell').classList.toggle('open');
-  } else preference.set('rail',$('shell').classList.toggle('compact') ? 'compact' : 'full');
+    $('menu').setAttribute('aria-expanded',String(!$('backdrop').hidden));
+    if(!$('backdrop').hidden)revealPage();
+  } else {
+    preference.set('rail',$('shell').classList.toggle('compact') ? 'compact' : 'full');
+    layoutNavigation();
+  }
 };
 $('noc').onclick = async () => {
   try {
@@ -1106,7 +1172,6 @@ $('reload').onclick = sync;
 $('range').onchange = activity;
 $('site').onchange = () => {
   if ($('site').value) chooseSite($('site').value);
-  $('site-heading').textContent = 'Site' + ($('site').value ? ' · ' + $('site').value : '');
   // Accounts with access to some sites only get each site's data from the server.
   if (currentUser.sites && $('site').value !== currentUser.scope) { writeRoute(); return sync() }
   offset = 0;
@@ -1229,9 +1294,10 @@ const scopePicker=(()=>{
   let sites=true, snapshot='';
   function position() {
     if (!dialog.open) return;
-    const edge=$('sidebar').getBoundingClientRect();
-    dialog.style.left=Math.max(8,Math.min(edge.right+8,innerWidth-dialog.offsetWidth-8))+'px';
-    dialog.style.top=Math.max(8,Math.min(orgButton.getBoundingClientRect().top,innerHeight-dialog.offsetHeight-8))+'px';
+    const inHeader=$('scope-bar').closest('header');
+    const edge=(inHeader?(sites?siteButton:orgButton):$('sidebar')).getBoundingClientRect();
+    dialog.style.left=Math.max(8,Math.min(inHeader?edge.left:edge.right+8,innerWidth-dialog.offsetWidth-8))+'px';
+    dialog.style.top=Math.max(8,Math.min(inHeader?edge.bottom+8:orgButton.getBoundingClientRect().top,innerHeight-dialog.offsetHeight-8))+'px';
   }
   function draw() {
     const term=query.value.trim().toLowerCase();
@@ -1245,11 +1311,11 @@ const scopePicker=(()=>{
     const rows=options.map(row=>{
       const name=row.name || 'All sites', id=sites?row.name:row.id;
       if (![name,row.location].join(' ').toLowerCase().includes(term)) return '';
-      let sub='',mark=icon('building');
+      let sub='',mark=objectIcon('organizations');
       if (sites && currentUser.sites && id!==currentUser.scope) {
         // Other granted sites load when chosen.
         sub=[row.location,'Site access'].filter(Boolean).join(' · ');
-        mark=icon('pin');
+        mark=objectIcon('locations');
       } else if (sites) {
         const local=id?bySite.get(id)||[]:devices;
         const issues=local.filter(d=>['error','partial','stale'].includes(status(d))).length;
@@ -1408,7 +1474,7 @@ async function drawOrganizations() {
   const body = rows.length ? table(['Status','Organization','Sites','Devices','Online','Attention','Offline','Connectors','Firmware','Administrators','Tags',''],
     rows.map(r=>[
       statusBadge(r.status),
-      `<button class="org-link" data-org="${escapeText(r.id)}">${icon('building')}<span>${escapeText(r.name)}</span></button>`+
+      `<button class="org-link" data-org="${escapeText(r.id)}">${objectIcon('organizations')}<span>${escapeText(r.name)}</span></button>`+
         (r.id===tenant ? ' <span class="tag current">Current</span>' : ''),
       formatCount(r.sites), formatCount(r.devices), formatCount(r.online), formatCount(r.attention), formatCount(r.offline),
       r.connectors ? `${formatCount(r.connected)} of ${formatCount(r.connectors)}` : '—',
@@ -1446,7 +1512,7 @@ function drawOrgOverview() {
     if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
     return [statusBadge(h.state),
-      `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${icon('pin')}<span>${escapeText(s.name)}</span></button>`,
+      `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${objectIcon('locations')}<span>${escapeText(s.name)}</span></button>`,
       escapeText(s.location || '—'), tagChips(s.tags), formatCount(h.local.length), formatCount(h.online), formatCount(h.issues), connector,
       `<span class="row-actions">${actions.join('')}</span>`];
   })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
@@ -1493,8 +1559,8 @@ function drawSiteSettings() {
     ['Your access',escapeText(roleName())]];
   const links = [['dashboard','Dashboard'],['devices','Devices'],['diagram','Network diagram']];
   if (accessible('members')) links.push(['members','Administrators']);
-  $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another at the top of the sidebar.</p>
-    <section class="panel site-settings"><div class="panel-title"><h2>${icon('pin')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
+  $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another in the site selector.</p>
+    <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
       <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
         ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button>' : ''}</div></section>`;
@@ -1884,7 +1950,7 @@ function editMember(row) {
   const privileges = [['','No access'],...rules.privileges.map(p=>[p,privilegeNames[p]])];
   const siteRows = (rules.site ? locations.filter(s=>s.name===rules.site) : locations).map(s=>{
     const current = row?.sites.find(g=>g.site===s.name)?.privilege || (!row && (s.name===rules.site || s.name===peopleSite) ? 'read' : '');
-    return `<div class="grant-row"><span>${icon('pin')}${escapeText(s.name)}${s.tags?` ${tagChips(s.tags)}`:''}</span>${choice('site:'+s.name,current,privileges)}</div>`;
+    return `<div class="grant-row"><span>${objectIcon('locations')}${escapeText(s.name)}${s.tags?` ${tagChips(s.tags)}`:''}</span>${choice('site:'+s.name,current,privileges)}</div>`;
   }).join('');
   const tagRows = rules.site ? '' : siteTags().map(t=>{
     const current = row?.tags.find(g=>g.tag===t)?.privilege || '';

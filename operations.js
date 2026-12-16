@@ -619,7 +619,7 @@ function diagramPage() {
     .map(([n,one,many])=>`<span><strong>${formatCount(n)}</strong> ${n===1 ? one : many}</span>`).join('');
   const linked = scene?.links.length;
   const note = linked ? (preview() ? 'Links are simulated neighbor reports. ' : 'Links come from LLDP or CDP neighbor reports. ') +
-      'Dashed orange lines show where Stratum’s collection path enters the site.' :
+      'Dashed lines show where Stratum’s collection path enters the site.' :
     'No matched neighbor links. Dashed paths show polling relationships, not physical cabling.';
   const oneway = scene?.links.some(l=>!l.confirmed);
   const legend = `<span class="tleg phys">Link up</span>${oneway ? '<span class="tleg oneway">Reported by one side</span>' : ''}${topoView.found && foundCount ? '<span class="tleg found">Advertised, not managed</span>' : ''}<span class="tleg down">Link down</span><span class="tleg poll">Collection path</span><span class="tleg air">AP association</span>`;

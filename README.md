@@ -21,7 +21,9 @@ Open `index.html` directly from a complete checkout and choose **Explore demo**.
 
 [Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Port history](docs/port.png) · [Guided vPC setup](docs/vpc-setup.png) · [Client details](docs/client.png) · [Wireless](docs/wireless.png) · [Controller](docs/controller.png) · [Access points](docs/access-points.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
 
-Select **Organization** or **Site** below the Stratum logo to open the [sidebar switcher](docs/scope-sites.png). Search by organization, site or location. Open **Management → Sites** for detailed counts. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
+Select the **organization / site** names in the desktop header to open the [searchable switcher](docs/scope-sites.png). In the compact sidebar or mobile drawer, use the building and pin buttons. Search by organization, site or location. Open **Overview → Sites** for detailed counts. The demo runs as a viewer.
+
+Use the **Appearance** palette on the sign-in screen or in the header to preview and apply [Navy & gold](docs/navy-gold.png), Light, Stratum dark, Midnight, Sage, Amethyst or Sandstone. **Match system** follows your operating system between Light and Stratum dark. The initial theme is Stratum dark. The browser remembers your choice across sessions and shares it with other tabs on the same server. Collapse a section by its heading or use **Toggle navigation** for an icon-only sidebar.
 
 The address bar follows the console. Copy it to share the current organization, page, site, filters, sort order and open device or port. A link only opens data the signed-in account can already see. Back and Forward move between pages. Select anywhere on a table row to open its device, access point, interface or client. If a refresh fails, the heading shows how old the data is and the console retries after 30, 60 and then 120 seconds. It pauses while the browser is offline.
 
@@ -141,6 +143,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check network.js
     node --check switch.js
     node --check vpc.js
+    node --check appearance.js
     node --check app.js
     node --check operations.js
     node --check monitor.js

@@ -1,6 +1,7 @@
 # Feature status
 |Scope|Evidence|
 |---|---|
+|[Console appearance](docs/navy-gold.png)|Seven themes plus automatic light and dark mode, an organization and site picker in the desktop header, collapsible navigation and compact icons. Theme preference is browser-local. Tested with simulated inventory in Edge.|
 |[Remote ChangeGuard](docs/changeguard.md#remote-sites), migration 026|Opt-in deployments via the outbound site session. Local grants, preflight hashes, timer expiry and recovery via an alternate connector exercised with simulated switches. Service and hardware validation pending.|
 |[ChangeGuard and routing](docs/changeguard.md), migration 025|Opt-in Catalyst 9300 IOS XE 17.12 and Nexus 9000 NX-OS 10.3 switch deployment with native rollback and scoped approvals. Direct IPv4 BGP peers, switch pairs and external peers. Tested with isolated SSH fixtures. Hardware and image smoke tests pending.|
 |[Operations](docs/operations.md), migrations 015–020|Wizards with scoped previews, encrypted backup history and comparison, alert delivery rules, firmware targets and configuration templates. Device actions default to rehearsals. Bootstrap can create a site. Real delivery channels and device compatibility still need validation.|
