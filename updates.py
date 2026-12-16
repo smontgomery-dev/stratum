@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 from pathlib import Path
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -27,6 +28,35 @@ def folder() -> Path:
 
 class Apply(BaseModel):
     commit: str = Field(pattern=COMMIT.pattern)
+
+
+class Preferences(BaseModel):
+    # The same choices the updater accepts (updater.CHECK_CHOICES, KEEP_CHOICES).
+    check_hours: Literal[0, 6, 24, 168]
+    keep: int = Field(ge=1, le=20)
+
+
+def database():
+    """Where the data lives, for the Settings page. Never the password."""
+    url = db.engine.url
+    info: dict[str, object] = {
+        "engine": "postgresql" if url.get_backend_name() == "postgresql" else "sqlite"
+    }
+    if info["engine"] == "postgresql":
+        info["location"] = (
+            f"{url.host or 'local socket'}:{url.port or 5432}/{url.database or ''}"
+        )
+        # install.sh names the bundled PostgreSQL service "db".
+        info["bundled"] = url.host == "db"
+    else:
+        info["location"] = "State volume"
+        info["bundled"] = True
+    info["key"] = "environment" if os.getenv("STRATUM_KEY") else "state volume"
+    with db.engine.connect() as c:
+        applied = sorted(r[0] for r in db.run(c, "SELECT version FROM migrations"))
+    info["migrations"] = len(applied)
+    info["schema"] = applied[-1].removesuffix(".sql") if applied else ""
+    return info
 
 
 def read_status():
@@ -50,7 +80,27 @@ def require_platform(user):
 
 def status(user):
     require_platform(user)
-    return read_status()
+    return {**read_status(), "database": database()}
+
+
+def save_preferences(user, preferences: Preferences):
+    require_platform(user)
+    target = folder() / "settings.json"
+    temporary = folder() / f".settings-{secrets.token_hex(4)}"
+    try:
+        folder().mkdir(exist_ok=True)
+        temporary.write_text(json.dumps(preferences.model_dump()))
+        os.replace(temporary, target)
+    except OSError as exc:
+        raise HTTPException(503, "Settings could not be saved") from exc
+    with db.engine.begin() as c:
+        tenancy.log(
+            c,
+            user["name"],
+            "change update settings",
+            f"check every {preferences.check_hours}h, keep {preferences.keep} backups",
+        )
+    return preferences.model_dump()
 
 
 def queue(user, action, commit=None):

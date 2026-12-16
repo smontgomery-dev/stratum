@@ -280,6 +280,7 @@ window.demoTerminal=function(term,d) {
       const sha = n => n.repeat(40).slice(0,40);
       const steps = ['Check the update','Stop services','Back up database and key','Download the new version','Build','Start services']
         .map(name=>({name,state:'passed'}));
+      steps[2].detail = 'Saved simulated-backup-1 · 1,284 rows in 8 tables';
       return {enabled:true,pending:false,branch:'main',source:'github.com/example/stratum.git · main',checked:end-1800,
         current:{commit:sha('4c1d'),subject:'Simulated running version',stamp:end-86400*3},available:sha('9e7a'),reason:'',
         commits:[['9e7a','Add interface error counters'],['8b2f','Show uplink neighbors in device details'],['77c0','Tighten connector heartbeat timing']]
@@ -289,7 +290,9 @@ window.demoTerminal=function(term,d) {
           steps:[...steps,{name:'Health checks',state:'failed',detail:'Database check failed: missing 011.sql'},
             ...['Stop new version','Restore database and key','Restore previous code','Rebuild previous version','Start previous version','Health checks after rollback']
               .map(name=>({name,state:'passed'}))]},
-        backups:[{name:'simulated-backup-1',stamp:end-86400,commit:sha('4c1d'),size:18874368}]};
+        backups:[{name:'simulated-backup-1',stamp:end-86400,commit:sha('4c1d'),size:18874368}],
+        preferences:{check_hours:6,keep:5},
+        database:{engine:'postgresql',bundled:true,location:'db:5432/stratum',key:'environment',migrations:12,schema:'012'}};
     }
     if (route === 'discovery/scans') {
       // A simulated, finished connector scan. Adopting needs the Stratum server.

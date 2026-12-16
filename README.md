@@ -77,8 +77,18 @@ Use **Sites → Connectors** to pair a trusted remote collector with the full in
 
 Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for a site host. Only the monitoring service, dependencies list, deployment files and guide are included. Provision keys separately. See the [setup guide and network diagram](docs/connectors.md) and [pairing screen](docs/connector.png). The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
 
+## Install with one command
+
+On Linux or macOS with Docker and Git:
+
+    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sh
+
+On Windows with Docker Desktop, in PowerShell: `irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex`
+
+This sets up the full Compose stack with bundled PostgreSQL, persistent volumes and generated secrets, then asks for the first administrator password. Add `--sqlite` for SQLite, `--external-db` for your own PostgreSQL or `--updater` for in-app updates. Run `./stratumctl move-database` later to move to an external database. While the repository is private, clone it and run `sh install.sh` instead. See the [install guide](docs/install.md).
+
 ## Local Compose
-Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
+To set up Compose by hand instead, set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
 
     docker compose up -d
     docker compose exec api python db.py operator admin
@@ -87,7 +97,7 @@ The second command prompts for at least 14 characters. It creates or resets a pl
 
 The default Compose stack publishes only to loopback and permits HTTP cookies locally. Before remote access place behind a TLS reverse proxy, set LOCAL_HTTP=0 and recreate both services. Restrict ingress to operators. Enforce upstream login limits. The process-local limit is shared across users. Never expose the development service directly. Protect the state volume containing both SQLite and the generated Fernet key. Separate the key before sensitive use by injecting the same STRATUM_KEY into both services via a secret manager. Generate once with python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" before enrollment. Changing keys without re-encryption prevents polling.
 
-Rebuild existing containers after updating the UI with `docker compose up -d --build`. Platform administrators can instead update from **Updates** in the console with the opt-in updater service, which backs up the database and key and rolls back if health checks fail. See the [update guide](docs/updates.md). For a proxy mount such as `/console/`, redirect the bare prefix to the trailing slash and forward the entire subtree to the API with the prefix removed. The browser resolves all assets and requests relative to the page.
+Rebuild existing containers after updating the UI with `docker compose up -d --build`. Platform administrators can instead update from **Settings → Updates** in the console with the opt-in updater service. It checks and backs up the database and key, confirms afterwards that no account, site, device or audit row was lost, and rolls back if any check fails. See the [update guide](docs/updates.md). For a proxy mount such as `/console/`, redirect the bare prefix to the trailing slash and forward the entire subtree to the API with the prefix removed. The browser resolves all assets and requests relative to the page.
 
 ## Nexus onboarding
 Have the switch administrator check release-specific NX-API availability and enable HTTPS using the matching [Cisco programmability guide](https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus3000/sw/programmability/7_x/b_Cisco_Nexus_3000_Series_NX-OS_Programmability_Guide_7x.pdf). Verify that the account can only read required operational data. Allow worker egress to approved switch IPs on TCP 443. The switch certificate must include the management IP as a subject alternative name. For private PKI mount a PEM CA bundle read-only into the worker and set NX_CA to its container path. Do not disable verification.
@@ -112,7 +122,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py connectors.py connector_link.py connector_hub.py connector.py connector_lab.py remote_results.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py connectors.py connector_link.py connector_hub.py connector.py connector_lab.py remote_results.py migrate_database.py
     node --check enroll.js
     node --check network.js
     node --check switch.js

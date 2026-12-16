@@ -21,6 +21,7 @@
   <script defer src="./monitor.js"></script>
   <script defer src="./discovery.js"></script>
   <script defer src="./clients.js"></script>
+  <script defer src="./settings.js"></script>
 </head>
 <body>
   <div id="access">
@@ -98,7 +99,7 @@
         <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
         <button class="platform" hidden data-page="organizations" title="Organizations"><i data-icon="building"></i><span>Organizations</span></button>
         <button class="admin" hidden data-page="members" title="People and access"><i data-icon="user"></i><span>People</span></button>
-        <button id="updates-nav" hidden data-page="updates" title="Updates"><i data-icon="sync"></i><span>Updates</span></button>
+        <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-icon="gear"></i><span>Settings</span></button>
       </nav>
       <div class="mode" title="Console access requires a separate grant"><i data-icon="shield"></i><span>Read-only polling</span></div>
       <div class="account">
@@ -166,7 +167,7 @@
         <section id="discovered-view" hidden></section>
         <section id="clients-view" hidden></section>
         <section id="noc-view" hidden></section>
-        <section id="updates-view" hidden></section>
+        <section id="settings-view" hidden></section>
         <section class="panel" id="welcome" hidden>
           <div class="intro">
             <h2 id="start-title">Connect your first device</h2>
