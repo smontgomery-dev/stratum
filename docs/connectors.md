@@ -34,7 +34,9 @@ How pairing stays safe:
 
 To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
 
-Limits: the Windows MSI still uses operator certificates. Client certificates last 825 days and there is no renewal yet, so pair again before then (the dialog warns 30 days ahead). Docker Desktop on Windows starts only after a user signs in. Not yet run on a real Raspberry Pi, Windows host or Docker host.
+The Windows app (MSI 0.3.0) pairs the same way through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab.
+
+Limits: Client certificates last 825 days and there is no renewal yet, so pair again before then (the dialog warns 30 days ahead). Docker Desktop on Windows starts only after a user signs in. Not yet run on a real Raspberry Pi, Windows host or Docker host.
 
 ## 1. Prepare the installation
 

@@ -145,10 +145,15 @@ def commands(code):
         f"{{ powershell -ExecutionPolicy Bypass -File {path} {host} {token} }} "
         "else { 'The download did not match. Nothing was run.' }"
     )
-    return {
+    result = {
         "host": host,
         "pin": pin,
         "linux": linux,
         "windows": windows,
         "transport": "tunnel" if tunnel() else "tls",
     }
+    if not tunnel():
+        # The Windows app's guided setup takes the address and token as one paste.
+        # It pairs over direct mutual TLS only, so a tunnel hub leaves it out.
+        result["app"] = f"{host} {token}"
+    return result

@@ -255,8 +255,12 @@ def main():
             return
         ctypes.windll.user32.SetProcessDPIAware()
         from site_menu import show
+        from site_setup import show as guided
 
-        show()
+        # First run opens the guided setup. Either view can hand over to the other.
+        view = "menu" if (SETTINGS / PROFILE).is_file() else "setup"
+        while view:
+            view = guided() if view == "setup" else show()
 
 
 if __name__ == "__main__":

@@ -2,6 +2,27 @@
 
 The x64 MSI is a **separate installation on a Windows computer at the remote site**. It includes the monitoring runtime, a Windows service, a tray icon and a Start menu configuration tool. It runs independently of the signed-in user. No local Python installation, Docker engine, database or inbound connector port is required.
 
+## Guided setup (recommended)
+
+Version 0.3.0 pairs with a setup code, so there are no certificate files to prepare. This needs a hub with [built-in certificates](connectors.md#one-line-site-install).
+
+1. In Stratum, open **Sites → Connectors** for the site, enter a connector name and choose **Create pairing code**. Pick the **Windows app** tab and choose **Copy setup code**. It holds the hub address and a one-time code, and works for one hour.
+2. Run the MSI on the site computer: **Welcome**, then **Install**. On the last page keep **Open the guided setup now** ticked and choose **Finish**. Approve administrator access.
+3. The guided setup walks through five steps:
+   - **Welcome** explains what you need.
+   - **Hub** asks for the hub address and checks that it answers on TCP 443. A pasted setup code fills it in.
+   - **Setup code**: paste the code from step 1. Optionally tick read-only routing data.
+   - **Connect** pairs, tests the secure connection, saves the settings, starts the service and waits for the hub to confirm, showing each step as it goes. If something fails it says why and offers **Try again**. A failed hub identity check never sends the code.
+   - **Finish** shows the live status, the connector name, the hub and the networks it monitors.
+
+The site makes its own private key and only sends a certificate request, after it has checked the hub's CA against the fingerprint in the setup code. The networks come from the site's settings in Stratum. If the site has none yet, the setup asks for them. To run it again, open **Stratum Site Connector** from Start and choose **Guided setup**. **Use my own certificates** on the welcome page, or **Advanced settings** at the end, opens the certificate-folder settings described below.
+
+![Guided setup finish page with simulated pairing](windows-setup.png)
+
+How a site pairs lives in `windows/site_pairing.py`. The setup only calls a method's `pair(host, secret, folder)`, so another method (for example, a token for a hub behind a tunnel) can be added there without changing the pages.
+
+## Advanced settings with your own certificates
+
 ![Stratum Site Connector configuration window](windows-connector.png)
 
 ## Tray icon
@@ -28,7 +49,7 @@ The tray checks Windows service state and reads a single status word. It does no
 
 ## Connect
 
-1. Run the MSI. Open **Stratum Site Connector** in the Windows Start menu and approve administrative access.
+1. Run the MSI. Open **Stratum Site Connector** in the Windows Start menu and approve administrative access. If the guided setup opens, choose **Use my own certificates**.
 2. Enter a bare hub hostname, such as `stratum.mydomain.com`. The port is fixed. Enter the smallest approved IPv4 ranges under **Site management networks**. The hub independently checks the organization and site ranges.
 3. Browse to the prepared certificate folder. Choose **Test hub** to verify server identity, client certificate trust and the connector protocol. This does not register the connector, claim work or consume a code.
 4. As a platform administrator, choose **Sites → Connectors** in the dashboard. Check the site, choose a name, and select **Create pairing code**. Creating the first code switches that site to remote polling immediately.

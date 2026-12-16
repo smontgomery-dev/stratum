@@ -70,6 +70,8 @@ def apply(host, networks, source, code, routing, settings=SETTINGS):
 
 
 def show():
+    """The advanced settings. Returns "setup" to open the guided setup next."""
+    outcome = None
     root = tk.Tk()
     root.title(DISPLAY)
     root.configure(bg=BG)
@@ -316,8 +318,15 @@ def show():
 
         done()
 
+    def guided():
+        nonlocal outcome
+        if not busy:
+            outcome = "setup"
+            root.destroy()
+
     toggle = button(actions, "Start service", lambda: submit("start"))
     toggle.pack(side="left")
+    button(actions, "Guided setup", guided).pack(side="left", padx=8)
     button(actions, "Save & connect", lambda: submit("save"), True).pack(side="right")
     button(actions, "Test hub", lambda: submit("test")).pack(side="right", padx=8)
     root.protocol("WM_DELETE_WINDOW", lambda: None if busy else root.destroy())
@@ -325,3 +334,4 @@ def show():
     update()
     root.mainloop()
     pool.shutdown(wait=False)
+    return outcome

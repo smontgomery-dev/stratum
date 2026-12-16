@@ -1389,11 +1389,12 @@ function manageConnectors(site) {
   function showInstall(install,expires) {
     const pick = os => {
       $('install-command').value = install[os];
-      $('copy-install').textContent = 'Copy command';
-      $('install-help').textContent = (os==='windows'
-        ? 'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.'
-        : 'Paste into a terminal (it uses sudo). Installs Docker if needed, pairs and starts the connector.')
-        + ' Works once, until ' + date(expires) + '.';
+      $('copy-install').textContent = os==='app' ? 'Copy setup code' : 'Copy command';
+      $('install-help').textContent = ({
+        app:'Install the Stratum Site Connector MSI on the site computer and paste this into its guided setup.',
+        windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.',
+        linux:'Paste into a terminal (it uses sudo). Installs Docker if needed, pairs and starts the connector.'
+      })[os] + ' Works once, until ' + date(expires) + '.';
       $('install-os').querySelectorAll('[data-os]').forEach(b=>b.setAttribute('aria-selected',b.dataset.os===os));
     };
     $('install-os').onclick = e => { const b = e.target.closest('[data-os]'); if (b) pick(b.dataset.os) };
@@ -1402,7 +1403,8 @@ function manageConnectors(site) {
       try { await navigator.clipboard.writeText($('install-command').value); $('copy-install').textContent = 'Copied' }
       catch { message('connector-error','Copy the selected command with your keyboard.') }
     };
-    pick(/Windows/.test(navigator.userAgent) ? 'windows' : 'linux');
+    $('install-os').querySelector('[data-os="app"]').hidden = !install.app;
+    pick(/Windows/.test(navigator.userAgent) && install.app ? 'app' : 'linux');
     $('connector-install').hidden = false;
   }
   function render({remote,connectors,failover='shared',redundancy,updates='auto',release}) {
