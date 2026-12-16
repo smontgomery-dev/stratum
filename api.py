@@ -27,10 +27,12 @@ import discovery_scans
 import events
 import firmware
 import gateway
+import issues
 import routing
 import security
 import site_install
 import syslog_intake
+import talkers
 import tenancy as access
 import updates
 import vpc
@@ -179,6 +181,11 @@ def index():
 @app.get("/app.js", include_in_schema=False)
 def script():
     return FileResponse(ASSETS / "app.js", media_type="application/javascript")
+
+
+@app.get("/issues.js", include_in_schema=False)
+def issues_script():
+    return FileResponse(ASSETS / "issues.js", media_type="application/javascript")
 
 
 @app.get("/enroll.js", include_in_schema=False)
@@ -1115,6 +1122,9 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
     report = read_report(row, user)
     for station in report.get("clients") or []:
         station.pop("mobility", None)
+        # Byte counters feed top talkers only.
+        station.pop("bytes_rx", None)
+        station.pop("bytes_tx", None)
     return report
 
 
@@ -1190,6 +1200,33 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
         "interval": max(30, int(os.getenv("INTERVAL", "120"))),
         "observations": observations,
     }
+
+
+@app.get("/issues")
+def issue_list(user: ScopedUser, site: str = "", hours: int = 24):
+    """Open issues and those that ended inside the window, from polls and syslog."""
+    if hours not in (1, 24, 168):
+        raise HTTPException(422, "Choose 1, 24 or 168 hours")
+    with engine.begin() as c:
+        return issues.listing(c, user, site=site, hours=hours)
+
+
+@app.get("/issues/{uid}")
+def issue_changes(uid: str, user: ScopedUser):
+    with engine.connect() as c:
+        found = issues.timeline(c, user, uid)
+    if found is None:
+        raise HTTPException(404, "Issue unavailable")
+    return found
+
+
+@app.get("/talkers")
+def top_talkers(user: ScopedUser, site: str = "", hours: int = 1):
+    """Clients with the most traffic. Viewers see shortened MACs and no addresses."""
+    if hours not in talkers.WINDOWS:
+        raise HTTPException(422, "Choose 1 or 24 hours")
+    with engine.connect() as c:
+        return talkers.top(c, user, site=site, hours=hours)
 
 
 WIRELESS_CLIENT_LIMIT = 5000

@@ -170,6 +170,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./workflows.js",
         "./commands.js",
         "./syslog.js",
+        "./issues.js",
         "./vendor/xterm.js",
         "./vendor/addon-fit.js",
         "./vendor/xterm.css",

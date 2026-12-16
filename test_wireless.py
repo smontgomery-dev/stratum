@@ -120,7 +120,12 @@ def controller_responses():
         },
         SIGNALS: {
             STA + "traffic-stats": [
-                {"ms-mac-address": STATION.lower(), "most-recent-rssi": -57}
+                {
+                    "ms-mac-address": STATION.lower(),
+                    "most-recent-rssi": -57,
+                    "bytes-rx": "1200",
+                    "bytes-tx": "34000",
+                }
             ]
         },
         HOSTS: {

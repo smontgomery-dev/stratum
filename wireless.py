@@ -30,6 +30,13 @@ def number(value, low, high):
     return value if type(value) is int and low <= value <= high else None
 
 
+def counter(value):
+    """A uint64 counter, sent as a decimal string in RESTCONF JSON. Missing is not zero."""
+    if isinstance(value, str) and value.isdigit() and len(value) <= 18:
+        return int(value)
+    return value if type(value) is int and 0 <= value < 10**18 else None
+
+
 def ssid(value):
     # Spaces are significant in SSIDs.
     return value if isinstance(value, str) and 0 < len(value) <= 32 else None
@@ -145,6 +152,8 @@ class Reports:
                 "hostname": None,
                 "ip": None,
                 "mobility": None,
+                "bytes_rx": None,
+                "bytes_tx": None,
             }
             groups[key].append(station)
             self.clients[address] = station
@@ -156,6 +165,9 @@ class Reports:
             station = self.clients.get(mac(row.get("ms-mac-address")))
             if station:
                 station["rssi"] = number(row.get("most-recent-rssi"), -127, -1)
+                # uint64 leaves arrive as JSON strings. Bytes received from and sent to the client.
+                station["bytes_rx"] = counter(row.get("bytes-rx"))
+                station["bytes_tx"] = counter(row.get("bytes-tx"))
 
     def hostnames(self, rows):
         for row in rows:

@@ -62,7 +62,7 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
+const titles = {monitoring:'Monitoring',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',aoscx:'HPE Aruba AOS-CX',aoss:'HPE Aruba AOS-S',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
 const directoryPages = ['organizations','locations','members'];
@@ -513,6 +513,9 @@ function render() {
   $('wired-view').hidden=page!=='wired';
   $('noc-view').hidden=page!=='noc';
   $('health-view').hidden=page!=='health';
+  $('monitoring-view').hidden=page!=='monitoring';
+  // Drop the hidden page so its summary never doubles up with Health's in the DOM.
+  if (page!=='monitoring') $('monitoring-view').replaceChildren();
   $('diagram-view').hidden=page!=='diagram';
   $('settings-view').hidden=page!=='settings';
   $('discovered-view').hidden=page!=='discovered';
@@ -521,10 +524,11 @@ function render() {
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
-  if (operation || ['noc','wired','health','diagram','settings','discovered','clients'].includes(page)) {
+  if (operation || ['monitoring','noc','wired','health','diagram','settings','discovered','clients'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (operation) return showOperation();
+    if (page==='monitoring') return issuesView.page();
     if (page==='noc') return monitor.noc();
     if (page==='wired') return monitor.clients($('wired-view'));
     if (page==='discovered') return discovery.page();
@@ -614,7 +618,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
-  if (Object.hasOwn(operationsPages,page) || ['routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
   const query = params.toString();
@@ -637,7 +641,10 @@ function applyRoute(route=readRoute()) {
   switching = '';
   restoring = true;
   try {
-    const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page : 'dashboard';
+    // Sign-in lands on Monitoring (what the switches raised, who uses the most traffic)
+    // once a device exists. Before that, the dashboard shows the first-switch steps.
+    const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page :
+      devices.length ? 'monitoring' : 'dashboard';
     $('site').value = currentUser.scope || (Array.from($('site').options).some(o=>o.value===route.site) ? route.site : '');
     $('count').textContent = scoped().length;
     const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;

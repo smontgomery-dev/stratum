@@ -10,9 +10,11 @@ itself and gets no separate entry.
 
 import ipaddress
 import json
+import logging
 import re
 import secrets
 
+import issues
 from db import run, vault
 from drivers import permitted
 
@@ -137,6 +139,15 @@ def device_name(c, tenant, wanted, member, current=None):
     return None
 
 
+def watch(c, uid, latest, payload, stamp):
+    """Port flaps and outages of a UniFi switch, from two console polls."""
+    try:
+        with c.begin_nested():
+            issues.observe(c, uid, json.loads(latest or "{}"), payload, stamp)
+    except Exception:  # noqa: BLE001 - never lose the console poll
+        logging.getLogger(__name__).warning("UniFi issue tracking skipped")
+
+
 def sync(c, console_id, result, stamp, wired=None, due=None):
     """Bring the console's children in line with its latest poll. Return notes."""
     console = (
@@ -154,7 +165,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
         r.member: r
         for r in run(
             c,
-            "SELECT id,member,name,address,site FROM devices WHERE parent=:p",
+            "SELECT id,member,name,address,site,latest FROM devices WHERE parent=:p",
             p=console_id,
         )
     }
@@ -221,6 +232,7 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             )
         else:
             uid = row.id
+            watch(c, uid, row.latest, payload, stamp)
             moved = (
                 address
                 and address != row.address

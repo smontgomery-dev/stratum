@@ -19,6 +19,7 @@
 !settings.js
 !commands.js
 !syslog.js
+!issues.js
 !Dockerfile.connector
 !compose.connector.yaml
 !install-site.sh

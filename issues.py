@@ -1,0 +1,405 @@
+"""Issues that switches raise: port and route flaps, links and neighbors down, hardware faults.
+
+Two sources feed one store. Every poll compares the new sample of a device with the
+previous one (``poll``), and syslog_events.py turns messages that switches
+send into the same changes (``syslog``). Only normalized fields are kept: an interface
+name, a peer address, a state and a mnemonic. Raw messages and command output are not.
+
+A change is recorded only when it differs from the last recorded state of the same
+port or neighbor, so a syslog message and the next poll never count one change twice.
+"""
+
+import json
+import os
+import re
+import secrets
+
+from db import now, run
+
+# Four changes (two down/up cycles) inside 30 minutes is a flap. A flap ends after
+# the same quiet period. Both can be tuned without a release.
+WINDOW = max(300, int(os.getenv("STRATUM_FLAP_WINDOW", "1800")))
+CHANGES = max(2, int(os.getenv("STRATUM_FLAP_CHANGES", "4")))
+# Syslog-only faults have no reliable "cleared" message on every platform.
+FAULT_QUIET = 86400
+KEEP = 7 * 86400
+
+KINDS = {
+    "device_down": ("critical", "Device unreachable"),
+    "link_down": ("critical", "Link down"),
+    "port_flap": ("warning", "Port flapping"),
+    "err_disabled": ("critical", "Port error-disabled"),
+    "neighbor_down": ("critical", "Routing neighbor down"),
+    "route_flap": ("critical", "Routing neighbor flapping"),
+    "hardware": ("critical", "Hardware fault"),
+    "mac_flap": ("warning", "MAC address flapping"),
+}
+# Issues that end on their own after a quiet period, not on a recovery event.
+QUIET = {"port_flap": WINDOW, "route_flap": WINDOW, "mac_flap": WINDOW}
+UP_PORT = {"connected", "up"}
+ADMIN_PORT = {
+    "disabled",
+    "admin-down",
+    "admindown",
+    "administratively-down",
+    "shutdown",
+}
+UP_NEIGHBOR = {"established", "full", "2way", "2-way", "up", "present"}
+SUBJECT = re.compile(r"[^\w./:@()\- ]+")
+
+
+def clean(value, limit=80):
+    return SUBJECT.sub("", str(value or ""))[:limit].strip()
+
+
+def port_state(value):
+    state = str(value or "").lower()
+    if "err" in state:
+        return "err"
+    if state in ADMIN_PORT:
+        return "admin"
+    return "up" if state in UP_PORT else "down"
+
+
+def infrastructure(port, neighbors):
+    """A port that links to another switch, router, AP or aggregate, not to a desk."""
+    if re.match(r"(?i)^(po|port-channel|bond|lag|ae)\d", port):
+        return True
+    for n in neighbors or []:
+        if n.get("port") != port:
+            continue
+        roles = set(n.get("capabilities") or [])
+        if not roles or roles - {"station", "telephone"}:
+            return True
+    return False
+
+
+def open_issue(
+    c, device, kind, subject, stamp, source, detail=None, changes=0, severity=None
+):
+    severity = severity or KINDS[kind][0]
+    subject = clean(subject)
+    detail = clean(detail, 160) or None
+    updated = run(
+        c,
+        """UPDATE issues SET seen=:t, changes=CASE WHEN :n>changes THEN :n ELSE changes END,
+        detail=COALESCE(:detail,detail), severity=:severity
+        WHERE device=:d AND kind=:k AND subject=:s AND closed IS NULL""",
+        t=stamp,
+        n=changes,
+        detail=detail,
+        severity=severity,
+        d=device,
+        k=kind,
+        s=subject,
+    ).rowcount
+    if not updated:
+        run(
+            c,
+            """INSERT INTO issues(id,device,kind,subject,severity,detail,source,opened,seen,changes)
+            VALUES(:id,:d,:k,:s,:severity,:detail,:source,:t,:t,:n)""",
+            id=secrets.token_hex(12),
+            d=device,
+            k=kind,
+            s=subject,
+            severity=severity,
+            detail=detail,
+            source=source,
+            t=stamp,
+            n=changes,
+        )
+
+
+def close_issue(c, device, kind, subject, stamp):
+    run(
+        c,
+        "UPDATE issues SET closed=:t WHERE device=:d AND kind=:k AND subject=:s AND closed IS NULL",
+        t=stamp,
+        d=device,
+        k=kind,
+        s=clean(subject),
+    )
+
+
+def change(c, device, topic, subject, state, stamp, source):
+    """Record one up or down change. Return the number of changes in the flap window."""
+    subject = clean(subject)
+    last = run(
+        c,
+        """SELECT state FROM issue_changes WHERE device=:d AND topic=:topic AND subject=:s
+        ORDER BY stamp DESC LIMIT 1""",
+        d=device,
+        topic=topic,
+        s=subject,
+    ).scalar()
+    if last == state:
+        return 0
+    run(
+        c,
+        "INSERT INTO issue_changes VALUES(:d,:topic,:s,:state,:t,:source)",
+        d=device,
+        topic=topic,
+        s=subject,
+        state=state,
+        t=stamp,
+        source=source,
+    )
+    count = run(
+        c,
+        """SELECT COUNT(*) FROM issue_changes WHERE device=:d AND topic=:topic AND subject=:s
+        AND stamp>:cut""",
+        d=device,
+        topic=topic,
+        s=subject,
+        cut=stamp - WINDOW,
+    ).scalar()
+    if count >= CHANGES:
+        kind = "port_flap" if topic == "port" else "route_flap"
+        open_issue(
+            c,
+            device,
+            kind,
+            subject,
+            stamp,
+            source,
+            detail=f"{count} changes in {WINDOW // 60} minutes",
+            changes=count,
+        )
+    return count
+
+
+def resolve(c, device, port):
+    """The polled name of a port named in short form, and whether it is infrastructure."""
+    from syslog_events import port_name
+
+    latest = json.loads(
+        run(c, "SELECT latest FROM devices WHERE id=:d", d=device).scalar() or "{}"
+    )
+    name = port_name(port, latest.get("ports"))
+    return name, infrastructure(name, latest.get("neighbors"))
+
+
+def port_event(c, device, port, state, stamp, source, *, infra=None, reason=None):
+    """A port went up, down, administratively down or error-disabled.
+
+    With infra None (callers outside the poll), the port name is matched to the
+    device's polled name and infrastructure is judged from its last neighbors.
+    """
+    if infra is None:
+        port, infra = resolve(c, device, port)
+    if state == "err":
+        open_issue(c, device, "err_disabled", port, stamp, source, detail=reason)
+        close_issue(c, device, "link_down", port, stamp)
+        change(c, device, "port", port, "down", stamp, source)
+        return
+    close_issue(c, device, "err_disabled", port, stamp)
+    if state == "admin":
+        # Shut on purpose. Not a fault, and not a flap.
+        close_issue(c, device, "link_down", port, stamp)
+        return
+    change(c, device, "port", port, state, stamp, source)
+    if state == "up":
+        close_issue(c, device, "link_down", port, stamp)
+    elif infra:
+        open_issue(c, device, "link_down", port, stamp, source, detail=reason)
+
+
+def neighbor_name(protocol, peer, vrf=None):
+    name = f"{protocol} {peer}"
+    return name + (f" (VRF {vrf})" if vrf and vrf != "default" else "")
+
+
+def neighbor_event(c, device, subject, up, stamp, source, detail=None):
+    change(c, device, "route", subject, "up" if up else "down", stamp, source)
+    if up:
+        close_issue(c, device, "neighbor_down", subject, stamp)
+    else:
+        open_issue(c, device, "neighbor_down", subject, stamp, source, detail=detail)
+
+
+def neighbors(report):
+    """Map neighbor subjects to up/down for every protocol table that was read."""
+    out: dict = {}
+    for protocol, rows in (report or {}).items():
+        if protocol in ("IPv4", "IPv6") or not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict) or not row.get("peer"):
+                continue
+            subject = neighbor_name(
+                row.get("protocol") or protocol, row["peer"], row.get("vrf")
+            )
+            out[subject] = str(row.get("state") or "").lower() in UP_NEIGHBOR
+    return out
+
+
+def tables(report):
+    return {
+        k
+        for k, v in (report or {}).items()
+        if k not in ("IPv4", "IPv6") and isinstance(v, list)
+    }
+
+
+def observe(
+    c, device, previous, current, stamp, *, routing=None, previous_routing=None
+):
+    """Compare two samples of one device and open or close issues."""
+    previous = previous or {}
+    status = current.get("status")
+    if status == "error":
+        open_issue(
+            c, device, "device_down", "", stamp, "poll", detail=current.get("reason")
+        )
+    elif status in ("online", "partial"):
+        close_issue(c, device, "device_down", "", stamp)
+    before = {
+        p.get("port"): p for p in previous.get("ports") or [] if isinstance(p, dict)
+    }
+    after = current.get("ports")
+    if before and isinstance(after, list):
+        links = previous.get("neighbors")
+        for p in after:
+            if not isinstance(p, dict) or p.get("port") not in before:
+                continue
+            name = p["port"]
+            was, now_ = (
+                port_state(before[name].get("state")),
+                port_state(p.get("state")),
+            )
+            if was == now_:
+                continue
+            port_event(
+                c,
+                device,
+                name,
+                now_,
+                stamp,
+                "poll",
+                infra=was == "up" and infrastructure(name, links),
+            )
+    if routing is not None and previous_routing is not None:
+        seen = tables(routing) & tables(previous_routing)
+        old, new = neighbors(previous_routing), neighbors(routing)
+        for subject in set(old) | set(new):
+            if subject.split(" ")[0] not in seen:
+                continue
+            was, is_up = old.get(subject, False), new.get(subject, False)
+            if was == is_up:
+                continue
+            neighbor_event(
+                c,
+                device,
+                subject,
+                is_up,
+                stamp,
+                "poll",
+                detail=None if is_up else "No longer established",
+            )
+    sweep(c, stamp, device)
+
+
+def sweep(c, stamp=None, device=None):
+    """End flaps that went quiet and syslog faults that were not repeated."""
+    stamp = stamp or now()
+    where = "" if device is None else " AND device=:d"
+    for kind, quiet in (*QUIET.items(), ("hardware", FAULT_QUIET)):
+        run(
+            c,
+            f"""UPDATE issues SET closed=seen+:quiet WHERE closed IS NULL AND kind=:k
+            AND seen<:cut{where}""",
+            quiet=quiet,
+            k=kind,
+            cut=stamp - quiet,
+            d=device,
+        )
+    run(
+        c,
+        f"DELETE FROM issue_changes WHERE stamp<:cut{where}",
+        cut=stamp - KEEP,
+        d=device,
+    )
+    run(
+        c,
+        f"DELETE FROM issues WHERE closed IS NOT NULL AND closed<:cut{where}",
+        cut=stamp - KEEP,
+        d=device,
+    )
+
+
+def listing(c, user, *, site="", hours=24):
+    """Open issues plus those closed within the window, newest first, for one scope."""
+    sweep(c)
+    cut = now() - hours * 3600
+    rows = (
+        run(
+            c,
+            """SELECT i.id,i.device,d.name AS device_name,d.site,d.platform,i.kind,i.subject,
+            i.severity,i.detail,i.source,i.opened,i.seen,i.closed,i.changes
+            FROM issues i JOIN devices d ON d.id=i.device
+            WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)
+            AND (i.closed IS NULL OR i.closed>=:cut)
+            ORDER BY CASE WHEN i.closed IS NULL THEN 0 ELSE 1 END,
+            CASE i.severity WHEN 'critical' THEN 0 ELSE 1 END, i.seen DESC LIMIT 500""",
+            tenant=user["tenant"],
+            scope=user["scope"],
+            site=site,
+            cut=cut,
+        )
+        .mappings()
+        .all()
+    )
+    out = []
+    for r in rows:
+        item = dict(r, title=KINDS.get(r["kind"], ("", r["kind"]))[1])
+        out.append(item)
+    syslog = run(
+        c,
+        """SELECT MAX(i.seen) FROM issues i JOIN devices d ON d.id=i.device
+        WHERE i.source='syslog' AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+        tenant=user["tenant"],
+        scope=user["scope"],
+    ).scalar()
+    active = [i for i in out if i["closed"] is None]
+    return {
+        "issues": out,
+        "summary": {
+            "active": len(active),
+            "critical": sum(i["severity"] == "critical" for i in active),
+            "warning": sum(i["severity"] == "warning" for i in active),
+            "kinds": {k: sum(i["kind"] == k for i in active) for k in KINDS},
+            "devices": len({i["device"] for i in active}),
+        },
+        "syslog_seen": syslog,
+        "hours": hours,
+        "window": WINDOW,
+        "changes": CHANGES,
+    }
+
+
+def timeline(c, user, uid):
+    """The recorded changes behind one issue, newest first."""
+    row = (
+        run(
+            c,
+            """SELECT i.device,i.kind,i.subject FROM issues i JOIN devices d ON d.id=i.device
+            WHERE i.id=:id AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+            id=uid,
+            tenant=user["tenant"],
+            scope=user["scope"],
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return None
+    topic = "route" if row["kind"] in ("neighbor_down", "route_flap") else "port"
+    changes = run(
+        c,
+        """SELECT state,stamp,source FROM issue_changes WHERE device=:d AND topic=:topic
+        AND subject=:s ORDER BY stamp DESC LIMIT 50""",
+        d=row["device"],
+        topic=topic,
+        s=row["subject"],
+    ).mappings()
+    return {"changes": [dict(r) for r in changes]}

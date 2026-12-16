@@ -14,6 +14,8 @@ import backups
 import config_reader
 import connection_checks
 import events
+import issues
+import talkers
 import unifi_members
 from db import engine, init, installation_key, now, run, vault
 from drivers import DRIVERS as DRIVERS  # noqa: PLC0414 - public registry shared with the site monitor
@@ -134,6 +136,11 @@ def record(d, result, *, connection=None):
     payload = json.dumps(result)
     with nullcontext(connection) if connection is not None else engine.begin() as c:
         change = transition(c, d, result)
+        prior = (
+            run(c, "SELECT tenant,latest FROM devices WHERE id=:i", i=d["id"])
+            .mappings()
+            .first()
+        )
         if run(
             c,
             "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
@@ -146,6 +153,8 @@ def record(d, result, *, connection=None):
                 events.emit(change[0], **change[1])
             if d.get("backup"):
                 backups.record(c, d["id"], result.get("release"), config, t)
+            if prior is not None:
+                monitor(c, d, prior, result, t, learned, details, routing_report)
             if d["platform"] not in ("c9800", "unifi"):
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
                 if learned is not None:
@@ -214,6 +223,51 @@ def record(d, result, *, connection=None):
                 i=d["id"],
                 cut=t - 604800,
             )
+
+
+def monitor(c, d, prior, result, t, learned, details, routing_report):
+    """Raise issues and record client traffic. A failure here never loses the sample."""
+    previous = json.loads(prior["latest"] or "{}")
+    try:
+        with c.begin_nested():
+            previous_routing = None
+            if routing_report:
+                view = run(
+                    c,
+                    "SELECT current_view FROM routing_views WHERE device=:d",
+                    d=d["id"],
+                ).scalar()
+                previous_routing = json.loads(view) if view else None
+            issues.observe(
+                c,
+                d["id"],
+                previous,
+                result,
+                t,
+                routing=routing_report,
+                previous_routing=previous_routing,
+            )
+            stamp = previous.get("stamp")
+            limit = 3 * talkers.interval()
+            seconds = (
+                min(t - stamp, limit)
+                if isinstance(stamp, int) and 0 < t - stamp
+                else talkers.interval()
+            )
+            names = {
+                p.get("id"): p.get("name") for p in result.get("access_points") or []
+            }
+            talkers.store(
+                c,
+                d["id"],
+                prior["tenant"],
+                t,
+                seconds,
+                talkers.wired(result.get("ports"), result.get("neighbors"), learned),
+                talkers.wireless(details, names),
+            )
+    except Exception:  # noqa: BLE001 - monitoring extras must not cost the poll result
+        logging.getLogger(__name__).warning("Issue or traffic tracking skipped")
 
 
 async def once(driver: Monitor | None = None):
