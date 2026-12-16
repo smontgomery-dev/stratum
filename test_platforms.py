@@ -605,7 +605,14 @@ def test_tenant_boundaries(client, monkeypatch):
     assert first not in client.get("/audit").text
     # An organization administrator sees only their own organization's accounts.
     assert client.get("/members").json() == [
-        {"username": "regional", "role": "admin", "site": None}
+        {
+            "username": "regional",
+            "access": "full",
+            "sites": [],
+            "tags": [],
+            "role": "admin",
+            "site": None,
+        }
     ]
     assert client.post("/organizations", json=org).status_code == 403
     client.headers[TENANT] = "default"

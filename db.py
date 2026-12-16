@@ -121,6 +121,8 @@ if __name__ == "__main__":
                 r=role,
             )
             run(c, "DELETE FROM sessions WHERE owner=:n", n=name)
+            run(c, "DELETE FROM site_access WHERE username=:n", n=name)
+            run(c, "DELETE FROM tag_access WHERE username=:n", n=name)
             run(c, "DELETE FROM memberships WHERE username=:n", n=name)
             if role == "viewer":
                 run(

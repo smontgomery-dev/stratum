@@ -251,15 +251,15 @@ window.demoTerminal=function(term,d) {
   }
   // Collection paths are simulated. East DC has one of two connectors offline.
   const locations = [
-    {name:'Central DC',location:'Main data center',remote:false,connected:0},
-    {name:'East DC',location:'East campus',remote:true,connected:1},
-    {name:'Lab',location:'Integration lab',remote:true,connected:1}
+    {name:'Central DC',location:'Main data center',tags:'datacenter primary',remote:false,connected:0},
+    {name:'East DC',location:'East campus',tags:'datacenter east',remote:true,connected:1},
+    {name:'Lab',location:'Integration lab',tags:'lab',remote:true,connected:1}
   ];
   const connectors = {
     'East DC':[['east-connector-01','connected',4],['east-connector-02','offline',2400]],
     'Lab':[['lab-connector-01','connected',7,12]]
   };
-  const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'},{id:'homes',name:'Residential'}];
+  const organizations=[{id:'demo',name:'Demo network',access:'read'},{id:'north',name:'North campus',access:'read'},{id:'homes',name:'Residential',access:'read'}];
   const addedSites={demo:[],north:[],homes:[]};
   const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:'SONiC-LAB-48',junos:'EX4300-48P',os10:'S5248F-ON',
     aoscx:'6300M 48G CL4 PoE 4SFP56 Switch',aoss:'Aruba 2930F-48G-PoE+-4SFP+ Switch',unifi:'UniFi Network'};
@@ -270,7 +270,7 @@ window.demoTerminal=function(term,d) {
   });
   window.demoEnroll = ({name,site,address,platform},tenant) => {
     const inventory=window.previewData('inventory',tenant);
-    if (!inventory.sites.some(s=>s.name===site)) addedSites[tenant].push({name:site,location:'Simulated site',remote:false,connected:0});
+    if (!inventory.sites.some(s=>s.name===site)) addedSites[tenant].push({name:site,location:'Simulated site',tags:'',remote:false,connected:0});
     const id=fixtures.push([name,site,models[platform],'online',platform,address,tenant])-1;
     return {id:String(id)};
   };
@@ -354,10 +354,25 @@ window.demoTerminal=function(term,d) {
       return {hours,clients:clients.slice(0,25),total,client_count:clients.length,reporting_devices:new Set(clients.map(c=>c.device)).size};
     }
     // Simulated accounts. The demo user is a viewer, so this list shows only in screenshots and tests.
-    if (route === 'members') return tenant==='north' ? [{username:'north-noc',role:'viewer',site:null}] : [
-      {username:'avery.ops',role:'admin',site:null},{username:'central-noc-wall',role:'viewer',site:'Central DC'},
-      {username:'east-lead',role:'admin',site:'East DC'},{username:'east-helpdesk',role:'viewer',site:'East DC'},
-      {username:'lab-intern',role:'viewer',site:'Lab'},{username:'customer-portal',role:'viewer',site:null}];
+    const person = (username,access,sites=[],tags=[]) => ({username,access,sites:sites.map(([site,privilege])=>({site,privilege})),
+      tags:tags.map(([tag,privilege])=>({tag,privilege}))});
+    if (route === 'members') return tenant==='north' ? [person('north-noc','read')] : [
+      person('avery.ops','full'),person('central-noc-wall','none',[['Central DC','monitor']]),
+      person('east-lead','none',[['East DC','full']]),person('east-helpdesk','none',[['East DC','read']]),
+      person('dc-ops','none',[],[['datacenter','read']]),person('lab-intern','none',[['Lab','read']]),person('customer-portal','read')];
+    // Every simulated organization, summarized from its own simulated inventory.
+    if (route === 'organizations/overview') return organizations.map(o=>{
+      const inv = window.previewData('inventory',o.id);
+      const state = d => !d.latest.stamp ? 'pending' : d.latest.status==='online' ? 'online' : d.latest.status==='error' ? 'offline' : 'attention';
+      const count = key => inv.devices.filter(d=>state(d)===key).length;
+      const connectors = inv.sites.filter(s=>s.remote).length;
+      const row = {id:o.id,name:o.name,access:o.access,sites:inv.sites.length,devices:inv.devices.length,online:count('online'),
+        attention:count('attention'),offline:count('offline'),pending:count('pending'),connectors,
+        connected:inv.sites.filter(s=>s.remote&&s.connected).length,people:window.previewData('members',o.id).length,
+        firmware_mismatch:o.id==='demo'?2:0,tags:[...new Set(inv.sites.flatMap(s=>String(s.tags||'').split(' ')).filter(Boolean))].sort()};
+      row.status = row.offline ? 'offline' : row.attention ? 'attention' : row.online ? 'online' : row.devices ? 'pending' : 'empty';
+      return row;
+    });
     if (route === 'wireless/clients') {
       const site = new URLSearchParams(query).get('site');
       const controllers = window.previewData('inventory',tenant).devices.filter(d=>(d.platform==='c9800'||d.platform==='unifi') && (!site || d.site===site));
@@ -384,9 +399,9 @@ window.demoTerminal=function(term,d) {
       }).filter((_,i)=>visible(i));
       // UniFi switches appear as their own devices, read through their console.
       for (const d of devices.filter(x=>x.platform==='unifi')) devices.push(...unifiMembers(d));
-      return {user:{role:'viewer',name:'Demo viewer',tenant,organizations},devices,
-        sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',remote:false,connected:0}]:
-          tenant==='homes'?[{name:'Lake house',location:'Residential · UniFi',remote:false,connected:0}]:locations),...addedSites[tenant]]};
+      return {user:{role:'viewer',name:'Demo viewer',tenant,organizations,access:'read',privilege:'read',scope:'',sites:null,monitor_only:false},devices,
+        sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',tags:'campus',remote:false,connected:0}]:
+          tenant==='homes'?[{name:'Lake house',location:'Residential · UniFi',tags:'unifi home',remote:false,connected:0}]:locations),...addedSites[tenant]]};
     }
     if (route === 'system/update') {
       // A simulated history: the last update failed its checks and was rolled back.

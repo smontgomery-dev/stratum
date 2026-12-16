@@ -123,7 +123,7 @@ def claim(connection=None, remote=None):
         return row
 
 
-def check_scope(c, actor, session, tenant):
+def check_scope(c, actor, session, tenant, site=None):
     account = (
         db.run(
             c,
@@ -138,7 +138,7 @@ def check_scope(c, actor, session, tenant):
     )
     if not account:
         raise HTTPException(401, "Sign in required")
-    user = tenancy.context(c, account, tenant)
+    user = tenancy.context(c, account, tenant, site)
     tenancy.require_admin(user)
     return user
 
@@ -146,7 +146,9 @@ def check_scope(c, actor, session, tenant):
 def unpack(row, connection=None, remote=None):
     data = json.loads(db.vault().decrypt(row["request_body"].encode(), ttl=LIFETIME))
     with nullcontext(connection) if connection is not None else db.engine.begin() as c:
-        user = check_scope(c, row["actor"], data["session"], data["tenant"])
+        user = check_scope(
+            c, row["actor"], data["session"], data["tenant"], data["site"]
+        )
         pool = authorized_target(c, user, data["site"], data["address"])
         if (
             pool != (remote["collector"] if remote else os.getenv("COLLECTOR", "local"))
@@ -261,7 +263,9 @@ def read_result(uid, user, session):
                 504, "Connection test expired. Check the polling worker."
             )
         if row["result"]:
-            current = check_scope(c, user["name"], session, user["tenant"])
+            current = check_scope(
+                c, user["name"], session, user["tenant"], user["scope"]
+            )
             if current["scope"] != user["scope"]:
                 raise HTTPException(403, "Site access changed.")
             return json.loads(row["result"])

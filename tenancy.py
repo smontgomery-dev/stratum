@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import re
 import secrets
 from typing import Literal
 
@@ -12,11 +13,39 @@ import events
 from db import digest, now, run
 from drivers import permitted
 
+TAG = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+PRIVILEGES = ("full", "read", "monitor")
+RANK = {"monitor": 1, "read": 2, "full": 3}
+
+
+def clean_tags(value):
+    """Site tags are short words separated by spaces or commas, like network tags."""
+    words = []
+    for word in re.split(r"[\s,]+", value or ""):
+        if not word:
+            continue
+        if not TAG.match(word):
+            raise ValueError(
+                "Tags use letters, numbers, dots, dashes and underscores (32 at most)"
+            )
+        if word not in words:
+            words.append(word)
+    if len(words) > 10:
+        raise ValueError("Use 10 tags or fewer")
+    return " ".join(words)
+
 
 class Site(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     location: str = Field(default="", max_length=160)
     networks: str = Field(default="", max_length=1024)
+    tags: str = Field(default="", max_length=400)
+    copy_alerts: str | None = Field(default=None, max_length=80)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value):
+        return clean_tags(value)
 
     @field_validator("name")
     @classmethod
@@ -35,11 +64,53 @@ class Organization(Site):
     collector: str = Field(default="local", pattern=r"^[a-zA-Z0-9_.-]{1,48}$")
 
 
+class SiteGrant(BaseModel):
+    site: str = Field(min_length=1, max_length=80)
+    privilege: Literal["full", "read", "monitor"]
+
+
+class TagGrant(BaseModel):
+    tag: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,32}$")
+    privilege: Literal["full", "read", "monitor"]
+
+
 class Member(BaseModel):
+    """Organization access is Full, Read-only or None. With None, access comes
+    from per-site privileges, given by site or by site tag.
+
+    The older form (role plus an optional single site) is still accepted.
+    """
+
     username: str = Field(pattern=r"^[\w.@-]{1,100}$")
-    role: Literal["admin", "viewer"]
+    role: Literal["admin", "viewer"] | None = None
     site: str | None = Field(default=None, max_length=80, min_length=1)
+    access: Literal["full", "read", "none"] | None = None
+    sites: list[SiteGrant] = Field(default_factory=list, max_length=500)
+    tags: list[TagGrant] = Field(default_factory=list, max_length=50)
     password: SecretStr | None = Field(default=None, min_length=14, max_length=512)
+
+    def grants(self):
+        """Return (organization access, site grants, tag grants)."""
+        if self.access is None:
+            if self.role is None:
+                raise HTTPException(422, "Choose organization access")
+            if self.site:
+                privilege = "full" if self.role == "admin" else "read"
+                return "none", {self.site: privilege}, {}
+            return ("full" if self.role == "admin" else "read"), {}, {}
+        if self.access != "none":
+            return self.access, {}, {}
+        sites, tags = {}, {}
+        for g in self.sites:
+            sites[g.site] = g.privilege
+        for g in self.tags:
+            tags[g.tag] = g.privilege
+        if not sites and not tags:
+            raise HTTPException(
+                422,
+                "Give access to at least one site or site tag, or choose organization access",
+            )
+        return "none", sites, tags
 
 
 def ranges(csv):
@@ -63,14 +134,47 @@ def log(c, actor, action, subject="", tenant=None, site=None):
     )
 
 
-def context(c, account, requested):
+def site_privileges(c, username, tenant):
+    """Per-site privileges of an account with no organization-wide access.
+
+    Grants by tag cover every site carrying that tag now, so new sites with the
+    tag are included at once. The highest privilege wins.
+    """
+    best = {}
+    for site, privilege in run(
+        c,
+        "SELECT site,privilege FROM site_access WHERE username=:n AND tenant=:t",
+        n=username,
+        t=tenant,
+    ):
+        best[site] = privilege
+    tags = dict(
+        run(
+            c,
+            "SELECT tag,privilege FROM tag_access WHERE username=:n AND tenant=:t",
+            n=username,
+            t=tenant,
+        ).all()
+    )
+    if tags:
+        for name, labels in run(
+            c, "SELECT name,tags FROM sites WHERE tenant=:t", t=tenant
+        ):
+            for tag in (labels or "").split():
+                privilege = tags.get(tag)
+                if privilege and RANK[privilege] > RANK.get(best.get(name), 0):
+                    best[name] = privilege
+    return dict(sorted(best.items()))
+
+
+def context(c, account, requested, site=None):
     platform = account["role"] == "admin"
     if platform:
         organizations = (
             run(
                 c,
                 """SELECT id,name,collector,networks,'admin' AS role,
-          NULL AS site FROM organizations ORDER BY name""",
+          'full' AS access FROM organizations ORDER BY name""",
             )
             .mappings()
             .all()
@@ -79,32 +183,66 @@ def context(c, account, requested):
         organizations = (
             run(
                 c,
-                """SELECT o.id,o.name,m.role,m.site FROM organizations o
+                """SELECT o.id,o.name,m.role,m.access FROM organizations o
           JOIN memberships m ON m.tenant=o.id WHERE m.username=:n ORDER BY o.name""",
                 n=account["name"],
             )
             .mappings()
             .all()
         )
-    choices = {o["id"]: o for o in organizations}
+    choices, allowed = {}, {}
+    for o in organizations:
+        if o["access"] == "none":
+            allowed[o["id"]] = site_privileges(c, account["name"], o["id"])
+            # An account whose sites were all removed has no access here.
+            if not allowed[o["id"]]:
+                continue
+        choices[o["id"]] = dict(o)
     active = requested or (
         "default" if "default" in choices else next(iter(choices), None)
     )
     if active not in choices:
         raise HTTPException(403, "Organization access unavailable")
     selected = choices[active]
+    org_access = selected["access"]
+    sites = None
+    if org_access == "none":
+        sites = allowed[active]
+        current = site if site in sites else next(iter(sites))
+        privilege = sites[current]
+        role = "admin" if privilege == "full" else "viewer"
+    else:
+        current = ""
+        privilege = org_access
+        role = "admin" if org_access == "full" else "viewer"
     return {
         "name": account["name"],
-        "role": selected["role"],
+        "role": role,
         "platform_admin": platform,
         "tenant": active,
-        "scope": selected["site"] or "",
-        "organizations": [dict(row) for row in organizations],
+        "scope": current,
+        # Organization access: full, read or none (site privileges only).
+        "access": org_access,
+        "privilege": privilege,
+        "monitor_only": privilege == "monitor",
+        # Sites an account without organization access may switch between.
+        "sites": list(sites) if sites is not None else None,
+        "organizations": [
+            {k: v for k, v in row.items() if k != "role"}
+            | {"role": row["role"] if row["access"] != "none" else "site"}
+            for row in choices.values()
+        ],
     }
 
 
 def scope(user):
     return {"tenant": user["tenant"], "scope": user["scope"]}
+
+
+def require_clients(user):
+    """Monitor-only access shows device health but no client details."""
+    if user.get("monitor_only"):
+        raise HTTPException(403, "Monitor-only access does not include client details")
 
 
 def require_admin(user, *, organization=False, platform=False):
@@ -216,7 +354,13 @@ def save_site(c, user, data, original=None):
         inside = permitted(ip, data.networks)
         if (site != original and inside) or (site == original and nets and not inside):
             raise HTTPException(409, "Network conflicts with enrolled switches")
-    fields = {"t": tenant, "n": data.name, "r": data.networks, "l": data.location}
+    fields = {
+        "t": tenant,
+        "n": data.name,
+        "r": data.networks,
+        "l": data.location,
+        "g": data.tags,
+    }
     if original is not None:
         if (
             not nets
@@ -230,7 +374,7 @@ def save_site(c, user, data, original=None):
             raise HTTPException(409, "Remote sites require a management network.")
         if not run(
             c,
-            """UPDATE sites SET name=:n,location=:l,networks=:r
+            """UPDATE sites SET name=:n,location=:l,networks=:r,tags=:g
                   WHERE tenant=:t AND name=:old""",
             old=original,
             **fields,
@@ -244,11 +388,31 @@ def save_site(c, user, data, original=None):
             old=original,
         )
     else:
+        source = data.copy_alerts
+        if (
+            source
+            and not run(
+                c, "SELECT 1 FROM sites WHERE tenant=:t AND name=:s", t=tenant, s=source
+            ).first()
+        ):
+            raise HTTPException(404, "Site to copy from is unavailable")
         run(
             c,
-            "INSERT INTO sites(tenant,name,location,networks) VALUES(:t,:n,:l,:r)",
+            """INSERT INTO sites(tenant,name,location,networks,tags)
+            VALUES(:t,:n,:l,:r,:g)""",
             **fields,
         )
+        if source:
+            # Like cloning a network: the new site starts with the same alert rules.
+            run(
+                c,
+                """INSERT INTO alert_rules(tenant,site,kind,channels,snapshot,due)
+                SELECT tenant,:n,kind,channels,'{}',0 FROM alert_rules
+                WHERE tenant=:t AND site=:s""",
+                t=tenant,
+                n=data.name,
+                s=source,
+            )
     audit(c, user, "edit site" if original else "create site", data.name, data.name)
     return {"name": data.name}
 
@@ -256,28 +420,73 @@ def save_site(c, user, data, original=None):
 def delegation(user):
     """Return what an administrator may grant in the active organization.
 
-    Platform administrators and organization administrators manage every role and
-    site. A site administrator grants only dashboard (viewer) access to their own
-    site. Viewers manage nothing.
+    Platform administrators and organization administrators (Full organization
+    access) manage every privilege and site. A site administrator (Full on the
+    site they are working in) grants Read-only or Monitor-only access to that
+    site. Everyone else manages nothing.
     """
     require_admin(user)
     if user["platform_admin"] or not user["scope"]:
-        return {"roles": ("admin", "viewer"), "site": None}
-    return {"roles": ("viewer",), "site": user["scope"]}
+        return {"privileges": PRIVILEGES, "site": None}
+    return {"privileges": ("read", "monitor"), "site": user["scope"]}
+
+
+def _grants(c, tenant, usernames=None):
+    sites, tags = {}, {}
+    for name, site, privilege in run(
+        c,
+        "SELECT username,site,privilege FROM site_access WHERE tenant=:t ORDER BY site",
+        t=tenant,
+    ):
+        sites.setdefault(name, []).append({"site": site, "privilege": privilege})
+    for name, tag, privilege in run(
+        c,
+        "SELECT username,tag,privilege FROM tag_access WHERE tenant=:t ORDER BY tag",
+        t=tenant,
+    ):
+        tags.setdefault(name, []).append({"tag": tag, "privilege": privilege})
+    return sites, tags
+
+
+def _describe(row, sites, tags):
+    granted = sites.get(row["username"], [])
+    by_tag = tags.get(row["username"], [])
+    access = row["access"]
+    # role and site keep the older single-site shape for existing scripts.
+    role = (
+        "admin"
+        if access == "full" or any(g["privilege"] == "full" for g in granted + by_tag)
+        else "viewer"
+    )
+    return {
+        "username": row["username"],
+        "access": access,
+        "sites": granted if access == "none" else [],
+        "tags": by_tag if access == "none" else [],
+        "role": role,
+        "site": granted[0]["site"] if access == "none" and granted else None,
+    }
 
 
 def list_members(c, user):
     rules = delegation(user)
-    return [
-        dict(r)
-        for r in run(
-            c,
-            """SELECT username,role,site FROM memberships WHERE tenant=:t
-            AND (:s='' OR site=:s) ORDER BY username""",
-            t=user["tenant"],
-            s=rules["site"] or "",
-        ).mappings()
-    ]
+    sites, tags = _grants(c, user["tenant"])
+    rows = run(
+        c,
+        "SELECT username,access FROM memberships WHERE tenant=:t ORDER BY username",
+        t=user["tenant"],
+    ).mappings()
+    people = [_describe(r, sites, tags) for r in rows]
+    if rules["site"]:
+        # A site administrator sees the people whose access is only to their site.
+        people = [
+            p
+            for p in people
+            if p["access"] == "none"
+            and not p["tags"]
+            and [g["site"] for g in p["sites"]] == [rules["site"]]
+        ]
+    return people
 
 
 def _managed(c, user, rules, username):
@@ -287,38 +496,44 @@ def _managed(c, user, rules, username):
     current = (
         run(
             c,
-            "SELECT role,site FROM memberships WHERE tenant=:t AND username=:n",
+            "SELECT username,access FROM memberships WHERE tenant=:t AND username=:n",
             t=user["tenant"],
             n=username,
         )
         .mappings()
         .first()
     )
-    if (
-        current
-        and rules["site"]
-        and (current["role"] != "viewer" or current["site"] != rules["site"])
-    ):
-        raise HTTPException(403, "Account outside your delegated access")
+    if current and rules["site"]:
+        sites, tags = _grants(c, user["tenant"])
+        person = _describe(current, sites, tags)
+        if (
+            person["access"] != "none"
+            or person["tags"]
+            or [g["site"] for g in person["sites"]] != [rules["site"]]
+            or person["sites"][0]["privilege"] not in rules["privileges"]
+        ):
+            raise HTTPException(403, "Account outside your delegated access")
     return current
 
 
 def assign(c, user, data):
     rules = delegation(user)
-    if data.role not in rules["roles"] or (
-        rules["site"] and data.site != rules["site"]
+    access, sites, tags = data.grants()
+    if rules["site"] and (
+        access != "none"
+        or tags
+        or set(sites) != {rules["site"]}
+        or sites[rules["site"]] not in rules["privileges"]
     ):
         raise HTTPException(403, "Insufficient administrative access")
-    if (
-        data.site
-        and not run(
+    for site in sites:
+        if not run(
             c,
             "SELECT 1 FROM sites WHERE tenant=:t AND name=:s",
             t=user["tenant"],
-            s=data.site,
-        ).first()
-    ):
-        raise HTTPException(404, "Site unavailable")
+            s=site,
+        ).first():
+            raise HTTPException(404, "Site unavailable")
     current = _managed(c, user, rules, data.username)
     role = run(c, "SELECT role FROM users WHERE name=:n", n=data.username).scalar()
     if role == "admin":
@@ -345,18 +560,35 @@ def assign(c, user, data):
         raise HTTPException(
             409, "Username unavailable. Choose another or ask a platform administrator."
         )
+    full = access == "full" or "full" in sites.values() or "full" in tags.values()
     run(
         c,
-        """INSERT INTO memberships(username,tenant,site,role) VALUES(:n,:t,:s,:r)
-       ON CONFLICT(username,tenant) DO UPDATE SET site=excluded.site,role=excluded.role""",
+        """INSERT INTO memberships(username,tenant,site,role,access)
+        VALUES(:n,:t,NULL,:r,:a)
+       ON CONFLICT(username,tenant) DO UPDATE SET site=NULL,role=excluded.role,
+       access=excluded.access""",
         n=data.username,
         t=user["tenant"],
-        s=data.site,
-        r=data.role,
+        r="admin" if full else "viewer",
+        a=access,
     )
+    key = {"n": data.username, "t": user["tenant"]}
+    run(c, "DELETE FROM site_access WHERE username=:n AND tenant=:t", **key)
+    run(c, "DELETE FROM tag_access WHERE username=:n AND tenant=:t", **key)
+    for site, privilege in sites.items():
+        run(
+            c,
+            "INSERT INTO site_access VALUES(:n,:t,:s,:p)",
+            s=site,
+            p=privilege,
+            **key,
+        )
+    for tag, privilege in tags.items():
+        run(c, "INSERT INTO tag_access VALUES(:n,:t,:g,:p)", g=tag, p=privilege, **key)
     # The new scope applies on the next request, because access is read per request.
     # Open consoles notice the change and reload.
-    audit(c, user, "assign " + data.role, data.username, data.site)
+    summary = {"full": "full", "read": "read-only", "none": "site"}[access]
+    audit(c, user, "assign " + summary + " access", data.username, rules["site"])
     return True
 
 
@@ -364,12 +596,10 @@ def revoke(c, user, username):
     rules = delegation(user)
     if not _managed(c, user, rules, username):
         raise HTTPException(404, "Unknown member")
-    run(
-        c,
-        "DELETE FROM memberships WHERE tenant=:t AND username=:n",
-        t=user["tenant"],
-        n=username,
-    )
+    key = {"t": user["tenant"], "n": username}
+    run(c, "DELETE FROM site_access WHERE tenant=:t AND username=:n", **key)
+    run(c, "DELETE FROM tag_access WHERE tenant=:t AND username=:n", **key)
+    run(c, "DELETE FROM memberships WHERE tenant=:t AND username=:n", **key)
     # Access is read on every request, so this organization is closed at once.
     # Sessions end only when no organization remains: an administrator here
     # cannot sign the account out of another organization.
@@ -414,3 +644,99 @@ def enrollment_target(c, user, site, address, *, create_site=True):
     if any(permitted(address, row[0]) for row in peers):
         raise HTTPException(409, "Address reserved for a different scope")
     return pool
+
+
+def overview(c, user, offline_seconds):
+    """Every organization the account sees as a whole, with health and counts.
+
+    Platform administrators see all organizations. Others see the ones where
+    they have Full or Read-only organization access; site-only access is left
+    out, as it covers no organization-wide view.
+    """
+    import json
+
+    visible = [o for o in user["organizations"] if o["access"] != "none"]
+    ids = [o["id"] for o in visible]
+    stamp = now()
+    rows = {
+        o["id"]: {
+            "id": o["id"],
+            "name": o["name"],
+            "access": o["access"],
+            "sites": 0,
+            "devices": 0,
+            "online": 0,
+            "attention": 0,
+            "offline": 0,
+            "pending": 0,
+            "connectors": 0,
+            "connected": 0,
+            "people": 0,
+            "firmware_mismatch": 0,
+            "tags": [],
+        }
+        for o in visible
+    }
+    if not ids:
+        return []
+    targets = {}
+    for tenant, platform, version in run(
+        c, "SELECT tenant,platform,version FROM firmware_targets"
+    ):
+        targets[(tenant, platform)] = version
+    for tenant, labels in run(c, "SELECT tenant,tags FROM sites"):
+        if tenant in rows:
+            rows[tenant]["sites"] += 1
+            for tag in (labels or "").split():
+                if tag not in rows[tenant]["tags"]:
+                    rows[tenant]["tags"].append(tag)
+    for tenant, platform, latest, due in run(
+        c, "SELECT tenant,platform,latest,due FROM devices WHERE parent IS NULL"
+    ):
+        if tenant not in rows:
+            continue
+        row = rows[tenant]
+        data = json.loads(latest or "{}")
+        row["devices"] += 1
+        if not data.get("stamp"):
+            row["pending"] += 1
+        elif due and stamp > due + 60:
+            row["offline"] += 1
+        elif data.get("status") == "online":
+            row["online"] += 1
+        elif data.get("status") == "error":
+            row["offline"] += 1
+        else:
+            row["attention"] += 1
+        target = targets.get((tenant, platform))
+        if target and data.get("release") and data["release"] != target:
+            row["firmware_mismatch"] += 1
+    for tenant, total, live in run(
+        c,
+        """SELECT tenant,COUNT(*),
+        SUM(CASE WHEN session_id IS NOT NULL AND last_seen>:cut THEN 1 ELSE 0 END)
+        FROM site_connectors WHERE revoked IS NULL GROUP BY tenant""",
+        cut=stamp - offline_seconds,
+    ):
+        if tenant in rows:
+            rows[tenant]["connectors"] = int(total or 0)
+            rows[tenant]["connected"] = int(live or 0)
+    for tenant, total in run(
+        c, "SELECT tenant,COUNT(*) FROM memberships GROUP BY tenant"
+    ):
+        if tenant in rows:
+            rows[tenant]["people"] = int(total)
+    for row in rows.values():
+        row["tags"].sort()
+        row["status"] = (
+            "offline"
+            if row["offline"] or row["connected"] < row["connectors"]
+            else "attention"
+            if row["attention"]
+            else "online"
+            if row["online"]
+            else "empty"
+            if not row["devices"]
+            else "pending"
+        )
+    return list(rows.values())
