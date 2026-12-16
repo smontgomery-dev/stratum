@@ -7,7 +7,7 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
@@ -26,53 +26,101 @@ def dialogs(db):
     m.add_data(
         db,
         "TextStyle",
-        [("Normal", "Segoe UI", 9, None, 0), ("Header", "Segoe UI", 13, None, 1)],
+        [
+            ("Normal", "Segoe UI", 9, None, 0),
+            ("Header", "Segoe UI", 13, None, 1),
+            ("Dim", "Segoe UI", 8, 0x707070, 0),
+        ],
     )
-    for name, title, words, button in (
-        (
-            "Welcome",
-            "Install the Stratum Site Connector",
-            "This installs a Windows service on this computer. It connects out to your Stratum hub on TCP 443. The Stratum tray icon shows connection status at sign-in. Open the Start menu to configure the connector.",
-            "Install",
-        ),
-        (
-            "Complete",
-            "Installation complete",
-            "Open Stratum Site Connector from the Start menu. Enter the hub hostname, site networks, client certificate folder and pairing code. Choose Save & connect to start monitoring.",
-            "Finish",
-        ),
-    ):
+
+    def page(name, title, words, attributes=3, cancel="Cancel", first="Next"):
         dlg = m.Dialog(
-            db,
-            name,
-            50,
-            50,
-            340,
-            160,
-            3,
-            TITLE,
-            "Next",
-            "Next",
-            "Cancel" if name == "Welcome" else "Next",
+            db, name, 50, 50, 370, 200, attributes, TITLE, first, first, cancel
         )
-        dlg.text("Header", 16, 13, 305, 22, 3, r"{\Header}" + title)
-        dlg.text("Detail", 16, 45, 306, 60, 3, words)
-        dlg.line("Divider", 0, 118, 340, 1)
-        nxt = dlg.pushbutton(
-            "Next",
-            248,
-            128,
-            76,
-            20,
-            3,
-            button,
-            "Cancel" if name == "Welcome" else "Next",
-        )
-        nxt.event("EndDialog", "Return")
-        if name == "Welcome":
-            dlg.pushbutton("Cancel", 165, 128, 76, 20, 3, "Cancel", "Next").event(
-                "EndDialog", "Exit"
-            )
+        dlg.text("Header", 18, 14, 330, 22, 3, r"{\Header}" + title)
+        dlg.text("Detail", 18, 44, 334, 72, 3, words)
+        dlg.line("Divider", 0, 160, 370, 1)
+        return dlg
+
+    welcome = page(
+        "Welcome",
+        "Install the Stratum Site Connector",
+        "This adds a Windows service that connects this computer out to your Stratum "
+        "hub on TCP 443, so Stratum can monitor the switches at this site. Nothing "
+        "needs to reach this computer.\r\n\r\nAfter installing, a short guided setup "
+        "asks for the hub address and the setup code from Sites > Connectors.",
+    )
+    welcome.text(
+        "Steps",
+        18,
+        124,
+        334,
+        28,
+        3,
+        r"{\Dim}Install  >  Hub address  >  Setup code  >  Connect",
+    )
+    welcome.pushbutton("Next", 276, 170, 76, 20, 3, "Install", "Cancel").event(
+        "EndDialog", "Return"
+    )
+    welcome.pushbutton("Cancel", 194, 170, 76, 20, 3, "Cancel", "Next").event(
+        "EndDialog", "Exit"
+    )
+
+    # Modeless, so the installer updates it while files are copied.
+    progress = page(
+        "Progress",
+        "Installing",
+        "Copying files and registering the Windows service.",
+        attributes=1,
+        first="Cancel",
+    )
+    action = progress.text("ActionText", 18, 92, 334, 14, 3, "")
+    action.mapping("ActionText", "Text")
+    bar = progress.control(
+        "ProgressBar",
+        "ProgressBar",
+        18,
+        110,
+        334,
+        12,
+        65537,
+        None,
+        "Progress",
+        None,
+        None,
+    )
+    bar.mapping("SetProgress", "Progress")
+    progress.pushbutton("Cancel", 276, 170, 76, 20, 3, "Cancel", "Cancel").event(
+        "SpawnDialog", "CancelInstall"
+    )
+
+    ask = m.Dialog(db, "CancelInstall", 50, 50, 260, 85, 3, TITLE, "No", "No", "No")
+    ask.text("Text", 16, 15, 230, 30, 3, "Stop installing the Stratum Site Connector?")
+    ask.pushbutton("Yes", 64, 57, 60, 18, 3, "Yes", "No").event("EndDialog", "Exit")
+    ask.pushbutton("No", 136, 57, 60, 18, 3, "No", "Yes").event("EndDialog", "Return")
+
+    complete = page(
+        "Complete",
+        "Installed. Now connect this site",
+        "The guided setup opens next. Have the hub address and a setup code ready: in "
+        "Stratum, open Sites > Connectors and choose Create pairing code.\r\n\r\n"
+        "You can open it later from the Start menu: Stratum Site Connector.",
+        cancel="Next",
+    )
+    complete.checkbox(
+        "Launch",
+        18,
+        124,
+        334,
+        16,
+        3,
+        "LAUNCHSETUP",
+        "Open the guided setup now",
+        "Next",
+    )
+    finish = complete.pushbutton("Next", 276, 170, 76, 20, 3, "Finish", "Launch")
+    finish.event("DoAction", "LaunchSetup", 'LAUNCHSETUP = "1"', 1)
+    finish.event("EndDialog", "Return", "1", 2)
 
 
 def package(payload, destination):
@@ -100,8 +148,10 @@ def package(payload, destination):
             # equal version (python312.dll, the VC runtime) were skipped and
             # then deleted with it. Always copy this release's private files.
             ("REINSTALLMODE", "amus"),
+            ("LAUNCHSETUP", "1"),
         ],
     )
+    m.add_data(db, "CheckBox", [("LAUNCHSETUP", "1")])
     m.add_data(
         db,
         "Upgrade",
@@ -149,6 +199,7 @@ def package(payload, destination):
         [
             *ui,
             ("Welcome", "NOT Installed", 1230),
+            ("Progress", None, 1280),
             ("Complete", "NOT Installed AND NOT REMOVE", -1),
         ],
     )
@@ -284,6 +335,13 @@ def package(payload, destination):
             ("Agent", SERVICE, 0xA2, None, 1, "ServiceHost"),
             ("AgentStart", SERVICE, 0x1, None, 0, "ServiceHost"),
         ],
+    )
+    # Finish starts the app as the signed-in user, without waiting. It opens
+    # the tray icon and asks for elevation only for the guided setup.
+    m.add_data(
+        db,
+        "CustomAction",
+        [("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), "")],
     )
     cab.commit(db)
     db.Commit()

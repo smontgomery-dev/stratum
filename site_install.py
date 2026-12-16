@@ -130,4 +130,11 @@ def commands(code):
         f"{{ powershell -ExecutionPolicy Bypass -File {path} {host} {token} }} "
         "else { 'The download did not match. Nothing was run.' }"
     )
-    return {"host": host, "pin": pin, "linux": linux, "windows": windows}
+    # The Windows app's guided setup takes the address and token as one paste.
+    return {
+        "host": host,
+        "pin": pin,
+        "linux": linux,
+        "windows": windows,
+        "app": f"{host} {token}",
+    }

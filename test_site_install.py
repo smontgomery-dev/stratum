@@ -148,6 +148,10 @@ def test_bundle_and_commands(client, monkeypatch):
         assert "https://hub.example.net/stratum/site/" in command
     assert site_install.sha256(site_install.script("install.sh")) in linux
     assert site_install.sha256(site_install.script("install.ps1")) in windows
+    assert (
+        token["install"]["app"]
+        == f"hub.example.net {token['code']}.{connector_pki.pin()}"
+    )
 
 
 def test_loopback_enrollment(client, monkeypatch, tmp_path):
@@ -295,3 +299,124 @@ def test_site_script_runs_with_stubs(tmp_path):
     assert "CONNECTOR_HOST=hub.example.net" in env
     assert "MANAGEMENT_CIDRS=192.0.2.0/25" in env
     assert "a" * 64 not in env and "code." not in env
+
+
+def windows_modules(monkeypatch):
+    import sys
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parent / "windows"))
+    for name in ("site_pairing", "site_setup"):
+        sys.modules.pop(name, None)
+    import site_pairing
+    import site_setup
+
+    return site_pairing, site_setup
+
+
+def test_setup_code_parsing(monkeypatch):
+    site_pairing, _ = windows_modules(monkeypatch)
+    token = "A" * 43 + "." + "f" * 64
+    assert site_pairing.read_code(token) == site_pairing.Code(None, token)
+    pasted = site_pairing.read_code(f"  Hub.Example.NET {token}\n")
+    assert pasted == site_pairing.Code("hub.example.net", token)
+    # The whole Linux or Windows command works too.
+    command = f"... && sudo sh stratum-site.sh hub.example.net {token}"
+    assert site_pairing.read_code(command).host == "hub.example.net"
+    with pytest.raises(ValueError, match="older pairing code"):
+        site_pairing.read_code("A" * 43)
+    for bad in ("", "hello", token[:-1], "https://hub " + token):
+        with pytest.raises(ValueError):
+            site_pairing.read_code(bad)
+
+
+def test_windows_guided_setup_pairs_on_loopback(client, monkeypatch, tmp_path):
+    """The wizard's work without a window: pair, test, save, confirm, then retry safely."""
+    import connector
+    import connector_hub
+    import connector_pki
+
+    site_pairing, site_setup = windows_modules(monkeypatch)
+    install = prepare(client)
+    folder = connector_pki.hub_folder(HOST)
+    saved = []
+
+    async def exercise():
+        async with connector_hub.listener(HOST, 0, folder, True) as server:
+            port = server.sockets[0].getsockname()[1]
+
+            class Loopback(site_pairing.InstallCode):
+                def pair(self, host, secret, folder):
+                    return super().pair(host, secret, folder, port)
+
+            async def probe(host, stage):
+                async with connector.outbound(
+                    host, port, connector.tls(stage, server=False)
+                ) as ws:
+                    await ws.send("probe")
+                    assert await ws.recv() == "ready"
+
+            def apply(host, networks, stage, code, routing):
+                assert code == "" and (stage / "key.pem").is_file()
+                saved.append((host, networks, routing))
+
+            # A wrong fingerprint stops before the code is used.
+            wrong = site_setup.Setup(
+                Loopback(), apply=apply, probe=None, status=None, home=tmp_path
+            )
+            with pytest.raises(site_pairing.Failed):
+                await asyncio.to_thread(
+                    wrong.run, HOST, install["code"] + "." + "0" * 64, False
+                )
+            assert wrong.done == set() and not saved
+            wrong.cleanup()
+
+            states = iter(["connecting", "connected"])
+            setup = site_setup.Setup(
+                Loopback(),
+                apply=apply,
+                probe=lambda host, stage: asyncio.run(probe(host, stage)),
+                status=lambda: next(states),
+                home=tmp_path,
+            )
+            monkeypatch.setattr(site_setup.time, "sleep", lambda _: None)
+            seen = []
+            token = install["code"] + "." + connector_pki.pin()
+            code = await asyncio.to_thread(
+                setup.run, HOST, token, True, None, seen.append
+            )
+            assert code == "connected"
+            assert seen == ["pair", "test", "save", "confirm"]
+            assert saved == [(HOST, "192.0.2.0/25", True)]
+            assert setup.paired.name == PAIR["name"]
+            # The staging folder with the new key is removed once saved.
+            assert setup.stage is None and not list(tmp_path.glob("pairing-*"))
+            # Running again does not pair or save twice.
+            setup._status = lambda: "connected"
+            await asyncio.to_thread(setup.run, HOST, token, True)
+            assert len(saved) == 1
+
+    asyncio.run(exercise())
+
+
+def test_setup_asks_for_networks_when_the_site_has_none(monkeypatch, tmp_path):
+    site_pairing, site_setup = windows_modules(monkeypatch)
+
+    class Empty:
+        def pair(self, host, secret, folder):
+            return site_pairing.Paired("branch-1", "")
+
+    saved = []
+    setup = site_setup.Setup(
+        Empty(),
+        apply=lambda *args: saved.append(args[1]),
+        probe=lambda *args: None,
+        status=lambda: "connected",
+        home=tmp_path,
+    )
+    with pytest.raises(site_setup.NeedNetworks):
+        setup.run("hub.example.net", "x", False)
+    assert "Enter them below" in site_setup.explain(site_setup.NeedNetworks())
+    with pytest.raises(ValueError):
+        setup.run("hub.example.net", "x", False, "not-a-network")
+    assert setup.run("hub.example.net", "x", False, "192.0.2.0/25") == "connected"
+    assert saved == ["192.0.2.0/25"]

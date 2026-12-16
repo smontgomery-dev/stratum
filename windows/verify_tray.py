@@ -82,6 +82,20 @@ def verify_package(msi):
         files.add(row.GetString(1).split("|")[-1])
     view.Close()
     assert {name + ".ico" for name in site_icons.BADGES} <= files
+    # Finish offers the guided setup, which runs the installed app without waiting.
+    view = db.OpenView(
+        "SELECT `Type`, `Source` FROM `CustomAction` WHERE `Action` = 'LaunchSetup'"
+    )
+    view.Execute(None)
+    launch = view.Fetch()
+    assert launch.GetInteger(1) == 18 + 192 and launch.GetString(2).startswith("F")
+    view.Close()
+    view = db.OpenView(
+        "SELECT `Event` FROM `ControlEvent` WHERE `Dialog_` = 'Complete' AND `Argument` = 'LaunchSetup'"
+    )
+    view.Execute(None)
+    assert view.Fetch().GetString(1) == "DoAction"
+    view.Close()
 
 
 if __name__ == "__main__":
@@ -93,5 +107,8 @@ if __name__ == "__main__":
             with Image.open(folder / (name + ".ico")) as resource:
                 assert resource.ico.sizes() == {(n, n) for n in site_icons.SIZES}
     verify_menu()
+    import site_setup
+
+    assert site_setup.PAGES[0] == "Welcome" and site_setup.PAGES[-1] == "Finish"
     verify_package(Path(sys.argv[1]))
     print("Tray icons, status permissions, native menu and startup shortcut passed.")

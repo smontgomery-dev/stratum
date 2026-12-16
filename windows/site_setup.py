@@ -1,0 +1,513 @@
+"""Guided first-time setup for the Windows site connector.
+
+Welcome, hub address, setup code, connect (pair, test, save, start, confirm)
+and a finish page with the live status. Pairing goes through site_pairing, so
+the method can change without touching these pages. The work itself is in
+Setup, which has no window and is tested on its own.
+"""
+
+import asyncio
+import shutil
+import socket
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import site_pairing
+
+import connector
+
+BG = "#101318"
+PANEL = "#1b2028"
+LINE = "#343c48"
+DIM = "#a8b5c6"
+FG = "#f1f4f7"
+ORANGE = "#ff851b"
+GREEN = "#48dba7"
+RED = "#ff937e"
+AMBER = "#ffcf50"
+PORT = 443
+
+PAGES = ("Welcome", "Hub", "Setup code", "Connect", "Finish")
+STEPS = (
+    ("pair", "Check the hub's identity and pair this site"),
+    ("test", "Test the secure connection"),
+    ("save", "Save settings and start the Windows service"),
+    ("confirm", "Wait for the hub to confirm"),
+)
+
+
+def check_host(host):
+    """A friendly reason the hub cannot be reached, or None."""
+    try:
+        connector.validate(host, "192.0.2.0/32")
+    except ValueError:
+        return "Enter the hub's name only, such as stratum.example.net, without https:// or a port."
+    try:
+        socket.create_connection((host, PORT), 6).close()
+    except socket.gaierror:
+        return f"Windows cannot find {host}. Check the name and this computer's DNS."
+    except OSError:
+        return f"{host} did not answer on TCP {PORT}. Check the firewall and that the Stratum hub is turned on."
+    return None
+
+
+class Setup:
+    """Pair, test, save and start. Each run picks up where the last one stopped."""
+
+    def __init__(self, method=None, *, apply=None, probe=None, status=None, home=None):
+        self.method = method or site_pairing.METHODS[site_pairing.DEFAULT]
+        self._apply, self._probe, self._status = apply, probe, status
+        self.home = home
+        self.stage = None
+        self.paired = None
+        self.done = set()
+
+    def apply(self, *args):
+        if self._apply:
+            return self._apply(*args)
+        from site_menu import apply
+
+        return apply(*args)
+
+    def probe(self, host, folder):
+        if self._probe:
+            return self._probe(host, folder)
+        return asyncio.run(connector.probe(host, folder))
+
+    def status(self):
+        if self._status:
+            return self._status()
+        import site_status
+
+        return site_status.read()
+
+    def folder(self):
+        """A private staging folder for the new key, readable only by admins."""
+        if self.stage is None:
+            if self.home is None:
+                from site_service import HOME, secure, service_identity
+
+                self.stage = Path(tempfile.mkdtemp(prefix="pairing-", dir=HOME))
+                secure(self.stage, service_identity())
+            else:
+                self.stage = Path(tempfile.mkdtemp(prefix="pairing-", dir=self.home))
+        return self.stage
+
+    def run(self, host, secret, routing, networks=None, progress=lambda step: None):
+        """Returns the final status code. Raises with a message safe to show."""
+        if "pair" not in self.done:
+            progress("pair")
+            self.paired = self.method.pair(host, secret, self.folder())
+            self.done.add("pair")
+        if networks:
+            self.paired.networks = connector.validate(host, networks)
+        if not self.paired.networks:
+            raise NeedNetworks()
+        if "test" not in self.done:
+            progress("test")
+            self.probe(host, self.stage)
+            self.done.add("test")
+        if "save" not in self.done:
+            progress("save")
+            self.apply(host, self.paired.networks, self.stage, "", routing)
+            self.done.add("save")
+            self.cleanup()
+        progress("confirm")
+        deadline = time.monotonic() + 60
+        code = self.status()
+        while code not in ("connected", "standby") and time.monotonic() < deadline:
+            if code in ("rejected", "certificate", "configuration", "unavailable"):
+                break
+            time.sleep(1)
+            code = self.status()
+        return code
+
+    def cleanup(self):
+        if self.stage is not None:
+            shutil.rmtree(self.stage, ignore_errors=True)
+            self.stage = None
+
+
+class NeedNetworks(Exception):
+    """The site has no management networks in Stratum yet."""
+
+
+def explain(error):
+    if isinstance(error, site_pairing.Failed):
+        return str(error)
+    if isinstance(error, NeedNetworks):
+        return "Stratum has no management networks for this site yet. Enter them below."
+    if isinstance(error, ValueError):
+        return "Check the management networks. Use IPv4 ranges such as 192.0.2.0/25."
+    if isinstance(error, PermissionError):
+        return "The hub did not accept this connector. Create a new setup code and try again."
+    if isinstance(error, OSError):
+        return "The hub could not be reached for the connection test. Check outbound TCP 443."
+    return "Setup could not finish. Run it again as an administrator."
+
+
+def show():
+    """Run the wizard. Returns "menu" to open the advanced settings next."""
+    import tkinter as tk
+
+    import site_status
+
+    root = tk.Tk()
+    root.title("Stratum Site Connector setup")
+    root.configure(bg=BG)
+    root.resizable(False, False)
+    root.geometry("760x500")
+    try:
+        root.iconbitmap(default=str(site_status.ICONS / "brand.ico"))
+        mark = tk.PhotoImage(file=str(site_status.ICONS / "brand.png"))
+    except tk.TclError:
+        mark = None
+    pool = ThreadPoolExecutor(max_workers=1)
+    setup = Setup()
+    state = {"page": 0, "busy": False, "next": None, "host": "", "secret": ""}
+    outcome = {"value": None}
+
+    def font(size=10, bold=False):
+        return ("Segoe UI", size, "bold" if bold else "normal")
+
+    def label(parent, text, size=10, color=FG, bold=False, wrap=470, **kw):
+        return tk.Label(
+            parent,
+            text=text,
+            bg=parent["bg"],
+            fg=color,
+            font=font(size, bold),
+            anchor="w",
+            justify="left",
+            wraplength=wrap,
+            **kw,
+        )
+
+    def button(parent, text, command, primary=False):
+        return tk.Button(
+            parent,
+            text=text,
+            command=command,
+            font=font(10, True),
+            fg=BG if primary else FG,
+            bg=ORANGE if primary else "#293240",
+            activebackground="#ffa34e" if primary else "#414e60",
+            activeforeground=BG if primary else FG,
+            disabledforeground="#778495",
+            relief="flat",
+            bd=0,
+            padx=16,
+            pady=7,
+            cursor="hand2",
+        )
+
+    def field(parent, value="", lines=1):
+        kind = tk.Text if lines > 1 else tk.Entry
+        options = {
+            "bg": "#0c1015",
+            "fg": FG,
+            "insertbackground": FG,
+            "highlightthickness": 1,
+            "highlightbackground": LINE,
+            "highlightcolor": ORANGE,
+            "font": font(11),
+            "relief": "flat",
+        }
+        if lines > 1:
+            widget = kind(parent, height=lines, width=50, wrap="char", **options)
+            widget.insert("1.0", value)
+        else:
+            widget = kind(parent, width=50, **options)
+            widget.insert(0, value)
+        widget.pack(fill="x", ipady=5, pady=(6, 0))
+        return widget
+
+    # Left rail with the steps, content on the right, buttons at the bottom.
+    rail = tk.Frame(root, bg=PANEL, width=200, padx=20, pady=22)
+    rail.pack(side="left", fill="y")
+    rail.pack_propagate(False)
+    if mark:
+        tk.Label(rail, image=mark, bg=PANEL).pack(anchor="w")
+    label(rail, "S T R A T U M", 9, ORANGE, True).pack(anchor="w", pady=(8, 0))
+    label(rail, "Site connector", 13, bold=True).pack(anchor="w", pady=(0, 18))
+    marks = []
+    for name in PAGES:
+        item = label(rail, name, 10, DIM)
+        item.pack(anchor="w", pady=4)
+        marks.append(item)
+    side = tk.Frame(root, bg=BG, padx=30, pady=24)
+    side.pack(side="left", fill="both", expand=True)
+    content = tk.Frame(side, bg=BG)
+    content.pack(fill="both", expand=True)
+    message = label(side, "", 9, DIM)
+    message.pack(fill="x", pady=(6, 8))
+    actions = tk.Frame(side, bg=BG)
+    actions.pack(fill="x")
+    back = button(actions, "Back", lambda: go(state["page"] - 1))
+    back.pack(side="left")
+    forward = button(actions, "Next", lambda: state["next"](), True)
+    forward.pack(side="right")
+    extra = button(actions, "", lambda: None)
+
+    def say(text, color=DIM):
+        message.configure(text=text, fg=color)
+
+    def clear():
+        for child in content.winfo_children():
+            child.destroy()
+        extra.pack_forget()
+        say("")
+
+    def heading(title, detail):
+        label(content, title, 17, bold=True).pack(anchor="w")
+        label(content, detail, 10, DIM).pack(anchor="w", pady=(6, 14))
+
+    def busy(on):
+        state["busy"] = on
+        for widget in (back, forward, extra):
+            widget.configure(state="disabled" if on else "normal")
+
+    def background(work, then):
+        busy(True)
+        future = pool.submit(work)
+
+        def check():
+            if not future.done():
+                root.after(120, check)
+                return
+            busy(False)
+            then(future.exception(), None if future.exception() else future.result())
+
+        check()
+
+    def go(page):
+        state["page"] = max(0, page)
+        for index, item in enumerate(marks):
+            done = index < state["page"]
+            item.configure(
+                text=("✓  " if done else "•  " if index == state["page"] else "    ")
+                + PAGES[index],
+                fg=FG if index == state["page"] else (GREEN if done else DIM),
+                font=font(10, index == state["page"]),
+            )
+        clear()
+        back.configure(text="Back", command=lambda: go(state["page"] - 1))
+        if 0 < state["page"] < 3:
+            back.pack(side="left")
+        else:
+            back.pack_forget()
+        [welcome, hub, code, connect, finish][state["page"]]()
+
+    def welcome():
+        heading(
+            "Set up this site",
+            "This connects the computer to your Stratum hub so it can monitor the switches at this site. "
+            "It only connects out, on TCP 443. Nothing needs to reach this computer.",
+        )
+        for line in (
+            "1.  In Stratum, open Sites, choose this site and then Connectors.",
+            "2.  Enter a name for this connector and choose Create pairing code.",
+            "3.  Copy the setup code for the Windows app. Then choose Next here.",
+        ):
+            label(content, line, 10).pack(anchor="w", pady=3)
+        forward.configure(text="Next")
+        state["next"] = lambda: go(1)
+        extra.configure(text="Use my own certificates", command=advanced)
+        extra.pack(side="right", padx=8)
+
+    def advanced():
+        outcome["value"] = "menu"
+        close()
+
+    def hub():
+        heading(
+            "Where is your Stratum hub?",
+            "The name sites use to reach Stratum, as shown on the Connectors page. "
+            "If you copy the whole setup code, this is filled in for you.",
+        )
+        entry = field(content, state["host"])
+        entry.focus_set()
+        label(content, "For example stratum.example.net", 9, DIM).pack(
+            anchor="w", pady=(6, 0)
+        )
+
+        def submit():
+            host = entry.get().strip().lower()
+            state["host"] = host
+            say(f"Checking {host} on TCP {PORT}…" if host else "")
+            background(
+                lambda: check_host(host),
+                lambda error, reason: (
+                    say("Something went wrong. Try again.", RED)
+                    if error
+                    else say(reason, RED)
+                    if reason
+                    else go(2)
+                ),
+            )
+
+        forward.configure(text="Next")
+        state["next"] = submit
+        entry.bind("<Return>", lambda _: submit())
+
+    def code():
+        heading(
+            "Paste the setup code",
+            setup.method.hint,
+        )
+        box = field(content, state["secret"], lines=4)
+        box.focus_set()
+        routing = tk.BooleanVar(value=state.get("routing", False))
+        tk.Checkbutton(
+            content,
+            text="Also collect read-only routing data",
+            variable=routing,
+            selectcolor=BG,
+            bg=BG,
+            activebackground=BG,
+            fg=FG,
+            activeforeground=FG,
+            font=font(10),
+        ).pack(anchor="w", pady=(12, 0))
+
+        def submit():
+            try:
+                parsed = site_pairing.read_code(box.get("1.0", "end"))
+            except ValueError as exc:
+                say(str(exc), RED)
+                return
+            if parsed.host and parsed.host != state["host"]:
+                state["host"] = parsed.host
+            state["secret"], state["routing"] = parsed.secret, routing.get()
+            go(3)
+
+        forward.configure(text="Connect")
+        state["next"] = submit
+
+    def connect():
+        heading(
+            "Connecting this site",
+            f"Pairing with {state['host']}. This takes under a minute.",
+        )
+        rows = {}
+        for key, text in STEPS:
+            row = label(content, "○   " + text, 10, DIM)
+            row.pack(anchor="w", pady=4)
+            rows[key] = (row, text)
+        networks = {"entry": None}
+
+        def mark(key, symbol, color):
+            row, text = rows[key]
+            row.configure(text=f"{symbol}   {text}", fg=color)
+
+        def progress(key):
+            def show_step():
+                for done in setup.done:
+                    if done in rows:
+                        mark(done, "✓", GREEN)
+                mark(key, "◌", AMBER)
+
+            root.after(0, show_step)
+
+        def ask_networks():
+            label(content, "Site management networks", 10, bold=True).pack(
+                anchor="w", pady=(14, 0)
+            )
+            networks["entry"] = field(content)
+            label(
+                content, "Comma-separated IPv4 ranges, such as 192.0.2.0/25", 9, DIM
+            ).pack(anchor="w", pady=(6, 0))
+
+        def start():
+            typed = networks["entry"].get().strip() if networks["entry"] else None
+            say("")
+            forward.configure(text="Connecting…")
+            background(
+                lambda: setup.run(
+                    state["host"],
+                    state["secret"],
+                    state.get("routing", False),
+                    typed,
+                    progress,
+                ),
+                finished,
+            )
+
+        def finished(error, code):
+            for key in setup.done:
+                mark(key, "✓", GREEN)
+            if error:
+                failed = next(k for k, _ in STEPS if k not in setup.done)
+                mark(failed, "✕", RED)
+                say(explain(error), RED)
+                if isinstance(error, NeedNetworks) and not networks["entry"]:
+                    ask_networks()
+                if "pair" not in setup.done:
+                    # The code was not used. Go back to fix the address or code.
+                    back.configure(command=lambda: go(2))
+                    back.pack(side="left")
+                forward.configure(text="Try again")
+                state["next"] = start
+                return
+            state["status"] = code
+            good = code in ("connected", "standby")
+            mark("confirm", "✓" if good else "!", GREEN if good else AMBER)
+            go(4)
+
+        forward.configure(text="Try again")
+        state["next"] = start
+        start()
+
+    def finish():
+        code = state.get("status", "connecting")
+        badge, title, detail = site_status.STATES.get(
+            code, site_status.STATES["running"]
+        )
+        good = code in ("connected", "standby")
+        heading(
+            "This site is connected" if good else "Setup is saved",
+            "The Stratum icon in the notification area shows the connection at any time."
+            if good
+            else "The connector keeps trying in the background. "
+            "The Stratum icon in the notification area shows when it connects.",
+        )
+        card = tk.Frame(
+            content,
+            bg=PANEL,
+            padx=16,
+            pady=12,
+            highlightbackground=LINE,
+            highlightthickness=1,
+        )
+        card.pack(fill="x")
+        label(card, "●  " + title, 11, site_status.COLORS[badge], True).pack(anchor="w")
+        label(card, detail, 9, DIM).pack(anchor="w", pady=(4, 8))
+        if setup.paired:
+            for name, value in (
+                ("Connector", setup.paired.name),
+                ("Hub", state["host"]),
+                ("Monitors", setup.paired.networks.replace(",", ", ")),
+            ):
+                row = tk.Frame(card, bg=PANEL)
+                row.pack(fill="x", pady=1)
+                label(row, name, 9, DIM, width=11).pack(side="left")
+                label(row, value, 9, FG, wrap=330).pack(side="left")
+        forward.configure(text="Finish")
+        state["next"] = close
+        extra.configure(text="Advanced settings", command=advanced)
+        extra.pack(side="right", padx=8)
+
+    def close():
+        if state["busy"]:
+            return
+        setup.cleanup()
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", close)
+    go(0)
+    root.mainloop()
+    pool.shutdown(wait=False)
+    setup.cleanup()
+    return outcome["value"]
