@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–030 (031 claimed by `claude/syslog-logging`). Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Match syslog intake port names in issues.port_event
+
+- Branch `claude/issues-dashboard` · base `abdfe79` · tip is the commit adding this entry.
+- API and data — `issues.port_event(..., infra=None)` is now the default: when the caller passes no `infra` (the `claude/syslog-logging` intake), the short port name is mapped to the device's polled name (`syslog_events.port_name`) and infrastructure is judged from its last neighbors, so uplink down raises `link_down` and syslog changes dedupe with poll changes. Poll and `syslog_events.apply` still pass `infra` explicitly. `Ethernet` prefix added to the name map.
+- Migrations — None. 030 stays; next free 032.
+- Checks — test_issues.py 33 passed (new short-name intake case). Ruff.
+- Next — After both branches merge, run one end-to-end syslog message through `syslog_intake._feed_issues` into `/issues`.
+- Watch — `claude/syslog-logging` (f3655b4, migration 031) calls `port_event`, `neighbor_event`, `open_issue` guarded by `import issues`; keep those signatures.
+
 ## 2026-12-16 · Claude · Monitoring landing page: switch issues and top talkers
 
 - Branch `claude/issues-dashboard` · base `d0235b3` (`claude/cloudflare-tunnel-security`) · tip is the commit adding this entry. Does not include the three Windows guided-setup commits on `claude/easy-deploy` after `a54044f`.

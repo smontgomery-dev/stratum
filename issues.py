@@ -9,6 +9,7 @@ A change is recorded only when it differs from the last recorded state of the sa
 port or neighbor, so a syslog message and the next poll never count one change twice.
 """
 
+import json
 import os
 import re
 import secrets
@@ -167,8 +168,25 @@ def change(c, device, topic, subject, state, stamp, source):
     return count
 
 
-def port_event(c, device, port, state, stamp, source, *, infra=False, reason=None):
-    """A port went up, down, administratively down or error-disabled."""
+def resolve(c, device, port):
+    """The polled name of a port named in short form, and whether it is infrastructure."""
+    from syslog_events import port_name
+
+    latest = json.loads(
+        run(c, "SELECT latest FROM devices WHERE id=:d", d=device).scalar() or "{}"
+    )
+    name = port_name(port, latest.get("ports"))
+    return name, infrastructure(name, latest.get("neighbors"))
+
+
+def port_event(c, device, port, state, stamp, source, *, infra=None, reason=None):
+    """A port went up, down, administratively down or error-disabled.
+
+    With infra None (callers outside the poll), the port name is matched to the
+    device's polled name and infrastructure is judged from its last neighbors.
+    """
+    if infra is None:
+        port, infra = resolve(c, device, port)
     if state == "err":
         open_issue(c, device, "err_disabled", port, stamp, source, detail=reason)
         close_issue(c, device, "link_down", port, stamp)

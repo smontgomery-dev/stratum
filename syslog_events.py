@@ -118,6 +118,7 @@ PREFIXES = {
     "fa": "fastethernet",
     "eth": "ethernet",
     "et": "ethernet",
+    "ethernet": "ethernet",
     "po": "port-channel",
     "ap": "appgigabitethernet",
 }

@@ -532,3 +532,20 @@ def test_remote_station_counters():
     assert Station.model_validate(dict(base, bytes_rx=5, bytes_tx=6)).bytes_tx == 6
     with pytest.raises(ValueError):
         Station.model_validate(dict(base, bytes_rx=-1))
+
+
+def test_intake_short_port_names(client, switch, monkeypatch):
+    """The syslog intake passes short names and no infra flag."""
+    import db
+    import issues
+
+    clock = Clock(monkeypatch)
+    poll_with(switch, sample())
+    with db.engine.begin() as c:
+        issues.port_event(
+            c, switch, "TenGigabitEthernet1/1/1", "down", clock.t, "syslog"
+        )
+        issues.port_event(c, switch, "Gi1/0/1", "down", clock.t, "syslog")
+    found, _ = active(client)
+    # The uplink is matched to its polled name and judged infrastructure; the desk port is not.
+    assert set(found) == {("link_down", "Te1/1/1")}
