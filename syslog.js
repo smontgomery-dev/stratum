@@ -180,8 +180,6 @@ const syslogView = (() => {
     if (root.key === key && root.children.length) return;
     root.key = key;
     const counts = data.last_day;
-    const groups = {};
-    for (const [name, e] of Object.entries(data.catalog)) (groups[e.category] ||= []).push([name, e]);
     root.innerHTML = `<p>Stratum's own events from every service: sign-ins, polling, connectors, alerts, syslog intake and internal errors.
         Warnings, errors and key events are kept here; everything is also written to the container logs as JSON lines. When the console shows an error reference, search for it here.</p>
       <div class="op-grid">${['error','warning','info'].map(l => `<article class="op-box"><small>${{error:'Errors',warning:'Warnings',info:'Info events'}[l]} in 24 hours</small><b class="${counts[l] && l!=='info' ? levelTone[l] : ''}" style="font-size:26px;display:block">${(counts[l]||0) + (l==='error' ? (counts.critical||0) : 0)}</b></article>`).join('')}</div>
@@ -189,14 +187,15 @@ const syslogView = (() => {
         <label>Level <select name="level">${options([['','All'],['warning','Warnings and worse'],['error','Errors and worse']], ev.level)}</select></label>
         <label>Category <select name="category">${options([['','All'], ...data.categories.map(c=>[c,c])], ev.category)}</select></label>
         <label>Window <select name="hours">${options([['1','Last hour'],['24','24 hours'],['168','7 days'],['720','30 days']], ev.hours)}</select></label>
-        <label>Search <input name="q" maxlength="120" value="${esc(ev.q || '')}" placeholder="Text, user or reference"></label><button class="primary">Apply</button></form>
+        <label>Search <input name="q" maxlength="120" value="${esc(ev.q || '')}" placeholder="Text, user, event ID or reference"></label><button class="primary">Apply</button></form>
       ${data.events.length ? data.events.map(e => `<details><summary><span class="badge ${levelTone[e.level]}">${esc(e.level)}</span>
-        ${new Date(e.stamp).toLocaleString()} · <b>${esc(e.message)}</b> · ${esc(e.service)} · <code>${esc(e.event)}</code>${e.actor ? ' · '+esc(e.actor) : ''}</summary>
+        ${new Date(e.stamp).toLocaleString()} · <b>${esc(e.message)}</b> · ${esc(e.service)} · ID <code>${esc(e.event_id ?? '')}</code> <code>${esc(e.event)}</code>${e.actor ? ' · '+esc(e.actor) : ''}</summary>
         ${e.request_id ? `<p>Reference <code>${esc(e.request_id)}</code></p>` : ''}
         ${e.detail.fields ? `<pre><code>${esc(JSON.stringify(e.detail.fields, null, 2))}</code></pre>` : ''}
         ${e.detail.error ? `<pre><code>${esc(e.detail.error)}</code></pre>` : ''}</details>`).join('') : '<p>No events match these filters.</p>'}
-      <details><summary>Event types</summary>${Object.entries(groups).sort().map(([cat, list]) => `<h3>${esc(cat)}</h3>${list.map(([n,e]) =>
-        `<p><code>${esc(n)}</code> · ${esc(e.level)} · ${esc(e.summary)}</p>`).join('')}`).join('')}</details>`;
+      <details><summary>Event types and IDs</summary><div class="table-scroll"><table><thead><tr><th>ID</th><th>Event</th><th>Category</th><th>Level</th><th>Meaning</th></tr></thead><tbody>
+        ${Object.entries(data.catalog).sort((a,b)=>a[1].id-b[1].id).map(([n,e]) => `<tr><td>${e.id}</td><td><code>${esc(n)}</code></td><td>${esc(e.category)}</td><td>${esc(e.level)}</td><td>${esc(e.summary)}</td></tr>`).join('')}
+        </tbody></table></div></details>`;
     const form = root.querySelector('#events-filter');
     form.onsubmit = e => { e.preventDefault(); Object.assign(ev, Object.fromEntries(new FormData(form))); showOperation() };
   }

@@ -1829,3 +1829,11 @@ button.talker-where span {max-width:100%;overflow:hidden;text-overflow:ellipsis}
 }
 .issue .badge {border-radius:20px;background:color-mix(in srgb,var(--tone) 9%,transparent);border:1px solid color-mix(in srgb,var(--tone) 14%,transparent);font-size:11.5px;gap:6px;padding:2px 8px}
 .issue .badge::before {width:6px;height:6px}
+.log-results {list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}
+.log-results li {display:flex;gap:8px;color:var(--muted)}
+.log-results li.online b {color:var(--green)}
+.log-results li.error b {color:var(--red)}
+#log-settings textarea {width:100%;font:12px/1.4 Consolas,monospace}
+#log-settings .settings-form p {grid-column:1/-1;margin:0;color:var(--muted);font-size:12.5px}
+#log-settings label.inline {display:flex;flex-direction:row;align-items:center;gap:10px;grid-column:1/-1;color:var(--text)}
+#log-settings label.inline input {width:auto;margin:0}

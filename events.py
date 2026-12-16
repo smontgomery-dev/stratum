@@ -50,6 +50,7 @@ LEVELS = {
 
 @dataclass(frozen=True)
 class Event:
+    id: int
     category: str
     level: int
     summary: str
@@ -64,67 +65,98 @@ I, W, E, C, D = (
     logging.DEBUG,
 )
 
-# The defined event types. Names are <category>.<subject>[.<outcome>]. Keep the
-# summaries short: the console shows them as the event title.
+# The defined event types. Each has a permanent numeric event ID (like Windows
+# event IDs): never reuse or renumber one, only add. Ranges by area:
+#   1000 system   1100 console API   1200 sign-in and accounts   1300 audit
+#   1400 polling  1500 alerts        1600 site connectors        1700 syslog/traps
+#   1800 Stratum's own log delivery  9000 uncatalogued log lines
+# Names are <category>.<subject>[.<outcome>]. Keep summaries short: the console
+# shows them as the event title.
 CATALOG: dict[str, Event] = {
     # Process lifecycle and configuration
-    "system.started": Event("system", I, "Service started"),
-    "system.stopped": Event("system", I, "Service stopped"),
-    "system.config.warning": Event("system", W, "Configuration needs attention"),
-    "system.insecure_transport": Event("security", W, "Unencrypted transport enabled"),
-    "system.task.failed": Event("system", E, "Background task failed"),
-    "system.database.unavailable": Event("system", E, "Database unavailable"),
-    # Console API
-    "http.request": Event("api", I, "Request served", store=False),
-    "http.slow": Event("api", W, "Slow request"),
-    "http.error": Event("api", E, "Request failed with an internal error"),
-    "http.rejected": Event("security", W, "Request rejected by origin or SSO check"),
-    # Sign-in and accounts (mirrored from the audit trail)
-    "auth.login.succeeded": Event("auth", I, "Signed in"),
-    "auth.login.failed": Event("auth", W, "Sign-in failed"),
-    "auth.login.blocked": Event("auth", W, "Sign-in blocked after repeated failures"),
-    "auth.login.setup": Event("auth", I, "Signed in, two-step setup required"),
-    "auth.logout": Event("auth", I, "Signed out"),
-    "auth.mfa.changed": Event("auth", I, "Two-step sign-in changed"),
-    "auth.password.changed": Event("auth", I, "Password changed"),
-    "auth.sessions.revoked": Event("auth", I, "Sessions revoked"),
-    "audit.change": Event("audit", I, "Configuration change in Stratum"),
-    # Monitoring
-    "poll.failed": Event("poll", W, "Device poll failed"),
-    "poll.recovered": Event("poll", I, "Device poll recovered"),
-    "poll.worker.failed": Event("poll", E, "Polling worker error"),
-    "check.failed": Event("poll", W, "Connection test worker error"),
-    "alert.delivered": Event("alert", I, "Alert delivered"),
-    "alert.failed": Event("alert", W, "Alert delivery failed"),
-    "alert.evaluation.failed": Event("alert", E, "Alert evaluation failed"),
-    # Site connectors (hub side and site side)
-    "connector.connected": Event("connector", I, "Site connector connected"),
-    "connector.disconnected": Event("connector", I, "Site connector disconnected"),
-    "connector.rejected": Event("security", W, "Site connector rejected"),
-    "connector.enrolled": Event("connector", I, "Site connector paired"),
-    "connector.exchange.failed": Event("connector", E, "Connector exchange failed"),
-    "connector.link.down": Event("connector", W, "Hub link unavailable"),
-    "connector.link.certificate": Event("security", E, "Hub certificate rejected"),
-    "connector.update.staged": Event("connector", I, "Connector update staged"),
-    "connector.update.confirmed": Event("connector", I, "Connector update confirmed"),
-    "connector.update.rejected": Event("connector", W, "Connector update rejected"),
-    "connector.tunnel.unavailable": Event(
-        "connector", W, "Connector tunnel unavailable"
+    "system.started": Event(1000, "system", I, "Service started"),
+    "system.stopped": Event(1001, "system", I, "Service stopped"),
+    "system.config.warning": Event(1002, "system", W, "Configuration needs attention"),
+    "system.insecure_transport": Event(
+        1003, "security", W, "Unencrypted transport enabled"
     ),
-    # Syslog intake
-    "syslog.listener.started": Event("syslog", I, "Syslog listener started"),
-    "syslog.listener.failed": Event("syslog", E, "Syslog listener could not start"),
-    "syslog.tls.failed": Event("security", W, "Syslog TLS handshake failed"),
-    "syslog.sender.unknown": Event("syslog", W, "Syslog from an unknown sender"),
-    "syslog.rate_limited": Event("syslog", W, "Syslog sender rate limited"),
-    "syslog.dropped": Event("syslog", W, "Syslog messages dropped"),
-    "syslog.store.failed": Event("syslog", E, "Syslog messages could not be stored"),
-    "syslog.forwarded": Event("syslog", D, "Syslog batch received", store=False),
-    # Log shipping
-    "log.forward.failed": Event("system", W, "Log forwarding unavailable"),
+    "system.task.failed": Event(1004, "system", E, "Background task failed"),
+    "system.database.unavailable": Event(1005, "system", E, "Database unavailable"),
+    # Console API
+    "http.request": Event(1100, "api", I, "Request served", store=False),
+    "http.slow": Event(1101, "api", W, "Slow request"),
+    "http.error": Event(1102, "api", E, "Request failed with an internal error"),
+    "http.rejected": Event(
+        1103, "security", W, "Request rejected by origin or SSO check"
+    ),
+    # Sign-in and accounts (mirrored from the audit trail)
+    "auth.login.succeeded": Event(1200, "auth", I, "Signed in"),
+    "auth.login.failed": Event(1201, "auth", W, "Sign-in failed"),
+    "auth.login.blocked": Event(
+        1202, "auth", W, "Sign-in blocked after repeated failures"
+    ),
+    "auth.login.setup": Event(1203, "auth", I, "Signed in, two-step setup required"),
+    "auth.logout": Event(1204, "auth", I, "Signed out"),
+    "auth.mfa.changed": Event(1205, "auth", I, "Two-step sign-in changed"),
+    "auth.password.changed": Event(1206, "auth", I, "Password changed"),
+    "auth.sessions.revoked": Event(1207, "auth", I, "Sessions revoked"),
+    "audit.change": Event(1300, "audit", I, "Configuration change in Stratum"),
+    # Monitoring
+    "poll.failed": Event(1400, "poll", W, "Device poll failed"),
+    "poll.recovered": Event(1401, "poll", I, "Device poll recovered"),
+    "poll.worker.failed": Event(1402, "poll", E, "Polling worker error"),
+    "check.failed": Event(1403, "poll", W, "Connection test worker error"),
+    "alert.delivered": Event(1500, "alert", I, "Alert delivered"),
+    "alert.failed": Event(1501, "alert", W, "Alert delivery failed"),
+    "alert.evaluation.failed": Event(1502, "alert", E, "Alert evaluation failed"),
+    # Site connectors (hub side and site side)
+    "connector.connected": Event(1600, "connector", I, "Site connector connected"),
+    "connector.disconnected": Event(
+        1601, "connector", I, "Site connector disconnected"
+    ),
+    "connector.rejected": Event(1602, "security", W, "Site connector rejected"),
+    "connector.enrolled": Event(1603, "connector", I, "Site connector paired"),
+    "connector.exchange.failed": Event(
+        1604, "connector", E, "Connector exchange failed"
+    ),
+    "connector.link.down": Event(1605, "connector", W, "Hub link unavailable"),
+    "connector.link.certificate": Event(
+        1606, "security", E, "Hub certificate rejected"
+    ),
+    "connector.update.staged": Event(1607, "connector", I, "Connector update staged"),
+    "connector.update.confirmed": Event(
+        1608, "connector", I, "Connector update confirmed"
+    ),
+    "connector.update.rejected": Event(
+        1609, "connector", W, "Connector update rejected"
+    ),
+    "connector.tunnel.unavailable": Event(
+        1610, "connector", W, "Connector tunnel unavailable"
+    ),
+    # Syslog and SNMP trap intake
+    "syslog.listener.started": Event(1700, "syslog", I, "Syslog listener started"),
+    "syslog.listener.failed": Event(
+        1701, "syslog", E, "Syslog listener could not start"
+    ),
+    "syslog.tls.failed": Event(1702, "security", W, "Syslog TLS handshake failed"),
+    "syslog.sender.unknown": Event(1703, "syslog", W, "Syslog from an unknown sender"),
+    "syslog.rate_limited": Event(1704, "syslog", W, "Syslog sender rate limited"),
+    "syslog.dropped": Event(1705, "syslog", W, "Syslog messages dropped"),
+    "syslog.store.failed": Event(
+        1706, "syslog", E, "Syslog messages could not be stored"
+    ),
+    "syslog.forwarded": Event(1707, "syslog", D, "Syslog batch received", store=False),
+    # Delivery of Stratum's own logs
+    "log.forward.failed": Event(1800, "logging", W, "Log forwarding unavailable"),
+    "log.destination.changed": Event(1801, "logging", I, "Log destinations changed"),
+    "log.destination.failed": Event(1802, "logging", W, "Log destination unavailable"),
+    "log.destination.recovered": Event(1803, "logging", I, "Log destination recovered"),
+    "log.destination.test": Event(1804, "logging", I, "Log destination test"),
     # Records from plain logging calls
-    "app.log": Event("system", I, "Application message"),
+    "app.log": Event(9000, "system", I, "Application message"),
 }
+BY_ID = {event.id: name for name, event in CATALOG.items()}
+assert len(BY_ID) == len(CATALOG), "event IDs must be unique"
 
 CATEGORIES = sorted({e.category for e in CATALOG.values()})
 
@@ -195,6 +227,7 @@ def describe(record: logging.LogRecord) -> dict:
         .replace("+00:00", "Z"),
         "level": record.levelname.lower(),
         "service": _service,
+        "event_id": event.id,
         "event": name,
         "category": event.category,
         "message": clean(record.getMessage(), 1024),
@@ -228,7 +261,10 @@ class TextFormatter(logging.Formatter):
             for k, v in (d.get("fields") or {}).items()
         )
         ids = " ".join(f"{k}={d[k]}" for k in ("request_id", "actor") if d.get(k))
-        line = f"{d['ts']} {d['level'].upper():<7} {d['service']:<9} {d['event']:<28} {d['message']}"
+        line = (
+            f"{d['ts']} {d['level'].upper():<7} {d['service']:<9} {d['event_id']} "
+            f"{d['event']:<28} {d['message']}"
+        )
         line += (" " + extra if extra else "") + (" " + ids if ids else "")
         return line + ("\n" + d["error"] if d.get("error") else "")
 
@@ -304,6 +340,7 @@ class DatabaseSink(logging.Handler):
                     "service": d["service"][:40],
                     "level": d["level"],
                     "event": d["event"][:80],
+                    "event_id": d["event_id"],
                     "category": d["category"],
                     "message": d["message"][:1024],
                     "detail": json.dumps(
@@ -319,8 +356,8 @@ class DatabaseSink(logging.Handler):
         with db.engine.begin() as c:
             c.execute(
                 text(
-                    """INSERT INTO app_events(id,stamp,service,level,event,category,message,
-                    detail,request_id,actor,tenant) VALUES(:id,:stamp,:service,:level,:event,
+                    """INSERT INTO app_events(id,stamp,service,level,event,event_id,category,message,
+                    detail,request_id,actor,tenant) VALUES(:id,:stamp,:service,:level,:event,:event_id,
                     :category,:message,:detail,:request_id,:actor,:tenant)"""
                 ),
                 rows,
@@ -476,6 +513,11 @@ def setup(service: str, *, database: bool = True, level: str | None = None):
             sink = DatabaseSink(int(os.getenv("STRATUM_EVENT_DAYS", "30") or 30))
             sink.addFilter(Redactor())
             root.addHandler(sink)
+        if database:
+            # Journal directory and external PostgreSQL, chosen in Settings.
+            import log_destinations
+
+            log_destinations.start(root)
         target = os.getenv("STRATUM_LOG_FORWARD", "").strip()
         if target:
             try:
@@ -507,6 +549,9 @@ def reset():
         if handler is not None:
             logging.getLogger().removeHandler(handler)
     sink = forwarder = None
+    import log_destinations
+
+    log_destinations.stop()
 
 
 # ---------------------------------------------------------------- reading
@@ -520,13 +565,15 @@ def query(c, user, *, level="", category="", search="", since_ms=0, limit=300):
     floor = order[order.index(level) :] if level in order else order
     rows = run(
         c,
-        f"""SELECT id,stamp,service,level,event,category,message,detail,request_id,actor,tenant
+        f"""SELECT id,stamp,service,level,event,event_id,category,message,detail,request_id,actor,tenant
         FROM app_events WHERE stamp>=:since AND level IN ({",".join(f"'{x}'" for x in floor)})
         AND (:category='' OR category=:category)
         AND (:search='' OR LOWER(message) LIKE :like OR LOWER(event) LIKE :like
-             OR request_id=:search OR LOWER(COALESCE(actor,'')) LIKE :like)
+             OR request_id=:search OR LOWER(COALESCE(actor,'')) LIKE :like
+             OR event_id=:number)
         ORDER BY stamp DESC LIMIT :limit""",
         since=int(since_ms),
+        number=int(search.strip()) if search.strip().isdigit() else -1,
         category=category,
         search=search.strip().lower()[:120],
         like="%" + search.strip().lower()[:120].replace("%", "").replace("_", "") + "%",
@@ -553,6 +600,7 @@ def query(c, user, *, level="", category="", search="", since_ms=0, limit=300):
         "last_day": counts,
         "catalog": {
             k: {
+                "id": v.id,
                 "category": v.category,
                 "level": logging.getLevelName(v.level).lower(),
                 "summary": v.summary,

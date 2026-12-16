@@ -18,6 +18,8 @@ x-common: &common
   # (RFC 5425). STRATUM_LOG_FORWARD_CA is a CA file inside the container.
   STRATUM_LOG_FORWARD: ${STRATUM_LOG_FORWARD:-}
   STRATUM_LOG_FORWARD_CA: ${STRATUM_LOG_FORWARD_CA:-}
+  # Extra folders (inside the containers) allowed as the Settings → Logging journal folder.
+  STRATUM_LOG_ROOTS: ${STRATUM_LOG_ROOTS:-}
 # No extra privileges for Stratum's own containers. Writes go to /state only.
 x-hardened: &hardened
   read_only: true

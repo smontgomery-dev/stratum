@@ -29,6 +29,7 @@ import events
 import firmware
 import gateway
 import issues
+import log_destinations
 import routing
 import security
 import site_install
@@ -1725,3 +1726,20 @@ def application_events(
         return events.query(
             c, user, level=level, category=category, search=q, since_ms=since
         )
+
+
+@app.get("/settings/logging")
+def logging_settings(user: ScopedUser):
+    access.require_admin(user, platform=True)
+    with engine.connect() as c:
+        return log_destinations.public(c)
+
+
+@app.post("/settings/logging")
+def save_logging_settings(data: log_destinations.Settings, user: ScopedUser):
+    return log_destinations.save(user, data)
+
+
+@app.post("/settings/logging/test")
+def test_logging_settings(data: log_destinations.Settings, user: ScopedUser):
+    return log_destinations.test(user, data)

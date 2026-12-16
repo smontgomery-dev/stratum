@@ -5,7 +5,7 @@ const updateStates = {queued:['pending','Queued'],running:['partial','Running'],
   failed:['error','Not started'],interrupted:['error','Interrupted']};
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
-const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database']];
+const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging']];
 let settingsTab = 'updates', updateInfo = null, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
@@ -95,7 +95,69 @@ function databaseTab(u) {
     <section class="panel">${next}</section>`;
 }
 
+// Logging: where Stratum keeps its own event log (log_destinations.py).
+let logInfo = null, logNote = '', logResults = null;
+function readLogging(force=false) {
+  if (logInfo && !force) return;
+  api('settings/logging').then(data=>{ logInfo = data }).catch(err=>{ logNote = err.message })
+    // Do not redraw over what the administrator is typing.
+    .finally(()=>{ if (page==='settings' && settingsTab==='logging' && !document.activeElement?.closest?.('#log-settings')) settingsPage() });
+}
+function loggingTab() {
+  if (preview()) return `<section class="panel">${empty('list','Logging settings need the Stratum server','')}</section>`;
+  if (!logInfo) { readLogging(); return `<section class="panel">${empty('sync','Loading logging settings',logNote)}</section>` }
+  const {settings:s, status, roots, default_directory:folder, forward} = logInfo;
+  const j = s.journal, p = s.postgres;
+  const opt = (list,value) => list.map(([v,t])=>`<option value="${v}" ${String(value)===String(v) ? 'selected' : ''}>${t}</option>`).join('');
+  const state = value => value===null || value===undefined ? '<span class="badge stale">Off</span>' : value==='ok' ? '<span class="badge online">Writing</span>' : `<span class="badge error">${escapeText(value)}</span>`;
+  const services = Object.entries(status);
+  const live = services.length ? table(['Service','Journal','PostgreSQL','Held for retry','Checked'],services.map(([name,st])=>[escapeText(name),state(st.journal),state(st.postgres),formatCount(st.held||0),date(st.at)])) : '';
+  const results = `<div id="log-results">${logResults ? logResultList(logResults) : ''}</div>`;
+  return `<p class="view-note">${icon('list')}<span>Every service writes its events to the container output and keeps warnings, errors and key events on the System log page. Choose where else to keep the full journal. Each event has a numeric event ID; see docs/logging.md for the catalog.</span></p>
+  <form id="log-settings" class="settings-stack">
+    <section class="panel"><div class="panel-title"><h2>What to keep</h2></div><div class="settings-form">
+      <label>Lowest level<select name="level">${opt([['debug','Debug (very detailed)'],['info','Information'],['warning','Warnings and errors'],['error','Errors only']],s.level)}</select></label></div></section>
+    <section class="panel"><div class="panel-title"><h2>Local journal folder</h2>${state(j.enabled ? (status.api?.journal ?? 'ok') : null)}</div><div class="settings-form">
+      <label class="inline"><input type="checkbox" name="journal.enabled" ${j.enabled ? 'checked' : ''}> Write a journal file per service</label>
+      <label>Folder<input name="journal.directory" maxlength="400" value="${escapeText(j.directory || '')}" placeholder="${escapeText(folder)}"></label>
+      <label>Rotate at (MB)<input type="number" name="journal.max_mb" min="1" max="1024" value="${j.max_mb}"></label>
+      <label>Files to keep<input type="number" name="journal.keep" min="1" max="100" value="${j.keep}"></label>
+      <p>JSON lines in stratum-api.jsonl, stratum-worker.jsonl and stratum-hub.jsonl. The folder must be inside ${escapeText(roots.join(' or '))}; mount another folder and add it to STRATUM_LOG_ROOTS to use it.</p></div></section>
+    <section class="panel"><div class="panel-title"><h2>External PostgreSQL</h2>${state(p.enabled ? (status.api?.postgres ?? 'ok') : null)}</div><div class="settings-form">
+      <label class="inline"><input type="checkbox" name="postgres.enabled" ${p.enabled ? 'checked' : ''}> Write every event to a PostgreSQL table</label>
+      <label>Host<input name="postgres.host" maxlength="253" value="${escapeText(p.host)}" placeholder="logs.example.net"></label>
+      <label>Port<input type="number" name="postgres.port" min="1" max="65535" value="${p.port}"></label>
+      <label>Database<input name="postgres.database" maxlength="63" value="${escapeText(p.database)}"></label>
+      <label>User<input name="postgres.user" maxlength="63" value="${escapeText(p.user)}" autocomplete="off"></label>
+      <label>Password<input type="password" name="postgres.password" maxlength="512" autocomplete="new-password" placeholder="${p.has_password ? 'Saved. Leave blank to keep it' : ''}"></label>
+      <label>Table<input name="postgres.table" maxlength="63" value="${escapeText(p.table)}"></label>
+      <label>TLS<select name="postgres.sslmode">${opt([['verify-full','Verify certificate and host name'],['verify-ca','Verify certificate'],['require','Encrypt without verifying']],p.sslmode)}</select></label>
+      <label>CA certificate (PEM)<textarea name="postgres.ca_pem" rows="3" placeholder="${p.has_ca ? 'Saved. Paste a new one to replace it' : 'Leave blank to use the system trust store'}"></textarea></label>
+      ${p.has_ca ? '<label class="inline"><input type="checkbox" name="postgres.clear_ca"> Remove the saved CA certificate</label>' : ''}
+      <p>TLS is always required; unencrypted connections are refused. The password and certificate are stored encrypted. Stratum creates the table if it is missing; the user needs CREATE on the schema the first time, then INSERT.</p></div></section>
+    ${forward ? `<section class="panel"><div class="panel-title"><h2>SIEM forwarding</h2><span class="badge online">${escapeText(forward)}</span></div><p class="settings-form">Set with STRATUM_LOG_FORWARD in the install folder's .env.</p></section>` : ''}
+    <div class="actions"><button type="button" id="log-test">Test</button><button class="primary">Save</button><small role="status">${escapeText(logNote)}</small></div>${results}
+  </form>${live ? `<section class="panel"><div class="panel-title"><h2>Services</h2></div>${live}</section>` : ''}`;
+}
+function logResultList(result) {
+  return `<ul class="log-results">${Object.entries(result.results).map(([k,v])=>`<li class="${v==='ok' ? 'online' : 'error'}"><b>${escapeText({journal:'Journal folder',postgres:'PostgreSQL',settings:'Settings'}[k]||k)}</b> ${v==='ok' ? 'Test event written' : escapeText(v)}</li>`).join('')}</ul>`;
+}
+function loggingForm(form) {
+  const f = new FormData(form), get = k => f.get(k);
+  return {level:get('level'),
+    journal:{enabled:f.has('journal.enabled'),directory:get('journal.directory'),max_mb:Number(get('journal.max_mb')),keep:Number(get('journal.keep'))},
+    postgres:{enabled:f.has('postgres.enabled'),host:get('postgres.host'),port:Number(get('postgres.port')),database:get('postgres.database'),
+      user:get('postgres.user'),password:get('postgres.password') || null,table:get('postgres.table'),sslmode:get('postgres.sslmode'),
+      ca_pem:get('postgres.ca_pem') || null,clear_ca:f.has('postgres.clear_ca')}};
+}
+
 function settingsPage() {
+  if (settingsTab==='logging') {
+    const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
+      `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
+    draw('settings-view',tabs + loggingTab());
+    return;
+  }
   readUpdates();
   const u = updateInfo;
   const simulated = preview();
@@ -119,8 +181,21 @@ $('settings-view').addEventListener('click',async e=>{
   if (tab) {
     settingsTab = tab.dataset.settingsTab;
     settingsNote = '';
+    if (settingsTab==='logging') readLogging(true);
     settingsPage();
     $('settings-view').querySelector(`[data-settings-tab="${settingsTab}"]`)?.focus();
+    return;
+  }
+  if (e.target.closest('#log-test')) {
+    const form = $('log-settings');
+    logNote = 'Testing…'; logResults = null;
+    const status = form.querySelector('[role=status]'), box = $('log-results');
+    status.textContent = 'Testing…'; box.innerHTML = '';
+    try {
+      const result = await api('settings/logging/test',loggingForm(form));
+      status.textContent = result.ok ? 'Test passed. Save to use these settings.' : 'Test found a problem';
+      box.innerHTML = logResultList(result);
+    } catch(err) { status.textContent = err.message }
     return;
   }
   const button = e.target.closest('#update-check,#update-apply');
@@ -141,6 +216,14 @@ $('settings-view').addEventListener('click',async e=>{
   }
 });
 $('settings-view').addEventListener('submit',async e=>{
+  if (e.target.id === 'log-settings') {
+    e.preventDefault();
+    try { logInfo = await api('settings/logging',loggingForm(e.target)); logNote = 'Saved. Services switch within 30 seconds.'; logResults = null }
+    catch(err) { logNote = err.message }
+    document.activeElement?.blur();
+    settingsPage();
+    return;
+  }
   if (e.target.id !== 'update-preferences') return;
   e.preventDefault();
   const form = new FormData(e.target);
