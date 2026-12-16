@@ -7,6 +7,7 @@ COPY compliance.py firmware.py alerts.py backups.py config_reader.py unifi_membe
 COPY workflows.js workflows.css workflows.py commands.js ./
 COPY events.py log_destinations.py syslog_intake.py syslog.js site_receiver.py snmp_trap.py ./
 COPY api.py db.py security.py poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css app.js stratum.png fabric.svg ./
+COPY recommendations.py lifecycle.py ai_review.py recommendations.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./

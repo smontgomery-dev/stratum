@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
+import ai_review
 import alerts
 import backups
 import changeguard
@@ -30,6 +31,7 @@ import firmware
 import gateway
 import issues
 import log_destinations
+import recommendations
 import routing
 import security
 import site_install
@@ -188,6 +190,13 @@ def script():
 @app.get("/issues.js", include_in_schema=False)
 def issues_script():
     return FileResponse(ASSETS / "issues.js", media_type="application/javascript")
+
+
+@app.get("/recommendations.js", include_in_schema=False)
+def recommendations_script():
+    return FileResponse(
+        ASSETS / "recommendations.js", media_type="application/javascript"
+    )
 
 
 @app.get("/enroll.js", include_in_schema=False)
@@ -1229,6 +1238,62 @@ def top_talkers(user: ScopedUser, site: str = "", hours: int = 1):
         raise HTTPException(422, "Choose 1 or 24 hours")
     with engine.connect() as c:
         return talkers.top(c, user, site=site, hours=hours)
+
+
+@app.get("/recommendations")
+def network_recommendations(user: ScopedUser, site: str = ""):
+    """Findings from the documented rules, with severity, evidence and a health score."""
+    return recommendations.evaluate(user, site)
+
+
+@app.get("/recommendations/criteria")
+def recommendation_criteria(user: ScopedUser):
+    return recommendations.criteria()
+
+
+@app.get("/recommendations/ai")
+def ai_settings(user: ScopedUser):
+    return ai_review.view(user)
+
+
+@app.post("/recommendations/ai/connection")
+def ai_connection(data: ai_review.Connection, user: ScopedUser):
+    return ai_review.save_connection(user, data)
+
+
+@app.post("/recommendations/ai/connection/remove")
+def ai_connection_remove(user: ScopedUser):
+    return ai_review.remove_connection(user)
+
+
+@app.post("/recommendations/ai/connection/test")
+def ai_connection_test(user: ScopedUser):
+    return ai_review.test_connection(user)
+
+
+@app.post("/recommendations/ai/sites")
+def ai_site(data: ai_review.SiteSettings, user: ScopedUser):
+    return ai_review.save_site(user, data)
+
+
+@app.get("/recommendations/ai/preview")
+def ai_preview(site: str, user: ScopedUser):
+    return ai_review.preview(user, site)
+
+
+@app.post("/recommendations/ai/reviews", status_code=202)
+def ai_review_now(data: ai_review.Run, user: ScopedUser):
+    return ai_review.start(user, data)
+
+
+@app.get("/recommendations/ai/reviews")
+def ai_review_list(user: ScopedUser, site: str = ""):
+    return ai_review.reports(user, site)
+
+
+@app.get("/recommendations/ai/reviews/{uid}")
+def ai_review_read(uid: str, user: ScopedUser):
+    return ai_review.report(user, uid)
 
 
 WIRELESS_CLIENT_LIMIT = 5000
