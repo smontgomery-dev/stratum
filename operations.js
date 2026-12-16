@@ -56,7 +56,11 @@ function siteHealth(site) {
     issues.push({tone:'error',site,text:'No device at this site has reported recently. Check the '+
       (known && site.remote ? 'site connectors' : 'polling worker')+' and management network.'});
   }
+  const outdated = {rolled_back:'its update was rolled back',incompatible:'it needs a reinstall to update',
+    blocked:'it cannot write its update folder',unknown:'it predates automatic updates and needs one reinstall'};
   for (const c of siteConnectors(site) || []) {
+    if (outdated[c.update])
+      issues.push({tone:'stale',site,text:`Connector ${c.name} is not on the central version: ${outdated[c.update]}.`});
     if (c.state === 'offline' && site.connected)
       issues.push({tone:'stale',site,text:`Connector ${c.name} is offline. Last seen ${c.last_seen ? ago(c.last_seen)+' ago' : 'never'}.`});
   }

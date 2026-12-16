@@ -37,6 +37,10 @@ SCAN_PORTS = {
 SCAN_WIDTH = 32
 SCAN_SECONDS = 840
 LIMITS = {"poll": 60, "check": 22, "scan": 900}
+# Hub replies stay small, except a signed code update (compressed, about 100 KiB).
+MAX_REPLY = 2 * 1024 * 1024
+# A staged release is confirmed after this many exchanges with the hub.
+CONFIRM_AFTER = 3
 # Stop trying other platforms once a device rejects the account, to avoid lockouts.
 REJECTED = ("Authentication failed", "Access denied")
 
@@ -164,7 +168,7 @@ async def outbound(host, port, context):
             logger=WIRE_LOG,
             open_timeout=10,
             close_timeout=3,
-            max_size=32768,
+            max_size=MAX_REPLY,
         ) as ws:
             yield ws
     finally:
@@ -182,7 +186,9 @@ async def probe(host, folder):
 ROLES = {"active": "connected", "standby": "standby"}
 
 
-async def channel(host, port, context, folder, pending, connected, notify):
+async def channel(
+    host, port, context, folder, pending, connected, notify, runtime=None
+):
     async with outbound(host, port, context) as ws:
         path = folder / "pairing-code"
         code = path.read_text(encoding="ascii").strip() if path.is_file() else ""
@@ -196,6 +202,8 @@ async def channel(host, port, context, folder, pending, connected, notify):
         connected.set()
         notify("connected")
         shown = "connected"
+        exchanges = 0
+        hold = False
         while True:
             # Two independent slots keep enrollment tests responsive during long polls.
             message = {}
@@ -204,8 +212,24 @@ async def channel(host, port, context, folder, pending, connected, notify):
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"
                 )
+            if runtime is not None:
+                # Lets the hub keep every connector on the central version.
+                message["version"] = runtime.describe()
+                if hold:
+                    message["hold"] = True
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            exchanges += 1
+            offer = jobs.pop("update", None)
+            if runtime is not None:
+                if exchanges == CONFIRM_AFTER:
+                    runtime.healthy()
+                if offer and not hold and runtime.stage(offer):
+                    # Finish the jobs in hand, take no new ones, then restart on the release.
+                    hold = True
+                    notify("updating")
+                if hold and not pending:
+                    raise runtime.Restart()
             # The hub names a standby role when another connector covers the site.
             role = ROLES.get(jobs.pop("role", "active"), "connected")
             if role != shown:
@@ -241,7 +265,7 @@ def validate(host, cidrs):
     return ",".join(map(str, networks))
 
 
-async def run(host, folder, *, port=PORT, notify=lambda state: None):
+async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
     validate(host, os.getenv("MANAGEMENT_CIDRS", ""))
     context = tls(folder, server=False)
     pending: dict[str, asyncio.Task] = {}
@@ -250,7 +274,9 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None):
         while True:
             connected = asyncio.Event()
             try:
-                await channel(host, port, context, folder, pending, connected, notify)
+                await channel(
+                    host, port, context, folder, pending, connected, notify, runtime
+                )
             except ConnectionClosed as error:
                 notify(
                     "rejected" if error.rcvd and error.rcvd.code == 1008 else "retrying"

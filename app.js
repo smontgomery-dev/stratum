@@ -1341,7 +1341,10 @@ function manageConnectors(site) {
     $('connector-code').hidden = true;
     $('copy-code').textContent = 'Copy';
   }
-  function render({remote,connectors,failover='shared',redundancy}) {
+  function render({remote,connectors,failover='shared',redundancy,updates='auto',release}) {
+    const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],queued:['pending','Update queued'],
+      available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
+      blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
     const states = {connected:['online','Connected'], offline:['stale','Offline'], pending:['pending','Pending'], expired:['error','Expired']};
     const roles = {active:'Active · polling',standby:'Standby · ready to take over',sharing:'Sharing the polling'};
     const activeCode = pairing && connectors.find(c=>c.id===pairing && c.state==='pending');
@@ -1356,9 +1359,13 @@ function manageConnectors(site) {
       const cert = c.fingerprint ? `<details><summary>Certificate SHA-256</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
+      const [utone,ulabel] = updateStates[c.update] || [];
+      const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime) : ''}
+        <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
+      const update = c.update==='available' ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">Update</button>` : '';
       return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${tag}${role}
-        <small>${escapeText(when+work)}</small>${cert}</div>
-        <div class="actions-row">${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;
+        <small>${escapeText(when+work)}</small>${version}${cert}</div>
+        <div class="actions-row">${update}${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;
     }).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
     const up = paired.filter(c=>c.state==='connected').length;
@@ -1371,6 +1378,16 @@ function manageConnectors(site) {
     $('connector-failover').hidden = !remote || !summary;
     if (summary) { $('redundancy-state').textContent = summary[0]; $('redundancy-detail').textContent = summary[1]; }
     if (document.activeElement !== $('failover-mode')) $('failover-mode').value = failover;
+    $('connector-updates').hidden = !remote || !paired.length || !release;
+    if (release) {
+      const behind = paired.filter(c=>c.update && c.update!=='current').length;
+      $('release-detail').textContent = !release.enabled ? 'Automatic updates are turned off on the hub.' :
+        `Central offers ${release.label}. ${behind ? behind+' of '+paired.length+' connectors differ.' : 'Every connector matches.'}`;
+      $('release-key').hidden = !release.key;
+      $('release-key').querySelector('code').textContent = release.key || '';
+      $('update-mode').disabled = !release.enabled;
+      if (document.activeElement !== $('update-mode')) $('update-mode').value = updates;
+    }
     const backup = remote && connectors.some(c=>c.state!=='expired');
     $('connector-name-label').textContent = backup ? 'Add a backup connector' : 'Connector name';
     $('backup-help').hidden = !backup;
@@ -1422,7 +1439,7 @@ function manageConnectors(site) {
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=$('connector-failover').hidden=true;
+  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
@@ -1439,7 +1456,14 @@ function manageConnectors(site) {
       : 'Every connected connector will share the polling. Continue?')) change('connectors/failover',{site:site.name,mode:e.target.value});
     else refresh();
   };
+  $('update-mode').onchange=e=>{
+    if (confirm(e.target.value==='auto' ? 'Connectors at this site will install the central version automatically, one at a time. Continue?'
+      : 'Connectors will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
+    else refresh();
+  };
   list.onclick=e=>{
+    const upgrade=e.target.closest('[data-update]');
+    if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
     const button=e.target.closest('[data-revoke]');

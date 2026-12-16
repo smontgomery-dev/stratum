@@ -5,3 +5,5 @@ routing: false
 consoleSecret: ""
 consoleOrigin: ""
 connectorHubSecret: ""
+# Secret with signing.key (Ed25519 PEM) for signed connector updates. Empty keeps updates off.
+connectorSigningSecret: ""

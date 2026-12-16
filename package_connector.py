@@ -6,6 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 FILES = (
     "connector.py",
+    "connector_runtime.py",
     "connector_link.py",
     "drivers.py",
     "config_reader.py",

@@ -371,12 +371,16 @@ window.demoTerminal=function(term,d) {
       const up = list.filter(c=>c[1]==='connected').length;
       // Simulated redundancy: East DC runs active/standby with its preferred host down.
       const failover = site==='East DC' ? 'standby' : 'shared';
-      return {remote:list.length>0,failover,
+      return {remote:list.length>0,failover,updates:'auto',
+        release:{version:'5f1c0d9e2a7b'.padEnd(64,'0'),label:'5f1c0d9e2a7b',key:'SIMULATED-RELEASE-KEY',enabled:true},
         redundancy:!list.length?'none':!up?'down':list.length===1?'single':up>1?'redundant':'degraded',
         connectors:list.map(([name,state,age],i)=>({
         id:'sim-'+name,name,state,last_seen:end-age,expires:null,fingerprint:'SIMULATED-'+String(i+1).padStart(2,'0'),
         preferred:i===0,role:state!=='connected'?null:failover==='shared'?'sharing':'active',
-        connected_since:state==='connected'?end-86400:null,results:state==='connected'?1440-i*600:310,last_result:end-age-30
+        connected_since:state==='connected'?end-86400:null,results:state==='connected'?1440-i*600:310,last_result:end-age-30,
+        // Simulated versions: the offline host missed the latest release and updates when it returns.
+        version:state==='connected'?'5f1c0d9e2a7b':'a03e77c41b90',runtime:i?'docker':'windows',
+        update:state==='connected'?'current':'queued',update_note:state==='connected'?null:'Updates when it is connected and no other connector here is updating.'
       }))};
     }
     if (route === 'activity') {

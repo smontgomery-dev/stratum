@@ -7,6 +7,7 @@ COPY workflows.js workflows.css workflows.py ./
 COPY api.py db.py poll.py drivers.py wireless.py tenancy.py *.sql index.html style.css app.js stratum.png fabric.svg ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
+COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
 COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js discovery.js clients.js routing.py gateway.py ./
 COPY visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
 ENV STATE=/state

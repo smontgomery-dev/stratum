@@ -36,6 +36,7 @@ STATES = {
     "connecting": ("Connecting to the hub", DIM),
     "connected": ("Connected to Stratum", GREEN),
     "standby": ("Connected · standby, ready to take over", GREEN),
+    "updating": ("Installing a connector update from the hub", DIM),
     "retrying": ("Offline · retrying automatically", ORANGE),
     "rejected": ("Pairing rejected · check code or revocation", RED),
     "certificate": ("TLS error · check the hostname and CA", RED),

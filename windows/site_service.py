@@ -17,6 +17,7 @@ import win32service
 import win32serviceutil
 
 import connector
+import connector_runtime
 from connector_link import tls
 
 SERVICE = "StratumSiteConnector"
@@ -28,7 +29,9 @@ HOME = (
 )
 SETTINGS = HOME / "Site"
 REQUIRED = ("ca.pem", "cert.pem", "key.pem")
-OPTIONAL = ("devices.pem", "known_hosts")
+OPTIONAL = ("devices.pem", "known_hosts", "release.pub")
+# Signed connector updates from the hub. Only this folder is writable by the service.
+UPDATES = "updates"
 PROFILE = "connection.json"
 
 
@@ -69,6 +72,23 @@ def service_identity():
     return win32security.ConvertSidToStringSid(sid)
 
 
+def updates_folder(root, sid):
+    folder = root / UPDATES
+    folder.mkdir(exist_ok=True)
+    acl = f"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{sid})"
+    sd = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(acl, 1)
+    win32security.SetNamedSecurityInfo(
+        str(folder),
+        win32security.SE_FILE_OBJECT,
+        win32security.DACL_SECURITY_INFORMATION
+        | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        sd.GetSecurityDescriptorDacl(),
+        None,
+    )
+
+
 def config(root):
     return json.loads((root / PROFILE).read_text(encoding="utf-8"))
 
@@ -88,6 +108,7 @@ def save(root, sid, host, networks, source, code, routing):
     ranges = check_inputs(host, networks, source, code)
     root.mkdir(exist_ok=True)
     secure(root, sid)
+    updates_folder(root, sid)
     with tempfile.TemporaryDirectory(dir=root) as temp:
         stage = Path(temp)
         for name in REQUIRED + OPTIONAL:
@@ -126,7 +147,7 @@ def save(root, sid, host, networks, source, code, routing):
 
 
 def state(root, value):
-    if value in ("connected", "standby"):
+    if value in ("connected", "standby", "updating"):
         # The code is already invalidated at the hub before this acknowledgement.
         try:
             (root / "pairing-code").unlink(missing_ok=True)
@@ -152,7 +173,10 @@ async def work(root):
         if (root / file).is_file():
             os.environ[key] = str(root / file)
     state(root, "connecting")
-    await connector.run(profile["host"], root, notify=lambda value: state(root, value))
+    runtime = connector_runtime.Runtime(
+        root / UPDATES, kind="windows", pinned=root / "release.pub"
+    )
+    await runtime.serve(profile["host"], root, notify=lambda value: state(root, value))
 
 
 class SiteService(win32serviceutil.ServiceFramework):

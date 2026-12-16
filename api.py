@@ -19,6 +19,7 @@ import alerts
 import backups
 import compliance
 import connection_checks
+import connector_updates
 import connectors
 import discovery_scans
 import firmware
@@ -867,6 +868,16 @@ def adopt_found(uid: str, data: discovery_scans.Adopt, user: ScopedUser):
 @app.post("/discovery/scans/{uid}/discard")
 def discard_scan(uid: str, user: ScopedUser):
     return discovery_scans.discard(user, uid)
+
+
+@app.post("/connectors/updates")
+def connector_update_policy(data: connector_updates.Policy, user: ScopedUser):
+    return connector_updates.set_policy(user, data)
+
+
+@app.post("/connectors/{uid}/update")
+def request_connector_update(uid: str, user: ScopedUser):
+    return connector_updates.request(user, uid)
 
 
 @app.post("/connectors/local")
