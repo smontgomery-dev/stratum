@@ -137,7 +137,9 @@ with tempfile.TemporaryDirectory() as folder:
     page.setDefaultTimeout(6000);
     const errors = [];
     page.on('pageerror',e=>errors.push(e.message));
-    page.on('requestfailed',r=>errors.push(r.url()));
+    // A reload or sign-out cancels the console's own background fetches and images
+    // (net::ERR_ABORTED). That is the browser leaving the page, not a failed request.
+    page.on('requestfailed',r=>{ if (r.failure()?.errorText!=='net::ERR_ABORTED') errors.push(r.url()+' '+r.failure()?.errorText) });
     const shot = async name => {
       await page.evaluate(()=>document.fonts.ready.then(()=>{}));
       await page.mouse.move(1,1);
