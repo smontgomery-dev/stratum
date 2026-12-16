@@ -79,6 +79,11 @@ def network_script():
     return FileResponse(ASSETS / "network.js", media_type="application/javascript")
 
 
+@app.get("/monitor.js", include_in_schema=False)
+def monitor_script():
+    return FileResponse(ASSETS / "monitor.js", media_type="application/javascript")
+
+
 @app.get("/operations.js", include_in_schema=False)
 def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
@@ -613,6 +618,31 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
     }
 
 
+@app.get("/wired")
+def wired(user: ScopedUser, site: str = "", device: str = ""):
+    access.require_admin(user)
+    with engine.connect() as c:
+        rows = run(
+            c,
+            """SELECT d.id,w.stamp,w.encrypted FROM wired_reports w JOIN devices d ON d.id=w.device
+            WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+            AND (:site='' OR d.site=:site) AND (:device='' OR d.id=:device)
+            AND w.expires>=:t AND (d.due=0 OR d.due+60>=:t) ORDER BY d.id""",
+            **scope(user),
+            site=site,
+            device=device,
+            t=now(),
+        )
+        cipher = vault()
+        return {
+            r.id: {
+                "stamp": r.stamp,
+                "entries": json.loads(cipher.decrypt(r.encrypted.encode())),
+            }
+            for r in rows
+        }
+
+
 @app.get("/devices/{uid}/history")
 def history(uid: str, user: ScopedUser):
     with engine.connect() as c:
@@ -731,6 +761,8 @@ def relocate(uid: str, data: Site, user: ScopedUser):
             raise HTTPException(
                 409, "A poll, console or vPC change is active for this device."
             )
+        # A new site must wait for its own observations before showing client addresses.
+        run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         audit(c, user, "move device", uid, data.name)
         return True
 

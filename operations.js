@@ -210,22 +210,26 @@ function shortPort(name) {
 // Pair neighbor reports with enrolled devices at this site. Unknown neighbors are left out.
 function siteLinks(local) {
   const lookup = new Map();
-  for (const d of local) for (const key of [d.name,d.latest?.hostname,d.address]) if (key) lookup.set(topoKey(key),d);
+  for (const d of local) for (const name of [d.name,d.latest?.hostname]) if (name) {
+    const k=topoKey(name);
+    lookup.set(k,lookup.has(k) && lookup.get(k)!==d ? null : d);
+  }
+  const byAddress=new Map(local.map(d=>[d.address,d]));
   const pairs = new Map();
   for (const d of local) {
     if (status(d)==='stale' || !Array.isArray(d.latest?.neighbors)) continue;
     for (const n of d.latest.neighbors) {
-      const peer = lookup.get(topoKey(n?.remote_name)) || lookup.get(topoKey(n?.remote_address));
+      const peer = byAddress.get(n?.remote_address) || lookup.get(topoKey(n?.remote_name));
       if (!peer || peer===d || typeof n.port!=='string') continue;
       const [a,b] = d.id < peer.id ? [d,peer] : [peer,d];
       const key = a.id+'\n'+b.id;
       const link = pairs.get(key) || pairs.set(key,{a,b,ports:new Map()}).get(key);
       const ends = d===a ? [n.port,n.remote_port] : [n.remote_port,n.port];
-      link.ports.set(ends.map(p=>String(p||'')).join('\n'),ends);
+      link.ports.set(ends.map(p=>shortPort(p).toLowerCase()).join('\n'),ends);
     }
   }
   return [...pairs.values()].map(link=>{
-    const find = (d,name) => (Array.isArray(d.latest?.ports) && status(d)!=='stale' ? d.latest.ports : []).find(p=>p.port===name);
+    const find = (d,name) => (Array.isArray(d.latest?.ports) && status(d)!=='stale' ? d.latest.ports : []).find(p=>shortPort(p.port).toLowerCase()===shortPort(name).toLowerCase());
     const members = [...link.ports.values()].map(([pa,pb])=>({pa,pb,ra:find(link.a,pa),rb:find(link.b,pb)}));
     const known = members.flatMap(m=>[m.ra,m.rb]).filter(Boolean);
     const state = !known.length ? 'unknown' : members.some(m=>[m.ra,m.rb].some(p=>p && connected(p))) ?
@@ -322,7 +326,7 @@ function topoNode(d,p) {
       style="left:${p.x}px;top:${p.y}px" aria-label="${escapeText(d.name+', '+labels[state])}">
     <span class="tnode-glyph">${glyphs[ctl?'controller':'switch']}</span>
     <span class="tnode-text"><b>${escapeText(d.name)}</b><small>${escapeText(facts)}</small>
-      <small class="tnode-load"><i class="tdot"></i>${load}</small></span></button>`;
+      <small class="tnode-load"><i class="tdot"></i>${load}${!ctl && state!=='stale' && d.latest.learned_count!=null?' · '+formatCount(d.latest.learned_count)+' MACs':''}</small></span></button>`;
 }
 function topoScene(chosen,r) {
   const local = r.local;
@@ -363,7 +367,7 @@ function topoScene(chosen,r) {
       wires.push(`<path class="tlink poll" d="M${from} ${rails[i]}H${to}"/>`);
       for (const d of row.nodes) wires.push(`<path class="tlink poll" data-ends="${escapeText(d.id)}" d="M${place.get(d.id).cx} ${rails[i]}V${row.y}"/>`);
     });
-    if (looseRows[0].label) text.push(`<text class="trow-label" x="${left+10}" y="${looseRows[0].label}">No neighbor report · polled directly</text>`);
+    if (looseRows[0].label) text.push(`<text class="trow-label" x="${left+10}" y="${looseRows[0].label}">No matched neighbor links</text>`);
   }
   // Physical links. Ends spread across each tile so parallel lines stay readable.
   const spread = new Map();
@@ -494,23 +498,25 @@ function diagramPage() {
   const linked = scene?.links.length;
   const note = linked ? (preview() ? 'Links are simulated neighbor reports. ' : 'Links come from LLDP or CDP neighbor reports. ') +
       'Dashed orange lines show where Stratum’s collection path enters the site.' :
-    'Switch-to-switch cabling appears when neighbor reports (LLDP or CDP) are collected. Stratum does not collect them yet, so devices hang from the collection path that polls them.';
+    'No matched neighbor links. Dashed paths show polling relationships, not physical cabling.';
   const legend = `<span class="tleg phys">Link up</span><span class="tleg down">Link down</span><span class="tleg poll">Collection path</span><span class="tleg air">AP association</span>`;
   draw('diagram-view',`<div class="panel topology">
       <div class="panel-title"><h2>${escapeText(chosen.name)}</h2>${healthBadge(r.tone)}
         <small class="topology-meta">${escapeText(chosen.location || '')}</small><div class="topology-stats">${stats}</div></div>
-      ${scene ? `<div class="topo-stage" tabindex="0" aria-label="${escapeText(chosen.name+' network diagram. Drag to pan, scroll to zoom.')}">
+      ${scene ? `<div class="diagram-split"><div class="topo-stage" tabindex="0" aria-label="${escapeText(chosen.name+' network diagram. Drag to pan, scroll to zoom.')}">
         <div class="topo-world">${scene.html}</div>
         <div class="topo-tools" role="toolbar" aria-label="Diagram view">
+          <button id="map-clients" aria-pressed="false" title="Find wired clients">${icon("ports")}Clients</button>
           <button data-topo="out" aria-label="Zoom out" title="Zoom out">−</button><span data-zoom>100%</span>
           <button data-topo="in" aria-label="Zoom in" title="Zoom in">+</button>
           <button data-topo="fit" title="Fit to view">Fit</button>
           ${apCount ? `<button data-topo="aps" aria-pressed="${topoView.aps}" title="Show access points">${icon('wifi')}APs</button>` : ''}
         </div>
         <div class="topo-legend">${legend}</div>
-      </div>` : empty('switch','No devices at this site','Enroll a switch or controller at '+chosen.name+' to draw its diagram.')}
+      </div><section id="map-client-list" hidden></section></div>` : empty('switch','No devices at this site','Enroll a switch or controller at '+chosen.name+' to draw its diagram.')}
       <p class="view-note topology-note">${icon('shield')}<span>${note}</span></p>
     </div>`);
+  monitor.diagram();
   topoApply();
 }
 // Replace a view only when it changed so refreshes keep scroll position and focus.

@@ -146,11 +146,15 @@ def port(name, state, rate=None, description=None, vlan=None):
 
 
 class StructuredMonitor(HttpsMonitor):
+    async def supplement(self, client, result, deadline):
+        pass
+
     async def interfaces(self, client) -> list:
         raise NotImplementedError
 
     async def collect(self, address: str, username: str, password: str) -> dict:
         async with self.client(address, username, password) as client:
+            deadline = asyncio.get_running_loop().time() + 23
             result: dict = {
                 "model": None,
                 "release": None,
@@ -178,6 +182,8 @@ class StructuredMonitor(HttpsMonitor):
                 if result["status"] == "partial":
                     raise ValueError("No supported responses")
                 result.update(status="partial", reason="Interface data unavailable")
+            if result["ports"]:
+                await self.supplement(client, result, deadline)
             return result
 
 
@@ -265,7 +271,220 @@ async def ios_xe_identity(client):
     }
 
 
+def xe_port(name):
+    """Normalize IOS XE short and long interface IDs before joining tables."""
+    aliases = {
+        "gigabitethernet": "gi",
+        "tengigabitethernet": "te",
+        "twentyfivegige": "twe",
+        "fortygigabitethernet": "fo",
+        "hundredgige": "hu",
+        "port-channel": "po",
+        "fastethernet": "fa",
+        "twogigabitethernet": "tw",
+        "fivegigabitethernet": "fi",
+    }
+    return re.sub(
+        r"^[a-z-]+", lambda m: aliases.get(m[0], m[0]), str(name or "").strip().lower()
+    )
+
+
+def xe_mac(value):
+    digits = re.sub(r"[.:-]", "", str(value)).lower()
+    if (
+        re.fullmatch("[0-9a-f]{12}", digits)
+        and int(digits, 16)
+        and not int(digits[:2], 16) & 1
+    ):
+        return ":".join(digits[i : i + 2] for i in range(0, 12, 2))
+    return None
+
+
+def xe_rate(value):
+    # Cisco-IOS-XE-interfaces-oper intf-statistics reports decimal kilobits/s.
+    return int(value) * 1000 if re.fullmatch(r"[0-9]{1,10}", str(value)) else None
+
+
+def xe_label(value):
+    return (
+        value.strip()
+        if isinstance(value, str)
+        and value.strip()
+        and value.isprintable()
+        and len(value) <= 160
+        else None
+    )
+
+
+def xe_ip(value):
+    try:
+        ip = ipaddress.ip_address(str(value))
+        return str(ip) if not (ip.is_unspecified or ip.is_multicast) else None
+    except ValueError:
+        return None
+
+
 class Catalyst(StructuredMonitor):
+    """17.12.1 operational YANG. Optional tables never replace a good port poll."""
+
+    MAC = "Cisco-IOS-XE-matm-oper:matm-oper-data"
+    LLDP = "Cisco-IOS-XE-lldp-oper:lldp-entries"
+    CDP = "Cisco-IOS-XE-cdp-oper:cdp-neighbor-details"
+    ARP = "Cisco-IOS-XE-arp-oper:arp-data"
+
+    async def table(self, client, path):
+        async with client.stream(
+            "GET",
+            "/restconf/data/" + path,
+            headers={"Accept": "application/yang-data+json"},
+        ) as response:
+            response.raise_for_status()
+            data = bytearray()
+            async for chunk in response.aiter_bytes(65536):
+                if len(data) + len(chunk) > 8 * 1024 * 1024:
+                    return None
+                data.extend(chunk)
+        return json.loads(data)[path]
+
+    @staticmethod
+    def normalize(tables, ports):
+        names = {xe_port(p["port"]): p["port"] for p in ports}
+        peers: dict = {}
+        labels = {}
+        addresses: dict = {}
+
+        def peer(local, remote, name, ip, mac=None):
+            interface = names.get(xe_port(local))
+            name = xe_label(name)
+            ip = xe_ip(ip)
+            if not interface or not (name or ip):
+                return
+            if xe_mac(name):
+                name = None
+            if name and mac:
+                labels[interface, mac] = name
+            if xe_mac(remote):
+                remote = None
+            if name or ip:
+                peers.setdefault(
+                    (interface, xe_port(remote)),
+                    {
+                        "port": interface,
+                        "remote_port": xe_label(remote),
+                        "remote_name": name,
+                        "remote_address": ip,
+                    },
+                )
+
+        neighbors = False
+        try:
+            lldp = tables["lldp"]
+            for row in lldp.get("lldp-intf-details", []):
+                for n in row.get("lldp-neighbor-details", []):
+                    ip = next(
+                        (
+                            a.get("mgmt-addr")
+                            for a in n.get("mgmt-addrs", [])
+                            if xe_ip(a.get("mgmt-addr"))
+                        ),
+                        None,
+                    )
+                    peer(
+                        row["if-name"],
+                        n.get("port-id"),
+                        n.get("system-name"),
+                        ip,
+                        xe_mac(n.get("peer-src-mac")),
+                    )
+            if not lldp.get("lldp-intf-details"):
+                for n in lldp.get("lldp-entry", []):
+                    peer(
+                        n["local-interface"],
+                        n.get("connecting-interface"),
+                        n.get("device-id"),
+                        None,
+                    )
+            neighbors = True
+        except (KeyError, TypeError, AttributeError):
+            pass
+        try:
+            for n in tables["cdp"].get("cdp-neighbor-detail", []):
+                peer(
+                    n["local-intf-name"],
+                    n.get("port-id"),
+                    n.get("device-name") or n.get("device-id"),
+                    n.get("mgmt-address") or n.get("ip-address"),
+                )
+            neighbors = True
+        except (KeyError, TypeError, AttributeError):
+            pass
+        try:
+            for vrf in tables["arp"].get("arp-vrf", []):
+                for row in vrf.get("arp-entry", vrf.get("arp-oper", [])):
+                    svi = re.fullmatch(
+                        r"vlan(\d+)", str(row.get("interface")), re.IGNORECASE
+                    )
+                    ip = xe_ip(row.get("address"))
+                    if svi and ip:
+                        addresses.setdefault(
+                            (xe_mac(row.get("hardware")), int(svi[1])), set()
+                        ).add(ip)
+        except (KeyError, TypeError, AttributeError):
+            addresses.clear()
+        result = {
+            "neighbors": list(peers.values()) if neighbors else None,
+            "_learned": None,
+        }
+        records = {}
+        try:
+            for table in tables["mac"].get("matm-table", []):
+                for row in table.get("matm-mac-entry", []):
+                    if row["mat-addr-type"].split(":")[-1] != "dynamic":
+                        continue
+                    mac = xe_mac(row["mac"])
+                    vlan = int(row.get("vlan-id-number", table.get("vlan-id-number")))
+                    if not mac or not 1 <= vlan <= 4094:
+                        continue
+                    interface = names.get(xe_port(row["port"])) or xe_label(row["port"])
+                    if not interface:
+                        continue
+                    ips = addresses.get((mac, vlan), set())
+                    records[interface, mac, vlan] = {
+                        "port": interface,
+                        "mac": mac,
+                        "vlan": vlan,
+                        "ip": next(iter(ips)) if len(ips) == 1 else None,
+                        "name": labels.get((interface, mac)),
+                    }
+                    if len(records) > 30000:
+                        return result
+            result["_learned"] = list(records.values())
+        except (TypeError, ValueError, KeyError, AttributeError):
+            pass
+        return result
+
+    async def supplement(self, client, result, deadline):
+        if not re.match(r"^17\.12(?:\.|$)", str(result.get("release"))):
+            return
+        tables = {}
+        for key, path in (
+            ("mac", self.MAC),
+            ("lldp", self.LLDP),
+            ("cdp", self.CDP),
+            ("arp", self.ARP),
+        ):
+            try:
+                async with asyncio.timeout_at(
+                    min(deadline, asyncio.get_running_loop().time() + 4)
+                ):
+                    tables[key] = await self.table(client, path)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (401, 429):
+                    break
+            except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+                continue
+        result.update(self.normalize(tables, result["ports"]))
+
     async def identity(self, client):
         return await ios_xe_identity(client)
 
@@ -273,8 +492,17 @@ class Catalyst(StructuredMonitor):
         path = "Cisco-IOS-XE-interfaces-oper:interfaces"
         rows = (await yang(client, path, path))["interface"]
         return [
-            port(r["name"], r["oper-status"], r.get("speed"), r.get("description"))
+            {
+                **port(
+                    r["name"], r["oper-status"], r.get("speed"), r.get("description")
+                ),
+                "rx_bps": xe_rate(stats.get("rx-kbps")),
+                "tx_bps": xe_rate(stats.get("tx-kbps")),
+            }
             for r in rows
+            for stats in [
+                r["statistics"] if isinstance(r.get("statistics"), dict) else {}
+            ]
         ]
 
 

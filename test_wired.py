@@ -1,0 +1,164 @@
+"""Synthetic IOS XE 17.12.1 data. No external device access."""
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from test_app import device, login
+from test_platforms import rest_fixtures
+
+
+def test_wired(client, monkeypatch):
+    import db
+    import poll
+    from drivers import Catalyst
+    from remote_results import normalize
+
+    login(client)
+    uid = client.post("/devices", json=dict(device, platform="iosxe")).json()["id"]
+    data = rest_fixtures()
+    path = "Cisco-IOS-XE-interfaces-oper:interfaces"
+    port = data[path][path]["interface"][0]
+    port["statistics"] = {"rx-kbps": "55000", "tx-kbps": "0", "in-octets": "99999"}
+    data[Catalyst.MAC] = {
+        Catalyst.MAC: {
+            "matm-table": [
+                {
+                    "vlan-id-number": 10,
+                    "matm-mac-entry": [
+                        {"mac": mac, "port": "Gi1/0/1", "mat-addr-type": kind}
+                        for mac, kind in [
+                            ("0222.3344.5566", "dynamic"),
+                            ("02:22:33:44:55:66", "dynamic"),
+                            ("ff:ff:ff:ff:ff:ff", "dynamic"),
+                            ("0222.3344.5567", "static"),
+                            ("0222.3344.5568", "dynamic"),
+                        ]
+                    ],
+                }
+            ]
+        }
+    }
+    data[Catalyst.LLDP] = {
+        Catalyst.LLDP: {
+            "lldp-intf-details": [
+                {
+                    "if-name": "Gi1/0/1",
+                    "lldp-neighbor-details": [
+                        {
+                            "system-name": "phone-1",
+                            "port-id": "eth0",
+                            "peer-src-mac": "02:22:33:44:55:66",
+                            "system-desc": "unwanted",
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+    data[Catalyst.ARP] = {
+        Catalyst.ARP: {
+            "arp-vrf": [
+                {
+                    "arp-entry": [
+                        {
+                            "interface": "Vlan10",
+                            "address": "192.0.2.11",
+                            "hardware": "0222.3344.5566",
+                        },
+                        {
+                            "interface": "Vlan99",
+                            "address": "192.0.2.13",
+                            "hardware": "0222.3344.5566",
+                        },
+                    ]
+                }
+            ]
+        }
+    }
+
+    def reply(request):
+        assert request.method == "GET"
+        key = request.url.path.removeprefix("/restconf/data/")
+        return (
+            httpx.Response(200, json=data[key]) if key in data else httpx.Response(404)
+        )
+
+    driver = Catalyst(httpx.MockTransport(reply))
+    result = asyncio.run(driver.collect(device["address"], "lab", "fixture-secret"))
+    assert normalize(result, "iosxe") == result
+    with pytest.raises(ValueError):
+        normalize(dict(result, _learned=[{"raw": "bad"}]), "iosxe")
+    poll.record(poll.claim(), result)
+    inv = client.get("/inventory").json()["devices"][0]["latest"]
+    assert inv["learned_count"] == 2
+    assert inv["neighbors"][0]["port"] == port["name"]
+    assert "unwanted" not in json.dumps(inv)
+    p = inv["ports"][0]
+    assert (p["rx_bps"], p["tx_bps"], p["mac_count"]) == (55000000, 0, 2)
+    entries = client.get("/wired?device=" + uid).json()[uid]["entries"]
+    assert entries[0] == {
+        "mac": "02:22:33:44:55:66",
+        "port": port["name"],
+        "vlan": 10,
+        "ip": "192.0.2.11",
+        "name": "phone-1",
+    }
+    assert entries[1]["ip"] is None and entries[1]["name"] is None
+    assert client.get("/wired?site=other").json() == {}
+    with db.engine.connect() as c:
+        sealed = db.run(c, "SELECT encrypted FROM wired_reports").scalar_one()
+        assert (
+            entries[0]["mac"]
+            not in sealed + json.dumps(inv) + client.get(f"/devices/{uid}/history").text
+        )
+    import api
+
+    assert (
+        api.wired(
+            {"role": "admin", "tenant": "default", "scope": "elsewhere"}, device=uid
+        )
+        == {}
+    )
+    assert (
+        api.wired({"role": "admin", "tenant": "other", "scope": ""}, device=uid) == {}
+    )
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=0 WHERE id=:id", id=uid)
+        db.run(c, "UPDATE wired_reports SET expires=1 WHERE device=:id", id=uid)
+    assert client.get("/wired").json() == {}
+    assert asyncio.run(poll.once(driver))
+    assert uid in client.get("/wired").json()
+    assert client.post("/sites", json={"name": "new-site"}).is_success
+    assert client.post(f"/devices/{uid}/site", json={"name": "new-site"}).is_success
+    assert client.get("/wired").json() == {}
+    client.post(f"/devices/{uid}/refresh")
+    assert asyncio.run(poll.once(driver))
+    assert uid in client.get("/wired?site=new-site").json()
+    login(client, "viewer")
+    assert client.get("/wired").status_code == 403
+    login(client)
+    del data[Catalyst.MAC]
+    del port["statistics"]
+    client.post(f"/devices/{uid}/refresh")
+    assert asyncio.run(poll.once(driver))
+    assert client.get("/wired").json() == {}
+    assert (
+        client.get("/inventory").json()["devices"][0]["latest"]["ports"][0]["rx_bps"]
+        is None
+    )
+
+
+def test_missing_tables_and_aliases():
+    from drivers import Catalyst, xe_port, xe_rate
+
+    assert xe_port("TenGigabitEthernet1/1/2") == xe_port("Te1/1/2")
+    assert xe_rate("bad") is None and xe_rate(-1) is None
+    assert Catalyst.normalize({}, []) == {"neighbors": None, "_learned": None}
+    assert Catalyst.normalize({"mac": {}, "cdp": {}}, []) == {
+        "neighbors": [],
+        "_learned": [],
+    }
+    assert Catalyst.normalize({"mac": {"matm-table": [None]}}, [])["_learned"] is None

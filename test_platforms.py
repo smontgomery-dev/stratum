@@ -192,6 +192,8 @@ def test_driver(client, monkeypatch, platform, rate):
         calls.append(path)
         if partial and "interfaces" in path:
             return httpx.Response(404)
+        if path not in rest_fixtures():
+            return httpx.Response(404)
         return httpx.Response(200, json=rest_fixtures()[path])
 
     implementation = poll.DRIVERS[platform]
@@ -205,7 +207,7 @@ def test_driver(client, monkeypatch, platform, rate):
     assert (
         p["speed"] == rate and p["description"] == "Lab" and p["state"] == "connected"
     )
-    assert len(calls) == (2 if platform == "eos" else 4)
+    assert len(calls) == {"eos": 2, "iosxe": 8, "sonic": 4}[platform]
     assert (
         d["latest"]["model"]
         == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": "LAB-48"}[platform]

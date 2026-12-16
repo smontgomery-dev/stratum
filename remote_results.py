@@ -32,10 +32,31 @@ class Port(Record):
     speed: str | int | None
     vlan: str | int | None
     description: str | None
+    rx_bps: int | None = Field(default=None, ge=0, le=10**13)
+    tx_bps: int | None = Field(default=None, ge=0, le=10**13)
+
+
+class Learned(Record):
+    port: str
+    mac: str = Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
+    vlan: int = Field(ge=1, le=4094)
+    ip: str | None
+    name: str | None
+
+
+class Neighbor(Record):
+    port: str
+    remote_name: str | None
+    remote_address: str | None
+    remote_port: str | None
 
 
 class Switch(Identity):
     ports: list[Port] | None = None
+    neighbors: list[Neighbor] | None = None
+    learned: list[Learned] | None = Field(
+        default=None, alias="_learned", max_length=30000
+    )
 
 
 APId = Annotated[str, Field(pattern=r"^[a-f0-9]{24}$")]
@@ -117,7 +138,7 @@ def normalize(payload, platform, *, routing_enabled=False):
         return controller.model_dump(by_alias=True, exclude_unset=True)
     sample = dict(payload)
     tables = sample.pop("_routing", None)
-    result = Switch.model_validate(sample).model_dump(exclude_unset=True)
+    result = Switch.model_validate(sample).model_dump(exclude_unset=True, by_alias=True)
     if tables:
         if (
             not routing_enabled

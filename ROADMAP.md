@@ -6,7 +6,7 @@ The monitoring preview now includes the first multi-vendor and organization work
 
 1. Run fresh and upgrade migrations on SQLite and PostgreSQL. Verify session revocation, secret handling, concurrent leases, Compose restart and recovery. Validate the 3172PQ with a read-only lab account.
 2. Add credential rotation and retirement, counter deltas with reset detection, hardware sensors and endpoint aging. Compare rates with lab readings. Benchmark retention before adding TimescaleDB.
-3. Resolve LLDP and CDP links by chassis and port. Replay asymmetric and expired links. Require evidence for path hops. Isolate and audit terminal access.
+3. Validate Catalyst 17.12 MAC, ARP, LLDP/CDP and interface-rate fixtures against isolated lab captures. Compare NOC totals with physical interfaces and test stacked switches, port channels and overlapping VLANs. Extend coverage vendor by vendor. Resolve LLDP and CDP links by chassis and port. Replay asymmetric and expired links. Require evidence for path hops. Isolate and audit terminal access.
 4. Encrypt archives and test restore first. Require immutable plans, review, maintenance windows, preflight and lab rollback evidence before enabling separate write workers.
 5. Exercise peer loss and abort unsafe paired changes in simulation.
 6. Reconcile observed VRFs, routing and VNIs before adding intent. Validate staged deployments in an isolated fabric.

@@ -64,6 +64,20 @@ with tempfile.TemporaryDirectory() as folder:
         with db.engine.begin() as c:
             db.run(c, "UPDATE devices SET due=:t WHERE platform!='c9800'", t=db.now()+3600)
         assert await poll.once(driver)
+    @app.post("/wired-fixture")
+    def wired_fixture():
+        import poll
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE devices SET due=:t WHERE platform!='iosxe'", t=db.now()+3600)
+        job=poll.claim()
+        assert job and job['platform']=='iosxe'
+        name='GigabitEthernet1/0/1'
+        def port(id,rx,tx):
+            return dict(port=id,rx_bps=rx,tx_bps=tx,state='connected',vlan='20',description='Lab',speed='1G')
+        poll.record(job,dict(status='online',model='C9300',release='17.12',ports=[
+            port(name,125000000,0),port('Gi1/0/2',None,1000),port('Vlan20',100000000,100000000),
+            port('Port-channel1',200000000,300000000),port('GigabitEthernet0/0',600000000,600000000)],
+            _learned=[dict(port=name,vlan=20,mac='02:aa:11:22:33:44',ip='192.0.2.44',name='lab-44')]))
     @app.post("/vpc-fixture")
     def pair():
         import asyncio, json, gateway
@@ -321,6 +335,22 @@ with tempfile.TemporaryDirectory() as folder:
     }
     const records=await (await page.request.get(origin+'/console/inventory')).json();
     assert.deepEqual(records.devices.filter(d=>d.name.startsWith('test-')).map(d=>d.platform).sort(),enrollments.map(v=>v[0]).sort());
+    assert.equal((await fetch(origin+'/wired-fixture',{method:'POST'})).status,200);
+    await page.evaluate(()=>sync());
+    await page.click('nav [data-page=wired]');
+    await page.getByText('02:aa:11:22:33:44',{exact:true}).click();
+    await page.waitForSelector('#ports[data-selected="GigabitEthernet1/0/1"]');
+    assert.match(await page.innerText('.port-clients'),/lab-44/);
+    await page.click('#detail [data-close]');
+    await page.click('nav [data-page=noc]');
+    await page.waitForSelector('.totals');
+    assert.deepEqual(await page.locator('.totals strong').allTextContents(),['125 Mbps','1 Kbps']);
+    assert.match(await page.innerText('.rate-issue'),/Partial coverage/);
+    await page.click('[data-custom]');
+    await page.fill('#noc-form [name=title]','Lab NOC');
+    await page.click('#noc-form .primary');
+    await page.reload();
+    await page.getByText('Lab NOC',{exact:true}).waitFor();
     await page.click('[data-page=organizations]');
     await page.click('#create');
     await page.fill('#editor [name=name]','Branch offices');
@@ -372,6 +402,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.isHidden('#vpc-open'));
     assert.equal(await page.locator('#tenant option').count(),1);
     assert.equal(await page.locator('#count').innerText(),'0');
+    await page.click('nav [data-page=wired]');
+    assert.match(await page.innerText('#wired-view'),/administrator/);
+    await page.click('nav [data-page=noc]');
+    assert.match(await page.innerText('#noc-view'),/No switches/);
     await page.click('#logout');
     await page.waitForSelector('#connection.ready');
     await page.setViewportSize({width:390,height:844});
@@ -426,6 +460,42 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-topo=aps]');
     await fit();
     await shot('diagram');
+    await page.click('#map-clients');
+    await page.fill('#map-client-list input','022a.1000.0501');
+    await page.waitForSelector('.tnode.located[data-node="0"]');
+    await shot('map-clients');
+    await page.click('#map-client-list [data-interface="Ethernet1/5"]');
+    await page.waitForSelector('#ports[data-selected="Ethernet1/5"]');
+    assert.match(await page.innerText('.port-clients'),/02:2a:10:00:05:01/);
+    await page.fill('#port-search','022a10000402');
+    assert.match(await page.innerText('#port-total'),/^1 of /);
+    await page.click('#detail [data-close]');
+    await page.click('nav [data-page=wired]');
+    await page.waitForSelector('#wired-view tbody tr');
+    await shot('wired');
+    await page.fill('#wired-view input','02-2a-10-00-04-02');
+    assert.equal(await page.locator('#wired-view tbody tr').count(),1);
+    await page.click('nav [data-page=noc]');
+    await page.waitForSelector('.traffic .trend');
+    assert.equal(await page.locator('.pin-card').count(),3);
+    await fit();
+    await shot('noc');
+    await page.locator('.traffic .trend').press('ArrowLeft');
+    assert.match(await page.innerText('.traffic .trend-readout'),/RX .+ · TX /);
+    await page.locator('.traffic .trend').blur();
+    await page.click('[data-custom]');
+    await page.fill('#noc-form [name=title]','Core traffic');
+    await page.fill('#noc-form [type=search]','Ethernet1/5');
+    await page.check('#noc-form [value="Ethernet1/5"]');
+    await shot('noc-settings');
+    await page.click('#noc-form .primary');
+    await page.waitForSelector('.pin-card[data-interface="Ethernet1/5"]');
+    await page.click('[data-wall]');
+    await page.waitForFunction(()=>location.hash.includes('wall=1'));
+    await page.waitForSelector('#shell.wall .trend');
+    await shot('wall');
+    await page.click('[data-wall]');
+    await page.click('nav [data-page=diagram]');
     await page.selectOption('#site','');
     assert.equal(await page.locator('.site-pick').count(),3);
     await page.click('nav [data-page=updates]');
@@ -727,6 +797,11 @@ with tempfile.TemporaryDirectory() as folder:
     }
     await page.setViewportSize({width:390,height:844});
     await page.click('#menu');
+    await page.click('nav [data-page=noc]');
+    await page.waitForSelector('.traffic .trend');
+    await fit();
+    await shot('mobile-noc');
+    await page.click('#menu');
     await page.click('[data-page=devices]');
     await page.selectOption('#order','0');
     const ascending = await page.locator('#list [data-device]').allTextContents();
@@ -803,6 +878,9 @@ with tempfile.TemporaryDirectory() as folder:
     console.log('Browser checks passed');
   } finally {
     if (browser) await browser.close();
+    // A disconnected browser can leave a Windows test socket pending at shutdown.
+    const cleanup=setTimeout(()=>proc.kill(),5000);
+    cleanup.unref();
     if (origin) await fetch(origin+'/quit',{method:'POST'}).catch(()=>proc.kill());
     else proc.kill();
   }

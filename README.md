@@ -33,6 +33,14 @@ Choose **Devices → Add switch**, select Cisco, Arista, Dell, Juniper or SONiC 
 
 [Platform picker](docs/add-switch.png) · [Connection](docs/switch-connection.png) · [Review](docs/switch-review.png) · [Mobile](docs/mobile-add-switch.png) · [Supported profiles](docs/administration.md#platform-profiles)
 
+## Find a wired client and watch traffic
+
+Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Wired clients** searches all switches in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
+
+Open **NOC dashboard → Customize** to choose a switch, pin up to six interfaces, name the board and show or hide the busiest ports. **Wall display** hides navigation. Bookmark the resulting URL on the signed-in display. Settings stay in that browser. Hover over a trend or use the arrow keys to read individual polls. See the [wall display](docs/noc-wall.png) and [diagram client search](docs/diagram-clients.png) in simulation.
+
+The live collection preview targets Catalyst IOS XE 17.12. Back up state and key, apply migration 012 through normal startup and upgrade the API, worker, hub and site collectors together. [Collection, access and display setup](docs/administration.md#wired-clients-and-site-links) covers model requirements, coverage and limitations.
+
 ## Routing and switch access
 
 Open **Network → Routing** or select **Devices → a switch → Routing**. Inspect routes and neighbors, compare the two latest snapshots and look up IPv4 or IPv6 destinations. Select a neighbor for its previous state and troubleshooting steps.
@@ -108,6 +116,8 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check switch.js
     node --check vpc.js
     node --check app.js
+    node --check operations.js
+    node --check monitor.js
     node --check ap.js
     node --check visuals.js
     node --check demo.js

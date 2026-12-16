@@ -151,10 +151,18 @@ window.demoTerminal=function(term,d) {
       const p = ports?.find(x=>x.port===name);
       if (p) Object.assign(p,{state:down ? 'notconnect' : 'connected',description:peer,speed:down ? null : p.speed || '10G'});
     }
+    for (const [j,p] of (ports||[]).entries()) {
+      const active=p.state==='connected', uplink=cables(hostname).some(c=>c[0]===p.port);
+      const base=(uplink?420:18+(index*9+j*7)%62)*1000000;
+      const t=stamp/120, wave=phase=>Math.abs(Math.sin(t*.29+phase)*.4+Math.cos(t*.79+phase*2)*.25+Math.sin(t*.08+phase)*.16+.8);
+      p.rx_bps=active?Math.round(base*wave(index+j)*.63):0;
+      p.tx_bps=active?Math.round(base*wave(index+j+.74)*.35):0;
+      p.mac_count=active?(uplink?4:(j%8===3?2:1)):0;
+    }
     const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
     return {stamp,status,model,hostname,serial:platform==='sonic'&&!model||dell?null:'SIM-'+(index+1),
-      release:versions[platform],ports,neighbors};
+      release:versions[platform],ports,neighbors,learned_count:ports?.reduce((s,p)=>s+p.mac_count,0)};
   }
   function history(index, end, count) {
     const state = fixtures[index][3];
@@ -198,6 +206,19 @@ window.demoTerminal=function(term,d) {
     const visible = i => tenant===(fixtures[i]?.[6] || (fixtures[i]?.[1]==='North campus'?'north':'demo'));
     const end = Math.floor(Date.now()/1000);
     const [route, query] = path.split('?');
+    if (route==='wired') {
+      const params=new URLSearchParams(query);
+      const rows=window.previewData('inventory',tenant).devices;
+      return Object.fromEntries(rows.filter(d=>d.latest.ports && (!params.get('site')||params.get('site')===d.site) &&
+        (!params.get('device')||params.get('device')===d.id)).map(d=>{
+        const entries=d.latest.ports.flatMap((p,j)=>Array.from({length:p.mac_count},(_,k)=>({
+          mac:[2,42,16,Number(d.id),j+1,k+1].map(n=>n.toString(16).padStart(2,'0')).join(':'),
+          vlan:Number(p.vlan)||100,port:p.port,ip:k?null:'198.51.100.'+(j+1),
+          name:k||p.vlan==='trunk'?null:['Workstation','IP phone','Printer','Access point'][j%4]+'-'+(j+1)
+        })));
+        return [d.id,{stamp:d.latest.stamp,entries}];
+      }));
+    }
     if (route === 'inventory') {
       const devices = fixtures.map(([name,site,,,platform='nxos'],i) => {
         const latest = history(i,end,1)[0];

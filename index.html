@@ -18,6 +18,7 @@
   <script defer src="./network.js"></script>
   <script defer src="./switch.js"></script>
   <script defer src="./operations.js"></script>
+  <script defer src="./monitor.js"></script>
 </head>
 <body>
   <div id="access">
@@ -70,12 +71,14 @@
       <nav aria-label="Console">
         <h3>Overview</h3>
         <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
+        <button data-page="noc" title="NOC dashboard"><i data-icon="activity"></i><span>NOC dashboard</span></button>
         <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
         <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
         <h3>Network</h3>
         <button data-page="diagram" title="Network diagram"><i data-icon="topology"></i><span>Network diagram</span></button>
         <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
         <button data-page="wireless" title="Wireless"><i data-icon="wifi"></i><span>Wireless</span></button>
+        <button data-page="wired" title="Wired clients"><i data-icon="ports"></i><span>Wired clients</span></button>
         <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
         <button data-page="routing" title="Routing"><i data-icon="routing"></i><span>Routing</span></button>
         <button id="vpc-open" hidden title="vPC setup"><i data-icon="vpc"></i><span>vPC setup</span><small id="vpc-active" hidden></small></button>
@@ -148,6 +151,8 @@
         <section id="directory" hidden></section>
         <section id="health-view" hidden></section>
         <section id="diagram-view" hidden></section>
+        <section id="wired-view" hidden></section>
+        <section id="noc-view" hidden></section>
         <section id="updates-view" hidden></section>
         <section class="panel" id="welcome" hidden>
           <div class="intro">
@@ -274,6 +279,10 @@
         <button type="submit" id="save" class="primary">Continue</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="noc-settings" aria-labelledby="noc-title">
+    <div class="dialog-head"><h2 id="noc-title">Customize dashboard</h2><button class="icon" data-close aria-label="Close dashboard settings"><i data-icon="close"></i></button></div>
+    <form id="noc-form"></form>
   </dialog>
   <dialog id="connectors" aria-labelledby="connector-title">
     <div class="dialog-head">

@@ -26,7 +26,8 @@ Migration 006 creates vPC change and lock tables. It enables guided plans and re
 | Permission | Platform admin | Organization admin | Site admin | Viewer |
 |---|---|---|---|---|
 | Read inventory, wireless data, interfaces, polling activity and history | Any organization | Assigned organization | Assigned site | Granted scope |
-| Read client MAC addresses | Full | Full in organization | Full in site | Last three octets only |
+| Read wired client MAC addresses | Full | Full in organization | Full in site | Counts only |
+| Read wireless client MAC addresses | Full | Full in organization | Full in site | Last three octets only |
 | Read operational audit, request polls | Any organization | Assigned organization | Assigned site | No |
 | Enroll with read-only credentials | Allowed networks | Delegated organization ranges | Delegated site ranges | No |
 | Edit sites and move devices | Yes | Within organization | No | No |
@@ -89,6 +90,36 @@ All hardware and firmware combinations require lab validation. The platform sele
 HTTPS profiles use port 443. Ensure the management IP is in the certificate subject alternative names. For private PKI in Compose, mount the PEM bundle by placing it at trust/devices.pem and setting DEVICE_CA=/trust/devices.pem in .env. For classic IOS, provide a verified OpenSSH known_hosts file in trust/known_hosts. Validate keys independently before granting trust. For other deployments, mount read-only files and set DEVICE_CA and DEVICE_KNOWN_HOSTS to the worker paths. The older NX_CA setting remains the fallback CA bundle. Never commit trust files.
 
 Use a dedicated least-privilege device account. Restrict worker egress to the correct management networks. Sample counts cover reported interfaces, including logical interfaces when returned by a vendor. The UI displays unavailable data and partial polls separately from successful polls. No profile sends configuration changes.
+
+## Wired clients and site links
+
+**Wired clients** lists the latest dynamic unicast forwarding entries for the selected organization and site. Search by MAC (plain, dotted, hyphenated or colon-separated), IP, LLDP name, VLAN, switch or interface. **Network diagram → Clients** highlights matching switches at a site. Select a result to open the switch face at that interface when it is present in the port inventory. Switch detail also supports MAC search and shows up to 50 records for a selected port. Use Wired clients for the complete list.
+
+A switch learns a source address on the port where frames arrive. The same address can appear at several hops or on multiple VLANs. Check the neighbor and downstream switch before interpreting an observation as a physical attachment. Switch and port counts use distinct MACs while the list preserves each port, MAC and VLAN combination. Quiet hosts can age out. No probing, reverse DNS or configuration is performed.
+
+### Catalyst IOS XE collection
+
+Use a read-only monitoring identity with access to the relevant RESTCONF operational containers. Verify against the installed release in an isolated lab. These are Cisco's 17.12.1 YANG models. Each path is relative to `/restconf/data/`, prefixed with the model's full module name and a colon.
+
+| Model | Container | Use |
+|---|---|---|
+| [interfaces](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-interfaces-oper.yang) | `interfaces` | Per-interface statistics `rx-kbps` and `tx-kbps`, converted from decimal kilobits to bits per second |
+| [matm](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-matm-oper.yang) | `matm-oper-data` | Dynamic VLAN forwarding entries from the [Cisco MAC Address Table Manager](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/222060-troubleshoot-mac-address-table-manager-o.html) |
+| [lldp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-lldp-oper.yang) | `lldp-entries` | Peer name, local and remote ports and management address. Client name requires a matching source MAC on the same local port |
+| [cdp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-cdp-oper.yang) | `cdp-neighbor-details` | Additional neighbor links to managed devices |
+| [arp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-arp-oper.yang) | `arp-data` | IP only when a single address matches that MAC on a VLAN interface with the same VLAN number |
+
+Optional reads run on Catalyst switches reporting 17.12 or a 17.12 patch release with port data. Each has a four-second limit and an 8 MiB decoded limit within a 23-second collection budget. MAC reports above 30,000 normalized entries are unavailable. Missing tables leave the corresponding fields unavailable. Check supported models, permissions, deployment limits and switch load before enabling a large site. An empty MAC table means the switch reported no matching entries. Other switch platforms do not yet collect wired clients.
+
+The diagram uses same-site address matches or unambiguous shortened names. It cannot resolve every alias or prove a cable path. Dashed collection paths show monitoring relationships. Neighbor metadata, rates and counts are part of regular device samples and are visible to scoped viewers. The forwarding entries with full client MACs are kept separately in the encrypted latest snapshot. Administrators can read current reports through `GET /wired` with optional `site` and `device` filters. A completed poll replaces or clears that device's snapshot. A move clears it and an overdue report stops being served 60 seconds after its next scheduled poll, including during a queued refresh. Backups may retain encrypted copies. Upgrade remote collectors and the hub together for the new result fields.
+
+### NOC dashboard
+
+Use a scoped viewer account on a shared display. Select a site, choose **NOC dashboard → Customize**, pick a switch and up to six ports, then save. Before customization, the board follows the busiest three physical ports on the first reporting switch. Saved pins retain their names during a missing poll. Each account, organization and site filter (including All sites) gets separate browser-local settings. Set up each display on its own browser profile. Normal sign-in and session expiry apply.
+
+Select **Wall display** and bookmark the resulting URL. Reopening it restores the compact display layout. Browser full screen may require another user gesture. Use **Exit display** or Escape to return. The console checks for updates every 15 seconds while visible. Read the last poll time for sample freshness. The default worker interval is 120 seconds.
+
+The chart uses up to 60 available polls, with each chart scaled to its own peak. Gaps denote missing rates. RX and TX totals separately sum recognized physical interface names, excluding logical interfaces, port channels and Catalyst Gi0/0 management. Coverage shows how many ports reported each direction. A forwarded packet can contribute once on ingress and again on egress. Avoid adding the two figures to estimate unique traffic. Busiest ports rank by the sum of reported directions. Rates come from the device's averaging window. Link speed is never substituted for a missing measurement.
 
 ## Cisco Catalyst 9800
 

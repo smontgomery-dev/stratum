@@ -48,14 +48,14 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {routing:'Routing',dashboard:'Dashboard',health:'Health',diagram:'Network diagram',updates:'Updates',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
+const titles = {dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',routing:'Routing',health:'Health',diagram:'Network diagram',updates:'Updates',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
-const routeKeys = ['org','site','q','state','sort','dir','device','port'];
+const routeKeys = ['org','site','q','state','sort','dir','device','port','wall'];
 function readRoute() {
   const [path,query=''] = location.hash.replace(/^#\/?/,'').split('?');
   const params = new URLSearchParams(query);
@@ -461,13 +461,17 @@ function render() {
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
   $('routing-view').hidden=page!=='routing';
+  $('wired-view').hidden=page!=='wired';
+  $('noc-view').hidden=page!=='noc';
   $('health-view').hidden=page!=='health';
   $('diagram-view').hidden=page!=='diagram';
   $('updates-view').hidden=page!=='updates';
   healthIndicator();
-  if (['health','diagram','updates'].includes(page)) {
+  if (['noc','wired','health','diagram','updates'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
+    if (page==='noc') return monitor.noc();
+    if (page==='wired') return monitor.clients($('wired-view'));
     return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : updatesPage();
   }
   if (page==='routing') {
@@ -508,6 +512,7 @@ function render() {
 }
 function navigate(next,filter='',view={}) {
   if (!accessible(next)) return;
+  if (next!=='noc') monitor.wall(false);
   page = next;
   offset = 0;
   sort = Number.isInteger(view.sort) ? view.sort : -1;
@@ -542,10 +547,10 @@ function navigate(next,filter='',view={}) {
 let restoring = false;
 function routeHash() {
   const open = $('detail').open && selected;
-  const values = {org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
+  const values = {wall:page==='noc' && $('shell').classList.contains('wall')?'1':'',org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : ''};
-  if (['routing','health','diagram','updates',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (['routing','noc','wired','health','diagram','updates',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
   const query = params.toString();
@@ -572,6 +577,7 @@ function applyRoute(route=readRoute()) {
     $('site').value = Array.from($('site').options).some(o=>o.value===route.site) ? route.site : '';
     $('count').textContent = scoped().length;
     const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;
+    monitor.wall(target==='noc' && route.wall==='1');
     navigate(target,route.state,{query:route.q,sort:column,ascending:route.dir!=='desc'});
     if (route.device && devices.some(d=>d.id===route.device)) inspect(route.device,route.port || undefined);
     else if ($('detail').open) $('detail').close();
@@ -697,7 +703,7 @@ function portHistory(port,history,model) {
     <ul>${changes.length?changes.join(''):'<li>'+empty+'</li>'}</ul>`;
 }
 
-function showPorts(list,history,saved,requested,model) {
+function showPorts(list,history,saved,requested,model,wired) {
   if (!list?.length) return;
   const group = $('ports'), search = $('port-search'), state = $('port-state');
   const info = $('port-info'), inventory = $('port-list');
@@ -739,7 +745,7 @@ function showPorts(list,history,saved,requested,model) {
     btn?.setAttribute('aria-pressed','true');
     if (scroll) reveal(btn);
     group.dataset.selected = name;
-    info.innerHTML = portHistory(list[selectedIndex],history,model);
+    info.innerHTML = portHistory(list[selectedIndex],history,model)+monitor.port(list[selectedIndex],wired,devices.find(d=>d.id===selected));
     if (scroll) info.scrollIntoView({block:'nearest'});
     writeRoute();
   }
@@ -747,7 +753,7 @@ function showPorts(list,history,saved,requested,model) {
     const q = search.value.trim().toLowerCase();
     const filtered = list.filter((p,i)=>{
       const match = (!state.value || (state.value==='connected')===connected(p)) &&
-        [p.port,p.description,p.speed,p.vlan,p.state,linkName(p.state)].join(' ').toLowerCase().includes(q);
+        ([p.port,p.description,p.speed,p.vlan,p.state,linkName(p.state)].join(' ').toLowerCase().includes(q) || monitor.matches(wired?.search.get(p.port),q));
       const jack = jacks.get(i);
       if (jack) jack.disabled = !match;
       return match;
@@ -756,8 +762,8 @@ function showPorts(list,history,saved,requested,model) {
     if (q && filtered.length===1) reveal(jacks.get(list.indexOf(filtered[0])));
     $('port-total').textContent = q || state.value ? filtered.length+' of '+list.length+' matching' :
       list.filter(connected).length+' of '+list.length+' connected';
-    inventory.innerHTML = filtered.length ? table(['Interface','Description','Link','VLAN','Speed'],filtered.map(p=>[
-      portLink(p),escapeText(p.description || ''),linkBadge(p,model),escapeText(p.vlan),escapeText(p.speed)
+    inventory.innerHTML = filtered.length ? table(['Interface','Description','Link','VLAN','Speed','MACs','RX / TX'],filtered.map(p=>[
+      portLink(p),escapeText(p.description || ''),linkBadge(p,model),escapeText(p.vlan),escapeText(p.speed),escapeText(p.mac_count),monitor.pair(p)
     ])) : '<p>No matching interfaces.</p>';
   }
   group.onkeydown = e => {
@@ -796,7 +802,7 @@ function switchReport(d,history) {
   const board = list?.length ? `<div class="port-panel">
     <div class="port-tools">
       <div class="face-summary"><strong>Switch face</strong><span id="port-total"></span></div>
-      <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Find a port" title="Search by interface, description, speed or VLAN" aria-label="Find interface, description or VLAN"></div>
+      <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Find a port or MAC" title="Search by interface, description, MAC, speed or VLAN" aria-label="Find interface, MAC or VLAN"></div>
       <select id="port-state" aria-label="Filter by link state"><option value="">All links</option><option value="connected">Connected</option><option value="other">Other states</option></select>
       <div id="face-nav" hidden><button id="face-back" aria-label="Earlier ports">${icon('left')}</button>
         <button id="face-next" aria-label="Later ports">${icon('right')}</button></div>
@@ -856,7 +862,7 @@ async function inspect(id,requested) {
     (d.until_at > now() ? 'Polling now' : !d.due ? 'Poll queued' : 'Next poll ' + date(d.due));
   $('poll').disabled = d.until_at > now() || !d.due;
   try {
-    const history = await api('devices/'+id+'/history');
+    const [history,wired] = await Promise.all([api('devices/'+id+'/history'),monitor.forDevice(d)]);
     if (request !== detailId || !history) return;
     const list = v.ports;
     const facts = {'Status':labels[status(d)],'Platform':platforms[d.platform],'Release':v.release,
@@ -866,7 +872,7 @@ async function inspect(id,requested) {
     const [report,tables]=isController(d)?[controllerReport(d,history),'']:switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
     const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+report;
-    const markup=summaryBlock+tables;
+    const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup) {
       faceSize?.disconnect();
       const saved = {left:$('face-window')?.scrollLeft,name:$('ports')?.dataset.selected, query:$('port-search')?.value,
@@ -875,7 +881,7 @@ async function inspect(id,requested) {
       $('device-report').innerHTML=summaryBlock;
       $('switch-tables').innerHTML=tables;
       lastInspection = markup;
-      showPorts(list,history,saved,requested,v.model);
+      showPorts(list,history,saved,requested,v.model,wired);
       $('inspection').querySelectorAll('.scroll').forEach((el,i)=>{
         if (scroll[i]) el.scrollTo(...scroll[i]);
       });
@@ -984,7 +990,7 @@ $('query').oninput = matches;
 $('query').onkeydown = e => {
   const current = $('matches').querySelector('.current');
   if (!current) return;
-  if (e.key === 'Enter') current.click();
+  if (e.key === 'Enter') { e.preventDefault(); current.click() }
   if (['ArrowDown','ArrowUp'].includes(e.key)) {
     e.preventDefault();
     const next = (e.key === 'ArrowDown' ? current.nextElementSibling : current.previousElementSibling) || current;
@@ -1002,7 +1008,7 @@ document.addEventListener('keydown',e => {
     $('find').click();
   }
 });
-connect();
+addEventListener('DOMContentLoaded',connect,{once:true});
 // Refresh every 15 seconds while visible. A tab returning from the background refreshes within a second.
 setInterval(() => {
   if ($('shell').hidden) return;

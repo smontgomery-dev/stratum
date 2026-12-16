@@ -54,7 +54,18 @@ def claim():
 
 def record(d, result, *, connection=None):
     t = now()
+    due = t + max(30, int(os.getenv("INTERVAL", "120")))
     result = dict(result, stamp=t)
+    learned = result.pop("_learned", None)
+    if learned is not None:
+        result["learned_count"] = len({item["mac"] for item in learned})
+        by_port: dict = {}
+        for item in learned:
+            by_port.setdefault(item["port"], set()).add(item["mac"])
+        result["ports"] = [
+            dict(port, mac_count=len(by_port.get(port["port"], ())))
+            for port in result.get("ports") or []
+        ]
     details = result.pop("_ap_reports", {})
     routing_report = result.pop("_routing", None)
     encrypted = []
@@ -97,11 +108,22 @@ def record(d, result, *, connection=None):
         if run(
             c,
             "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
-            due=t + max(30, int(os.getenv("INTERVAL", "120"))),
+            due=due,
             p=payload,
             i=d["id"],
             k=d["lease"],
         ).rowcount:
+            if d["platform"] == "iosxe" or learned is not None:
+                run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
+                if learned is not None:
+                    run(
+                        c,
+                        "INSERT INTO wired_reports(device,stamp,expires,encrypted) VALUES(:d,:t,:expires,:data)",
+                        d=d["id"],
+                        t=t,
+                        expires=due + 60,
+                        data=vault().encrypt(json.dumps(learned).encode()).decode(),
+                    )
             if d["platform"] == "c9800":
                 # Replace the private snapshot inside the same lease-fenced transaction.
                 run(c, "DELETE FROM ap_reports WHERE device=:d", d=d["id"])

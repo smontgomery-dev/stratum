@@ -13,6 +13,7 @@
 !enroll.js
 !switch.js
 !operations.js
+!monitor.js
 !vendor/
 !vendor/*.js
 !vendor/*.css
