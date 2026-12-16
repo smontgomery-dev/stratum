@@ -38,7 +38,15 @@ const icons = {
   warning: 'M12 3 1.5 21h21ZM12 10v4m0 3v.1',
   activity: 'M2 12h5l3-8 4 16 3-8h5',
   pulse: 'M3 12h4l2-4 3 8 2-4h7M12 21q-9-5-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3',
-  topology: 'M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5'
+  topology: 'M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5',
+  plug: 'M9 2v5m6-5v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5',
+  power: 'M12 3v8M7.1 6.3a8 8 0 1 0 9.8 0',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  wand: 'M4 20 15 9m2-6v3m0 6v3m-6-6h3m6 0h3M13.5 4.5l1.5 1.5m4 4 1.5 1.5m0-7L19 6',
+  chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4',
+  archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+  list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'
 };
 function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
@@ -50,8 +58,8 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
 const titles = {compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
-const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800'};
-const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF'};
+const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',aoscx:'HPE Aruba AOS-CX',aoss:'HPE Aruba AOS-S',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
+const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -192,6 +200,12 @@ function showConsole(result) {
   $('avatar').textContent = result.user.name.slice(0,2).toUpperCase();
   $('role').textContent = platformAdmin ? 'Platform admin' : admin ? currentUser.scope ? 'Site admin' : 'Org admin' : 'Viewer';
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
+  // A More list with nothing the user may open is left out, and lists remember being open.
+  document.querySelectorAll('.nav-more').forEach(more=>{
+    more.hidden = ![...more.querySelectorAll('button')].some(b=>!b.hidden);
+    if (preference.get('more-'+more.dataset.more)==='open') more.open = true;
+    more.ontoggle = () => preference.set('more-'+more.dataset.more,more.open ? 'open' : 'closed');
+  });
   setDevices(result.devices);
   window.reloadVpc?.(); window.refreshChanges?.();
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
@@ -228,7 +242,7 @@ function connected(p) {
 function ports(rows) {
   return rows.flatMap(d => status(d) === 'stale' ? [] : (d.latest.ports || []).map(p => ({d,p})));
 }
-const isController = d => d.platform === 'c9800';
+const isController = d => d.platform === 'c9800' || d.platform === 'unifi';
 const wirelessView = () => page === 'wireless' || page === 'aps';
 const formatCount = n => Number.isInteger(n) ? n.toLocaleString() : '—';
 function metric(filter, title, value, style='', total=null) {
@@ -535,7 +549,7 @@ function navigate(next,filter='',view={}) {
   $('search').value = view.query || '';
   $('site').disabled = page === 'audit' || directoryPages.includes(page);
   $('site').parentElement.hidden = $('site').disabled;
-  const section = page==='aps' ? 'wireless' : page==='discovered' ? 'devices' : page;
+  const section = page==='aps' || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
@@ -543,6 +557,10 @@ function navigate(next,filter='',view={}) {
     if (b.dataset.page === section) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   });
+  // A tucked-away page opens its More list so the sidebar always shows where you are.
+  document.querySelector('nav button.active')?.closest('.nav-more')?.setAttribute('open','');
+  // The title text keeps the section on wireless tabs, such as Wireless clients.
+  if (page==='clients') $('title').textContent = titles.clients;
   const tableNames = {dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
   const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points'};
@@ -848,8 +866,56 @@ function controllerReport(d,history) {
   const log = history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
+  if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + unifiReport(v) +
+    '<h3>Recent polls</h3>'+log;
   return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + summary +
     '<h3>Access points</h3>'+list+'<h3>Recent polls</h3>'+log;
+}
+// A UniFi site: gateway, switches and APs from one console. Values come from the
+// UniFi Network API. Anything the console did not report stays a dash.
+function unifiReport(v) {
+  const u = v.unifi, all = Array.isArray(u.devices) ? u.devices : [];
+  const rate = n => {
+    if (!Number.isFinite(n)) return '—';
+    const i = n>=1e9 ? 3 : n>=1e6 ? 2 : n>=1e3 ? 1 : 0;
+    return Number((n/1000**i).toPrecision(3))+' '+['bps','Kbps','Mbps','Gbps'][i];
+  };
+  const pct = n => Number.isFinite(n) ? Math.round(n)+'%' : '—';
+  const roles = {gateway:'Gateway',switch:'Switch',ap:'Access point',other:'Device'};
+  const glyph = {gateway:'shield',switch:'switch',ap:'wifi',other:'ports'};
+  const state = d => d.state==='online' ? '<span class="badge online">Online</span>' : d.state==='updating' ?
+    '<span class="badge partial">Updating</span>' : d.state==='offline' ? '<span class="badge error">Offline</span>' : '<span class="badge pending">Unknown</span>';
+  const names = new Map(all.map(d=>[d.id,d.name]));
+  const gateway = all.find(d=>d.role==='gateway');
+  const online = all.filter(d=>d.state==='online').length;
+  const cards = `<div class="radio-summary unifi-summary">
+    <div>Internet ↓ / ↑<strong>${gateway ? rate(gateway.rx_bps)+' / '+rate(gateway.tx_bps) : '—'}</strong></div>
+    <div>Devices online<strong>${formatCount(online)} of ${formatCount(all.length)}</strong></div>
+    <div>Wired clients<strong>${formatCount(u.wired_clients)}</strong></div>
+    <div>Wireless clients<strong>${formatCount(u.wireless_clients)}</strong></div></div>`;
+  const order = {gateway:0,switch:1,ap:2,other:3};
+  const rows = [...all].sort((a,b)=>(order[a.role]??3)-(order[b.role]??3) || String(a.name).localeCompare(String(b.name))).map(d=>[
+    `<span class="unifi-name">${icon(glyph[d.role]||'ports')}<b>${escapeText(d.name)}</b></span>`,
+    escapeText(roles[d.role]||'Device'),escapeText(d.model),state(d),
+    escapeText(d.firmware)+(d.updatable ? ' <span class="badge partial">Update available</span>' : ''),
+    formatCount(d.clients),pct(d.cpu_pct)+' / '+pct(d.memory_pct),escapeText(d.uplink ? names.get(d.uplink) || 'Unknown' : '—')]);
+  const strips = all.filter(d=>Array.isArray(d.ports) && d.ports.length).map(d=>{
+    const up = d.ports.filter(p=>p.state==='up').length;
+    const chips = d.ports.map(p=>{
+      const speed = Number.isFinite(p.speed_mbps) ? (p.speed_mbps>=1000 ? p.speed_mbps/1000+'G' : p.speed_mbps+'M') : '';
+      const label = [p.port,p.state==='up' ? 'Up' : p.state==='down' ? 'Down' : 'Unknown',speed,
+        p.poe?.enabled ? 'PoE '+p.poe.state : '',p.connector].filter(Boolean).join(' · ');
+      return `<span class="uport ${escapeText(p.state)}${p.poe?.enabled ? ' poe' : ''}" title="${escapeText(label)}">${escapeText(String(p.port).replace('Port ',''))}</span>`;
+    }).join('');
+    return `<div class="uports"><div class="uports-head"><b>${escapeText(d.name)}</b><small>${formatCount(up)} of ${formatCount(d.ports.length)} ports up</small></div><div class="uports-row">${chips}</div></div>`;
+  }).join('');
+  const radios = all.filter(d=>Array.isArray(d.radios) && d.radios.length).flatMap(d=>d.radios.map(r=>[
+    escapeText(d.name),Number.isFinite(r.band_ghz) ? r.band_ghz+' GHz' : '—',formatCount(r.channel),
+    Number.isFinite(r.width_mhz) ? r.width_mhz+' MHz' : '—',escapeText(r.standard),pct(r.retries_pct)]));
+  return cards +
+    '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
+    (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+'</div><p class="uports-legend"><span class="uport up">1</span>Up<span class="uport down">2</span>Down<span class="uport up poe">3</span>Up with PoE</p>' : '') +
+    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
 }
 async function inspect(id,requested) {
   if (selected && selected!==id) {
@@ -881,9 +947,14 @@ async function inspect(id,requested) {
   $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
   $('move').onclick = () => moveDevice(d);
-  $('schedule').textContent = d.address + ' · ' + d.site + ' · ' +
-    (d.until_at > now() ? 'Polling now' : !d.due ? 'Poll queued' : 'Next poll ' + date(d.due));
-  $('poll').disabled = d.until_at > now() || !d.due;
+  // A UniFi switch or gateway is read through its console, so polls and moves go there.
+  const unifiConsole = d.parent ? devices.find(x=>x.id===d.parent) : null;
+  const timing = unifiConsole || d;
+  if (d.parent) $('move').hidden = $('switch-config').hidden = true;
+  $('poll').dataset.target = timing.id;
+  $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +
+    (timing.until_at > now() ? 'Polling now' : !timing.due ? 'Poll queued' : 'Next poll ' + date(timing.due));
+  $('poll').disabled = timing.until_at > now() || !timing.due;
   try {
     const [history,wired] = await Promise.all([api('devices/'+id+'/history'),monitor.forDevice(d)]);
     if (request !== detailId || !history) return;
@@ -918,7 +989,7 @@ let lastInspection = '';
 $('detail').onclose = () => {closeTerminal();faceSize?.disconnect();selected='';detailId++;lastInspection='';writeRoute()};
 $('poll').onclick = async () => {
   $('poll').disabled = true;
-  try { await api('devices/'+selected+'/refresh',{}); await sync() }
+  try { await api('devices/'+($('poll').dataset.target||selected)+'/refresh',{}); await sync() }
   catch (e) {message('detail-error',e.message);$('poll').disabled=false}
 };
 document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => button.closest('dialog').close());
@@ -1270,7 +1341,10 @@ function manageConnectors(site) {
     $('connector-code').hidden = true;
     $('copy-code').textContent = 'Copy';
   }
-  function render({remote,connectors,failover='shared',redundancy}) {
+  function render({remote,connectors,failover='shared',redundancy,updates='auto',release}) {
+    const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
+      available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
+      blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
     const states = {connected:['online','Connected'], offline:['stale','Offline'], pending:['pending','Pending'], expired:['error','Expired']};
     const roles = {active:'Active · polling',standby:'Standby · ready to take over',sharing:'Sharing the polling'};
     const activeCode = pairing && connectors.find(c=>c.id===pairing && c.state==='pending');
@@ -1285,9 +1359,13 @@ function manageConnectors(site) {
       const cert = c.fingerprint ? `<details><summary>Certificate SHA-256</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
+      const [utone,ulabel] = updateStates[c.update] || [];
+      const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime) : ''}
+        <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
+      const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
       return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${tag}${role}
-        <small>${escapeText(when+work)}</small>${cert}</div>
-        <div class="actions-row">${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;
+        <small>${escapeText(when+work)}</small>${version}${cert}</div>
+        <div class="actions-row">${update}${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;
     }).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
     const up = paired.filter(c=>c.state==='connected').length;
@@ -1300,6 +1378,16 @@ function manageConnectors(site) {
     $('connector-failover').hidden = !remote || !summary;
     if (summary) { $('redundancy-state').textContent = summary[0]; $('redundancy-detail').textContent = summary[1]; }
     if (document.activeElement !== $('failover-mode')) $('failover-mode').value = failover;
+    $('connector-updates').hidden = !remote || !paired.length || !release;
+    if (release) {
+      const behind = paired.filter(c=>c.update && c.update!=='current').length;
+      $('release-detail').textContent = !release.enabled ? 'Automatic updates are turned off on the hub.' :
+        `Central offers ${release.label}. ${behind ? behind+' of '+paired.length+' connectors differ.' : 'Every connector matches.'}`;
+      $('release-key').hidden = !release.key;
+      $('release-key').querySelector('code').textContent = release.key || '';
+      $('update-mode').disabled = !release.enabled;
+      if (document.activeElement !== $('update-mode')) $('update-mode').value = updates;
+    }
     const backup = remote && connectors.some(c=>c.state!=='expired');
     $('connector-name-label').textContent = backup ? 'Add a backup connector' : 'Connector name';
     $('backup-help').hidden = !backup;
@@ -1351,7 +1439,7 @@ function manageConnectors(site) {
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=$('connector-failover').hidden=true;
+  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
@@ -1368,7 +1456,14 @@ function manageConnectors(site) {
       : 'Every connected connector will share the polling. Continue?')) change('connectors/failover',{site:site.name,mode:e.target.value});
     else refresh();
   };
+  $('update-mode').onchange=e=>{
+    if (confirm(e.target.value==='auto' ? 'Connectors at this site will install the central version automatically, one at a time. Continue?'
+      : 'Connectors will only update when you choose Update. Continue?')) change('connectors/updates',{site:site.name,mode:e.target.value});
+    else refresh();
+  };
   list.onclick=e=>{
+    const upgrade=e.target.closest('[data-update]');
+    if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
     const button=e.target.closest('[data-revoke]');

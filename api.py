@@ -20,6 +20,7 @@ import backups
 import changeguard
 import compliance
 import connection_checks
+import connector_updates
 import connectors
 import discovery_scans
 import firmware
@@ -231,7 +232,17 @@ class Device(Credentials):
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
     platform: Literal[
-        "nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10", "c9800"
+        "nxos",
+        "eos",
+        "iosxe",
+        "sonic",
+        "ios",
+        "junos",
+        "os10",
+        "aoscx",
+        "aoss",
+        "c9800",
+        "unifi",
     ] = "nxos"
 
 
@@ -327,7 +338,7 @@ def inventory(user: ScopedUser):
         ).scalar_one()
         rows = run(
             c,
-            """SELECT id,name,address,site,platform,latest,due,until_at FROM devices
+            """SELECT id,name,address,site,platform,parent,latest,due,until_at FROM devices
              WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY name""",
             **scope(user),
         ).mappings()
@@ -490,7 +501,18 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
 class SwitchCheck(Credentials):
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10"]
+    platform: Literal[
+        "nxos",
+        "eos",
+        "iosxe",
+        "sonic",
+        "ios",
+        "junos",
+        "os10",
+        "aoscx",
+        "aoss",
+        "unifi",
+    ]
 
 
 @app.post("/devices/test-connection")
@@ -541,7 +563,7 @@ def refresh(uid: str, user: ScopedUser):
     with engine.begin() as c:
         site = run(
             c,
-            """UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t
+            """UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t AND parent IS NULL
           AND tenant=:tenant AND (:scope='' OR site=:scope) RETURNING site""",
             i=uid,
             t=now(),
@@ -562,7 +584,7 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
                 c,
                 """SELECT r.encrypted,r.stamp,d.due FROM ap_reports r
             JOIN devices d ON d.id=r.device WHERE d.id=:uid AND r.ap_id=:ap
-            AND d.platform='c9800' AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+            AND d.platform IN ('c9800','unifi') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 ap=ap_id,
                 **scope(user),
@@ -602,7 +624,7 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
             SELECT r.encrypted,r.stamp,r.ap_id,d.due,d.latest,d.name
             FROM client_observations o JOIN devices d ON d.id=o.device
             JOIN ap_reports r ON r.device=o.device AND r.ap_id=o.ap_id AND r.stamp=o.stamp
-            WHERE d.id=:uid AND o.station=:station AND d.platform='c9800'
+            WHERE d.id=:uid AND o.station=:station AND d.platform IN ('c9800','unifi')
             AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 station=client_id,
@@ -667,7 +689,7 @@ def wireless_clients(user: ScopedUser, site: str = ""):
                 c,
                 """SELECT d.id,d.name,d.site,d.latest,d.due,r.ap_id,r.stamp,r.encrypted
                 FROM ap_reports r JOIN devices d ON d.id=r.device
-                WHERE d.platform='c9800' AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+                WHERE d.platform IN ('c9800','unifi') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
                 AND (:site='' OR d.site=:site) ORDER BY d.name,r.ap_id""",
                 site=site,
                 **scope(user),
@@ -849,6 +871,21 @@ def discard_scan(uid: str, user: ScopedUser):
     return discovery_scans.discard(user, uid)
 
 
+@app.post("/connectors/updates")
+def connector_update_policy(data: connector_updates.Policy, user: ScopedUser):
+    return connector_updates.set_policy(user, data)
+
+
+@app.post("/connectors/patch")
+def patch_site_connectors(data: connector_updates.Patch, user: ScopedUser):
+    return connector_updates.patch_site(user, data)
+
+
+@app.post("/connectors/{uid}/update")
+def request_connector_update(uid: str, user: ScopedUser):
+    return connector_updates.request(user, uid)
+
+
 @app.post("/connectors/local")
 def restore_worker(data: Site, user: ScopedUser):
     return connectors.restore(user, data.name)
@@ -881,12 +918,12 @@ def relocate(uid: str, data: Site, user: ScopedUser):
     with engine.begin() as c:
         address = run(
             c,
-            "SELECT address FROM devices WHERE tenant=:t AND id=:i",
+            "SELECT address FROM devices WHERE tenant=:t AND id=:i AND parent IS NULL",
             t=user["tenant"],
             i=uid,
         ).scalar()
         if address is None:
-            raise HTTPException(404, "Unknown device")
+            raise HTTPException(404, "Unknown device or managed by its UniFi console")
         previous_site = run(
             c, "SELECT site FROM devices WHERE id=:i", i=uid
         ).scalar_one()

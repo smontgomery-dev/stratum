@@ -112,10 +112,35 @@ const switchFace = (() => {
       ${statusIcon?`<g fill="none" stroke="#11151b" stroke-width="2.6" stroke-linecap="round">${statusIcon}</g>`:''}</svg>`;
   }
 
+  // Aruba model names carry the port mix, for example "6300M 48G CL4 PoE 4SFP56"
+  // or "2930F-48G-PoE+-4SFP+". Only that stated mix may add unreported sockets.
+  function arubaBanks(model) {
+    const m = /\b(8|12|16|24|48)G\b.*?\b([1-8])SFP(56|28|\+)?(?![\w])/i.exec(String(model||''));
+    if (!m) return null;
+    const copper = Number(m[1]), fiber = Number(m[2]);
+    return [[1,copper,'RJ45'],[copper+1,copper+fiber,'SFP'+(m[3]||'')]];
+  }
+
   function readSlot(p,index,platform,model,profile) {
+    // AOS-CX names member/slot/port, for example 1/1/1. AOS-S uses 1, A1 or 2/A1.
+    const cx = platform==='aoscx' && /^(\d+)\/(\d+)\/(\d+)$/.exec(p.port);
+    const os = platform==='aoss' && /^(?:(\d+)\/)?([A-Z]?)(\d+)$/.exec(p.port);
+    if (cx || os) {
+      const number = Number((cx||os)[3]);
+      const prefix = cx ? `${cx[1]}/${cx[2]}/` : (os[1] ? os[1]+'/' : '')+os[2];
+      const banks = (cx ? cx[2]==='1' : !os[2]) ? arubaBanks(model) : null;
+      const fits = banks && number>=1 && number<=banks.at(-1)[1];
+      return {slot:{number,index,p},prefix:fits ? prefix || 'Ports' : prefix,banks:fits ? banks : null};
+    }
     // Junos names count from zero within FPC/PIC, for example ge-0/0/0 and xe-0/2/1.
     const junos = /^(ge|xe|et|mge|fe)-(\d+)\/(\d+)\/(\d+)$/i.exec(p.port);
     if (junos) return {slot:{number:Number(junos[4]),index,p},prefix:`${junos[1]}-${junos[2]}/${junos[3]}/`,banks:null};
+    // UniFi numbers its ports from 1. Fibre cages sit in their own bank.
+    const unifi = /^Port (\d+)$/.exec(p.port);
+    if (unifi) {
+      const cage = /sfp|qsfp/i.test(p.connector||'');
+      return {slot:{number:Number(unifi[1]),index,p},prefix:cage ? 'SFP ' : '',banks:null};
+    }
     const match = /^(eth(?:ernet)?|gi(?:gabitethernet)?|fa(?:stethernet)?|te(?:ngigabitethernet)?|twe(?:ntyfivegige)?|fo(?:rtygigabitethernet)?|hu(?:ndredgige)?|twohundredgige|fourhundredgige)\s*(\d+(?:\/\d+){0,3})$/i.exec(p.port);
     if (!match) return null;
     const path = match[2].split('/').map(Number);
@@ -215,6 +240,9 @@ const switchFace = (() => {
   }
 
   function optical(model,port) {
+    const aruba = /^(?:\d+\/1\/)?(\d+)$/.exec(port);
+    const banks = aruba && arubaBanks(model);
+    if (banks) return Number(aruba[1])>banks[0][1] && Number(aruba[1])<=banks[1][1];
     const id = /^(?:Eth|Ethernet)1\/(\d+)$/i.exec(port);
     if (!id || !model) return false;
     const profile = profileFor(model);

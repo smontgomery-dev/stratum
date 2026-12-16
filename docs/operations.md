@@ -16,6 +16,8 @@ Versions contain normalized configuration lines or sorted model paths. They are 
 - [Junos get-configuration](https://www.juniper.net/documentation/us/en/software/junos/junos-xml-protocol/topics/ref/tag/junos-xml-protocol-get-configuration.html) with the committed database, Junos 21–24.
 - [OS10 RESTCONF](https://dl.dell.com/topicspdf/dell-emc-smartfabric-os10_Users-Guide16_en-us.pdf#page=576) 10.5 and [SONiC management framework](https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/Management%20Framework.md?plain=1) 202405 use the [RESTCONF config filter](https://tools.ietf.org/html/rfc8040#section-4.8.1). Coverage depends on the models exposed by the image and the account.
 
+- [AOS-CX](https://developer.arubanetworks.com/aoscx/reference/get_configs-name.md) GET configs/running-config as text/plain, 10.08–10.16, and AOS-S show running-config through the REST /cli resource, 16.08–16.11. See [HPE Aruba switches](aruba.md).
+
 These are fixture targets. Vendor references describe the underlying reads, not validation of every build or model. Verify model coverage on a disposable lab image before enabling a schedule. No raw HTTP responses are persisted.
 
 ## Alert routes
@@ -39,6 +41,9 @@ The existing poll adds read-only observations on the releases below. Connector s
 | Junos 21–24 R releases | HTTPS RPCs for [LLDP](https://www.juniper.net/documentation/us/en/software/junos-pyez/junos-pyez-developer/junos-pyez-developer.pdf#page=210), [Ethernet switching and ARP tables](https://www.juniper.net/documentation/us/en/software/junos-pyez/junos-pyez-developer/junos-pyez-developer.pdf#page=209) |
 | SONiC 202405 | SSH exec for [show lldp table, show mac and show arp](https://raw.githubusercontent.com/sonic-net/sonic-utilities/202405/doc/Command-Reference.md) |
 | Dell OS10 10.5 | SSH exec for [LLDP neighbors](https://dl.dell.com/manuals/common/SmartFabricOS-10-5-0-UG-en-us.pdf#page=387), [MAC table](https://dl.dell.com/topicspdf/dell-emc-smartfabric-os10_Users-Guide16_en-us.pdf#page=597) and [IPv4 ARP](https://www.dell.com/support/manuals/en-us/smartfabric-os10-emp-partner/smartfabric-os-user-guide-10-5-5/show-ip-arp?guid=guid-018bbe25-ed6a-48af-9ca1-32e907804208&lang=en-us) |
+
+| HPE Aruba AOS-CX 10.08–10.16 | REST [LLDP neighbors](https://developer.arubanetworks.com/aoscx/reference/get_system-interfaces-interface-name-lldp-neighbors.md), [VLAN MACs](https://developer.arubanetworks.com/aoscx/reference/get_system-vlans-vlan-id-macs.md) and VRF neighbors (ARP) in the poll's session. See [HPE Aruba switches](aruba.md) |
+| HPE Aruba AOS-S 16.08–16.11 | REST lldp/remote-device and mac-table, and show arp through /cli with a manager account |
 
 For SONiC and OS10, pin the SSH host key in DEVICE_KNOWN_HOSTS on the polling worker or site connector. The account needs permission for these three commands. Without host trust, RESTCONF inventory continues and the optional tables stay unavailable. CDP is collected on supported Cisco platforms. Other adapters use LLDP.
 

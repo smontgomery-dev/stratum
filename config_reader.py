@@ -6,8 +6,9 @@ import os
 import re
 
 import asyncssh
+import httpx
 
-from drivers import HttpsMonitor, Junos, permitted
+from drivers import ArubaCX, ArubaOS, HttpsMonitor, Junos, UniFi, permitted
 
 RELEASES = {
     "nxos": r"10\.3\b",
@@ -18,6 +19,8 @@ RELEASES = {
     "junos": r"(?:2[1-4])\.[1-4]",
     "sonic": r"(?:SONiC[.-])?202405",
     "os10": r"10\.5\.",
+    "aoscx": ArubaCX.RELEASE.pattern,
+    "aoss": ArubaOS.RELEASE.pattern,
 }
 LIMIT = 512 * 1024
 SENSITIVE = re.compile(
@@ -84,6 +87,11 @@ async def read(platform, addr, account, transport):
                 "show running-config", check=True, timeout=8, encoding="utf-8"
             )
             return output.stdout
+    if platform in ("aoscx", "aoss"):
+        # Each Aruba read holds one REST session and logs out when done.
+        aruba = (ArubaCX if platform == "aoscx" else ArubaOS)(transport)
+        async with aruba.client(addr, username, password) as client:
+            return await aruba.configuration(client)
     driver = Junos(transport) if platform == "junos" else HttpsMonitor(transport)
     async with driver.client(addr, username, password) as client:
         if platform == "nxos":
@@ -143,15 +151,57 @@ async def read(platform, addr, account, transport):
         return "\n".join(flatten(data))
 
 
+async def unifi_settings(addr, account, transport):
+    """A UniFi settings snapshot: networks, Wi-Fi broadcasts and device inventory.
+
+    The Integration API has no configuration export. These fixed GETs are the parts
+    of a UniFi site's settings it exposes. Secrets are redacted by sanitize().
+    """
+    username, key = account
+    driver = UniFi(transport)
+    snapshot = {}
+    async with driver.client(addr, key) as client:
+        for site in driver.pick(await driver.page(client, "/v1/sites") or [], username):
+            root = f"/v1/sites/{site['id']}"
+            entry: dict = {}
+            for name in ("networks", "wifi/broadcasts"):
+                try:
+                    entry[name] = await driver.page(client, f"{root}/{name}")
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code in (401, 403, 429):
+                        raise
+                    entry[name] = None
+            entry["devices"] = [
+                {
+                    k: d.get(k)
+                    for k in ("name", "model", "macAddress", "firmwareVersion")
+                }
+                for d in await driver.page(client, root + "/devices") or []
+            ]
+            snapshot[driver.text(site.get("name")) or site["id"]] = entry
+    if not snapshot:
+        raise ValueError()
+    return "\n".join(flatten(snapshot))
+
+
 async def capture(platform, addr, account, result, transport=None):
     result["_config"] = None
-    if result.get("status") == "error" or not re.match(
-        RELEASES[platform], str(result.get("release"))
+    if platform == "unifi" and result.get("status") != "error":
+        try:
+            text = await asyncio.wait_for(unifi_settings(addr, account, transport), 10)
+            result["_config"] = sanitize(text)
+        except Exception:  # noqa: BLE001 - no remote diagnostics or raw settings on errors
+            return
+        return
+    if (
+        result.get("status") == "error"
+        or platform not in RELEASES
+        or not re.match(RELEASES[platform], str(result.get("release")))
     ):
         return
     try:
         text = await asyncio.wait_for(read(platform, addr, account, transport), 10)
-        if platform in ("nxos", "eos", "ios") and not re.search(
+        if platform in ("nxos", "eos", "ios", "aoscx", "aoss") and not re.search(
             r"(?m)^(?:hostname|version|interface) ", text
         ):
             return

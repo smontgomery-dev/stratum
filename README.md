@@ -35,7 +35,7 @@ On narrow screens, inventory rows expand into labeled fields. Use **Sort by** to
 
 ## Add a switch
 
-Choose **Devices → Add switch**, select Cisco, Arista, Dell, Juniper or SONiC and confirm the platform. Stratum selects the corresponding polling driver. Enter the connection details. Choose **Test connection** to check the monitoring account with the assigned collector and preview the [model, serial number and software version](docs/switch-tested.png). The test does not enroll the switch. Review the site, identity and management address before adding it. Select **Add another switch at this site** to reuse the platform and site with fresh credentials. You can try this in the offline demo without credentials.
+Choose **Devices → Add switch**, select Cisco, Arista, Dell, HPE Aruba, Juniper or SONiC and confirm the platform. Stratum selects the corresponding polling driver. Enter the connection details. Choose **Test connection** to check the monitoring account with the assigned collector and preview the [model, serial number and software version](docs/switch-tested.png). The test does not enroll the switch. Review the site, identity and management address before adding it. Select **Add another switch at this site** to reuse the platform and site with fresh credentials. You can try this in the offline demo without credentials.
 
 [Platform picker](docs/add-switch.png) · [Connection](docs/switch-connection.png) · [Review](docs/switch-review.png) · [Mobile](docs/mobile-add-switch.png) · [Supported profiles](docs/administration.md#platform-profiles)
 

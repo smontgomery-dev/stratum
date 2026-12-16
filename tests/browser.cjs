@@ -176,8 +176,18 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-vendor=dell]');
     assert.equal(await page.inputValue('#platform'),'os10');
     assert.match(await page.innerText('#enroll-profiles'),/SmartFabric OS10[\s\S]*RESTCONF · 443/);
+    // UniFi consoles take a UniFi site and an API key, and skip the switch identity test.
+    await page.click('[data-vendor=ubiquiti]');
+    assert.equal(await page.inputValue('#platform'),'unifi');
+    await page.click('#save');
+    assert.equal(await page.innerText('#enroll-title'),'Add UniFi console');
+    assert.equal(await page.innerText('#enroll-secret-label'),'API key');
+    assert.equal(await page.inputValue('#enroll [name=username]'),'default');
+    assert.equal(await page.locator('#test-connection').isVisible(),true);
+    await page.click('#enroll-back');
     await page.click('[data-vendor=arista]');
     assert.equal(await page.inputValue('#platform'),'eos');
+    assert.equal(await page.inputValue('#enroll [name=username]'),'');
     await page.click('#save');
     assert.match(await page.innerText('#protocol'),/eAPI/);
     await page.fill('#enroll [name=name]','lab-test');
@@ -239,7 +249,12 @@ with tempfile.TemporaryDirectory() as folder:
     await page.keyboard.press('Escape');
     await page.click('[data-page=dashboard]');
     await page.waitForSelector('#activity .empty');
-    await page.click('[data-page=audit]');
+    // Less-used pages sit in a More list. It opens on click, remembers that, and opens by itself for its current page.
+    assert(!(await page.isVisible('nav [data-page=audit]')));
+    await page.click('.nav-more[data-more=ops] summary');
+    await page.click('nav [data-page=audit]');
+    assert.equal(await page.locator('.nav-more[data-more=ops]').getAttribute('open'),'');
+    assert.equal(await page.locator('nav [data-page=clients]').count(),0);
     await page.getByText('enroll',{exact:true}).waitFor();
     await page.click('nav [data-page=wireless]');
     await page.getByText('No controllers in this view').waitFor();
@@ -493,8 +508,28 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#metrics .metric').count(),4);
     await shot('overview');
     await page.click('#choose-org');
-    assert.equal(await page.locator('#scope-results button').count(),2);
+    assert.equal(await page.locator('#scope-results button').count(),3);
     assert(await page.isHidden('#scope-directory'));
+    // A simulated UniFi site: one console reports its gateway, switches, ports and APs.
+    await page.click('#scope-results [data-scope-id="homes"]');
+    await page.waitForSelector('#scope-picker',{state:'hidden'});
+    // The console plus its two UniFi switches, each a device of its own.
+    assert.equal(await page.locator('#list tbody tr').count(),3);
+    await page.locator('#list tbody tr',{hasText:'office-switch'}).click();
+    await page.locator('#ports').waitFor();
+    assert.match(await page.innerText('#detail'),/Read through lake-house[\s\S]*Ubiquiti UniFi[\s\S]*USW Pro 24 PoE/);
+    assert.match(await page.innerText('#detail'),/Switch face\s*20 of 26 connected/);
+    await shot('unifi-switch');
+    await page.keyboard.press('Escape');
+    await page.locator('#list tbody tr',{hasText:'lake-house'}).click();
+    await page.locator('#device-report .unifi-summary').waitFor();
+    assert.match(await page.innerText('#device-report'),/UniFi console[\s\S]*Devices online\s*5 of 6/);
+    assert.equal(await page.locator('#device-report .uports').count(),3);
+    assert.match(await page.innerText('#device-report'),/boathouse-ap[\s\S]*Offline/);
+    await shot('unifi-console');
+    await page.keyboard.press('Escape');
+    await chooseScope('org','demo');
+    await page.click('#choose-org');
     await page.click('#site-tab');
     await shot('scope-sites');
     await page.fill('#scope-query','east campus');
@@ -518,6 +553,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.health-state strong').innerText(),'Degraded');
     assert.equal(await page.locator('.health-issues li').count(),4);
     await page.locator('.health-connectors').getByText('east-connector-02').waitFor();
+    // Versions at a glance: the simulated offline connector missed the latest release.
+    const versions=page.locator('#health-view .panel.versions');
+    await versions.getByText('1 behind').waitFor();
+    assert.match(await versions.locator('tr').filter({hasText:'east-connector-02'}).innerText(),/a03e77c41b90[\s\S]*Docker[\s\S]*Update queued/);
+    assert.match(await versions.innerText(),/Central offers connector version 5f1c0d9e2a7b/);
     assert.equal(await page.locator('#health-view > section.panel tbody tr').first().locator('td').count(),7);
     assert(await page.isVisible('#health-state.partial'));
     await fit();
@@ -678,7 +718,21 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#ap-radios .no-reading').waitFor();
     await page.keyboard.press('Escape');
     await chooseScope('tenant','north');
-    assert.equal(await page.locator('#list tbody tr').count(),2);
+    assert.equal(await page.locator('#list tbody tr').count(),4);
+    // Simulated HPE Aruba switches: the model's port mix fills the face, uplinks are SFP.
+    await page.click('#list tbody tr:has-text("north-cx-01")');
+    await page.waitForSelector('#detail[open] #face-window');
+    assert.match(await page.innerText('#detail'),/HPE Aruba AOS-CX|6300M/);
+    assert.equal(await page.locator('#face-window .jack').count(),52);
+    assert.match(await page.locator('#face-window .face-label').first().innerText(),/1\/1\/.*49–52 SFP56/);
+    await shot('aruba-cx-face');
+    await page.keyboard.press('Escape');
+    await page.click('#list tbody tr:has-text("north-ps-01")');
+    await page.waitForSelector('#detail[open] #face-window');
+    assert.equal(await page.locator('#face-window .jack').count(),52);
+    assert.match(await page.locator('#face-window .face-label').first().innerText(),/49–52 SFP\+/);
+    await shot('aruba-aoss-face');
+    await page.keyboard.press('Escape');
     await chooseScope('tenant','demo');
     await page.click('[data-page=locations]');
     await shot('sites');
@@ -947,7 +1001,9 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('diagram-discovered');
     // Wireless clients from every authorized controller, with search and the shared client panel.
     await chooseScope('site','');
-    await page.click('nav [data-page=clients]');
+    await page.click('nav [data-page=wireless]');
+    await page.click('#wireless-tabs [data-page=clients]');
+    assert.equal(await page.getAttribute('nav [data-page=wireless]','aria-current'),'page');
     await page.waitForSelector('#clients-view .wclient-list tbody tr');
     assert.match(await page.innerText('#clients-view .wclient-meta'),/2 of 2 controllers reporting/);
     await page.fill('#wclient-search','ipad');
@@ -994,7 +1050,8 @@ with tempfile.TemporaryDirectory() as folder:
     await inventoryFits();
     await shot('mobile-devices');
     await page.click('#menu');
-    await page.click('[data-page=interfaces]');
+    await page.evaluate(()=>{const more=document.querySelector('.nav-more[data-more=network]'); if (!more.open) more.querySelector('summary').click()});
+    await page.click('nav [data-page=interfaces]');
     await inventoryFits();
     await shot('mobile-interfaces');
     await page.locator('#list [data-device]').first().click();

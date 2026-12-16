@@ -75,6 +75,8 @@ const monitor = (() => {
     return find;
   }
   function explain(d,p,e) {
+    if (!p && e && e.port==null) return {kind:'switch',label:'Connected to this switch',rank:1,
+      reason:'UniFi reports the switch this client connects through, but not the port.'};
     if (!p) return {kind:'unknown',label:'Unmatched port',rank:7,
       reason:'This port is not in the switch’s latest interface list, so the sighting cannot be placed.'};
     const here=shortPort(p.port);
@@ -325,7 +327,7 @@ const monitor = (() => {
     return Number((n/1000**i).toPrecision(3))+' '+['bps','Kbps','Mbps','Gbps','Tbps'][i];
   }
   function pair(p) { return rate(p[rx])+' / '+rate(p[tx]) }
-  const physical=s=>(s?.ports||[]).filter(p=>/^(?:Gi|Te|Twe|Fo|Hu|Eth|Fa|FastEthernet|TwoGigabitEthernet|FiveGigabitEthernet|(?:ge|xe|et)-)\d+(?:\/\d+)*$/i.test(shortPort(p.port)) && !/^Gi0\/0$/i.test(shortPort(p.port)));
+  const physical=s=>(s?.ports||[]).filter(p=>(/^(?:Gi|Te|Twe|Fo|Hu|Eth|Fa|FastEthernet|TwoGigabitEthernet|FiveGigabitEthernet|(?:ge|xe|et)-)\d+(?:\/\d+)*$/i.test(shortPort(p.port)) || /^Port \d+$/.test(p.port)) && !/^Gi0\/0$/i.test(shortPort(p.port)));
   const measured=p=>Number.isFinite(p[rx]) || Number.isFinite(p[tx]);
   const traffic=p=>(p[rx]||0)+(p[tx]||0);
   const busiest=s=>physical(s).filter(measured).sort((a,b)=>traffic(b)-traffic(a));

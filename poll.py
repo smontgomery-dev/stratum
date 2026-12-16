@@ -13,6 +13,7 @@ import alerts
 import backups
 import config_reader
 import connection_checks
+import unifi_members
 from db import engine, init, installation_key, now, run, vault
 from drivers import DRIVERS as DRIVERS  # noqa: PLC0414 - public registry shared with the site monitor
 from drivers import Monitor, observe
@@ -71,6 +72,7 @@ def record(d, result, *, connection=None):
             for port in result.get("ports") or []
         ]
     details = result.pop("_ap_reports", {})
+    wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
     encrypted = []
     observations = []
@@ -119,7 +121,7 @@ def record(d, result, *, connection=None):
         ).rowcount:
             if d.get("backup"):
                 backups.record(c, d["id"], result.get("release"), config, t)
-            if d["platform"] != "c9800":
+            if d["platform"] not in ("c9800", "unifi"):
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
                 if learned is not None:
                     run(
@@ -130,7 +132,18 @@ def record(d, result, *, connection=None):
                         expires=due + 60,
                         data=vault().encrypt(json.dumps(learned).encode()).decode(),
                     )
-            if d["platform"] == "c9800":
+            if d["platform"] == "unifi":
+                notes = unifi_members.sync(c, d["id"], result, t, wired_clients, due)
+                if notes:
+                    reason = "; ".join(filter(None, [result.get("reason"), *notes[:5]]))
+                    payload = json.dumps(dict(result, reason=reason[:500]))
+                    run(
+                        c,
+                        "UPDATE devices SET latest=:p WHERE id=:i",
+                        p=payload,
+                        i=d["id"],
+                    )
+            if d["platform"] in ("c9800", "unifi"):
                 # Replace the private snapshot inside the same lease-fenced transaction.
                 run(c, "DELETE FROM ap_reports WHERE device=:d", d=d["id"])
                 run(

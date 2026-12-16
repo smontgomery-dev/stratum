@@ -22,7 +22,7 @@ import tenancy
 from db import now, run
 from drivers import permitted
 
-PLATFORMS = ("nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10")
+PLATFORMS = ("nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10", "aoscx", "aoss")
 MAX_HOSTS = 1024
 SCAN_SECONDS = 900  # how long one connector may hold a running scan
 KEEP_SECONDS = 86400  # how long results and the encrypted account stay adoptable

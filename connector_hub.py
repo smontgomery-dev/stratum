@@ -14,6 +14,8 @@ from websockets.exceptions import ConnectionClosed
 
 import backups
 import connection_checks as checks
+import connector_release
+import connector_updates
 import connectors
 import db
 import discovery_scans
@@ -160,9 +162,12 @@ def exchange(identity, message):
     # Each response acknowledges only after commit. Replayed leases cannot write twice.
     with db.engine.begin() as c:
         remote = connectors.heartbeat(c, identity)
+        info = connector_updates.record(c, remote, message.get("version"))
+        update = connector_updates.offer(c, remote, info)
         # A standby still delivers results for leases it already holds, but claims
-        # nothing new until the preferred connector is gone.
-        standby = remote["role"] == "standby"
+        # nothing new until the preferred connector is gone. A connector that is
+        # about to restart on an update also claims nothing new.
+        standby = remote["role"] == "standby" or bool(update) or message.get("hold")
         jobs = {}
         for kind, claim in (
             ("check", claim_check),
@@ -181,6 +186,8 @@ def exchange(identity, message):
         if remote["role"] != "shared":
             # Older site services ignore this key and keep working.
             jobs["role"] = remote["role"]
+        if update:
+            jobs["update"] = update
         return jobs
 
 
@@ -241,6 +248,8 @@ def listener(host, port, folder):
 
 async def main():
     db.init()
+    if connector_release.enabled():
+        connector_release.signing_key()  # create or load it before sites connect
     async with listener(
         os.getenv("HUB_BIND", "0.0.0.0"),
         int(os.getenv("HUB_PORT", "8443")),

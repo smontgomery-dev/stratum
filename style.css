@@ -184,6 +184,34 @@ nav button.active,nav button.active:hover:not(:disabled) {
   color:#ff9433;font-weight:600
 }
 nav button:is(:hover,.active) svg {color:inherit}
+/* Sidebar sections. Each section tints its icons with one soft hue; the current page stays orange. */
+.nav-group {--hue:#8d96a5}
+.nav-group[data-tone=org] {--hue:#f2a65a}
+.nav-group[data-tone=monitor] {--hue:#6aa9ff}
+.nav-group[data-tone=network] {--hue:#4fd1a5}
+.nav-group[data-tone=ops] {--hue:#b493ff}
+.nav-group h3 {display:flex;align-items:center;gap:8px}
+.nav-group h3::before {content:"";width:6px;height:6px;border-radius:2px;background:var(--hue);opacity:.8}
+.nav-group > button > svg:first-child,.nav-more > :is(button,summary) > svg:first-child {
+  box-sizing:content-box;width:15px;height:15px;padding:4px;flex:none;border-radius:7px;
+  color:var(--hue);background:color-mix(in srgb,var(--hue) 13%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hue) 22%,transparent)}
+nav button:hover:not(:disabled) > svg:first-child {background:color-mix(in srgb,var(--hue) 22%,transparent);color:var(--hue)}
+nav button.active > svg:first-child,nav button.active:hover:not(:disabled) > svg:first-child {
+  color:#ff9433;background:#ff79002b;box-shadow:inset 0 0 0 1px #ff790055}
+nav .nav-group button {min-height:34px;margin-bottom:1px;gap:11px}
+.nav-group h3 {margin:15px 13px 5px}
+.nav-group:first-child h3 {margin-top:14px}
+.nav-more summary {display:flex;align-items:center;gap:11px;min-height:32px;padding:0 13px;border-radius:8px;
+  list-style:none;cursor:pointer;font-size:12.5px;font-weight:500;color:#8d96a5}
+.nav-more summary::-webkit-details-marker {display:none}
+.nav-more summary:hover {background:#1b1e25;color:white}
+.nav-more summary > svg:first-child {--hue:#7b8494;stroke-width:3.2}
+.nav-more summary > svg:last-child {width:14px;margin-left:auto;transition:transform .15s}
+.nav-more[open] summary > svg:last-child {transform:rotate(180deg)}
+.nav-more[open] {padding-bottom:4px}
+.nav-more > button {padding-left:22px}
+.nav-more > button > svg:first-child {padding:3px;border-radius:6px}
 nav small,#result-count {
   font-size:11px;font-weight:500;color:#b6bfcd;background:#21252d;
   padding:2px 6px;min-width:21px;text-align:center;border-radius:5px
@@ -252,6 +280,11 @@ kbd {margin-left:auto;border:1px solid #3d434d;padding:1px 5px;border-radius:4px
   .compact aside .account,.compact .mode {justify-content:center}
   .compact nav {padding-top:12px}
   .compact nav h3+button {margin-top:14px}
+  .compact .nav-group h3 {display:none}
+  .compact .nav-group {padding-top:10px}
+  .compact .nav-more summary {justify-content:center;padding:0}
+  .compact .nav-more summary > svg:last-child {display:none}
+  .compact .nav-more > button {padding-left:0}
   .compact .account:has(#logout[hidden]) {display:none}
   #backdrop {display:none}
 }
@@ -473,7 +506,13 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #connector-failover {border-top:1px solid var(--line);padding-top:12px}
 #connector-failover > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
 #connector-failover span,#backup-help {color:var(--muted);font-size:12px}
-#connector-failover select {width:100%}
+#connector-failover select,#connector-updates select {width:100%}
+#connector-updates {border-top:1px solid var(--line);padding-top:12px}
+#connector-updates > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+#connector-updates span {color:var(--muted);font-size:12px}
+#connector-updates details {font-size:12px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
+#connector-list .version {display:block;font-size:12px;color:var(--muted);margin-top:4px}
+#connector-list button[data-update] {color:inherit}
 #connector-list .role {font-size:11px;color:var(--muted);margin-left:6px}
 #connector-list .actions-row {display:flex;gap:6px}
 #connector-list button[data-prefer] {color:inherit}
@@ -1199,6 +1238,11 @@ nav button:has(.nav-health) {position:relative}
 .health-state p {font-size:13px;line-height:1.5}
 .health-pulse {width:12px;height:12px;border-radius:50%;flex:none;margin-top:5px;background:var(--tone);box-shadow:0 0 0 5px color-mix(in srgb,var(--tone) 16%,transparent)}
 .health-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.panel.versions {margin-top:16px}
+.panel.versions .view-note {margin:0;padding:12px 20px;border-bottom:1px solid var(--line)}
+.panel.versions td {vertical-align:top}
+.panel.versions td small {display:block;margin-top:4px;color:var(--muted)}
+.panel.versions td button.link {display:block;margin-top:4px}
 .health-metric {position:relative;display:grid;align-content:center;gap:4px;padding:16px clamp(16px,1.8vw,28px);font-size:13px;color:#b5bdc9;font-weight:500}
 .health-metric:not(.online,.partial,.stale,.error) {--tone:var(--text)}
 .health-metric+.health-metric::before {content:"";position:absolute;inset:22% auto 22% 0;width:1px;background:var(--line)}
@@ -1679,3 +1723,20 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
 #scan-form > label {display:block;margin-top:10px}
 #scan-form select,#scan-form input:not([type=checkbox]) {width:100%}
 .discovered.readiness td:last-child {white-space:nowrap}
+/* UniFi site report */
+.unifi-summary {flex-wrap:wrap;gap:16px 36px}
+.unifi-name {display:inline-flex;align-items:center;gap:8px}
+.unifi-name svg {width:15px;color:var(--muted)}
+.uports-list {display:grid;gap:14px;margin-top:10px}
+.uports-head {display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.uports-head b {font-size:13px;font-weight:600}
+.uports-head small {font-size:11.5px}
+.uports-row {display:flex;flex-wrap:wrap;gap:4px}
+.uport {display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 4px;border-radius:5px;font:11px var(--mono);
+  color:#8d96a5;background:#1c2027;border:1px solid #2b313b;cursor:default}
+.uport.up {color:#cfeee2;background:#4fd1a51f;border-color:#4fd1a555}
+.uport.down {color:#7d8796}
+.uport.poe {box-shadow:inset 0 -2px #f2a65a}
+.uports-legend {display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-top:10px;font-size:11.5px}
+.uports-legend .uport {margin-left:8px}
+.uports-legend .uport:first-child {margin-left:0}

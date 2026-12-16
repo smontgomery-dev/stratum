@@ -60,20 +60,22 @@ def status(user, site):
         params = {"tenant": user["tenant"], "site": site}
         found = run(
             c,
-            """SELECT r.failover FROM sites s LEFT JOIN remote_sites r
+            """SELECT r.failover,r.updates FROM sites s LEFT JOIN remote_sites r
             ON r.tenant=s.tenant AND r.site=s.name WHERE s.tenant=:tenant AND s.name=:site""",
             **params,
         ).first()
         if found is None:
             raise HTTPException(404, "Site unavailable.")
         mode = found.failover or "shared"
+        release = connector_updates.central()
         t = now()
         leader = active(c, user["tenant"], site, t) if mode == "standby" else None
         entries = []
         for item in run(
             c,
             """SELECT id,name,expires,last_seen,certificate,session_id,connected_at,
-            last_result,results FROM site_connectors
+            last_result,results,code_version,code_mode,runtime_kind,runtime_api,can_update,
+            update_problem,rejected,offered,offered_at,update_requested FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -108,6 +110,7 @@ def status(user, site):
                     "results": item.results,
                     "expires": None if item.certificate else item.expires,
                     "fingerprint": item.certificate,
+                    **versions(item, release, found.updates or "auto", t),
                 }
             )
         paired = [e for e in entries if e["fingerprint"]]
@@ -126,8 +129,22 @@ def status(user, site):
             "remote": found.failover is not None,
             "failover": mode,
             "redundancy": redundancy,
+            "updates": found.updates or "auto",
+            "release": release,
             "connectors": entries,
         }
+
+
+def versions(item, release, policy, t):
+    if not item.certificate:
+        return {"version": None, "update": None, "update_note": None, "runtime": None}
+    state, note = connector_updates.describe(item, release["version"], policy, t)
+    return {
+        "version": item.code_version[:12] if item.code_version else None,
+        "update": state,
+        "update_note": note,
+        "runtime": item.runtime_kind,
+    }
 
 
 def lock_site(c, tenant, site):
@@ -360,3 +377,6 @@ def disconnect(identity):
             "UPDATE site_connectors SET session_id=NULL WHERE id=:uid AND session_id=:session",
             **identity,
         )
+
+
+import connector_updates  # imports connectors itself, so it comes last

@@ -17,6 +17,13 @@ const enroll = (() => {
       requirement:'Enable the Junos REST API over HTTPS on port 3443 with a trusted certificate. Use a read-only login class.'},
     os10:{vendor:'dell',name:'Dell PowerSwitch',os:'SmartFabric OS10',protocol:'RESTCONF',example:'dc1-leaf-dell-01',
       requirement:'Enable RESTCONF with rest api restconf and a trusted HTTPS certificate. Use a sysadmin or netoperator account.'},
+    aoscx:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-CX',protocol:'REST API',example:'campus-cx-01',
+      requirement:'Enable the REST API on the management VRF with https-server vrf mgmt. Keep the default read-only access mode and use an operator account.'},
+    aoss:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-S (ProCurve)',protocol:'REST API',example:'access-ps-01',
+      requirement:'Enable web-management ssl and rest-interface. An operator account reads status, ports, LLDP and MACs. ARP and config backups need a manager account.'},
+    unifi:{vendor:'ubiquiti',name:'Ubiquiti UniFi',os:'UniFi Network',protocol:'Network API',example:'lake-house',
+      requirement:'Use the UniFi console\'s management IP. Create an API key in UniFi Network under Settings, Control Plane, Integrations. '+
+        'Stratum only reads. Enter the UniFi site name, or default for a single-site console.'},
     c9800:{name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, wireless AP and client statistics.'}
   };
@@ -26,6 +33,8 @@ const enroll = (() => {
   const platform=()=>$('platform').value;
   const profile=()=>profiles[platform()];
   const controller=()=>platform()==='c9800';
+  // A UniFi console is read with an API key and a UniFi site name.
+  const unifi=()=>platform()==='unifi';
   const portOf=(id,p)=>id==='ios'?22:p.port||443;
   const endpoint=()=>platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
   const fullName=()=>profile().name+' · '+profile().os;
@@ -120,16 +129,20 @@ const enroll = (() => {
         <small>${e(p.protocol)} · ${portOf(id,p)}</small>
       </button>`).join('');
     fields.name.placeholder=item.example;
-    $('enroll-name').textContent=controller()?'Controller name':'Switch name';
-    $('enroll-profile').innerHTML=icon(controller()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
+    $('enroll-user-label').textContent=unifi()?'UniFi site':'Read-only username';
+    $('enroll-secret-label').textContent=unifi()?'API key':'Device password';
+    fields.username.placeholder=unifi()?'default':'Monitoring account';
+    if (unifi() && !fields.username.value) fields.username.value='default';
+    $('enroll-name').textContent=controller()?'Controller name':unifi()?'Console name':'Switch name';
+    $('enroll-profile').innerHTML=icon(controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
     message('enroll-error');
   }
   function review() {
-    const rows=[['Switch',fields.name.value],['Management IP',fields.address.value],
+    const rows=[[unifi()?'Console':'Switch',fields.name.value],['Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
-    if (!demo) rows.push(['Read-only account',fields.username.value]);
+    if (!demo) rows.push([unifi()?'UniFi site':'Read-only account',fields.username.value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated switch will be available until the page reloads.':
       'Stratum will save the switch and queue its first read-only poll. Remote console access requires a separate grant.';
@@ -144,7 +157,7 @@ const enroll = (() => {
     $('enroll-connection').hidden=step!==1;
     $('enroll-review').hidden=step!==2;
     $('enroll-back').hidden=controller()||step===0;
-    $('enroll-title').textContent=controller()?'Add wireless controller':'Add switch';
+    $('enroll-title').textContent=controller()?'Add wireless controller':unifi()?'Add UniFi console':'Add switch';
     $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
     $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
       if (i===step) li.setAttribute('aria-current','step');
@@ -152,7 +165,7 @@ const enroll = (() => {
       li.classList.toggle('done',i<step);
       li.firstElementChild.innerHTML=i<step?icon('check'):String(i+1);
     });
-    $('save').innerHTML=controller()?'Save and poll':step===2?(demo?'Add simulated switch':'Add switch and poll'):
+    $('save').innerHTML=controller()?'Save and poll':step===2?(demo?(unifi()?'Add simulated console':'Add simulated switch'):unifi()?'Add console and poll':'Add switch and poll'):
       (step===0?'Continue':'Review')+icon('right');
     if (step===1) updateSite();
     if (step!==2) $('enroll-summary').replaceChildren();
@@ -188,8 +201,8 @@ const enroll = (() => {
     if (currentUser.scope && currentSite()!==currentUser.scope)
       return invalid(fields.site,'Use your assigned site.');
     if (!demo) {
-      if (!fields.username.value) return invalid(fields.username,'Enter a read-only monitoring username.');
-      if (!fields.password.value) return invalid(fields.password,'Enter the password for this monitoring account.');
+      if (!fields.username.value) return invalid(fields.username,unifi()?'Enter the UniFi site name, or default.':'Enter a read-only monitoring username.');
+      if (!fields.password.value) return invalid(fields.password,unifi()?'Enter the UniFi API key.':'Enter the password for this monitoring account.');
     }
     return true;
   }

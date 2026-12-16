@@ -1,0 +1,275 @@
+"""Keep every site connector on the central version, one connector per site at a time.
+
+Each connector reports what it runs on every exchange. When it differs from the
+release central would offer, the hub offers the signed release. A connector that
+cannot run it says why, and it is not offered the same release again. At a site
+with two connectors only one updates at a time, and in active/standby mode the
+standby goes first, so the site stays monitored throughout.
+"""
+
+import json
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+import connector_release
+import connectors
+import db
+import tenancy
+from connector_runtime import API
+from db import now, run
+
+HEX = r"^[0-9a-f]{64}$"
+REOFFER_SECONDS = 120  # wait before offering the same release to the same connector
+UPDATE_SECONDS = 300  # an offered connector counts as updating for this long
+
+
+class Reported(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    code: str | None = Field(default=None, pattern=HEX)
+    mode: Literal["installed", "current", "trial"]
+    api: int = Field(ge=0, le=1000)
+    kind: Literal["docker", "windows", "native"]
+    updates: bool
+    problem: str | None = Field(default=None, max_length=200)
+    rejected: list[str] = Field(default_factory=list, max_length=5)
+
+
+class Policy(BaseModel):
+    site: str = Field(min_length=1, max_length=80)
+    mode: Literal["auto", "manual"]
+
+
+def record(c, remote, raw):
+    """Store what a connector reports. Older connectors report nothing."""
+    if raw is None:
+        return None
+    info = Reported.model_validate(raw)
+    if not all(
+        len(v) == 64 and set(v) <= set("0123456789abcdef") for v in info.rejected
+    ):
+        raise ValueError()
+    run(
+        c,
+        """UPDATE site_connectors SET code_version=:v,code_mode=:m,runtime_kind=:k,
+        runtime_api=:a,can_update=:u,update_problem=:p,rejected=:r WHERE id=:i""",
+        v=info.code,
+        m=info.mode,
+        k=info.kind,
+        a=info.api,
+        u=int(info.updates),
+        p=info.problem,
+        r=json.dumps(info.rejected),
+        i=remote["id"],
+    )
+    return info
+
+
+def live(row, t):
+    return (
+        bool(row.session_id) and (row.last_seen or 0) > t - connectors.OFFLINE_SECONDS
+    )
+
+
+def eligible(row, target, forced=False):
+    """Whether a connector could take this release, from its last report.
+
+    An administrator's patch request (forced) retries a release the connector
+    rolled back or refused, but never one it cannot store or load.
+    """
+    rejected = json.loads(row.rejected or "[]")
+    return (
+        row.runtime_api is not None
+        and row.runtime_api >= API
+        and bool(row.can_update)
+        and row.code_version != target
+        and (
+            forced
+            or (
+                target not in rejected
+                and not (
+                    row.offered == target
+                    and str(row.update_problem or "").startswith("Incompatible")
+                )
+            )
+        )
+    )
+
+
+def requested(row):
+    """An administrator asked for a patch since the last offer."""
+    return row.update_requested is not None and (
+        row.offered_at is None or row.update_requested >= row.offered_at
+    )
+
+
+def offer(c, remote, info):
+    """The release to send in this exchange, or None."""
+    if info is None or not connector_release.enabled():
+        return None
+    release = connector_release.current()
+    target = release["manifest"]["version"]
+    t = now()
+    me = run(
+        c,
+        """SELECT id,offered,offered_at,update_requested,code_version,code_mode,runtime_api,can_update,
+        update_problem,rejected,session_id,last_seen FROM site_connectors WHERE id=:i""",
+        i=remote["id"],
+    ).first()
+    forced = requested(me)
+    if me.code_mode == "trial" or not eligible(me, target, forced):
+        return None
+    if (
+        not forced
+        and me.offered == target
+        and (me.offered_at or 0) > t - REOFFER_SECONDS
+    ):
+        return None
+    # Serialize decisions per site, so two connectors are never offered at once.
+    policy = run(
+        c,
+        """UPDATE remote_sites SET updates=updates WHERE tenant=:t AND site=:s RETURNING updates""",
+        t=remote["tenant"],
+        s=remote["site"],
+    ).scalar()
+    if policy == "manual" and not forced:
+        return None
+    others = run(
+        c,
+        """SELECT id,offered,offered_at,code_version,code_mode,runtime_api,can_update,update_problem,
+        rejected,session_id,last_seen FROM site_connectors WHERE tenant=:t AND site=:s
+        AND id<>:i AND revoked IS NULL AND certificate IS NOT NULL""",
+        t=remote["tenant"],
+        s=remote["site"],
+        i=remote["id"],
+    ).all()
+    for other in others:
+        if other.code_mode == "trial" and (
+            live(other, t) or (other.offered_at or 0) > t - UPDATE_SECONDS
+        ):
+            return None
+        if (
+            other.offered == target
+            and (other.offered_at or 0) > t - UPDATE_SECONDS
+            and other.code_version != target
+        ):
+            return None  # another connector here is mid-update
+    if remote.get("role") == "active" and any(
+        live(o, t) and eligible(o, target) for o in others
+    ):
+        return None  # update the standby first; it takes over if this one restarts
+    run(
+        c,
+        """UPDATE site_connectors SET offered=:v,offered_at=:t,update_requested=NULL
+        WHERE id=:i""",
+        v=target,
+        t=t,
+        i=remote["id"],
+    )
+    if forced and target in json.loads(me.rejected or "[]"):
+        # Tells the site to try a release it rolled back once more.
+        return {**release, "retry": True}
+    return release
+
+
+def describe(row, target, policy, t):
+    """A connector's update state for the console, from its last report."""
+    if row.runtime_kind is None:
+        return (
+            "unknown",
+            "This connector predates automatic updates. Reinstall it once.",
+        )
+    if row.code_mode == "trial":
+        return "updating", "Trial in progress. Waiting for healthy check-ins."
+    if row.code_version == target:
+        return "current", None
+    if requested(row) and row.can_update:
+        return (
+            "requested",
+            "Patch requested. It installs at the next check-in, one connector at a time.",
+        )
+    problem = row.update_problem
+    if target in json.loads(row.rejected or "[]"):
+        return "rolled_back", problem or "The update was rolled back."
+    if row.offered == target and str(problem or "").startswith("Incompatible"):
+        return "incompatible", problem
+    if not row.can_update:
+        return "blocked", "The connector cannot write its update folder."
+    if (row.runtime_api or 0) < API:
+        return "incompatible", "Reinstall the connector to receive updates."
+    if row.offered == target and (row.offered_at or 0) > t - UPDATE_SECONDS:
+        return "updating", None
+    if policy == "manual":
+        return "available", "Choose Update to install it."
+    return (
+        "queued",
+        "Updates when it is connected and no other connector here is updating.",
+    )
+
+
+def central():
+    """What central offers. Shown to administrators, never the key itself."""
+    return {
+        "version": connector_release.version(),
+        "label": connector_release.label(),
+        "key": connector_release.fingerprint(),
+        "enabled": connector_release.enabled(),
+    }
+
+
+def set_policy(user, data):
+    tenancy.require_admin(user, platform=True)
+    with db.engine.begin() as c:
+        connectors.lock_site(c, user["tenant"], data.site)
+        if not run(
+            c,
+            "UPDATE remote_sites SET updates=:m WHERE tenant=:t AND site=:s",
+            m=data.mode,
+            t=user["tenant"],
+            s=data.site,
+        ).rowcount:
+            raise HTTPException(404, "Remote site unavailable.")
+        tenancy.audit(c, user, "connector updates " + data.mode, data.site, data.site)
+    return True
+
+
+class Patch(BaseModel):
+    site: str = Field(min_length=1, max_length=80)
+
+
+def patch_site(user, data):
+    """Ask every connector at a site that is behind central to update now."""
+    tenancy.require_admin(user, platform=True)
+    target = connector_release.version()
+    with db.engine.begin() as c:
+        connectors.lock_site(c, user["tenant"], data.site)
+        count = run(
+            c,
+            """UPDATE site_connectors SET update_requested=:t WHERE tenant=:tenant AND site=:s
+            AND revoked IS NULL AND certificate IS NOT NULL AND runtime_kind IS NOT NULL
+            AND (code_version IS NULL OR code_version<>:v)""",
+            t=now(),
+            tenant=user["tenant"],
+            s=data.site,
+            v=target,
+        ).rowcount
+        tenancy.audit(c, user, "patch connectors", f"{count} behind", data.site)
+    return {"requested": count}
+
+
+def request(user, uid):
+    tenancy.require_admin(user, platform=True)
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """UPDATE site_connectors SET update_requested=:t WHERE id=:i AND tenant=:tenant
+            AND revoked IS NULL AND certificate IS NOT NULL RETURNING name,site""",
+            t=now(),
+            i=uid,
+            tenant=user["tenant"],
+        ).first()
+        if not row:
+            raise HTTPException(404, "Connector unavailable.")
+        tenancy.audit(c, user, "request connector update", row.name, row.site)
+    return True

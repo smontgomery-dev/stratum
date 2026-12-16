@@ -202,6 +202,18 @@ with db.engine.begin() as c:
         if windows or installed_service:
             wait_for(lambda: not code.exists())
             wait_for(lambda: (code.parent / "status").read_text() == "connected")
+            # A frozen connector ships without module sources. Require a signed
+            # release to survive its trial before interrupting the hub.
+            from connector_release import version
+
+            updates = code.parent / "updates"
+            current = updates / "current.json"
+            wait_for(
+                lambda: current.is_file() and not (updates / "trial.json").exists()
+            )
+            assert json.loads(current.read_text())["version"] == version()
+            assert (updates / "release.pub").is_file()
+            print("Windows connector confirmed the signed hub release.")
         else:
             code.unlink()
         stop(hub)

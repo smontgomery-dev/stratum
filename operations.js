@@ -5,6 +5,12 @@
 // connector sessions. Nothing here contacts a device or changes configuration.
 const healthLabels = {online:'Healthy',partial:'Degraded',error:'Action needed',pending:'No devices'};
 const connectorLabels = {connected:['online','Connected'],offline:['stale','Offline'],pending:['pending','Pending'],expired:['error','Expired']};
+const updateLabels = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],
+  queued:['pending','Update queued'],available:['partial','Update available'],rolled_back:['error','Update rolled back'],
+  incompatible:['error','Needs reinstall'],blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
+// States an administrator can fix from Health by asking for a patch now.
+const patchable = {available:'Patch now',queued:'Patch now',rolled_back:'Retry update'};
+const runtimes = {docker:'Docker',windows:'Windows service',native:'Python'};
 const connectorDetail = new Map();
 let connectorRound = 0;
 
@@ -56,7 +62,11 @@ function siteHealth(site) {
     issues.push({tone:'error',site,text:'No device at this site has reported recently. Check the '+
       (known && site.remote ? 'site connectors' : 'polling worker')+' and management network.'});
   }
+  const outdated = {rolled_back:'its update was rolled back',incompatible:'it needs a reinstall to update',
+    blocked:'it cannot write its update folder',unknown:'it predates automatic updates and needs one reinstall'};
   for (const c of siteConnectors(site) || []) {
+    if (outdated[c.update])
+      issues.push({tone:'stale',site,text:`Connector ${c.name} is not on the central version: ${outdated[c.update]}.`});
     if (c.state === 'offline' && site.connected)
       issues.push({tone:'stale',site,text:`Connector ${c.name} is offline. Last seen ${c.last_seen ? ago(c.last_seen)+' ago' : 'never'}.`});
   }
@@ -125,6 +135,8 @@ function healthPage() {
     const all = details.flat().filter(c=>c.state!=='expired');
     connectorMetric = [all.filter(c=>c.state==='connected').length,all.length,'Connectors online'];
   } else connectorMetric = [remote.filter(s=>s.connected).length,remote.length,'Remote sites connected'];
+  const versions = versionPanel(remote);
+  if (versions.paired) connectorMetric[3] = `${versions.current} of ${versions.paired} on the central version`;
   const tile = (label,value,total,tone='',hint='') => `<div class="health-metric ${tone}"><span>${label}</span>
     <strong>${typeof value==='number' ? formatCount(value) : value}${total!=='' && total!==undefined ? `<small> / ${formatCount(total)}</small>` : ''}</strong>${hint?`<small>${escapeText(hint)}</small>`:''}</div>`;
   const attention = issues.length ? issues.map(i=>{
@@ -165,7 +177,7 @@ function healthPage() {
       <div class="health-metrics">
         ${tile('Sites healthy',reports.filter(r=>r.tone==='online').length,reports.filter(r=>r.local.length || r.tone!=='pending').length)}
         ${tile('Devices reporting',fleet.filter(d=>['online','partial'].includes(status(d))).length,fleet.length)}
-        ${tile(connectorMetric[2],connectorMetric[0],connectorMetric[1])}
+        ${tile(connectorMetric[2],connectorMetric[0],connectorMetric[1],versions.paired && versions.current<versions.paired ? 'stale' : '',connectorMetric[3] || '')}
         ${tile('Console refresh',failing ? isOffline() ? 'Offline' : 'Failing' : 'Live','',failing ? 'stale' : 'online',
           lastSync ? 'Updated '+new Date(lastSync).toLocaleTimeString() : '')}
       </div></div>
@@ -174,11 +186,64 @@ function healthPage() {
         ${issues.length ? `<ul class="health-issues">${attention}</ul>` : empty('check','Nothing needs attention','Every device in this view reported on schedule.')}</section>
       <section class="panel"><div class="panel-title"><h2>Site connectors</h2></div><div class="health-connectors">${connectors}</div></section>
     </div>
+    ${versions.html}
     <section class="panel"><div class="panel-title"><h2>Sites</h2><span class="count">${formatCount(reports.length)}</span></div>
       ${reports.length ? table(['Site','Health','Collection','Devices','Reporting','Needs attention','Latest report'],rows)
         : empty('pin','No sites yet','Add a site to organize devices by location.')}</section>`;
   draw('health-view',html);
 }
+// Versions at a glance: what central offers and what every connector runs, with
+// patch actions for platform administrators. Data comes from the same per-site
+// connector status the dialog uses, so nothing extra is fetched.
+function versionPanel(remote) {
+  const out = {html:'',paired:0,current:0};
+  if (!connectorAccess() || !remote.length) return out;
+  const entries = remote.map(s=>[s,connectorDetail.get(s.name)?.data]).filter(([,d])=>d);
+  const release = entries.map(([,d])=>d.release).find(Boolean);
+  if (!release) return out;
+  const rows = [];
+  for (const [s,d] of entries) {
+    const paired = d.connectors.filter(c=>c.fingerprint);
+    const fixable = paired.filter(c=>patchable[c.update]).length;
+    paired.forEach((c,i)=>{
+      out.paired++;
+      if (c.update==='current') out.current++;
+      const [tone,label] = updateLabels[c.update] || ['unknown',c.update || 'Unknown'];
+      const site = i ? '' : `<button data-diagram="${escapeText(s.name)}">${icon('pin')}<span>${escapeText(s.name)}</span></button>
+        ${platformAdmin && fixable > 1 ? `<button class="link" data-patch-site="${escapeText(s.name)}">Patch site</button>` : ''}
+        <small>${d.updates==='manual' ? 'Manual updates' : 'Automatic updates'}</small>`;
+      const action = platformAdmin && patchable[c.update]
+        ? `<button class="link" data-patch="${escapeText(c.id)}" data-site="${escapeText(s.name)}">${patchable[c.update]}</button>` : '';
+      rows.push([site,
+        `<span class="mono">${escapeText(c.name)}</span>`+(c.state!=='connected' ? ' <small>offline</small>' : ''),
+        c.version ? `<span class="mono">${escapeText(c.version)}</span>` : '—',
+        escapeText(runtimes[c.runtime] || '—'),
+        `<span class="badge ${tone}">${label}</span>${c.update_note ? `<small class="observation-why">${escapeText(c.update_note)}</small>` : ''}`,
+        action]);
+    });
+  }
+  const behind = out.paired - out.current;
+  const head = !release.enabled ? 'Automatic updates are turned off on the hub.' :
+    `Central offers connector version <span class="mono">${escapeText(release.label)}</span>.`;
+  out.html = `<div class="panel versions" role="region" aria-label="Connector versions"><div class="panel-title"><h2>Connector versions</h2>
+      <span class="badge ${behind ? 'partial' : 'online'}">${behind ? formatCount(behind)+' behind' : 'All on central version'}</span></div>
+      <p class="view-note">${icon('shield')}<span>${head} Connectors update themselves one at a time per site. <b>Patch now</b> asks a connector to install it at its next check-in, even when the site is set to manual. <b>Retry update</b> tries a release that rolled back once more. Connectors marked <b>Needs reinstall</b> or <b>Version unknown</b> need a new image or installer.</span></p>
+      <div id="patch-error" class="alert" role="alert" hidden></div>
+      ${rows.length ? table(['Site','Connector','Version','Runs on','Update',''],rows) : empty('check','No paired connectors','Pair a connector to see its version.')}
+    </div>`;
+  return out;
+}
+async function patchConnectors(path,body,site,question) {
+  if (!confirm(question)) return;
+  try {
+    await api(path,body);
+    // Read the site again right away, so the new state shows without waiting.
+    const entry = connectorDetail.get(site);
+    if (entry) entry.at = 0;
+    readConnectors(locations.filter(s=>s.name===site));
+  } catch (err) { message('patch-error',err.message) }
+}
+
 function manage(site) {
   return platformAdmin ? `<button class="link" data-connectors="${escapeText(site.name)}">Manage</button>` : '';
 }
@@ -276,7 +341,9 @@ function topoLayout(local,links,start) {
     const pool = group.filter(id=>!isController(byId.get(id)));
     const candidates = pool.length ? pool : group;
     const top = Math.max(...candidates.map(id=>adj.get(id).size));
-    const bfs = candidates.filter(id=>adj.get(id).size===top);
+    // A linked UniFi console is also the site's gateway (UDM, UCG, UX), so it heads its tree.
+    const gateway = group.find(id=>byId.get(id).platform==='unifi');
+    const bfs = gateway ? [gateway] : candidates.filter(id=>adj.get(id).size===top);
     bfs.forEach(id=>depth.set(id,0));
     while (bfs.length) {
       const id = bfs.shift();
@@ -594,6 +661,12 @@ for (const id of ['health-view','diagram-view']) {
       navigate('diagram');
       return;
     }
+    const patch = e.target.closest('[data-patch]');
+    if (patch) return patchConnectors(`connectors/${encodeURIComponent(patch.dataset.patch)}/update`,{},patch.dataset.site,
+      'Install the central connector version on this connector at its next check-in?');
+    const all = e.target.closest('[data-patch-site]')?.dataset.patchSite;
+    if (all) return patchConnectors('connectors/patch',{site:all},all,
+      `Patch every connector at ${all} that is behind? They update one at a time, so the site stays monitored.`);
     const name = e.target.closest('[data-connectors]')?.dataset.connectors;
     const target = locations.find(s=>s.name===name);
     if (target) manageConnectors(target);

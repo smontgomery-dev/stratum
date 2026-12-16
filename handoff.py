@@ -27,7 +27,25 @@ def entries(text):
         if not lines:
             continue
         fields = []
+        numbered = False
         for line in lines[1:]:
+            # Earlier Claude entries put numbered actions under a bold heading.
+            if re.match(
+                r"^(?:\*\*|### )?(?:Recommended )?Next steps for (?:Codex|Claude)\b",
+                line,
+                re.IGNORECASE,
+            ):
+                numbered = True
+                continue
+            if numbered and re.match(r"^\d+\. ", line):
+                line = "- Next — " + line
+            elif line.strip():
+                numbered = False
+            line = re.sub(
+                r"^- \*\*(Next|Watch|Blockers|Migrations|Checks)(?:[:.]?\*\*)",
+                r"- \1 —",
+                line,
+            )
             if re.match(
                 r"^- (?:Next|Watch|Blockers|Follow-up|Migrations|Checks|API and data)\b",
                 line,
@@ -68,7 +86,7 @@ def main():
         "--since", help="Your last reviewed commit on the current branch"
     )
     opts = parser.parse_args()
-    if hasattr(sys.stdout,"reconfigure"):
+    if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     since = (
         git("rev-parse", "--verify", "--end-of-options", opts.since + "^{commit}")

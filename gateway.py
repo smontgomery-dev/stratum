@@ -26,7 +26,7 @@ def device(c, user, uid):
             c,
             """SELECT id,name,address,platform,site,collector,due,latest,
         EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site) AS remote FROM devices
-        WHERE id=:id AND tenant=:tenant AND (:scope='' OR site=:scope) AND platform<>'c9800'""",
+        WHERE id=:id AND tenant=:tenant AND (:scope='' OR site=:scope) AND platform NOT IN ('c9800','unifi')""",
             id=uid,
             **tenancy.scope(user),
         )

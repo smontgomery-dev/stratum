@@ -101,7 +101,12 @@ window.demoTerminal=function(term,d) {
     ['dc1-wlc-01','Central DC','C9800-L-F-K9','online','c9800'],
     ['lab-wlc-01','Lab','C9800-CL-K9','online','c9800'],
     ['north-sw-01','North campus','C9300-48P','online','iosxe'],
-    ['north-sw-02','North campus','DCS-7050','online','eos']
+    ['north-sw-02','North campus','DCS-7050','online','eos'],
+    // Simulated HPE Aruba access layer: an AOS-CX 6300M and an AOS-S 2930F.
+    ['north-cx-01','North campus','6300M 48G CL4 PoE 4SFP56 Switch','online','aoscx'],
+    ['north-ps-01','North campus','Aruba 2930F-48G-PoE+-4SFP+ Switch','online','aoss'],
+    // A simulated UniFi console read through its local Network API by the site connector.
+    ['lake-house','Lake house','UniFi Network','partial','unifi','192.168.1.1','homes']
   ];
   // Simulated LLDP neighbor reports for the network diagram. [device, port, peer, peer port, down]
   const cabling = [
@@ -113,7 +118,8 @@ window.demoTerminal=function(term,d) {
     ['dc2-core-01','Te1/1/3','dc2-core-02','Te1/1/3'],['dc2-core-01','Te1/1/1','dc2-edge-01','Ethernet1/49'],
     ['dc2-core-02','Te1/1/1','dc2-edge-01','Ethernet1/50'],['dc2-core-01','Te1/1/2','dc2-edge-02','Gi1/0/47'],
     ['dc2-core-02','Te1/1/2','dc2-edge-02','Gi1/0/48'],['lab-sw-02','Ethernet0','lab-sw-01','Ethernet1/49'],
-    ['lab-sw-01','Ethernet1/48','lab-wlc-01','Gi1']
+    ['lab-sw-01','Ethernet1/48','lab-wlc-01','Gi1'],
+    ['north-sw-01','Te1/1/1','north-cx-01','1/1/49'],['north-cx-01','1/1/50','north-ps-01','49']
   ];
   const cables = host => cabling.flatMap(([a,pa,b,pb,down])=>a===host ? [[pa,b,pb,down]] : b===host ? [[pb,a,pa,down]] : []);
   function sample(index, stamp, status) {
@@ -134,27 +140,29 @@ window.demoTerminal=function(term,d) {
     for (const n of unmanaged[index] || []) neighbors.push({...n,protocol:'LLDP'});
     if (index===6) neighbors.push({port:'Gi1/0/12',remote_name:'desk-phone-12',remote_address:'198.51.100.12',
       remote_port:'SW',protocol:'LLDP + CDP',platform:'Cisco 8841',capabilities:['telephone','bridge']});
+    if (platform==='unifi') return unifiSample(stamp,status);
     if (platform==='c9800') {
       const lab = hostname.startsWith('lab');
       const count = lab ? 1 : 7;
       return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),
         ports:null,joined_aps:count,clients:lab ? 0 : 120+Math.floor(stamp/120)%9,neighbors};
     }
-    const juniper = platform==='junos', dell = platform==='os10';
-    const campus = platform.startsWith('ios') || juniper;
+    const juniper = platform==='junos', dell = platform==='os10', cx = platform==='aoscx', procurve = platform==='aoss';
+    const campus = platform.startsWith('ios') || juniper || cx || procurve;
     if (status === 'error') return {stamp,status,reason:'Timeout'};
-    const optical = platform==='nxos' ? 6 : platform==='iosxe' || juniper || dell ? 4 : 0;
+    const optical = platform==='nxos' ? 6 : platform==='iosxe' || juniper || dell || cx || procurve ? 4 : 0;
     const ports = status !== 'online' ? null : Array.from({length:48+optical},(_,j) => {
       if (j>=48) {
         const used = j<50 || j===52;
-        const uplink = juniper ? 'xe-0/2/'+(j-48) : dell ? 'ethernet1/1/'+(j+1) : campus ? 'Te1/1/'+(j-47) : 'Ethernet1/'+(j+1);
-        const speed = campus ? '10G' : model.endsWith('PQ') ? '40G' : '100G';
+        const uplink = juniper ? 'xe-0/2/'+(j-48) : dell ? 'ethernet1/1/'+(j+1) : cx ? '1/1/'+(j+1) : procurve ? String(j+1) :
+          campus ? 'Te1/1/'+(j-47) : 'Ethernet1/'+(j+1);
+        const speed = cx ? '25G' : campus ? '10G' : model.endsWith('PQ') ? '40G' : '100G';
         return {port:uplink,speed:used?speed:null,state:used?'connected':'notconnect',
           vlan:'trunk',description:used?'Distribution '+(j-47):''};
       }
       const connected = (j + index*2) % 7 > 1;
       return {
-        port:juniper ? 'ge-0/0/'+j : dell ? 'ethernet1/1/'+(j+1) : campus ? 'Gi1/0/'+(j+1) : platform==='sonic' ? 'Ethernet'+(j*4) :
+        port:juniper ? 'ge-0/0/'+j : dell ? 'ethernet1/1/'+(j+1) : cx ? '1/1/'+(j+1) : procurve ? String(j+1) : campus ? 'Gi1/0/'+(j+1) : platform==='sonic' ? 'Ethernet'+(j*4) :
           platform==='eos' ? 'Ethernet'+(j+1) : 'Ethernet1/'+(j+1),
         speed:(index===0 || campus) && j===10 ? '100M' : campus ? '1G' : dell ? '25G' : '10G', vlan:platform==='sonic' ? null : String(100+Math.floor(j/8)),
         state:(index===0 || campus) && j===21 ? 'disabled' :
@@ -174,10 +182,58 @@ window.demoTerminal=function(term,d) {
       p.tx_bps=active?Math.round(base*wave(index+j+.74)*.35):0;
       p.mac_count=active?(uplink?4:(j%8===3?2:1)):0;
     }
-    const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',sonic:model?'SONiC.202405':null,
+    const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',aoscx:'FL.10.13.1050',aoss:'WC.16.11.0018',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
     return {stamp,status,model,hostname,serial:platform==='sonic'&&!model||dell?null:'SIM-'+(index+1),
       release:versions[platform],ports,neighbors,learned_count:ports?.reduce((s,p)=>s+p.mac_count,0)};
+  }
+  // Simulated UniFi Network site: a gateway, two switches and three APs, one offline.
+  function unifiSample(stamp,status) {
+    const t=stamp/120, wave=p=>Math.abs(Math.sin(t*.31+p)*.5+.7);
+    const port=(idx,up,speed,poe,sfp)=>({port:'Port '+idx,state:up?'up':'down',connector:sfp?'SFP+':'RJ45',speed_mbps:up?speed:null,
+      max_mbps:sfp?10000:2500,poe:poe===undefined?null:{enabled:true,state:poe,standard:'802.3at'}});
+    const radios=(retries)=>[{band_ghz:2.4,channel:6,width_mhz:20,standard:'802.11ax',retries_pct:retries+3.1},
+      {band_ghz:5,channel:36,width_mhz:80,standard:'802.11be',retries_pct:retries},{band_ghz:6,channel:37,width_mhz:160,standard:'802.11be',retries_pct:retries/2}];
+    const devices=[
+      {id:'u-gw',name:'lake-gateway',model:'UDM Pro Max',address:'192.168.1.1',role:'gateway',state:'online',firmware:'4.1.13',updatable:false,
+        uplink:null,uptime:1209600+stamp%86400,cpu_pct:11+Math.round(wave(1)*6),memory_pct:46,rx_bps:Math.round(310e6*wave(2)),tx_bps:Math.round(42e6*wave(3)),
+        ports:[port(1,true,2500),port(2,true,1000),port(3,false),port(4,true,1000),port(9,true,10000,undefined,true)],radios:null,clients:4},
+      {id:'u-sw1',name:'office-switch',model:'USW Pro 24 PoE',address:'192.168.1.10',role:'switch',state:'online',firmware:'7.1.26',updatable:true,
+        uplink:'u-gw',uptime:604800,cpu_pct:7,memory_pct:38,rx_bps:Math.round(88e6*wave(4)),tx_bps:Math.round(210e6*wave(5)),
+        ports:Array.from({length:24},(_,j)=>port(j+1,j%5!==3,j<4?2500:1000,j<6?(j===2?'limited':'up'):undefined)).concat([port(25,true,10000,undefined,true),port(26,false,null,undefined,true)]),radios:null,clients:14},
+      {id:'u-sw2',name:'garage-switch',model:'USW Lite 8 PoE',address:'192.168.1.11',role:'switch',state:'online',firmware:'7.0.50',updatable:true,
+        uplink:'u-sw1',uptime:432000,cpu_pct:5,memory_pct:31,rx_bps:Math.round(12e6*wave(6)),tx_bps:Math.round(30e6*wave(7)),
+        ports:Array.from({length:8},(_,j)=>port(j+1,j<5,1000,j<4?'up':undefined)),radios:null,clients:3},
+      {id:'u-ap1',name:'living-room-ap',model:'U7 Pro',address:'192.168.1.21',role:'ap',state:'online',firmware:'8.0.19',updatable:false,
+        uplink:'u-sw1',uptime:604800,cpu_pct:4,memory_pct:52,rx_bps:null,tx_bps:null,ports:null,radios:radios(4.2),clients:17},
+      {id:'u-ap2',name:'upstairs-ap',model:'U7 Pro Wall',address:'192.168.1.22',role:'ap',state:'online',firmware:'8.0.19',updatable:false,
+        uplink:'u-sw1',uptime:604800,cpu_pct:3,memory_pct:49,rx_bps:null,tx_bps:null,ports:null,radios:radios(6.8),clients:9},
+      {id:'u-ap3',name:'boathouse-ap',model:'U6 Mesh',address:'192.168.1.23',role:'ap',state:'offline',firmware:'6.6.55',updatable:true,
+        uplink:'u-sw2',uptime:null,cpu_pct:null,memory_pct:null,rx_bps:null,tx_bps:null,ports:null,radios:null,clients:0}
+    ];
+    const aps=devices.filter(d=>d.role==='ap');
+    return {stamp,status,model:'UniFi Network',hostname:'Lake house',release:null,ports:null,
+      joined_aps:aps.filter(d=>d.state==='online').length,clients:26,reason:'Unavailable: some device statistics',
+      access_points:aps.map(d=>({id:d.id,name:d.name,address:d.address,joined:d.state==='online'})),
+      unifi:{site:'Lake house',devices,wired_clients:21,wireless_clients:26}};
+  }
+  function unifiMembers(console) {
+    const all = console.latest.unifi?.devices || [];
+    const byId = new Map(all.map(m=>[m.id,m]));
+    const speed = n=>n ? (n>=1000 ? n/1000+'G' : n+'M') : null;
+    return all.filter(m=>(m.role==='switch'||m.role==='gateway') && m.address!==console.address).map(m=>{
+      const up = byId.get(m.uplink);
+      return {id:console.id+'-'+m.id,parent:console.id,platform:'unifi-device',address:m.address,name:m.name,site:console.site,
+        due:console.due,until_at:0,latest:{stamp:console.latest.stamp,status:m.state==='online'?'online':'error',
+          reason:m.state==='online'?undefined:'Offline in UniFi',model:m.model,hostname:m.name,serial:null,release:m.firmware,
+          ports:(m.ports||[]).map(p=>({port:p.port,state:p.state==='up'?'connected':'notconnect',speed:speed(p.speed_mbps),
+            vlan:null,description:null,rx_bps:null,tx_bps:null,connector:p.connector,max_speed:speed(p.max_mbps),
+            poe:p.poe?.enabled?p.poe:null})),
+          neighbors:up ? [{port:'Uplink',remote_name:up.name,remote_address:up.address,remote_port:null,protocol:null,
+            platform:'UniFi',capabilities:['bridge']}] : null,
+          unifi_member:{role:m.role,updatable:m.updatable,uptime:m.uptime,cpu_pct:m.cpu_pct,memory_pct:m.memory_pct,
+            rx_bps:m.rx_bps,tx_bps:m.tx_bps,clients:m.clients,site:console.site}}};
+    });
   }
   function history(index, end, count) {
     const state = fixtures[index][3];
@@ -203,13 +259,14 @@ window.demoTerminal=function(term,d) {
     'East DC':[['east-connector-01','connected',4],['east-connector-02','offline',2400]],
     'Lab':[['lab-connector-01','connected',7]]
   };
-  const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'}];
-  const addedSites={demo:[],north:[]};
-  const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:'SONiC-LAB-48',junos:'EX4300-48P',os10:'S5248F-ON'};
+  const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'},{id:'homes',name:'Residential'}];
+  const addedSites={demo:[],north:[],homes:[]};
+  const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:'SONiC-LAB-48',junos:'EX4300-48P',os10:'S5248F-ON',
+    aoscx:'6300M 48G CL4 PoE 4SFP56 Switch',aoss:'Aruba 2930F-48G-PoE+-4SFP+ Switch',unifi:'UniFi Network'};
   // OS10's version reply has no service tag, so a Dell test is partial, as on a real switch.
   window.demoTest=platform=>({
     status:platform==='os10'?'partial':'online',model:models[platform],serial:platform==='os10'?null:'SIM-'+(fixtures.length+1),
-    release:{nxos:'10.3(4)',eos:'4.30',iosxe:'17.12',ios:'15.2(7)E',sonic:'SONiC.202405',junos:'23.4R2-S3',os10:'10.5.6.2'}[platform]
+    release:{nxos:'10.3(4)',eos:'4.30',iosxe:'17.12',ios:'15.2(7)E',sonic:'SONiC.202405',junos:'23.4R2-S3',os10:'10.5.6.2',aoscx:'FL.10.13.1050',aoss:'WC.16.11.0018'}[platform]
   });
   window.demoEnroll = ({name,site,address,platform},tenant) => {
     const inventory=window.previewData('inventory',tenant);
@@ -250,7 +307,7 @@ window.demoTerminal=function(term,d) {
       {username:'lab-intern',role:'viewer',site:'Lab'},{username:'customer-portal',role:'viewer',site:null}];
     if (route === 'wireless/clients') {
       const site = new URLSearchParams(query).get('site');
-      const controllers = window.previewData('inventory',tenant).devices.filter(d=>d.platform==='c9800' && (!site || d.site===site));
+      const controllers = window.previewData('inventory',tenant).devices.filter(d=>(d.platform==='c9800'||d.platform==='unifi') && (!site || d.site===site));
       const clients = controllers.flatMap(d=>(d.latest.access_points||[]).filter(p=>p.joined).flatMap(p=>{
         const report = window.previewData('devices/'+d.id+'/access-points/'+p.id,tenant);
         const bands = new Map(report.radios.map(r=>[r.slot,r.band]));
@@ -272,8 +329,11 @@ window.demoTerminal=function(term,d) {
         }
         return {id:String(i),platform,address:fixtures[i][5]||'192.0.2.'+(i+1),name,site,latest,due:latest.stamp+120,until_at:0};
       }).filter((_,i)=>visible(i));
+      // UniFi switches appear as their own devices, read through their console.
+      for (const d of devices.filter(x=>x.platform==='unifi')) devices.push(...unifiMembers(d));
       return {user:{role:'viewer',name:'Demo viewer',tenant,organizations},devices,
-        sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',remote:false,connected:0}]:locations),...addedSites[tenant]]};
+        sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',remote:false,connected:0}]:
+          tenant==='homes'?[{name:'Lake house',location:'Residential · UniFi',remote:false,connected:0}]:locations),...addedSites[tenant]]};
     }
     if (route === 'system/update') {
       // A simulated history: the last update failed its checks and was rolled back.
@@ -311,12 +371,16 @@ window.demoTerminal=function(term,d) {
       const up = list.filter(c=>c[1]==='connected').length;
       // Simulated redundancy: East DC runs active/standby with its preferred host down.
       const failover = site==='East DC' ? 'standby' : 'shared';
-      return {remote:list.length>0,failover,
+      return {remote:list.length>0,failover,updates:'auto',
+        release:{version:'5f1c0d9e2a7b'.padEnd(64,'0'),label:'5f1c0d9e2a7b',key:'SIMULATED-RELEASE-KEY',enabled:true},
         redundancy:!list.length?'none':!up?'down':list.length===1?'single':up>1?'redundant':'degraded',
         connectors:list.map(([name,state,age],i)=>({
         id:'sim-'+name,name,state,last_seen:end-age,expires:null,fingerprint:'SIMULATED-'+String(i+1).padStart(2,'0'),
         preferred:i===0,role:state!=='connected'?null:failover==='shared'?'sharing':'active',
-        connected_since:state==='connected'?end-86400:null,results:state==='connected'?1440-i*600:310,last_result:end-age-30
+        connected_since:state==='connected'?end-86400:null,results:state==='connected'?1440-i*600:310,last_result:end-age-30,
+        // Simulated versions: the offline host missed the latest release and updates when it returns.
+        version:state==='connected'?'5f1c0d9e2a7b':'a03e77c41b90',runtime:i?'docker':'windows',
+        update:state==='connected'?'current':'queued',update_note:state==='connected'?null:'Updates when it is connected and no other connector here is updating.'
       }))};
     }
     if (route === 'activity') {
@@ -337,6 +401,11 @@ window.demoTerminal=function(term,d) {
         return bucket;
       });
       return {buckets};
+    }
+    if (route.startsWith('devices/') && route.split('/')[1].includes('-')) {
+      const member = window.previewData('inventory',tenant).devices.find(d=>d.id===route.split('/')[1]);
+      if (!member) throw Error('Device unavailable.');
+      return route.endsWith('/history') ? [member.latest] : [];
     }
     if (route.startsWith('devices/')) {
       const idx = Number(route.split('/')[1]);
@@ -389,6 +458,10 @@ window.demoTerminal=function(term,d) {
             rssi:i===10 ? null : -46-((i*13+index*5)%37)
           };
         });
+        // UniFi's Network API gives each client's AP, name and address only.
+        if (controller.platform==='unifi') return {stamp:report.stamp,ssids:null,
+          radios:radios.map(r=>({...r,utilization:null})),
+          clients:clients.map(c=>({...c,slot:null,channel:null,ssid:null,rssi:null}))};
         return {stamp:report.stamp,ssids,radios,clients};
       }
       return visible(idx) ? history(idx,end,20) : [];

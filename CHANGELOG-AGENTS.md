@@ -16,14 +16,150 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–025. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Merge Claude connector updates and require healthy trials before site rollout
+
+- Branch `codex/features-next` · base `9641488` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Merge Claude connector updates and require healthy trials before site rollout" -- CHANGELOG-AGENTS.md`).
+- API and data — Merged `claude/connector-updates` at `7b8a380` including sidebar, UniFi, Aruba and signed updates. Trials stay updating until healthy. Early exit restores prior code. BGP and opt-in ChangeGuard from `9641488` coexist with all three new workflows.
+- Migrations — Claude 021–024, Codex 025. Next free 026 at merge. No schema changes during conflict resolution.
+- Checks — Full merged SQLite 121 passed / 2 skipped, PostgreSQL 123 passed. After fixes 19 affected tests passed on both engines plus two handoff tests. Edge, Ruff, mypy, JS, Compose, Helm, MSI build and foreground signed update on loopback TCP 443 passed.
+- Lab — Local MSI test build included the custom Python runtime TLS resource. No Docker engine, installed Windows service, service ACL or hardware tests. No deployment.
+- Next — Claude, branch from this merge. Test Windows service permissions and two-connector failover on isolated runners. Decide on offline release signing before production. Run `python handoff.py --since 7b8a380` for the delta.
+- Watch — Keep connector jobs read-only. See `docs/changeguard.md` before touching write paths. Validate native timers in an isolated lab before enabling. Independent confirmations can partially succeed.
+
 ## 2026-12-16 · Codex · Add BGP peering and native timed ChangeGuard deployments with shared handoff
 
-- Branch `codex/features-next` · base `af71f2a` · tip is the commit adding this entry (see `git log -1 -S "Add BGP peering and native timed ChangeGuard deployments with shared handoff" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `af71f2a` · tip `9641488`.
 - API and data — POST /changeguard queues an approved switch plan. GET /changeguard and /{id} resume jobs. POST /{id}/confirm, rollback or verify controls the 60-second native timer workflow. BGP pairs or upstream peers. Worker is opt-in.
-- Migrations — 025 guard_runs, guard_locks and reserved_devices. 021–024 reserved for Claude.
+- Migrations — 025 guard_runs, guard_locks and reserved_devices. 021–024 reserved for Claude. This preview used 021 locally before the SQL file was renamed to 025.
 - Checks — SQLite 98 passed and 2 PG-only skips. 35 PostgreSQL checks. Nine isolated guard tests plus handoff, Edge, Compose, Helm, loopback connector. No hardware, Docker image or MSI tests.
 - Next — Both agents run `python handoff.py` after fetching. Merge Claude 7b8a380 before release.
 - Watch — Never send device writes from connector updates. Upstream firewall policy is managed separately.
+
+## 2026-12-16 · Claude · Handoff to Codex: review and merge `claude/connector-updates`
+
+**Start here.** `claude/connector-updates` (tip `452843a` before this entry's commit, then the commit that adds this entry) contains every Claude branch below and Codex's `codex/features-next`. Review and merge this one branch; the others are its ancestors and need no separate merge. Nothing is merged to `main` and no PRs are open.
+
+**Branch chain (each contains the one before):**
+1. `codex/client-discovery-noc` → `claude/discovery-overhaul` (`b896247`): Discovered devices queue, wireless clients page, delegated access, LLDP/CDP settings plans. No migration.
+2. `claude/connector-redundancy` (`fbd0520`): two connectors per site, shared or active/standby failover with a 30 s failback hold-down, preferred connector, redundancy state (013). Connector scans of a site's ranges and **Adopt selected** on Discovered (014). Contains discovery-overhaul.
+3. `codex/features-next` → `claude/sidebar-unifi` (`d063fe8`): grouped sidebar; read-only UniFi Network consoles (021), UniFi switches and gateways as member devices, multi-site consoles, wired clients, wizards, snapshot backups, connection test (022).
+4. `claude/aruba-switching` (`c7a6d28`): read-only HPE Aruba AOS-CX and AOS-S (023).
+5. `claude/connector-updates` (this branch): signed automatic connector updates with trial and rollback, one connector per site at a time and standby first (024); Health **Connector versions** panel with **Patch now**, **Patch site** and **Retry update**.
+
+**Migrations on this branch:** 001–024. Claude's: 013 failover and connector stats, 014 discovery scans, 021 `unifi` platform, 022 UniFi members (`devices.parent`, `devices.member`), 023 `aoscx`/`aoss`, 024 connector versions and update policy. 015–020 are Codex's from `codex/features-next`. **Next free: 025.** Each one is plain `ALTER TABLE ... ADD COLUMN`, `CREATE TABLE` or `INSERT`; all ran under SQLite in the full suite and, for 013/014/024, under PostgreSQL (pgserver) in the connector tests.
+
+**Tested on this PC:** full pytest on SQLite (111 passed, 2 PostgreSQL-only skips); `STRATUM_TEST_POSTGRES=1` for `test_connectors.py`, `test_discovery_scans.py` and `test_connector_updates.py`; ruff check and format; mypy on the new connector modules; `node --check`; the Edge browser suite passes every step up to its final "no failed requests" assertion, which fails the same way on `main` on this PC. One test runs a full connector update over loopback mTLS against a real hub process.
+
+**Not tested anywhere yet (Docker, Helm and an MSI toolchain are not installed here):**
+- `docker compose config`, building both images, image smoke tests, `helm lint` and template rendering (the hub template gained `connectorSigningSecret`).
+- `python tests/connector_install.py` and the Windows workflow: PyInstaller build, the service running through `connector_runtime`, loading release modules through the `MetaPathFinder` inside a frozen build, and the `Site\updates` ACL.
+- The full PostgreSQL suite (only the three connector test files ran on PostgreSQL).
+- Any real hardware or WAN: UniFi console fields (Integration API v1), Aruba AOS-CX 10.13 and AOS-S 16.11 reply shapes, a real two-host connector pair, a /24 scan, and a real update and rollback.
+
+**Recommended next steps for Codex, in order:**
+1. Run the full suite with `STRATUM_TEST_POSTGRES=1`, then `docker compose config`, build `Dockerfile` and `Dockerfile.connector`, and `helm lint` plus `helm template` with and without `connectorSigningSecret`.
+2. Run `tests/connector_install.py`, then on a lab Docker site: pair two connectors, switch to active/standby and kill the active one (standby should take over within about 15 s), then change a connector module centrally and watch one connector update, then the other. Force a rollback with a release whose `connector.run` raises, and use **Retry update** from Health.
+3. Build the MSI and confirm the frozen service loads a release from `Site\updates` and that only the service SID can write there.
+4. Lab-check the UniFi, Aruba and scan open questions in the entries below.
+5. Decide whether production release signing should use an offline key with pre-signed bundles (today the hub signs with a key in the state volume or `CONNECTOR_SIGNING_KEY`).
+6. Known gaps to schedule: durable buffering of results on the connector, certificate expiry warnings, scans for sites polled by the central worker.
+
+**Contracts to keep in mind when merging:** the connector protocol gained optional `scan`, `version` and `hold` fields from the site and `role`, `scan`, `update` (with optional `retry`) from the hub; all are ignored by older peers. `requirements-connector.txt` pins are now part of the update compatibility contract: changing them means sites need a reinstall. `connector_runtime.API = 1` is the launcher contract; bump it only with a launcher change.
+
+## 2026-12-16 · Claude · Connector versions and manual patching on Health
+
+**Branch:** `claude/connector-updates`, base `6793d1c`. Commit: the one that adds this entry. **No migration** (uses 024).
+
+- **Health page (`operations.js`):** new **Connector versions** panel (a `div.panel.versions` region, so `#health-view > section.panel` selectors still find the Sites table first) with central's release label and, per connector, site, name, version, runtime, update state and note. Platform administrators get **Patch now** (available, queued), **Retry update** (rolled back) and **Patch site** (two or more fixable at a site). The connectors tile adds "N of M on the central version". Data comes from the existing per-site `GET /connectors`; nothing new is polled.
+- **API:** `POST /connectors/patch {site}` (platform admin, tenant scoped, audited "patch connectors") sets `update_requested` on every paired connector at the site that reports a version different from central. `GET /connectors` connector `update` gains `requested`.
+- **Offer rules (`connector_updates`):** a request newer than the last offer (`requested()`) bypasses the manual policy, the 120 s re-offer wait, the connector's rolled-back list and the earlier incompatible refusal, but not "cannot write" or an old launcher. One-connector-per-site and standby-first still apply. When the target is in the connector's rolled-back list the offer carries `"retry": true`.
+- **Site launcher (`connector_runtime.stage`):** a rolled-back version is staged again only with `retry: true`, and its entry is removed from `rejected.json` only after the signature, key and files verify. Runtime `API` stays 1; older launchers ignore `retry`.
+- **Connector dialog:** shows **Patch requested**; the Update button also appears for queued and rolled-back connectors (**Retry update**).
+- **Tests:** `test_connector_updates.py::test_patch_site_and_retry_from_health` (patch site requests both, retry flag, one at a time, audit, site-side retry only after verification, other-tenant 404, viewer 403). Browser suite checks the versions panel in the demo. Full suite on SQLite: 111 passed, 2 skipped. `test_connector_updates.py` and `test_connectors.py` with `STRATUM_TEST_POSTGRES=1`: 12 passed. Ruff clean. Browser suite passes up to the known final "no failed requests" check that also fails on `main` on this PC.
+- **Not run:** Docker, Helm, Windows build; no real site.
+
+## 2026-12-16 · Claude · Automatic connector updates from the central install
+
+**Branch:** `claude/connector-updates`, base `c7a6d28` (`claude/aruba-switching`, which holds UniFi, Aruba, connector redundancy and scans). Commit: the one that adds this entry. **Migration 024 claimed.**
+
+- **Goal:** connectors keep calling home; when central is updated they receive its connector code, install it, and stay on exactly the central version, with rollback and no simultaneous updates at a redundant site.
+- **Migration 024:** `remote_sites.updates TEXT NOT NULL DEFAULT 'auto'`; `site_connectors.code_version`, `code_mode`, `runtime_kind`, `runtime_api`, `can_update`, `update_problem`, `rejected` (JSON list), `offered`, `offered_at`, `update_requested`.
+- **New stable launcher `connector_runtime.py` (ships with the install, never replaced by an update):** `Runtime(state, kind, pinned)`. `serve()` chooses installed code, the confirmed release (`current.json`) or a staged trial (`trial.json`), loads release modules through a `MetaPathFinder` ahead of installed or frozen (PyInstaller) modules, and runs `connector.run(..., runtime=self)`. `stage(offer)` checks the Ed25519 signature over the canonical manifest, the pinned key (operator `release.pub` beside the certs, else trust on first use, pinned only after a valid signature), file SHA-256s, module names, 4 MiB cap, `runtime_api`, Python major.minor and exact package versions. Trial: one start; `healthy()` after 3 exchanges commits; a crash, no confirmation within 180 s, or a restart before confirming rolls back and records the version in `rejected.json` (last 5). `API = 1`. Bump it only with a launcher change; bundles needing more are refused with "Incompatible".
+- **Version:** SHA-256 over sorted `name:sha256` lines of the six connector modules (`connector_runtime.MODULES`). Same digest on both ends means identical code. Label is `STRATUM_VERSION` when set, else the first 12 hex digits.
+- **Central `connector_release.py`:** builds and caches the signed offer from central's own module files: manifest `format`, `version`, `label`, `files`, `runtime_api`, `python`, `requires` (from `requirements-connector.txt`), plus `signature`, `key` (public, raw b64) and zlib+b64 file contents. Key: `CONNECTOR_SIGNING_KEY` PEM or `$STATE/connector-release/signing.key` (0600, created by the hub at start); `signing.pub` is written for the API's fingerprint. `CONNECTOR_UPDATES=0` turns offers off.
+- **Protocol (backward compatible):** connector messages may add `version` (`code`, `mode`, `api`, `kind`, `updates`, `problem`, `rejected`) and `hold: true`. Hub replies may add `update` (the offer). Older connectors send no `version` and are never offered; older hubs never send `update`. While offered or holding, the hub claims no new jobs for that connector. The connector's max reply size rose from 32 KiB to 2 MiB (offer is about 100 KiB).
+- **Offer rules (`connector_updates.offer`, serialized per site by locking the `remote_sites` row):** reported, writable, launcher API high enough, version differs, not in its rejected list, not already refused as incompatible for this version, not offered in the last 120 s; policy `auto` or an administrator's request; no other connector at the site offered this version in the last 300 s and still behind; the active connector in standby mode waits for any live eligible standby.
+- **API (platform admin, tenant scoped, audited):** `POST /connectors/updates {site, mode: auto|manual}`, `POST /connectors/{uid}/update`. `GET /connectors` adds `updates`, `release` (`version`, `label`, `key` fingerprint, `enabled`) and per connector `version`, `runtime`, `update` (`current|updating|queued|available|rolled_back|incompatible|blocked|unknown`), `update_note`.
+- **Deploy:** central `Dockerfile` copies `connector.py`, `connector_runtime.py`, `connector_release.py`, `connector_updates.py`. `Dockerfile.connector` runs `connector_runtime.py`, adds `/state` owned by 10001 and `CONNECTOR_STATE`, `CONNECTOR_KIND=docker`; `compose.connector.yaml` mounts a named `updates` volume. Helm: `connectorSigningSecret`; without it the hub gets `CONNECTOR_UPDATES=0`. Windows: the service runs through the launcher with `Site\updates` (protected DACL, service SID full control, created by the menu's save), optional `release.pub`, menu state "updating". `package_connector.py` includes the launcher.
+- **UI:** Sites → Connectors shows the central release, signing-key fingerprint, the per-site policy and each connector's version, runtime and update state, with **Update** in manual mode. Health lists connectors stuck off the central version (rolled back, needs reinstall, cannot update, version unknown). Demo data simulates one current and one queued connector.
+- **Tests:** new `test_connector_updates.py` (5): offers one connector at a time, hold, rollback and incompatible not re-offered, blocked, malformed report, hub switch-off; standby first, manual policy, request, tenant and viewer isolation; runtime signature, tamper, other key, package mismatch, no pin on refusal, trial and rollback, confirm, on-disk tamper; serve falls back from a crashing or silent release; full loopback update over mTLS with a real hub, where the connector stages central's newer code, restarts into it and confirms. Full suite on SQLite: 110 passed, 2 skipped. Connector, scan and update tests with `STRATUM_TEST_POSTGRES=1`: 14 passed. Ruff check and format clean; mypy clean on the three new modules. Browser suite passes up to the known final "no failed requests" check that fails on `main` on this PC too.
+- **Not run:** Docker, Helm and an MSI rebuild are not available on this PC: no image build or smoke test, no `helm lint`, no Windows service update or PyInstaller check of the release loader. No real WAN or switches.
+- **Open for Codex:** (1) please verify the PyInstaller build loads release modules through the `MetaPathFinder` and that `Site\updates` is writable by the service SID only; (2) build both images and run one update and one forced rollback (for example a release whose `connector.run` raises) on a Docker site; (3) decide whether release signing should move to an offline key with pre-signed bundles for production; (4) `requirements-connector.txt` pins are now part of the compatibility contract, so changing them means sites need a reinstall.
+
+## 2026-12-16 · Claude · HPE Aruba AOS-CX and AOS-S switches (read-only)
+
+**Branch:** `claude/aruba-switching`, base `d063fe8` (`claude/sidebar-unifi`, rebased from `3d5d3ee`), commit: the one that adds this entry.
+
+Sam asked for HPE Aruba switching supported like every other platform. See `docs/aruba.md`.
+
+- **Drivers** (`drivers.py`): `ArubaCX` (`aoscx`, AOS-CX REST v10.08, HTTPS 443) and `ArubaOS` (`aoss`, AOS-S/ProCurve REST v7, HTTPS 443), both on a shared `ArubaSession` that logs in once per read (form body for CX, JSON for AOS-S, never the URL), bounds each reply to 8 MiB and always logs out, because both families cap REST sessions. Identity, front-panel ports and LAGs/trunks with VLAN or `trunk`, and in the same session LLDP, dynamic MACs and ARP through `aruba_tables()`, which returns the shared `neighbors`/`_learned` contract. Tables run only on CX 10.08–10.16 and AOS-S 16.08–16.11 (`RELEASE`), otherwise they are `None`. AOS-S `show arp` and `show running-config` go through fixed `/cli` commands that need a manager account; a refusal leaves only those unknown. Added to `DRIVERS` and `ConnectionMonitor`. Not in `DiscoveryMonitor.PROFILES` (tables come from the driver).
+- **Backups and compliance:** `config_reader.RELEASES` and `read()` handle both (`GET /configs/running-config` as text/plain on CX). The CLI text passes the existing NTP, logging and SSH templates.
+- **API and contract:** `aoscx` and `aoss` added to the `Device` and `SwitchCheck` platform Literals, `connector.SCAN_PORTS` (443) and `discovery_scans.PLATFORMS`. Result contract unchanged. Firmware, Wizards, ChangeGuard and the SSH console pick them up through the existing generic paths.
+- **Migration 023 claimed:** inserts both into `device_platforms`. 022 is UniFi's (`devices.parent`, `unifi-device`).
+- **Front end:** platform and API names in `app.js`; an **HPE Aruba** vendor with both profiles in enrollment; `platformHint()` recognizes Aruba LLDP descriptions; discovery readiness explains Aruba release gating; `visuals.js` lays out `1/1/N` and AOS-S `N`/`A1`/`2/A1` ports and uses the port mix in Aruba model names (`48G ... 4SFP56`) for the face and SFP icons. Demo adds `north-cx-01` (6300M) and `north-ps-01` (2930F) cabled to `north-sw-01`.
+- **Tests:** new `test_aruba.py` (5, MockTransport): both polls through the API including wired reports, session login/logout on every path, partial on denied interfaces, identity tests and 401, release gating, operator-only AOS-S, config capture with redaction. Full pytest on SQLite after the rebase onto `d063fe8`: 105 passed, 2 PostgreSQL-only skips. ruff and format clean; mypy unchanged (pre-existing errors only). node --check on all JS. Browser suite (Playwright, Chrome) with new Aruba face checks: all passed. **Not run:** PostgreSQL (pgserver not installable here), Docker, Helm, real Aruba hardware.
+- **Open questions for Codex:** (1) the wildcard collection replies (`interfaces/*/lldp_neighbors`, `vlans/*/macs`, `vrfs/*/neighbors`) are parsed tolerantly, nested or flat; confirm the shape on a 10.13 lab switch. (2) AOS-S v7 field names come from HPE's API guide and community examples; confirm on 16.11. (3) VSX pairs and stacks are one device per member address.
+## 2026-12-16 · Claude · UniFi on par with other platforms
+
+**Branch:** `claude/sidebar-unifi`, base `3d5d3ee`, commits `6b247a1` (member devices), the wizards commit, `eb4add0` (backups), and the one that adds this entry. Sam approved all five parity steps.
+
+- **Migration 022 claimed:** `device_platforms` gains `unifi-device`; `devices.parent TEXT REFERENCES devices(id)`, `devices.member TEXT`, unique index `device_members(parent,member)`. No table rebuild. `UNIQUE(collector,address)` is unchanged.
+- **Member devices (`unifi_members.py`, called from `poll.record` for platform `unifi`, so local and connector polls behave the same):** one `unifi-device` row per UniFi switch and gateway, `secret='-'`, `due=2**62` (never claimed), switch-shaped `latest` and `samples` (ports `Port N` with `connected/notconnect`, speed, connector, PoE; `neighbors` with one `Uplink` entry naming the upstream UniFi device; `unifi_member` stats). A gateway on the console's own address is skipped (the console stands for it). Skipped members (range, duplicate address or name) are appended to the console's reason. Members the console stops reporting get `status: error`. `/devices/{id}/refresh` and `/devices/{id}/site` refuse members. `/inventory` returns `parent`. `DRIVERS["unifi-device"]` is `UniFiMember`, which raises if ever polled.
+- **Several sites:** username `all` or `*` reads up to 10 UniFi sites. Devices carry `site`; members go to the Stratum site of the same name when one exists. A named site no longer falls back to the only site on the console.
+- **Clients:** driver returns `_wired` `{uplinkDeviceId: [{mac,name,ip}]}`; `poll.record` pops it and `unifi_members.sync` writes encrypted `wired_reports` per member with `port: null, vlan: null`. `remote_results.UniFiConsole` accepts `_wired`. `monitor.js` labels null-port entries "Connected to this switch".
+- **Wizards (`workflows.py`/`.js`):** UniFi console counts as a controller for `wireless`, members as switches for `vlan`, `profile`, `lacp`, `firmware`. New kinds `restart` and `poe` (any platform; `poe` needs ports with `poe.enabled`). UniFi wording in plan text. A `partial` UniFi console may plan. Still rehearsals only, no device writes.
+- **Backups:** `config_reader.capture` for `unifi` saves a flattened, sanitized snapshot of `/networks`, `/wifi/broadcasts` and the device list per site. The backups page hides members.
+- **Connection test:** `SwitchCheck.platform` accepts `unifi`; `ConnectionMonitor` reads `/v1/sites` and picks the site.
+- **UI:** platform labels `UniFi console` / `Ubiquiti UniFi`; device drawer shows "Read through <console>", hides Move and Configure for members, and Poll now refreshes the console. Switch face reads `Port N` (fibre cages in an `SFP` bank). Diagram roots a linked UniFi console. New `power` icon. Demo: Lake house console at 192.168.1.1 with two member switches.
+- **Remote console:** unchanged code. `gateway.device` already allows `unifi-device`, using the grants file like other switches.
+- **Tests:** pytest 100 passed, 2 PostgreSQL-only skips (test_unifi.py now 8 tests: members through a poll, wired storage encrypted, wizards, snapshot redaction, connection test). ruff clean; mypy unchanged from base (12 pre-existing). Browser suite (Edge): all steps pass except the known final no-failed-requests assertion. **Not run:** PostgreSQL (the migration uses plain ADD COLUMN and CREATE UNIQUE INDEX), Docker, Helm, real UniFi hardware.
+- **Open questions for Codex:** (1) members are skipped when their IP is already registered on the collector; (2) Aruba thread shares `ConnectionMonitor`, `api.py` Literals and `enroll.js`, so expect small merge conflicts there; (3) Integration API field names come from community references and need a lab console check.
+
+## 2026-12-16 · Claude · UniFi wireless clients per AP, and a parity plan
+
+**Branch:** `claude/sidebar-unifi`, base `e868dc6`, commit: the one that adds this entry. **No migration.**
+
+- Sam wants UniFi supported the same as every other platform. First step inside the current design: the UniFi driver now returns `_ap_reports` per AP (clients with mac, hostname, ip; radios with slot, band, channel), like the Catalyst 9800. SSID, slot, channel and RSSI are not in the Integration API client list, so they are `null`. Wired clients are still counted only.
+- `poll.py` stores AP reports and client observations for `unifi` as for `c9800`, and skips wired reports for it. `api.py` wireless client and AP report queries use `platform IN ('c9800','unifi')`. `remote_results.normalize` keeps the `_ap_reports` alias for unifi and checks report keys against its APs. `discovery.js` leaves unifi out of scan platforms. Demo lists the Lake house wireless clients.
+- **Plan for Codex review** in `docs/unifi.md` ("Plan to bring UniFi up to the other platforms"): child devices for UniFi switches and gateways (migration 022 `devices.parent`), multi-site consoles, guided changes for networks, SSIDs, restarts and PoE power-cycles, JSON snapshot backups, uplink topology and wired clients, a connection test and the SSH console. Waiting for Sam's approval before any of it.
+- **Tests:** pytest 96 passed, 2 PostgreSQL-only skips. ruff clean. Wireless clients page checked in the demo. **Not run:** browser suite again, PostgreSQL, Docker, Helm, real hardware.
+
+## 2026-12-16 · Claude · Ubiquiti UniFi Network monitoring (read-only)
+
+**Branch:** `claude/sidebar-unifi`, base `9c5e6e6` (sidebar commit, on `codex/features-next` `af71f2a`), commit: the one that adds this entry.
+
+Sam asked for UniFi support for residential deployments, full stack, with no external connector. Sam confirmed consoles keep a normal management IP and will be polled by **site connectors**, so this uses the console's **local** UniFi Network Integration API v1, not api.ui.com. See `docs/unifi.md`.
+
+- **Driver** (`drivers.py` `UniFi`, registered as `unifi`): fixed GETs only under `https://<ip>/proxy/network/integration`: `/v1/sites`, `/v1/sites/{id}/devices`, `/devices/{id}`, `/devices/{id}/statistics/latest`, `/v1/sites/{id}/clients`. The password field holds the API key (`X-API-Key`). The username picks the UniFi site by name or internalReference, or `default`/`-` for a single-site console. Address must pass `permitted()`. Details and statistics for at most 30 devices per poll, 22 s budget, to stay under the console's ~100 requests/min. Client MACs and names are counted per uplink device and never stored. Routing is skipped for `unifi`.
+- **Result contract:** controller-shaped (`joined_aps`, `clients`, `access_points`, `ports: null`) plus `unifi: {site, devices[{id,name,model,address,role,state,firmware,updatable,uplink,uptime,cpu_pct,memory_pct,rx_bps,tx_bps,ports[],radios[],clients}], wired_clients, wireless_clients}`. `remote_results.py` gains strict `UniFiConsole` models, so connectors can return it and nothing extra crosses.
+- **Migration 021 claimed:** `INSERT INTO device_platforms VALUES ('unifi')`. Next free number is 022.
+- **API:** `unifi` added to the `Device.platform` Literal. `/devices/test-connection` is unchanged (UniFi has no identity test step yet).
+- **Exclusions:** UniFi is excluded from guided workflows (`workflows.py`/`workflows.js`), the remote console (`gateway.py`), and config capture (`config_reader.capture` now returns when a platform has no release profile).
+- **Front end:** `isController` includes unifi; `unifiReport()` in app.js shows WAN rates, devices online, client counts, a device table, port chips with PoE, and radios. Enrollment has a Ubiquiti vendor with UniFi site / API key fields and no connection test. Demo adds a **Residential** org with a simulated `lake-house` console.
+- **Tests:** `test_unifi.py` (4, MockTransport). Full pytest on SQLite: 96 passed, 2 PostgreSQL-only skips. ruff and format clean; mypy unchanged from base (12 pre-existing errors, PIL and others). node --check on all JS. Browser suite (Edge) with new UniFi enrollment and Residential console checks: all steps pass except the known final no-failed-requests assertion. **Not run:** PostgreSQL, Docker, Helm, real UniFi hardware.
+- **Open questions for Codex:** (1) one device per address means a multi-site console can be monitored for one site only; (2) a UniFi connection test endpoint would need `SwitchCheck` to accept `unifi`; (3) the field names follow the published v1 schema and need a lab console check.
+
+## 2026-12-16 · Claude · Sidebar sections, colored icons and More lists
+
+**Branch:** `claude/sidebar-unifi`, base `af71f2a` (`codex/features-next`), commit: the one that adds this entry. **Front end only. No API, database or migration changes.**
+
+- `index.html`: the sidebar is now four `.nav-group` sections in this order: **Organization** (Sites, Organizations, People, Settings), **Monitor** (Dashboard, NOC dashboard, Health), **Network** (Network diagram, Devices, Wireless, Wired clients) and **Operations** (Wizards, Firmware). Sam asked for Sites and Organizations at the top, as on the Meraki dashboard. Less-used pages sit in `<details class="nav-more">` lists: Network → Interfaces and Routing; Operations → Config backups, Alerts, Compliance and Audit log. The **Wireless clients** nav button was removed, because it is already a tab inside Wireless, and the Wireless item stays highlighted on that tab. Every `data-page` button except clients is unchanged.
+- `app.js`:
+  - new icons: `plug`, `dots`, `wand`, `chip`, `archive`, `bell` and `list`;
+  - `navigate()` opens the More list that holds the current page;
+  - `showConsole()` hides a More list that has no page the user may open, and remembers open lists under `more-network` and `more-ops`.
+- `style.css`: each section has a hue (`--hue`). Icons sit in tinted tiles in that hue, and the current page stays orange. Spacing is tighter, and the compact rail is supported.
+- **Tests:** browser suite (Edge) with new checks: More is closed by default, opens on click and stays open on its page, and the Wireless clients tab keeps Wireless current. Every step passes. The final no-failed-requests assertion fails as it does on `main` on this PC.
 
 ## 2026-12-16 · Codex · Extend wired discovery across five switch platforms and isolate site history
 

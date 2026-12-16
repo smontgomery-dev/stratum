@@ -19,10 +19,19 @@ spec:
           env:
             - {name: CONNECTOR_TLS, value: /hub-tls}
             - {name: STRATUM_ROUTING, value: {{ ternary "1" "0" .Values.routing | quote }}}
+            {{- if .Values.connectorSigningSecret }}
+            - {name: CONNECTOR_SIGNING_KEY, value: /release-key/signing.key}
+            {{- else }}
+            # Without a persistent signing key, connector updates stay off.
+            - {name: CONNECTOR_UPDATES, value: "0"}
+            {{- end }}
           ports: [{containerPort: 8443, name: connector}]
           readinessProbe: {tcpSocket: {port: connector}}
           volumeMounts:
             - {name: tls, mountPath: /hub-tls, readOnly: true}
+            {{- if .Values.connectorSigningSecret }}
+            - {name: release-key, mountPath: /release-key, readOnly: true}
+            {{- end }}
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: "1", memory: 1Gi}
@@ -31,6 +40,12 @@ spec:
           secret:
             secretName: {{ .Values.connectorHubSecret | quote }}
             defaultMode: 0440
+        {{- if .Values.connectorSigningSecret }}
+        - name: release-key
+          secret:
+            secretName: {{ .Values.connectorSigningSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
