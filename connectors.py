@@ -75,7 +75,7 @@ def status(user, site):
             c,
             """SELECT id,name,expires,last_seen,certificate,session_id,connected_at,
             last_result,results,code_version,code_mode,runtime_kind,runtime_api,can_update,
-            update_problem,rejected,offered,offered_at FROM site_connectors
+            update_problem,rejected,offered,offered_at,update_requested FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,

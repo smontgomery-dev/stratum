@@ -875,6 +875,11 @@ def connector_update_policy(data: connector_updates.Policy, user: ScopedUser):
     return connector_updates.set_policy(user, data)
 
 
+@app.post("/connectors/patch")
+def patch_site_connectors(data: connector_updates.Patch, user: ScopedUser):
+    return connector_updates.patch_site(user, data)
+
+
 @app.post("/connectors/{uid}/update")
 def request_connector_update(uid: str, user: ScopedUser):
     return connector_updates.request(user, uid)

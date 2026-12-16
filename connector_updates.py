@@ -72,19 +72,35 @@ def live(row, t):
     )
 
 
-def eligible(row, target):
-    """Whether a connector could take this release, from its last report."""
+def eligible(row, target, forced=False):
+    """Whether a connector could take this release, from its last report.
+
+    An administrator's patch request (forced) retries a release the connector
+    rolled back or refused, but never one it cannot store or load.
+    """
     rejected = json.loads(row.rejected or "[]")
     return (
         row.runtime_api is not None
         and row.runtime_api >= API
         and bool(row.can_update)
         and row.code_version != target
-        and target not in rejected
-        and not (
-            row.offered == target
-            and str(row.update_problem or "").startswith("Incompatible")
+        and (
+            forced
+            or (
+                target not in rejected
+                and not (
+                    row.offered == target
+                    and str(row.update_problem or "").startswith("Incompatible")
+                )
+            )
         )
+    )
+
+
+def requested(row):
+    """An administrator asked for a patch since the last offer."""
+    return row.update_requested is not None and (
+        row.offered_at is None or row.update_requested >= row.offered_at
     )
 
 
@@ -101,9 +117,14 @@ def offer(c, remote, info):
         update_problem,rejected,session_id,last_seen FROM site_connectors WHERE id=:i""",
         i=remote["id"],
     ).first()
-    if not eligible(me, target):
+    forced = requested(me)
+    if not eligible(me, target, forced):
         return None
-    if me.offered == target and (me.offered_at or 0) > t - REOFFER_SECONDS:
+    if (
+        not forced
+        and me.offered == target
+        and (me.offered_at or 0) > t - REOFFER_SECONDS
+    ):
         return None
     # Serialize decisions per site, so two connectors are never offered at once.
     policy = run(
@@ -112,7 +133,7 @@ def offer(c, remote, info):
         t=remote["tenant"],
         s=remote["site"],
     ).scalar()
-    if policy == "manual" and not me.update_requested:
+    if policy == "manual" and not forced:
         return None
     others = run(
         c,
@@ -142,6 +163,9 @@ def offer(c, remote, info):
         t=t,
         i=remote["id"],
     )
+    if forced and target in json.loads(me.rejected or "[]"):
+        # Tells the site to try a release it rolled back once more.
+        return {**release, "retry": True}
     return release
 
 
@@ -154,6 +178,11 @@ def describe(row, target, policy, t):
         )
     if row.code_version == target:
         return "current", None
+    if requested(row) and row.can_update:
+        return (
+            "requested",
+            "Patch requested. It installs at the next check-in, one connector at a time.",
+        )
     problem = row.update_problem
     if target in json.loads(row.rejected or "[]"):
         return "rolled_back", problem or "The update was rolled back."
@@ -197,6 +226,30 @@ def set_policy(user, data):
             raise HTTPException(404, "Remote site unavailable.")
         tenancy.audit(c, user, "connector updates " + data.mode, data.site, data.site)
     return True
+
+
+class Patch(BaseModel):
+    site: str = Field(min_length=1, max_length=80)
+
+
+def patch_site(user, data):
+    """Ask every connector at a site that is behind central to update now."""
+    tenancy.require_admin(user, platform=True)
+    target = connector_release.version()
+    with db.engine.begin() as c:
+        connectors.lock_site(c, user["tenant"], data.site)
+        count = run(
+            c,
+            """UPDATE site_connectors SET update_requested=:t WHERE tenant=:tenant AND site=:s
+            AND revoked IS NULL AND certificate IS NOT NULL AND runtime_kind IS NOT NULL
+            AND (code_version IS NULL OR code_version<>:v)""",
+            t=now(),
+            tenant=user["tenant"],
+            s=data.site,
+            v=target,
+        ).rowcount
+        tenancy.audit(c, user, "patch connectors", f"{count} behind", data.site)
+    return {"requested": count}
 
 
 def request(user, uid):

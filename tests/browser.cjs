@@ -522,6 +522,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.health-state strong').innerText(),'Degraded');
     assert.equal(await page.locator('.health-issues li').count(),4);
     await page.locator('.health-connectors').getByText('east-connector-02').waitFor();
+    // Versions at a glance: the simulated offline connector missed the latest release.
+    const versions=page.locator('#health-view .panel.versions');
+    await versions.getByText('1 behind').waitFor();
+    assert.match(await versions.locator('tr').filter({hasText:'east-connector-02'}).innerText(),/a03e77c41b90[\s\S]*Docker[\s\S]*Update queued/);
+    assert.match(await versions.innerText(),/Central offers connector version 5f1c0d9e2a7b/);
     assert.equal(await page.locator('#health-view > section.panel tbody tr').first().locator('td').count(),7);
     assert(await page.isVisible('#health-state.partial'));
     await fit();

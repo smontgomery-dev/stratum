@@ -247,7 +247,8 @@ class Runtime:
                 raise Rejected("The update manifest is malformed.")
             if version == self.version or (version == self.base and not self.version):
                 return False
-            if version in self.rejected():
+            # A rolled-back release is tried again only when an administrator asks.
+            if version in self.rejected() and offer.get("retry") is not True:
                 return False
             offered = base64.b64decode(offer["key"])
             pinned = self.key()
@@ -276,6 +277,8 @@ class Runtime:
         if pinned is None:
             # Trust on first use, over the mutually authenticated hub connection.
             self.write_key(offered)
+        if version in self.rejected():
+            self.write("rejected.json", [v for v in self.rejected() if v != version])
         target = self.state / "releases" / version
         temporary = self.state / "releases" / f".{version}.tmp"
         shutil.rmtree(temporary, ignore_errors=True)

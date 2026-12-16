@@ -1342,7 +1342,7 @@ function manageConnectors(site) {
     $('copy-code').textContent = 'Copy';
   }
   function render({remote,connectors,failover='shared',redundancy,updates='auto',release}) {
-    const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],queued:['pending','Update queued'],
+    const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
       available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
       blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
     const states = {connected:['online','Connected'], offline:['stale','Offline'], pending:['pending','Pending'], expired:['error','Expired']};
@@ -1362,7 +1362,7 @@ function manageConnectors(site) {
       const [utone,ulabel] = updateStates[c.update] || [];
       const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime) : ''}
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
-      const update = c.update==='available' ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">Update</button>` : '';
+      const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
       return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${tag}${role}
         <small>${escapeText(when+work)}</small>${version}${cert}</div>
         <div class="actions-row">${update}${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;

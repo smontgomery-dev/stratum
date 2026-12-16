@@ -14,6 +14,18 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–024 (022 UniFi member devices, 023 Aruba platforms on `claude/aruba-switching`, 024 connector updates on `claude/connector-updates`). Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Connector versions and manual patching on Health
+
+**Branch:** `claude/connector-updates`, base `6793d1c`. Commit: the one that adds this entry. **No migration** (uses 024).
+
+- **Health page (`operations.js`):** new **Connector versions** panel (a `div.panel.versions` region, so `#health-view > section.panel` selectors still find the Sites table first) with central's release label and, per connector, site, name, version, runtime, update state and note. Platform administrators get **Patch now** (available, queued), **Retry update** (rolled back) and **Patch site** (two or more fixable at a site). The connectors tile adds "N of M on the central version". Data comes from the existing per-site `GET /connectors`; nothing new is polled.
+- **API:** `POST /connectors/patch {site}` (platform admin, tenant scoped, audited "patch connectors") sets `update_requested` on every paired connector at the site that reports a version different from central. `GET /connectors` connector `update` gains `requested`.
+- **Offer rules (`connector_updates`):** a request newer than the last offer (`requested()`) bypasses the manual policy, the 120 s re-offer wait, the connector's rolled-back list and the earlier incompatible refusal, but not "cannot write" or an old launcher. One-connector-per-site and standby-first still apply. When the target is in the connector's rolled-back list the offer carries `"retry": true`.
+- **Site launcher (`connector_runtime.stage`):** a rolled-back version is staged again only with `retry: true`, and its entry is removed from `rejected.json` only after the signature, key and files verify. Runtime `API` stays 1; older launchers ignore `retry`.
+- **Connector dialog:** shows **Patch requested**; the Update button also appears for queued and rolled-back connectors (**Retry update**).
+- **Tests:** `test_connector_updates.py::test_patch_site_and_retry_from_health` (patch site requests both, retry flag, one at a time, audit, site-side retry only after verification, other-tenant 404, viewer 403). Browser suite checks the versions panel in the demo. Full suite on SQLite: 111 passed, 2 skipped. `test_connector_updates.py` and `test_connectors.py` with `STRATUM_TEST_POSTGRES=1`: 12 passed. Ruff clean. Browser suite passes up to the known final "no failed requests" check that also fails on `main` on this PC.
+- **Not run:** Docker, Helm, Windows build; no real site.
+
 ## 2026-12-16 · Claude · Automatic connector updates from the central install
 
 **Branch:** `claude/connector-updates`, base `c7a6d28` (`claude/aruba-switching`, which holds UniFi, Aruba, connector redundancy and scans). Commit: the one that adds this entry. **Migration 024 claimed.**

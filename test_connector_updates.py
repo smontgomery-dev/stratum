@@ -415,3 +415,73 @@ def test_update_over_loopback(client, monkeypatch, tmp_path, modules):
     asyncio.run(exercise())
     assert connector  # the installed module object is untouched
     assert device["password"] not in (state / "current.json").read_text()
+
+
+def test_patch_site_and_retry_from_health(client, tmp_path, modules):
+    import connector_hub as hub
+    import connector_release
+    import connector_runtime
+    import connectors
+    import db
+
+    first = prepare(client)
+    second = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()
+    a = connectors.authenticate("cert-a", first["code"])
+    b = connectors.authenticate("cert-b", second["code"])
+    target = connector_release.version()
+    assert client.post(
+        "/connectors/updates", json={"site": SITE, "mode": "manual"}
+    ).is_success
+    # a rolled the release back once; b is simply behind.
+    hub.exchange(a, said(report(rejected=[target], problem="Rolled back.")))
+    hub.exchange(b, said(report()))
+    states = [c["update"] for c in client.get(STATUS).json()["connectors"]]
+    assert states == ["rolled_back", "available"]
+
+    # Patch site asks every connector that is behind, and they go one at a time.
+    patched = client.post("/connectors/patch", json={"site": SITE})
+    assert patched.json() == {"requested": 2}
+    view = client.get(STATUS).json()
+    assert [c["update"] for c in view["connectors"]] == ["requested", "requested"]
+    retry = hub.exchange(a, said(report(rejected=[target])))["update"]
+    assert retry["retry"] is True  # the rolled-back release is tried once more
+    assert "update" not in hub.exchange(b, said(report()))  # waits for a
+    hub.exchange(a, said(report(target)))
+    assert "retry" not in hub.exchange(b, said(report()))["update"]
+    assert "patch connectors" in client.get("/audit").text
+
+    # The site clears its rejection only for an explicit retry that verifies.
+    runtime = connector_runtime.Runtime(tmp_path / "state")
+    offer = connector_release.current()
+    files = dict(offer["files"])
+    source = connector_runtime.zlib.decompress(base64.b64decode(files["connector.py"]))
+    changed = source + b"\n# patched\n"
+    files["connector.py"] = base64.b64encode(
+        connector_runtime.zlib.compress(changed)
+    ).decode()
+    hashes = dict(
+        offer["manifest"]["files"],
+        **{"connector.py": connector_runtime.hashlib.sha256(changed).hexdigest()},
+    )
+    manifest = dict(
+        offer["manifest"], files=hashes, version=connector_runtime.digest(hashes)
+    )
+    release = resign(dict(offer, files=files), manifest)
+    runtime.write("rejected.json", [manifest["version"]])
+    assert not runtime.stage(release)
+    assert not runtime.stage(dict(release, retry=True, signature=release["key"]))
+    assert manifest["version"] in runtime.rejected()
+    assert runtime.stage(dict(release, retry=True))
+    assert manifest["version"] not in runtime.rejected()
+
+    # Viewers and other organizations cannot patch.
+    org = client.post(
+        "/organizations", json={"name": "Other", "collector": "east"}
+    ).json()
+    client.headers["X-Stratum-Organization"] = org["id"]
+    assert client.post("/connectors/patch", json={"site": SITE}).status_code == 404
+    del client.headers["X-Stratum-Organization"]
+    login(client, "viewer")
+    assert client.post("/connectors/patch", json={"site": SITE}).status_code == 403
+    with db.engine.connect() as c:
+        assert db.run(c, "SELECT COUNT(*) FROM site_connectors").scalar() == 2
