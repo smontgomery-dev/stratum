@@ -284,6 +284,11 @@ def test_switch_setup(client, monkeypatch):
         assert db.run(
             c, "SELECT 1 FROM audit WHERE action='SNMP credential viewed'"
         ).first()
+    custom = SimpleNamespace(
+        ensure_snmp=lambda c, t, s: dict(intake.ensure_snmp(c, t, s), auth="sha256")
+    )
+    monkeypatch.setattr(connector_address, "syslog_intake", custom)
+    assert client.post("/change-plans", json=request).status_code == 422
     login(client, "viewer")
     assert client.get("/sites/sandbox/snmp").status_code == 403
 

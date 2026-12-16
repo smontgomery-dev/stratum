@@ -191,7 +191,14 @@ def build_preview(c, user, x):
             )
             if f.get("snmp") == "SNMPv3 read-only":
                 # Created once per site; the syslog intake delivers it to the connectors.
-                connector_address.snmp(c, user["tenant"], x.site)
+                cred = connector_address.snmp(c, user["tenant"], x.site)
+                # A user entered by hand on the Syslog page may differ from what this wizard writes.
+                check(
+                    not cred
+                    or (cred["username"], cred["auth"], cred["priv"])
+                    == ("stratum", "sha", "aes"),
+                    "This site's SNMP user was entered by hand with other settings. Switch setup writes user stratum with SHA and AES-128. Change it on the Syslog page or choose Skip SNMP.",
+                )
         speeds: set[str] = set()
         shared = {
             "vxlan": lambda: reference.vxlan_intent(f, len(targets)),

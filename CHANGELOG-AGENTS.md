@@ -23,6 +23,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Migrations — 032 adds `site_connectors.lan_address` (030 issues dashboard, 031 syslog intake). Next free 033.
 - Checks — Ruff. SQLite full suite 141 passed / 2 skipped; `test_switch_setup` covers no connector, a typed target, paired without an address, an address outside the site networks, credential issue through a stub intake, no secrets in the plan, the admin read and audit, and viewer 403. Browser suite unchanged apart from the removed field; same pre-existing end assertion. PostgreSQL not run (one ALTER TABLE ADD COLUMN TEXT). `docker compose -f compose.connector.yaml config` passes.
 - Next — After merging `claude/syslog-logging`, run test_switch_setup without the stub and check the review fills real secrets. Offer a rotate button (`syslog_intake.rotate_snmp`) in Switch setup.
+- Verified against `claude/syslog-logging` f3655b4: `ensure_snmp` returns `username auth priv auth_password priv_password` as used here. A site whose SNMP user was entered by hand with another name or algorithm (sha224–sha512) is refused with 422 when SNMP is chosen, since the generated switch lines are fixed to `stratum`, SHA and AES-128.
 - Watch — A connector behind NAT or on a Docker bridge reports an address outside the site networks and is ignored until `CONNECTOR_LAN_ADDRESS` is set. Viewing the secrets is admin-only and audited; the plan digest never includes them.
 
 ## 2026-12-16 · Claude · Keep Switch setup's syslog and SNMP on the site connector
