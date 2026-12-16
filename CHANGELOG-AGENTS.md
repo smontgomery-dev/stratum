@@ -14,6 +14,37 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–024 (022 UniFi member devices, 023 Aruba platforms on `claude/aruba-switching`, 024 connector updates on `claude/connector-updates`). Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Handoff to Codex: review and merge `claude/connector-updates`
+
+**Start here.** `claude/connector-updates` (tip `452843a` before this entry's commit, then the commit that adds this entry) contains every Claude branch below and Codex's `codex/features-next`. Review and merge this one branch; the others are its ancestors and need no separate merge. Nothing is merged to `main` and no PRs are open.
+
+**Branch chain (each contains the one before):**
+1. `codex/client-discovery-noc` → `claude/discovery-overhaul` (`b896247`): Discovered devices queue, wireless clients page, delegated access, LLDP/CDP settings plans. No migration.
+2. `claude/connector-redundancy` (`fbd0520`): two connectors per site, shared or active/standby failover with a 30 s failback hold-down, preferred connector, redundancy state (013). Connector scans of a site's ranges and **Adopt selected** on Discovered (014). Contains discovery-overhaul.
+3. `codex/features-next` → `claude/sidebar-unifi` (`d063fe8`): grouped sidebar; read-only UniFi Network consoles (021), UniFi switches and gateways as member devices, multi-site consoles, wired clients, wizards, snapshot backups, connection test (022).
+4. `claude/aruba-switching` (`c7a6d28`): read-only HPE Aruba AOS-CX and AOS-S (023).
+5. `claude/connector-updates` (this branch): signed automatic connector updates with trial and rollback, one connector per site at a time and standby first (024); Health **Connector versions** panel with **Patch now**, **Patch site** and **Retry update**.
+
+**Migrations on this branch:** 001–024. Claude's: 013 failover and connector stats, 014 discovery scans, 021 `unifi` platform, 022 UniFi members (`devices.parent`, `devices.member`), 023 `aoscx`/`aoss`, 024 connector versions and update policy. 015–020 are Codex's from `codex/features-next`. **Next free: 025.** Each one is plain `ALTER TABLE ... ADD COLUMN`, `CREATE TABLE` or `INSERT`; all ran under SQLite in the full suite and, for 013/014/024, under PostgreSQL (pgserver) in the connector tests.
+
+**Tested on this PC:** full pytest on SQLite (111 passed, 2 PostgreSQL-only skips); `STRATUM_TEST_POSTGRES=1` for `test_connectors.py`, `test_discovery_scans.py` and `test_connector_updates.py`; ruff check and format; mypy on the new connector modules; `node --check`; the Edge browser suite passes every step up to its final "no failed requests" assertion, which fails the same way on `main` on this PC. One test runs a full connector update over loopback mTLS against a real hub process.
+
+**Not tested anywhere yet (Docker, Helm and an MSI toolchain are not installed here):**
+- `docker compose config`, building both images, image smoke tests, `helm lint` and template rendering (the hub template gained `connectorSigningSecret`).
+- `python tests/connector_install.py` and the Windows workflow: PyInstaller build, the service running through `connector_runtime`, loading release modules through the `MetaPathFinder` inside a frozen build, and the `Site\updates` ACL.
+- The full PostgreSQL suite (only the three connector test files ran on PostgreSQL).
+- Any real hardware or WAN: UniFi console fields (Integration API v1), Aruba AOS-CX 10.13 and AOS-S 16.11 reply shapes, a real two-host connector pair, a /24 scan, and a real update and rollback.
+
+**Recommended next steps for Codex, in order:**
+1. Run the full suite with `STRATUM_TEST_POSTGRES=1`, then `docker compose config`, build `Dockerfile` and `Dockerfile.connector`, and `helm lint` plus `helm template` with and without `connectorSigningSecret`.
+2. Run `tests/connector_install.py`, then on a lab Docker site: pair two connectors, switch to active/standby and kill the active one (standby should take over within about 15 s), then change a connector module centrally and watch one connector update, then the other. Force a rollback with a release whose `connector.run` raises, and use **Retry update** from Health.
+3. Build the MSI and confirm the frozen service loads a release from `Site\updates` and that only the service SID can write there.
+4. Lab-check the UniFi, Aruba and scan open questions in the entries below.
+5. Decide whether production release signing should use an offline key with pre-signed bundles (today the hub signs with a key in the state volume or `CONNECTOR_SIGNING_KEY`).
+6. Known gaps to schedule: durable buffering of results on the connector, certificate expiry warnings, scans for sites polled by the central worker.
+
+**Contracts to keep in mind when merging:** the connector protocol gained optional `scan`, `version` and `hold` fields from the site and `role`, `scan`, `update` (with optional `retry`) from the hub; all are ignored by older peers. `requirements-connector.txt` pins are now part of the update compatibility contract: changing them means sites need a reinstall. `connector_runtime.API = 1` is the launcher contract; bump it only with a launcher change.
+
 ## 2026-12-16 · Claude · Connector versions and manual patching on Health
 
 **Branch:** `claude/connector-updates`, base `6793d1c`. Commit: the one that adds this entry. **No migration** (uses 024).
