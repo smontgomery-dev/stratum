@@ -1,0 +1,140 @@
+#!/bin/sh
+# Day-two commands for a Docker Compose installation of Stratum.
+# Run from the install folder: ./stratumctl help
+set -eu
+cd "$(dirname "$0")"
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+# Read one setting from .env without sourcing the file.
+env_get() {
+    [ -f .env ] || return 0
+    sed -n "s/^$1=//p" .env | tail -n 1 | sed "s/^'\(.*\)'\$/\1/"
+}
+# Replace or append one setting. The value travels in the environment, not argv.
+env_set() {
+    old=$(umask); umask 077
+    NAME=$1 VALUE=$2 awk '
+        BEGIN { name = ENVIRON["NAME"]; line = name "=" ENVIRON["VALUE"] }
+        index($0, name "=") == 1 { if (!done) print line; done = 1; next }
+        { print }
+        END { if (!done) print line }
+    ' .env > .env.next
+    mv .env.next .env
+    umask "$old"
+}
+
+usage() {
+    cat <<'EOF'
+Usage: ./stratumctl COMMAND
+
+  admin [NAME]           Create or reset a platform administrator (default admin)
+  status                 Show services and run the post-update health check
+  move-database          Copy all data to an external PostgreSQL database and switch to it
+  set-profile NAME on|off
+                         Turn an optional service on or off: updater, connectors
+  help                   Show this help
+EOF
+}
+
+admin() {
+    name=${1:-admin}
+    case $name in *[!A-Za-z0-9._@-]*|'') fail "Use letters, digits, dot, dash, underscore or @" ;; esac
+    docker compose exec api python db.py "$name" admin
+}
+
+status() {
+    docker compose ps
+    if docker compose exec -T api python update_check.py; then
+        say "Healthy: migrations applied, database readable, key verified"
+    else
+        fail "The health check failed. See: docker compose logs api"
+    fi
+}
+
+set_profile() {
+    name=${1:-}; state=${2:-}
+    case $name in updater|connectors) ;; *) fail "Profile must be updater or connectors" ;; esac
+    case $state in on|off) ;; *) fail "Say on or off" ;; esac
+    current=$(env_get COMPOSE_PROFILES)
+    rest=$(printf '%s' "$current" | tr ',' '\n' | grep -vx "$name" | grep -v '^$' | paste -sd, - || true)
+    if [ "$state" = on ]; then
+        rest=${rest:+$rest,}$name
+        [ -n "$(env_get STRATUM_DIR)" ] || env_set STRATUM_DIR "$(pwd)"
+    else
+        service=$name; [ "$name" = connectors ] && service=hub
+        docker compose stop "$service" >/dev/null 2>&1 || true
+    fi
+    env_set COMPOSE_PROFILES "$rest"
+    say "COMPOSE_PROFILES=$rest"
+    docker compose up -d --build --wait --wait-timeout 300
+}
+
+move_database() {
+    [ -f .env ] || fail "Run this in a Stratum folder with a .env file"
+    target=${STRATUM_TARGET_DATABASE_URL:-}
+    if [ -z "$target" ]; then
+        say "Create an empty PostgreSQL database and a user that owns it, reachable from"
+        say "this host's containers. Enter its URL, such as"
+        say "postgresql://stratum:PASSWORD@db.example.net:5432/stratum?sslmode=require"
+        printf 'PostgreSQL URL (hidden): ' >/dev/tty
+        stty -echo </dev/tty 2>/dev/null || true
+        IFS= read -r target </dev/tty || true
+        stty echo </dev/tty 2>/dev/null || true
+        printf '\n' >/dev/tty
+    fi
+    case $target in
+        postgres://*|postgresql://*|postgresql+psycopg://*) ;;
+        *) fail "The URL must start with postgresql://" ;;
+    esac
+    case $target in *"'"*|*'
+'*) fail "Percent-encode quotes in the URL" ;; esac
+    target=$(printf '%s' "$target" | sed 's#^postgres://#postgresql://#; s#^postgresql://#postgresql+psycopg://#')
+
+    step "Reading the installation key"
+    key=$(env_get STRATUM_KEY)
+    if [ -z "$key" ]; then
+        # Older SQLite installs keep the key in the state volume.
+        key=$(docker compose run --rm --no-deps -T api cat /state/key 2>/dev/null) ||
+            fail "No STRATUM_KEY in .env and no key in the state volume"
+    fi
+
+    step "Stopping Stratum (the database stays up)"
+    running=$(docker compose ps --services --status running | grep -vx db || true)
+    # shellcheck disable=SC2086 # One service name per word.
+    [ -z "$running" ] || docker compose stop $running
+
+    step "Copying and verifying"
+    if ! TARGET_DATABASE_URL=$target STRATUM_KEY=$key docker compose run --rm --no-deps -T \
+        -e TARGET_DATABASE_URL -e STRATUM_KEY api python migrate_database.py; then
+        step "Nothing was switched. Restarting on the current database"
+        # shellcheck disable=SC2086
+        [ -z "$running" ] || docker compose up -d $running
+        exit 1
+    fi
+
+    step "Switching to the new database"
+    old=$(umask); umask 077; cp .env .env.before-move; umask "$old"
+    profiles=$(env_get COMPOSE_PROFILES)
+    case ",$profiles," in *,postgres,*) docker compose stop db ;; esac
+    env_set DATABASE_URL "'$target'"
+    env_set STRATUM_KEY "'$key'"
+    env_set COMPOSE_PROFILES "$(printf '%s' "$profiles" | tr ',' '\n' | grep -vx postgres | grep -v '^$' | paste -sd, - || true)"
+    docker compose up -d --wait --wait-timeout 300 ||
+        fail "Stratum did not become healthy. To go back: cp .env.before-move .env && docker compose up -d"
+    status
+    say ""
+    say "Done. The previous settings are in .env.before-move. Old data is untouched:"
+    say "the bundled PostgreSQL volume or the SQLite file stays in place until you remove it."
+}
+
+case ${1:-help} in
+    admin) shift; admin "$@" ;;
+    status) status ;;
+    move-database) move_database ;;
+    set-profile) shift; set_profile "$@" ;;
+    help|-h|--help) usage ;;
+    *) usage; exit 1 ;;
+esac

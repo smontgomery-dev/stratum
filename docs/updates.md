@@ -27,7 +27,7 @@ The updater is off by default because it controls Docker on the host through the
 
 1. Install from a Git clone, not a copied folder, and keep it free of local edits.
 2. Keep `DATABASE_URL` pointing into the `data` volume (the default) or at PostgreSQL. The database must persist outside the containers.
-3. Start the updater from the project directory, so `PWD` is the checkout:
+3. If you installed with the [one-line installer](install.md), run `./stratumctl set-profile updater on` (or install with `--updater`) and skip to step 4. Otherwise start the updater from the project directory, so `PWD` is the checkout:
 
         docker compose --profile updater up -d --build
 

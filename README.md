@@ -77,8 +77,18 @@ Use **Sites → Connectors** to pair a trusted remote collector with the full in
 
 Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for a site host. Only the monitoring service, dependencies list, deployment files and guide are included. Provision keys separately. See the [setup guide and network diagram](docs/connectors.md) and [pairing screen](docs/connector.png). The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
 
+## Install with one command
+
+On Linux or macOS with Docker and Git:
+
+    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sh
+
+On Windows with Docker Desktop, in PowerShell: `irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex`
+
+This sets up the full Compose stack with bundled PostgreSQL, persistent volumes and generated secrets, then asks for the first administrator password. Add `--sqlite` for SQLite, `--external-db` for your own PostgreSQL or `--updater` for in-app updates. Run `./stratumctl move-database` later to move to an external database. While the repository is private, clone it and run `sh install.sh` instead. See the [install guide](docs/install.md).
+
 ## Local Compose
-Set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
+To set up Compose by hand instead, set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
 
     docker compose up -d
     docker compose exec api python db.py operator admin
@@ -112,7 +122,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
 
     python -m pytest -q
     ruff check .
-    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py connectors.py connector_link.py connector_hub.py connector.py connector_lab.py remote_results.py
+    mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py connectors.py connector_link.py connector_hub.py connector.py connector_lab.py remote_results.py migrate_database.py
     node --check enroll.js
     node --check network.js
     node --check switch.js
