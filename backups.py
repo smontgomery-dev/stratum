@@ -1,0 +1,142 @@
+"""Encrypted, scoped history. The poll lease fences local and remote snapshots."""
+
+import hashlib
+import uuid
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel
+
+import db
+from config_reader import sanitize
+from db import now, run, vault
+from tenancy import audit, require_admin, scope
+
+
+class Schedule(BaseModel):
+    hours: Literal[0, 1, 6, 12, 24, 168]
+    immediate: bool = False
+
+
+def authorize(c, user, uid):
+    require_admin(user)
+    site = run(
+        c,
+        "SELECT site FROM devices WHERE id=:i AND tenant=:tenant AND (:scope='' OR site=:scope)",
+        i=uid,
+        **scope(user),
+    ).scalar()
+    if not site:
+        raise HTTPException(404, "Device unavailable")
+    return site
+
+
+def schedule(user, uid, data):
+    with db.engine.begin() as c:
+        site = authorize(c, user, uid)
+        due = now() if data.hours or data.immediate else 0
+        run(
+            c,
+            """INSERT INTO backup_jobs(device,hours,due) VALUES(:i,:h,:d)
+        ON CONFLICT(device) DO UPDATE SET hours=:h,due=:d""",
+            i=uid,
+            h=data.hours,
+            d=due,
+        )
+        if due:
+            run(c, "UPDATE devices SET due=0 WHERE id=:i", i=uid)
+        audit(c, user, "Backup schedule " + str(data.hours) + "h", uid, site)
+    return {"queued": bool(due)}
+
+
+def due(c, uid):
+    return bool(
+        run(
+            c,
+            "SELECT 1 FROM backup_jobs WHERE device=:i AND due>0 AND due<=:t",
+            i=uid,
+            t=now(),
+        ).scalar()
+    )
+
+
+def record(c, uid, release, text, t):
+    job = run(
+        c,
+        "SELECT hours FROM backup_jobs WHERE device=:i AND due>0 AND due<=:t",
+        i=uid,
+        t=t,
+    ).first()
+    if not job:
+        return
+    outcome = "unavailable"
+    try:
+        config = sanitize(text).encode()
+    except ValueError:
+        config = None
+    if config:
+        digest = hashlib.sha256(config).hexdigest()
+        previous = run(
+            c,
+            "SELECT digest FROM config_versions WHERE device=:i ORDER BY stamp DESC LIMIT 1",
+            i=uid,
+        ).scalar()
+        outcome = "unchanged"
+        if previous != digest:
+            run(
+                c,
+                "INSERT INTO config_versions VALUES(:v,:i,:t,:h,:e,:r)",
+                v=uuid.uuid4().hex,
+                i=uid,
+                t=t,
+                h=digest,
+                e=vault().encrypt(config).decode(),
+                r=release,
+            )
+            outcome = "changed" if previous else "baseline"
+    run(
+        c,
+        "UPDATE backup_jobs SET checked=:t,outcome=:o,due=:n WHERE device=:i",
+        i=uid,
+        t=t,
+        o=outcome,
+        n=t + 3600 * job.hours if job.hours else 0,
+    )
+
+
+def timeline(user, uid):
+    with db.engine.connect() as c:
+        authorize(c, user, uid)
+        job = (
+            run(
+                c,
+                "SELECT hours,due,checked,outcome FROM backup_jobs WHERE device=:i",
+                i=uid,
+            )
+            .mappings()
+            .first()
+        )
+        versions = run(
+            c,
+            "SELECT id,stamp,release,digest FROM config_versions WHERE device=:i ORDER BY stamp DESC",
+            i=uid,
+        )
+        return {
+            "schedule": dict(job or {}),
+            "versions": [dict(v._mapping) for v in versions],
+        }
+
+
+def version(user, uid, vid):
+    with db.engine.begin() as c:
+        site = authorize(c, user, uid)
+        encrypted = run(
+            c,
+            "SELECT encrypted FROM config_versions WHERE device=:i AND id=:v",
+            i=uid,
+            v=vid,
+        ).scalar()
+        if not encrypted:
+            raise HTTPException(404, "Version unavailable")
+        audit(c, user, "Read config version", vid, site)
+        return vault().decrypt(encrypted.encode()).decode()

@@ -8,6 +8,7 @@ FILES = (
     "connector.py",
     "connector_link.py",
     "drivers.py",
+    "config_reader.py",
     "routing.py",
     "wireless.py",
     "requirements-connector.txt",

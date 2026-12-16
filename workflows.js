@@ -143,3 +143,38 @@ const startWorkflow=(()=>{
   }
   return start;
 })();
+
+operationsPages.backups=async(root,current)=>{
+  const {field,esc,panel,action}=opUI;
+  const choices=scoped().map(d=>[d.id,d.name]);
+  if(!choices.length){root.textContent='No devices in this scope.';return}
+  const id=root.querySelector('[name=device]')?.value||choices[0][0];
+  const base='devices/'+encodeURIComponent(id)+'/backups';
+  const data=await api(base);
+  if(!current())return;
+  const key=JSON.stringify([choices,id,data]);
+  if(root.key===key&&root.children.length)return;
+  root.key=key;
+  const {versions,schedule:s}=data;
+  root.innerHTML=`<div class="op-box">${field('device','Device',choices,id)}
+    <p>Read-only · encrypted after redaction. Identical snapshots share one version.</p>
+    <form>${field('interval','Capture interval',['0','1','6','12','24','168'].map(n=>[n,n==='0'?'Off':'Every '+n+' hours']),String(s.hours||0))}
+    <div class="op-row">${action('Save schedule',true)}<button type="button" id="capture">Capture now</button><span role="status">${esc(s.outcome||'No captures')} · ${date(s.checked)} ${s.due?'· Next poll after '+date(s.due):''}</span></div></form></div>
+    <h2>Version history</h2><div id="version-actions"></div>${versions.map((v,i)=>`<article class="op-row"><b>${date(v.stamp)}</b><span>${esc(v.release)} · ${v.digest.slice(0,12)}</span><button data-read="${i}">View</button></article>`).join('')||'<p>No versions yet. Enable a schedule or request a capture on the next poll.</p>'}`;
+  root.querySelector('[name=device]').onchange=showOperation;
+  async function save(immediate){
+    const msg=root.querySelector('[role=status]');
+    try{
+      const hours=immediate?s.hours||0:Number(root.querySelector('[name=interval]').value);
+      await api(base,{hours,immediate});root.key=null;await showOperation()
+    }catch(e){msg.textContent=e.message}
+  }
+  root.querySelector('form').onsubmit=e=>{e.preventDefault();save(false)};
+  $('capture').onclick=()=>save(true);
+  for(const b of root.querySelectorAll('[data-read]'))b.onclick=async()=>{
+    try{
+      const v=versions[b.dataset.read], r=await api(base+'/'+v.id);
+      if(root.key===key&&page==='backups')panel('Configuration · '+date(v.stamp),'<pre>'+esc(r.config)+'</pre>')
+    }catch(e){root.querySelector('[role=status]').textContent=e.message}
+  }
+};

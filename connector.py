@@ -16,6 +16,7 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+import config_reader
 from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
 from drivers import ConnectionMonitor, observe, permitted
 
@@ -47,12 +48,15 @@ async def execute(kind, job):
         if kind == "check":
             monitor = ConnectionMonitor(job["platform"])
             return await asyncio.wait_for(monitor.collect(address, *account), 14)
-        return await observe(
+        result = await observe(
             job["platform"],
             address,
             account,
             job["routing"] and os.getenv("STRATUM_ROUTING") == "1",
         )
+        if job.get("backup"):
+            await config_reader.capture(job["platform"], address, account, result)
+        return result
     except Exception:  # noqa: BLE001 - never send vendor responses or exception text to the hub
         return {"status": "error", "reason": "Monitoring unavailable"}
 

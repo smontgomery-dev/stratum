@@ -9,6 +9,8 @@ from contextlib import nullcontext
 from cryptography.fernet import InvalidToken
 from sqlalchemy import text
 
+import backups
+import config_reader
 import connection_checks
 from db import engine, init, installation_key, now, run, vault
 from drivers import DRIVERS as DRIVERS  # noqa: PLC0414 - public registry shared with the site monitor
@@ -49,13 +51,14 @@ def claim():
                 c, "UPDATE devices SET lease=NULL,until_at=0 WHERE id=:id", id=row["id"]
             )
             return None
-        return row
+        return dict(row, backup=backups.due(c, row["id"])) if row else None
 
 
 def record(d, result, *, connection=None):
     t = now()
     due = t + max(30, int(os.getenv("INTERVAL", "120")))
     result = dict(result, stamp=t)
+    config = result.pop("_config", None)
     learned = result.pop("_learned", None)
     if learned is not None:
         result["learned_count"] = len({item["mac"] for item in learned})
@@ -113,6 +116,8 @@ def record(d, result, *, connection=None):
             i=d["id"],
             k=d["lease"],
         ).rowcount:
+            if d.get("backup"):
+                backups.record(c, d["id"], result.get("release"), config, t)
             if d["platform"] == "iosxe" or learned is not None:
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
                 if learned is not None:
@@ -191,6 +196,14 @@ async def once(driver: Monitor | None = None):
             os.getenv("STRATUM_ROUTING") == "1",
             driver,
         )
+        if d.get("backup"):
+            await config_reader.capture(
+                d["platform"],
+                d["address"],
+                credentials,
+                result,
+                getattr(driver, "transport", None),
+            )
     await asyncio.to_thread(record, d, result)
     return True
 

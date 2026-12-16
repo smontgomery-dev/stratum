@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
+import backups
 import connection_checks
 import connectors
 import discovery_scans
@@ -956,3 +957,18 @@ def guard_plan(data: workflows.Intent, user: ScopedUser):
 @app.get("/change-plans")
 def past_plans(user: ScopedUser):
     return workflows.history(user)
+
+
+@app.get("/devices/{uid}/backups")
+def versions(uid: str, user: ScopedUser):
+    return backups.timeline(user, uid)
+
+
+@app.post("/devices/{uid}/backups")
+def schedule_versions(uid: str, data: backups.Schedule, user: ScopedUser):
+    return backups.schedule(user, uid, data)
+
+
+@app.get("/devices/{uid}/backups/{vid}")
+def read_version(uid: str, vid: str, user: ScopedUser):
+    return {"config": backups.version(user, uid, vid)}

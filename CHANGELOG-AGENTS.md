@@ -14,6 +14,14 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–014. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Schedule encrypted configuration history on local and remote polls
+
+- Branch `codex/features-next` · base `9627f33` · tip is the commit adding this entry (see `git log -1 -S "Schedule encrypted configuration history on local and remote polls" -- CHANGELOG-AGENTS.md`).
+- API and data — Admin GET and POST /devices/{uid}/backups and GET /devices/{uid}/backups/{vid}. Off by default. Version only normalized changes. Rebuild site bundles for the optional backup flag.
+- Migrations — 016 backup_jobs and config_versions.
+- Checks — Mocked IOS XE capture, encryption, deduplication, sample isolation, viewer denial and guard tests passed on SQLite.
+- Follow-up — Verify release-specific model coverage in a disposable lab. Redacted history is unsuitable for credential recovery.
+
 ## 2026-12-16 · Codex · Guide scoped changes from Wizards through ChangeGuard
 
 - Branch `codex/features-next` · base `c13d406` · tip is the commit adding this entry (see `git log -1 -S "Guide scoped changes from Wizards through ChangeGuard" -- CHANGELOG-AGENTS.md`).

@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
+import backups
 import connection_checks as checks
 import connectors
 import db
@@ -66,6 +67,7 @@ def claim_poll(c, remote):
         "address": row["address"],
         "username": username,
         "password": password,
+        "backup": backups.due(c, row["id"]),
         "routing": os.getenv("STRATUM_ROUTING") == "1",
     }
 
@@ -140,11 +142,16 @@ def accept(c, remote, kind, report):
         .first()
     )
     if device and allowed(remote, device["address"]):
+        payload = dict(report["result"])
+        config = payload.pop("_config", None)
         result = remote_results.normalize(
-            report["result"],
+            payload,
             device["platform"],
             routing_enabled=os.getenv("STRATUM_ROUTING") == "1",
         )
+        if backups.due(c, device["id"]):
+            result["_config"] = config
+            device = dict(device, backup=True)
         poll.record(device, result, connection=c)
         connectors.delivered(c, remote["id"])
 
