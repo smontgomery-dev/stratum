@@ -125,7 +125,6 @@ def install(action, msi=MSI, label=""):
                 "installation failed",
                 "skipping action: install",
                 "action start",
-                "resumesite",
                 "removeexistingproducts",
                 "return value 3",
             )

@@ -14,7 +14,17 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–027. Check every branch before claiming the next one.
+- Migration numbers in use: 001–028. Check every branch before claiming the next one.
+
+## 2026-12-16 · Claude · Fix MSI upgrades that left the site service unable to start, and warn on hub certificate expiry
+
+- Branch `claude/codex-continue` · base `d754361` · covers `440ec7f`, `3cd04cb`, `92c19bf`, `4292d5c`, `78cb21a`, `28bb5b3` and the commit adding this entry. Windows workflow run on `28bb5b3`: `verify` and `upgrade` both passed.
+- Found on the runner — Upgrading a paired 0.1.0 install in place left a service that never started: costing ran before RemoveExistingProducts, so equal-version files (`python312.dll`) were skipped and then deleted with the old product, and the PyInstaller bootloader blocked on an invisible "Failed to load Python DLL" dialog. The re-registered service also lost its unrestricted SID, so it could not read its own `Site` files.
+- API and data — MSI 0.2.1. `REINSTALLMODE=amus` always copies the private payload. `MsiServiceConfig` sets SERVICE_SID_TYPE_UNRESTRICTED on install and repair (`MsiConfigureServices` at 5850, skipped on removal where it fails with 1939). A second ServiceControl row starts the service after install without waiting; with no profile it exits at once, so fresh installs still wait for Save & connect. The earlier `--resume` custom action is gone: a frozen exe cannot be relied on inside the install script. RemoveExistingProducts stays at 1510. `site_menu.stop` tolerates a service that already stopped (1062). Hub: `connector_hub.record_certificate` stores its server certificate notAfter at startup; `GET /connectors` adds `hub.certificate_expires` and `hub.certificate`, and Health warns 30 days ahead or when expired.
+- Migrations — 028 adds `hub_status`. Next free 029.
+- Checks — Windows workflow: clean install with standard-user check (reads `status`, denied `connection.json`, `key.pem`, `cert.pem`), and 0.1.0 (`c88a5c2`) paired, upgraded to 0.2.1, kept profile, unrestricted SID, service running, reconnected to the loopback hub, Startup tray shortcut present, then revocation and uninstall. SQLite full suite 139 passed / 2 skipped. PostgreSQL 16 for test_certificates and test_connectors passed. Ruff, node --check.
+- Next — Physical site rollout and code signing for the MSI. Durable result buffering on the connector is the remaining gap from the earlier handoff.
+- Watch — A 0.1.0 profile keeps its status ACL until an administrator chooses Save & connect once; monitoring resumes without it. `REINSTALLMODE` must stay because component GUIDs are stable per path.
 
 ## 2026-12-16 · Claude · Warn before connector client certificates expire
 
@@ -28,9 +38,9 @@ This is the shared change log for every agent working on Stratum (Claude threads
 ## 2026-12-16 · Claude · Resume a paired Windows site after an MSI upgrade and test 0.1.0 → 0.2.1 on a runner
 
 - Branch `claude/codex-continue` · base `bf9680a` (Codex `codex/features-next`) · tip is the commit adding this entry.
-- API and data — MSI 0.2.1. A deferred, elevated, non-fatal `ResumeSite` custom action runs `StratumConnector.exe --resume` after InstallServices on install and repair (never on removal). It sets the unrestricted service SID that a major upgrade drops and, with a saved profile, recreates the protected `updates` folder and grants interactive users read on `status` only. A new ServiceControl row then starts the service without waiting; with no profile it stops again at once, so fresh installs still wait for Save & connect. No API, database, wire protocol or device command changes.
+- API and data — MSI 0.2.1. First attempt at resuming a paired site after an upgrade with a `--resume` custom action; replaced in the entry above. No API, database, wire protocol or device command changes.
 - Migrations — None. Next free 027.
-- Checks — Ruff check and format. New `upgrade` job in the Windows workflow builds MSI 0.1.0 from `c88a5c2` and this MSI, pairs 0.1.0 with its own code against a loopback hub, upgrades in place, then checks profile kept, SID type unrestricted, service running, status reaches connected, Startup tray shortcut present, and a freshly created standard user can read `status` but not `connection.json`, `key.pem` or `cert.pem`. The `verify` job now runs the same standard-user check after a clean install. Runner result is recorded in the next entry.
+- Checks — Ruff check and format. New `upgrade` job in the Windows workflow builds MSI 0.1.0 from `c88a5c2` and this MSI, pairs 0.1.0 with its own code against a loopback hub, upgrades in place, then checks profile kept, SID type unrestricted, service running, status reaches connected, Startup tray shortcut present, and a freshly created standard user can read `status` but not `connection.json`, `key.pem` or `cert.pem`. The `verify` job now runs the same standard-user check after a clean install. Runner results are in the entries above.
 - Next — Codex's tray items are covered by the runner. Physical site rollout and code signing remain.
 - Watch — `windows/verify_install.py` creates and deletes a local user, so it still refuses to run outside a GitHub-hosted runner. Tray helpers left running during an upgrade hold the exe open and can force a reboot.
 
