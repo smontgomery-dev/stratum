@@ -237,7 +237,12 @@ with tempfile.TemporaryDirectory() as folder:
     await page.keyboard.press('Escape');
     await page.click('[data-page=dashboard]');
     await page.waitForSelector('#activity .empty');
-    await page.click('[data-page=audit]');
+    // Less-used pages sit in a More list. It opens on click, remembers that, and opens by itself for its current page.
+    assert(!(await page.isVisible('nav [data-page=audit]')));
+    await page.click('.nav-more[data-more=ops] summary');
+    await page.click('nav [data-page=audit]');
+    assert.equal(await page.locator('.nav-more[data-more=ops]').getAttribute('open'),'');
+    assert.equal(await page.locator('nav [data-page=clients]').count(),0);
     await page.getByText('enroll',{exact:true}).waitFor();
     await page.click('nav [data-page=wireless]');
     await page.getByText('No controllers in this view').waitFor();
@@ -916,7 +921,9 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('diagram-discovered');
     // Wireless clients from every authorized controller, with search and the shared client panel.
     await chooseScope('site','');
-    await page.click('nav [data-page=clients]');
+    await page.click('nav [data-page=wireless]');
+    await page.click('#wireless-tabs [data-page=clients]');
+    assert.equal(await page.getAttribute('nav [data-page=wireless]','aria-current'),'page');
     await page.waitForSelector('#clients-view .wclient-list tbody tr');
     assert.match(await page.innerText('#clients-view .wclient-meta'),/2 of 2 controllers reporting/);
     await page.fill('#wclient-search','ipad');
@@ -963,7 +970,8 @@ with tempfile.TemporaryDirectory() as folder:
     await inventoryFits();
     await shot('mobile-devices');
     await page.click('#menu');
-    await page.click('[data-page=interfaces]');
+    await page.evaluate(()=>{const more=document.querySelector('.nav-more[data-more=network]'); if (!more.open) more.querySelector('summary').click()});
+    await page.click('nav [data-page=interfaces]');
     await inventoryFits();
     await shot('mobile-interfaces');
     await page.locator('#list [data-device]').first().click();

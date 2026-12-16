@@ -184,6 +184,34 @@ nav button.active,nav button.active:hover:not(:disabled) {
   color:#ff9433;font-weight:600
 }
 nav button:is(:hover,.active) svg {color:inherit}
+/* Sidebar sections. Each section tints its icons with one soft hue; the current page stays orange. */
+.nav-group {--hue:#8d96a5}
+.nav-group[data-tone=org] {--hue:#f2a65a}
+.nav-group[data-tone=monitor] {--hue:#6aa9ff}
+.nav-group[data-tone=network] {--hue:#4fd1a5}
+.nav-group[data-tone=ops] {--hue:#b493ff}
+.nav-group h3 {display:flex;align-items:center;gap:8px}
+.nav-group h3::before {content:"";width:6px;height:6px;border-radius:2px;background:var(--hue);opacity:.8}
+.nav-group > button > svg:first-child,.nav-more > :is(button,summary) > svg:first-child {
+  box-sizing:content-box;width:15px;height:15px;padding:4px;flex:none;border-radius:7px;
+  color:var(--hue);background:color-mix(in srgb,var(--hue) 13%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hue) 22%,transparent)}
+nav button:hover:not(:disabled) > svg:first-child {background:color-mix(in srgb,var(--hue) 22%,transparent);color:var(--hue)}
+nav button.active > svg:first-child,nav button.active:hover:not(:disabled) > svg:first-child {
+  color:#ff9433;background:#ff79002b;box-shadow:inset 0 0 0 1px #ff790055}
+nav .nav-group button {min-height:34px;margin-bottom:1px;gap:11px}
+.nav-group h3 {margin:15px 13px 5px}
+.nav-group:first-child h3 {margin-top:14px}
+.nav-more summary {display:flex;align-items:center;gap:11px;min-height:32px;padding:0 13px;border-radius:8px;
+  list-style:none;cursor:pointer;font-size:12.5px;font-weight:500;color:#8d96a5}
+.nav-more summary::-webkit-details-marker {display:none}
+.nav-more summary:hover {background:#1b1e25;color:white}
+.nav-more summary > svg:first-child {--hue:#7b8494;stroke-width:3.2}
+.nav-more summary > svg:last-child {width:14px;margin-left:auto;transition:transform .15s}
+.nav-more[open] summary > svg:last-child {transform:rotate(180deg)}
+.nav-more[open] {padding-bottom:4px}
+.nav-more > button {padding-left:22px}
+.nav-more > button > svg:first-child {padding:3px;border-radius:6px}
 nav small,#result-count {
   font-size:11px;font-weight:500;color:#b6bfcd;background:#21252d;
   padding:2px 6px;min-width:21px;text-align:center;border-radius:5px
@@ -252,6 +280,11 @@ kbd {margin-left:auto;border:1px solid #3d434d;padding:1px 5px;border-radius:4px
   .compact aside .account,.compact .mode {justify-content:center}
   .compact nav {padding-top:12px}
   .compact nav h3+button {margin-top:14px}
+  .compact .nav-group h3 {display:none}
+  .compact .nav-group {padding-top:10px}
+  .compact .nav-more summary {justify-content:center;padding:0}
+  .compact .nav-more summary > svg:last-child {display:none}
+  .compact .nav-more > button {padding-left:0}
   .compact .account:has(#logout[hidden]) {display:none}
   #backdrop {display:none}
 }

@@ -38,7 +38,14 @@ const icons = {
   warning: 'M12 3 1.5 21h21ZM12 10v4m0 3v.1',
   activity: 'M2 12h5l3-8 4 16 3-8h5',
   pulse: 'M3 12h4l2-4 3 8 2-4h7M12 21q-9-5-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3',
-  topology: 'M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5'
+  topology: 'M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5',
+  plug: 'M9 2v5m6-5v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  wand: 'M4 20 15 9m2-6v3m0 6v3m-6-6h3m6 0h3M13.5 4.5l1.5 1.5m4 4 1.5 1.5m0-7L19 6',
+  chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4',
+  archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+  list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'
 };
 function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
@@ -192,6 +199,12 @@ function showConsole(result) {
   $('avatar').textContent = result.user.name.slice(0,2).toUpperCase();
   $('role').textContent = platformAdmin ? 'Platform admin' : admin ? currentUser.scope ? 'Site admin' : 'Org admin' : 'Viewer';
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
+  // A More list with nothing the user may open is left out, and lists remember being open.
+  document.querySelectorAll('.nav-more').forEach(more=>{
+    more.hidden = ![...more.querySelectorAll('button')].some(b=>!b.hidden);
+    if (preference.get('more-'+more.dataset.more)==='open') more.open = true;
+    more.ontoggle = () => preference.set('more-'+more.dataset.more,more.open ? 'open' : 'closed');
+  });
   setDevices(result.devices);
   window.reloadVpc?.();
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
@@ -535,7 +548,7 @@ function navigate(next,filter='',view={}) {
   $('search').value = view.query || '';
   $('site').disabled = page === 'audit' || directoryPages.includes(page);
   $('site').parentElement.hidden = $('site').disabled;
-  const section = page==='aps' ? 'wireless' : page==='discovered' ? 'devices' : page;
+  const section = page==='aps' || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
@@ -543,6 +556,10 @@ function navigate(next,filter='',view={}) {
     if (b.dataset.page === section) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   });
+  // A tucked-away page opens its More list so the sidebar always shows where you are.
+  document.querySelector('nav button.active')?.closest('.nav-more')?.setAttribute('open','');
+  // The title text keeps the section on wireless tabs, such as Wireless clients.
+  if (page==='clients') $('title').textContent = titles.clients;
   const tableNames = {dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
   const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points'};

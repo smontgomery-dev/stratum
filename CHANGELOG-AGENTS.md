@@ -14,6 +14,18 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–020. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Sidebar sections, colored icons and More lists
+
+**Branch:** `claude/sidebar-unifi`, base `af71f2a` (`codex/features-next`), commit: the one that adds this entry. **Front end only. No API, database or migration changes.**
+
+- `index.html`: the sidebar is now four `.nav-group` sections in this order: **Organization** (Sites, Organizations, People, Settings), **Monitor** (Dashboard, NOC dashboard, Health), **Network** (Network diagram, Devices, Wireless, Wired clients) and **Operations** (Wizards, Firmware). Sam asked for Sites and Organizations at the top, as on the Meraki dashboard. Less-used pages sit in `<details class="nav-more">` lists: Network → Interfaces and Routing; Operations → Config backups, Alerts, Compliance and Audit log. The **Wireless clients** nav button was removed, because it is already a tab inside Wireless, and the Wireless item stays highlighted on that tab. Every `data-page` button except clients is unchanged.
+- `app.js`:
+  - new icons: `plug`, `dots`, `wand`, `chip`, `archive`, `bell` and `list`;
+  - `navigate()` opens the More list that holds the current page;
+  - `showConsole()` hides a More list that has no page the user may open, and remembers open lists under `more-network` and `more-ops`.
+- `style.css`: each section has a hue (`--hue`). Icons sit in tinted tiles in that hue, and the current page stays orange. Spacing is tighter, and the compact rail is supported.
+- **Tests:** browser suite (Edge) with new checks: More is closed by default, opens on click and stays open on its page, and the Wireless clients tab keeps Wireless current. Every step passes. The final no-failed-requests assertion fails as it does on `main` on this PC.
+
 ## 2026-12-16 · Codex · Extend wired discovery across five switch platforms and isolate site history
 
 - Branch `codex/features-next` · base `8924b2d` · tip is the commit adding this entry (see `git log -1 -S "Extend wired discovery across five switch platforms and isolate site history" -- CHANGELOG-AGENTS.md`).

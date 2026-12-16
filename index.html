@@ -82,30 +82,43 @@
         </button>
       </div>
       <nav aria-label="Console">
-        <h3>Overview</h3>
-        <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
-        <button data-page="noc" title="NOC dashboard"><i data-icon="activity"></i><span>NOC dashboard</span></button>
-        <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
-        <h3>Network</h3>
-        <button data-page="diagram" title="Network diagram"><i data-icon="topology"></i><span>Network diagram</span></button>
-        <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
-        <button data-page="wireless" title="Wireless"><i data-icon="wifi"></i><span>Wireless</span></button>
-        <button data-page="clients" title="Wireless clients"><i data-icon="wifi"></i><span>Wireless clients</span></button>
-        <button data-page="wired" title="Wired clients"><i data-icon="ports"></i><span>Wired clients</span></button>
-        <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
-        <button data-page="routing" title="Routing"><i data-icon="routing"></i><span>Routing</span></button>
-        <h3>Operations</h3>
-        <button data-page="wizards" title="Wizards"><i data-icon="configure"></i><span>Wizards</span></button>
-        <button class="admin" data-page="backups" title="Config backups"><i data-icon="history"></i><span>Config backups</span></button>
-        <button class="admin" data-page="alerts" title="Alerts"><i data-icon="pulse"></i><span>Alerts</span></button>
-        <button data-page="firmware" title="Firmware"><i data-icon="sync"></i><span>Firmware</span></button>
-        <button class="admin" data-page="compliance" title="Compliance"><i data-icon="shield"></i><span>Compliance</span></button>
-        <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
-        <h3>Management</h3>
-        <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
-        <button class="platform" hidden data-page="organizations" title="Organizations"><i data-icon="building"></i><span>Organizations</span></button>
-        <button class="admin" hidden data-page="members" title="People and access"><i data-icon="user"></i><span>People</span></button>
-        <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-icon="gear"></i><span>Settings</span></button>
+        <div class="nav-group" data-tone="org">
+          <h3>Organization</h3>
+          <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
+          <button class="platform" hidden data-page="organizations" title="Organizations"><i data-icon="building"></i><span>Organizations</span></button>
+          <button class="admin" hidden data-page="members" title="People and access"><i data-icon="user"></i><span>People</span></button>
+          <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-icon="gear"></i><span>Settings</span></button>
+        </div>
+        <div class="nav-group" data-tone="monitor">
+          <h3>Monitor</h3>
+          <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
+          <button data-page="noc" title="NOC dashboard"><i data-icon="activity"></i><span>NOC dashboard</span></button>
+          <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
+        </div>
+        <div class="nav-group" data-tone="network">
+          <h3>Network</h3>
+          <button data-page="diagram" title="Network diagram"><i data-icon="topology"></i><span>Network diagram</span></button>
+          <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
+          <button data-page="wireless" title="Wireless"><i data-icon="wifi"></i><span>Wireless</span></button>
+          <button data-page="wired" title="Wired clients"><i data-icon="plug"></i><span>Wired clients</span></button>
+          <details class="nav-more" data-more="network">
+            <summary title="More network pages"><i data-icon="dots"></i><span>More</span><i data-icon="down"></i></summary>
+            <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
+            <button data-page="routing" title="Routing"><i data-icon="routing"></i><span>Routing</span></button>
+          </details>
+        </div>
+        <div class="nav-group" data-tone="ops">
+          <h3>Operations</h3>
+          <button data-page="wizards" title="Wizards"><i data-icon="wand"></i><span>Wizards</span></button>
+          <button data-page="firmware" title="Firmware"><i data-icon="chip"></i><span>Firmware</span></button>
+          <details class="nav-more" data-more="ops">
+            <summary title="More operations pages"><i data-icon="dots"></i><span>More</span><i data-icon="down"></i></summary>
+            <button class="admin" data-page="backups" title="Config backups"><i data-icon="archive"></i><span>Config backups</span></button>
+            <button class="admin" data-page="alerts" title="Alerts"><i data-icon="bell"></i><span>Alerts</span></button>
+            <button class="admin" data-page="compliance" title="Compliance"><i data-icon="shield"></i><span>Compliance</span></button>
+            <button class="admin" data-page="audit" title="Audit log"><i data-icon="list"></i><span>Audit log</span></button>
+          </details>
+        </div>
       </nav>
       <div class="mode" title="Console access requires a separate grant"><i data-icon="shield"></i><span>Read-only polling</span></div>
       <div class="account">
