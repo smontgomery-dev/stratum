@@ -252,11 +252,14 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-page=dashboard]');
     await page.waitForSelector('#activity .empty');
     // Less-used pages sit in a More list. It opens on click, remembers that, and opens by itself for its current page.
-    assert(!(await page.isVisible('nav [data-page=audit]')));
+    assert(!(await page.isVisible('nav [data-page=backups]')));
     await page.click('.nav-more[data-more=ops] summary');
-    await page.click('nav [data-page=audit]');
+    await page.click('nav [data-page=backups]');
     assert.equal(await page.locator('.nav-more[data-more=ops]').getAttribute('open'),'');
     assert.equal(await page.locator('nav [data-page=clients]').count(),0);
+    // The change log is an organization page, like the rest of the organization menu.
+    await page.click('nav [data-page=audit]');
+    assert(await page.isHidden('#site'));
     await page.getByText('enroll',{exact:true}).waitFor();
     await page.click('nav [data-page=wireless]');
     await page.getByText('No controllers in this view').waitFor();
@@ -472,10 +475,13 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#create');
     await page.fill('#editor [name=name]','Downtown');
     await page.fill('#editor [name=location]','Campus');
+    await page.fill('#editor [name=tags]','branch retail');
     await page.fill('#editor [name=networks]','192.0.2.128/26');
     await page.click('#apply');
-    await page.getByRole('heading',{name:'Downtown'}).waitFor();
-    await page.click('[data-action=connectors]');
+    await page.locator('#directory .org-link[data-site="Downtown"]').waitFor();
+    assert.match(await page.locator('#directory tr',{hasText:'Downtown'}).innerText(),/branch[\s\S]*retail/);
+    await shot('org-overview');
+    await page.click('[data-do=connectors]');
     await page.fill('#connector-name','downtown-01');
     await shot('connector');
     await page.click('#issue-code');
@@ -483,7 +489,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal((await page.inputValue('#pairing-code')).length,43);
     await page.click('#connectors [data-close]');
     await page.waitForFunction(()=>!document.querySelector('#pairing-code').value);
-    await page.click('[data-action=connectors]');
+    await page.click('[data-do=connectors]');
     await page.waitForSelector('[data-revoke]');
     assert.equal(await page.inputValue('#pairing-code'),'');
     await shot('connector-pending');
@@ -498,10 +504,15 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#create');
     await page.fill('#editor [name=username]','branch-viewer');
     await page.fill('#editor [name=password]',password);
-    await page.selectOption('#editor [name=site]','Downtown');
+    assert.equal(await page.inputValue('#editor [name=access]'),'none');
+    await page.selectOption('#editor [name="site:Downtown"]','read');
+    await shot('add-administrator');
+    await page.selectOption('#editor [name=access]','read');
+    assert(await page.isHidden('#editor .grants-editor'));
+    await page.selectOption('#editor [name=access]','none');
     await page.click('#apply');
     await page.locator('#people-list tr',{hasText:'branch-viewer'}).waitFor();
-    assert.match(await page.locator('#people-list tr',{hasText:'branch-viewer'}).innerText(),/Dashboard access[\s\S]*Downtown/);
+    assert.match(await page.locator('#people-list tr',{hasText:'branch-viewer'}).innerText(),/None[\s\S]*Downtown · Read-only/);
     await shot('people');
     await page.click('[data-page=organizations]');
     await shot('organizations');
@@ -535,7 +546,27 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('img').first().evaluate(img=>img.naturalWidth > 0));
     await shot('file');
     await page.click('#demo');
-    // Sign-in lands on Monitoring once devices exist: switch issues and top talkers.
+    // With more than one organization, sign-in lands on the list of organizations.
+    await page.waitForSelector('#directory .org-table tbody tr');
+    assert.equal(await page.innerText('#title'),'Organizations');
+    assert.equal(await page.locator('#directory .org-table tbody tr').count(),3);
+    assert.match(await page.locator('#directory tr',{hasText:'Residential'}).innerText(),/Needs attention[\s\S]*Residential/);
+    await shot('organizations-list');
+    // The current organization opens its overview: every site with its health.
+    await page.click('#directory [data-org="demo"].org-link');
+    await page.waitForSelector('#directory .org-link[data-site="Central DC"]');
+    assert.equal(await page.locator('#directory .org-table tbody tr').count(),3);
+    assert.equal(await page.innerText('#site-name'),'Choose a site');
+    await shot('organization-overview');
+    await page.click('nav [data-page=inventory]');
+    assert.equal(await page.locator('#list tbody tr').count(),14);
+    await shot('inventory');
+    // Opening a site scopes every site page to it.
+    await page.click('nav [data-page=locations]');
+    await page.click('#directory .org-link[data-site="Central DC"]');
+    assert.equal(await page.innerText('#site-name'),'Central DC');
+    await page.click('nav [data-page=monitoring]');
+    // Monitoring: switch issues and top talkers at the chosen site.
     await page.waitForSelector('#monitoring-view:not([hidden]) .issue-list');
     assert.match(await page.innerText('#monitoring-view .health-state strong'),/critical issue/);
     assert(await page.locator('#monitoring-view .issue-list > li').count() >= 5);
@@ -551,8 +582,8 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=dashboard]');
     await page.waitForSelector('.bars button');
     assert(await page.isHidden('#add'));
-    assert.match(await page.locator('[data-filter=connected] small').innerText(),/458/);
-    assert.equal(await page.locator('#list tbody tr').count(),14);
+    assert.match(await page.locator('[data-filter=connected] small').innerText(),/258/);
+    assert.equal(await page.locator('#list tbody tr').count(),7);
     assert.equal(await page.locator('#metrics svg').count(),0);
     assert.equal(await page.locator('#metrics .metric').count(),4);
     await shot('overview');
@@ -571,10 +602,12 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=dashboard]');
     await page.click('#choose-org');
     assert.equal(await page.locator('#scope-results button').count(),3);
-    assert(await page.isHidden('#scope-directory'));
+    assert.match(await page.innerText('#scope-directory'),/All organizations/);
     // A simulated UniFi site: one console reports its gateway, switches, ports and APs.
     await page.click('#scope-results [data-scope-id="homes"]');
     await page.waitForSelector('#scope-picker',{state:'hidden'});
+    // Another organization opens at its overview. Its one site opens from there.
+    await page.click('#directory .org-link[data-site="Lake house"]');
     // The console plus its two UniFi switches, each a device of its own.
     assert.equal(await page.locator('#list tbody tr').count(),3);
     await page.locator('#list tbody tr',{hasText:'office-switch'}).click();
@@ -598,11 +631,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.keyboard.press('Enter');
     assert.equal(await page.innerText('#site-name'),'East DC');
     assert.equal(await page.innerText('#count'),'4');
-    await chooseScope('site','');
+    // Site pages have no all-sites view. The organization overview covers every site.
+    assert.equal(await page.locator('#site option:not([hidden])').count(),3);
     await page.click('#menu');
     assert(await page.isVisible('#tenant'));
     await chooseScope('site','Central DC');
-    await page.selectOption('#site','');
     await page.click('#menu');
     await shot('dashboard');
     await page.click('#chart-type');
@@ -689,8 +722,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('wall');
     await page.click('[data-wall]');
     await page.click('nav [data-page=diagram]');
-    await chooseScope('site','');
-    assert.equal(await page.locator('.site-pick').count(),3);
+    assert.equal(await page.locator('.topo-world .tnode[data-device]').count(),7);
     await page.click('nav [data-page=settings]');
     await page.waitForSelector('#settings-view .update-steps');
     assert.match(await page.locator('#settings-view > .view-note').textContent(),/Simulated update status/);
@@ -717,9 +749,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-settings-tab=updates]');
     await page.click('nav [data-page=wireless]');
     await inventoryFits();
-    assert.equal(await page.locator('#list tbody tr').count(),2);
+    assert.equal(await page.locator('#list tbody tr').count(),1);
     await shot('wireless');
-    await page.click('[data-device="12"]');
+    await page.click('#list [data-device="12"]');
     await page.waitForSelector('.radio-summary');
     assert.equal(await page.locator('.radio-summary strong').first().innerText(),'7');
     assert.equal(await page.locator('#inspection td .unjoined').count(),1);
@@ -762,7 +794,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#detail').isVisible());
     await page.keyboard.press('Escape');
     await page.click('#wireless-tabs [data-page=aps]');
-    assert.equal(await page.locator('#list tbody tr').count(),9);
+    assert.equal(await page.locator('#list tbody tr').count(),8);
     await shot('access-points');
     await page.click('#list [data-controller="12"][data-ap="ap-1"]');
     await page.getByText('dc1-ap-atrium',{exact:true}).and(page.locator('#ap-title')).waitFor();
@@ -788,6 +820,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#ap-radios .no-reading').waitFor();
     await page.keyboard.press('Escape');
     await chooseScope('tenant','north');
+    await page.click('nav [data-page=inventory]');
     assert.equal(await page.locator('#list tbody tr').count(),4);
     // Simulated HPE Aruba switches: the model's port mix fills the face, uplinks are SFP.
     await page.click('#list tbody tr:has-text("north-cx-01")');
@@ -806,17 +839,16 @@ with tempfile.TemporaryDirectory() as folder:
     await chooseScope('tenant','demo');
     await page.click('[data-page=locations]');
     await shot('sites');
-    await page.click('[data-action=open][data-entry="1"]');
+    await page.click('#directory .org-link[data-site="East DC"]');
     assert.equal(await page.locator('#list tbody tr').count(),4);
-    await chooseScope('site','');
     await page.click('[data-page=dashboard]');
     await page.selectOption('#range','168');
     await page.locator('.bars button').first().focus();
     assert.match(await page.locator('#readout').innerText(),/online/);
     await page.selectOption('#range','1');
     await page.click('[data-filter=attention]');
-    assert.equal(await page.locator('#list tbody tr').count(),3);
-    assert.equal(await page.evaluate(()=>location.hash),'#/devices?org=demo&state=attention');
+    assert.equal(await page.locator('#list tbody tr').count(),1);
+    assert.equal(await page.evaluate(()=>location.hash),'#/devices?org=demo&site=East+DC&state=attention');
     await page.locator('#list tbody tr').first().locator('td').nth(3).click();
     await page.waitForSelector('#detail[open]');
     assert.match(await page.evaluate(()=>location.hash),/&device=/);
@@ -827,9 +859,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#list tbody tr');
     assert.equal(await page.locator('#title').innerText(),'Devices');
     assert.equal(await page.locator('#state').inputValue(),'attention');
-    assert.equal(await page.locator('#list tbody tr').count(),3);
+    assert.equal(await page.inputValue('#site'),'East DC');
+    assert.equal(await page.locator('#list tbody tr').count(),1);
+    await chooseScope('site','Central DC');
     await page.click('[data-page=dashboard]');
-    await page.click('[data-device="0"]');
+    await page.click('#list [data-device="0"]');
     await page.waitForSelector('#ports button');
     assert.equal(await page.locator('#ports button').count(),54);
     assert.equal(await page.locator('#ports .wide button').count(),6);
@@ -938,6 +972,8 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('peer');
     await page.click('#peer-lookup');
     assert.match(await page.innerText('#route-output'),/192.0.2.0\/24/);
+    // dc2-core-01 is at East DC, so the routing page follows that site.
+    await chooseScope('site','East DC');
     await page.selectOption('#route-device','6');
     await page.click('#route-edit');
     await page.fill('#config-fields [name=network]','198.51.100.2/24');
@@ -958,6 +994,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-close');
     await page.click('#detail [data-close]');
     await page.setViewportSize({width:1376,height:816});
+    await chooseScope('site','Central DC');
     await page.click('[data-page=wizards]');
     await page.click('#vpc-open');
     await page.waitForSelector('#vpc-pair:visible');
@@ -1036,15 +1073,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#port-list tbody tr').count(),6);
     await page.click('#detail [data-close]');
     // Discovered devices: two reports of one switch make one candidate, conflicts need review.
-    await chooseScope('site','');
+    await chooseScope('site','Lab');
     await page.click('nav [data-page=devices]');
     await page.click('#device-tabs [data-page=discovered]');
     const found=page.locator('#discovered-view tbody tr');
-    assert.equal(await found.filter({hasText:'idf-3-sw'}).count(),1);
-    assert.match(await found.filter({hasText:'idf-3-sw'}).innerText(),/Not managed[\s\S]*dc2-core-01 Gi1\/0\/40, dc2-core-02 Gi1\/0\/40/);
-    assert.match(await found.filter({hasText:'rack-mgmt-sw'}).innerText(),/Needs review/);
+    await found.first().waitFor();
     assert.match(await found.filter({hasText:'dc1-leaf-01.lab'}).innerText(),/Needs review/);
     assert.match(await found.filter({hasText:'lab-tor-old'}).innerText(),/Expired/);
+    await chooseScope('site','Central DC');
+    assert.match(await found.filter({hasText:'rack-mgmt-sw'}).innerText(),/Needs review/);
+    await found.filter({hasText:'rack-mgmt-sw'}).locator('[data-review]').click();
+    assert.match(await page.innerText('#discovered-body'),/Resolve the conflict/);
+    await page.click('#discovered-review [data-close]');
+    await chooseScope('site','East DC');
+    assert.equal(await found.filter({hasText:'idf-3-sw'}).count(),1);
+    assert.match(await found.filter({hasText:'idf-3-sw'}).innerText(),/Not managed[\s\S]*dc2-core-01 Gi1\/0\/40, dc2-core-02 Gi1\/0\/40/);
     await shot('discovered');
     // A simulated connector scan lists identified switches. Adopting needs the server.
     const scanned=page.locator('#discovered-view .scans tbody tr');
@@ -1052,9 +1095,6 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await scanned.filter({hasText:'10.20.0.31'}).innerText(),/east-idf-31[\s\S]*Ready to adopt/);
     assert.match(await scanned.filter({hasText:'10.20.0.40'}).innerText(),/Not identified/);
     assert.equal(await page.locator('#new-scan, [data-adopt]').count(),0);
-    await found.filter({hasText:'rack-mgmt-sw'}).locator('[data-review]').click();
-    assert.match(await page.innerText('#discovered-body'),/Resolve the conflict/);
-    await page.click('#discovered-review [data-close]');
     await found.filter({hasText:'idf-3-sw'}).locator('[data-review]').click();
     await page.click('#discovered-add');
     assert.equal(await page.inputValue('#enroll [name=address]'),'192.0.2.40');
@@ -1070,12 +1110,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.tlink.found').count(),2);
     await shot('diagram-discovered');
     // Wireless clients from every authorized controller, with search and the shared client panel.
-    await chooseScope('site','');
+    await chooseScope('site','Central DC');
     await page.click('nav [data-page=wireless]');
     await page.click('#wireless-tabs [data-page=clients]');
     assert.equal(await page.getAttribute('nav [data-page=wireless]','aria-current'),'page');
     await page.waitForSelector('#clients-view .wclient-list tbody tr');
-    assert.match(await page.innerText('#clients-view .wclient-meta'),/2 of 2 controllers reporting/);
+    assert.match(await page.innerText('#clients-view .wclient-meta'),/1 of 1 controller reporting/);
     await page.fill('#wclient-search','ipad');
     assert(await page.locator('#clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/ipad/i.test(r.innerText))));
     await shot('wireless-clients');
@@ -1093,7 +1133,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.keyboard.press('Control+k');
     await page.fill('#query','dashboard');
     await page.keyboard.press('Enter');
-    await chooseScope('site','');
+    await chooseScope('site','Central DC');
     await page.locator('#title').click();
     for (const width of [1024,901,805,390,320]) {
       await page.setViewportSize({width,height:844});

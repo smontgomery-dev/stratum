@@ -62,10 +62,14 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
+const titles = {monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',aoscx:'HPE Aruba AOS-CX',aoss:'HPE Aruba AOS-S',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
-const directoryPages = ['organizations','locations','members'];
+const directoryPages = ['organizations','locations','members','site'];
+// Organization pages cover every site, like an organization menu. Every other page
+// works on the one site chosen at the top of the sidebar.
+const orgPages = ['organizations','locations','health','inventory','firmware','members','audit','settings','events'];
+const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
@@ -82,6 +86,19 @@ function setHash(hash,push=false) {
 const refreshEvery = 15000;
 let lastSync = 0, failures = 0, nextRefresh = 0;
 let tenant = location.protocol === 'file:' ? '' : readRoute().org || sessionStorage.getItem('stratum.org') || '';
+// The site chosen for site pages. It is kept per organization and sent to the server,
+// which uses it for accounts that only have access to some sites.
+const siteKey = () => 'stratum.site.' + (tenant || 'demo');
+let siteChoice = readRoute().site || sessionStorage.getItem(siteKey()) || '';
+function pickSite(name) {
+  const names = locations.map(s=>s.name);
+  if (currentUser.sites) return currentUser.scope;
+  return [name,siteChoice,sessionStorage.getItem(siteKey())].find(n=>n && names.includes(n)) || names[0] || '';
+}
+function chooseSite(name) {
+  siteChoice = name;
+  try { sessionStorage.setItem(siteKey(),name) } catch {}
+}
 const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending'};
 let devices = [], admin = false, enrollmentEnabled = false, events = [], page = 'dashboard', selected = '';
 let offset = 0, sort = -1, ascending = true, epoch = 0, graphId = 0, detailId = 0;
@@ -104,6 +121,7 @@ async function api(path, data, signal) {
     method:'POST', headers:{'Content-Type':'application/json','X-Stratum':'1'}, body:JSON.stringify(data)
   } : {};
   if (tenant) options.headers = {...options.headers,'X-Stratum-Organization':tenant};
+  if (siteChoice) options.headers = {...options.headers,'X-Stratum-Site':encodeURIComponent(siteChoice)};
   let r;
   try {
     r = await fetch('./' + path, {...options, signal:signal || AbortSignal.timeout(15000)});
@@ -219,17 +237,21 @@ function showConsole(result) {
   platformAdmin = !!currentUser.platform_admin;
   tenant = currentUser.tenant || '';
   locations = result.sites || [];
-  document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
-  $('settings-nav').hidden = !accessible('settings');
   admin = result.user.role === 'admin';
+  document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
   $('vpc-open').hidden = !admin && location.protocol!=='file:';
   enrollmentEnabled = result.enrollment_enabled;
   $('access').hidden = true;
   $('shell').hidden = false;
   $('identity').textContent = result.user.name;
   $('avatar').textContent = result.user.name.slice(0,2).toUpperCase();
-  $('role').textContent = platformAdmin ? 'Platform admin' : admin ? currentUser.scope ? 'Site admin' : 'Org admin' : 'Viewer';
+  $('role').textContent = roleName();
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
+  // Each menu item shows only when the account may open it. A group with nothing left is hidden.
+  document.querySelectorAll('nav button[data-page]').forEach(b=>b.hidden=!accessible(b.dataset.page));
+  document.querySelectorAll('nav .nav-group').forEach(g=>g.hidden=![...g.querySelectorAll('button[data-page]')].some(b=>!b.hidden));
+  const orgs = currentUser.organizations.filter(o=>o.access!=='none').length;
+  $('org-count').textContent = orgs > 1 ? orgs : '';
   // A More list with nothing the user may open is left out, and lists remember being open.
   document.querySelectorAll('.nav-more').forEach(more=>{
     more.hidden = ![...more.querySelectorAll('button')].some(b=>!b.hidden);
@@ -241,16 +263,25 @@ function showConsole(result) {
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
   applyRoute();
 }
+function roleName() {
+  if (platformAdmin) return 'Platform admin';
+  if (currentUser.access === 'full') return 'Org admin';
+  if (currentUser.access === 'read') return 'Org read-only';
+  return {full:'Site admin',read:'Site read-only',monitor:'Site monitor-only'}[currentUser.privilege] || 'Viewer';
+}
 function setDevices(data) {
   devices = data;
   $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
   $('tenant').value = currentUser.tenant;
   const sites = locations.map(s=>s.name);
   $('site-count').textContent = sites.length;
-  const site = $('site').value;
-  $('site').replaceChildren(...sites.map(s=>new Option(s,s)));
-  if (!currentUser.scope) $('site').prepend(new Option('All sites',''));
-  $('site').value = currentUser.scope || (sites.includes(site) ? site : '');
+  // There is no all-sites view on site pages. Organization pages use the hidden
+  // organization-wide entry, so every page reads one value for its scope.
+  const whole = new Option('Organization-wide','');
+  whole.hidden = true;
+  $('site').replaceChildren(whole,...sites.map(s=>new Option(s,s)));
+  $('site').value = orgPage(page) ? '' : pickSite($('site').value);
+  $('site-heading').textContent = 'Site' + ($('site').value ? ' · ' + $('site').value : '');
   $('sites').replaceChildren(...sites.map(s => new Option(s,s)));
   $('count').textContent = scoped().length;
   lastSync = Date.now();
@@ -581,8 +612,15 @@ function navigate(next,filter='',view={}) {
   sort = Number.isInteger(view.sort) ? view.sort : -1;
   ascending = view.ascending ?? true;
   $('search').value = view.query || '';
-  $('site').disabled = page === 'audit' || directoryPages.includes(page);
+  if (orgPage(page)) {
+    $('site').value = '';
+    $('site').disabled = true;
+  } else {
+    $('site').disabled = false;
+    $('site').value = pickSite($('site').value);
+  }
   $('site').parentElement.hidden = $('site').disabled;
+  $('site-heading').textContent = 'Site' + ($('site').value ? ' · ' + $('site').value : '');
   const section = page==='aps' || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
@@ -643,9 +681,12 @@ function applyRoute(route=readRoute()) {
   try {
     // Sign-in lands on Monitoring (what the switches raised, who uses the most traffic)
     // once a device exists. Before that, the dashboard shows the first-switch steps.
+    // Accounts with more than one organization start at the list of organizations.
     const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page :
+      !route.page && currentUser.organizations.filter(o=>o.access!=='none').length > 1 ? 'organizations' :
       devices.length ? 'monitoring' : 'dashboard';
-    $('site').value = currentUser.scope || (Array.from($('site').options).some(o=>o.value===route.site) ? route.site : '');
+    if (route.site && locations.some(s=>s.name===route.site)) chooseSite(route.site);
+    $('site').value = orgPage(target) ? '' : pickSite(route.site);
     $('count').textContent = scoped().length;
     const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;
     monitor.wall(target==='noc' && route.wall==='1');
@@ -1064,6 +1105,10 @@ $('add').onclick = $('first').onclick = () => enroll();
 $('reload').onclick = sync;
 $('range').onchange = activity;
 $('site').onchange = () => {
+  if ($('site').value) chooseSite($('site').value);
+  $('site-heading').textContent = 'Site' + ($('site').value ? ' · ' + $('site').value : '');
+  // Accounts with access to some sites only get each site's data from the server.
+  if (currentUser.sites && $('site').value !== currentUser.scope) { writeRoute(); return sync() }
   offset = 0;
   $('count').textContent = scoped().length;
   render();
@@ -1159,6 +1204,11 @@ function activeOrganization() {
   return currentUser.organizations.find(o=>o.id===currentUser.tenant);
 }
 function accessible(next) {
+  const wholeOrg = platformAdmin || currentUser.access !== 'none';
+  // The list of organizations shows when there is more than one to choose from.
+  if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
+  if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
+  if (['wired','clients'].includes(next) && currentUser.monitor_only) return false;
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;
   if (next==='alerts') return admin;
@@ -1169,7 +1219,7 @@ function accessible(next) {
   if (next==='settings') return (platformAdmin && currentUser.tenant==='default') || location.protocol==='file:';
   // Administrators manage the people inside their own scope. Organizations stay with platform administrators.
   if (next==='members') return admin;
-  return next!=='organizations' || platformAdmin;
+  return true;
 }
 // The sidebar and the compact header share the same authorized inventory and route.
 const scopePicker=(()=>{
@@ -1185,8 +1235,8 @@ const scopePicker=(()=>{
   }
   function draw() {
     const term=query.value.trim().toLowerCase();
-    const active=sites?currentUser.scope || $('site').value:tenant;
-    const options=sites?(currentUser.scope?locations:[{name:'',location:''},...locations]):currentUser.organizations;
+    const active=sites?($('site').disabled?'':$('site').value):tenant;
+    const options=sites?locations:currentUser.organizations;
     const bySite=new Map();
     if (sites) for (const d of devices) {
       if (!bySite.has(d.site)) bySite.set(d.site,[]);
@@ -1196,7 +1246,11 @@ const scopePicker=(()=>{
       const name=row.name || 'All sites', id=sites?row.name:row.id;
       if (![name,row.location].join(' ').toLowerCase().includes(term)) return '';
       let sub='',mark=icon('building');
-      if (sites) {
+      if (sites && currentUser.sites && id!==currentUser.scope) {
+        // Other granted sites load when chosen.
+        sub=[row.location,'Site access'].filter(Boolean).join(' · ');
+        mark=icon('pin');
+      } else if (sites) {
         const local=id?bySite.get(id)||[]:devices;
         const issues=local.filter(d=>['error','partial','stale'].includes(status(d))).length;
         const down=row.remote && !row.connected;
@@ -1220,7 +1274,7 @@ const scopePicker=(()=>{
   }
   function refresh() {
     const org=activeOrganization()?.name || 'Organization';
-    const site=currentUser.scope || ($('site').disabled?'Choose a site':$('site').value || 'All sites');
+    const site=$('site').disabled?'Choose a site':$('site').value || 'No sites yet';
     for (const [button,label,value,title] of [[orgButton,$('org-name'),org,'Organization'],[siteButton,$('site-name'),site,'Site']]) {
       label.textContent=value;
       button.title=title+' · '+value;
@@ -1238,8 +1292,8 @@ const scopePicker=(()=>{
       t.tabIndex=active?0:-1;
       if (active) $('scope-panel').setAttribute('aria-labelledby',t.id);
     });
-    directory.hidden=!sites && !platformAdmin;
-    directory.innerHTML=icon('configure')+(sites?(admin&&!currentUser.scope?'Manage sites':'View sites'):'Manage organizations')+icon('arrow');
+    directory.hidden=!accessible(sites?'locations':'organizations');
+    directory.innerHTML=icon('configure')+(sites?'Organization overview':'All organizations')+icon('arrow');
     query.value='';
     query.placeholder=sites?'Find a site or location':'Find an organization';
     query.setAttribute('aria-label',query.placeholder);
@@ -1284,17 +1338,23 @@ const scopePicker=(()=>{
     dialog.close();
     closeMenu();
     if (!sites) return switchTenant(id);
+    chooseSite(id);
+    // Choosing a site from an organization page opens that site, as a network does.
+    if ($('site').disabled) {
+      if (currentUser.sites && id!==currentUser.scope) { setHash('#/dashboard'); return sync() }
+      return navigate('dashboard');
+    }
     $('site').value=id;
-    if ($('site').disabled) navigate('dashboard');
-    else $('site').onchange();
+    $('site').onchange();
   };
   addEventListener('resize',position);
   return {refresh};
 })();
 
 function switchTenant(id,keepRoute=false) {
-  // Choosing another organization starts at its dashboard. A followed link keeps its page and filters.
-  if (!keepRoute) setHash('#/dashboard?org=' + encodeURIComponent(id));
+  // Choosing another organization opens its overview. A followed link keeps its page and filters.
+  if (!keepRoute) setHash('#/locations?org=' + encodeURIComponent(id));
+  siteChoice = '';
   if (location.protocol==='file:') {
     epoch++;
     connectorDetail.clear();
@@ -1306,65 +1366,151 @@ function switchTenant(id,keepRoute=false) {
   location.reload();
 }
 $('tenant').onchange = () => switchTenant($('tenant').value);
-function drawDirectory() {
-  const isSites = page === 'locations';
-  const isOrgs = page === 'organizations';
-  const org = activeOrganization();
-  if (page==='members') return drawPeople();
-  const entries = isSites ? locations : isOrgs ? currentUser.organizations : members;
-  const description = isSites ? 'Locations in ' + org.name :
-    isOrgs ? 'Separate customer inventories, networks and access' :
-    'Accounts assigned to ' + org.name + '. Platform administrators have access to every organization.';
-  const canEdit = isSites ? admin && !currentUser.scope : platformAdmin;
-  $('create').hidden = !canEdit;
-  $('create').innerHTML = icon('plus')+(isSites ? 'Add site' : isOrgs ? 'Add organization' : 'Assign access');
-  $('create').onclick = () => isSites ? editSite() : isOrgs ? editOrg() : editMember();
-  const grid = entries.map((row,i) => {
-    const name = escapeText(row.name || row.username);
-    const action = (key,title) => `<button data-entry="${i}" data-action="${key}">${title}${['open','switch'].includes(key)?icon('arrow'):''}</button>`;
-    const art = isSites || isOrgs ? illustration(isSites ? 'location' : 'building') : '';
-    const mark = isSites || isOrgs ? '' : icon('user');
-    let body, actions;
-    if (isSites) {
-      const local = devices.filter(d=>d.site===row.name);
-      const online = local.filter(d=>status(d)==='online').length;
-      const issues = local.filter(d=>['stale','error','partial'].includes(status(d))).length;
-      const summary = [[local.length,'Devices'],[online,'Online'],[issues,'Attention']];
-      body = `<p>${escapeText(row.location || 'Location unspecified')}</p>
-        <div class="site-stats">${summary.map(([count,label])=>`<div><strong>${count}</strong><small>${label}</small></div>`).join('')}</div>
-        ${admin ? '<p class="network">'+escapeText(row.networks || 'No site-specific network')+'</p>' : ''}`;
-      if (row.remote) body += '<p class="badge '+(row.connected?'online':'stale')+'">'+(row.connected ? 'Remote · '+row.connected+' connected' : 'Remote · waiting for connection')+'</p>';
-      actions = action('open','View devices') + action('diagram','Diagram') + (admin ? action('people','People') : '') + (platformAdmin ? action('connectors','Connectors') : '') + (canEdit ? action('edit','Edit') + (!local.length && !row.remote ? action('remove','Remove') : '') : '');
-    } else if (isOrgs) {
-      body = '<p>Collector · '+escapeText(row.collector)+'</p><p class="network">'+escapeText(row.networks || 'No delegated networks')+'</p>';
-      actions = row.id === org.id ? '<span class="badge online">Active</span>'+action('edit','Edit')+action('access','Access') : action('switch','Switch organization');
-    } else {
-      return '';
-    }
-    return `<article class="panel entry ${art?'illustrated':''}">${art}<h2>${mark}${name}</h2>${body}<div class="actions">${actions}</div></article>`;
-  });
-  $('directory').innerHTML = '<p>'+escapeText(description)+'</p>'+(grid.length
-    ? '<div class="directory-grid">'+grid.join('')+'</div>'
-    : '<div class="panel">'+empty(isSites?'pin':'user',isSites?'No sites yet':'No delegated accounts',
-      !canEdit ? 'Ask your administrator for access.' : isSites ? 'Add a site to organize devices at this location.' : 'Assign an administrator or viewer to the organization or one site.')+'</div>');
+// Organization pages, after the organization menu of a cloud dashboard: the list of
+// organizations, the organization overview with every site, and the site's own settings.
+let orgSummary = null, orgSummaryAt = 0, siteQuery = '';
+const statusWords = {online:'Online',attention:'Needs attention',offline:'Offline',pending:'Awaiting data',empty:'No devices'};
+const statusTone = {online:'online',attention:'partial',offline:'error',pending:'pending',empty:'stale'};
+function statusBadge(key) {
+  return `<span class="badge ${statusTone[key]}">${statusWords[key]}</span>`;
+}
+function tagChips(tags) {
+  const list = (Array.isArray(tags) ? tags : String(tags || '').split(/\s+/)).filter(Boolean);
+  if (!list.length) return '<span class="muted">—</span>';
+  const shown = list.slice(0,3).map(t=>`<span class="tag">${escapeText(t)}</span>`).join('');
+  const more = list.length > 3 ? `<span class="tag" title="${escapeText(list.slice(3).join(', '))}">+${list.length-3}</span>` : '';
+  return '<span class="tags">'+shown+more+'</span>';
+}
+function siteState(row) {
+  const local = devices.filter(d=>d.site===row.name);
+  const online = local.filter(d=>status(d)==='online').length;
+  const issues = local.filter(d=>['partial','stale','error'].includes(status(d))).length;
+  const down = row.remote && !row.connected;
+  const state = down ? 'offline' : issues ? 'attention' : !local.length ? 'empty' : online===local.length ? 'online' : 'pending';
+  return {local,online,issues,state};
+}
+function summaryTiles(tiles) {
+  return '<div class="org-metrics panel">'+tiles.map(([label,value,tone=''])=>
+    `<div class="metric ${tone}"><span>${label}</span><strong>${formatCount(value)}</strong></div>`).join('')+'</div>';
+}
+async function drawOrganizations() {
+  $('create').hidden = !platformAdmin;
+  $('create').innerHTML = icon('plus')+'Add organization';
+  $('create').onclick = () => editOrg();
+  if (!orgSummary || Date.now()-orgSummaryAt > refreshEvery) {
+    try { orgSummary = await api('organizations/overview') || [] }
+    catch (err) { orgSummary = null; $('directory').innerHTML = '<div class="panel">'+empty('building','Organizations unavailable',err.message)+'</div>'; return }
+    orgSummaryAt = Date.now();
+    if (page !== 'organizations') return;
+  }
+  const rows = orgSummary;
+  const sum = key => rows.reduce((n,r)=>n+(r[key]||0),0);
+  const body = rows.length ? table(['Status','Organization','Sites','Devices','Online','Attention','Offline','Connectors','Firmware','Administrators','Tags',''],
+    rows.map(r=>[
+      statusBadge(r.status),
+      `<button class="org-link" data-org="${escapeText(r.id)}">${icon('building')}<span>${escapeText(r.name)}</span></button>`+
+        (r.id===tenant ? ' <span class="tag current">Current</span>' : ''),
+      formatCount(r.sites), formatCount(r.devices), formatCount(r.online), formatCount(r.attention), formatCount(r.offline),
+      r.connectors ? `${formatCount(r.connected)} of ${formatCount(r.connectors)}` : '—',
+      r.firmware_mismatch ? `<span class="badge partial">${formatCount(r.firmware_mismatch)} off target</span>` : '<span class="muted">On target</span>',
+      formatCount(r.people), tagChips(r.tags),
+      `<span class="row-actions"><button data-org="${escapeText(r.id)}">Open${icon('arrow')}</button>`+
+        (platformAdmin && r.id===tenant ? '<button data-org-edit>Edit</button>' : '')+'</span>'
+    ])) : empty('building','No organizations','Ask a platform administrator for access.');
+  $('directory').innerHTML = `<p>Every organization you can open, with the health of its sites and devices. Open one to work in it.</p>`+
+    summaryTiles([['Organizations',rows.length],['Sites',sum('sites')],['Devices',sum('devices')],['Online',sum('online'),'online'],
+      ['Needs attention',sum('attention')+sum('offline'),'attention']])+
+    `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Organizations</h2><span>${formatCount(rows.length)}</span></div></div>${body}</section>`;
   $('directory').onclick = e => {
-    const button = e.target.closest('button[data-entry]');
+    if (e.target.closest('[data-org-edit]')) return editOrg(activeOrganization());
+    const id = e.target.closest('[data-org]')?.dataset.org;
+    if (id) id===tenant ? navigate(accessible('locations') ? 'locations' : 'dashboard') : switchTenant(id);
+  };
+}
+function drawOrgOverview() {
+  const org = activeOrganization();
+  const canEdit = admin && !currentUser.scope;
+  $('create').hidden = !canEdit;
+  $('create').innerHTML = icon('plus')+'Create site';
+  $('create').onclick = () => editSite();
+  const q = siteQuery.trim().toLowerCase();
+  const health = new Map(locations.map(s=>[s.name,siteState(s)]));
+  const rows = locations.filter(s=>!q || [s.name,s.location,s.tags].join(' ').toLowerCase().includes(q));
+  const all = [...health.values()];
+  const total = key => all.reduce((n,h)=>n+h[key],0);
+  const body = rows.length ? table(['Status','Site','Location','Tags','Devices','Online','Attention','Connector',''],rows.map(s=>{
+    const h = health.get(s.name);
+    const connector = s.remote ? (s.connected ? `<span class="badge online">${s.connected} connected</span>` : '<span class="badge stale">Waiting</span>') : '<span class="muted">Local worker</span>';
+    const actions = [`<button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>`];
+    if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
+    if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`);
+    if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
+    return [statusBadge(h.state),
+      `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${icon('pin')}<span>${escapeText(s.name)}</span></button>`,
+      escapeText(s.location || '—'), tagChips(s.tags), formatCount(h.local.length), formatCount(h.online), formatCount(h.issues), connector,
+      `<span class="row-actions">${actions.join('')}</span>`];
+  })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
+    locations.length ? 'Try another name, location or tag.' : canEdit ? 'Create a site for each location you monitor.' : 'Ask your administrator to create a site.');
+  const focused = document.activeElement?.id === 'site-search';
+  $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
+    summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
+      ['Needs attention',total('issues'),'attention'],['Connectors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
+    `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites</h2><span>${formatCount(rows.length)} of ${formatCount(locations.length)}</span></div>
+      <div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${body}</section>`;
+  $('site-search').value = siteQuery;
+  if (focused) { $('site-search').focus(); $('site-search').setSelectionRange(siteQuery.length,siteQuery.length) }
+  $('site-search').oninput = e => { siteQuery = e.target.value; drawOrgOverview() };
+  $('directory').onclick = e => {
+    const button = e.target.closest('button[data-site]');
     if (!button) return;
-    const row = entries[button.dataset.entry];
-    switch (button.dataset.action) {
-      case 'open': $('site').value=row.name; $('site').onchange(); navigate('devices');break;
-      case 'diagram': $('site').value=row.name; $('count').textContent=scoped().length; navigate('diagram');break;
-      case 'connectors': manageConnectors(row);break;
-      case 'access': navigate('members');break;
-      case 'people': peopleSite=row.name; navigate('members');break;
-      case 'switch': switchTenant(row.id);break;
-      case 'edit': isSites ? editSite(row) : isOrgs ? editOrg(row) : editMember(row);break;
-      case 'remove': editor('Remove site', 'Remove '+row.name+' from '+org.name+'? Only sites without devices or assigned accounts can be removed.',
-        '',()=>api('sites/remove',{name:row.name}),'Remove site');break;
-      case 'revoke': editor('Revoke access', 'Remove '+row.username+' from '+org.name+' and end their current sessions?',
-        '',()=>api('members/revoke?username='+encodeURIComponent(row.username),{}),'Revoke access');break;
+    const row = locations.find(s=>s.name===button.dataset.site);
+    switch (button.dataset.do) {
+      case 'open': chooseSite(row.name); navigate('dashboard'); break;
+      case 'edit': editSite(row); break;
+      case 'connectors': manageConnectors(row); break;
+      case 'remove': editor('Remove site','Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
+        '',()=>api('sites/remove',{name:row.name}),'Remove site'); break;
     }
   };
+}
+function drawSiteSettings() {
+  const name = $('site').value;
+  const row = locations.find(s=>s.name===name);
+  const canEdit = admin && !currentUser.scope;
+  $('create').hidden = !canEdit || !row;
+  $('create').innerHTML = icon('configure')+'Edit site';
+  $('create').onclick = () => editSite(row);
+  if (!row) {
+    $('directory').innerHTML = '<div class="panel">'+empty('pin','No site chosen','Create a site from the organization overview first.')+'</div>';
+    return;
+  }
+  const h = siteState(row);
+  const facts = [['Name',escapeText(row.name)],['Location',escapeText(row.location || '—')],['Tags',tagChips(row.tags)],
+    ['Organization',escapeText(activeOrganization().name)],
+    ['Management networks',escapeText(row.networks ?? '') || (admin ? '<span class="muted">Organization networks</span>' : '<span class="muted">Shown to administrators</span>')],
+    ['Collection',row.remote ? (row.connected ? row.connected+' connector'+(row.connected===1?'':'s')+' connected' : 'Waiting for a site connector') : 'Local polling worker'],
+    ['Devices',`${formatCount(h.local.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
+    ['Your access',escapeText(roleName())]];
+  const links = [['dashboard','Dashboard'],['devices','Devices'],['diagram','Network diagram']];
+  if (accessible('members')) links.push(['members','Administrators']);
+  $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another at the top of the sidebar.</p>
+    <section class="panel site-settings"><div class="panel-title"><h2>${icon('pin')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
+      <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+      <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
+        ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button>' : ''}</div></section>`;
+  $('directory').onclick = e => {
+    const go = e.target.closest('[data-go]')?.dataset.go;
+    if (!go) return;
+    if (go==='connectors') return manageConnectors(row);
+    if (go==='members') peopleSite = row.name;
+    navigate(go);
+  };
+}
+function drawDirectory() {
+  if (page==='members') return drawPeople();
+  if (page==='organizations') return drawOrganizations();
+  if (page==='site') return drawSiteSettings();
+  return drawOrgOverview();
 }
 
 // Suggest branch-02 after branch-01, or name-2 after name, skipping names in use.
@@ -1629,69 +1775,90 @@ function editOrg(row) {
     },row?'Save changes':'Create and open');
 }
 function editSite(row) {
-  editor(row?'Edit site':'Add site',activeOrganization().name,
+  // Creating a site can start from an existing one's alert rules, like cloning a network.
+  const copy = row ? '' : dropdown('Copy alert rules from','copy_alerts',[['','Start empty'],...locations.map(s=>[s.name,s.name])],'')+
+    '<small>The new site starts with the same alert rules and channels.</small>';
+  editor(row?'Edit site':'Create site',activeOrganization().name,
     field('Site name','name',row?.name,'required maxlength="80"')+
     field('Location','location',row?.location,'maxlength="160" placeholder="City, building or campus"')+
+    field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
+    '<small>Group sites with short words. People can be given access to every site with a tag.</small>'+
     field('Management networks','networks',row?.networks,'placeholder="Optional IPv4 CIDRs"')+
-    '<small>Site admins can enroll only within these networks. Leave blank for organization-level enrollment.</small>',
+    '<small>Site admins can enroll only within these networks. Leave blank for organization-level enrollment.</small>'+copy,
     async data=>{
+      if (!data.copy_alerts) delete data.copy_alerts;
       await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),data);
-    });
+      if (!row || siteChoice===row.name) chooseSite(data.name);
+    },row?'Save':'Create site');
 }
-// People and access. Three levels, each limited to what the signed-in administrator may grant:
-// organization admins manage everyone, site admins grant read-only dashboard access to their site.
+// Administrators. Organization access is Full, Read-only or None. With None, a person
+// gets privileges on chosen sites, or on every site carrying a tag. Each administrator
+// grants only within their own access; the server checks every change again.
 let peopleSite = '', peopleQuery = '';
 const accessLevels = {
-  org:['Organization admin','Manages sites, devices and people in this organization.'],
-  site:['Site admin','Manages devices at one site and gives dashboard access there.'],
-  viewer:['Dashboard access','Read-only. Sees dashboards, devices and clients, changes nothing.']
+  full:['Organization · Full','Manages every site, device and administrator in this organization.'],
+  read:['Organization · Read-only','Sees every site in this organization and changes nothing.'],
+  none:['Site access','Only the sites listed, or the sites carrying a tag, each with its own privilege.']
 };
-const levelOf = row => row.role==='admin' ? (row.site ? 'site' : 'org') : 'viewer';
+const privilegeNames = {full:'Full',read:'Read-only',monitor:'Monitor-only'};
+const privilegeHelp = 'Full manages the site. Read-only sees everything there. Monitor-only sees device health but no client details.';
+const siteTags = () => [...new Set(locations.flatMap(s=>String(s.tags||'').split(/\s+/)).filter(Boolean))].sort();
 function delegated() {
-  // Mirrors the server rules. The server checks every change again.
-  const org = platformAdmin || !currentUser.scope;
-  return {levels: org ? ['viewer','site','org'] : ['viewer'], site: org ? null : currentUser.scope};
+  // Mirrors the server rules.
+  const org = platformAdmin || currentUser.access === 'full';
+  return org ? {access:['full','read','none'], privileges:['full','read','monitor'], site:null}
+    : {access:['none'], privileges:['read','monitor'], site:currentUser.scope};
+}
+function grantText(m) {
+  if (m.access !== 'none') return 'All sites';
+  return [...m.sites.map(g=>escapeText(g.site)+' · '+privilegeNames[g.privilege]),
+    ...m.tags.map(g=>'<span class="tag">'+escapeText(g.tag)+'</span> sites · '+privilegeNames[g.privilege])].join('<br>') || '—';
 }
 function canChange(row) {
   const rules = delegated();
   if (row.username===currentUser.name) return false;
-  return !rules.site || (row.role==='viewer' && row.site===rules.site);
+  return !rules.site || (row.access==='none' && !row.tags.length && row.sites.length===1 &&
+    row.sites[0].site===rules.site && rules.privileges.includes(row.sites[0].privilege));
+}
+function reaches(m, site) {
+  if (m.access !== 'none') return true;
+  const tags = String(locations.find(s=>s.name===site)?.tags || '').split(/\s+/);
+  return m.sites.some(g=>g.site===site) || m.tags.some(g=>tags.includes(g.tag));
 }
 function drawPeople() {
   const org = activeOrganization();
   const rules = delegated();
   const q = peopleQuery.trim().toLowerCase();
   if (peopleSite && !locations.some(s=>s.name===peopleSite)) peopleSite = '';
-  const rows = members.filter(m=>(!peopleSite || m.site===peopleSite || (!m.site && !rules.site)) &&
-    (!q || m.username.toLowerCase().includes(q)));
-  const counts = Object.fromEntries(Object.keys(accessLevels).map(k=>[k,members.filter(m=>levelOf(m)===k).length]));
+  const rows = members.filter(m=>(!peopleSite || reaches(m,peopleSite)) && (!q || m.username.toLowerCase().includes(q)));
+  const counts = Object.fromEntries(Object.keys(accessLevels).map(k=>[k,members.filter(m=>m.access===k).length]));
   $('create').hidden = false;
-  $('create').innerHTML = icon('plus')+(rules.site ? 'Give dashboard access' : 'Add person');
+  $('create').innerHTML = icon('plus')+(rules.site ? 'Give access to this site' : 'Add administrator');
   $('create').onclick = () => editMember();
   const intro = rules.site
-    ? `You manage dashboard access for ${escapeText(rules.site)}. Organization admins manage other sites and roles.`
+    ? `You manage read-only and monitor-only access to ${escapeText(rules.site)}. Organization administrators manage everything else.`
     : `People with access to ${escapeText(org.name)}. Accounts in other organizations are never listed here.`+
       (platformAdmin ? ' Platform administrators have access to every organization and are not listed.' : '');
-  const levels = Object.entries(accessLevels).filter(([k])=>!rules.site || k==='viewer' || counts[k]);
-  const table_ = rows.length ? table(['Person','Access','Scope',''],rows.map(m=>{
-    const level = levelOf(m), self = m.username===currentUser.name;
+  const levels = Object.entries(accessLevels).filter(([k])=>!rules.site || k==='none');
+  const table_ = rows.length ? table(['Person','Organization access','Sites',''],rows.map(m=>{
+    const self = m.username===currentUser.name;
     return [
       `<span class="person">${icon('user')}<b>${escapeText(m.username)}</b>${self?'<small>You</small>':''}</span>`,
-      `<span class="access-level lvl-${level}">${accessLevels[level][0]}</span>`,
-      escapeText(m.site || 'All sites'),
+      `<span class="access-level lvl-${m.access}">${{full:'Full',read:'Read-only',none:'None'}[m.access]}</span>`,
+      `<span class="grants">${grantText(m)}</span>`,
       canChange(m) ? `<span class="row-actions"><button data-person="${escapeText(m.username)}" data-do="edit">Change</button>`+
         `<button data-person="${escapeText(m.username)}" data-do="revoke">Remove</button></span>`
         : `<small class="muted">${self ? 'Ask another administrator' : 'Managed by organization admins'}</small>`
     ];
   })) : empty('user',members.length ? 'No one matches' : 'No one has access yet',
-    members.length ? 'Try another name or site.' : rules.site ? 'Give a colleague read-only dashboard access to this site.' : 'Add people as organization admins, site admins or with dashboard access.');
-  const sites = rules.site ? '' : `<select id="people-site" aria-label="Filter by site"><option value="">All sites</option>${
+    members.length ? 'Try another name or site.' : rules.site ? 'Give a colleague read-only access to this site.' : 'Add organization administrators, or people with access to some sites.');
+  const sites = rules.site ? '' : `<select id="people-site" aria-label="Show people with access to a site"><option value="">Any site</option>${
     locations.map(s=>`<option ${s.name===peopleSite?'selected':''}>${escapeText(s.name)}</option>`).join('')}</select>`;
   const html = `<p>${intro}</p>
     <div class="access-levels">${levels.map(([k,[label,text]])=>`<div class="access-card"><span class="access-level lvl-${k}">${label}</span>
       <strong>${formatCount(counts[k])}</strong><small>${text}</small></div>`).join('')}</div>
     <section class="panel people">
-      <div class="panel-title"><div class="records-label"><h2>People</h2><span>${formatCount(rows.length)} of ${formatCount(members.length)}</span></div>
+      <div class="panel-title"><div class="records-label"><h2>Administrators</h2><span>${formatCount(rows.length)} of ${formatCount(members.length)}</span></div>
         <div class="field filter">${icon('search')}<input id="people-search" type="search" aria-label="Search people" placeholder="Search people" autocomplete="off"></div>${sites}</div>
       <div id="people-list">${table_}</div>
     </section>`;
@@ -1712,24 +1879,45 @@ function drawPeople() {
 }
 function editMember(row) {
   const rules = delegated();
-  const level = row ? levelOf(row) : 'viewer';
-  const sites = rules.site ? [[rules.site,rules.site]] : [['','All sites'],...locations.map(s=>[s.name,s.name])];
-  editor(row?'Change access':rules.site?'Give dashboard access':'Add person',
-    activeOrganization().name+(rules.site?' · '+rules.site:'')+' · One level of access per person in this organization.',
+  const choice = (name,current,options) => `<select name="${escapeText(name)}" aria-label="${escapeText(name.split(':').slice(1).join(':'))}">`+
+    options.map(([v,t])=>`<option value="${v}" ${v===current?'selected':''}>${t}</option>`).join('')+'</select>';
+  const privileges = [['','No access'],...rules.privileges.map(p=>[p,privilegeNames[p]])];
+  const siteRows = (rules.site ? locations.filter(s=>s.name===rules.site) : locations).map(s=>{
+    const current = row?.sites.find(g=>g.site===s.name)?.privilege || (!row && (s.name===rules.site || s.name===peopleSite) ? 'read' : '');
+    return `<div class="grant-row"><span>${icon('pin')}${escapeText(s.name)}${s.tags?` ${tagChips(s.tags)}`:''}</span>${choice('site:'+s.name,current,privileges)}</div>`;
+  }).join('');
+  const tagRows = rules.site ? '' : siteTags().map(t=>{
+    const current = row?.tags.find(g=>g.tag===t)?.privilege || '';
+    return `<div class="grant-row"><span>Every site tagged <span class="tag">${escapeText(t)}</span></span>${choice('tag:'+t,current,privileges)}</div>`;
+  }).join('');
+  editor(row?'Change access':rules.site?'Give access to '+rules.site:'Add administrator',
+    activeOrganization().name+(rules.site?' · '+rules.site:''),
     field('Username','username',row?.username,row?'readonly':'required maxlength="100" autocomplete="off" pattern="[\\w.@\\-]+"')+
     (row?'':field('Password for a new account','password','','type="password" minlength="14" autocomplete="new-password"')+
       '<small>New accounts need at least 14 characters. Leave blank to add an existing account from this organization.</small>')+
-    dropdown('Access','level',rules.levels.map(k=>[k,accessLevels[k][0]+(k==='viewer'?' (read-only)':'')]),level)+
-    dropdown('Scope','site',sites,row?.site || rules.site || peopleSite || '')+
-    '<small>'+rules.levels.map(k=>accessLevels[k][0]+': '+accessLevels[k][1]).join(' ')+(rules.site?'':' Organization admins cover every site.')+'</small>',
+    (rules.site ? '<input type="hidden" name="access" value="none">' :
+      dropdown('Organization access','access',rules.access.map(k=>[k,{full:'Full',read:'Read-only',none:'None · access to some sites only'}[k]]),row?.access || 'none')+
+      '<small>'+Object.values(accessLevels).map(([l,t])=>l+': '+t).join(' ')+'</small>')+
+    `<fieldset class="grants-editor"><legend>Site access</legend><small>${privilegeHelp}</small>${siteRows || '<p class="muted">Create a site first.</p>'}
+      ${tagRows ? '<h4>By tag</h4>'+tagRows : ''}</fieldset>`,
     data=>{
-      const body = {username:data.username,role:data.level==='viewer'?'viewer':'admin',site:data.site || null};
-      if (data.level==='org') body.site = null;
-      if (data.level==='site' && !body.site) throw Error('Choose the site this admin manages.');
+      const body = {username:data.username,access:data.access,sites:[],tags:[]};
+      for (const [k,v] of Object.entries(data)) {
+        if (!v) continue;
+        if (k.startsWith('site:')) body.sites.push({site:k.slice(5),privilege:v});
+        if (k.startsWith('tag:')) body.tags.push({tag:k.slice(4),privilege:v});
+      }
+      if (body.access==='none' && !body.sites.length && !body.tags.length) throw Error('Choose at least one site or tag, or give organization access.');
       if (data.password) body.password = data.password;
       return api('members',body);
-    },row?'Save access':rules.site?'Give access':'Add person');
-}function moveDevice(d) {
+    },row?'Save access':rules.site?'Give access':'Add administrator');
+  const access = $('editor').querySelector('[name=access]');
+  const grants = $('editor').querySelector('.grants-editor');
+  const toggle = () => { grants.hidden = access.value !== 'none' };
+  access.onchange = toggle;
+  toggle();
+}
+function moveDevice(d) {
   editor('Move device',d.name+' · The device and its poll history will be visible to the destination site.',
     dropdown('Destination site','name',locations.filter(s=>s.name!==d.site).map(s=>[s.name,s.name])),
     data=>api('devices/'+d.id+'/site',data),'Move device');

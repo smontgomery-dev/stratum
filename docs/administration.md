@@ -18,27 +18,35 @@ Migration 006 creates vPC change and lock tables. It enables guided plans and re
 
 Open **Organization** or **Site** below the logo. The tabs list only authorized organizations and sites. Search by name or location, then click a result or use the arrow keys and Enter. Changing organization opens that organization’s dashboard. Selecting a site retains the current monitoring view. From an organization-wide management page, selecting a site opens its dashboard. The compact header and phone layout also provide selectors.
 
-The site list shows visible device counts and highlights overdue, failed or partial polls and offline remote collection. Site-restricted accounts see their assigned site. **Management → Sites** opens the directory. Administrators open **Management → People** for the accounts they may manage. Platform administrators also manage organizations. Changing views does not grant additional permissions.
+Stratum follows the organization → site structure of cloud-managed network dashboards. The top of the sidebar picks an **organization**, then a **site**. Every site page (Dashboard, Monitoring, Devices, Wireless, Clients, Diagram, Routing, Syslog, Wizards and so on) shows only the chosen site; there is no all-sites view on those pages. Pages that cover every site sit in the **Organization** menu:
+
+- **All organizations** lists every organization you can open with its status, sites, devices online / needing attention / offline, connectors, firmware off target, administrators and site tags. It is the landing page when you have more than one organization.
+- **Overview** lists every site in the organization with its health, tags and collection path, and has **Create site**.
+- **Health**, **Inventory** (every device in the organization), **Firmware**, **Administrators**, **Change log** (the audit log) and, for platform administrators, **Settings**.
+
+**Site → Site settings** shows the chosen site's name, location, tags, networks, collection path and your access. Changing views does not grant additional permissions.
 
 ## Set up a customer
 
 1. Sign in as a platform administrator. Choose **Organizations → Add organization**. Enter the customer name and collector pool. Use `local` for a shared worker with nonoverlapping destinations. A collector name selects a worker pool and cannot be changed after creation.
 2. Set management networks to comma-separated IPv4 CIDRs within the API's MANAGEMENT_CIDRS. Networks must not overlap those delegated to other customers on the same pool. Only platform administrators may enroll devices when an organization has no assigned ranges. An empty global allowlist disables all enrollment.
-3. Open **Sites → Add site**. Add a location and optional subnets within the organization's assigned networks. Assign disjoint site subnets if site administrators need to enroll devices. With no assigned networks, site administrators can still view devices and request polls.
-4. Open **People → Add person**. Choose **Organization admin**, **Site admin** (one site) or **Dashboard access** (read-only, one site or all sites). For a new account enter a password of at least 14 characters. Usernames are installation-wide, so only a platform administrator can add an account that already exists outside this organization. Leave the password blank to change an account that is already in this organization. Each account has one level of access per organization. Organization admins can then delegate people for their own organization. Site admins give dashboard access at their site only. Nobody can change or remove their own access. Removing access takes effect on the next request. Sessions end only when the account has no organization left.
+3. Open **Organization → Overview → Create site**. Add a location, tags (short words such as `retail` or `east`) and optional subnets within the organization's assigned networks. **Copy alert rules from** starts the site with another site's alert rules. Assign disjoint site subnets if site administrators need to enroll devices. With no assigned networks, site administrators can still view devices and request polls.
+4. Open **Organization → Administrators → Add administrator**. Choose **Organization access**: **Full** (manages every site, device and administrator), **Read-only** (sees every site) or **None**. With None, give a privilege per site, or per site tag: **Full** (site administrator), **Read-only** or **Monitor-only** (device health without client details). A tag grant covers every site carrying that tag, including sites tagged later. The highest privilege wins when grants overlap. For a new account enter a password of at least 14 characters. Usernames are installation-wide, so only a platform administrator can add an account that already exists outside this organization. Leave the password blank to change an account that is already in this organization. Organization administrators (Full) delegate everyone in their organization. A site administrator gives Read-only or Monitor-only access to the site they are working in. Nobody can change or remove their own access. Removing access takes effect on the next request. Sessions end only when the account has no organization left.
 5. Use **Devices → Add switch**, select the vendor or network OS, then choose the exact switch platform and site. Controllers use **Wireless → Add controller**. Organization administrators may also create an unscoped site by entering a new site name during enrollment. A site administrator can enroll only at their assigned site. Recheck the active organization before adding a device.
-6. From **Sites**, use **View devices** to filter by site. An organization administrator can change site names and locations, remove empty sites without assignments, or use **Move site** from device details. A move stays inside the same organization and transfers visibility of the device and its full sample history, including available client observations. Devices must satisfy destination network rules.
+6. From **Overview**, **Open** a site to work in it. An organization administrator can change site names, locations and tags, remove empty sites nobody has site access to, or use **Move site** from device details. A move stays inside the same organization and transfers visibility of the device and its full sample history, including available client observations. Devices must satisfy destination network rules.
+
+Organization Full is the organization admin column, a site Full privilege the site admin column, and Organization Read-only or a site Read-only privilege the viewer column. Monitor-only is a viewer without client lists (wired clients, wireless clients, top talkers and client details return 403).
 
 | Permission | Platform admin | Organization admin | Site admin | Viewer |
 |---|---|---|---|---|
-| Read inventory, wireless data, interfaces, polling activity and history | Any organization | Assigned organization | Assigned site | Granted scope |
+| Read inventory, wireless data, interfaces, polling activity and history | Any organization | Assigned organization | Granted sites | Granted scope |
 | Read wired client MAC addresses | Full | Full in organization | Full in site | Counts only |
 | Read wireless client MAC addresses | Full | Full in organization | Full in site | Last three octets only |
 | Read operational audit, request polls | Any organization | Assigned organization | Assigned site | No |
 | Enroll with read-only credentials | Allowed networks | Delegated organization ranges | Delegated site ranges | No |
 | Edit sites and move devices | Yes | Within organization | No | No |
 | Create organizations | Yes | No | No | No |
-| Manage people | Any organization | Every role and site in organization | Dashboard access at assigned site | No |
+| Manage administrators | Any organization | Every privilege and site in organization | Read-only and Monitor-only at their site | No |
 | Open an interactive switch console | Separate grant | Separate grant in scope | Separate grant in scope | No |
 
 The [console grant and device account](routing.md#enable-an-interactive-session) determine interactive access. Read-only enrollment does not authorize configuration. Manual SSH changes have no automatic rollback.
@@ -53,13 +61,13 @@ Isolation is enforced in the API and by database relationships. The database, en
 
 ## API
 
-Use GET /inventory after login. The response includes user.organizations, user.tenant, the effective role, visible sites and scoped devices. Send the selected ID as the X-Stratum-Organization request header for **every** call to the selected organization. Without it, Stratum uses the default organization if permitted, otherwise the first assigned organization by name. Unknown or unassigned organizations return 403. Continue sending X-Stratum with value 1 for POST requests. See /openapi.json for input types.
+Use GET /inventory after login. The response includes user.organizations, user.tenant, the effective role, visible sites and scoped devices. Send the selected ID as the X-Stratum-Organization request header for **every** call to the selected organization. Without it, Stratum uses the default organization if permitted, otherwise the first assigned organization by name. Unknown or unassigned organizations return 403. Accounts with Organization access None also send **X-Stratum-Site** (URL-encoded site name) to choose among their sites; `user.sites` lists them and `user.scope` is the site in effect. An ungranted name falls back to the first granted site. `user.access` (full, read, none), `user.privilege` and `user.monitor_only` describe the access in effect. Continue sending X-Stratum with value 1 for POST requests. See /openapi.json for input types.
 
-- POST /organizations and /organizations/current create and update the active customer.
-- POST /sites creates a site. Supply the original name in the original query parameter to edit one. POST /sites/remove accepts a name.
+- POST /organizations and /organizations/current create and update the active customer. GET /organizations/overview summarizes every organization the account can see as a whole (platform administrators: all).
+- POST /sites creates a site. It accepts `tags` (space or comma separated, up to 10) and, when creating, `copy_alerts` (an existing site whose alert rules are copied). A site that anyone has site access to cannot be removed (409). Supply the original name in the original query parameter to edit one. POST /sites/remove accepts a name.
 - POST /devices/test-connection accepts the switch platform, address, site, username and password. It checks a single identity on the assigned collector without enrolling the device. Allow at least 28 seconds at the proxy. Never log request bodies.
 - POST /devices/{uid}/site moves a device within its current organization.
-- GET /members and POST /members list and assign access within the caller's delegation: organization admins see and manage their organization, site admins see their site and grant only viewer access there. POST /members/revoke accepts a username query parameter.
+- GET /members and POST /members list and assign access within the caller's delegation. A member is `{username, access: full|read|none, sites: [{site, privilege}], tags: [{tag, privilege}]}` with privileges full, read or monitor. The older `{role, site}` body is still accepted (admin without a site is Full, viewer without a site is Read-only, a site makes it a site privilege). Organization admins manage their organization; site admins see people whose only access is their site and grant Read-only or Monitor-only there. POST /members/revoke accepts a username query parameter.
 - GET /wireless/clients lists stations from the current AP reports of authorized C9800 controllers. Use the site query parameter to narrow it. Viewers receive shortened MACs.
 
 ## Add switches
@@ -139,7 +147,7 @@ The diagram uses same-site address matches or unambiguous shortened names. It ca
 
 ### NOC dashboard
 
-Use a scoped viewer account on a shared display. Select a site, choose **NOC dashboard → Customize**, pick a switch and up to six ports, then save. Before customization, the board follows the busiest three physical ports on the first reporting switch. Saved pins retain their names during a missing poll. Each account, organization and site filter (including All sites) gets separate browser-local settings. Set up each display on its own browser profile. Normal sign-in and session expiry apply.
+Use a scoped viewer account on a shared display. Select a site, choose **NOC dashboard → Customize**, pick a switch and up to six ports, then save. Before customization, the board follows the busiest three physical ports on the first reporting switch. Saved pins retain their names during a missing poll. Each account, organization and site gets separate browser-local settings. Set up each display on its own browser profile. Normal sign-in and session expiry apply.
 
 Select **Wall display** and bookmark the resulting URL. Reopening it restores the compact display layout. Browser full screen may require another user gesture. Use **Exit display** or Escape to return. The console checks for updates every 15 seconds while visible. Read the last poll time for sample freshness. The default worker interval is 120 seconds.
 

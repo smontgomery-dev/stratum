@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
@@ -362,7 +363,12 @@ CurrentUser = Annotated[dict, Depends(who)]
 
 def active(request: Request, account: CurrentUser):
     with engine.connect() as c:
-        return access.context(c, account, request.headers.get("X-Stratum-Organization"))
+        return access.context(
+            c,
+            account,
+            request.headers.get("X-Stratum-Organization"),
+            unquote(request.headers.get("X-Stratum-Site") or "") or None,
+        )
 
 
 ScopedUser = Annotated[dict, Depends(active)]
@@ -816,17 +822,21 @@ def inventory(user: ScopedUser):
         sites = (
             run(
                 c,
-                """SELECT name,location,networks,
+                """SELECT name,location,networks,tags,
               EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=sites.tenant AND r.site=sites.name) AS remote,
               (SELECT COUNT(*) FROM site_connectors a WHERE a.tenant=sites.tenant AND a.site=sites.name
                   AND a.session_id IS NOT NULL AND a.revoked IS NULL AND a.last_seen>:cut) AS connected
-          FROM sites WHERE tenant=:tenant AND (:scope='' OR name=:scope) ORDER BY name""",
+          FROM sites WHERE tenant=:tenant ORDER BY name""",
                 cut=now() - connectors.OFFLINE_SECONDS,
-                **scope(user),
+                tenant=user["tenant"],
             )
             .mappings()
             .all()
         )
+        # Without organization access, the site list holds only the sites granted.
+        if user["sites"] is not None:
+            sites = [s for s in sites if s.name in user["sites"]]
+        current = [s for s in sites if not user["scope"] or s.name == user["scope"]]
         org_nets = run(
             c, "SELECT networks FROM organizations WHERE id=:t", t=user["tenant"]
         ).scalar_one()
@@ -840,8 +850,8 @@ def inventory(user: ScopedUser):
             "user": user,
             "sites": [
                 dict(s)
-                if user["role"] == "admin"
-                else {"name": s.name, "location": s.location}
+                if user["role"] == "admin" and s in current
+                else {"name": s.name, "location": s.location, "tags": s.tags}
                 for s in sites
             ],
             "networks": org_nets
@@ -851,7 +861,7 @@ def inventory(user: ScopedUser):
                 os.getenv("MANAGEMENT_CIDRS", "").strip()
                 and (
                     user["platform_admin"]
-                    or (org_nets and (not user["scope"] or sites[0].networks))
+                    or (org_nets and (not user["scope"] or current[0].networks))
                 )
             ),
             "devices": [dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
@@ -1162,6 +1172,7 @@ def read_report(row, user):
 
 @app.get("/devices/{uid}/clients/{client_id}")
 def wireless_client(uid: str, client_id: str, user: ScopedUser):
+    access.require_clients(user)
     """Only stations in the latest report of an authorized controller are addressable."""
     with engine.connect() as c:
         row = (
@@ -1239,6 +1250,7 @@ def issue_changes(uid: str, user: ScopedUser):
 
 @app.get("/talkers")
 def top_talkers(user: ScopedUser, site: str = "", hours: int = 1):
+    access.require_clients(user)
     """Clients with the most traffic. Viewers see shortened MACs and no addresses."""
     if hours not in talkers.WINDOWS:
         raise HTTPException(422, "Choose 1 or 24 hours")
@@ -1307,6 +1319,7 @@ WIRELESS_CLIENT_LIMIT = 5000
 
 @app.get("/wireless/clients")
 def wireless_clients(user: ScopedUser, site: str = ""):
+    access.require_clients(user)
     """List associated stations from the latest AP reports of every authorized controller.
 
     Only current reports are read. Viewers see shortened MACs, and roaming history stays
@@ -1382,6 +1395,7 @@ def wireless_clients(user: ScopedUser, site: str = ""):
 
 @app.get("/wired")
 def wired(user: ScopedUser, site: str = "", device: str = ""):
+    access.require_clients(user)
     access.require_admin(user)
     with engine.connect() as c:
         rows = run(
@@ -1442,6 +1456,12 @@ def audit_entries(user: ScopedUser):
 def add_organization(data: Organization, user: ScopedUser):
     with engine.begin() as c:
         return access.save_organization(c, user, data)
+
+
+@app.get("/organizations/overview")
+def organizations_overview(user: ScopedUser):
+    with engine.connect() as c:
+        return access.overview(c, user, connectors.OFFLINE_SECONDS)
 
 
 @app.post("/organizations/current")
@@ -1538,6 +1558,16 @@ def restore_worker(data: Site, user: ScopedUser):
 def remove_site(data: Site, user: ScopedUser):
     access.require_admin(user, organization=True)
     with engine.begin() as c:
+        # As before, a site that people have access to is not removed under them.
+        if run(
+            c,
+            "SELECT 1 FROM site_access WHERE tenant=:t AND site=:s",
+            t=user["tenant"],
+            s=data.name,
+        ).first():
+            raise HTTPException(
+                409, "People have access to this site. Change their access first."
+            )
         if not run(
             c,
             "DELETE FROM sites WHERE tenant=:t AND name=:s",

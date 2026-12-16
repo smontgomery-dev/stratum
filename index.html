@@ -96,10 +96,18 @@
       <nav aria-label="Console">
         <div class="nav-group" data-tone="org">
           <h3>Organization</h3>
-          <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
-          <button class="platform" hidden data-page="organizations" title="Organizations"><i data-icon="building"></i><span>Organizations</span></button>
-          <button class="admin" hidden data-page="members" title="People and access"><i data-icon="user"></i><span>People</span></button>
+          <button data-page="organizations" title="All organizations"><i data-icon="building"></i><span>All organizations</span><small id="org-count"></small></button>
+          <button data-page="locations" title="Organization overview"><i data-icon="pin"></i><span>Overview</span><small id="site-count"></small></button>
+          <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
+          <button data-page="inventory" title="Inventory"><i data-icon="list"></i><span>Inventory</span></button>
+          <button data-page="firmware" title="Firmware"><i data-icon="chip"></i><span>Firmware</span></button>
+          <button data-page="members" title="Administrators"><i data-icon="user"></i><span>Administrators</span></button>
+          <button data-page="audit" title="Change log"><i data-icon="list"></i><span>Change log</span></button>
           <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-icon="gear"></i><span>Settings</span></button>
+        </div>
+        <div class="nav-group" data-tone="site">
+          <h3 id="site-heading">Site</h3>
+          <button data-page="site" title="Site settings"><i data-icon="configure"></i><span>Site settings</span></button>
         </div>
         <div class="nav-group" data-tone="monitor">
           <h3>Monitor</h3>
@@ -107,7 +115,6 @@
           <button data-page="recommendations" title="Recommendations"><i data-icon="guide"></i><span>Recommendations</span></button>
           <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-icon="activity"></i><span>NOC dashboard</span></button>
-          <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
           <button data-page="syslog" title="Syslog and traps"><i data-icon="list"></i><span>Syslog and traps</span></button>
         </div>
         <div class="nav-group" data-tone="network">
@@ -125,14 +132,12 @@
         <div class="nav-group" data-tone="ops">
           <h3>Operations</h3>
           <button data-page="wizards" title="Wizards"><i data-icon="wand"></i><span>Wizards</span><small id="guard-count" hidden></small></button>
-          <button data-page="firmware" title="Firmware"><i data-icon="chip"></i><span>Firmware</span></button>
           <button data-page="commands" title="Command helper"><i data-icon="guide"></i><span>Command helper</span></button>
           <details class="nav-more" data-more="ops">
             <summary title="More operations pages"><i data-icon="dots"></i><span>More</span><i data-icon="down"></i></summary>
             <button class="admin" data-page="backups" title="Config backups"><i data-icon="archive"></i><span>Config backups</span></button>
             <button class="admin" data-page="alerts" title="Alerts"><i data-icon="bell"></i><span>Alerts</span></button>
             <button class="admin" data-page="compliance" title="Compliance"><i data-icon="shield"></i><span>Compliance</span></button>
-            <button class="admin" data-page="audit" title="Audit log"><i data-icon="list"></i><span>Audit log</span></button>
             <button class="admin" data-page="offboarded" title="Offboarded switches"><i data-icon="archive"></i><span>Offboarded switches</span></button>
             <button class="platform" hidden data-page="events" title="System log"><i data-icon="activity"></i><span>System log</span></button>
           </details>
