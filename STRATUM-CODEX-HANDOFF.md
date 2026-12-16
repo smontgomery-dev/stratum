@@ -2,11 +2,20 @@
 
 December 15, 2026 · Monitoring preview
 
+## Latest update · Sidebar and port discovery
+
+Feature commit `982e9966f1106d809fbc6706d118ba973793e80b` follows the original handoff at `33646f7`. The updated bundle below includes both rounds. Use this tip for UI and collector changes. No additional migration or device request was introduced.
+
+- [Organization and site switcher](docs/scope-sites.png) lives in `index.html`, `app.js` and `style.css`. It uses existing authorized organization and site data, indicates visible counts and issues, and shares its selection with compact and mobile controls. Scoped accounts see their assigned site.
+- [Switchport discovery](docs/port-discovery.png) adds an identity column, discovery filters, advertised capabilities, CDP platform, protocol and a jump to enrolled neighbors. `operations.js` shares neighbor matching with `monitor.js`. A matching CDP or LLDP source MAC on the same local port can identify a client. Conflicting names are left blank. The optional normalized neighbor fields are `protocol`, `platform` and `capabilities`. Upgrade the hub before new site connectors so its strict validator accepts the fields.
+- [Trace MAC](docs/mac-sightings.png) filters current administrator reports by exact MAC, VLAN and site in memory. No MAC enters a bookmark. Try the offline demo in East DC on **dc2-core-01 → Gi1/0/12**. Trace the second address to **dc2-core-02 → Te1/1/3**. The alternate port is evidence of forwarding. Verify physical attachment separately.
+- New verification passed with SQLite (57 passed, one PostgreSQL-only skip), targeted PostgreSQL (27 passed), Edge desktop and mobile, Ruff, mypy, JavaScript syntax, Compose config, Helm lint and rendering, and the TCP 443 loopback connector lab. A Windows loopback socket reset appeared during one successful browser run. Physical Catalyst and container runtime validation remain open.
+
 ## Integration point
 
 - Local branch `codex/client-discovery-noc` starts at `c7f4119de000169acf2cf52aa81a4260ddf0d991` on `claude/unifi-diagram`. It includes your navigation, Junos, health, updater, OS10 and diagram commits through that tip.
 - Feature commit `a6a23a7a81f6d64e7840b2ab4a1779b1447d5635`. Main is unchanged. Use this branch as the common base and start a separate branch for follow-up work. Preserve unrelated changes in any existing checkout.
-- If you have the local repo, use `git show a6a23a7a81f6d64e7840b2ab4a1779b1447d5635`. In another checkout with the base commit, the accompanying incremental bundle can be imported with `git fetch /path/to/stratum-codex-noc.bundle refs/heads/codex/client-discovery-noc:refs/remotes/codex/client-discovery-noc`. Inspect the imported ref before merging. If your branch has advanced independently, reconcile changes in the shared files first.
+- If you have the local repo, use `git show a6a23a7a81f6d64e7840b2ab4a1779b1447d5635`. In another checkout with the base commit, the accompanying incremental bundle can be imported with `git fetch /path/to/stratum-codex-sites-ports.bundle refs/heads/codex/client-discovery-noc:refs/remotes/codex/client-discovery-noc`. Inspect the imported ref before merging. If your branch has advanced independently, reconcile changes in the shared files first.
 - Migration **012** is taken. Recheck the highest migration number before adding another one. Back up the database and matching key. Stop the old processes, upgrade the API, worker, hub and remote collectors together and allow normal startup to migrate the database. Existing installations need a fresh poll. The Windows MSI has not been rebuilt.
 
 ## Review of Claude’s changes
@@ -23,7 +32,7 @@ I reviewed the branch stack through the diagram, concentrating on the diagram co
 **Discovery and reporting** — `drivers.py`, `remote_results.py`, `poll.py`, `012.sql`, `api.py`
 
 - Prioritized Catalyst IOS XE 17.12 per the operator. Fixed read-only RESTCONF paths use the Cisco 17.12.1 models linked in [administration](docs/administration.md#wired-clients-and-site-links). Optional tables are bounded. No new switch commands, scans, raw-response storage or configuration writes.
-- `latest.neighbors[]` carries `port, remote_name, remote_address, remote_port`. `latest.learned_count` and `latest.ports[].mac_count` count unique MACs. Zero and unavailable are different. Only dynamic unicast entries are included. An LLDP name needs an exact source MAC and port. An ARP IP requires a unique MAC plus VLAN match.
+- `latest.neighbors[]` carries `port, remote_name, remote_address, remote_port`. `latest.learned_count` and `latest.ports[].mac_count` count unique MACs. Zero and unavailable are different. Only dynamic unicast entries are included. An LLDP or CDP name needs an exact source MAC and port. An ARP IP requires a unique MAC plus VLAN match.
 - Private `_learned` rows contain `port, mac, vlan, ip, name`. The lease-fenced writer removes these rows before inventory/history and encrypts the latest snapshot in `wired_reports`. The API restricts `GET /wired?site=…&device=…` to administrators in scope. It returns device IDs mapped to `{stamp, entries}`. Reports expire at the original due time plus 60 seconds, even after refresh is queued. A move or failed collection clears the snapshot. Standard history still includes topology metadata, rates and counts.
 - Interface `rx_bps` and `tx_bps` are nullable decimal bits per second, derived from reported kbps. The NOC chart displays up to 60 polls, totals physical interfaces by direction, indicates partial coverage and excludes logical interfaces, aggregates and Catalyst Gi0/0 management.
 
@@ -33,7 +42,7 @@ I reviewed the branch stack through the diagram, concentrating on the diagram co
 - NOC dashboard → Customize saves one switch, up to six pins, a title and optional busiest ports in browser storage per account, organization and site filter. Wall display sets `wall=1` in the hash. The URL restores the display layout. Configure each browser separately. Normal authentication still applies.
 - `monitor.js` is served by the API and included in Docker packaging. Demo rates and client identities on other vendors are simulated.
 
-## Checks
+## Original discovery and NOC checks
 
 - SQLite passed 56 tests and skipped the PostgreSQL-only case. PostgreSQL passed all 57 tests. Both runs reported the existing FastAPI/Starlette test-client deprecation warning.
 - Separately rehearsed 011 → 012 and a repeat startup on both engines with a synthetic encrypted device. Confirmed that the existing device decrypted and the new report table started empty.
