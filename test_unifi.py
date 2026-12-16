@@ -142,6 +142,7 @@ CLIENTS = [
         "type": "WIRELESS",
         "id": "c2",
         "name": "phone",
+        "ipAddress": "192.0.2.50",
         "macAddress": "02:aa:00:00:00:02",
         "uplinkDeviceId": AP,
     },
@@ -239,9 +240,23 @@ def test_console_full_stack(monkeypatch):
     ]
     assert ap["clients"] == 2 and patio["state"] == "offline"
     assert patio["cpu_pct"] is None
-    # Client identities are counted, never kept, and the key never appears in the result.
+    # Wireless clients are kept per AP, as for the Catalyst 9800. Wired clients
+    # and the API key are not.
+    reports = result["_ap_reports"]
+    assert set(reports) == {p["id"] for p in result["access_points"]}
+    living = reports[result["access_points"][0]["id"]]
+    assert [
+        (c["mac"], c["hostname"], c["ip"], c["ssid"]) for c in living["clients"]
+    ] == [
+        ("02:aa:00:00:00:02", "phone", "192.0.2.50", None),
+        ("02:aa:00:00:00:03", "tablet", None, None),
+    ]
+    assert living["radios"] == [
+        {"slot": 0, "band": "5 GHz", "channel": 36, "utilization": None}
+    ]
+    assert reports[result["access_points"][1]["id"]]["clients"] == []
     text = json.dumps(result)
-    assert "02:aa:" not in text and "phone" not in text and KEY not in text
+    assert "02:aa:00:00:00:01" not in text and "nas" not in text and KEY not in text
     # The same result crosses the connector boundary unchanged, and nothing extra does.
     assert remote_results.normalize(result, "unifi") == result
     with pytest.raises(ValueError):

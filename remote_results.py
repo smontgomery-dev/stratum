@@ -197,7 +197,10 @@ def normalize(payload, platform, *, routing_enabled=False):
     if not isinstance(payload, dict):
         raise TypeError()
     if platform == "unifi":
-        return UniFiConsole.model_validate(payload).model_dump(exclude_unset=True)
+        console = UniFiConsole.model_validate(payload)
+        if not console.reports.keys() <= {ap.id for ap in console.access_points or []}:
+            raise ValueError()
+        return console.model_dump(by_alias=True, exclude_unset=True)
     if platform == "c9800":
         controller = Controller.model_validate(payload)
         if not controller.reports.keys() <= {

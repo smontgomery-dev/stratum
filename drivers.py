@@ -1783,6 +1783,64 @@ class UniFi:
             if isinstance(r, dict)
         ]
 
+    def reports(self, overview, devices, clients):
+        """Per-AP wireless clients and radios, in the shape the Catalyst 9800 uses.
+
+        The Integration API reports a client's AP, name and address. SSID, radio
+        slot and signal are not in its client list, so they stay unavailable.
+        """
+        keys = {}
+        reports: dict = {}
+        for row, d in zip(overview, devices, strict=False):
+            key = wireless.ap_id(row.get("macAddress"))
+            if d["role"] != "ap" or not key:
+                continue
+            keys[d["id"]] = key
+            reports[key] = {
+                "clients": [] if clients is not None else None,
+                "radios": None
+                if d["radios"] is None
+                else [
+                    {
+                        "slot": i,
+                        "band": f"{r['band_ghz']:g} GHz" if r["band_ghz"] else None,
+                        "channel": r["channel"]
+                        if isinstance(r["channel"], int)
+                        else None,
+                        "utilization": None,
+                    }
+                    for i, r in enumerate(d["radios"])
+                ],
+                "ssids": None,
+            }
+        seen = set()
+        for c in clients or []:
+            key = keys.get(c.get("uplinkDeviceId"))
+            address = wireless.mac(c.get("macAddress"))
+            if c.get("type") != "WIRELESS" or not key or not address:
+                continue
+            if address in seen:
+                continue
+            seen.add(address)
+            ip = c.get("ipAddress")
+            try:
+                ip = str(ipaddress.ip_address(ip)) if isinstance(ip, str) else None
+            except ValueError:
+                ip = None
+            reports[key]["clients"].append(
+                {
+                    "mac": address,
+                    "ssid": None,
+                    "slot": None,
+                    "channel": None,
+                    "rssi": None,
+                    "hostname": self.text(c.get("name"), 64),
+                    "ip": ip,
+                    "mobility": None,
+                }
+            )
+        return reports
+
     async def collect(self, address: str, username: str, password: str) -> dict:
         deadline = asyncio.get_running_loop().time() + 22
         async with self.client(address, password) as client:
@@ -1880,6 +1938,7 @@ class UniFi:
                 }
             )
         aps = [d for d in devices if d["role"] == "ap"]
+        reports = self.reports(overview, devices, clients)
         missing = []
         if skipped:
             missing.append(f"details for {skipped} devices")
@@ -1904,6 +1963,7 @@ class UniFi:
                 for row, d in zip(overview, devices, strict=False)
                 if d["role"] == "ap"
             ],
+            "_ap_reports": reports,
             "unifi": {
                 "site": self.text(site.get("name")),
                 "devices": devices,

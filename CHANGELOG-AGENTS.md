@@ -14,6 +14,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–021. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · UniFi wireless clients per AP, and a parity plan
+
+**Branch:** `claude/sidebar-unifi`, base `e868dc6`, commit: the one that adds this entry. **No migration.**
+
+- Sam wants UniFi supported the same as every other platform. First step inside the current design: the UniFi driver now returns `_ap_reports` per AP (clients with mac, hostname, ip; radios with slot, band, channel), like the Catalyst 9800. SSID, slot, channel and RSSI are not in the Integration API client list, so they are `null`. Wired clients are still counted only.
+- `poll.py` stores AP reports and client observations for `unifi` as for `c9800`, and skips wired reports for it. `api.py` wireless client and AP report queries use `platform IN ('c9800','unifi')`. `remote_results.normalize` keeps the `_ap_reports` alias for unifi and checks report keys against its APs. `discovery.js` leaves unifi out of scan platforms. Demo lists the Lake house wireless clients.
+- **Plan for Codex review** in `docs/unifi.md` ("Plan to bring UniFi up to the other platforms"): child devices for UniFi switches and gateways (migration 022 `devices.parent`), multi-site consoles, guided changes for networks, SSIDs, restarts and PoE power-cycles, JSON snapshot backups, uplink topology and wired clients, a connection test and the SSH console. Waiting for Sam's approval before any of it.
+- **Tests:** pytest 96 passed, 2 PostgreSQL-only skips. ruff clean. Wireless clients page checked in the demo. **Not run:** browser suite again, PostgreSQL, Docker, Helm, real hardware.
+
 ## 2026-12-16 · Claude · Ubiquiti UniFi Network monitoring (read-only)
 
 **Branch:** `claude/sidebar-unifi`, base `9c5e6e6` (sidebar commit, on `codex/features-next` `af71f2a`), commit: the one that adds this entry.

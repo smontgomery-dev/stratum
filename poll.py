@@ -119,7 +119,7 @@ def record(d, result, *, connection=None):
         ).rowcount:
             if d.get("backup"):
                 backups.record(c, d["id"], result.get("release"), config, t)
-            if d["platform"] != "c9800":
+            if d["platform"] not in ("c9800", "unifi"):
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
                 if learned is not None:
                     run(
@@ -130,7 +130,7 @@ def record(d, result, *, connection=None):
                         expires=due + 60,
                         data=vault().encrypt(json.dumps(learned).encode()).decode(),
                     )
-            if d["platform"] == "c9800":
+            if d["platform"] in ("c9800", "unifi"):
                 # Replace the private snapshot inside the same lease-fenced transaction.
                 run(c, "DELETE FROM ap_reports WHERE device=:d", d=d["id"])
                 run(

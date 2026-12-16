@@ -283,7 +283,7 @@ window.demoTerminal=function(term,d) {
       {username:'lab-intern',role:'viewer',site:'Lab'},{username:'customer-portal',role:'viewer',site:null}];
     if (route === 'wireless/clients') {
       const site = new URLSearchParams(query).get('site');
-      const controllers = window.previewData('inventory',tenant).devices.filter(d=>d.platform==='c9800' && (!site || d.site===site));
+      const controllers = window.previewData('inventory',tenant).devices.filter(d=>(d.platform==='c9800'||d.platform==='unifi') && (!site || d.site===site));
       const clients = controllers.flatMap(d=>(d.latest.access_points||[]).filter(p=>p.joined).flatMap(p=>{
         const report = window.previewData('devices/'+d.id+'/access-points/'+p.id,tenant);
         const bands = new Map(report.radios.map(r=>[r.slot,r.band]));
@@ -423,6 +423,10 @@ window.demoTerminal=function(term,d) {
             rssi:i===10 ? null : -46-((i*13+index*5)%37)
           };
         });
+        // UniFi's Network API gives each client's AP, name and address only.
+        if (controller.platform==='unifi') return {stamp:report.stamp,ssids:null,
+          radios:radios.map(r=>({...r,utilization:null})),
+          clients:clients.map(c=>({...c,slot:null,channel:null,ssid:null,rssi:null}))};
         return {stamp:report.stamp,ssids,radios,clients};
       }
       return visible(idx) ? history(idx,end,20) : [];

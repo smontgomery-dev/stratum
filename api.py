@@ -561,7 +561,7 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
                 c,
                 """SELECT r.encrypted,r.stamp,d.due FROM ap_reports r
             JOIN devices d ON d.id=r.device WHERE d.id=:uid AND r.ap_id=:ap
-            AND d.platform='c9800' AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+            AND d.platform IN ('c9800','unifi') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 ap=ap_id,
                 **scope(user),
@@ -601,7 +601,7 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
             SELECT r.encrypted,r.stamp,r.ap_id,d.due,d.latest,d.name
             FROM client_observations o JOIN devices d ON d.id=o.device
             JOIN ap_reports r ON r.device=o.device AND r.ap_id=o.ap_id AND r.stamp=o.stamp
-            WHERE d.id=:uid AND o.station=:station AND d.platform='c9800'
+            WHERE d.id=:uid AND o.station=:station AND d.platform IN ('c9800','unifi')
             AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 station=client_id,
@@ -666,7 +666,7 @@ def wireless_clients(user: ScopedUser, site: str = ""):
                 c,
                 """SELECT d.id,d.name,d.site,d.latest,d.due,r.ap_id,r.stamp,r.encrypted
                 FROM ap_reports r JOIN devices d ON d.id=r.device
-                WHERE d.platform='c9800' AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+                WHERE d.platform IN ('c9800','unifi') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
                 AND (:site='' OR d.site=:site) ORDER BY d.name,r.ap_id""",
                 site=site,
                 **scope(user),
