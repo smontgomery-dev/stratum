@@ -104,7 +104,9 @@ def preview(c, user, x):
             s=x.site,
         )
         targets = {
-            r.id: r for r in rows if (r.platform == "c9800") == (k == "wireless")
+            r.id: r
+            for r in rows
+            if k == "firmware" or (r.platform == "c9800") == (k == "wireless")
         }
         if k != "vlan":
             check(

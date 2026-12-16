@@ -20,6 +20,7 @@ import backups
 import connection_checks
 import connectors
 import discovery_scans
+import firmware
 import gateway
 import routing
 import tenancy as access
@@ -988,3 +989,13 @@ def alert_dashboard(user: ScopedUser):
 @app.post("/alerts")
 def change_alerts(data: alerts.Rule, user: ScopedUser):
     return alerts.save(user, data)
+
+
+@app.get("/firmware")
+def firmware_view(user: ScopedUser):
+    return firmware.inventory(user)
+
+
+@app.post("/firmware")
+def firmware_target(data: firmware.Target, user: ScopedUser):
+    return firmware.set_target(user, data)

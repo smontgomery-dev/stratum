@@ -12,7 +12,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–017. Check every branch before claiming the next one.
+- Migration numbers in use: 001–018. Check every branch before claiming the next one.
+
+## 2026-12-16 · Codex · Track firmware inventory and platform target compliance
+
+- Branch `codex/features-next` · base `dcbb2cd` · tip is the commit adding this entry (see `git log -1 -S "Track firmware inventory and platform target compliance" -- CHANGELOG-AGENTS.md`).
+- API and data — GET /firmware groups scoped devices by model and version in the UI. POST sets an organization target for one platform. Mismatches open a preselected staged upgrade plan, including controllers.
+- Migrations — 018 firmware_targets.
+- Checks — Firmware target transitions, viewer permissions, wizard regression and JS syntax passed.
+- Follow-up — Targets use exact matches. No image transfers or reboots.
 
 ## 2026-12-16 · Codex · Deliver scoped network and configuration alerts
 

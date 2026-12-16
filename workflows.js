@@ -96,9 +96,9 @@ const startWorkflow=(()=>{
       });
       function list(){
         if(bootstrap)return;
-        const rows=devices.filter(d=>d.site===form.elements.site.value&&isController(d)===(kind==='wireless')&&(!preset.platform||d.platform===preset.platform));
+        const rows=devices.filter(d=>d.site===form.elements.site.value&&(kind==='firmware'||isController(d)===(kind==='wireless'))&&(!preset.platform||d.platform===preset.platform));
         $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
-          `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.platform?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
+          `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
           ${['profile','lacp','neighbors','vlan'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
       }
       form.elements.site.onchange=list;list()
@@ -194,6 +194,41 @@ operationsPages.backups=async(root,current)=>{
       const v=versions[b.dataset.read], r=await api(base+'/'+v.id);
       if(root.key===key&&page==='backups')panel('Configuration · '+date(v.stamp),'<pre>'+esc(r.config)+'</pre>')
     }catch(e){root.querySelector('[role=status]').textContent=e.message}
+  }
+};
+
+operationsPages.firmware=async(root,current)=>{
+  const {esc,field,panel,action}=opUI;
+  const {targets,devices:all}=preview()?{targets:{},devices:scoped().map(d=>({...d,version:d.latest.release,model:d.latest.model,status:'No target'}))}:await api('firmware');
+  if(!current())return;
+  const rows=all.filter(r=>!$('site').value||r.site===$('site').value);
+  const key=JSON.stringify([targets,rows]);
+  if(root.children.length&&root.key===key)return;
+  root.key=key;
+  const groups=new Map();
+  for(const r of rows){
+    const key=JSON.stringify([r.platform,r.model,r.version]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(r)
+  }
+  root.innerHTML=`<div class="op-row"><h2>Firmware inventory</h2>${admin&&!currentUser.scope?'<button id="target-version">Manage targets</button>':''}</div>
+    <p>${rows.filter(r=>r.status==='Compliant').length} compliant · ${rows.filter(r=>r.status==='Mismatch').length} mismatched · ${rows.length} in scope</p>`+
+    (Array.from(groups.values()).map(group=>{
+      const r=group[0];
+      return `<details><summary>${esc(platforms[r.platform])} · ${esc(r.model)} · ${esc(r.version)} · ${group.length} devices · <strong>${esc(r.status)}</strong> · target ${esc(r.target||'unset')}</summary>
+      ${group.map(d=>`<article class="op-row"><b>${esc(d.name)}</b><span>${esc(d.site)}</span>${d.status==='Mismatch'?`<button data-stage="${esc(d.id)}">Plan upgrade</button>`:''}</article>`).join('')}</details>`
+    }).join('')||'<p>No devices in this scope.</p>');
+  const edit=$('target-version');
+  if(edit)edit.onclick=()=>{
+    const f=panel('Organization targets','<p>Applies across all sites. Clear a version to remove the target.</p>'+field('platform','Platform',Object.entries(platforms))+field('version','Exact version',null,'',true)+action('Save target',true),async values=>{
+      await api('firmware',values);$('guide').close();showOperation()
+    });
+    const update=()=>f.elements.version.value=targets[f.elements.platform.value]||'';
+    f.elements.platform.onchange=update;update()
+  };
+  for(const b of root.querySelectorAll('[data-stage]'))b.onclick=()=>{
+    const d=rows.find(r=>r.id===b.dataset.stage);
+    startWorkflow('firmware',{site:d.site,platform:d.platform,ids:[d.id],fields:{version:d.target}})
   }
 };
 
