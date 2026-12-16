@@ -20,6 +20,7 @@
 !commands.js
 !syslog.js
 !issues.js
+!offboard.js
 !Dockerfile.connector
 !compose.connector.yaml
 !install-site.sh

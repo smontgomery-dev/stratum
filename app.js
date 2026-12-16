@@ -62,7 +62,7 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {monitoring:'Monitoring',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
+const titles = {monitoring:'Monitoring',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',aoscx:'HPE Aruba AOS-CX',aoss:'HPE Aruba AOS-S',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
 const directoryPages = ['organizations','locations','members'];
@@ -991,6 +991,10 @@ async function inspect(id,requested) {
   // A UniFi switch or gateway is read through its console, so polls and moves go there.
   const unifiConsole = d.parent ? devices.find(x=>x.id===d.parent) : null;
   const timing = unifiConsole || d;
+  // Offboard and Replace remove or rewrite the record. UniFi members go with their console.
+  $('offboard').hidden = $('replace-hardware').hidden = !admin || !!d.parent || location.protocol==='file:';
+  $('offboard').onclick = () => offboardView.offboard(d);
+  $('replace-hardware').onclick = () => offboardView.replace(d);
   if (d.parent) $('move').hidden = $('switch-config').hidden = true;
   $('poll').dataset.target = timing.id;
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +
@@ -1156,6 +1160,7 @@ function activeOrganization() {
 }
 function accessible(next) {
   if (next==='backups') return admin;
+  if (next==='offboarded') return admin;
   if (next==='alerts') return admin;
   if (next==='compliance') return admin;
   if (next==='audit') return admin;
@@ -1376,7 +1381,7 @@ function nextName(names) {
 function manageConnectors(site) {
   const modal = $('connectors'), form = $('pair-connector'), list = $('connector-list');
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
-  let timer, pairing, generation = 0;
+  let timer, pairing, generation = 0, connectorState = [];
   function clearCode() {
     pairing = null;
     code.value = '';
@@ -1407,7 +1412,15 @@ function manageConnectors(site) {
     pick(/Windows/.test(navigator.userAgent) && install.app ? 'app' : 'linux');
     $('connector-install').hidden = false;
   }
-  function render({remote,connectors,failover='shared',redundancy,updates='auto',release}) {
+  // How to take an uninstalled connector off its host. Nothing here runs remotely.
+  function hostCleanup(runtime) {
+    const steps = runtime==='windows'
+      ? '<p>On the site computer open Settings › Apps, find Stratum Site Connector and choose Uninstall.</p>'
+      : `<p>Linux or Raspberry Pi:</p><code>cd /opt/stratum-site &amp;&amp; sudo docker compose -f compose.connector.yaml down -v --rmi local &amp;&amp; cd / &amp;&amp; sudo rm -rf /opt/stratum-site</code>
+        <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
+    return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
+  }
+  function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[]}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
       available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
       blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
@@ -1415,6 +1428,7 @@ function manageConnectors(site) {
     const roles = {active:'Active · polling',standby:'Standby · ready to take over',sharing:'Sharing the polling'};
     const activeCode = pairing && connectors.find(c=>c.id===pairing && c.state==='pending');
     if (!activeCode) clearCode();
+    connectorState = connectors;
     const paired = connectors.filter(c=>c.fingerprint);
     const rows = connectors.map(c=>{
       const [tone,label] = states[c.state];
@@ -1432,10 +1446,18 @@ function manageConnectors(site) {
       const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime) : ''}
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
       const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
-      return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}</small>${version}${cert}</div>
-        <div class="actions-row">${update}${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;
-    }).join('');
+      const leaving = c.uninstall ? `<p class="uninstall-note"><span class="badge pending">Uninstalling</span> ${escapeText(c.uninstall==='unsupported'
+        ? 'This connector runs a version without remote uninstall. Update it, or choose Forget and remove it from the host.'
+        : c.state==='connected' ? 'Finishing current work, then it stops and its certificate is revoked.'
+        : 'It uninstalls when it next connects. If the host is gone, choose Forget.')}</p>${hostCleanup(c.runtime)}` : '';
+      const uninstall = c.fingerprint && !c.uninstall ? `<button data-uninstall="${escapeText(c.id)}" aria-label="Uninstall ${escapeText(c.name)}">Uninstall</button>` : '';
+      const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
+        title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
+      return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${cert}${leaving}</div>
+        <div class="actions-row">${update}${prefer}${uninstall}${forget}</div></article>`;
+    }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
+        <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
     const up = paired.filter(c=>c.state==='connected').length;
     const summary = {
@@ -1538,9 +1560,18 @@ function manageConnectors(site) {
     if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
-    const button=e.target.closest('[data-revoke]');
-    if (button && confirm('Revoke this connector? Another connected connector takes over its work. If it is the last connector, polling will pause.'))
-      change('connectors/'+button.dataset.revoke+'/revoke',{});
+    const others = id => connectorState.filter(c=>c.fingerprint && c.id!==id && !c.uninstall);
+    const lastWarning = id => others(id).length ? 'Another connector at this site takes over its work.'
+      : 'This is the last connector at '+site.name+'. Polling, syslog and SNMP trap intake for this site stop until you pair another connector or return monitoring to the polling worker.';
+    const uninstall=e.target.closest('[data-uninstall]');
+    if (uninstall && confirm('Uninstall this connector?\n\nAt its next check-in it finishes current work, stops, deletes its pairing where the host allows it, and Stratum revokes its certificate. You then remove the container or app from the host.\n\n'+lastWarning(uninstall.dataset.uninstall)))
+      return change('connectors/'+uninstall.dataset.uninstall+'/uninstall',{});
+    const forget=e.target.closest('[data-forget]');
+    if (!forget) return;
+    const entry = connectorState.find(c=>c.id===forget.dataset.forget);
+    if (!entry?.fingerprint ? confirm('Cancel this pairing code?')
+      : confirm('Forget this connector?\n\nStratum revokes its certificate and removes it from the site now. Use this when the host is offline or already gone. If it is still running, it can no longer connect; remove it from the host.\n\n'+lastWarning(entry.id)))
+      change('connectors/'+forget.dataset.forget+'/forget',{});
   };
   restore.onclick=()=>{
     if (confirm('Return monitoring to the organization’s polling worker?')) change('connectors/local',{name:site.name});

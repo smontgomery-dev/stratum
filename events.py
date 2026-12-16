@@ -108,6 +108,8 @@ CATALOG: dict[str, Event] = {
     "connector.update.staged": Event("connector", I, "Connector update staged"),
     "connector.update.confirmed": Event("connector", I, "Connector update confirmed"),
     "connector.update.rejected": Event("connector", W, "Connector update rejected"),
+    "connector.uninstall": Event("connector", I, "Site connector uninstall requested"),
+    "connector.uninstalled": Event("connector", W, "Site connector uninstalled"),
     "connector.tunnel.unavailable": Event(
         "connector", W, "Connector tunnel unavailable"
     ),

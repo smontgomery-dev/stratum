@@ -249,6 +249,7 @@ async def channel(
         exchanges = 0
         guard = site_guard.Session(folder) if runtime and site_guard else None
         hold = False
+        leaving = False
         while True:
             # Two independent slots keep enrollment tests responsive during long polls.
             message = {}
@@ -283,8 +284,12 @@ async def channel(
                 message["version"] = runtime.describe()
                 if hold:
                     message["hold"] = True
+            if leaving:
+                # Uninstall requested: finish the jobs in hand, then confirm and stop.
+                message["hold"] = True
+                message["uninstall"] = "pending" if pending else "done"
             batch = []
-            if intake is not None:
+            if intake is not None and not leaving:
                 # Syslog and SNMP traps from this site's devices, inside the channel.
                 batch = intake.peek()
                 if batch:
@@ -294,6 +299,16 @@ async def channel(
                     message["snmp_digest"] = intake.snmp_digest
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if jobs.get("uninstalled"):
+                raise Uninstalled()
+            if jobs.pop("uninstall", None) and not leaving:
+                leaving = True
+                notify("uninstalling")
+                note(
+                    "connector.uninstall",
+                    "Stratum asked this connector to uninstall. Finishing current work.",
+                    level=logging.INFO,
+                )
             if intake is not None:
                 intake.delivered(len(batch))
                 intake.configure_snmp(jobs.pop("snmp", None))
@@ -338,9 +353,44 @@ async def channel(
             await asyncio.sleep(PERIOD)
 
 
+class Uninstalled(Exception):
+    """The hub revoked this connector after it confirmed an uninstall."""
+
+
+# Written in the launcher's state folder (writable in Docker, Windows and native installs).
+MARKER = "uninstalled"
+# Pairing files. In Docker the folder is mounted read-only; the hub has revoked them anyway.
+SECRETS = ("key.pem", "cert.pem", "pairing-code")
+
+
+def marker(folder, runtime):
+    return Path(runtime.state if runtime is not None else folder) / MARKER
+
+
+def decommission(folder, runtime):
+    """Leave this install inert: mark it, and remove the pairing where the folder allows."""
+    path = marker(folder, runtime)
+    with suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "Uninstalled from Stratum. Remove this connector from the host.\n",
+            encoding="ascii",
+        )
+    for name in SECRETS:
+        with suppress(OSError):
+            (Path(folder) / name).unlink(missing_ok=True)
+
+
+async def stay_down(runtime):
+    """Docker restarts an exited container, so idle there. Other installs simply stop."""
+    if runtime is not None and runtime.kind == "docker":
+        await asyncio.Event().wait()
+
+
 def note(event, text, level=logging.WARNING, **fields):
     """A catalogued event when events.py is installed, else a plain log line."""
-    if events is not None:
+    # An events.py installed before this event existed would reject the name.
+    if events is not None and event in getattr(events, "CATALOG", {}):
         events.emit(event, text, **fields)
     else:
         logging.getLogger(__name__).log(level, text)
@@ -361,6 +411,13 @@ def validate(host, cidrs):
 
 
 async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
+    if marker(folder, runtime).exists():
+        notify("uninstalled")
+        note(
+            "connector.uninstalled",
+            "This connector was uninstalled from Stratum. Remove it from this host.",
+        )
+        return await stay_down(runtime)
     validate(host, os.getenv("MANAGEMENT_CIDRS", ""))
     context = context_for(folder)
     pending: dict[str, asyncio.Task] = {}
@@ -383,6 +440,17 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     runtime,
                     intake,
                 )
+            except Uninstalled:
+                if runtime is not None:
+                    # The running code reached the hub; never roll back to code without this path.
+                    runtime.healthy()
+                decommission(folder, runtime)
+                notify("uninstalled")
+                note(
+                    "connector.uninstalled",
+                    "Uninstalled from Stratum. The pairing is revoked. Remove this connector from the host.",
+                )
+                break
             except ConnectionClosed as error:
                 notify(
                     "rejected" if error.rcvd and error.rcvd.code == 1008 else "retrying"

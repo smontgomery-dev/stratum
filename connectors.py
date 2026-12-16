@@ -51,6 +51,7 @@ def live(c, tenant, site, t):
         c,
         """SELECT id,connected_at FROM site_connectors WHERE tenant=:tenant AND site=:site
         AND revoked IS NULL AND session_id IS NOT NULL AND last_seen>:cut
+        AND uninstall_requested IS NULL
         ORDER BY priority,expires,id""",
         tenant=tenant,
         site=site,
@@ -89,7 +90,8 @@ def status(user, site):
             c,
             """SELECT id,name,expires,last_seen,certificate,session_id,connected_at,
             last_result,results,code_version,code_mode,runtime_kind,runtime_api,can_update,
-            update_problem,rejected,offered,offered_at,update_requested,certificate_expires FROM site_connectors
+            update_problem,rejected,offered,offered_at,update_requested,certificate_expires,
+            uninstall_requested,lan_address FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -132,8 +134,21 @@ def status(user, site):
                     if item.certificate
                     else None,
                     **versions(item, release, found.updates or "auto", t),
+                    "address": item.lan_address,
+                    "uninstall": uninstall_state(item, state, t),
                 }
             )
+        # Uninstalled in the last day: the console shows how to remove them from the host.
+        removed = [
+            {"id": r.id, "name": r.name, "runtime": r.runtime_kind, "at": r.uninstalled}
+            for r in run(
+                c,
+                """SELECT id,name,runtime_kind,uninstalled FROM site_connectors
+                WHERE tenant=:tenant AND site=:site AND uninstalled>:cut ORDER BY uninstalled DESC""",
+                cut=t - 86400,
+                **params,
+            )
+        ]
         paired = [e for e in entries if e["fingerprint"]]
         if paired:
             paired[0]["preferred"] = True
@@ -162,7 +177,18 @@ def status(user, site):
             "updates": found.updates or "auto",
             "release": release,
             "connectors": entries,
+            "uninstalled": removed,
         }
+
+
+def uninstall_state(item, state, t):
+    """None, or waiting (not seen since the request) or unsupported (still running old code)."""
+    asked = item.uninstall_requested
+    if not asked:
+        return None
+    if state == "connected" and t - asked > UNINSTALL_WAIT:
+        return "unsupported"
+    return "waiting"
 
 
 def versions(item, release, policy, t):
@@ -262,6 +288,74 @@ def revoke(user, uid):
         run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
         tenancy.audit(c, user, "revoke connector", row.name, row.site)
     return True
+
+
+# A connector that keeps checking in this long after an uninstall request runs code
+# from before remote uninstall. The console then offers Forget.
+UNINSTALL_WAIT = 90
+
+
+def uninstall(user, uid):
+    """Ask a connector to stop and remove its pairing at its next check-in.
+
+    The hub revokes it once it confirms (connector_hub.exchange). It claims no new
+    work from now on. An offline connector stays listed until it confirms or an
+    administrator chooses Forget.
+    """
+    tenancy.require_admin(user, platform=True)
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """UPDATE site_connectors SET uninstall_requested=:t
+            WHERE id=:i AND tenant=:tenant AND revoked IS NULL AND certificate IS NOT NULL
+            RETURNING name,site""",
+            t=now(),
+            i=uid,
+            tenant=user["tenant"],
+        ).first()
+        if not row:
+            raise HTTPException(
+                404,
+                "Connector unavailable. A connector that never paired can be forgotten.",
+            )
+        tenancy.audit(c, user, "uninstall connector", row.name, row.site)
+    return True
+
+
+def forget(user, uid):
+    """Remove a connector that is gone or offline: revoke its certificate and drop it from the site."""
+    tenancy.require_admin(user, platform=True)
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """UPDATE site_connectors SET revoked=:t,session_id=NULL,code_hash=NULL
+            WHERE id=:i AND tenant=:tenant AND revoked IS NULL RETURNING name,site""",
+            t=now(),
+            i=uid,
+            tenant=user["tenant"],
+        ).first()
+        if not row:
+            raise HTTPException(404, "Connector unavailable.")
+        run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=uid)
+        tenancy.audit(c, user, "forget connector", row.name, row.site)
+    return True
+
+
+def uninstalled(c, remote):
+    """The connector confirmed it stopped and removed its pairing. Revoke it now."""
+    row = run(
+        c,
+        """UPDATE site_connectors SET revoked=:t,uninstalled=:t,session_id=NULL,code_hash=NULL
+        WHERE id=:i AND uninstall_requested IS NOT NULL AND revoked IS NULL RETURNING name,site,tenant""",
+        t=now(),
+        i=remote["id"],
+    ).first()
+    if row:
+        run(c, "DELETE FROM connection_checks WHERE remote_owner=:i", i=remote["id"])
+        tenancy.log(
+            c, "connector", "connector uninstalled", row.name, row.tenant, row.site
+        )
+    return bool(row)
 
 
 def restore(user, site):
@@ -400,7 +494,8 @@ def heartbeat(c, identity):
     row = run(
         c,
         """UPDATE site_connectors SET last_seen=:now
-        WHERE id=:uid AND session_id=:session AND revoked IS NULL RETURNING id,tenant,site""",
+        WHERE id=:uid AND session_id=:session AND revoked IS NULL
+        RETURNING id,tenant,site,uninstall_requested""",
         now=now(),
         **identity,
     ).first()
