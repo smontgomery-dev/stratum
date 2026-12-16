@@ -1,9 +1,8 @@
 import hashlib
 import json
+import logging
 import os
 import secrets
-import threading
-from collections import deque
 from contextlib import asynccontextmanager
 from ipaddress import IPv4Address
 from pathlib import Path
@@ -26,6 +25,7 @@ import discovery_scans
 import firmware
 import gateway
 import routing
+import security
 import site_install
 import tenancy as access
 import updates
@@ -35,31 +35,55 @@ from db import digest, engine, init, now, run, vault
 from tenancy import Member, Organization, Site, audit, log, scope
 
 
+def prepare_tunnel():
+    """With CONNECTOR_TUNNEL=1 the API also serves remote sites at the public address."""
+    import connector_hub
+    import connector_release
+
+    if not connector_hub.tunnel_enabled():
+        return
+    try:
+        folder = connector_hub.connector_pki.hub_folder()
+        connector_hub.record_certificate(folder)
+        if connector_release.enabled():
+            connector_release.signing_key()
+    except Exception as exc:  # noqa: BLE001 - the console still runs; sites wait
+        logging.getLogger("stratum").warning(
+            "Connector tunnel unavailable (%s). Set CONNECTOR_HOST to the public name.",
+            type(exc).__name__,
+        )
+
+
 @asynccontextmanager
 async def lifespan(app):
     init()
+    prepare_tunnel()
     async with vpc.guard():
         yield
 
 
-app = FastAPI(title="Stratum", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(
+    title="Stratum",
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 ASSETS = Path(__file__).resolve().parent
-attempts: deque[int] = deque()
-lock = threading.Lock()
+SAFE_METHODS = ("GET", "HEAD")
 
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
-    if request.method != "GET" and request.headers.get("x-stratum") != "1":
+    # Every state change needs the console's custom header (a cross-site form or
+    # fetch cannot send it without a CORS preflight, which is never granted) and
+    # must not come from another origin.
+    if request.method not in SAFE_METHODS and (
+        request.headers.get("x-stratum") != "1" or security.cross_site(request)
+    ):
         return Response(status_code=403)
     response = await call_next(request)
-    response.headers.update(
-        {
-            "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-            "X-Content-Type-Options": "nosniff",
-        }
-    )
+    response.headers.update(security.headers(request))
     return response
 
 
@@ -201,20 +225,28 @@ def token(s):
 
 
 def who(request: Request):
-    with engine.connect() as c:
+    t = now()
+    key = token(request.cookies.get("session", ""))
+    with engine.begin() as c:
         row = (
             run(
                 c,
-                "SELECT name,role FROM sessions JOIN users ON owner=name WHERE token=:k AND expires>:t",
-                k=token(request.cookies.get("session", "")),
-                t=now(),
+                """SELECT name,role,seen FROM sessions JOIN users ON owner=name
+                WHERE token=:k AND expires>:t""",
+                k=key,
+                t=t,
             )
             .mappings()
             .first()
         )
+        if row and row["seen"] and row["seen"] < t - security.idle_seconds():
+            run(c, "DELETE FROM sessions WHERE token=:k", k=key)
+            row = None
+        elif row and (not row["seen"] or row["seen"] < t - 60):
+            run(c, "UPDATE sessions SET seen=:t WHERE token=:k", t=t, k=key)
     if not row:
         raise HTTPException(401, "Sign in required")
-    return dict(row)
+    return {"name": row["name"], "role": row["role"]}
 
 
 CurrentUser = Annotated[dict, Depends(who)]
@@ -228,9 +260,19 @@ def active(request: Request, account: CurrentUser):
 ScopedUser = Annotated[dict, Depends(active)]
 
 
+@app.get("/openapi.json", include_in_schema=False)
+def api_schema(user: CurrentUser):
+    return app.openapi()
+
+
 class Credentials(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     password: SecretStr = Field(min_length=1, max_length=512)
+
+
+class Login(Credentials):
+    # A 6-digit authenticator code or a recovery code.
+    code: str | None = Field(default=None, max_length=32)
 
 
 class Device(Credentials):
@@ -260,22 +302,122 @@ async def conflict(request, exc):
     )
 
 
+def password_matches(c, username, password):
+    """Constant work whether or not the account exists. Bounded concurrency."""
+    stored = (
+        run(c, "SELECT digest FROM users WHERE name=:n", n=username).scalar()
+        or "missing.invalid"
+    )
+    with security.hashing:
+        computed = digest(password, stored.split(".")[0])
+    return secrets.compare_digest(stored, computed)
+
+
+def cookie(response, name, value, seconds):
+    response.set_cookie(
+        name,
+        value,
+        httponly=True,
+        samesite="strict",
+        secure=security.secure_cookies(),
+        max_age=seconds,
+        path="/",
+    )
+
+
+def start_session(c, response, username):
+    key = secrets.token_urlsafe(32)
+    t = now()
+    run(c, "DELETE FROM sessions WHERE expires<=:t", t=t)
+    run(
+        c,
+        "INSERT INTO sessions(token,owner,expires,created,seen) VALUES(:k,:n,:e,:t,:t)",
+        k=token(key),
+        n=username,
+        e=t + security.SESSION_SECONDS,
+        t=t,
+    )
+    cookie(response, "session", key, security.SESSION_SECONDS)
+
+
+def mfa_required(c, username):
+    policy = security.mfa_policy()
+    if policy == "all":
+        return True
+    if policy == "admins":
+        return bool(
+            run(
+                c,
+                """SELECT 1 FROM users u WHERE u.name=:n AND (u.role='admin' OR EXISTS
+                (SELECT 1 FROM memberships m WHERE m.username=u.name AND m.role='admin'))""",
+                n=username,
+            ).first()
+        )
+    return False
+
+
+def second_factor(c, username, code):
+    """Check a TOTP or recovery code for an enrolled account and consume it."""
+    row = (
+        run(
+            c,
+            "SELECT mfa_secret,mfa_step,mfa_recovery FROM users WHERE name=:n",
+            n=username,
+        )
+        .mappings()
+        .first()
+    )
+    secret = vault().decrypt(row["mfa_secret"].encode()).decode()
+    step = security.verify_totp(secret, code or "", row["mfa_step"])
+    if step is not None:
+        # Conditional update: two requests cannot both spend the same step.
+        return bool(
+            run(
+                c,
+                """UPDATE users SET mfa_step=:s WHERE name=:n
+                AND (mfa_step IS NULL OR mfa_step<:s)""",
+                s=step,
+                n=username,
+            ).rowcount
+        )
+    remaining = security.use_recovery(
+        json.loads(row["mfa_recovery"] or "[]"), code or ""
+    )
+    if remaining is None:
+        return False
+    run(
+        c,
+        "UPDATE users SET mfa_recovery=:r WHERE name=:n AND mfa_recovery=:old",
+        r=json.dumps(remaining),
+        n=username,
+        old=row["mfa_recovery"],
+    )
+    log(c, username, "recovery code used", f"{len(remaining)} left")
+    return True
+
+
+MFA_PROMPT = "Enter the 6-digit code from your authenticator app, or a recovery code."
+
+
 @app.post("/login")
-def login(data: Credentials, response: Response):
-    with lock:
-        while attempts and attempts[0] < now() - 60:
-            attempts.popleft()
-        if len(attempts) >= 20:
-            raise HTTPException(429, "Try again in a minute")
-        attempts.append(now())
+def login(data: Login, request: Request, response: Response):
+    ip = security.client_ip(request)
+    if security.throttle(ip):
+        raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
     with engine.begin() as c:
-        stored = (
-            run(c, "SELECT digest FROM users WHERE name=:n", n=data.username).scalar()
-            or "missing.invalid"
+        if security.blocked(c, ip, data.username):
+            log(c, data.username, "login blocked", ip)
+            refused = True
+        else:
+            refused = False
+    if refused:
+        raise HTTPException(
+            429, "Too many failed sign-ins. Wait 15 minutes, then try again."
         )
-        ok = secrets.compare_digest(
-            stored, digest(data.password.get_secret_value(), stored.split(".")[0])
-        )
+    with engine.connect() as c:
+        ok = password_matches(c, data.username, data.password.get_secret_value())
+    outcome = None
+    with engine.begin() as c:
         if ok:
             ok = bool(
                 run(
@@ -285,27 +427,52 @@ def login(data: Credentials, response: Response):
                     n=data.username,
                 ).scalar()
             )
-        log(c, data.username, "login" if ok else "login failed")
-        if ok:
-            key = secrets.token_urlsafe(32)
-            run(c, "DELETE FROM sessions WHERE expires<=:t", t=now())
+        enrolled = ok and bool(
             run(
-                c,
-                "INSERT INTO sessions VALUES(:k,:n,:e)",
-                k=token(key),
-                n=data.username,
-                e=now() + 28800,
-            )
-            response.set_cookie(
-                "session",
-                key,
-                httponly=True,
-                samesite="strict",
-                secure=os.getenv("LOCAL_HTTP") != "1",
-                max_age=28800,
-            )
+                c, "SELECT mfa_secret FROM users WHERE name=:n", n=data.username
+            ).scalar()
+        )
+        if ok and enrolled and not data.code:
+            outcome = "code needed"
+        elif ok and enrolled and not second_factor(c, data.username, data.code):
+            ok, outcome = False, "code failed"
+        if outcome == "code needed":
+            pass
+        elif ok:
+            security.succeeded(c, ip, data.username)
+            if not enrolled and mfa_required(c, data.username):
+                # Password checked. The account may only set up a second factor.
+                key = secrets.token_urlsafe(32)
+                run(c, "DELETE FROM setup_sessions WHERE expires<=:t", t=now())
+                run(
+                    c,
+                    "INSERT INTO setup_sessions(token,owner,expires) VALUES(:k,:n,:e)",
+                    k=token(key),
+                    n=data.username,
+                    e=now() + security.SETUP_SECONDS,
+                )
+                cookie(response, "stratum_setup", key, security.SETUP_SECONDS)
+                log(c, data.username, "login (setup required)", ip)
+                outcome = "setup"
+            else:
+                log(c, data.username, "login", ip)
+                start_session(c, response, data.username)
+        else:
+            security.failed(c, ip, data.username)
+            log(c, data.username, "login failed", ip)
+    if outcome == "code needed":
+        return JSONResponse(
+            status_code=401, content={"detail": MFA_PROMPT, "mfa": True}
+        )
+    if outcome == "code failed":
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "That code did not work. " + MFA_PROMPT, "mfa": True},
+        )
     if not ok:
         raise HTTPException(401, "Invalid credentials")
+    if outcome == "setup":
+        return {"mfa_setup": True}
     return True
 
 
@@ -318,8 +485,221 @@ def logout(request: Request, response: Response, user: CurrentUser):
             k=token(request.cookies["session"]),
         )
         log(c, user["name"], "logout")
-    response.delete_cookie("session")
+    response.delete_cookie("session", path="/", secure=security.secure_cookies())
     return True
+
+
+# ------------------------------------------------------------ own account
+
+
+def holder(request: Request):
+    """The signed-in account, or one that must finish setting up a second factor."""
+    try:
+        return {"name": who(request)["name"], "setup": False}
+    except HTTPException:
+        setup = request.cookies.get("stratum_setup")
+        if not setup:
+            raise
+    with engine.connect() as c:
+        name = run(
+            c,
+            "SELECT owner FROM setup_sessions WHERE token=:k AND expires>:t",
+            k=token(setup),
+            t=now(),
+        ).scalar()
+    if not name:
+        raise HTTPException(401, "Sign in required")
+    return {"name": name, "setup": True}
+
+
+AccountHolder = Annotated[dict, Depends(holder)]
+
+
+@app.get("/account")
+def account(holder: AccountHolder):
+    with engine.connect() as c:
+        row = (
+            run(
+                c,
+                "SELECT mfa_secret,mfa_recovery FROM users WHERE name=:n",
+                n=holder["name"],
+            )
+            .mappings()
+            .one()
+        )
+        required = mfa_required(c, holder["name"])
+    return {
+        "name": holder["name"],
+        "mfa": bool(row["mfa_secret"]),
+        "mfa_required": required,
+        "setup": holder["setup"],
+        "recovery_left": len(json.loads(row["mfa_recovery"] or "[]"))
+        if row["mfa_secret"]
+        else 0,
+        "idle_minutes": security.idle_seconds() // 60,
+    }
+
+
+class Reauth(BaseModel):
+    password: SecretStr | None = Field(default=None, max_length=512)
+
+
+def reauthenticate(request, name, password):
+    """Recent proof of the password for sensitive account changes."""
+    ip = security.client_ip(request)
+    if security.throttle(ip):
+        raise HTTPException(429, "Too many attempts. Try again in a minute.")
+    with engine.connect() as c:
+        if security.blocked(c, ip, name):
+            raise HTTPException(429, "Too many failed attempts. Wait 15 minutes.")
+        ok = bool(password) and password_matches(c, name, password)
+    if not ok:
+        with engine.begin() as c:
+            security.failed(c, ip, name)
+            log(c, name, "password check failed", ip)
+        raise HTTPException(403, "The current password is not correct.")
+
+
+@app.post("/account/mfa/start")
+def mfa_start(data: Reauth, holder: AccountHolder, request: Request):
+    if not holder["setup"]:
+        reauthenticate(
+            request,
+            holder["name"],
+            data.password.get_secret_value() if data.password else "",
+        )
+    secret = security.new_secret()
+    with engine.begin() as c:
+        if run(
+            c, "SELECT mfa_secret FROM users WHERE name=:n", n=holder["name"]
+        ).scalar():
+            raise HTTPException(409, "Two-step sign-in is already on.")
+        run(
+            c,
+            "UPDATE users SET mfa_pending=:p WHERE name=:n",
+            p=vault().encrypt(secret.encode()).decode(),
+            n=holder["name"],
+        )
+    uri = security.provisioning_uri(secret, holder["name"])
+    return {"secret": secret, "uri": uri, "qr": security.qr_svg(uri)}
+
+
+class Code(BaseModel):
+    code: str = Field(min_length=6, max_length=32)
+
+
+@app.post("/account/mfa/confirm")
+def mfa_confirm(
+    data: Code, holder: AccountHolder, request: Request, response: Response
+):
+    with engine.begin() as c:
+        pending = run(
+            c, "SELECT mfa_pending FROM users WHERE name=:n", n=holder["name"]
+        ).scalar()
+        if not pending:
+            raise HTTPException(409, "Start two-step sign-in setup again.")
+        secret = vault().decrypt(pending.encode()).decode()
+        step = security.verify_totp(secret, data.code, None)
+        if step is None:
+            outcome = None
+        else:
+            codes, hashed = security.recovery_codes()
+            run(
+                c,
+                """UPDATE users SET mfa_secret=:s,mfa_pending=NULL,mfa_step=:step,
+                mfa_recovery=:r WHERE name=:n""",
+                s=pending,
+                step=step,
+                r=json.dumps(hashed),
+                n=holder["name"],
+            )
+            # Every other session predates the second factor. End them.
+            current = token(request.cookies.get("session", ""))
+            run(
+                c,
+                "DELETE FROM sessions WHERE owner=:n AND token<>:k",
+                n=holder["name"],
+                k=current,
+            )
+            run(c, "DELETE FROM setup_sessions WHERE owner=:n", n=holder["name"])
+            log(c, holder["name"], "two-step sign-in on", security.client_ip(request))
+            if holder["setup"]:
+                start_session(c, response, holder["name"])
+                response.delete_cookie("stratum_setup", path="/")
+            outcome = codes
+    if outcome is None:
+        raise HTTPException(
+            422, "That code did not match. Check the time on your phone."
+        )
+    return {"recovery": outcome}
+
+
+class Disable(BaseModel):
+    password: SecretStr = Field(min_length=1, max_length=512)
+    code: str = Field(min_length=6, max_length=32)
+
+
+@app.post("/account/mfa/disable")
+def mfa_disable(data: Disable, user: CurrentUser, request: Request):
+    reauthenticate(request, user["name"], data.password.get_secret_value())
+    with engine.begin() as c:
+        if mfa_required(c, user["name"]):
+            raise HTTPException(409, "This server requires two-step sign-in.")
+        if not run(
+            c, "SELECT mfa_secret FROM users WHERE name=:n", n=user["name"]
+        ).scalar():
+            raise HTTPException(409, "Two-step sign-in is already off.")
+        ok = second_factor(c, user["name"], data.code)
+        if ok:
+            run(
+                c,
+                """UPDATE users SET mfa_secret=NULL,mfa_pending=NULL,mfa_step=NULL,
+                mfa_recovery=NULL WHERE name=:n""",
+                n=user["name"],
+            )
+            log(c, user["name"], "two-step sign-in off", security.client_ip(request))
+    if not ok:
+        raise HTTPException(403, "That code did not work.")
+    return True
+
+
+class PasswordChange(BaseModel):
+    current: SecretStr = Field(min_length=1, max_length=512)
+    new: SecretStr = Field(min_length=1, max_length=512)
+
+
+@app.post("/account/password")
+def change_password(data: PasswordChange, user: CurrentUser, request: Request):
+    reauthenticate(request, user["name"], data.current.get_secret_value())
+    new = data.new.get_secret_value()
+    problem = security.password_problem(new, user["name"])
+    if problem:
+        raise HTTPException(422, problem)
+    with security.hashing:
+        hashed = digest(new)
+    with engine.begin() as c:
+        run(c, "UPDATE users SET digest=:d WHERE name=:n", d=hashed, n=user["name"])
+        run(
+            c,
+            "DELETE FROM sessions WHERE owner=:n AND token<>:k",
+            n=user["name"],
+            k=token(request.cookies["session"]),
+        )
+        log(c, user["name"], "change password", security.client_ip(request))
+    return True
+
+
+@app.post("/account/sessions/revoke")
+def end_other_sessions(user: CurrentUser, request: Request):
+    with engine.begin() as c:
+        ended = run(
+            c,
+            "DELETE FROM sessions WHERE owner=:n AND token<>:k",
+            n=user["name"],
+            k=token(request.cookies["session"]),
+        ).rowcount
+        log(c, user["name"], "sign out other sessions", str(ended))
+    return {"ended": ended}
 
 
 @app.get("/inventory")
@@ -419,6 +799,56 @@ def console_ticket(uid: str, data: ConsoleAccess, user: ScopedUser, request: Req
 @app.websocket("/devices/{uid}/console")
 async def ssh_console(uid: str, ws: WebSocket):
     await gateway.terminal(ws, uid)
+
+
+class TunnelLink:
+    """websockets-style send/recv/close over a Starlette WebSocket."""
+
+    def __init__(self, ws: WebSocket):
+        self.ws = ws
+
+    async def send(self, data):
+        if isinstance(data, str):
+            await self.ws.send_text(data)
+        else:
+            await self.ws.send_bytes(bytes(data))
+
+    async def recv(self):
+        import connector_hub
+
+        message = await self.ws.receive()
+        if message["type"] == "websocket.disconnect":
+            raise connector_hub.Closed()
+        if message.get("text") is not None:
+            return message["text"]
+        return message.get("bytes") or b""
+
+    async def close(self, code=1000, reason=""):
+        await self.ws.close(code, reason)
+
+
+@app.websocket("/stratum/connector/v1")
+async def connector_tunnel(ws: WebSocket):
+    """Remote sites through Cloudflare Tunnel. Authenticated inside the channel."""
+    import connector_hub
+
+    if not connector_hub.tunnel_enabled():
+        await ws.close(1008)
+        return
+    await ws.accept()
+    await connector_hub.tunnel(TunnelLink(ws))
+
+
+@app.get("/stratum/site/{name}", include_in_schema=False)
+def site_download(name: str, request: Request):
+    import connector_hub
+
+    if not connector_hub.tunnel_enabled():
+        raise HTTPException(404, "Not found")
+    status, body, kind = connector_hub.tunnel_download(
+        "/stratum/site/" + name, request.headers
+    )
+    return Response(body, status_code=status, media_type=kind)
 
 
 @app.post("/vpc/preview")

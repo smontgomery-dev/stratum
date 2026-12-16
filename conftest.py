@@ -1,6 +1,5 @@
 import os
 import tempfile
-from collections import deque
 from pathlib import Path
 
 import pytest
@@ -37,8 +36,9 @@ def client(monkeypatch, request):
         monkeypatch.delenv("NX_CA", raising=False)
         import api
         import db
+        import security
 
-        monkeypatch.setattr(api, "attempts", deque())
+        security.reset_throttle()
         original = db.engine
         from sqlalchemy import create_engine
 
@@ -87,7 +87,7 @@ def client(monkeypatch, request):
                     for role in ("admin", "viewer"):
                         db.run(
                             conn,
-                            "INSERT INTO users VALUES(:r,:d,:r)",
+                            "INSERT INTO users(name,digest,role) VALUES(:r,:d,:r)",
                             r=role,
                             d=db.digest("only-for-testing"),
                         )

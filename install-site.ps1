@@ -14,6 +14,8 @@ param([string]$Hub = '', [string]$Token = '')
 $ErrorActionPreference = 'Stop'
 $BundleSha256 = '@BUNDLE_SHA256@'
 $HubPin = '@HUB_PIN@'
+# tls: the hub answers on TCP 443 itself. tunnel: through Cloudflare Tunnel.
+$Transport = '@TRANSPORT@'
 $Image = 'stratum-site-connector'
 $Dir = if ($env:STRATUM_SITE_DIR) { $env:STRATUM_SITE_DIR } else { Join-Path $env:ProgramData 'StratumSite' }
 $Secrets = Join-Path $Dir 'connector-secrets\site'
@@ -26,6 +28,14 @@ if (-not $Hub -and (Test-Path (Join-Path $Dir '.env'))) {
     if ($line) { $Hub = $line.Matches[0].Groups[1].Value }
 }
 if (-not $Hub) { Fail 'Copy the install command from Sites > Connectors in Stratum.' }
+# Optional Cloudflare Access service token: set $env:CF_ACCESS_CLIENT_ID and $env:CF_ACCESS_CLIENT_SECRET.
+if (Test-Path (Join-Path $Dir '.env')) {
+    foreach ($name in 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET') {
+        $line = Select-String -Path (Join-Path $Dir '.env') -Pattern "^$name=(.+)$" | Select-Object -Last 1
+        if ($line -and -not [Environment]::GetEnvironmentVariable($name)) { [Environment]::SetEnvironmentVariable($name, $line.Matches[0].Groups[1].Value) }
+    }
+}
+if (("$env:CF_ACCESS_CLIENT_ID$env:CF_ACCESS_CLIENT_SECRET") -notmatch '^[A-Za-z0-9._-]*$') { Fail 'The Cloudflare Access token has unexpected characters.' }
 if ($Hub -notmatch '^[A-Za-z0-9.-]+$') { Fail "The hub address looks wrong: $Hub" }
 
 Step 'Checking Docker Desktop'
@@ -54,8 +64,8 @@ try {
     if ($paired -and -not $Token -and -not $env:STRATUM_SITE_FRESH) {
         # Already paired: fetch the current files over mutual TLS, then run the newest script.
         Step "Getting the current version from $Hub"
-        docker run --rm -e "CONNECTOR_HOST=$Hub" -e CONNECTOR_TLS=/site-tls -v "${Secrets}:/site-tls:ro" -v "${scratch}:/out" $Image python connector_enroll.py fetch /out install.ps1 bundle.tar.gz
-        if ($LASTEXITCODE -ne 0) { Fail 'Could not reach the hub over mutual TLS.' }
+        docker run --rm -e "CONNECTOR_HOST=$Hub" -e "CONNECTOR_TRANSPORT=$Transport" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET -e CONNECTOR_TLS=/site-tls -v "${Secrets}:/site-tls:ro" -v "${scratch}:/out" $Image python connector_enroll.py fetch /out install.ps1 bundle.tar.gz
+        if ($LASTEXITCODE -ne 0) { Fail 'Could not reach the hub. Check the address and that the site is still paired.' }
         Copy-Item (Join-Path $scratch 'install.ps1') (Join-Path $Dir 'install.ps1') -Force
         Copy-Item (Join-Path $scratch 'bundle.tar.gz') (Join-Path $Dir '.bundle.tar.gz') -Force
         $env:STRATUM_SITE_FRESH = '1'
@@ -70,7 +80,14 @@ try {
     } else {
         if (-not $Token) { Fail 'Create a new install command in Sites > Connectors.' }
         $code = $Token.Substring(0, $Token.LastIndexOf('.'))
-        curl.exe -fsSk --pinnedpubkey $HubPin -H "X-Stratum-Pair: $code" -o $bundle "https://$Hub/stratum/site/bundle.tar.gz"
+        if ($Transport -eq 'tunnel') {
+            # Public certificate of the tunnel. The SHA-256 check below decides.
+            $trust = @('-fsS')
+            if ($env:CF_ACCESS_CLIENT_ID) { $trust += @('-H', "CF-Access-Client-Id: $env:CF_ACCESS_CLIENT_ID", '-H', "CF-Access-Client-Secret: $env:CF_ACCESS_CLIENT_SECRET") }
+        } else {
+            $trust = @('-fsSk', '--pinnedpubkey', $HubPin)
+        }
+        curl.exe @trust -H "X-Stratum-Pair: $code" -o $bundle "https://$Hub/stratum/site/bundle.tar.gz"
         if ($LASTEXITCODE -ne 0) { Fail "Could not download from $Hub on TCP 443. Check the address and the firewall." }
     }
     if ((Get-FileHash $bundle -Algorithm SHA256).Hash -ne $BundleSha256) { Fail 'The download did not match. Nothing was changed.' }
@@ -89,7 +106,7 @@ try {
         if (-not $Token) { Fail 'Create a new install command in Sites > Connectors.' }
         $env:STRATUM_TOKEN = $Token
         try {
-            docker run --rm -e STRATUM_TOKEN -e "CONNECTOR_HOST=$Hub" -e CONNECTOR_TLS=/site-tls -v "${Secrets}:/site-tls" $Image python connector_enroll.py
+            docker run --rm -e STRATUM_TOKEN -e "CONNECTOR_HOST=$Hub" -e "CONNECTOR_TRANSPORT=$Transport" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET -e CONNECTOR_TLS=/site-tls -v "${Secrets}:/site-tls" $Image python connector_enroll.py
             if ($LASTEXITCODE -ne 0) { Fail 'Pairing failed. Create a new command in Sites > Connectors.' }
         } finally {
             Remove-Item Env:STRATUM_TOKEN -ErrorAction SilentlyContinue
@@ -102,8 +119,13 @@ try {
         $networks = ((Get-Content (Join-Path $Secrets 'networks') -Raw) -replace '\s', '')
         if (-not $networks) { Fail 'The hub sent no management networks for this site.' }
         $text = "# Stratum site connector, written by install.ps1.`nCONNECTOR_HOST=$Hub`nMANAGEMENT_CIDRS=$networks`n"
+        if ($env:CF_ACCESS_CLIENT_ID) { $text += "CF_ACCESS_CLIENT_ID=$env:CF_ACCESS_CLIENT_ID`nCF_ACCESS_CLIENT_SECRET=$env:CF_ACCESS_CLIENT_SECRET`n" }
         [IO.File]::WriteAllText((Join-Path $Dir '.env'), $text, (New-Object Text.UTF8Encoding $false))
     }
+    # Follow the hub's transport when it changes (for example after moving behind a tunnel).
+    $envFile = Join-Path $Dir '.env'
+    $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^CONNECTOR_TRANSPORT=' }) + "CONNECTOR_TRANSPORT=$Transport"
+    [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 
     Step 'Starting the connector'
     docker compose -f compose.connector.yaml up -d --force-recreate

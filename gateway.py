@@ -12,8 +12,9 @@ import asyncssh
 from fastapi import HTTPException, WebSocketDisconnect
 
 import db
+import security
 import tenancy
-from drivers import permitted
+from drivers import permitted, ssh_connect
 
 
 def digest(value):
@@ -186,11 +187,12 @@ def release(uid, key):
 
 def trusted_origin(ws):
     origin = ws.headers.get("origin", "")
-    expected = os.getenv("STRATUM_CONSOLE_ORIGIN", "")
+    expected = os.getenv("STRATUM_CONSOLE_ORIGIN", "") or security.public_origin()
     if expected:
         return expected.startswith("https://") and origin == expected
     host = ws.headers.get("host", "")
-    if ws.url.scheme == "wss" and host and origin == "https://" + host:
+    secure = ws.url.scheme == "wss" or security.forwarded_https(ws)
+    if secure and host and origin == "https://" + host:
         return True
     return (
         os.getenv("LOCAL_HTTP") == "1"
@@ -262,7 +264,7 @@ async def terminal(ws, uid):
         entry = await asyncio.to_thread(authorize, uid, key, cookie, True)
         claimed = True
         async with (
-            asyncssh.connect(
+            ssh_connect(
                 entry["address"],
                 port=22,
                 username=entry["username"],

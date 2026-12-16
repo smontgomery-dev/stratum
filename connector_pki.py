@@ -10,6 +10,7 @@ enrollment.
 """
 
 import base64
+import contextlib
 import datetime
 import hashlib
 import ipaddress
@@ -42,6 +43,24 @@ def host() -> str:
     return os.getenv("CONNECTOR_HOST", "").strip().lower()
 
 
+@contextlib.contextmanager
+def _locked():
+    """The API (tunnel) and the hub may both start first. One creates, the other waits."""
+    folder = root()
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        import fcntl
+    except ImportError:  # not a hub platform; nothing else runs here
+        yield
+        return
+    with open(folder / ".lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def _write(path: Path, data: bytes, private=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name("." + path.name + ".tmp")
@@ -64,6 +83,11 @@ def _key_pem(key) -> bytes:
 
 def authority():
     """Load the CA, creating it on first use."""
+    with _locked():
+        return _authority()
+
+
+def _authority():
     folder = root()
     key_path, cert_path = folder / "ca.key", folder / "ca.pem"
     if key_path.is_file() and cert_path.is_file():
@@ -150,7 +174,12 @@ def hub_folder(name=None) -> Path:
     name = (name or host()).strip().lower()
     if not name:
         raise RuntimeError("Set CONNECTOR_HOST to the address sites use for the hub")
-    ca_key, ca_cert = authority()
+    with _locked():
+        return _hub_folder(name)
+
+
+def _hub_folder(name) -> Path:
+    ca_key, ca_cert = _authority()
     folder = root() / "hub"
     cert_path = folder / "cert.pem"
     wanted = _subject_names(name)

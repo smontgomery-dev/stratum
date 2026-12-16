@@ -12,6 +12,7 @@ the same files, so the console can show the hash without asking the hub.
 import gzip
 import hashlib
 import io
+import os
 import tarfile
 from pathlib import Path
 
@@ -87,9 +88,17 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def tunnel() -> bool:
+    """Sites reach the hub through Cloudflare Tunnel (or another TLS proxy)."""
+    return os.getenv("CONNECTOR_TUNNEL", "0").strip().lower() in ("1", "true", "yes")
+
+
 def script(name) -> bytes:
     text = (ROOT / SCRIPTS[name]).read_bytes().replace(b"\r\n", b"\n")
-    text = text.replace(b"@HUB_PIN@", (connector_pki.hub_pin() or "").encode())
+    # Through a tunnel the site sees the proxy's public certificate, not the hub's.
+    text = text.replace(b"@TRANSPORT@", b"tunnel" if tunnel() else b"tls")
+    pin = "" if tunnel() else (connector_pki.hub_pin() or "")
+    text = text.replace(b"@HUB_PIN@", pin.encode())
     return text.replace(b"@BUNDLE_SHA256@", sha256(bundle()).encode())
 
 
@@ -102,7 +111,7 @@ def enabled():
     """The hub runs its own CA and knows the address sites use."""
     marker = connector_pki.root() / "enrollment"
     return (
-        marker.is_file()
+        (marker.is_file() or tunnel())
         and bool(connector_pki.host())
         and bool(connector_pki.pin())
         and bool(connector_pki.hub_pin())
@@ -116,18 +125,27 @@ def commands(code):
     host, pin, key = connector_pki.host(), connector_pki.pin(), connector_pki.hub_pin()
     token = f"{code}.{pin}"
     url = f"https://{host}{PREFIX}"
+    # Direct: curl trusts only the hub's own key. Tunnel: the public certificate
+    # the proxy presents. Either way the script's SHA-256 below decides.
+    trust = "-fsS" if tunnel() else f"-fsSk --pinnedpubkey '{key}'"
     linux = (
-        f"curl -fsSk --pinnedpubkey '{key}' -o stratum-site.sh"
+        f"curl {trust} -o stratum-site.sh"
         f" -H 'X-Stratum-Pair: {code}' {url}install.sh"
         f" && echo '{sha256(script('install.sh'))}  stratum-site.sh' | sha256sum -c -"
         f" && sudo sh stratum-site.sh {host} {token}"
     )
     path = r"$env:TEMP\stratum-site.ps1"
     windows = (
-        f"curl.exe -fsSk --pinnedpubkey '{key}' -o {path}"
+        f"curl.exe {trust} -o {path}"
         f" -H 'X-Stratum-Pair: {code}' {url}install.ps1; "
         f"if ((Get-FileHash {path}).Hash -eq '{sha256(script('install.ps1'))}') "
         f"{{ powershell -ExecutionPolicy Bypass -File {path} {host} {token} }} "
         "else { 'The download did not match. Nothing was run.' }"
     )
-    return {"host": host, "pin": pin, "linux": linux, "windows": windows}
+    return {
+        "host": host,
+        "pin": pin,
+        "linux": linux,
+        "windows": windows,
+        "transport": "tunnel" if tunnel() else "tls",
+    }

@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as folder:
     import api, db
     db.init()
     with db.engine.begin() as c:
-        db.run(c,"INSERT INTO users VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
+        db.run(c,"INSERT INTO users(name,digest,role) VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
     # Run the real claim loop with an isolated HTTP transport. No inventory poller.
     import asyncio, base64, httpx, connection_checks, drivers
     from contextlib import asynccontextmanager
@@ -581,7 +581,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=health]');
     await page.waitForSelector('.health-summary');
     assert.equal(await page.locator('.health-state strong').innerText(),'Degraded');
-    assert.equal(await page.locator('.health-issues li').count(),4);
+    assert.equal(await page.locator('.health-issues li').count(),5); // includes the demo Lab connector's expiring certificate
     await page.locator('.health-connectors').getByText('east-connector-02').waitFor();
     // Versions at a glance: the simulated offline connector missed the latest release.
     const versions=page.locator('#health-view .panel.versions');

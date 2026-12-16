@@ -36,6 +36,12 @@ Usage: ./stratumctl COMMAND
   set-profile NAME on|off
                          Turn an optional service on or off: updater, connectors
   set-hub ADDRESS        Let remote sites connect on TCP 443 at this DNS name or IP
+  set-tunnel HOSTNAME [--no-start]
+                         Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
+                         Reads the tunnel token from CLOUDFLARE_TUNNEL_TOKEN or asks.
+                         Remote sites then connect to the same hostname.
+  tunnel off             Stop publishing through Cloudflare Tunnel
+  reset-mfa NAME         Turn off two-step sign-in for an account that lost its device
   help                   Show this help
 EOF
 }
@@ -57,7 +63,7 @@ status() {
 
 set_profile() {
     name=${1:-}; state=${2:-}
-    case $name in updater|connectors) ;; *) fail "Profile must be updater or connectors" ;; esac
+    case $name in updater|connectors|tunnel) ;; *) fail "Profile must be updater, connectors or tunnel" ;; esac
     case $state in on|off) ;; *) fail "Say on or off" ;; esac
     current=$(env_get COMPOSE_PROFILES)
     rest=$(printf '%s' "$current" | tr ',' '\n' | grep -vx "$name" | grep -v '^$' | paste -sd, - || true)
@@ -65,7 +71,7 @@ set_profile() {
         rest=${rest:+$rest,}$name
         [ -n "$(env_get STRATUM_DIR)" ] || env_set STRATUM_DIR "$(pwd)"
     else
-        service=$name; [ "$name" = connectors ] && service=hub
+        service=$name; [ "$name" = connectors ] && service=hub; [ "$name" = tunnel ] && service=cloudflared
         docker compose stop "$service" >/dev/null 2>&1 || true
     fi
     env_set COMPOSE_PROFILES "$rest"
@@ -82,6 +88,61 @@ set_hub() {
         *) set_profile connectors on ;;
     esac
     say "Remote sites connect to $address on TCP 443. Copy their install command from Sites > Connectors."
+}
+
+# Cloudflare Tunnel: the console and the site connector channel share one hostname.
+set_tunnel() {
+    host=${1:-}; start=1
+    [ "${2:-}" = --no-start ] && start=
+    host=$(printf '%s' "$host" | sed 's#^https://##; s#/.*$##' | tr '[:upper:]' '[:lower:]')
+    case $host in ''|*[!a-z0-9.-]*|*..*|.*|*.) fail "Give the public hostname, such as stratum.example.net" ;; esac
+    case $host in *.*) ;; *) fail "Use a full DNS name, such as stratum.example.net" ;; esac
+    token=${CLOUDFLARE_TUNNEL_TOKEN:-}
+    if [ -z "$token" ] && [ -n "$(env_get CLOUDFLARE_TUNNEL_TOKEN)" ]; then
+        token=$(env_get CLOUDFLARE_TUNNEL_TOKEN)
+    fi
+    if [ -z "$token" ]; then
+        say "Create a tunnel in Cloudflare (Zero Trust > Networks > Tunnels > Create, type Cloudflared),"
+        say "copy the token from its Docker command, and add the public hostname $host"
+        say "with the service http://api:8000."
+        printf 'Tunnel token (hidden): ' >/dev/tty
+        stty -echo </dev/tty 2>/dev/null || true
+        IFS= read -r token </dev/tty || true
+        stty echo </dev/tty 2>/dev/null || true
+        printf '\n' >/dev/tty
+    fi
+    # The install command Cloudflare shows is accepted as is: its last word is the token.
+    token=$(printf '%s' "$token" | tr -d '\r\n' | sed 's/[[:space:]]*$//')
+    token=${token##* }
+    case $token in ''|*[!A-Za-z0-9+/=_.-]*) fail "That does not look like a tunnel token" ;; esac
+    env_set CLOUDFLARE_TUNNEL_TOKEN "'$token'"
+    env_set STRATUM_PUBLIC_URL "https://$host"
+    env_set CONNECTOR_HOST "$host"
+    env_set CONNECTOR_TUNNEL 1
+    # The direct hub listener is not needed. Keep it off the network if it runs.
+    env_set CONNECTOR_BIND 127.0.0.1
+    [ -n "$(env_get STRATUM_REQUIRE_MFA)" ] || env_set STRATUM_REQUIRE_MFA all
+    profiles=$(env_get COMPOSE_PROFILES)
+    case ",$profiles," in *,tunnel,*) ;; *) env_set COMPOSE_PROFILES "${profiles:+$profiles,}tunnel" ;; esac
+    if [ -n "$start" ]; then
+        docker compose up -d --build --wait --wait-timeout 300
+        say "Stratum is published at https://$host. Remote sites connect to $host as well."
+    fi
+}
+
+tunnel_off() {
+    docker compose stop cloudflared >/dev/null 2>&1 || true
+    profiles=$(env_get COMPOSE_PROFILES)
+    env_set COMPOSE_PROFILES "$(printf '%s' "$profiles" | tr ',' '\n' | grep -vx tunnel | grep -v '^$' | paste -sd, - || true)"
+    env_set CONNECTOR_TUNNEL 0
+    say "Cloudflare Tunnel is off. The token stays in .env; remove it there if you no longer need it."
+    docker compose up -d --wait --wait-timeout 300
+}
+
+reset_mfa() {
+    name=${1:-}
+    case $name in *[!A-Za-z0-9._@-]*|'') fail "Give the account name" ;; esac
+    docker compose exec -T api python db.py --reset-mfa "$name"
 }
 
 move_database() {
@@ -148,6 +209,9 @@ case ${1:-help} in
     move-database) move_database ;;
     set-profile) shift; set_profile "$@" ;;
     set-hub) shift; set_hub "$@" ;;
+    set-tunnel) shift; set_tunnel "$@" ;;
+    tunnel) [ "${2:-}" = off ] || fail "Use: ./stratumctl tunnel off"; tunnel_off ;;
+    reset-mfa) shift; reset_mfa "$@" ;;
     help|-h|--help) usage ;;
     *) usage; exit 1 ;;
 esac

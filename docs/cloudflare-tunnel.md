@@ -1,0 +1,99 @@
+# Publish Stratum through Cloudflare Tunnel
+
+Stratum can be published at `https://stratum.example.net` through a Cloudflare Tunnel. The server opens no inbound port. The console and the remote-site connector channel share the same hostname on 443, so remote sites point at the tunnel too.
+
+```text
+browser ──https──▶ Cloudflare edge ──tunnel──▶ cloudflared ──http──▶ api:8000 ─┬─ console and API
+site connector ──wss──▶ Cloudflare edge ──tunnel──▶ cloudflared ──▶ api:8000 ──┴─ /stratum/connector/v1
+                                                                                   /stratum/site/*
+```
+
+## One hostname, two kinds of client
+
+You use `https://stratum.example.net` in a browser like a cloud dashboard. Site connectors use the same hostname and port. Stratum tells them apart by path and by how they authenticate, so nothing has to be split:
+
+| Path | Who | How it is protected |
+|---|---|---|
+| `/`, the console and its JSON API | people in a browser | password plus two-step sign-in, session cookie (`Secure`, `HttpOnly`, `SameSite=Strict`), CSRF header and origin checks, sign-in limits |
+| `/stratum/connector/v1` (WebSocket) | site connectors | no cookies or passwords: the site proves its certificate's key inside an encrypted channel; unpaired or revoked keys are closed at once |
+| `/stratum/site/*` | site installers | a pending one-time pairing code, or a request signed by a paired site's key |
+
+A browser session cannot use the connector channel, and a connector key cannot sign in to the console.
+
+## Set it up
+
+1. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels → Create a tunnel**, choose **Cloudflared**, name it, and copy the token from the install command it shows (the long string after `--token`).
+2. On the tunnel's **Public hostnames** tab, add your hostname (for example `stratum.example.net`) with service type **HTTP** and URL **`api:8000`**. No path rule is needed: everything goes to the API.
+3. On the Stratum host:
+
+   ```sh
+   # new install
+   curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh -s -- --tunnel stratum.example.net
+   # existing install
+   ./stratumctl set-tunnel stratum.example.net
+   ```
+
+   Either asks for the token (hidden), or reads `CLOUDFLARE_TUNNEL_TOKEN`. Pasting Cloudflare's whole install command also works: the last word is used. On Windows, set `$env:STRATUM_TUNNEL = 'stratum.example.net'` before running `install.ps1`.
+
+`set-tunnel` writes these settings to `.env` and starts the `cloudflared` container (profile `tunnel`):
+
+| Setting | Value | Effect |
+|---|---|---|
+| `CLOUDFLARE_TUNNEL_TOKEN` | the token | `cloudflared` connects outbound to Cloudflare |
+| `STRATUM_PUBLIC_URL` | `https://stratum.example.net` | Secure cookies, HSTS, the only accepted browser origin besides the request's host, console WebSocket origin |
+| `CONNECTOR_HOST` | `stratum.example.net` | The name in the hub certificate and in site install commands |
+| `CONNECTOR_TUNNEL` | `1` | The API serves the connector channel and the install files |
+| `CONNECTOR_BIND` | `127.0.0.1` | The direct hub listener (if the `connectors` profile runs) stays off the network |
+| `STRATUM_REQUIRE_MFA` | `all` | Every account sets up two-step sign-in at its next sign-in |
+
+`STRATUM_TRUSTED_PROXIES` defaults to `cloudflared` (the Compose service name), so `CF-Connecting-IP` and `X-Forwarded-For` are believed only from that container. Sign-in limits and the audit log then use each visitor's real address. Nothing else can set those headers.
+
+Turn it off with `./stratumctl tunnel off`.
+
+### Cloudflare settings that matter
+
+- **SSL/TLS:** the edge serves HTTPS. Use **Always Use HTTPS** and a minimum TLS version of 1.2.
+- **Bot Fight Mode / Super Bot Fight Mode** can challenge the site connector and `curl`. Leave it off for this hostname, or add a WAF skip rule for the path prefix `/stratum/`.
+- **Cloudflare Access (recommended for the console):** add an Access application for the hostname so people pass your identity provider before reaching Stratum's own sign-in. For the connector path, either add a **Bypass** policy for `stratum.example.net/stratum/*` (the channel authenticates itself, see below), or create a **service token** and give it to sites: `sudo CF_ACCESS_CLIENT_ID=… CF_ACCESS_CLIENT_SECRET=… sh stratum-site.sh …`. The site keeps them in its `.env` and sends them on every connection.
+- **WAF rate limiting** on `POST /login` (for example 20 requests per minute per IP) adds an edge limit in front of Stratum's own.
+
+## Remote sites through the tunnel
+
+In **Sites → Connectors**, the install command now targets `https://stratum.example.net` and uses normal public certificate checks (no `-k` and no key pin, because the site sees Cloudflare's certificate). The downloaded script is still verified against the SHA-256 embedded in the command, and the script verifies the bundle's SHA-256, so what runs is exactly what the console showed.
+
+### Why not mutual TLS through the tunnel?
+
+Direct connectors authenticate with client certificates in the TLS handshake. Cloudflare terminates TLS at its edge, so the hub never sees the site's certificate and the site never sees the hub's. Cloudflare's own mTLS for client certificates needs an Enterprise plan or Cloudflare-issued certificates, and it would still end at Cloudflare.
+
+Stratum keeps the same certificates and keys and moves the proof inside the WebSocket instead (`connector_link.py`):
+
+1. The site sends a fresh X25519 key and nonce.
+2. The hub answers with its own X25519 key and nonce, its certificate and CA, and an ECDSA signature by the hub key over the whole exchange.
+3. The site checks the CA (against the pin in its install token, or the `ca.pem` saved when it paired), that the hub certificate was issued by it, is current and names `CONNECTOR_HOST`, and the signature. Only then does it continue.
+4. Both derive AES-256-GCM keys from the X25519 secret (HKDF over the transcript). Every later frame is encrypted with a per-direction counter, so a relay cannot read, change, replay or reorder frames.
+5. Inside the channel, the site sends its certificate and a signature by its key over the transcript. The hub checks the certificate against its CA and looks up its fingerprint exactly as it does for mutual TLS (paired, not revoked, one site).
+
+Pairing works the same way: the hub proves its key before the site sends the one-time code and its certificate request, and the code travels encrypted. Paired sites fetch updated install files with a request signed by their key (valid five minutes) instead of a client certificate.
+
+### Trade-offs
+
+| | Direct hub (TCP 443, mutual TLS) | Through Cloudflare Tunnel |
+|---|---|---|
+| Inbound port | 443 open to sites | none |
+| Who sees traffic | only hub and site | Cloudflare relays ciphertext of the channel; console traffic is visible to Cloudflare as with any proxied site |
+| Site authentication | client certificate in TLS | the same certificate, proven by signature inside the channel |
+| Hub authentication | pinned key in TLS | the same key, proven by signature inside the channel, plus Cloudflare's public certificate |
+| Forward secrecy | TLS 1.2+/1.3 | X25519 per connection |
+| Extra limits | none | Cloudflare WebSocket idle timeout (100 s; the connector talks every 1.5 s), Bot Fight Mode must allow it |
+| Hardened by | firewall source allow-lists | optional Access service token or bypass rule, WAF |
+
+What is not covered: the console itself, like any site behind Cloudflare, is decrypted at Cloudflare's edge. Device credentials, configurations and observations sent to sites stay inside the encrypted connector channel; device credentials typed into the console travel through Cloudflare inside the HTTPS session. If that is not acceptable, keep the console on a private network and publish only the connector path, or use the direct hub.
+
+### Moving existing sites
+
+Sites paired with the direct hub keep their certificate. To move one, set the hub behind the tunnel, then on the site run `sudo sh /opt/stratum-site/install.sh` once while the direct hub is still reachable. The new script switches the site to `CONNECTOR_TRANSPORT=tunnel`. Sites with operator-managed certificates and the Windows MSI still need the direct hub.
+
+## Limits
+
+- The tunnel uses the hub's built-in CA (`connector-pki` in the state volume). Operator-managed hub certificates keep working on the direct listener only.
+- Not yet run against a live Cloudflare account from this repository's tests. The tests run the same code path through a TLS-terminating front end on loopback.

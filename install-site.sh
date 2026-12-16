@@ -9,10 +9,15 @@
 #
 # Installs Docker if it is missing, pairs with a key made on this host, and
 # starts the connector. It only dials out to the hub on TCP 443.
+#
+# Behind a Cloudflare Access policy, pass a service token:
+#   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh stratum-site.sh HUB TOKEN
 set -eu
 
 BUNDLE_SHA256=@BUNDLE_SHA256@
 HUB_PIN='@HUB_PIN@'
+# tls: the hub answers on TCP 443 itself. tunnel: through Cloudflare Tunnel.
+TRANSPORT=@TRANSPORT@
 DIR=${STRATUM_SITE_DIR:-/opt/stratum-site}
 IMAGE=stratum-site-connector
 SECRETS=connector-secrets/site
@@ -22,6 +27,14 @@ step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || fail "Run this with sudo"
+if [ -f "$DIR/.env" ]; then
+    CF_ACCESS_CLIENT_ID=${CF_ACCESS_CLIENT_ID:-$(sed -n 's/^CF_ACCESS_CLIENT_ID=//p' "$DIR/.env" | tail -n 1)}
+    CF_ACCESS_CLIENT_SECRET=${CF_ACCESS_CLIENT_SECRET:-$(sed -n 's/^CF_ACCESS_CLIENT_SECRET=//p' "$DIR/.env" | tail -n 1)}
+fi
+CF_ACCESS_CLIENT_ID=${CF_ACCESS_CLIENT_ID:-}
+CF_ACCESS_CLIENT_SECRET=${CF_ACCESS_CLIENT_SECRET:-}
+case $CF_ACCESS_CLIENT_ID$CF_ACCESS_CLIENT_SECRET in *[!A-Za-z0-9._-]*) fail "The Cloudflare Access token has unexpected characters" ;; esac
+export CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET
 HUB=${1:-}
 TOKEN=${2:-}
 if [ -z "$HUB" ] && [ -f "$DIR/.env" ]; then
@@ -65,6 +78,7 @@ if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "The connector image is missing. Create a new command in Sites > Connectors"
     chown 10001 "$scratch"
     docker run --rm -e CONNECTOR_HOST="$HUB" -e CONNECTOR_TLS=/site-tls \
+        -e CONNECTOR_TRANSPORT="$TRANSPORT" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
         -v "$DIR/$SECRETS:/site-tls:ro" -v "$scratch:/out" "$IMAGE" \
         python connector_enroll.py fetch /out install.sh bundle.tar.gz
     cp "$scratch/install.sh" "$DIR/install.sh"
@@ -78,7 +92,16 @@ if [ -f "$DIR/.bundle.tar.gz" ] && [ -n "${STRATUM_SITE_FRESH:-}" ]; then
 else
     [ -n "$TOKEN" ] || fail "Create a new install command in Sites > Connectors"
     code=${TOKEN%.*}
-    curl -fsSk --pinnedpubkey "$HUB_PIN" -H "X-Stratum-Pair: $code" \
+    if [ "$TRANSPORT" = tunnel ]; then
+        # Public certificate of the tunnel. The SHA-256 check below decides.
+        set -- -fsS
+        if [ -n "$CF_ACCESS_CLIENT_ID" ]; then
+            set -- "$@" -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET"
+        fi
+    else
+        set -- -fsSk --pinnedpubkey "$HUB_PIN"
+    fi
+    curl "$@" -H "X-Stratum-Pair: $code" \
         -o "$scratch/bundle.tar.gz" "https://$HUB/stratum/site/bundle.tar.gz" ||
         fail "Could not download from $HUB on TCP 443. Check the address and the firewall"
 fi
@@ -95,6 +118,7 @@ if ! paired; then
     [ -n "$TOKEN" ] || fail "Create a new install command in Sites > Connectors"
     chown 10001 "$SECRETS" && chmod 700 "$SECRETS"
     STRATUM_TOKEN=$TOKEN docker run --rm -e STRATUM_TOKEN -e CONNECTOR_HOST="$HUB" \
+        -e CONNECTOR_TRANSPORT="$TRANSPORT" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
         -e CONNECTOR_TLS=/site-tls -v "$DIR/$SECRETS:/site-tls" "$IMAGE" python connector_enroll.py
 fi
 
@@ -105,8 +129,22 @@ if [ ! -f .env ]; then
     {
         say "# Stratum site connector, written by install.sh."
         say "CONNECTOR_HOST=$HUB"
+        say "CONNECTOR_TRANSPORT=$TRANSPORT"
         say "MANAGEMENT_CIDRS=$networks"
+        if [ -n "$CF_ACCESS_CLIENT_ID" ]; then
+            say "CF_ACCESS_CLIENT_ID=$CF_ACCESS_CLIENT_ID"
+            say "CF_ACCESS_CLIENT_SECRET=$CF_ACCESS_CLIENT_SECRET"
+        fi
     } > .env
+    umask "$old"
+fi
+
+# Follow the hub's transport when it changes (for example after moving behind a tunnel).
+if ! grep -qx "CONNECTOR_TRANSPORT=$TRANSPORT" .env; then
+    old=$(umask); umask 077
+    grep -v '^CONNECTOR_TRANSPORT=' .env > .env.next || true
+    say "CONNECTOR_TRANSPORT=$TRANSPORT" >> .env.next
+    mv .env.next .env
     umask "$old"
 fi
 

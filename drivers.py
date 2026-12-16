@@ -44,6 +44,62 @@ def body(data):
     return output["body"]
 
 
+# SSH to devices: modern key exchange, MACs and host-key signatures only. SHA-1
+# (diffie-hellman-group14-sha1, hmac-sha1, ssh-rsa) is refused unless
+# STRATUM_SSH_LEGACY=1 for switch software that offers nothing newer.
+MODERN_SSH = {
+    "kex_algs": [
+        "mlkem768x25519-sha256",
+        "curve25519-sha256",
+        "curve25519-sha256@libssh.org",
+        "ecdh-sha2-nistp521",
+        "ecdh-sha2-nistp384",
+        "ecdh-sha2-nistp256",
+        "diffie-hellman-group-exchange-sha256",
+        "diffie-hellman-group18-sha512",
+        "diffie-hellman-group16-sha512",
+        "diffie-hellman-group14-sha256",
+    ],
+    "encryption_algs": [
+        "chacha20-poly1305@openssh.com",
+        "aes256-gcm@openssh.com",
+        "aes128-gcm@openssh.com",
+        "aes256-ctr",
+        "aes192-ctr",
+        "aes128-ctr",
+    ],
+    "mac_algs": [
+        "hmac-sha2-256-etm@openssh.com",
+        "hmac-sha2-512-etm@openssh.com",
+        "umac-128-etm@openssh.com",
+        "hmac-sha2-256",
+        "hmac-sha2-512",
+        "umac-128@openssh.com",
+    ],
+    "server_host_key_algs": [
+        "ssh-ed25519",
+        "ecdsa-sha2-nistp521",
+        "ecdsa-sha2-nistp384",
+        "ecdsa-sha2-nistp256",
+        "rsa-sha2-512",
+        "rsa-sha2-256",
+    ],
+}
+
+
+def ssh_algorithms() -> dict:
+    if os.getenv("STRATUM_SSH_LEGACY") == "1":
+        return {}
+    return {key: list(value) for key, value in MODERN_SSH.items()}
+
+
+def ssh_connect(*args, **kwargs):
+    """asyncssh.connect with the algorithm policy above."""
+    import asyncssh
+
+    return asyncssh.connect(*args, **ssh_algorithms(), **kwargs)
+
+
 class HttpsMonitor:
     async def identity(self, client) -> dict:
         raise NotImplementedError
@@ -1524,7 +1580,7 @@ class ClassicCatalyst:
                 "reason": "Configure DEVICE_KNOWN_HOSTS on the polling worker",
             }
         try:
-            async with asyncssh.connect(
+            async with ssh_connect(
                 address,
                 port=22,
                 username=username,
@@ -1737,7 +1793,7 @@ class RoutingMonitor(HttpsMonitor):
                     hosts = os.getenv("DEVICE_KNOWN_HOSTS")
                     if not hosts or not Path(hosts).is_file():
                         return report
-                    async with asyncssh.connect(
+                    async with ssh_connect(
                         address,
                         port=22,
                         username=username,
@@ -1847,7 +1903,7 @@ class DiscoveryMonitor(HttpsMonitor):
                     hosts = os.getenv("DEVICE_KNOWN_HOSTS")
                     if not hosts or not Path(hosts).is_file():
                         return self.normalize(tables)
-                    async with asyncssh.connect(
+                    async with ssh_connect(
                         address,
                         username=username,
                         password=password,

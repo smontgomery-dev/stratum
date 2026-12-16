@@ -10,6 +10,9 @@
 #   $env:STRATUM_DIR = 'D:\stratum'   Default: $HOME\stratum
 #   $env:STRATUM_BRANCH = 'main'
 #   $env:STRATUM_HUB = 'stratum.example.net'   Let remote sites connect on TCP 443
+#   $env:STRATUM_TUNNEL = 'stratum.example.net' Publish at https://... through Cloudflare
+#                                               Tunnel; sites use it too. The token comes
+#                                               from $env:CLOUDFLARE_TUNNEL_TOKEN or a prompt
 #
 # The in-app updater needs a Linux host, so it is not offered here.
 # Running it again keeps the existing settings and data and restarts Stratum.
@@ -37,6 +40,16 @@
 
     $hub = $env:STRATUM_HUB
     if ($hub -and $hub -notmatch '^[A-Za-z0-9.-]+$') { Fail 'STRATUM_HUB takes a DNS name or IPv4 address, without https:// or a port' }
+
+    $tunnel = ($env:STRATUM_TUNNEL -replace '^https://', '') -replace '/.*$', ''
+    if ($tunnel -and $tunnel -notmatch '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { Fail 'STRATUM_TUNNEL takes a DNS name such as stratum.example.net' }
+    if ($tunnel) { $hub = $tunnel }
+
+    function Set-Setting($name, $value) {
+        $path = Join-Path $dir '.env'
+        $lines = @([IO.File]::ReadAllText($path).TrimEnd("`n").Split("`n") | Where-Object { -not $_.StartsWith("$name=") }) + "$name=$value"
+        [IO.File]::WriteAllText($path, ($lines -join "`n") + "`n", (New-Object Text.UTF8Encoding $false))
+    }
 
     function Refresh-Path {
         $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -89,7 +102,7 @@
     try {
         if (Test-Path .env) {
             Step 'Keeping the existing settings in .env'
-            if ($hub) {
+            if ($hub -and -not $tunnel) {
                 $text = [IO.File]::ReadAllText((Join-Path $dir '.env'))
                 $text = [regex]::Replace($text, '(?m)^CONNECTOR_HOST=.*\n?', '')
                 $text = [regex]::Replace($text, '(?m)^COMPOSE_PROFILES=(.*)$', {
@@ -124,7 +137,7 @@
             }
             $profiles = @()
             if ($database -eq 'postgres') { $profiles += 'postgres' }
-            if ($hub) { $profiles += 'connectors' }
+            if ($hub -and -not $tunnel) { $profiles += 'connectors' }
             $password = Hex 24
             $lines = @(
                 "# Stratum settings from install.ps1, $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')).",
@@ -149,6 +162,32 @@
             Write-Host "Saved $dir\.env (readable only by you)"
         }
 
+        if ($tunnel) {
+            Step "Publishing through Cloudflare Tunnel at https://$tunnel"
+            $token = $env:CLOUDFLARE_TUNNEL_TOKEN
+            if (-not $token) {
+                $line = Select-String -Path .env -Pattern "^CLOUDFLARE_TUNNEL_TOKEN='?([^']+)'?$" | Select-Object -Last 1
+                if ($line) { $token = $line.Matches[0].Groups[1].Value }
+            }
+            if (-not $token) {
+                Write-Host 'Create a tunnel in Cloudflare (Zero Trust > Networks > Tunnels), copy its token,'
+                Write-Host "and give it the public hostname $tunnel with the service http://api:8000."
+                $secure = Read-Host 'Tunnel token (hidden)' -AsSecureString
+                $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+            }
+            $token = ($token.Trim() -split '\s+')[-1]
+            if ($token -notmatch '^[A-Za-z0-9+/=_.-]+$') { Fail 'That does not look like a tunnel token' }
+            Set-Setting 'CLOUDFLARE_TUNNEL_TOKEN' "'$token'"
+            Set-Setting 'STRATUM_PUBLIC_URL' "https://$tunnel"
+            Set-Setting 'CONNECTOR_HOST' $tunnel
+            Set-Setting 'CONNECTOR_TUNNEL' '1'
+            Set-Setting 'CONNECTOR_BIND' '127.0.0.1'
+            if (-not (Select-String -Path .env -Pattern '^STRATUM_REQUIRE_MFA=.' -Quiet)) { Set-Setting 'STRATUM_REQUIRE_MFA' 'all' }
+            $current = (Select-String -Path .env -Pattern '^COMPOSE_PROFILES=(.*)$' | Select-Object -Last 1).Matches[0].Groups[1].Value.Trim("'")
+            $names = @($current.Split(',') | Where-Object { $_ -and $_ -ne 'tunnel' }) + 'tunnel'
+            Set-Setting 'COMPOSE_PROFILES' ($names -join ',')
+        }
+
         Step 'Building and starting Stratum (the first build takes a few minutes)'
         docker compose up -d --build --wait --wait-timeout 300
         if ($LASTEXITCODE -ne 0) { Fail "Stratum did not become healthy. See: cd $dir; docker compose logs api" }
@@ -162,8 +201,13 @@
         }
 
         Step 'Stratum is running'
-        Write-Host 'Open http://127.0.0.1:8000 and sign in.'
-        if (Select-String -Path .env -Pattern '^CONNECTOR_HOST=.' -Quiet) {
+        if ($tunnel) {
+            Write-Host "Open https://$tunnel and sign in. Accounts set up two-step sign-in first."
+            Write-Host "Remote sites: copy the install command from Sites > Connectors. They connect to $tunnel too."
+        } else {
+            Write-Host 'Open http://127.0.0.1:8000 and sign in.'
+        }
+        if ((-not $tunnel) -and (Select-String -Path .env -Pattern '^CONNECTOR_HOST=.' -Quiet)) {
             Write-Host 'Remote sites: allow TCP 443 to this computer, then copy the install command from Sites > Connectors.'
         }
         if (-not (Select-String -Path .env -Pattern '^MANAGEMENT_CIDRS=.' -Quiet)) {

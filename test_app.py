@@ -125,6 +125,8 @@ def test_web(client):
     assert client.get("/style.css").status_code == 200
     refs = set(re.findall(r"\$\('([a-z-]+)'\)", js))
     assert refs <= set(re.findall(r'id="([a-z-]+)"', page.text + js))
+    assert client.get("/openapi.json").status_code == 401
+    login(client)
     assert "/devices" in client.get("/openapi.json").json()["paths"]
     assert client.get("/health").json()["ready"]
 

@@ -34,7 +34,7 @@ def populated(url, key):
     try:
         db.init()
         with db.engine.begin() as c:
-            db.run(c, "INSERT INTO users VALUES('admin','x.y','admin')")
+            db.run(c, "INSERT INTO users(name,digest,role) VALUES('admin','x.y','admin')")
             db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','HQ')")
             db.run(
                 c,

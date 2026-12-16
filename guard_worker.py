@@ -6,12 +6,13 @@ import logging
 import os
 from pathlib import Path
 
-import asyncssh
+import asyncssh  # noqa: F401 - connections go through drivers.ssh_connect; tests patch asyncssh.connect here
 
 import changeguard as guard
 import db
 import tenancy
 from db import now, run, vault
+from drivers import ssh_connect
 from guard_device import check, phase
 
 
@@ -101,7 +102,7 @@ def save(row, state, **kw):
         return guard.fetch(c, row["id"])
 
 
-async def operate(job, grants, connect=asyncssh.connect):
+async def operate(job, grants, connect=ssh_connect):
     row = job
     verifying = row["state"] == "verifying"
     try:

@@ -5,10 +5,9 @@ import json
 import os
 import re
 
-import asyncssh
 import httpx
 
-from drivers import ArubaCX, ArubaOS, HttpsMonitor, Junos, UniFi, permitted
+from drivers import ArubaCX, ArubaOS, HttpsMonitor, Junos, UniFi, permitted, ssh_connect
 
 RELEASES = {
     "nxos": r"10\.3\b",
@@ -73,7 +72,7 @@ async def read(platform, addr, account, transport):
         raise PermissionError()
     username, password = account
     if platform == "ios":
-        async with asyncssh.connect(
+        async with ssh_connect(
             addr,
             username=username,
             password=password,

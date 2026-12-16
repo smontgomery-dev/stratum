@@ -5,7 +5,7 @@ RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratu
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py ./
 COPY compliance.py firmware.py alerts.py backups.py config_reader.py unifi_members.py ./
 COPY workflows.js workflows.css workflows.py commands.js ./
-COPY api.py db.py poll.py drivers.py wireless.py tenancy.py *.sql index.html style.css app.js stratum.png fabric.svg ./
+COPY api.py db.py security.py poll.py drivers.py wireless.py tenancy.py *.sql index.html style.css app.js stratum.png fabric.svg ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
@@ -13,6 +13,7 @@ COPY connector.py connector_runtime.py connector_release.py connector_updates.py
 COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 ./
 COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js discovery.js clients.js routing.py gateway.py ./
 COPY visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
-ENV STATE=/state
+ENV STATE=/state PYTHONDONTWRITEBYTECODE=1
 USER 10001
-CMD ["python","-m","uvicorn","api:app","--ws","wsproto","--host","0.0.0.0","--port","8000"]
+# Behind Cloudflare Tunnel, security.py reads the client address from trusted proxies only.
+CMD ["python","-m","uvicorn","api:app","--ws","wsproto","--ws-max-size","16842752","--host","0.0.0.0","--port","8000","--no-server-header"]

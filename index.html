@@ -48,6 +48,13 @@
             <input id="password" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required maxlength="512">
             <button type="button" id="reveal" class="icon" aria-label="Show password"><i data-icon="eye"></i></button>
           </div>
+          <div id="mfa-step" hidden>
+            <label for="code">Verification code</label>
+            <div class="field">
+              <i data-icon="shield"></i>
+              <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code or a recovery code" maxlength="32" disabled>
+            </div>
+          </div>
           <button id="enter" class="primary">Sign in <i data-icon="arrow"></i></button>
         </fieldset>
         <div role="alert" class="alert" id="login-error" hidden></div>
@@ -126,6 +133,7 @@
       <div class="account">
         <div id="avatar"></div>
         <div><b id="identity"></b><small id="role"></small></div>
+        <button id="account-open" class="icon" aria-label="Account security" title="Account security"><i data-icon="shield"></i></button>
         <button id="logout" class="icon" aria-label="Sign out" title="Sign out"><i data-icon="logout"></i></button>
       </div>
     </aside>
@@ -401,6 +409,11 @@
       <button id="restore-worker" hidden>Restore polling worker</button>
       <button data-close>Done</button>
     </div>
+  </dialog>
+  <dialog id="account" aria-labelledby="account-title">
+    <div class="dialog-head"><h2 id="account-title">Account security</h2><button type="button" class="icon" id="account-close" aria-label="Close account security"><i data-icon="close"></i></button></div>
+    <div id="account-body"></div>
+    <div class="alert" role="alert" id="account-error" hidden></div>
   </dialog>
   <dialog id="manage" aria-labelledby="manage-title">
     <form id="editor" method="post">

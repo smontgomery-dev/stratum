@@ -8,11 +8,11 @@ import re
 from contextlib import AsyncExitStack
 from pathlib import Path
 
-import asyncssh
+import asyncssh  # noqa: F401 - connections go through drivers.ssh_connect; tests patch asyncssh.connect here
 
 import db
 import vpc
-from drivers import permitted
+from drivers import permitted, ssh_connect
 from guard_device import matches_delta
 
 RUNNING = "show running-config"
@@ -161,7 +161,7 @@ async def operate(row, manifest):
                 )
                 sessions.append(
                     await stack.enter_async_context(
-                        asyncssh.connect(
+                        ssh_connect(
                             peer["address"],
                             username=auth["username"],
                             password=auth["password"],

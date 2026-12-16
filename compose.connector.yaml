@@ -13,6 +13,10 @@ services:
     environment:
       CONNECTOR_HOST: ${CONNECTOR_HOST:?Set the hub DNS name}
       CONNECTOR_TLS: /site-tls
+      # tunnel when the hub is behind Cloudflare Tunnel (written by install.sh).
+      CONNECTOR_TRANSPORT: ${CONNECTOR_TRANSPORT:-tls}
+      CF_ACCESS_CLIENT_ID: ${CF_ACCESS_CLIENT_ID:-}
+      CF_ACCESS_CLIENT_SECRET: ${CF_ACCESS_CLIENT_SECRET:-}
       MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:?Assign only this site's management ranges}
       DEVICE_CA: ${DEVICE_CA:-}
       DEVICE_KNOWN_HOSTS: /trust/known_hosts

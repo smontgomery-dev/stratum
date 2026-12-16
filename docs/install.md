@@ -21,6 +21,8 @@ Options go after `sh -s --`:
 |`--updater`|Also start the [in-app updater](updates.md). It controls Docker on this host|
 |`--hub ADDRESS`|Turn on the connector hub for [remote sites](connectors.md#one-line-site-install) at this DNS name or IP. Prompted for if left out|
 |`--no-hub`|Do not ask about remote sites|
+|`--tunnel HOSTNAME`|Publish Stratum at `https://HOSTNAME` through [Cloudflare Tunnel](cloudflare-tunnel.md), with no open ports. Remote sites use the same hostname. Reads `CLOUDFLARE_TUNNEL_TOKEN` or asks. Prompted for if left out|
+|`--no-tunnel`|Do not ask about Cloudflare Tunnel|
 |`--dir PATH`|Install folder. Default `/opt/stratum` as root, otherwise `~/stratum`|
 |`--branch NAME`|Branch to install and follow for updates. Default `main`|
 |`--no-admin`|Skip the administrator prompt|
@@ -35,7 +37,7 @@ In PowerShell:
 
     irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex
 
-It installs Git and Docker Desktop with winget if they are missing, and starts Docker Desktop. A fresh Docker Desktop install may need a restart and one launch to accept its terms. Then run the same line again. Set options first in the same window, for example `$env:STRATUM_DB = 'external'` or `'sqlite'`, `$env:STRATUM_NETWORKS = '10.20.0.0/16'`, `$env:STRATUM_HUB = 'stratum.example.net'` or `$env:STRATUM_DIR = 'D:\stratum'`. The in-app updater needs a Linux host and is not offered on Windows. Update with `git pull` and `docker compose up -d --build`.
+It installs Git and Docker Desktop with winget if they are missing, and starts Docker Desktop. A fresh Docker Desktop install may need a restart and one launch to accept its terms. Then run the same line again. Set options first in the same window, for example `$env:STRATUM_DB = 'external'` or `'sqlite'`, `$env:STRATUM_NETWORKS = '10.20.0.0/16'`, `$env:STRATUM_HUB = 'stratum.example.net'`, `$env:STRATUM_TUNNEL = 'stratum.example.net'` (Cloudflare Tunnel) or `$env:STRATUM_DIR = 'D:\stratum'`. The in-app updater needs a Linux host and is not offered on Windows. Update with `git pull` and `docker compose up -d --build`.
 
 ## What you get
 

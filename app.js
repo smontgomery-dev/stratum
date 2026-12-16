@@ -54,7 +54,9 @@ function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
 }
 document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon));
-const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
+// Safe in text and in quoted attributes: device-reported names (LLDP, DHCP) are untrusted.
+const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  .replaceAll('"','&quot;').replaceAll("'",'&#39;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
@@ -123,7 +125,10 @@ async function api(path, data, signal) {
   }
   const body = await r.json().catch(() => null);
   if (!r.ok || !body) {
-    throw Error(typeof body?.detail === 'string' ? body.detail : 'Stratum API unavailable. Check the server and URL.');
+    const error = Error(typeof body?.detail === 'string' ? body.detail : 'Stratum API unavailable. Check the server and URL.');
+    error.status = r.status;
+    error.body = body;
+    throw error;
   }
   return body;
 }
@@ -171,18 +176,40 @@ $('login').onsubmit = async e => {
   message('login-error');
   const data = form('login');
   $('credentials').disabled = true;
+  if (!data.code) delete data.code;
   try {
-    await api('login',data);
+    const signed = await api('login',data);
+    if (signed?.mfa_setup) {
+      // The password was right. Two-step sign-in must be set up before the console opens.
+      $('login').reset();
+      showSecondFactor(false);
+      openAccount(true);
+      return;
+    }
     $('login').reset();
+    showSecondFactor(false);
     const result = await api('inventory');
     if (!result) throw Error('Session unavailable. Use HTTPS and allow cookies for this server.');
     showConsole(result);
   } catch (err) {
-    message('login-error',err.message);
+    if (err.body?.mfa) {
+      const first = $('mfa-step').hidden;
+      showSecondFactor(true);
+      message('login-error',first ? '' : err.message);
+      if (!first) $('code').value = '';
+    } else {
+      message('login-error',err.message);
+    }
   } finally {
     $('credentials').disabled = false;
+    if (!$('mfa-step').hidden) $('code').focus();
   }
 };
+function showSecondFactor(on) {
+  $('mfa-step').hidden = !on;
+  $('code').disabled = !on;
+  $('code').required = on;
+}
 $('logout').onclick = async () => {
   try { await api('logout',{}); setHash(''); location.reload() }
   catch (e) {message('warning',e.message)}
@@ -1665,4 +1692,116 @@ function editMember(row) {
   editor('Move device',d.name+' · The device and its poll history will be visible to the destination site.',
     dropdown('Destination site','name',locations.filter(s=>s.name!==d.site).map(s=>[s.name,s.name])),
     data=>api('devices/'+d.id+'/site',data),'Move device');
+}
+
+// Account security: two-step sign-in (TOTP), password and other sessions.
+// In setup mode the password was just checked and only enrolment is possible.
+let accountSetup = false;
+async function openAccount(setup=false) {
+  accountSetup = setup;
+  message('account-error');
+  $('account-close').setAttribute('aria-label', setup ? 'Cancel and sign out' : 'Close account security');
+  try {
+    renderAccount(await api('account'));
+  } catch (err) {
+    $('account-body').innerHTML = '';
+    message('account-error', err.message);
+  }
+  if (!$('account').open) $('account').showModal();
+}
+$('account-open').onclick = () => openAccount(false);
+$('account-close').onclick = () => {
+  $('account').close();
+  if (accountSetup) location.reload();
+};
+$('account').oncancel = e => { if (accountSetup) e.preventDefault() };
+function accountForm(id, fields, button, handler) {
+  return {html:`<form id="${id}" class="account-form">${fields}<div class="actions"><button class="primary">${button}</button></div></form>`, id, handler};
+}
+function bindAccount(forms) {
+  forms.forEach(f => {
+    $(f.id).onsubmit = async e => {
+      e.preventDefault();
+      message('account-error');
+      const submit = $(f.id).querySelector('button.primary');
+      submit.disabled = true;
+      try { await f.handler(form(f.id)) }
+      catch (err) { message('account-error', err.message) }
+      finally { submit.disabled = false }
+    };
+  });
+}
+function renderAccount(info) {
+  const forms = [];
+  const password = (label='Current password') => field(label,'password','','type="password" autocomplete="current-password" required maxlength="512"');
+  let html = `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;
+  if (info.mfa) {
+    html += `<p><span class="badge online">On</span> A code from your authenticator app is needed at every sign-in.
+      ${info.recovery_left} of 10 recovery codes left.</p>`;
+    if (!info.mfa_required) {
+      const off = accountForm('mfa-off', password() + field('Code from the app, or a recovery code','code','','required maxlength="32" autocomplete="one-time-code"'),
+        'Turn off', async data => { await api('account/mfa/disable', data); renderAccount(await api('account')) });
+      html += off.html; forms.push(off);
+    } else {
+      html += '<small>This server requires two-step sign-in for your account.</small>';
+    }
+  } else {
+    html += `<p>${info.setup ? '<b>This server requires two-step sign-in.</b> ' : ''}Use an authenticator app such as
+      Microsoft Authenticator, Google Authenticator, 1Password or Bitwarden.</p>`;
+    const start = accountForm('mfa-start', info.setup ? '' : password(), 'Set up', async data => {
+      const setup = await api('account/mfa/start', data);
+      showEnrolment(setup);
+    });
+    html += start.html; forms.push(start);
+  }
+  html += '</section>';
+  if (!info.setup) {
+    const change = accountForm('password-change',
+      field('Current password','current','','type="password" autocomplete="current-password" required maxlength="512"') +
+      field('New password','new','','type="password" autocomplete="new-password" required minlength="14" maxlength="512"') +
+      field('Repeat the new password','again','','type="password" autocomplete="new-password" required minlength="14" maxlength="512"'),
+      'Change password', async data => {
+        if (data.new !== data.again) throw Error('The new passwords do not match.');
+        await api('account/password', {current:data.current, new:data.new});
+        $(change.id).reset();
+        message('account-error');
+        $('account-body').insertAdjacentHTML('afterbegin', '<p class="alert">Password changed. Other sessions were signed out.</p>');
+      });
+    const sessions = accountForm('sessions-end', '', 'Sign out other sessions', async () => {
+      const done = await api('account/sessions/revoke', {});
+      $(sessions.id).querySelector('button').textContent = `Signed out ${done.ended} other session${done.ended === 1 ? '' : 's'}`;
+    });
+    html += `<section class="account-section"><h3>${icon('lock')}Password</h3>${change.html}</section>
+      <section class="account-section"><h3>${icon('logout')}Sessions</h3>
+      <p>Sessions end after ${info.idle_minutes} minutes without activity, and after 8 hours.</p>${sessions.html}</section>`;
+    forms.push(change, sessions);
+  }
+  $('account-body').innerHTML = html;
+  bindAccount(forms);
+}
+function showEnrolment(setup) {
+  const groups = setup.secret.match(/.{1,4}/g).join(' ');
+  const confirm = accountForm('mfa-confirm', field('Code shown in the app','code','','required inputmode="numeric" autocomplete="one-time-code" maxlength="8"'),
+    'Turn on', async data => {
+      const done = await api('account/mfa/confirm', data);
+      showRecovery(done.recovery);
+    });
+  // The QR code is SVG generated by the server from the secret above.
+  $('account-body').innerHTML = `<section class="account-section"><h3>${icon('shield')}Scan with your authenticator app</h3>
+    ${setup.qr ? `<div class="totp-qr">${setup.qr}</div>` : ''}
+    <p>Or enter this key: <code class="mono totp-key">${escapeText(groups)}</code></p>
+    <p><a href="${escapeText(setup.uri)}">Open in an authenticator app on this device</a></p>${confirm.html}</section>`;
+  bindAccount([confirm]);
+  $(confirm.id).querySelector('input').focus();
+}
+function showRecovery(codes) {
+  $('account-body').innerHTML = `<section class="account-section"><h3>${icon('check')}Two-step sign-in is on</h3>
+    <p>Save these recovery codes somewhere safe. Each one signs you in once if you lose your phone. They are not shown again.</p>
+    <pre class="mono recovery-codes">${codes.map(escapeText).join('\n')}</pre>
+    <div class="actions"><button id="recovery-copy">${icon('copy')}Copy</button><button class="primary" id="recovery-done">I saved them</button></div></section>`;
+  $('recovery-copy').onclick = () => navigator.clipboard?.writeText(codes.join('\n'));
+  $('recovery-done').onclick = async () => {
+    if (accountSetup) { location.reload(); return; }
+    renderAccount(await api('account'));
+  };
 }

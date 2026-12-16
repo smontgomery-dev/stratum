@@ -15,6 +15,8 @@ Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) add
 
 ## One-line site install
 
+Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel hostname and the hub's key is proven inside the connection instead of by TLS. Everything below applies the same way.
+
 This is the easy path. The hub runs its own certificate authority and each site pairs with one command. Steps 1 to 3 below are for operator-managed certificates instead.
 
 1. On the central host, turn on the hub with the address sites will use: `./stratumctl set-hub stratum.example.net` (or `--hub` when installing). Allow **TCP 443** to it from the sites. The hub creates its CA and server certificate in the state volume on first start.

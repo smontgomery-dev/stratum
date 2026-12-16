@@ -22,7 +22,17 @@ try:
     import site_guard
 except ImportError:  # older installed runtimes can still receive monitoring updates
     site_guard = None  # type: ignore[assignment]
-from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
+from connector_link import (
+    MAX_RESULT,
+    PATH,
+    WIRE_LOG,
+    TunnelRefused,
+    access_headers,
+    public_context,
+    tls,
+    tunnel_client,
+    tunnel_mode,
+)
 from drivers import ConnectionMonitor, observe, permitted
 
 PERIOD = 1.5
@@ -158,7 +168,9 @@ def expire(pending, kind, reference):
 
 
 @asynccontextmanager
-async def outbound(host, port, context):
+async def outbound(host, port, context, folder=None):
+    """The hub link. Direct: mutual TLS. Tunnel: public TLS to the proxy, then the
+    end-to-end channel from connector_link, so the proxy only relays ciphertext."""
     # A preconnected socket fixes the destination, including during HTTP redirects.
     sock = await asyncio.to_thread(socket.create_connection, (host, port), 8)
     try:
@@ -174,15 +186,27 @@ async def outbound(host, port, context):
             open_timeout=10,
             close_timeout=3,
             max_size=MAX_REPLY,
+            additional_headers=access_headers() if tunnel_mode() else None,
         ) as ws:
-            yield ws
+            if tunnel_mode():
+                secured, _ = await tunnel_client(ws, host, "site", folder=folder)
+                yield secured
+            else:
+                yield ws
     finally:
         sock.close()
 
 
+def context_for(folder):
+    if tunnel_mode():
+        # The proxy's public certificate. The hub is checked inside the channel.
+        return public_context()
+    return tls(folder, server=False)
+
+
 async def probe(host, folder):
     """Verify mutual trust and protocol without registering or claiming a job."""
-    async with outbound(host, PORT, tls(folder, server=False)) as ws:
+    async with outbound(host, PORT, context_for(folder), folder) as ws:
         await ws.send("probe")
         if await asyncio.wait_for(ws.recv(), 8) != "ready":
             raise PermissionError()
@@ -194,7 +218,7 @@ ROLES = {"active": "connected", "standby": "standby"}
 async def channel(
     host, port, context, folder, pending, connected, notify, runtime=None
 ):
-    async with outbound(host, port, context) as ws:
+    async with outbound(host, port, context, folder) as ws:
         path = folder / "pairing-code"
         code = path.read_text(encoding="ascii").strip() if path.is_file() else ""
         await ws.send(code or "resume")
@@ -202,7 +226,8 @@ async def channel(
         if await asyncio.wait_for(ws.recv(), 8) != "paired":
             raise PermissionError()
         logging.getLogger(__name__).info(
-            "Connected to the Stratum hub using mutual TLS."
+            "Connected to the Stratum hub using %s.",
+            "the encrypted tunnel channel" if tunnel_mode() else "mutual TLS",
         )
         connected.set()
         notify("connected")
@@ -296,7 +321,7 @@ def validate(host, cidrs):
 
 async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
     validate(host, os.getenv("MANAGEMENT_CIDRS", ""))
-    context = tls(folder, server=False)
+    context = context_for(folder)
     pending: dict[str, asyncio.Task] = {}
     delay = 1
     try:
@@ -313,7 +338,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                 logging.getLogger(__name__).warning(
                     "Hub closed the connection. Check the pairing and service status."
                 )
-            except ssl.SSLCertVerificationError:
+            except (ssl.SSLCertVerificationError, TunnelRefused):
                 notify("certificate")
                 logging.getLogger(__name__).warning(
                     "Hub certificate verification failed. Check DNS, clock and CA."

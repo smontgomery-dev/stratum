@@ -328,7 +328,7 @@ def assign(c, user, data):
             )
         run(
             c,
-            "INSERT INTO users VALUES(:n,:d,'viewer')",
+            "INSERT INTO users(name,digest,role) VALUES(:n,:d,'viewer')",
             n=data.username,
             d=digest(data.password.get_secret_value()),
         )

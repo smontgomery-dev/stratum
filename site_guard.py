@@ -8,10 +8,11 @@ import re
 import time
 from types import SimpleNamespace
 
-import asyncssh
+import asyncssh  # noqa: F401 - connections go through drivers.ssh_connect; tests patch asyncssh.connect here
 
 import guard_device
 import wizard_commands as commands
+from drivers import ssh_connect
 from guard_device import check
 
 
@@ -179,7 +180,7 @@ class Session:
                     devices,
                     scope,
                     job["evidence"],
-                    asyncssh.connect,
+                    ssh_connect,
                     authorize,
                     now,
                 )

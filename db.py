@@ -85,7 +85,26 @@ if __name__ == "__main__":
     import sys
 
     init()
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 3 and sys.argv[1] == "--reset-mfa":
+        with engine.begin() as c:
+            if not run(
+                c,
+                """UPDATE users SET mfa_secret=NULL,mfa_pending=NULL,mfa_step=NULL,
+                mfa_recovery=NULL WHERE name=:n""",
+                n=sys.argv[2],
+            ).rowcount:
+                raise SystemExit("Unknown account")
+            run(c, "DELETE FROM sessions WHERE owner=:n", n=sys.argv[2])
+            run(
+                c,
+                "INSERT INTO audit(stamp,actor,action,subject) VALUES(:t,'local','reset two-step sign-in',:n)",
+                t=now(),
+                n=sys.argv[2],
+            )
+        print(
+            "Two-step sign-in is off. The account sets it up again at its next sign-in."
+        )
+    elif len(sys.argv) == 3:
         name, role = sys.argv[1:]
         password = getpass.getpass("New password (14+ characters): ")
         if len(password) < 14 or role not in ("admin", "viewer"):
@@ -93,7 +112,7 @@ if __name__ == "__main__":
         with engine.begin() as c:
             run(
                 c,
-                "INSERT INTO users VALUES(:n,:d,:r) ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role",
+                "INSERT INTO users(name,digest,role) VALUES(:n,:d,:r) ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role",
                 n=name,
                 d=digest(password),
                 r=role,

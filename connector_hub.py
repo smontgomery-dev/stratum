@@ -7,6 +7,7 @@ import logging
 import os
 import secrets
 import ssl
+from contextlib import suppress
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -27,7 +28,15 @@ import guard_remote
 import poll
 import remote_results
 import site_install
-from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
+from connector_link import (
+    MAX_RESULT,
+    PATH,
+    WIRE_LOG,
+    HubIdentity,
+    fetch_certificate,
+    tls,
+    tunnel_server,
+)
 from db import now, run
 from drivers import permitted
 
@@ -216,6 +225,11 @@ async def enroll(ws):
     if await asyncio.wait_for(ws.recv(), 5) != "ca":
         raise PermissionError()
     await ws.send(connector_pki.ca_pem())
+    await grant(ws)
+
+
+async def grant(ws):
+    """Read {code, csr} and answer with the issued certificate."""
     data = await asyncio.wait_for(ws.recv(), 15)
     if not isinstance(data, str) or len(data) > 16384:
         raise PermissionError()
@@ -266,29 +280,24 @@ async def downloads(connection, request):
     return respond(200, body, kind)
 
 
-async def handle(ws):
+class Closed(Exception):
+    """The site went away (any WebSocket implementation)."""
+
+
+async def converse(ws, certificate: bytes, expires: int):
+    """A paired site's session, after its certificate was proven (TLS or tunnel)."""
     identity = None
     try:
-        if ws.request.path != PATH:
-            raise PermissionError()
-        peer = ws.transport.get_extra_info("ssl_object")
-        certificate = peer.getpeercert(binary_form=True)
-        if not certificate:
-            # Only a hub with its own CA accepts connections without a certificate.
-            await enroll(ws)
-            return
-        fingerprint = hashlib.sha256(certificate).hexdigest()
-        expires = ssl.cert_time_to_seconds(peer.getpeercert()["notAfter"])
         hello = await asyncio.wait_for(ws.recv(), 5)
         if not isinstance(hello, str) or len(hello) > 128:
             raise PermissionError()
         if hello == "probe":
-            # Mutual TLS already succeeded. No registration, lease or metadata.
+            # Mutual authentication already succeeded. No registration, lease or metadata.
             await ws.send("ready")
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,
-            fingerprint,
+            hashlib.sha256(certificate).hexdigest(),
             hello if hello != "resume" else "",
             int(expires),
         )
@@ -299,18 +308,109 @@ async def handle(ws):
             await ws.send(json.dumps(jobs))
             del jobs, data
             await asyncio.sleep(0.15)
+    finally:
+        if identity:
+            await asyncio.to_thread(connectors.disconnect, identity)
+
+
+async def guarded(ws, work):
+    try:
+        await work
     except (PermissionError, ValueError, TypeError, KeyError, IndexError):
-        await ws.close(1008, "Registration or report rejected")
-    except (ConnectionClosed, TimeoutError):
+        with suppress(Exception):
+            await ws.close(1008, "Registration or report rejected")
+    except (ConnectionClosed, Closed, TimeoutError):
         pass
     except Exception:  # noqa: BLE001 - never log frame contents, database parameters or vendor errors
         logging.getLogger(__name__).warning(
             "Connector exchange failed. Check the hub and database."
         )
-        await ws.close(1011, "Hub unavailable")
-    finally:
-        if identity:
-            await asyncio.to_thread(connectors.disconnect, identity)
+        with suppress(Exception):
+            await ws.close(1011, "Hub unavailable")
+
+
+async def handle(ws):
+    async def work():
+        if ws.request.path != PATH:
+            raise PermissionError()
+        peer = ws.transport.get_extra_info("ssl_object")
+        certificate = peer.getpeercert(binary_form=True)
+        if not certificate:
+            # Only a hub with its own CA accepts connections without a certificate.
+            await enroll(ws)
+            return
+        expires = ssl.cert_time_to_seconds(peer.getpeercert()["notAfter"])
+        await converse(ws, certificate, int(expires))
+
+    await guarded(ws, work())
+
+
+# ------------------------------------------------------------------ tunnel
+
+
+def tunnel_enabled() -> bool:
+    """Sites reach the hub through a TLS-terminating proxy such as Cloudflare Tunnel."""
+    return os.getenv("CONNECTOR_TUNNEL", "0").strip().lower() in ("1", "true", "yes")
+
+
+_identity: dict[str, tuple] = {}
+
+
+def tunnel_identity():
+    """The built-in CA's hub key and certificate, renewed when needed."""
+    folder = connector_pki.hub_folder()
+    stamp = (folder / "cert.pem").stat().st_mtime_ns
+    cached = _identity.get(str(folder))
+    if cached and cached[0] == stamp:
+        return cached[1]
+    identity = HubIdentity(folder)
+    _identity[str(folder)] = (stamp, identity)
+    return identity
+
+
+async def tunnel(ws):
+    """Serve one site over the tunnel transport. ws has send, recv and close."""
+
+    async def work():
+        identity = await asyncio.to_thread(tunnel_identity)
+        channel, mode, cert = await tunnel_server(ws, identity)
+        if mode == "enroll":
+            await grant(channel)
+            return
+        from cryptography.hazmat.primitives import serialization
+
+        await converse(
+            channel,
+            cert.public_bytes(serialization.Encoding.DER),
+            int(cert.not_valid_after_utc.timestamp()),
+        )
+
+    await guarded(ws, work())
+
+
+def tunnel_download(path: str, headers):
+    """Install files through the tunnel: (status, body, content type)."""
+    name = site_install.served(path)
+    if not name:
+        return 404, b"Not found\n", "text/plain; charset=utf-8"
+    code = headers.get("x-stratum-pair", "")
+    if headers.get("x-stratum-cert"):
+        cert = fetch_certificate(tunnel_identity(), path, headers, now())
+        from cryptography.hazmat.primitives import serialization
+
+        allowed = bool(cert) and connectors.known(
+            hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+        )
+    else:
+        allowed = connectors.waiting(code)
+    if not allowed:
+        return (
+            403,
+            b"Create a new install command in Sites, Connectors.\n",
+            "text/plain; charset=utf-8",
+        )
+    body, kind = site_install.file(name)
+    return 200, body, kind
 
 
 def listener(host, port, folder, enrollment=False):

@@ -23,13 +23,24 @@ import urllib.request
 from pathlib import Path
 
 from cryptography import x509
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from websockets.asyncio.client import connect
 
-from connector_link import PATH, WIRE_LOG, tls
+from connector_link import (
+    PATH,
+    WIRE_LOG,
+    TunnelRefused,
+    access_headers,
+    fetch_headers,
+    harden,
+    issued_by,
+    public_context,
+    tls,
+    tunnel_client,
+    tunnel_mode,
+)
 
 PORT = 443
 
@@ -45,36 +56,12 @@ def parse(token):
     return code, pin
 
 
-def issued_by(leaf, ca):
-    """True when ca signed leaf. Only the pinned CA is trusted, nothing else."""
-    key = ca.public_key()
-    try:
-        if isinstance(key, ec.EllipticCurvePublicKey):
-            key.verify(
-                leaf.signature,
-                leaf.tbs_certificate_bytes,
-                ec.ECDSA(leaf.signature_hash_algorithm),
-            )
-        elif isinstance(key, rsa.RSAPublicKey):
-            key.verify(
-                leaf.signature,
-                leaf.tbs_certificate_bytes,
-                padding.PKCS1v15(),
-                leaf.signature_hash_algorithm,
-            )
-        else:
-            return False
-    except InvalidSignature:
-        return False
-    return leaf.issuer == ca.subject
-
-
 async def exchange(host, port, code, pin, request_pem):
     # Certificate checks happen below against the pinned CA, before any secret is sent.
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    harden(context)
     sock = await asyncio.to_thread(socket.create_connection, (host, port), 10)
     try:
         sock.setblocking(False)
@@ -115,6 +102,44 @@ async def exchange(host, port, code, pin, request_pem):
         sock.close()
 
 
+async def tunnel_exchange(host, port, code, pin, request_pem):
+    """Pair through Cloudflare Tunnel: public TLS to the proxy, then the hub proves
+    its key against the pinned CA inside the channel before the code is sent."""
+    context = public_context()
+    sock = await asyncio.to_thread(socket.create_connection, (host, port), 10)
+    try:
+        sock.setblocking(False)
+        async with connect(
+            f"wss://{host}:{port}{PATH}",
+            sock=sock,
+            server_hostname=host,
+            ssl=context,
+            proxy=None,
+            compression=None,
+            logger=WIRE_LOG,
+            open_timeout=10,
+            close_timeout=3,
+            max_size=65536,
+            additional_headers=access_headers(),
+        ) as ws:
+            try:
+                channel, ca_pem = await tunnel_client(ws, host, "enroll", pin=pin)
+            except TunnelRefused as refused:
+                if str(refused) == "ca":
+                    raise Failed(
+                        "The hub's certificate authority does not match the install token. "
+                        "Nothing was sent. Check the address, or create a new command."
+                    ) from None
+                raise Failed(
+                    "The hub could not prove its identity for this address. Nothing was sent."
+                ) from None
+            await channel.send(json.dumps({"code": code, "csr": request_pem}))
+            reply = json.loads(await asyncio.wait_for(channel.recv(), 20))
+            return ca_pem, reply
+    finally:
+        sock.close()
+
+
 def enroll(host, token, folder, port=PORT):
     folder = Path(folder)
     if (folder / "cert.pem").is_file() and (folder / "key.pem").is_file():
@@ -130,7 +155,7 @@ def enroll(host, token, folder, port=PORT):
     )
     try:
         ca_pem, reply = asyncio.run(
-            exchange(
+            (tunnel_exchange if tunnel_mode() else exchange)(
                 host,
                 port,
                 code,
@@ -175,8 +200,12 @@ FILES = ("install.sh", "install.ps1", "bundle.tar.gz")
 
 
 def fetch(host, folder, out, names, port=PORT):
-    """Download install files as the paired connector, verifying the hub as usual."""
-    context = tls(folder, server=False)
+    """Download install files as the paired connector, verifying the hub as usual.
+
+    Direct: mutual TLS against the hub CA. Tunnel: the proxy's public certificate,
+    with each request signed by this site's key (the files are checked by SHA-256
+    in install.sh either way)."""
+    context = public_context() if tunnel_mode() else tls(folder, server=False)
     opener = urllib.request.build_opener(
         urllib.request.HTTPSHandler(context=context),
         urllib.request.ProxyHandler({}),
@@ -184,9 +213,16 @@ def fetch(host, folder, out, names, port=PORT):
     for name in names:
         if name not in FILES:
             raise Failed(f"Unknown file {name}")
-        url = f"https://{host}:{port}/stratum/site/{name}"
+        path = f"/stratum/site/{name}"
+        request = urllib.request.Request(f"https://{host}:{port}{path}")
+        if tunnel_mode():
+            for key, value in {
+                **fetch_headers(folder, path),
+                **access_headers(),
+            }.items():
+                request.add_header(key, value)
         try:
-            with opener.open(url, timeout=60) as response:
+            with opener.open(request, timeout=60) as response:
                 data = response.read(64 * 1024 * 1024)
         except OSError as exc:
             raise Failed(f"Could not download {name} ({type(exc).__name__})") from None

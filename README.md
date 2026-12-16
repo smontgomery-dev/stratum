@@ -93,6 +93,10 @@ On Windows with Docker Desktop, in PowerShell: `irm https://raw.githubuserconten
 
 It installs Git and Docker if needed, then sets up the full Compose stack with bundled PostgreSQL, persistent volumes and generated secrets, then asks for the first administrator password. Add `--sqlite` for SQLite, `--external-db` for your own PostgreSQL or `--updater` for in-app updates. Add `--hub stratum.example.net` to let remote sites connect, then copy each site's one-line install (Linux, Raspberry Pi or Windows) from **Sites → Connectors**. See [one-line site install](docs/connectors.md#one-line-site-install). Run `./stratumctl move-database` later to move to an external database. While the repository is private, clone it and run `sh install.sh` instead. See the [install guide](docs/install.md).
 
+## Publish on the internet
+
+Use `--tunnel stratum.example.net` (or `./stratumctl set-tunnel stratum.example.net`) to publish the console through [Cloudflare Tunnel](docs/cloudflare-tunnel.md) on https/443 without opening ports. Remote sites then pair and connect to the same hostname over a signed, end-to-end encrypted channel. Every account sets up two-step sign-in (an authenticator app) at its next sign-in. See the [security model](docs/security.md) for what protects an internet-facing install and what is still open.
+
 ## Local Compose
 To set up Compose by hand instead, set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.
 

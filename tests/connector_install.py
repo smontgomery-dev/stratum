@@ -124,7 +124,7 @@ def main(installed_service=None):
         bootstrap = """import db,sys
 db.init()
 with db.engine.begin() as c:
-    db.run(c,"INSERT INTO users VALUES('lab',:d,'admin')",d=db.digest(sys.stdin.read()))
+    db.run(c,"INSERT INTO users(name,digest,role) VALUES('lab',:d,'admin')",d=db.digest(sys.stdin.read()))
 """
         subprocess.run(
             [sys.executable, "-c", bootstrap],

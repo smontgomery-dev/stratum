@@ -1,0 +1,205 @@
+"""Internet exposure: sign-in limits, two-step sign-in, sessions, origins, headers
+and client addresses behind a proxy."""
+
+import time
+from types import SimpleNamespace
+
+import pytest
+
+PASSWORD = "only-for-testing"
+
+
+def sign_in(client, name="admin", password=PASSWORD, code=None, **headers):
+    body = {"username": name, "password": password}
+    if code is not None:
+        body["code"] = code
+    return client.post("/login", json=body, headers=headers or None)
+
+
+def test_headers_and_origin_checks(client, monkeypatch):
+    page = client.get("/")
+    for name in (
+        "x-frame-options",
+        "referrer-policy",
+        "permissions-policy",
+        "cross-origin-opener-policy",
+    ):
+        assert name in page.headers
+    assert "object-src 'none'" in page.headers["content-security-policy"]
+    # The API schema needs a session now.
+    assert client.get("/openapi.json").status_code == 401
+    # Another site's page cannot post, even with the custom header.
+    assert sign_in(client, Origin="https://evil.example").status_code == 403
+    assert sign_in(client, **{"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert sign_in(client, Origin="https://test").is_success
+    monkeypatch.setenv("STRATUM_PUBLIC_URL", "https://stratum.example.net")
+    assert sign_in(client, Origin="https://stratum.example.net").is_success
+    response = client.get("/")
+    assert response.headers["strict-transport-security"].startswith("max-age=")
+
+
+def test_client_address_behind_trusted_proxy(monkeypatch):
+    import security
+
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="172.18.0.5"),
+        headers={"cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "198.51.100.1"},
+    )
+    monkeypatch.delenv("STRATUM_TRUSTED_PROXIES", raising=False)
+    assert security.client_ip(request) == "172.18.0.5"
+    monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "172.18.0.0/16")
+    assert security.client_ip(request) == "203.0.113.9"
+    request.headers = {"x-forwarded-for": "198.51.100.1, 172.18.0.9"}
+    assert security.client_ip(request) == "198.51.100.1"
+    monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "localhost")
+    request.client.host = "127.0.0.1"
+    request.headers = {"cf-connecting-ip": "203.0.113.10"}
+    assert security.client_ip(request) == "203.0.113.10"
+
+
+def test_failed_sign_ins_lock_the_account_from_that_address(client):
+    import security
+
+    for _ in range(security.LIMITS["account-ip"]):
+        assert sign_in(client, password="wrong-password-123").status_code == 401
+        security.reset_throttle()
+    # Even the right password waits now, from this address.
+    assert sign_in(client).status_code == 429
+    import db
+
+    with db.engine.connect() as c:
+        actions = [r[0] for r in db.run(c, "SELECT action FROM audit")]
+    assert "login blocked" in actions and "login failed" in actions
+
+
+def test_attempt_pacing_per_address(client):
+    import security
+
+    for _ in range(security.ATTEMPTS_PER_MINUTE):
+        sign_in(client, name="nobody", password="x" * 14)
+    assert sign_in(client).status_code == 429
+
+
+def test_two_step_sign_in(client):
+    import security
+
+    assert sign_in(client).is_success
+    assert client.get("/account").json()["mfa"] is False
+    # Turning it on asks for the password again.
+    assert client.post("/account/mfa/start", json={}).status_code == 403
+    started = client.post("/account/mfa/start", json={"password": PASSWORD}).json()
+    secret = started["secret"]
+    assert started["uri"].startswith("otpauth://totp/")
+    assert started["qr"] is None or started["qr"].lstrip().startswith("<svg")
+    assert (
+        client.post("/account/mfa/confirm", json={"code": "000000"}).status_code == 422
+    )
+    confirmed = client.post(
+        "/account/mfa/confirm", json={"code": security.totp(secret)}
+    ).json()
+    recovery = confirmed["recovery"]
+    assert len(recovery) == 10
+    assert client.get("/account").json()["recovery_left"] == 10
+    client.post("/logout")
+    security.reset_throttle()
+
+    # The password alone is not enough now.
+    first = sign_in(client)
+    assert first.status_code == 401 and first.json()["mfa"] is True
+    # The code used to confirm cannot be replayed.
+    assert sign_in(client, code=security.totp(secret)).status_code == 401
+    later = security.totp(secret, time.time() + security.STEP)
+    assert sign_in(client, code=later).is_success
+    client.post("/logout")
+    security.reset_throttle()
+    # A recovery code works once.
+    assert sign_in(client, code=recovery[0]).is_success
+    client.post("/logout")
+    security.reset_throttle()
+    assert sign_in(client, code=recovery[0]).status_code == 401
+    assert sign_in(client, code=recovery[1].upper()).is_success
+    assert client.get("/account").json()["recovery_left"] == 8
+    # Turning it off needs the password and a code.
+    assert (
+        client.post(
+            "/account/mfa/disable", json={"password": PASSWORD, "code": "123456"}
+        ).status_code
+        == 403
+    )
+    assert client.post(
+        "/account/mfa/disable", json={"password": PASSWORD, "code": recovery[2]}
+    ).is_success
+    assert client.get("/account").json()["mfa"] is False
+
+
+def test_required_two_step_setup(client, monkeypatch):
+    import security
+
+    monkeypatch.setenv("STRATUM_REQUIRE_MFA", "all")
+    result = sign_in(client, name="viewer")
+    assert result.json() == {"mfa_setup": True}
+    # Only setup is possible until a second factor exists.
+    assert client.get("/inventory").status_code == 401
+    assert client.get("/account").json()["setup"] is True
+    secret = client.post("/account/mfa/start", json={}).json()["secret"]
+    # Required: cannot be turned off later.
+    assert client.post(
+        "/account/mfa/confirm", json={"code": security.totp(secret)}
+    ).is_success
+    assert client.get("/inventory").is_success
+    assert (
+        client.post(
+            "/account/mfa/disable",
+            json={"password": PASSWORD, "code": "000000"},
+        ).status_code
+        == 409
+    )
+    # "admins" leaves viewers alone but not administrators.
+    monkeypatch.setenv("STRATUM_REQUIRE_MFA", "admins")
+    client.post("/logout")
+    client.cookies.clear()
+    assert sign_in(client).json() == {"mfa_setup": True}
+
+
+def test_sessions_end_when_idle_and_after_password_change(client, monkeypatch):
+    import api
+    import db
+
+    assert sign_in(client).is_success
+    other = client.cookies.get("session")
+    client.cookies.clear()
+    assert sign_in(client).is_success
+    # Weak or reused passwords are refused.
+    weak = client.post("/account/password", json={"current": PASSWORD, "new": "short"})
+    assert weak.status_code == 422
+    assert (
+        client.post(
+            "/account/password", json={"current": "nope", "new": "x" * 20}
+        ).status_code
+        == 403
+    )
+    assert client.post(
+        "/account/password",
+        json={"current": PASSWORD, "new": "a-much-better-passphrase"},
+    ).is_success
+    with db.engine.connect() as c:
+        assert not db.run(
+            c, "SELECT 1 FROM sessions WHERE token=:k", k=api.token(other)
+        ).first()
+    # Idle sessions end.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE sessions SET seen=:t", t=db.now() - 7200)
+    assert client.get("/inventory").status_code == 401
+
+
+@pytest.mark.parametrize("value,expected", [("", "off"), ("admins", "admins")])
+def test_mfa_policy_defaults(monkeypatch, value, expected):
+    import security
+
+    monkeypatch.delenv("STRATUM_PUBLIC_URL", raising=False)
+    monkeypatch.setenv("STRATUM_REQUIRE_MFA", value)
+    assert security.mfa_policy() == expected
+    monkeypatch.setenv("STRATUM_PUBLIC_URL", "https://stratum.example.net")
+    monkeypatch.setenv("STRATUM_REQUIRE_MFA", "")
+    assert security.mfa_policy() == "all"
+    assert security.secure_cookies()

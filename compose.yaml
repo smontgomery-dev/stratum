@@ -6,18 +6,36 @@ x-common: &common
   DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
   # Address remote sites dial on TCP 443. The hub issues its own certificates for it.
   CONNECTOR_HOST: ${CONNECTOR_HOST:-}
+  # 1 when sites reach Stratum through Cloudflare Tunnel at CONNECTOR_HOST.
+  CONNECTOR_TUNNEL: ${CONNECTOR_TUNNEL:-0}
+# No extra privileges for Stratum's own containers. Writes go to /state only.
+x-hardened: &hardened
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
 services:
   api:
     build: .
     restart: unless-stopped
-    # Loopback only by default. Put a TLS reverse proxy in front for remote use.
+    <<: *hardened
+    # Loopback only by default. For remote use, run the tunnel profile
+    # (Cloudflare Tunnel) or put a TLS reverse proxy in front.
     ports: ["${STRATUM_LISTEN:-127.0.0.1}:${STRATUM_PORT:-8000}:8000"]
     environment:
       <<: *common
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
       STRATUM_CONSOLE_ORIGIN: ${STRATUM_CONSOLE_ORIGIN:-}
       STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
+      # https://stratum.example.net when published. Secure cookies, HSTS, origin checks.
+      STRATUM_PUBLIC_URL: ${STRATUM_PUBLIC_URL:-}
+      # Only these may set CF-Connecting-IP / X-Forwarded-For (CIDRs or service names).
+      STRATUM_TRUSTED_PROXIES: ${STRATUM_TRUSTED_PROXIES:-cloudflared}
+      # all, admins or off. Default: all when STRATUM_PUBLIC_URL is https.
+      STRATUM_REQUIRE_MFA: ${STRATUM_REQUIRE_MFA:-}
+      STRATUM_SESSION_IDLE: ${STRATUM_SESSION_IDLE:-1800}
     volumes: ["data:/state", "./console-secrets:/console-secrets:ro"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -33,6 +51,7 @@ services:
     profiles: ["changeguard"]
     build: .
     restart: unless-stopped
+    <<: *hardened
     command: ["python","guard_worker.py"]
     environment:
       <<: *common
@@ -45,6 +64,7 @@ services:
   worker:
     build: .
     restart: unless-stopped
+    <<: *hardened
     command: ["python","poll.py"]
     environment:
       <<: *common
@@ -60,6 +80,7 @@ services:
     profiles: ["connectors"]
     build: .
     restart: unless-stopped
+    <<: *hardened
     command: ["python", "connector_hub.py"]
     environment:
       <<: *common
@@ -67,8 +88,25 @@ services:
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
       STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+    # Direct site connections (no tunnel). With the tunnel, sites use the API instead.
     ports: ["${CONNECTOR_BIND:-0.0.0.0}:443:8443"]
     volumes: ["data:/state", "./connector-secrets/hub:/hub-tls:ro"]
+    depends_on:
+      api:
+        condition: service_healthy
+  # Cloudflare Tunnel: publishes the console and the site connector channel at
+  # https://STRATUM_PUBLIC_URL without opening any inbound port. In the Cloudflare
+  # dashboard, give the tunnel one public hostname with the service http://api:8000.
+  cloudflared:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.12.1}
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       api:
         condition: service_healthy
