@@ -26,7 +26,7 @@ ACTIVE = (
     "uncertain",
 )
 FINISHED = ("confirmed", "rolled_back", "rejected", "cancelled")
-JOIN = """SELECT p.*,r.deadline,r.verify_after,r.digest,r.evidence,r.reason FROM change_plans p JOIN guard_runs r ON r.plan_id=p.id """
+JOIN = """SELECT p.*,r.deadline,r.verify_after,r.digest,r.evidence,r.reason,r.connector,r.dispatch FROM change_plans p JOIN guard_runs r ON r.plan_id=p.id """
 
 
 def enabled():
@@ -50,7 +50,12 @@ def eligibility(c, user, plan):
         t=user["tenant"],
         s=plan["intent"]["site"],
     ).first():
-        return "Remote sites support planning only."
+        if os.getenv("STRATUM_REMOTE_CHANGEGUARD") != "1":
+            return "Remote deployment is disabled. Enable ChangeGuard on the API and connector hub."
+        if not (plan.get("delivery") or {}).get("id"):
+            return "No active ChangeGuard connector covers all targets. Check site grants, trust files and connector version."
+    elif plan.get("delivery"):
+        return "Site assignment changed. Review again."
     return ""
 
 
@@ -95,7 +100,7 @@ def transition(
         return False
     run(
         c,
-        """UPDATE guard_runs SET deadline=COALESCE(:d,deadline),evidence=COALESCE(:e,evidence),
+        """UPDATE guard_runs SET dispatch=NULL,deadline=COALESCE(:d,deadline),evidence=COALESCE(:e,evidence),
     verify_after=COALESCE(:v,verify_after),reason=:r WHERE plan_id=:i""",
         d=deadline,
         e=vault().encrypt(json.dumps(evidence).encode()).decode() if evidence else None,
@@ -115,6 +120,23 @@ def transition(
 
 
 def expire(c):
+    for overdue in (
+        run(
+            c,
+            JOIN
+            + """ WHERE r.connector IS NOT NULL AND state='reverting'
+            AND verify_after>0 AND verify_after<=:cut""",
+            cut=now() - 45,
+        )
+        .mappings()
+        .all()
+    ):
+        transition(
+            c,
+            overdue,
+            "uncertain",
+            reason="No connector verified recovery. Restore site access and retry verification.",
+        )
     for row in (
         run(
             c,
@@ -165,6 +187,7 @@ def public(row):
             )
         },
         "server_time": now(),
+        "remote": bool(row["connector"]),
         "active": row["state"] in ACTIVE,
     }
 
@@ -190,6 +213,20 @@ def enqueue(user, x):
                 raise HTTPException(409, reason)
             if plan["digest"] != x.approve:
                 raise HTTPException(409, "Plan changed. Validate again.")
+            if (
+                plan.get("delivery")
+                and run(
+                    c,
+                    JOIN
+                    + """ WHERE p.tenant=:t AND p.site=:s
+                AND r.connector IS NOT NULL AND p.state IN ('queued','preflight','applying','pending','confirming','committing','verifying')""",
+                    t=user["tenant"],
+                    s=x.site,
+                ).first()
+            ):
+                raise HTTPException(
+                    409, "Finish the current remote change at this site first."
+                )
             run(
                 c,
                 "INSERT INTO change_plans VALUES(:i,:t,:s,:k,:a,:n,:p,'queued')",
@@ -203,10 +240,11 @@ def enqueue(user, x):
             )
             run(
                 c,
-                "INSERT INTO guard_runs(plan_id,deadline,digest) VALUES(:i,:d,:h)",
+                "INSERT INTO guard_runs(plan_id,deadline,digest,connector) VALUES(:i,:d,:h,:owner)",
                 i=uid,
                 d=now() + 30,
                 h=x.approve,
+                owner=plan.get("delivery", {}).get("id"),
             )
             for device in plan["devices"]:
                 if run(
@@ -265,7 +303,13 @@ def status(user, uid, action=None):
                 raise HTTPException(
                     409, "This action is no longer available. Refresh status."
                 )
-            if not transition(c, row, target, actor=user["name"]):
+            if not transition(
+                c,
+                row,
+                target,
+                actor=user["name"],
+                verify_after=now() if action == "verify" else None,
+            ):
                 raise HTTPException(409, "Change already advanced.")
             row = fetch(c, uid, user)
         return public(row)
@@ -290,11 +334,14 @@ def active(user):
 def decode(row):
     plan = json.loads(vault().decrypt(row["plan"].encode()))
     body = {k: plan[k] for k in ("intent", "devices", "risk")}
+    if "delivery" in plan:
+        body["delivery"] = plan["delivery"]
     digest = hashlib.sha256(
         json.dumps([row["tenant"], row["actor"], body], sort_keys=True).encode()
     ).hexdigest()
     if (
-        digest != row["digest"]
+        plan.get("delivery", {}).get("id") != row["connector"]
+        or digest != row["digest"]
         or digest != plan["digest"]
         or plan["intent"]["site"] != row["site"]
         or plan["intent"]["kind"] != row["kind"]

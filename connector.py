@@ -1,4 +1,4 @@
-"""Outbound-only site service. No web server, database, installation key or shell."""
+"""Outbound-only site service. No listener, database or interactive console."""
 
 import asyncio
 import json
@@ -17,6 +17,11 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
 import config_reader
+
+try:
+    import site_guard
+except ImportError:  # older installed runtimes can still receive monitoring updates
+    site_guard = None  # type: ignore[assignment]
 from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
 from drivers import ConnectionMonitor, observe, permitted
 
@@ -203,6 +208,7 @@ async def channel(
         notify("connected")
         shown = "connected"
         exchanges = 0
+        guard = site_guard.Session(folder) if runtime and site_guard else None
         hold = False
         while True:
             # Two independent slots keep enrollment tests responsive during long polls.
@@ -212,6 +218,21 @@ async def channel(
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"
                 )
+            if guard and runtime.mode != "trial":
+                targets, recovery = guard.available()
+                work = pending.get("guard")
+                if recovery or work:
+                    message["guard_recovery"] = recovery
+                    message["guard_targets"] = targets
+                    message["guard"] = (
+                        None
+                        if work is None
+                        else work.result()
+                        if work.done()
+                        else "busy"
+                    )
+                    if work:
+                        message["guard_ticket"] = guard.ticket
             if runtime is not None:
                 # Lets the hub keep every connector on the central version.
                 message["version"] = runtime.describe()
@@ -219,6 +240,14 @@ async def channel(
                     message["hold"] = True
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if guard:
+                guard.pulse(jobs.pop("guard_lease", None))
+                if "guard" in message and message["guard"] != "busy":
+                    pending.pop("guard", None)
+                    if "guard" in jobs:
+                        pending["guard"] = asyncio.create_task(
+                            guard.start(jobs.pop("guard"))
+                        )
             exchanges += 1
             offer = jobs.pop("update", None)
             if runtime is not None:
@@ -236,7 +265,7 @@ async def channel(
                 shown = role
                 notify(role)
             for kind, value in message.items():
-                if value != "busy":
+                if kind in LIMITS and value != "busy":
                     pending.pop(kind, None)
                     if kind in jobs:
                         pending[kind] = asyncio.create_task(perform(kind, jobs[kind]))
@@ -294,6 +323,10 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                 logging.getLogger(__name__).warning(
                     "Link unavailable. Check TCP 443, certificates and pairing. Retrying."
                 )
+            finally:
+                if task := pending.pop("guard", None):
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
             if connected.is_set():
                 delay = 1
             await asyncio.sleep(delay + random.random())

@@ -247,6 +247,16 @@ def restore(user, site):
             raise HTTPException(
                 409, "Revoke all connectors before restoring the polling worker."
             )
+        if run(
+            c,
+            """SELECT 1 FROM guard_locks l JOIN devices d ON d.id=l.device
+                WHERE tenant=:t AND site=:s""",
+            **params,
+        ).first():
+            raise HTTPException(
+                409,
+                "Verify outstanding ChangeGuard runs before restoring local polling.",
+            )
         if not run(
             c, "DELETE FROM remote_sites WHERE tenant=:t AND site=:s", **params
         ).rowcount:
@@ -261,7 +271,7 @@ def authenticate(certificate, code):
     with db.engine.begin() as c:
         row = run(
             c,
-            """UPDATE site_connectors SET last_seen=:t,session_id=:k,connected_at=:t
+            """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t
             WHERE certificate=:cert AND revoked IS NULL RETURNING id""",
             t=now(),
             k=session,
@@ -270,7 +280,7 @@ def authenticate(certificate, code):
         if not row and code:
             row = run(
                 c,
-                """UPDATE site_connectors SET last_seen=:t,session_id=:k,connected_at=:t,
+                """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t,
                 code_hash=NULL,certificate=:cert WHERE code_hash=:h AND expires>:t AND revoked IS NULL
                 RETURNING id,name,tenant,site""",
                 h=digest(code),

@@ -1,14 +1,16 @@
-"""Compile validated intent, never user-supplied commands. Each item targets one local device."""
+"""Compile validated intent, never user-supplied commands. Each item targets one device."""
 
 import re
 from ipaddress import IPv4Address, IPv4Interface
 
-from fastapi import HTTPException
+
+class InvalidPlan(ValueError):
+    pass
 
 
 def require(ok, why):
     if not ok:
-        raise HTTPException(422, why)
+        raise InvalidPlan(why)
 
 
 def token(value):
@@ -58,8 +60,8 @@ def bgp(fields, targets, index):
             "Enter valid AS numbers in decimal notation.",
         )
     except (ValueError, KeyError) as exc:
-        raise HTTPException(
-            422, "Enter the switch IP/prefix, peer IP and both AS numbers."
+        raise InvalidPlan(
+            "Enter the switch IP/prefix, peer IP and both AS numbers."
         ) from exc
     ips = [str(a.ip), str(b)]
     prefix = "second_" if index else ""
@@ -182,6 +184,7 @@ def compile_lines(k, platform, f, ports, p):
                 ]
             )
     elif k == "profile":
+        require(f["mode"] in ("Access", "Voice"), "Unknown port mode.")
         if nx and f["mode"] == "Voice":
             return []
         description = f.get("description")

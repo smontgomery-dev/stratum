@@ -13,6 +13,7 @@ services:
     environment:
       <<: *common
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
+      STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
       STRATUM_CONSOLE_ORIGIN: ${STRATUM_CONSOLE_ORIGIN:-}
       STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
     volumes: ["data:/state", "./console-secrets:/console-secrets:ro"]
@@ -61,6 +62,8 @@ services:
     environment:
       <<: *common
       CONNECTOR_TLS: /hub-tls
+      STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
+      STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
       STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
     ports: ["${CONNECTOR_BIND:-0.0.0.0}:443:8443"]
     volumes: ["data:/state", "./connector-secrets/hub:/hub-tls:ro"]

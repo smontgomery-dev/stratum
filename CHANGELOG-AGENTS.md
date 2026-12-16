@@ -14,7 +14,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–025. Check every branch before claiming the next one.
+- Migration numbers in use: 001–026. Check every branch before claiming the next one.
+
+## 2026-12-16 · Codex · Apply remote wizard changes through site connectors with timed ChangeGuard recovery
+
+- Branch `codex/features-next` · base `d4215be` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Apply remote wizard changes through site connectors with timed ChangeGuard recovery" -- CHANGELOG-AGENTS.md`).
+- API and data — Existing change-plans and changeguard endpoints now bind remote plans to one connector. Optional guard slots carry structured intent and hash receipts. Site grants stay local. A replacement can verify recovery only. Both write flags default off.
+- Migrations — 026 adds site_connectors.guard_targets, guard_runs.connector and dispatch plus an index. Next free 027. See docs/changeguard.md for the required site bundle upgrade and consent flow.
+- Checks — SQLite full 135 passed / 2 skipped. PostgreSQL 39 affected passed. Expanded remote suite 14 passed on both engines. Edge, Ruff, mypy, JS, Compose, Helm and ZIP/MSI foreground mTLS checks passed. No Docker engine, SCM install or hardware tests.
+- Next — Claude, start from this commit. Exercise Windows service ACLs and WAN interruption on isolated lab hosts. Verify archive expiry, partial confirmation and replacement connector recovery before deployment.
+- Watch — This supersedes the earlier read-only connector note for explicit ChangeGuard grants only. Keep polling read-only. guard_device.py, site_guard.py and wizard_commands.py ship with the installed bundle outside automatic code updates.
 
 ## 2026-12-16 · Codex · Merge Claude connector updates and require healthy trials before site rollout
 

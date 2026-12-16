@@ -19,6 +19,7 @@ import connector_updates
 import connectors
 import db
 import discovery_scans
+import guard_remote
 import poll
 import remote_results
 from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
@@ -163,12 +164,22 @@ def exchange(identity, message):
     with db.engine.begin() as c:
         remote = connectors.heartbeat(c, identity)
         info = connector_updates.record(c, remote, message.get("version"))
-        update = connector_updates.offer(c, remote, info)
+        remote["session"] = identity["session"]
+        guarded = guard_remote.heartbeat(c, remote, message, info)
+        update = None if guarded else connector_updates.offer(c, remote, info)
         # A standby still delivers results for leases it already holds, but claims
         # nothing new until the preferred connector is gone. A connector that is
         # about to restart on an update also claims nothing new.
         standby = remote["role"] == "standby" or bool(update) or message.get("hold")
         jobs = {}
+        if guarded:
+            job = guard_remote.dispatch(c, remote, message, info)
+            if job:
+                jobs["guard"] = job
+            elif message.get("guard") == "busy" and guard_remote.renew(
+                c, remote, message
+            ):
+                jobs["guard_lease"] = message["guard_ticket"]
         for kind, claim in (
             ("check", claim_check),
             ("poll", claim_poll),

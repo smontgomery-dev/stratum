@@ -316,6 +316,12 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('[data-controls]');
     await page.click('[data-page=wizards]');
     for (const mode of ['Two switches','External peer']) {
+      // Render a remote delivery on the two-peer preview only. No writes are submitted.
+      if(mode==='Two switches')await page.route('**/change-plans',async route=>{
+        const response=await route.fetch();
+        const plan=await response.json();
+        await route.fulfill({response,json:{...plan,delivery:{id:'fixture',name:'Site bridge'}}});
+      },{times:1});
       await page.click('[data-workflow=routing]');
       await page.selectOption('#guide [name=site]',{label:'Test lab'});
       await page.selectOption('#guide [name=mode]',{label:mode});
@@ -332,6 +338,17 @@ with tempfile.TemporaryDirectory() as folder:
       await page.getByText('Apply with ChangeGuard',{exact:true}).waitFor();
       assert.equal(await page.locator('#guide article').count(),mode==='Two switches'?2:1);
       assert.match(await page.innerText('#guide'),mode==='Two switches'?/IN_B/:/Palo Alto firewall/);
+      if(mode==='Two switches'){
+        assert.match(await page.innerText('#guide'),/Site bridge/);
+        await page.click('#guide .site-grant summary');
+        const draft=JSON.parse(await page.textContent('#guide .site-grant pre'));
+        assert.equal(Object.keys(draft).length,2);
+        assert.equal(draft['lab-nexus-1'].actor,'tester');
+        assert.equal(draft['lab-nexus-1'].tenant,'default');
+        assert.equal(draft['lab-nexus-1'].password,'');
+        assert.equal(draft['lab-nexus-2'].until,0);
+        assert.equal(await page.getAttribute('#guide .site-grant a','download'),'guard-grants.json');
+      }
       if (mode==='External peer') {
         await page.check('#guide input[name=consent]');
         await page.click('#guide .primary');

@@ -42,3 +42,7 @@
 #guard-progress strong{color:#ff902f;font-variant-numeric:tabular-nums}
 #guard-active article{border-color:#8d502c}
 #guard-active button{margin-left:auto}
+.site-grant{margin:14px 0;padding:12px 16px;border:1px solid var(--line);border-radius:8px}
+.site-grant summary{font-weight:600;cursor:pointer}
+.site-grant a{color:var(--accent,#ff902f);text-decoration:underline;text-underline-offset:3px}
+.site-grant pre{max-height:220px;overflow:auto;user-select:all}

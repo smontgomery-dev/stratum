@@ -11,7 +11,7 @@ read-only device APIs                             Stratum API
 site connector ─── outbound WSS 443 ───→ hub ─── database + vault
 ```
 
-The hub accepts only a versioned monitoring protocol. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads require `STRATUM_ROUTING=1` at both ends.
+Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads require `STRATUM_ROUTING=1` at both ends.
 
 ## 1. Prepare the installation
 

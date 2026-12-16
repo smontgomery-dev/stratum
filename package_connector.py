@@ -6,6 +6,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 FILES = (
     "connector.py",
+    "guard_device.py",
+    "site_guard.py",
+    "wizard_commands.py",
     "connector_runtime.py",
     "connector_link.py",
     "drivers.py",
@@ -17,6 +20,7 @@ FILES = (
     "compose.connector.yaml",
     ".dockerignore",
     "docs/connectors.md",
+    "docs/changeguard.md",
     "docs/connector.png",
     "docs/windows-connector.md",
     "docs/windows-connector.png",
@@ -35,6 +39,7 @@ def build(destination):
 Use this package on the remote site host with a matching central installation.
 See [installation and pairing](docs/connectors.md) for certificate placement,
 the site network allowlist and the central hub settings. No keys are included.
+For separately authorized remote deployments see docs/changeguard.md.
 
 After provisioning the site files and setting CONNECTOR_HOST and MANAGEMENT_CIDRS in .env, run
 

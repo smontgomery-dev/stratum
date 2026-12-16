@@ -41,6 +41,13 @@ def check(ok, reason):
 
 
 def preview(c, user, x):
+    try:
+        return build_preview(c, user, x)
+    except commands.InvalidPlan as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+def build_preview(c, user, x):
     k, f = x.kind, x.fields
     if user["scope"] and user["scope"] != x.site:
         raise HTTPException(404, "Site unavailable")
@@ -310,6 +317,7 @@ def preview(c, user, x):
                     "release": release,
                     "serial": d.get("serial"),
                     "lines": lines,
+                    "ports": selected,
                     "bgp": peer,
                     "name": r.name,
                     "platform": r.platform,
@@ -324,6 +332,15 @@ def preview(c, user, x):
         "risk": risks[k],
         "intent": x.model_dump(exclude={"approve"}),
     }
+    if run(
+        c,
+        "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s",
+        t=user["tenant"],
+        s=x.site,
+    ).first():
+        import guard_remote
+
+        data["delivery"] = guard_remote.delivery(c, user["tenant"], x.site, plans)
     payload = json.dumps([user["tenant"], user["name"], data], sort_keys=True).encode()
     return dict(data, digest=hashlib.sha256(payload).hexdigest())
 

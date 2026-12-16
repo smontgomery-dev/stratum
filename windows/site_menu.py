@@ -184,7 +184,10 @@ def show():
 
     button(row, "Browse…", browse).pack(side="right", padx=(8, 0))
     label(
-        card, "Select the folder containing ca.pem, cert.pem and key.pem.", 9, DIM
+        card,
+        "Include ca.pem, cert.pem and key.pem. ChangeGuard requires guard-grants.json, known_hosts and release.pub.",
+        9,
+        DIM,
     ).pack(fill="x", pady=(5, 0))
     _, code = entry(card, "One-time pairing code", hide=True)
     label(

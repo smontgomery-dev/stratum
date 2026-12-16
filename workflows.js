@@ -151,14 +151,28 @@ const startWorkflow=(()=>{
         panel(title,heading(3,'Validation passed')+`<p>${plan.devices.length} ${bootstrap?'site':'devices'} · ${esc(x.site)}</p><p>${esc(plan.risk)}</p>`+controls('Review plan'),()=>review(plan)).querySelector('[data-back]').onclick=details;
       }).querySelector('[data-back]').onclick=scope
     }
+    function grantTemplate(plan){
+      if(!admin||!plan.delivery||!plan.devices.every(d=>d.lines?.length&&d.serial))return '';
+      const draft=Object.fromEntries(plan.devices.map(d=>[d.id,{
+        tenant:currentUser.tenant,site:plan.intent.site,actor:currentUser.name,address:d.address,
+        platform:d.platform,serial:d.serial,release:d.release,workflows:[plan.intent.kind],
+        from:0,until:0,username:'',password:'',...(d.platform==='nxos'?{baseline:'',candidate:''}:{})
+      }]));
+      const data=JSON.stringify(draft,null,2);
+      return `<details class="site-grant"><summary>Connector setup · grant template</summary>
+        <p>Complete the time window and credentials privately on the site host. Include verified known_hosts and release.pub in its certificate folder. Validate again after setup.</p>
+        <a download="guard-grants.json" href="data:application/json;charset=utf-8,${encodeURIComponent(data)}">Download inactive template</a>
+        <pre>${esc(data)}</pre></details>`;
+    }
     function review(plan){
       if(!bootstrap&&admin&&!plan.apply_blocked){
         const nx=plan.devices.some(d=>d.platform==='nxos');
-        const f=panel(title,heading(4,'ChangeGuard review')+diff(plan)+
+        const f=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+
           `<div class="guard-peer"><b>60-second automatic rollback</b>
+          ${plan.delivery?`<p>Via <b>${esc(plan.delivery.name)}</b> · Outbound TLS on TCP 443</p><p>This connector applies and confirms the change. If it disconnects, let the timers expire. A standby can verify recovery.</p>`:''}
           <p>Applying starts a timer on each device. Confirm before the cutoff or the switches revert. Keep recovery access available. A connection loss during confirmation can leave a partial change.</p>
           ${nx?'<p>Nexus requires independently approved full configuration files on bootflash.</p>':''}
-          <label class="inline"><input type="checkbox" name="consent" required>I reviewed the plan and approve applying it to ${plan.devices.length} switch(es).</label></div>
+          <label class="inline"><input type="checkbox" name="consent" required>I reviewed the plan and approve applying it to ${plan.devices.length} ${plan.devices.length===1?"switch":"switches"}.</label></div>
           <footer>${back}<button type="button" data-rehearse>Rehearse only</button>${action('Apply with ChangeGuard',true)}</footer>`,async()=>{
             const job=await api('changeguard',{...x,approve:plan.digest});
             window.refreshChanges();
@@ -171,7 +185,7 @@ const startWorkflow=(()=>{
       rehearse();
       function rehearse(){
       const label=bootstrap?'Create site':'Approve rehearsal';
-      panel(title,heading(4,'ChangeGuard review')+diff(plan)+(!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         await api('change-plans',{...x,approve:plan.digest});
         await sync();
@@ -282,9 +296,9 @@ function observeChange(id){
     if(!valid()||!job)return;
     const sec=Math.max(0,Math.ceil(job.deadline-job.server_time-(performance.now()-stamp)/1000));
     const timer=['applying','pending','confirming','committing'].includes(job.state);
-    zone.innerHTML=`<small>${esc(job.site)} · ${esc(job.kind)} · ${esc(job.actor)}</small>
+    zone.innerHTML=`<small>${job.remote?"Remote connector · ":""}${esc(job.site)} · ${esc(job.kind)} · ${esc(job.actor)}</small>
       <h3>${esc(job.state)} ${timer?`<strong>${sec}s</strong>`:''}</h3>
-      <p>${esc(messages[job.state])}</p>${job.reason?`<p class="vpc-risk">${esc(job.reason)}</p>`:''}`;
+      <p>${esc(job.remote && job.state==='queued'?'Waiting for the approved site connector.':messages[job.state])}</p>${job.reason?`<p class="vpc-risk">${esc(job.reason)}</p>`:''}`;
     const buttons=(job.state==='uncertain'?'<button type="button" data-act="verify">Verify rollback</button>':'')+
       (['queued','preflight','applying','pending','confirming'].includes(job.state)?'<button type="button" data-act="rollback">Cancel / let revert</button>':'')+
       (job.state==='pending'&&sec>5?'<button type="button" class="primary" data-act="confirm">Confirm change</button>':'');

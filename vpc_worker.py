@@ -13,6 +13,7 @@ import asyncssh
 import db
 import vpc
 from drivers import permitted
+from guard_device import matches_delta
 
 RUNNING = "show running-config"
 CANDIDATE = "show file bootflash:stratum-vpc.cfg"
@@ -34,23 +35,6 @@ def checksum(text):
         lines.pop(0)
     require(lines and lines[0].startswith("version "))
     return hashlib.sha256("\n".join(lines).rstrip().encode()).hexdigest()
-
-
-def matches_delta(candidate, peer):
-    # Section-aware verification in addition to the independent approval hash.
-    groups: dict[str, set[str]] = {}
-    for line in candidate.splitlines():
-        if line and not line[0].isspace():
-            section = line.strip()
-            groups[section] = set()
-        elif line.strip():
-            groups[section].add(line.strip())
-    for line in peer["lines"]:
-        if not line.startswith(" "):
-            section = line
-            require(line in groups)
-        else:
-            require(line.strip() in groups[section])
 
 
 async def command(session, cmd):

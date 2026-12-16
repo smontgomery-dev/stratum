@@ -7,7 +7,7 @@ Development preview with monitoring-only defaults for switches and Cisco Catalys
 
 ## Operations
 
-[ChangeGuard and routing](docs/changeguard.md) covers the optional deployment worker, 60-second rollback, supported Cisco platforms and BGP peering with a switch or upstream firewall. See migration 025. Run `python handoff.py` after fetching to review the newest agent notes and migration numbers.
+[ChangeGuard and routing](docs/changeguard.md) covers the optional deployment worker, 60-second rollback, supported Cisco platforms and BGP peering with a switch or upstream firewall. [Remote deployment](docs/changeguard.md#remote-sites) uses the paired connector on TCP 443, separately enabled hub and API flags and site-local grants. See migrations 025–026. Run `python handoff.py` after fetching to review the newest agent notes and migration numbers.
 
 See [Wizards, backup history, alert delivery and discovery profiles](docs/operations.md) for the workflows, credential handling and supported reads in migrations 015–020. Upgrade workers and remote connectors together. Admins can compare backups, manage firmware targets and check site templates. Device writes remain disabled by default.
 
@@ -81,7 +81,7 @@ Select a **connected client** for hostname, IP address, current AP, SSID and sig
 
 Use **Sites → Connectors** to pair a trusted remote collector with the full installation. The optional hub accepts outbound site connections over mutual TLS. The site service needs no inbound port or database access. It handles scheduled read-only monitoring and the Add switch connection test. Creating the first code pauses local collection for that site until it pairs or you restore its polling worker.
 
-Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for a site host. Only the monitoring service, dependencies list, deployment files and guide are included. Provision keys separately. See the [setup guide and network diagram](docs/connectors.md) and [pairing screen](docs/connector.png). The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
+Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for a site host. The bundle includes the site service, optional ChangeGuard executor, dependencies list, deployment files and guides. Provision keys separately. See the [setup guide and network diagram](docs/connectors.md) and [pairing screen](docs/connector.png). The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
 
 ## Install with one command
 

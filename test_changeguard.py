@@ -9,6 +9,7 @@ import pytest
 
 import changeguard as guard
 import db
+import guard_device
 import guard_worker as worker
 from test_app import login
 from test_workflows import enroll
@@ -45,7 +46,7 @@ class Switch:
         cmd = line.strip()
         self.commands.append(cmd)
         self.out = "fixture(config)#"
-        if cmd == worker.XE_START:
+        if cmd == guard_device.XE_START:
             self.end = self.clock[0] + 60
         elif cmd == "end":
             self.out = "fixture#"
@@ -58,15 +59,15 @@ class Switch:
         if self.end and self.clock[0] >= self.end:
             self.running = self.baseline
             self.end = 0
-        if cmd == worker.RUN:
+        if cmd == guard_device.RUN:
             output = self.running
-        elif cmd == worker.XE_TIMER:
+        elif cmd == guard_device.XE_TIMER:
             output = (
                 "Timer type: absolute timer\nTimer value: 1 min\nUser: lab"
                 if self.end
                 else "No Rollback Confirmed Change pending"
             )
-        elif cmd == worker.XE_COMMIT:
+        elif cmd == guard_device.XE_COMMIT:
             assert self.end > self.clock[0]
             self.end = 0
             output = ""
@@ -153,7 +154,9 @@ def test_lifecycle(lab, client, action):
     process(grants, sw)
     job = client.get(path).json()
     assert job["state"] == "pending" and job["deadline"] == clock[0] + 60
-    assert sw.commands.index(worker.XE_START) < sw.commands.index("router bgp 65001")
+    assert sw.commands.index(guard_device.XE_START) < sw.commands.index(
+        "router bgp 65001"
+    )
     assert "neighbor 192.0.2.2 peer-group ST192_0_2_2" in sw.running
     assert (
         client.post(f"/devices/{uid}/site", json={"name": "other"}).status_code == 409
@@ -164,7 +167,7 @@ def test_lifecycle(lab, client, action):
         process(grants, sw)
         if action == "confirm":
             assert client.get(path).json()["state"] == "confirmed"
-            assert sw.end == 0 and worker.XE_COMMIT in sw.commands
+            assert sw.end == 0 and guard_device.XE_COMMIT in sw.commands
             return
     if action == "rollback":
         assert client.post(path + "/rollback", json={}).is_success
@@ -175,7 +178,7 @@ def test_lifecycle(lab, client, action):
     if action == "lost":
         sw.baseline = "version 17.12\nunknown change"
     process(grants, sw)
-    assert worker.XE_COMMIT not in sw.commands
+    assert guard_device.XE_COMMIT not in sw.commands
     assert client.get(path).json()["state"] == (
         "uncertain" if action == "lost" else "rolled_back"
     )
@@ -238,21 +241,21 @@ def test_nexus_candidate_and_recovery(client, lab):
         platform="nxos",
         release="10.3(4)",
         workflows=["neighbors"],
-        candidate=worker.fingerprint(candidate),
-        baseline=worker.fingerprint(before),
+        candidate=guard_device.fingerprint(candidate),
+        baseline=guard_device.fingerprint(before),
     )
     sw.running = before
 
     async def run(cmd, **kw):
         sw.commands.append(cmd)
-        if cmd == worker.NX_FILE:
+        if cmd == guard_device.NX_FILE:
             out = candidate
-        elif cmd == worker.RUN:
+        elif cmd == guard_device.RUN:
             out = sw.running
-        elif cmd == worker.NX_START:
+        elif cmd == guard_device.NX_START:
             sw.running = candidate
             out = "Success"
-        elif cmd == worker.NX_TIMER:
+        elif cmd == guard_device.NX_TIMER:
             out = (
                 "File: stratum-guard.cfg\nStatus: Success\nCommit timer status: active"
                 if sw.running == candidate
@@ -273,13 +276,14 @@ def test_nexus_candidate_and_recovery(client, lab):
     path = "/changeguard/" + client.post("/changeguard", json=req).json()["id"]
     process(grants, sw)
     assert (
-        worker.NX_START in sw.commands and client.get(path).json()["state"] == "pending"
+        guard_device.NX_START in sw.commands
+        and client.get(path).json()["state"] == "pending"
     )
     clock[0] += 93
     sw.running = before
     process(grants, sw)
     assert client.get(path).json()["state"] == "rolled_back"
-    assert worker.NX_COMMIT not in sw.commands
+    assert guard_device.NX_COMMIT not in sw.commands
 
 
 def test_stale_or_duplicate_approval(client, lab):
@@ -325,4 +329,4 @@ def test_pair_blocks_every_write_if_second_map_is_missing(client, lab):
 
     asyncio.run(worker.operate(worker.reserve(), grants, connect))
     assert client.get(path).json()["state"] == "rejected"
-    assert worker.XE_START not in first.commands + second.commands
+    assert guard_device.XE_START not in first.commands + second.commands

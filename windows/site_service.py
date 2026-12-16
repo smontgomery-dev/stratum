@@ -29,7 +29,7 @@ HOME = (
 )
 SETTINGS = HOME / "Site"
 REQUIRED = ("ca.pem", "cert.pem", "key.pem")
-OPTIONAL = ("devices.pem", "known_hosts", "release.pub")
+OPTIONAL = ("devices.pem", "known_hosts", "release.pub", "guard-grants.json")
 # Signed connector updates from the hub. Only this folder is writable by the service.
 UPDATES = "updates"
 PROFILE = "connection.json"
