@@ -21,7 +21,7 @@ RELEASES = {
 }
 LIMIT = 512 * 1024
 SENSITIVE = re.compile(
-    r"password|secret|community|credential|pre.shared|private|authentication|passphrase|key|string-key|token|certificate|username|snmp.user|radius.server|tacacs|encrypted|shared.secret|passwd|hash|(^|\s)psk\b",
+    r"password|secret|community|credential|pre.shared|private[-_ ]key|authentication|passphrase|key|string-key|token|certificate|username|snmp.user|radius.server|tacacs|encrypted|shared.secret|passwd|hash|(^|\s)psk\b",
     re.IGNORECASE,
 )
 

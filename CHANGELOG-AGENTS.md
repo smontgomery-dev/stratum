@@ -12,7 +12,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–018. Check every branch before claiming the next one.
+- Migration numbers in use: 001–019. Check every branch before claiming the next one.
+
+## 2026-12-16 · Codex · Evaluate site compliance templates against encrypted history
+
+- Branch `codex/features-next` · base `cd2bee1` · tip is the commit adding this entry (see `git log -1 -S "Evaluate site compliance templates against encrypted history" -- CHANGELOG-AGENTS.md`).
+- API and data — GET and POST /compliance expose scoped outcomes only for NTP, logging, SSH, LLDP and login banners. Tightened the private-key filter to preserve legitimate hostnames.
+- Migrations — 019 config_policies.
+- Checks — Compliance, missing backup, redaction, permissions and history tests passed.
+- Follow-up — Presence tests operate on sanitized lines. Check inherited settings manually.
 
 ## 2026-12-16 · Codex · Track firmware inventory and platform target compliance
 

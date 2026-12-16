@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 import alerts
 import backups
+import compliance
 import connection_checks
 import connectors
 import discovery_scans
@@ -999,3 +1000,13 @@ def firmware_view(user: ScopedUser):
 @app.post("/firmware")
 def firmware_target(data: firmware.Target, user: ScopedUser):
     return firmware.set_target(user, data)
+
+
+@app.get("/compliance")
+def config_compliance(user: ScopedUser):
+    return compliance.report(user)
+
+
+@app.post("/compliance")
+def update_compliance(data: compliance.Policy, user: ScopedUser):
+    return compliance.save(user, data)
