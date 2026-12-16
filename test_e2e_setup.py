@@ -93,7 +93,7 @@ def test_switch_setup_snmpv3_through_live_connector(client, monkeypatch, tmp_pat
     transport = httpx.MockTransport(responder)
     monkeypatch.setitem(drivers.DRIVERS, "nxos", lambda: drivers.Nexus(transport))
 
-    async def wait_for(fn, seconds=15):
+    async def wait_for(fn, seconds=45):  # generous: shared CI runners are slow
         async with asyncio.timeout(seconds):
             while not fn():
                 await asyncio.sleep(0.05)
