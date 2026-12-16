@@ -205,6 +205,8 @@ def compile_lines(k, platform, f, ports, p):
                     " spanning-tree port type edge" if nx else " spanning-tree portfast"
                 )
     elif k == "lacp":
+        # NX-OS numbers port channels 1-4096; Catalyst 9300 on 17.12 only 1-128.
+        require(nx or int(f["channel"]) <= 128, "Catalyst port channels are 1-128.")
         if nx:
             lines.append("feature lacp")
         for name in ports:

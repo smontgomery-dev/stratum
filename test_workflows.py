@@ -47,6 +47,9 @@ def test_guard(client):
     )
     assert send("lacp", {"channel": "1"}, {a: ["Gi1"], b: ["Gi1"]}).is_success
     assert (
+        send("lacp", {"channel": "200"}, {a: ["Gi1"], b: ["Gi1"]}).status_code == 422
+    )
+    assert (
         send(
             "profile", {"vlan": "1", "mode": "Access", "fast": "Enable"}, {a: ["Gi2"]}
         ).status_code
@@ -191,6 +194,14 @@ def test_reference_wizards(client):
         assert "10100" in "\n".join(lines), platform
     for platform in ("ios", "aoss", "unifi-device"):
         assert reference.vxlan(platform, p, 0)[0] == []
+    # The VRF belongs to the prefix on SONiC; "nexthop vrf" would leak the route.
+    assert reference.static("sonic", reference.route_intent(dict(route, vrf="Vrf-a")))[
+        0
+    ][0] == ("sudo config route add prefix vrf Vrf-a 10.40.0.0/16 nexthop 192.0.2.254")
+    # OS10 sends only notice and above unless a severity is given.
+    assert reference.management("os10", reference.management_intent(mgmt))[0][-1] == (
+        "logging server 192.0.2.50 vrf management severity log-info"
+    )
     for platform in ("iosxe", "ios", "nxos", "eos", "os10", "aoscx", "aoss", "junos"):
         assert reference.edge(platform, ["1/1/1"], "BPDU guard and edge port")[0]
         assert reference.static(platform, reference.route_intent(dict(route, vrf="")))[
@@ -314,3 +325,16 @@ def test_switch_setup(client, monkeypatch):
         assert "<PRIV-SECRET>" in text, platform
         assert any("192.0.2.11" in n for n in notes), platform
     assert reference.setup("unifi-device", s)[0] == []
+    # Every platform that can name a trap host sends traps to the connector.
+    for platform in ("iosxe", "ios", "nxos", "eos", "junos", "os10", "aoscx"):
+        lines = reference.setup(platform, s)[0]
+        assert any(
+            "snmp" in line
+            and "host 192.0.2.10" in line
+            or "target-address STRATUM address 192.0.2.10" in line
+            for line in lines
+        ), platform
+    assert (
+        "snmp-server host 192.0.2.10 trap version v3 user stratum vrf mgmt"
+        in reference.setup("aoscx", s)[0]
+    )

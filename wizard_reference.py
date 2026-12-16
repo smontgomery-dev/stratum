@@ -771,8 +771,10 @@ def static(platform, r):
         )
         out.append(f"{base} static route {n} next-hop {hop}")
     elif platform == "sonic":
+        # The VRF belongs to the prefix. "nexthop vrf" would put the route in the
+        # default table and only resolve the next hop in the VRF (a route leak).
         out.append(
-            f"sudo config route add prefix {n} nexthop{' vrf ' + vrf if vrf else ''} {hop}"
+            f"sudo config route add prefix{' vrf ' + vrf if vrf else ''} {n} nexthop {hop}"
         )
         out.append("sudo config save -y")
     else:
@@ -834,8 +836,11 @@ def management(platform, m):
     elif platform == "os10":
         out += [f"ntp server {s}" for s in servers]
         if log:
-            out.append(f"logging server {log}")
-        if vrf:
+            # OS10 sends only log-notice and above unless told otherwise. Its logging
+            # server command takes only the management VRF.
+            where = " vrf management" if vrf == "management" else ""
+            out.append(f"logging server {log}{where} severity log-info")
+        if vrf and vrf != "management":
             notes.append(
                 "OS10 picks the management VRF from its own settings. Check ntp and logging with show running-config."
             )
@@ -1048,7 +1053,7 @@ def _snmp(platform, collector, vrf, notes):
             f"snmp-server user stratum STRATUM 3 auth sha {AUTH} priv aes {PRIV}",
             f"snmp-server host {collector} traps version 3 priv stratum",
         ]
-    if platform in ("aoscx", "aoss", "sonic"):
+    if platform in ("aoss", "sonic"):
         notes.append(
             f"This plan adds SNMP polling for the connector only. Add an SNMPv3 trap host for {collector} on UDP 162 from the switch's own guide."
         )
@@ -1056,6 +1061,7 @@ def _snmp(platform, collector, vrf, notes):
         return [
             f"snmp-server vrf {vrf or 'mgmt'}",
             f"snmpv3 user stratum auth sha auth-pass plaintext {AUTH} priv aes priv-pass plaintext {PRIV}",
+            f"snmp-server host {collector} trap version v3 user stratum vrf {vrf or 'mgmt'}",
         ]
     if platform == "aoss":
         notes.append(
