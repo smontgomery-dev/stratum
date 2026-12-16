@@ -1712,3 +1712,20 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
 #scan-form > label {display:block;margin-top:10px}
 #scan-form select,#scan-form input:not([type=checkbox]) {width:100%}
 .discovered.readiness td:last-child {white-space:nowrap}
+/* UniFi site report */
+.unifi-summary {flex-wrap:wrap;gap:16px 36px}
+.unifi-name {display:inline-flex;align-items:center;gap:8px}
+.unifi-name svg {width:15px;color:var(--muted)}
+.uports-list {display:grid;gap:14px;margin-top:10px}
+.uports-head {display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.uports-head b {font-size:13px;font-weight:600}
+.uports-head small {font-size:11.5px}
+.uports-row {display:flex;flex-wrap:wrap;gap:4px}
+.uport {display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 4px;border-radius:5px;font:11px var(--mono);
+  color:#8d96a5;background:#1c2027;border:1px solid #2b313b;cursor:default}
+.uport.up {color:#cfeee2;background:#4fd1a51f;border-color:#4fd1a555}
+.uport.down {color:#7d8796}
+.uport.poe {box-shadow:inset 0 -2px #f2a65a}
+.uports-legend {display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-top:10px;font-size:11.5px}
+.uports-legend .uport {margin-left:8px}
+.uports-legend .uport:first-child {margin-left:0}

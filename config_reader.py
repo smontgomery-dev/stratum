@@ -145,8 +145,10 @@ async def read(platform, addr, account, transport):
 
 async def capture(platform, addr, account, result, transport=None):
     result["_config"] = None
-    if result.get("status") == "error" or not re.match(
-        RELEASES[platform], str(result.get("release"))
+    if (
+        result.get("status") == "error"
+        or platform not in RELEASES
+        or not re.match(RELEASES[platform], str(result.get("release")))
     ):
         return
     try:

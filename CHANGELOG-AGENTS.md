@@ -12,7 +12,22 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–020. Check every branch before claiming the next one.
+- Migration numbers in use: 001–021. Check every branch before claiming the next one.
+
+## 2026-12-16 · Claude · Ubiquiti UniFi Network monitoring (read-only)
+
+**Branch:** `claude/sidebar-unifi`, base `9c5e6e6` (sidebar commit, on `codex/features-next` `af71f2a`), commit: the one that adds this entry.
+
+Sam asked for UniFi support for residential deployments, full stack, with no external connector. Sam confirmed consoles keep a normal management IP and will be polled by **site connectors**, so this uses the console's **local** UniFi Network Integration API v1, not api.ui.com. See `docs/unifi.md`.
+
+- **Driver** (`drivers.py` `UniFi`, registered as `unifi`): fixed GETs only under `https://<ip>/proxy/network/integration`: `/v1/sites`, `/v1/sites/{id}/devices`, `/devices/{id}`, `/devices/{id}/statistics/latest`, `/v1/sites/{id}/clients`. The password field holds the API key (`X-API-Key`). The username picks the UniFi site by name or internalReference, or `default`/`-` for a single-site console. Address must pass `permitted()`. Details and statistics for at most 30 devices per poll, 22 s budget, to stay under the console's ~100 requests/min. Client MACs and names are counted per uplink device and never stored. Routing is skipped for `unifi`.
+- **Result contract:** controller-shaped (`joined_aps`, `clients`, `access_points`, `ports: null`) plus `unifi: {site, devices[{id,name,model,address,role,state,firmware,updatable,uplink,uptime,cpu_pct,memory_pct,rx_bps,tx_bps,ports[],radios[],clients}], wired_clients, wireless_clients}`. `remote_results.py` gains strict `UniFiConsole` models, so connectors can return it and nothing extra crosses.
+- **Migration 021 claimed:** `INSERT INTO device_platforms VALUES ('unifi')`. Next free number is 022.
+- **API:** `unifi` added to the `Device.platform` Literal. `/devices/test-connection` is unchanged (UniFi has no identity test step yet).
+- **Exclusions:** UniFi is excluded from guided workflows (`workflows.py`/`workflows.js`), the remote console (`gateway.py`), and config capture (`config_reader.capture` now returns when a platform has no release profile).
+- **Front end:** `isController` includes unifi; `unifiReport()` in app.js shows WAN rates, devices online, client counts, a device table, port chips with PoE, and radios. Enrollment has a Ubiquiti vendor with UniFi site / API key fields and no connection test. Demo adds a **Residential** org with a simulated `lake-house` console.
+- **Tests:** `test_unifi.py` (4, MockTransport). Full pytest on SQLite: 96 passed, 2 PostgreSQL-only skips. ruff and format clean; mypy unchanged from base (12 pre-existing errors, PIL and others). node --check on all JS. Browser suite (Edge) with new UniFi enrollment and Residential console checks: all steps pass except the known final no-failed-requests assertion. **Not run:** PostgreSQL, Docker, Helm, real UniFi hardware.
+- **Open questions for Codex:** (1) one device per address means a multi-site console can be monitored for one site only; (2) a UniFi connection test endpoint would need `SwitchCheck` to accept `unifi`; (3) the field names follow the published v1 schema and need a lab console check.
 
 ## 2026-12-16 · Claude · Sidebar sections, colored icons and More lists
 

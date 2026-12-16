@@ -57,8 +57,8 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
 const titles = {compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
-const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800'};
-const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF'};
+const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800',unifi:'Ubiquiti UniFi'};
+const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -241,7 +241,7 @@ function connected(p) {
 function ports(rows) {
   return rows.flatMap(d => status(d) === 'stale' ? [] : (d.latest.ports || []).map(p => ({d,p})));
 }
-const isController = d => d.platform === 'c9800';
+const isController = d => d.platform === 'c9800' || d.platform === 'unifi';
 const wirelessView = () => page === 'wireless' || page === 'aps';
 const formatCount = n => Number.isInteger(n) ? n.toLocaleString() : '—';
 function metric(filter, title, value, style='', total=null) {
@@ -865,8 +865,56 @@ function controllerReport(d,history) {
   const log = history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
+  if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + unifiReport(v) +
+    '<h3>Recent polls</h3>'+log;
   return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + summary +
     '<h3>Access points</h3>'+list+'<h3>Recent polls</h3>'+log;
+}
+// A UniFi site: gateway, switches and APs from one console. Values come from the
+// UniFi Network API. Anything the console did not report stays a dash.
+function unifiReport(v) {
+  const u = v.unifi, all = Array.isArray(u.devices) ? u.devices : [];
+  const rate = n => {
+    if (!Number.isFinite(n)) return '—';
+    const i = n>=1e9 ? 3 : n>=1e6 ? 2 : n>=1e3 ? 1 : 0;
+    return Number((n/1000**i).toPrecision(3))+' '+['bps','Kbps','Mbps','Gbps'][i];
+  };
+  const pct = n => Number.isFinite(n) ? Math.round(n)+'%' : '—';
+  const roles = {gateway:'Gateway',switch:'Switch',ap:'Access point',other:'Device'};
+  const glyph = {gateway:'shield',switch:'switch',ap:'wifi',other:'ports'};
+  const state = d => d.state==='online' ? '<span class="badge online">Online</span>' : d.state==='updating' ?
+    '<span class="badge partial">Updating</span>' : d.state==='offline' ? '<span class="badge error">Offline</span>' : '<span class="badge pending">Unknown</span>';
+  const names = new Map(all.map(d=>[d.id,d.name]));
+  const gateway = all.find(d=>d.role==='gateway');
+  const online = all.filter(d=>d.state==='online').length;
+  const cards = `<div class="radio-summary unifi-summary">
+    <div>Internet ↓ / ↑<strong>${gateway ? rate(gateway.rx_bps)+' / '+rate(gateway.tx_bps) : '—'}</strong></div>
+    <div>Devices online<strong>${formatCount(online)} of ${formatCount(all.length)}</strong></div>
+    <div>Wired clients<strong>${formatCount(u.wired_clients)}</strong></div>
+    <div>Wireless clients<strong>${formatCount(u.wireless_clients)}</strong></div></div>`;
+  const order = {gateway:0,switch:1,ap:2,other:3};
+  const rows = [...all].sort((a,b)=>(order[a.role]??3)-(order[b.role]??3) || String(a.name).localeCompare(String(b.name))).map(d=>[
+    `<span class="unifi-name">${icon(glyph[d.role]||'ports')}<b>${escapeText(d.name)}</b></span>`,
+    escapeText(roles[d.role]||'Device'),escapeText(d.model),state(d),
+    escapeText(d.firmware)+(d.updatable ? ' <span class="badge partial">Update available</span>' : ''),
+    formatCount(d.clients),pct(d.cpu_pct)+' / '+pct(d.memory_pct),escapeText(d.uplink ? names.get(d.uplink) || 'Unknown' : '—')]);
+  const strips = all.filter(d=>Array.isArray(d.ports) && d.ports.length).map(d=>{
+    const up = d.ports.filter(p=>p.state==='up').length;
+    const chips = d.ports.map(p=>{
+      const speed = Number.isFinite(p.speed_mbps) ? (p.speed_mbps>=1000 ? p.speed_mbps/1000+'G' : p.speed_mbps+'M') : '';
+      const label = [p.port,p.state==='up' ? 'Up' : p.state==='down' ? 'Down' : 'Unknown',speed,
+        p.poe?.enabled ? 'PoE '+p.poe.state : '',p.connector].filter(Boolean).join(' · ');
+      return `<span class="uport ${escapeText(p.state)}${p.poe?.enabled ? ' poe' : ''}" title="${escapeText(label)}">${escapeText(String(p.port).replace('Port ',''))}</span>`;
+    }).join('');
+    return `<div class="uports"><div class="uports-head"><b>${escapeText(d.name)}</b><small>${formatCount(up)} of ${formatCount(d.ports.length)} ports up</small></div><div class="uports-row">${chips}</div></div>`;
+  }).join('');
+  const radios = all.filter(d=>Array.isArray(d.radios) && d.radios.length).flatMap(d=>d.radios.map(r=>[
+    escapeText(d.name),Number.isFinite(r.band_ghz) ? r.band_ghz+' GHz' : '—',formatCount(r.channel),
+    Number.isFinite(r.width_mhz) ? r.width_mhz+' MHz' : '—',escapeText(r.standard),pct(r.retries_pct)]));
+  return cards +
+    '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
+    (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+'</div><p class="uports-legend"><span class="uport up">1</span>Up<span class="uport down">2</span>Down<span class="uport up poe">3</span>Up with PoE</p>' : '') +
+    (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
 }
 async function inspect(id,requested) {
   if (selected && selected!==id) {

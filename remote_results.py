@@ -119,6 +119,60 @@ class Controller(Identity):
     reports: dict[APId, Report] = Field(default_factory=dict, alias="_ap_reports")
 
 
+class UniFiPoE(Record):
+    enabled: bool
+    state: Literal["up", "down", "limited", "unknown"]
+    standard: str | None
+
+
+class UniFiPort(Record):
+    port: str
+    state: Literal["up", "down", "unknown"]
+    connector: str | None
+    speed_mbps: int | None
+    max_mbps: int | None
+    poe: UniFiPoE | None
+
+
+class UniFiRadio(Record):
+    band_ghz: int | float | None
+    channel: int | None
+    width_mhz: int | None
+    standard: str | None
+    retries_pct: int | float | None
+
+
+class UniFiDevice(Record):
+    id: str | None
+    name: str | None
+    model: str | None
+    address: str | None
+    role: Literal["gateway", "switch", "ap", "other"]
+    state: Literal["online", "offline", "updating", "other"]
+    firmware: str | None
+    updatable: bool | None
+    uplink: str | None
+    uptime: int | float | None
+    cpu_pct: int | float | None
+    memory_pct: int | float | None
+    rx_bps: int | float | None
+    tx_bps: int | float | None
+    ports: list[UniFiPort] | None = Field(max_length=128)
+    radios: list[UniFiRadio] | None = Field(max_length=8)
+    clients: int | None
+
+
+class UniFiSite(Record):
+    site: str | None
+    devices: list[UniFiDevice] = Field(max_length=500)
+    wired_clients: int | None
+    wireless_clients: int | None
+
+
+class UniFiConsole(Controller):
+    unifi: UniFiSite
+
+
 class Route(Record):
     vrf: str
     prefix: str
@@ -142,6 +196,8 @@ class Peer(Record):
 def normalize(payload, platform, *, routing_enabled=False):
     if not isinstance(payload, dict):
         raise TypeError()
+    if platform == "unifi":
+        return UniFiConsole.model_validate(payload).model_dump(exclude_unset=True)
     if platform == "c9800":
         controller = Controller.model_validate(payload)
         if not controller.reports.keys() <= {

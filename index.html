@@ -274,6 +274,7 @@
           <button type="button" data-vendor="dell">Dell</button>
           <button type="button" data-vendor="juniper">Juniper</button>
           <button type="button" data-vendor="sonic">SONiC</button>
+          <button type="button" data-vendor="ubiquiti">Ubiquiti</button>
         </div>
         <h3>Switch platform</h3>
         <div id="enroll-profiles" role="group" aria-label="Switch platform"></div>
@@ -292,9 +293,9 @@
         <datalist id="sites"></datalist>
         <small id="enroll-site-help"></small>
         <div id="enroll-auth" class="pair">
-          <label>Read-only username<input name="username" maxlength="100" required autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Monitoring account"></label>
+          <label><span id="enroll-user-label">Read-only username</span><input name="username" maxlength="100" required autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Monitoring account"></label>
           <div>
-            <label for="device-secret">Device password</label>
+            <label for="device-secret" id="enroll-secret-label">Device password</label>
             <div class="field"><input type="password" id="device-secret" name="password" maxlength="512" required autocomplete="new-password">
               <button type="button" class="icon" id="enroll-reveal" aria-label="Show device password"><i data-icon="eye"></i></button>
             </div>

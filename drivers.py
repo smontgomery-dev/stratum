@@ -1639,6 +1639,284 @@ class DiscoveryMonitor(HttpsMonitor):
         }
 
 
+class UniFi:
+    """Read one UniFi Network site through the console's local Integration API v1.
+
+    The address is the console's management IPv4 inside MANAGEMENT_CIDRS, polled
+    centrally or by the site connector. The password is a UniFi API key sent as
+    X-API-Key. The username picks the UniFi site by name or internal reference;
+    "default" or "-" uses the only site. Every request is a fixed GET. Client MAC
+    addresses are counted, never stored.
+    """
+
+    ROLES = (("gateway", "gateway"), ("switching", "switch"), ("accessPoint", "ap"))
+    STATES: ClassVar[dict[str, str]] = {
+        "ONLINE": "online",
+        "OFFLINE": "offline",
+        "UPDATING": "updating",
+    }
+    DETAILED = (
+        30  # Two reads per device stay under the 100 requests a minute per console.
+    )
+    PAGES = 10
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    def client(self, target, key):
+        if not permitted(target):
+            raise PermissionError()
+        return httpx.AsyncClient(
+            base_url=f"https://{target}/proxy/network/integration",
+            headers={"X-API-Key": key, "Accept": "application/json"},
+            verify=ssl.create_default_context(
+                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
+            ),
+            trust_env=False,
+            timeout=8,
+            transport=self.transport,
+        )
+
+    @staticmethod
+    def text(value, limit=80):
+        return (
+            value.strip()[:limit] if isinstance(value, str) and value.strip() else None
+        )
+
+    @staticmethod
+    def number(value, low=0, high=10**12):
+        return (
+            value
+            if isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and low <= value <= high
+            else None
+        )
+
+    async def page(self, client, path):
+        """Read a paged list. Return None when the shape is not the documented envelope."""
+        rows: list = []
+        for n in range(self.PAGES):
+            response = await client.get(
+                path, params={"offset": len(rows), "limit": 200}
+            )
+            response.raise_for_status()
+            data = response.json()
+            batch = data.get("data") if isinstance(data, dict) else None
+            if not isinstance(batch, list) or not all(
+                isinstance(r, dict) for r in batch
+            ):
+                return None
+            rows.extend(batch)
+            total = data.get("totalCount")
+            if not batch or not isinstance(total, int) or len(rows) >= total:
+                return rows
+        return rows
+
+    async def optional(self, client, path):
+        try:
+            response = await client.get(path)
+            response.raise_for_status()
+            data = response.json()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 403, 429):
+                raise
+            return None
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    def role(self, features):
+        features = features if isinstance(features, list) else []
+        return next((name for key, name in self.ROLES if key in features), "other")
+
+    def ports(self, detail):
+        rows = (detail.get("interfaces") or {}).get("ports") if detail else None
+        if not isinstance(rows, list):
+            return None
+        ports = []
+        for row in rows[:96]:
+            if not isinstance(row, dict) or self.number(row.get("idx"), 1, 512) is None:
+                continue
+            poe = row.get("poe") if isinstance(row.get("poe"), dict) else None
+            ports.append(
+                {
+                    "port": f"Port {row['idx']}",
+                    "state": {"UP": "up", "DOWN": "down"}.get(
+                        row.get("state"), "unknown"
+                    ),
+                    "connector": self.text(row.get("connector"), 12),
+                    "speed_mbps": self.number(row.get("speedMbps"), 0, 400000),
+                    "max_mbps": self.number(row.get("maxSpeedMbps"), 0, 400000),
+                    "poe": None
+                    if poe is None
+                    else {
+                        "enabled": poe.get("enabled") is True,
+                        "state": {"UP": "up", "DOWN": "down", "LIMITED": "limited"}.get(
+                            poe.get("state"), "unknown"
+                        ),
+                        "standard": self.text(poe.get("standard"), 12),
+                    },
+                }
+            )
+        return ports
+
+    def radios(self, detail, stats):
+        rows = (detail.get("interfaces") or {}).get("radios") if detail else None
+        if not isinstance(rows, list):
+            return None
+        retries = {}
+        for r in ((stats or {}).get("interfaces") or {}).get("radios") or []:
+            if isinstance(r, dict):
+                retries[r.get("frequencyGHz")] = self.number(
+                    r.get("txRetriesPct"), 0, 100
+                )
+        return [
+            {
+                "band_ghz": self.number(r.get("frequencyGHz"), 0, 100),
+                "channel": self.number(r.get("channel"), 0, 500),
+                "width_mhz": self.number(r.get("channelWidthMHz"), 0, 1000),
+                "standard": self.text(r.get("wlanStandard"), 12),
+                "retries_pct": retries.get(r.get("frequencyGHz")),
+            }
+            for r in rows[:8]
+            if isinstance(r, dict)
+        ]
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        deadline = asyncio.get_running_loop().time() + 22
+        async with self.client(address, password) as client:
+            sites = await self.page(client, "/v1/sites")
+            if not sites:
+                raise ValueError("No UniFi sites")
+            wanted = (username or "").strip().lower()
+            site = next(
+                (
+                    s
+                    for s in sites
+                    if wanted
+                    and wanted
+                    in (
+                        str(s.get("name", "")).lower(),
+                        str(s.get("internalReference", "")).lower(),
+                    )
+                ),
+                sites[0] if len(sites) == 1 or wanted in ("", "-", "default") else None,
+            )
+            if site is None or not isinstance(site.get("id"), str):
+                raise ValueError("UniFi site not found")
+            root = f"/v1/sites/{site['id']}"
+            overview = await self.page(client, root + "/devices")
+            if overview is None:
+                raise ValueError("No supported UniFi responses")
+            details: dict = {}
+            stats: dict = {}
+            skipped = max(0, len(overview) - self.DETAILED)
+            try:
+                async with asyncio.timeout_at(deadline):
+                    for row in overview[: self.DETAILED]:
+                        uid = row.get("id")
+                        if not isinstance(uid, str):
+                            continue
+                        details[uid] = await self.optional(
+                            client, f"{root}/devices/{uid}"
+                        )
+                        stats[uid] = await self.optional(
+                            client, f"{root}/devices/{uid}/statistics/latest"
+                        )
+            except (TimeoutError, httpx.TransportError):
+                skipped = len(overview) - len(stats)
+            try:
+                clients = await self.page(client, root + "/clients")
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (401, 403, 429):
+                    raise
+                clients = None
+
+        per_device: dict = {}
+        wired = wireless_count_ = 0
+        for c in clients or []:
+            kind = c.get("type")
+            if kind == "WIRED":
+                wired += 1
+            elif kind == "WIRELESS":
+                wireless_count_ += 1
+            uplink = c.get("uplinkDeviceId")
+            if kind in ("WIRED", "WIRELESS") and isinstance(uplink, str):
+                per_device[uplink] = per_device.get(uplink, 0) + 1
+
+        devices = []
+        for row in overview[:500]:
+            uid = row.get("id") if isinstance(row.get("id"), str) else None
+            detail, latest = details.get(uid), stats.get(uid)
+            uplink = (latest or {}).get("uplink") or {}
+            devices.append(
+                {
+                    "id": uid,
+                    "name": self.text(row.get("name")) or self.text(row.get("model")),
+                    "model": self.text(row.get("model"), 40),
+                    "address": self.text(row.get("ipAddress"), 45),
+                    "role": self.role(row.get("features")),
+                    "state": self.STATES.get(row.get("state"), "other"),
+                    "firmware": self.text(row.get("firmwareVersion"), 40),
+                    "updatable": row.get("firmwareUpdatable")
+                    if isinstance(row.get("firmwareUpdatable"), bool)
+                    else None,
+                    "uplink": self.text(
+                        ((detail or {}).get("uplink") or {}).get("deviceId"), 40
+                    ),
+                    "uptime": self.number((latest or {}).get("uptimeSec")),
+                    "cpu_pct": self.number(
+                        (latest or {}).get("cpuUtilizationPct"), 0, 100
+                    ),
+                    "memory_pct": self.number(
+                        (latest or {}).get("memoryUtilizationPct"), 0, 100
+                    ),
+                    "rx_bps": self.number(uplink.get("rxRateBps")),
+                    "tx_bps": self.number(uplink.get("txRateBps")),
+                    "ports": self.ports(detail),
+                    "radios": self.radios(detail, latest),
+                    "clients": per_device.get(uid, 0) if clients is not None else None,
+                }
+            )
+        aps = [d for d in devices if d["role"] == "ap"]
+        missing = []
+        if skipped:
+            missing.append(f"details for {skipped} devices")
+        if clients is None:
+            missing.append("client list")
+        if any(uid not in stats or stats[uid] is None for uid in details):
+            missing.append("some device statistics")
+        sample = {
+            "hostname": self.text(site.get("name")),
+            "model": "UniFi Network",
+            "release": None,
+            "ports": None,
+            "joined_aps": sum(d["state"] == "online" for d in aps),
+            "clients": wireless_count_ if clients is not None else None,
+            "access_points": [
+                {
+                    "id": wireless.ap_id(row.get("macAddress")),
+                    "name": d["name"],
+                    "address": d["address"],
+                    "joined": d["state"] == "online",
+                }
+                for row, d in zip(overview, devices, strict=False)
+                if d["role"] == "ap"
+            ],
+            "unifi": {
+                "site": self.text(site.get("name")),
+                "devices": devices,
+                "wired_clients": wired if clients is not None else None,
+                "wireless_clients": wireless_count_ if clients is not None else None,
+            },
+            "status": "partial" if missing else "online",
+        }
+        if missing:
+            sample["reason"] = "Unavailable: " + ", ".join(missing)
+        return sample
+
+
 DRIVERS: dict[str, type[Monitor]] = {
     "ios": ClassicCatalyst,
     "nxos": Nexus,
@@ -1648,6 +1926,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "c9800": Catalyst9800,
     "junos": Junos,
     "os10": DellOS10,
+    "unifi": UniFi,
 }
 
 
@@ -1684,7 +1963,7 @@ async def observe(
             result.update(neighbors=None, _learned=None)
     if (
         with_routing
-        and platform != "c9800"
+        and platform not in ("c9800", "unifi")
         and result["status"] in ("online", "partial")
     ):
         try:

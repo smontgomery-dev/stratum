@@ -174,8 +174,18 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-vendor=dell]');
     assert.equal(await page.inputValue('#platform'),'os10');
     assert.match(await page.innerText('#enroll-profiles'),/SmartFabric OS10[\s\S]*RESTCONF · 443/);
+    // UniFi consoles take a UniFi site and an API key, and skip the switch identity test.
+    await page.click('[data-vendor=ubiquiti]');
+    assert.equal(await page.inputValue('#platform'),'unifi');
+    await page.click('#save');
+    assert.equal(await page.innerText('#enroll-title'),'Add UniFi console');
+    assert.equal(await page.innerText('#enroll-secret-label'),'API key');
+    assert.equal(await page.inputValue('#enroll [name=username]'),'default');
+    assert.equal(await page.locator('#test-connection').isHidden(),true);
+    await page.click('#enroll-back');
     await page.click('[data-vendor=arista]');
     assert.equal(await page.inputValue('#platform'),'eos');
+    assert.equal(await page.inputValue('#enroll [name=username]'),'');
     await page.click('#save');
     assert.match(await page.innerText('#protocol'),/eAPI/);
     await page.fill('#enroll [name=name]','lab-test');
@@ -467,8 +477,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#metrics .metric').count(),4);
     await shot('overview');
     await page.click('#choose-org');
-    assert.equal(await page.locator('#scope-results button').count(),2);
+    assert.equal(await page.locator('#scope-results button').count(),3);
     assert(await page.isHidden('#scope-directory'));
+    // A simulated UniFi site: one console reports its gateway, switches, ports and APs.
+    await page.click('#scope-results [data-scope-id="homes"]');
+    await page.waitForSelector('#scope-picker',{state:'hidden'});
+    assert.equal(await page.locator('#list tbody tr').count(),1);
+    await page.click('#list tbody tr');
+    await page.locator('#device-report .unifi-summary').waitFor();
+    assert.match(await page.innerText('#device-report'),/Ubiquiti UniFi[\s\S]*Devices online\s*5 of 6/);
+    assert.equal(await page.locator('#device-report .uports').count(),3);
+    assert.match(await page.innerText('#device-report'),/boathouse-ap[\s\S]*Offline/);
+    await shot('unifi-console');
+    await page.keyboard.press('Escape');
+    await chooseScope('org','demo');
+    await page.click('#choose-org');
     await page.click('#site-tab');
     await shot('scope-sites');
     await page.fill('#scope-query','east campus');
