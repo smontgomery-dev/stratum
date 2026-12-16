@@ -1,6 +1,8 @@
 name: stratum-site
 services:
   connector:
+    # install-site.sh builds this tag. A plain "up --build" rebuilds it too.
+    image: stratum-site-connector
     build:
       context: .
       dockerfile: Dockerfile.connector

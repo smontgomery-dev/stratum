@@ -358,3 +358,49 @@ def test_stratumctl_profiles_keep_other_settings(sandbox):
         capture_output=True,
     )
     assert settings(target) == before
+
+
+def test_install_turns_on_the_hub(sandbox):
+    done, target = run_install(
+        sandbox, "--networks", "10.0.0.0/8", "--hub", "hub.example.net"
+    )
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["COMPOSE_PROFILES"] == "postgres,connectors"
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert "Sites > Connectors" in done.stdout
+    done, _ = run_install(sandbox, "--hub", "https://hub.example.net:443")
+    assert done.returncode != 0 and "DNS name" in done.stderr
+
+
+def test_stratumctl_set_hub(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "10.0.0.0/8")
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["COMPOSE_PROFILES"] == ""
+    ctl = (target / "stratumctl").as_posix()
+    done = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["CONNECTOR_HOST"] == "192.0.2.10"
+    assert values["COMPOSE_PROFILES"] == "connectors"
+    bad = subprocess.run(
+        [BASH, ctl, "set-hub", "a b"], env=sandbox[1], capture_output=True, check=False
+    )
+    assert bad.returncode != 0
+    assert settings(target)["CONNECTOR_HOST"] == "192.0.2.10"
+
+
+def test_missing_docker_needs_sudo_to_install(sandbox):
+    (sandbox[0] / "bin" / "docker").unlink()
+    done, target = run_install(sandbox, "--networks", "")
+    if shutil.which("docker", path="/usr/bin:/bin"):
+        pytest.skip("docker is installed system-wide")
+    assert done.returncode != 0
+    assert "sudo" in done.stderr or "Docker Desktop" in done.stderr
+    assert not (target / ".env").exists()

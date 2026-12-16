@@ -1,7 +1,7 @@
 #!/bin/sh
-# Install Stratum with Docker Compose.
+# Install Stratum with Docker Compose, including Docker and Git when missing.
 #
-#   curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh
 #
 # Pass options after "sh -s --", for example:
 #
@@ -12,6 +12,8 @@
 #                       STRATUM_DATABASE_URL from the environment
 #   --networks CIDRS    Management networks Stratum may poll, comma-separated
 #   --updater           Also start the in-app updater (controls Docker on this host)
+#   --hub ADDRESS       Let remote sites connect on TCP 443 at this DNS name or IP
+#   --no-hub            Do not ask about remote sites
 #   --dir PATH          Install folder. Default /opt/stratum as root, else ~/stratum
 #   --branch NAME       Branch to install and follow for updates. Default main
 #   --no-admin          Do not prompt for the first administrator
@@ -25,6 +27,8 @@ DATABASE=postgres
 NETWORKS=
 NETWORKS_SET=
 UPDATER=
+HUB=
+HUB_SET=
 ADMIN=1
 DIR=
 
@@ -50,10 +54,12 @@ while [ $# -gt 0 ]; do
         --external-db) DATABASE=external ;;
         --networks) [ $# -ge 2 ] || fail "--networks needs a value"; NETWORKS=$2; NETWORKS_SET=1; shift ;;
         --updater) UPDATER=1 ;;
+        --hub) [ $# -ge 2 ] || fail "--hub needs a value"; HUB=$2; HUB_SET=1; shift ;;
+        --no-hub) HUB=; HUB_SET=1 ;;
         --dir) [ $# -ge 2 ] || fail "--dir needs a value"; DIR=$2; shift ;;
         --branch) [ $# -ge 2 ] || fail "--branch needs a value"; BRANCH=$2; shift ;;
         --no-admin) ADMIN= ;;
-        -h|--help) say "Options: --sqlite --external-db --networks CIDRS --updater --dir PATH --branch NAME --no-admin"
+        -h|--help) say "Options: --sqlite --external-db --networks CIDRS --updater --hub ADDRESS --no-hub --dir PATH --branch NAME --no-admin"
                    say "Details: https://github.com/smontgomery-dev/stratum/blob/main/docs/install.md"; exit 0 ;;
         *) fail "Unknown option $1 (see --help)" ;;
     esac
@@ -74,9 +80,37 @@ if [ -z "$DIR" ]; then
     fi
 fi
 
-step "Checking Docker"
-command -v git >/dev/null 2>&1 || fail "Install git first"
-command -v docker >/dev/null 2>&1 || fail "Install Docker Engine or Docker Desktop first: https://docs.docker.com/engine/install/"
+case $HUB in *[!A-Za-z0-9.-]*) fail "--hub takes a DNS name or IPv4 address, without https:// or a port" ;; esac
+
+# Install what is missing: Git, curl and Docker with the Compose plugin.
+packages() {
+    [ "$(id -u)" = 0 ] || fail "Missing $*. Run the installer with sudo so it can install them"
+    if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@" >/dev/null
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y -q "$@"
+    elif command -v yum >/dev/null 2>&1; then yum install -y -q "$@"
+    elif command -v apk >/dev/null 2>&1; then apk add --no-cache -q "$@"
+    elif command -v zypper >/dev/null 2>&1; then zypper -q install -y "$@"
+    elif command -v pacman >/dev/null 2>&1; then pacman -S --noconfirm --needed "$@"
+    else fail "Install $* first"
+    fi
+}
+step "Checking Git and Docker"
+command -v git >/dev/null 2>&1 || { say "Installing Git"; packages git; }
+if ! command -v docker >/dev/null 2>&1; then
+    [ "$(uname -s)" = Linux ] || fail "Install Docker Desktop first: https://docs.docker.com/desktop/"
+    command -v curl >/dev/null 2>&1 || packages curl
+    [ "$(id -u)" = 0 ] || fail "Docker is missing. Run the installer with sudo so it can install it"
+    say "Installing Docker Engine (get.docker.com)"
+    if command -v apk >/dev/null 2>&1; then
+        packages docker docker-cli-compose && rc-update add docker default >/dev/null 2>&1 && service docker start >/dev/null 2>&1
+    else
+        curl -fsSL https://get.docker.com | sh >/dev/null || fail "Could not install Docker. Install it, then run this again"
+    fi
+fi
+if command -v systemctl >/dev/null 2>&1 && [ "$(id -u)" = 0 ]; then
+    systemctl enable --now docker >/dev/null 2>&1 || true
+fi
 docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker, or run with sudo"
 version=$(docker compose version --short 2>/dev/null | sed 's/^v//') || true
 [ -n "$version" ] || fail "Install the Docker Compose plugin (docker compose)"
@@ -111,6 +145,9 @@ if [ -f .env ]; then
     if [ -n "$UPDATER" ] && ! grep -q '^COMPOSE_PROFILES=.*updater' .env; then
         ./stratumctl set-profile updater on
     fi
+    if [ -n "$HUB" ]; then
+        ./stratumctl set-hub "$HUB"
+    fi
 else
     step "Writing settings and secrets to .env"
     url=
@@ -135,10 +172,16 @@ else
     fi
     case $NETWORKS in *[!0-9./,\ ]*) fail "Networks must be IPv4 CIDRs separated by commas" ;; esac
     NETWORKS=$(printf '%s' "$NETWORKS" | tr -d ' ')
+    if [ -z "$HUB_SET" ] && tty_ok; then
+        say "Remote sites can run a small connector that dials this server on TCP 443."
+        ask HUB "Address sites use to reach this server, such as stratum.example.net (Enter to skip):"
+        case $HUB in *[!A-Za-z0-9.-]*) fail "Use a DNS name or IPv4 address, without https:// or a port" ;; esac
+    fi
 
     profiles=
     [ "$DATABASE" = postgres ] && profiles=postgres
     [ -n "$UPDATER" ] && profiles=${profiles:+$profiles,}updater
+    [ -n "$HUB" ] && profiles=${profiles:+$profiles,}connectors
     password=$(random_hex 24)
     old=$(umask); umask 077
     {
@@ -151,6 +194,7 @@ else
         say "STRATUM_DIR=$DIR"
         say "STRATUM_UPDATE_BRANCH=$BRANCH"
         say "MANAGEMENT_CIDRS=$NETWORKS"
+        say "CONNECTOR_HOST=$HUB"
         say "STRATUM_KEY='$(fernet_key)'"
         case $DATABASE in
             postgres)
@@ -183,5 +227,8 @@ step "Stratum is running"
 say "Open http://127.0.0.1:${STRATUM_PORT:-8000} on this machine and sign in."
 say "From another computer, tunnel first: ssh -L 8000:127.0.0.1:8000 $(id -un)@$(hostname)"
 say "Before wider access, put it behind a TLS reverse proxy (see README)."
+if grep -q '^CONNECTOR_HOST=.' .env; then
+    say "Remote sites: allow TCP 443 to this server, then copy the install command from Sites > Connectors."
+fi
 grep -q '^MANAGEMENT_CIDRS=.' .env || say "Set MANAGEMENT_CIDRS in $DIR/.env before adding switches, then run: docker compose up -d"
 say "Folder: $DIR    Help: ./stratumctl help"

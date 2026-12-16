@@ -35,6 +35,7 @@ Usage: ./stratumctl COMMAND
   move-database          Copy all data to an external PostgreSQL database and switch to it
   set-profile NAME on|off
                          Turn an optional service on or off: updater, connectors
+  set-hub ADDRESS        Let remote sites connect on TCP 443 at this DNS name or IP
   help                   Show this help
 EOF
 }
@@ -70,6 +71,17 @@ set_profile() {
     env_set COMPOSE_PROFILES "$rest"
     say "COMPOSE_PROFILES=$rest"
     docker compose up -d --build --wait --wait-timeout 300
+}
+
+set_hub() {
+    address=${1:-}
+    case $address in ''|*[!A-Za-z0-9.-]*) fail "Give the DNS name or IPv4 address sites use, without https:// or a port" ;; esac
+    env_set CONNECTOR_HOST "$address"
+    case ",$(env_get COMPOSE_PROFILES)," in
+        *,connectors,*) docker compose up -d --force-recreate --wait --wait-timeout 300 api hub ;;
+        *) set_profile connectors on ;;
+    esac
+    say "Remote sites connect to $address on TCP 443. Copy their install command from Sites > Connectors."
 }
 
 move_database() {
@@ -135,6 +147,7 @@ case ${1:-help} in
     status) status ;;
     move-database) move_database ;;
     set-profile) shift; set_profile "$@" ;;
+    set-hub) shift; set_hub "$@" ;;
     help|-h|--help) usage ;;
     *) usage; exit 1 ;;
 esac

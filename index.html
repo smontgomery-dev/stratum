@@ -372,6 +372,17 @@
       <details id="release-key" hidden><summary>Release signing key SHA-256</summary><code></code></details>
     </section>
     <div id="connector-list"></div>
+    <section id="connector-install" hidden>
+      <div class="install-head">
+        <label for="install-command">Run this on the site machine</label>
+        <div id="install-os" role="tablist" aria-label="Site operating system">
+          <button type="button" role="tab" data-os="linux" aria-selected="true">Linux · Raspberry Pi</button>
+          <button type="button" role="tab" data-os="windows" aria-selected="false">Windows</button>
+        </div>
+      </div>
+      <textarea id="install-command" readonly spellcheck="false" rows="4"></textarea>
+      <div class="install-actions"><button type="button" id="copy-install" class="primary">Copy command</button><small id="install-help"></small></div>
+    </section>
     <section id="connector-code" hidden>
       <label for="pairing-code">One-time pairing code</label>
       <div><input readonly spellcheck="false" id="pairing-code" autocomplete="off"><button id="copy-code">Copy</button></div>

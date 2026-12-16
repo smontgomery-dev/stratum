@@ -13,6 +13,27 @@ site connector ─── outbound WSS 443 ───→ hub ─── database + 
 
 Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads require `STRATUM_ROUTING=1` at both ends.
 
+## One-line site install
+
+This is the easy path. The hub runs its own certificate authority and each site pairs with one command. Steps 1 to 3 below are for operator-managed certificates instead.
+
+1. On the central host, turn on the hub with the address sites will use: `./stratumctl set-hub stratum.example.net` (or `--hub` when installing). Allow **TCP 443** to it from the sites. The hub creates its CA and server certificate in the state volume on first start.
+2. In **Sites → Connectors**, enter a connector name and choose **Create pairing code**. The dialog shows a ready-to-paste command for **Linux / Raspberry Pi** and for **Windows**, with the code filled in. It works once, for one hour.
+3. Paste it on the site host. Linux and Raspberry Pi (64-bit or 32-bit) need `sudo`. Windows needs an administrator PowerShell.
+
+The command downloads the site installer from your hub and checks its SHA-256 before running it. The installer installs Docker if it is missing (Docker Desktop on Windows), downloads and checks the connector bundle, builds the image for the host's CPU (x86-64, arm64 or armv7), pairs, writes `.env` with the site's management networks and starts the connector. It lives in `/opt/stratum-site` or `C:\ProgramData\StratumSite`.
+
+How pairing stays safe:
+
+- The command carries the pairing code and the SHA-256 of the hub's CA. Downloads pin the hub's server key, so the code is only sent to your hub.
+- The site makes its own key. It checks the CA against the fingerprint and that the hub's certificate was issued by it before it sends the code with a certificate request. The private key never leaves the site.
+- The code is spent in the same database transaction that records the new certificate, so it yields one connector at most. Only its hash is stored.
+- Install files are only served to a pending code or a paired connector.
+
+To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
+
+Limits: the Windows MSI still uses operator certificates. Client certificates last 825 days and there is no renewal yet, so pair again before then (the dialog warns 30 days ahead). Docker Desktop on Windows starts only after a user signs in. Not yet run on a real Raspberry Pi, Windows host or Docker host.
+
 ## 1. Prepare the installation
 
 Use the same Stratum version on both ends. Back up the full installation before upgrading. Stop old pollers before enabling remote sites. Migration 009 adds site assignments, connector sessions and job ownership. Pre-upgrade polling workers do not honor remote assignments. Set the full installation's `MANAGEMENT_CIDRS` to the approved management networks. Set the organization's ranges and a more specific network under **Sites → Edit**. Use distinct collector pools for organizations with overlapping addresses.
@@ -48,7 +69,7 @@ For Helm, set `connectorHubSecret` to an existing Secret containing `cert.pem`, 
 **Windows x64** users can follow the [MSI and Start menu instructions](windows-connector.md) after starting the hub. The menu handles the certificate files, pairing code, service startup and reconnection. The following steps cover Docker and native Python installations.
 
 1. Sign in as a platform administrator. Choose the organization, then **Sites → Connectors**. Prepare the remote host before creating the code. **Creating the first code pauses local polling for the site immediately.** Wait for any active local poll, check, console or vPC change to finish first.
-2. Enter a unique connector name. Choose **Create pairing code**. The code is shown once and expires in ten minutes. The server stores its hash.
+2. Enter a unique connector name. Choose **Create pairing code**. The code is shown once and expires in one hour. The server stores its hash.
 3. Transfer the code securely to the site's `connector-secrets/site/pairing-code` file as a single ASCII line. Keep it out of command lines, logs, URLs and version control. Use the site archive built with `python package_connector.py` on the central checkout, a dedicated site checkout or a site image. Never copy the central `.env` file.
 4. Set the following variables in the **site host's** `.env`. Replace the example network with the smallest permitted local management range. It is checked independently by the site process.
 

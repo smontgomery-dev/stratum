@@ -1,16 +1,16 @@
 # Install with one command
 
-The installer sets up Stratum with Docker Compose on one host. It clones the code, writes generated secrets to `.env`, builds the images, starts everything with persistent volumes and asks for the first administrator password.
+The installer sets up Stratum with Docker Compose on one host. It installs Git and Docker if they are missing, clones the code, writes generated secrets to `.env`, builds the images, starts everything with persistent volumes and asks for the first administrator password. It can also turn on the hub that [remote sites](connectors.md#one-line-site-install) connect to.
 
 ## Linux or macOS
 
-You need Docker Engine or Docker Desktop with Compose 2.20.2 or later, and Git.
+    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh
 
-    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sh
+Run as root (with `sudo`), it installs what is missing: Git with the system package manager (apt, dnf, yum, apk, zypper or pacman), and Docker Engine with the Compose plugin from get.docker.com, then enables the Docker service. If Docker 2.20.2 or later and Git are already there, it also runs without `sudo` for a user in the `docker` group. On macOS install Docker Desktop first.
 
 Options go after `sh -s --`:
 
-    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sh -s -- --networks 10.20.0.0/16 --updater
+    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh -s -- --networks 10.20.0.0/16 --hub stratum.example.net
 
 |Option|What it does|
 |---|---|
@@ -19,21 +19,23 @@ Options go after `sh -s --`:
 |`--external-db`|Your own PostgreSQL. Prompts for the URL without showing it. Or set `STRATUM_DATABASE_URL` first|
 |`--networks CIDRS`|Management networks Stratum may poll, comma-separated. Prompted for if left out. Leave empty to set later|
 |`--updater`|Also start the [in-app updater](updates.md). It controls Docker on this host|
+|`--hub ADDRESS`|Turn on the connector hub for [remote sites](connectors.md#one-line-site-install) at this DNS name or IP. Prompted for if left out|
+|`--no-hub`|Do not ask about remote sites|
 |`--dir PATH`|Install folder. Default `/opt/stratum` as root, otherwise `~/stratum`|
 |`--branch NAME`|Branch to install and follow for updates. Default `main`|
 |`--no-admin`|Skip the administrator prompt|
 
 **While the repository is private**, the `curl` line cannot download the script. Clone with your own Git access instead. The installer uses the checkout it runs from:
 
-    git clone https://github.com/smontgomery-dev/stratum.git ~/stratum && sh ~/stratum/install.sh
+    git clone https://github.com/smontgomery-dev/stratum.git ~/stratum && sudo sh ~/stratum/install.sh
 
 ## Windows
 
-Install Docker Desktop and Git, start Docker Desktop, then in PowerShell:
+In PowerShell:
 
     irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex
 
-Set options first in the same window, for example `$env:STRATUM_DB = 'external'` or `'sqlite'`, `$env:STRATUM_NETWORKS = '10.20.0.0/16'` or `$env:STRATUM_DIR = 'D:\stratum'`. The in-app updater needs a Linux host and is not offered on Windows. Update with `git pull` and `docker compose up -d --build`.
+It installs Git and Docker Desktop with winget if they are missing, and starts Docker Desktop. A fresh Docker Desktop install may need a restart and one launch to accept its terms. Then run the same line again. Set options first in the same window, for example `$env:STRATUM_DB = 'external'` or `'sqlite'`, `$env:STRATUM_NETWORKS = '10.20.0.0/16'`, `$env:STRATUM_HUB = 'stratum.example.net'` or `$env:STRATUM_DIR = 'D:\stratum'`. The in-app updater needs a Linux host and is not offered on Windows. Update with `git pull` and `docker compose up -d --build`.
 
 ## What you get
 
@@ -57,6 +59,7 @@ Run these from the install folder.
     ./stratumctl admin NAME              # create or reset an administrator
     ./stratumctl status                  # services, migrations, database and key check
     ./stratumctl set-profile updater on  # turn the in-app updater on or off
+    ./stratumctl set-hub ADDRESS         # let remote sites connect on TCP 443
     ./stratumctl move-database           # move to an external PostgreSQL
 
 To change other settings, edit `.env` and run `docker compose up -d`.
@@ -89,4 +92,4 @@ Moving needs the source to be at the same migration level as the code. If it rep
 ## Limits
 
 - One host. For Kubernetes, use the [Helm chart](../README.md#kubernetes-and-helm-preview).
-- The installer and `move-database` have been tested with stub Docker commands and real SQLite and PostgreSQL databases, not yet on a real Docker host.
+- The installer and `move-database` have been tested with stub Docker commands and real SQLite and PostgreSQL databases, not yet on a real Docker host. Installing Docker and Git, and the winget path on Windows, have not been run on a real machine yet.

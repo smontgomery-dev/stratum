@@ -2,7 +2,7 @@ FROM python:3.12-slim
 WORKDIR /srv
 COPY requirements-connector.txt ./
 RUN pip install --no-cache-dir -r requirements-connector.txt && useradd -u 10001 -m stratum && mkdir /state && chown stratum /state
-COPY connector.py connector_link.py drivers.py config_reader.py wireless.py routing.py connector_runtime.py guard_device.py site_guard.py wizard_commands.py ./
+COPY connector_enroll.py connector.py connector_link.py drivers.py config_reader.py wireless.py routing.py connector_runtime.py guard_device.py site_guard.py wizard_commands.py ./
 # Signed code updates from the hub are kept in /state, outside the read-only image.
 ENV PYTHONDONTWRITEBYTECODE=1 CONNECTOR_STATE=/state CONNECTOR_KIND=docker
 USER 10001

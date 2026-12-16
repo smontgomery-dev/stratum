@@ -26,6 +26,7 @@ import discovery_scans
 import firmware
 import gateway
 import routing
+import site_install
 import tenancy as access
 import updates
 import vpc
@@ -838,7 +839,10 @@ def list_connectors(site: str, user: ScopedUser):
 
 @app.post("/connectors")
 def new_connector(data: connectors.Pair, user: ScopedUser):
-    return connectors.issue(user, data)
+    issued = connectors.issue(user, data)
+    # With the hub's own CA, offer one-line installs that carry the code.
+    install = site_install.commands(issued["code"])
+    return {**issued, "install": install} if install else issued
 
 
 @app.post("/connectors/{uid}/revoke")

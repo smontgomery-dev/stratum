@@ -11,10 +11,13 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from websockets.asyncio.server import serve
+from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Response
 
 import backups
 import connection_checks as checks
+import connector_pki
 import connector_release
 import connector_updates
 import connectors
@@ -23,6 +26,7 @@ import discovery_scans
 import guard_remote
 import poll
 import remote_results
+import site_install
 from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
 from db import now, run
 from drivers import permitted
@@ -203,13 +207,77 @@ def exchange(identity, message):
         return jobs
 
 
+async def enroll(ws):
+    """One pairing code for one certificate. The site has no certificate yet.
+
+    The site first asks for the CA, checks it against the fingerprint in its
+    install token, then sends the code and a request for its own key.
+    """
+    if await asyncio.wait_for(ws.recv(), 5) != "ca":
+        raise PermissionError()
+    await ws.send(connector_pki.ca_pem())
+    data = await asyncio.wait_for(ws.recv(), 15)
+    if not isinstance(data, str) or len(data) > 16384:
+        raise PermissionError()
+    request = json.loads(data)
+    if not isinstance(request, dict) or not isinstance(request.get("code"), str):
+        raise PermissionError()
+    granted = await asyncio.to_thread(
+        connectors.enroll,
+        request["code"],
+        lambda name: connector_pki.sign(request.get("csr"), name),
+    )
+    await ws.send(json.dumps(granted))
+
+
+def respond(status, body, kind="text/plain; charset=utf-8"):
+    headers = Headers(
+        [
+            ("Content-Type", kind),
+            ("Content-Length", str(len(body))),
+            ("Cache-Control", "no-store"),
+            ("Connection", "close"),
+        ]
+    )
+    return Response(status, "OK" if status == 200 else "Refused", headers, body)
+
+
+async def downloads(connection, request):
+    """Site install files over the hub's TLS. Anything but the connector path.
+
+    Only a pending pairing code (X-Stratum-Pair) or a paired client certificate
+    may download them. The site checks every file's SHA-256 before using it.
+    """
+    if request.path == PATH:
+        return None
+    name = site_install.served(request.path)
+    if not name:
+        return respond(404, b"Not found\n")
+    peer = connection.transport.get_extra_info("ssl_object")
+    certificate = peer.getpeercert(binary_form=True) if peer else None
+    code = request.headers.get("X-Stratum-Pair", "")
+    allowed = await asyncio.to_thread(
+        connectors.known if certificate else connectors.waiting,
+        hashlib.sha256(certificate).hexdigest() if certificate else code,
+    )
+    if not allowed:
+        return respond(403, b"Create a new install command in Sites, Connectors.\n")
+    body, kind = await asyncio.to_thread(site_install.file, name)
+    return respond(200, body, kind)
+
+
 async def handle(ws):
     identity = None
     try:
         if ws.request.path != PATH:
             raise PermissionError()
         peer = ws.transport.get_extra_info("ssl_object")
-        fingerprint = hashlib.sha256(peer.getpeercert(binary_form=True)).hexdigest()
+        certificate = peer.getpeercert(binary_form=True)
+        if not certificate:
+            # Only a hub with its own CA accepts connections without a certificate.
+            await enroll(ws)
+            return
+        fingerprint = hashlib.sha256(certificate).hexdigest()
         expires = ssl.cert_time_to_seconds(peer.getpeercert()["notAfter"])
         hello = await asyncio.wait_for(ws.recv(), 5)
         if not isinstance(hello, str) or len(hello) > 128:
@@ -245,12 +313,17 @@ async def handle(ws):
             await asyncio.to_thread(connectors.disconnect, identity)
 
 
-def listener(host, port, folder):
+def listener(host, port, folder, enrollment=False):
+    context = tls(folder, server=True)
+    if enrollment:
+        # A certificate is still required for everything except pairing and downloads.
+        context.verify_mode = ssl.CERT_OPTIONAL
     return serve(
         handle,
         host,
         port,
-        ssl=tls(folder, server=True),
+        ssl=context,
+        process_request=downloads if enrollment else None,
         origins=[None],
         compression=None,
         max_size=MAX_RESULT,
@@ -281,6 +354,14 @@ def record_certificate(folder):
 async def main():
     db.init()
     folder = os.getenv("CONNECTOR_TLS", "connector-secrets/hub")
+    enrollment = connector_pki.automatic(folder)
+    marker = connector_pki.root() / "enrollment"
+    if enrollment:
+        # No operator certificates: use the built-in CA and one-line site pairing.
+        folder = str(connector_pki.hub_folder())
+        marker.write_text(connector_pki.host() + "\n")
+    else:
+        marker.unlink(missing_ok=True)
     record_certificate(folder)
     if connector_release.enabled():
         connector_release.signing_key()  # create or load it before sites connect
@@ -288,6 +369,7 @@ async def main():
         os.getenv("HUB_BIND", "0.0.0.0"),
         int(os.getenv("HUB_PORT", "8443")),
         folder,
+        enrollment,
     ) as hub:
         await hub.serve_forever()
 

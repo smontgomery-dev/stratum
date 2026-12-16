@@ -10,7 +10,8 @@ import db
 import tenancy
 from db import now, run
 
-PAIR_SECONDS = 600
+# Long enough for a one-line site install to set up Docker and build first.
+PAIR_SECONDS = 3600
 OFFLINE_SECONDS = 15
 # Warn this long before a connector's client certificate stops it connecting.
 CERTIFICATE_WARN_SECONDS = 30 * 86400
@@ -328,6 +329,71 @@ def authenticate(certificate, code, expires=None):
         if not row:
             raise PermissionError()
         return {"uid": row.id, "session": session}
+
+
+def waiting(code):
+    """Whether a pairing code is valid and not yet used. Used to gate site downloads."""
+    if not isinstance(code, str) or not 20 <= len(code) <= 128:
+        return False
+    with db.engine.connect() as c:
+        return bool(
+            run(
+                c,
+                """SELECT 1 FROM site_connectors WHERE code_hash=:h AND expires>:t
+                AND revoked IS NULL AND certificate IS NULL""",
+                h=digest(code),
+                t=now(),
+            ).first()
+        )
+
+
+def known(certificate):
+    """Whether a client certificate belongs to a paired, unrevoked connector."""
+    with db.engine.connect() as c:
+        return bool(
+            run(
+                c,
+                "SELECT 1 FROM site_connectors WHERE certificate=:f AND revoked IS NULL",
+                f=certificate,
+            ).first()
+        )
+
+
+def enroll(code, sign):
+    """Use a pairing code once to bind a certificate issued by the hub's own CA.
+
+    sign(name) returns (pem, sha256, expires) for the site's own key. The code is
+    consumed in the same transaction, so a code can never yield two certificates.
+    """
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """SELECT id,name,tenant,site FROM site_connectors WHERE code_hash=:h
+            AND expires>:t AND revoked IS NULL AND certificate IS NULL""",
+            h=digest(code),
+            t=now(),
+        ).first()
+        if not row:
+            raise PermissionError()
+        pem, fingerprint, expires = sign(row.name)
+        if not run(
+            c,
+            """UPDATE site_connectors SET code_hash=NULL,certificate=:cert,certificate_expires=:x
+            WHERE id=:i AND code_hash=:h AND certificate IS NULL""",
+            cert=fingerprint,
+            x=expires,
+            i=row.id,
+            h=digest(code),
+        ).rowcount:
+            raise PermissionError()
+        networks = run(
+            c,
+            "SELECT networks FROM sites WHERE tenant=:t AND name=:s",
+            t=row.tenant,
+            s=row.site,
+        ).scalar()
+        tenancy.log(c, "connector", "pair connector", row.name, row.tenant, row.site)
+    return {"cert": pem, "networks": networks or "", "name": row.name}
 
 
 def heartbeat(c, identity):

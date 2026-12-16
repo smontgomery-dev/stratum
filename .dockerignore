@@ -17,6 +17,11 @@
 !discovery.js
 !clients.js
 !settings.js
+!commands.js
+!Dockerfile.connector
+!compose.connector.yaml
+!install-site.sh
+!install-site.ps1
 !workflows.js
 !workflows.css
 !vendor/

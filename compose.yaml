@@ -4,6 +4,8 @@ x-common: &common
   LOCAL_HTTP: ${LOCAL_HTTP:-1}
   STRATUM_KEY: ${STRATUM_KEY:-}
   DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
+  # Address remote sites dial on TCP 443. The hub issues its own certificates for it.
+  CONNECTOR_HOST: ${CONNECTOR_HOST:-}
 services:
   api:
     build: .

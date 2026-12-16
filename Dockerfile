@@ -9,6 +9,8 @@ COPY api.py db.py poll.py drivers.py wireless.py tenancy.py *.sql index.html sty
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
+# What remote sites download from the hub (site_install.py).
+COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 ./
 COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js discovery.js clients.js routing.py gateway.py ./
 COPY visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
 ENV STATE=/state

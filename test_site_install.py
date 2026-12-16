@@ -1,0 +1,297 @@
+"""One-line site installs: built-in hub CA, token enrollment and gated downloads.
+
+Everything runs on loopback with an isolated database and a temporary state folder.
+"""
+
+import asyncio
+import hashlib
+import io
+import re
+import shutil
+import ssl
+import subprocess
+import tarfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from test_connectors import PAIR, prepare
+
+HOST = "127.0.0.1"
+
+
+def csr(key=None):
+    key = key or ec.generate_private_key(ec.SECP256R1())
+    request = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "admin")]))
+        .sign(key, hashes.SHA256())
+    )
+    return request.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
+def test_authority_and_hub_certificate(client, monkeypatch):
+    import connector_pki
+
+    monkeypatch.setenv("CONNECTOR_HOST", "Hub.Example.NET")
+    assert connector_pki.pin() is None and connector_pki.hub_pin() is None
+    folder = connector_pki.hub_folder()
+    assert (connector_pki.root() / "ca.key").stat().st_size
+    leaf = x509.load_pem_x509_certificate((folder / "cert.pem").read_bytes())
+    names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert names.get_values_for_type(x509.DNSName) == ["hub.example.net"]
+    pin = connector_pki.pin()
+    assert re.fullmatch("[0-9a-f]{64}", pin)
+    assert connector_pki.hub_pin().startswith("sha256//")
+    # Same name: kept. New name: a new server key, the same CA.
+    before = (folder / "key.pem").read_bytes()
+    assert connector_pki.hub_folder() == folder
+    assert (folder / "key.pem").read_bytes() == before
+    connector_pki.hub_folder("192.0.2.10")
+    leaf = x509.load_pem_x509_certificate((folder / "cert.pem").read_bytes())
+    names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert [str(ip) for ip in names.get_values_for_type(x509.IPAddress)] == [
+        "192.0.2.10"
+    ]
+    assert (folder / "key.pem").read_bytes() != before
+    assert connector_pki.pin() == pin
+    monkeypatch.setenv("CONNECTOR_HOST", "")
+    with pytest.raises(RuntimeError):
+        connector_pki.hub_folder()
+
+
+def test_sign_rules(client):
+    import connector_pki
+
+    pem, fingerprint, expires = connector_pki.sign(csr(), "branch-1")
+    cert = x509.load_pem_x509_certificate(pem.encode())
+    # The subject comes from the registration, not the request.
+    assert cert.subject.rfc4514_string() == "CN=branch-1"
+    usage = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+    assert list(usage) == [ExtendedKeyUsageOID.CLIENT_AUTH]
+    assert (
+        fingerprint
+        == hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+    )
+    assert expires == int(cert.not_valid_after_utc.timestamp())
+    for bad in ("", "not a request", "x" * 9000, None):
+        with pytest.raises((ValueError, TypeError)):
+            connector_pki.sign(bad, "branch-1")
+    small = csr(ec.generate_private_key(ec.SECP192R1()))
+    with pytest.raises(ValueError):
+        connector_pki.sign(small, "branch-1")
+
+
+def test_enroll_is_single_use(client):
+    import connector_pki
+    import connectors
+
+    pairing = prepare(client)
+    code = pairing["code"]
+    assert connectors.waiting(code) and not connectors.waiting("x" * 43)
+    issued = connectors.enroll(code, lambda name: connector_pki.sign(csr(), name))
+    assert issued["name"] == PAIR["name"] and issued["networks"] == "192.0.2.0/25"
+    fingerprint = hashlib.sha256(
+        x509.load_pem_x509_certificate(issued["cert"].encode()).public_bytes(
+            serialization.Encoding.DER
+        )
+    ).hexdigest()
+    assert connectors.known(fingerprint)
+    assert not connectors.waiting(code)
+    with pytest.raises(PermissionError):
+        connectors.enroll(code, lambda name: connector_pki.sign(csr(), name))
+
+
+def test_bundle_and_commands(client, monkeypatch):
+    import connector_pki
+    import site_install
+
+    assert site_install.commands("x" * 43) is None
+    first = site_install.bundle()
+    assert first == site_install.bundle()
+    with tarfile.open(fileobj=io.BytesIO(first)) as archive:
+        names = set(archive.getnames())
+        assert all(m.mtime == 0 and m.uid == 0 for m in archive.getmembers())
+    # Every file the site image copies is in the bundle.
+    copied = re.findall(
+        r"^COPY (.+) \./", Path("Dockerfile.connector").read_text(), re.MULTILINE
+    )
+    for line in copied:
+        assert set(line.split()) <= names, line
+    assert {"compose.connector.yaml", "Dockerfile.connector", ".dockerignore"} <= names
+    for script in ("install.sh", "install.ps1"):
+        body = site_install.script(script)
+        assert b"@HUB_PIN@" not in body and b"@BUNDLE_SHA256@" not in body
+        assert site_install.sha256(first).encode() in body
+        assert b"\r\n" not in body
+    assert site_install.served("/stratum/site/install.sh") == "install.sh"
+    assert site_install.served("/stratum/site/../db.py") is None
+    assert site_install.served("/stratum/site/key.pem") is None
+
+    monkeypatch.setenv("CONNECTOR_HOST", "hub.example.net")
+    connector_pki.hub_folder()
+    (connector_pki.root() / "enrollment").write_text("hub.example.net\n")
+    code = prepare(client)["install"]
+    assert code["host"] == "hub.example.net"
+    token = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()
+    assert token["install"]["pin"] == connector_pki.pin()
+    linux, windows = token["install"]["linux"], token["install"]["windows"]
+    for command in (linux, windows):
+        assert connector_pki.hub_pin() in command
+        assert f"{token['code']}.{connector_pki.pin()}" in command
+        assert "https://hub.example.net/stratum/site/" in command
+    assert site_install.sha256(site_install.script("install.sh")) in linux
+    assert site_install.sha256(site_install.script("install.ps1")) in windows
+
+
+def test_loopback_enrollment(client, monkeypatch, tmp_path):
+    import connector
+    import connector_enroll
+    import connector_hub
+    import connector_pki
+
+    pairing = prepare(client)
+    folder = connector_pki.hub_folder(HOST)
+    pin = connector_pki.pin()
+    site = tmp_path / "site"
+    states = []
+
+    def get(port, name, code=None, context=None):
+        if context is None:
+            context = ssl.create_default_context(cafile=folder / "ca.pem")
+        request = urllib.request.Request(f"https://{HOST}:{port}/stratum/site/{name}")
+        if code:
+            request.add_header("X-Stratum-Pair", code)
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=context),
+            urllib.request.ProxyHandler({}),
+        )
+        try:
+            with opener.open(request, timeout=10) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, b""
+
+    async def exercise():
+        async with connector_hub.listener(HOST, 0, folder, True) as server:
+            port = server.sockets[0].getsockname()[1]
+            # Downloads need a pending code or a paired certificate.
+            assert (await asyncio.to_thread(get, port, "install.sh"))[0] == 403
+            assert (await asyncio.to_thread(get, port, "install.sh", "x" * 43))[
+                0
+            ] == 403
+            assert (await asyncio.to_thread(get, port, "nothing"))[0] == 404
+            status, body = await asyncio.to_thread(
+                get, port, "bundle.tar.gz", pairing["code"]
+            )
+            assert status == 200 and body[:2] == b"\x1f\x8b"
+            # A wrong pin stops before the code is sent: the code still works after.
+            with pytest.raises(connector_enroll.Failed, match="does not match"):
+                await asyncio.to_thread(
+                    connector_enroll.enroll,
+                    HOST,
+                    f"{pairing['code']}.{'0' * 64}",
+                    site,
+                    port,
+                )
+            assert not (site / "key.pem").exists()
+            outcome = await asyncio.to_thread(
+                connector_enroll.enroll, HOST, f"{pairing['code']}.{pin}", site, port
+            )
+            assert outcome == f"paired as {PAIR['name']}"
+            assert (site / "networks").read_text().strip() == "192.0.2.0/25"
+            assert "PRIVATE KEY" in (site / "key.pem").read_text()
+            # The code is spent: no second certificate, no anonymous downloads.
+            again = tmp_path / "again"
+            with pytest.raises(connector_enroll.Failed):
+                await asyncio.to_thread(
+                    connector_enroll.enroll,
+                    HOST,
+                    f"{pairing['code']}.{pin}",
+                    again,
+                    port,
+                )
+            assert (await asyncio.to_thread(get, port, "install.sh", pairing["code"]))[
+                0
+            ] == 403
+            # The paired certificate fetches updates and connects as usual.
+            out = tmp_path / "out"
+            out.mkdir()
+            await asyncio.to_thread(
+                connector_enroll.fetch, HOST, site, out, ["install.sh"], port
+            )
+            assert b"@HUB_PIN@" not in (out / "install.sh").read_bytes()
+            agent = asyncio.create_task(
+                connector.run(HOST, site, port=port, notify=states.append)
+            )
+            try:
+                async with asyncio.timeout(15):
+                    while "connected" not in states:
+                        await asyncio.sleep(0.05)
+            finally:
+                agent.cancel()
+                await asyncio.gather(agent, return_exceptions=True)
+
+    asyncio.run(exercise())
+    listed = client.get("/connectors?site=" + PAIR["site"]).json()["connectors"]
+    assert listed[0]["certificate_expires"]
+
+
+def test_site_script_runs_with_stubs(tmp_path):
+    """install-site.sh end to end with stub docker and curl, as root would run it."""
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("bash is not available")
+    import site_install
+
+    script = site_install.script("install.sh").decode()
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    log = tmp_path / "calls"
+    bundle = site_install.bundle()
+    (tmp_path / "bundle").write_bytes(bundle)
+    (stubs / "curl").write_text(
+        "#!/bin/sh\n"
+        f'echo "curl $*" >> "{log.as_posix()}"\n'
+        'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
+        f'cp "{(tmp_path / "bundle").as_posix()}" "$out"\n'
+    )
+    (stubs / "docker").write_text(
+        "#!/bin/sh\n"
+        f'echo "docker $*" >> "{log.as_posix()}"\n'
+        'case "$*" in *connector_enroll.py*) printf "192.0.2.0/25\\n" > "$SECRETS_DIR/networks" ;;\n'
+        '  *" ps "*) echo connector ;; esac\n'
+    )
+    (stubs / "id").write_text("#!/bin/sh\necho 0\n")
+    (stubs / "chown").write_text("#!/bin/sh\nexit 0\n")
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    target = tmp_path / "site"
+    path = tmp_path / "stratum-site.sh"
+    path.write_text(script)
+    result = subprocess.run(
+        [bash, path.as_posix(), "hub.example.net", "code." + "a" * 64],
+        env={
+            "PATH": stubs.as_posix() + ":/usr/bin:/bin",
+            "STRATUM_SITE_DIR": target.as_posix(),
+            "SECRETS_DIR": (target / "connector-secrets" / "site").as_posix(),
+        },
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    calls = log.read_text() if log.exists() else ""
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "--pinnedpubkey" in calls and "X-Stratum-Pair: code" in calls
+    assert "docker build" in calls
+    env = (target / ".env").read_text()
+    assert "CONNECTOR_HOST=hub.example.net" in env
+    assert "MANAGEMENT_CIDRS=192.0.2.0/25" in env
+    assert "a" * 64 not in env and "code." not in env

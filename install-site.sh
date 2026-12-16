@@ -1,0 +1,123 @@
+#!/bin/sh
+# Stratum site connector for Linux and Raspberry Pi (x86-64, arm64, armv7).
+#
+# Your Stratum hub serves this script. Copy the one-line command from
+# Sites > Connectors in the console. It checks this file's SHA-256 first.
+#
+#   sudo sh stratum-site.sh HUB TOKEN       install and pair
+#   sudo sh /opt/stratum-site/install.sh    rebuild with the hub's current version
+#
+# Installs Docker if it is missing, pairs with a key made on this host, and
+# starts the connector. It only dials out to the hub on TCP 443.
+set -eu
+
+BUNDLE_SHA256=@BUNDLE_SHA256@
+HUB_PIN='@HUB_PIN@'
+DIR=${STRATUM_SITE_DIR:-/opt/stratum-site}
+IMAGE=stratum-site-connector
+SECRETS=connector-secrets/site
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || fail "Run this with sudo"
+HUB=${1:-}
+TOKEN=${2:-}
+if [ -z "$HUB" ] && [ -f "$DIR/.env" ]; then
+    HUB=$(sed -n 's/^CONNECTOR_HOST=//p' "$DIR/.env" | tail -n 1)
+fi
+[ -n "$HUB" ] || fail "Usage: sudo sh stratum-site.sh HUB TOKEN (copy it from Sites > Connectors)"
+case $HUB in *[!A-Za-z0-9.-]*) fail "The hub address looks wrong: $HUB" ;; esac
+
+step "Checking Docker"
+if ! command -v docker >/dev/null 2>&1; then
+    command -v curl >/dev/null 2>&1 || fail "Install curl first"
+    say "Installing Docker Engine (get.docker.com)"
+    if ! curl -fsSL https://get.docker.com | sh; then
+        # 32-bit Raspberry Pi OS may be past Docker's own packages. Use the distribution's.
+        command -v apt-get >/dev/null 2>&1 || fail "Could not install Docker. Install it, then run this again"
+        if ! { apt-get update -q && apt-get install -y -q docker.io docker-compose; }; then
+            fail "Could not install Docker. Install it, then run this again"
+        fi
+    fi
+fi
+command -v systemctl >/dev/null 2>&1 && systemctl enable --now docker >/dev/null 2>&1 || true
+if docker compose version >/dev/null 2>&1; then
+    compose() { docker compose -f compose.connector.yaml "$@"; }
+elif command -v docker-compose >/dev/null 2>&1; then
+    compose() { docker-compose -f compose.connector.yaml "$@"; }
+else
+    fail "Install the Docker Compose plugin, then run this again"
+fi
+docker info >/dev/null 2>&1 || fail "Docker is installed but not running"
+say "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) on $(uname -m)"
+
+mkdir -p "$DIR/$SECRETS" "$DIR/trust"
+cd "$DIR"
+paired() { [ -f "$SECRETS/cert.pem" ] && [ -f "$SECRETS/key.pem" ]; }
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
+    # Already paired: fetch the current files over mutual TLS, then run the newest script.
+    step "Getting the current version from $HUB"
+    docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "The connector image is missing. Create a new command in Sites > Connectors"
+    chown 10001 "$scratch"
+    docker run --rm -e CONNECTOR_HOST="$HUB" -e CONNECTOR_TLS=/site-tls \
+        -v "$DIR/$SECRETS:/site-tls:ro" -v "$scratch:/out" "$IMAGE" \
+        python connector_enroll.py fetch /out install.sh bundle.tar.gz
+    cp "$scratch/install.sh" "$DIR/install.sh"
+    cp "$scratch/bundle.tar.gz" "$DIR/.bundle.tar.gz"
+    STRATUM_SITE_FRESH=1 exec sh "$DIR/install.sh" "$HUB"
+fi
+
+step "Downloading the connector"
+if [ -f "$DIR/.bundle.tar.gz" ] && [ -n "${STRATUM_SITE_FRESH:-}" ]; then
+    mv "$DIR/.bundle.tar.gz" "$scratch/bundle.tar.gz"
+else
+    [ -n "$TOKEN" ] || fail "Create a new install command in Sites > Connectors"
+    code=${TOKEN%.*}
+    curl -fsSk --pinnedpubkey "$HUB_PIN" -H "X-Stratum-Pair: $code" \
+        -o "$scratch/bundle.tar.gz" "https://$HUB/stratum/site/bundle.tar.gz" ||
+        fail "Could not download from $HUB on TCP 443. Check the address and the firewall"
+fi
+echo "$BUNDLE_SHA256  $scratch/bundle.tar.gz" | sha256sum -c - >/dev/null 2>&1 ||
+    fail "The download did not match. Nothing was changed"
+tar -xzf "$scratch/bundle.tar.gz" -C "$DIR"
+case $0 in "$DIR/install.sh") ;; *) cp "$0" "$DIR/install.sh" 2>/dev/null || true ;; esac
+
+step "Building the connector image (a few minutes on a Raspberry Pi)"
+docker build -q -t "$IMAGE" -f Dockerfile.connector . >/dev/null
+
+if ! paired; then
+    step "Pairing with $HUB"
+    [ -n "$TOKEN" ] || fail "Create a new install command in Sites > Connectors"
+    chown 10001 "$SECRETS" && chmod 700 "$SECRETS"
+    STRATUM_TOKEN=$TOKEN docker run --rm -e STRATUM_TOKEN -e CONNECTOR_HOST="$HUB" \
+        -e CONNECTOR_TLS=/site-tls -v "$DIR/$SECRETS:/site-tls" "$IMAGE" python connector_enroll.py
+fi
+
+if [ ! -f .env ]; then
+    networks=$(tr -d ' \n' < "$SECRETS/networks" 2>/dev/null || true)
+    [ -n "$networks" ] || fail "The hub sent no management networks for this site"
+    old=$(umask); umask 077
+    {
+        say "# Stratum site connector, written by install.sh."
+        say "CONNECTOR_HOST=$HUB"
+        say "MANAGEMENT_CIDRS=$networks"
+    } > .env
+    umask "$old"
+fi
+
+step "Starting the connector"
+compose up -d --force-recreate
+sleep 5
+if compose ps --status running --services 2>/dev/null | grep -qx connector; then
+    say ""
+    say "The site connector is running and dials $HUB on TCP 443."
+    say "In Stratum, Sites > Connectors shows it as Connected within a minute."
+    say "Folder: $DIR    Logs: cd $DIR && docker compose -f compose.connector.yaml logs connector"
+else
+    fail "The connector did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"
+fi

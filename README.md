@@ -87,11 +87,11 @@ Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for
 
 On Linux or macOS with Docker and Git:
 
-    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh
 
 On Windows with Docker Desktop, in PowerShell: `irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex`
 
-This sets up the full Compose stack with bundled PostgreSQL, persistent volumes and generated secrets, then asks for the first administrator password. Add `--sqlite` for SQLite, `--external-db` for your own PostgreSQL or `--updater` for in-app updates. Run `./stratumctl move-database` later to move to an external database. While the repository is private, clone it and run `sh install.sh` instead. See the [install guide](docs/install.md).
+It installs Git and Docker if needed, then sets up the full Compose stack with bundled PostgreSQL, persistent volumes and generated secrets, then asks for the first administrator password. Add `--sqlite` for SQLite, `--external-db` for your own PostgreSQL or `--updater` for in-app updates. Add `--hub stratum.example.net` to let remote sites connect, then copy each site's one-line install (Linux, Raspberry Pi or Windows) from **Sites → Connectors**. See [one-line site install](docs/connectors.md#one-line-site-install). Run `./stratumctl move-database` later to move to an external database. While the repository is private, clone it and run `sh install.sh` instead. See the [install guide](docs/install.md).
 
 ## Local Compose
 To set up Compose by hand instead, set MANAGEMENT_CIDRS in .env to a comma-separated list of approved IPv4 management networks in CIDR notation. An empty list blocks enrollment and polling. Start from this directory.

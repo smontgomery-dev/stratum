@@ -1347,6 +1347,28 @@ function manageConnectors(site) {
     code.value = '';
     $('connector-code').hidden = true;
     $('copy-code').textContent = 'Copy';
+    $('connector-install').hidden = true;
+    $('install-command').value = '';
+  }
+  // One-line site installs carry the pairing code, so they are shown once like the code.
+  function showInstall(install,expires) {
+    const pick = os => {
+      $('install-command').value = install[os];
+      $('copy-install').textContent = 'Copy command';
+      $('install-help').textContent = (os==='windows'
+        ? 'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.'
+        : 'Paste into a terminal (it uses sudo). Installs Docker if needed, pairs and starts the connector.')
+        + ' Works once, until ' + date(expires) + '.';
+      $('install-os').querySelectorAll('[data-os]').forEach(b=>b.setAttribute('aria-selected',b.dataset.os===os));
+    };
+    $('install-os').onclick = e => { const b = e.target.closest('[data-os]'); if (b) pick(b.dataset.os) };
+    $('copy-install').onclick = async () => {
+      $('install-command').select();
+      try { await navigator.clipboard.writeText($('install-command').value); $('copy-install').textContent = 'Copied' }
+      catch { message('connector-error','Copy the selected command with your keyboard.') }
+    };
+    pick(/Windows/.test(navigator.userAgent) ? 'windows' : 'linux');
+    $('connector-install').hidden = false;
   }
   function render({remote,connectors,failover='shared',redundancy,updates='auto',release}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
@@ -1432,7 +1454,10 @@ function manageConnectors(site) {
       if (result?.code) {
         pairing=result.id;
         code.value=result.code;
-        $('pairing-help').textContent='Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
+        $('pairing-help').textContent=result.install
+          ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
+          : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
+        if (result.install) showInstall(result.install,result.expires);
         $('connector-code').hidden=false;
         form.reset();
       }

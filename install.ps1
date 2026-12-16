@@ -1,4 +1,5 @@
-# Install Stratum with Docker Desktop on Windows.
+# Install Stratum with Docker Desktop on Windows. Installs Git and Docker Desktop
+# with winget when they are missing.
 #
 #   irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex
 #
@@ -8,6 +9,7 @@
 #   $env:STRATUM_NETWORKS = '10.20.0.0/16'
 #   $env:STRATUM_DIR = 'D:\stratum'   Default: $HOME\stratum
 #   $env:STRATUM_BRANCH = 'main'
+#   $env:STRATUM_HUB = 'stratum.example.net'   Let remote sites connect on TCP 443
 #
 # The in-app updater needs a Linux host, so it is not offered here.
 # Running it again keeps the existing settings and data and restarts Stratum.
@@ -33,11 +35,43 @@
     $database = if ($env:STRATUM_DB) { $env:STRATUM_DB } else { 'postgres' }
     if ($database -notin 'postgres', 'sqlite', 'external') { Fail "STRATUM_DB must be postgres, sqlite or external" }
 
-    Step 'Checking Docker'
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Fail 'Install Git first: winget install Git.Git' }
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Fail 'Install Docker Desktop first: https://docs.docker.com/desktop/setup/install/windows-install/' }
+    $hub = $env:STRATUM_HUB
+    if ($hub -and $hub -notmatch '^[A-Za-z0-9.-]+$') { Fail 'STRATUM_HUB takes a DNS name or IPv4 address, without https:// or a port' }
+
+    function Refresh-Path {
+        $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    }
+    function Install-Package($id, $name) {
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail "Install $name first" }
+        Write-Host "Installing $name"
+        winget install --id $id --exact --silent --accept-source-agreements --accept-package-agreements
+        if ($LASTEXITCODE -ne 0) { Fail "Could not install $name. Install it, then run this again" }
+        Refresh-Path
+    }
+
+    Step 'Checking Git and Docker'
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Install-Package 'Git.Git' 'Git' }
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        Install-Package 'Docker.DockerDesktop' 'Docker Desktop'
+        if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+            Fail 'Docker Desktop is installed. Restart Windows (or sign out and in), open Docker Desktop once, then run this again'
+        }
+    }
     docker info *> $null
-    if ($LASTEXITCODE -ne 0) { Fail 'Docker Desktop is not running. Start it and try again' }
+    if ($LASTEXITCODE -ne 0) {
+        $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+        if (Test-Path $desktop) {
+            Write-Host 'Starting Docker Desktop'
+            Start-Process $desktop
+            foreach ($i in 1..60) {
+                Start-Sleep -Seconds 5
+                docker info *> $null
+                if ($LASTEXITCODE -eq 0) { break }
+            }
+        }
+    }
+    docker info *> $null
+    if ($LASTEXITCODE -ne 0) { Fail 'Docker Desktop is not running. Open it, accept its terms, and run this again' }
     $version = (docker compose version --short) -replace '^v', ''
     if ([version]($version -replace '[^0-9.].*$', '') -lt [version]'2.20.2') { Fail "Docker Compose $version is too old. Update Docker Desktop" }
     Write-Host "Docker Compose $version"
@@ -55,6 +89,18 @@
     try {
         if (Test-Path .env) {
             Step 'Keeping the existing settings in .env'
+            if ($hub) {
+                $text = [IO.File]::ReadAllText((Join-Path $dir '.env'))
+                $text = [regex]::Replace($text, '(?m)^CONNECTOR_HOST=.*\n?', '')
+                $text = [regex]::Replace($text, '(?m)^COMPOSE_PROFILES=(.*)$', {
+                    param($m)
+                    $names = @($m.Groups[1].Value.Trim("'").Split(',') | Where-Object { $_ -and $_ -ne 'connectors' }) + 'connectors'
+                    'COMPOSE_PROFILES=' + ($names -join ',')
+                })
+                $text = $text.TrimEnd("`n") + "`nCONNECTOR_HOST=$hub`n"
+                [IO.File]::WriteAllText((Join-Path $dir '.env'), $text, (New-Object Text.UTF8Encoding $false))
+                Write-Host "Remote sites will connect to $hub"
+            }
         } else {
             Step 'Writing settings and secrets to .env'
             $url = ''
@@ -71,13 +117,22 @@
             if ($null -eq $networks) { $networks = Read-Host 'Management networks Stratum may poll, such as 10.20.0.0/16 (Enter to set later)' }
             $networks = $networks -replace '\s', ''
             if ($networks -match '[^0-9./,]') { Fail 'Networks must be IPv4 CIDRs separated by commas' }
+            if ($null -eq $hub) {
+                Write-Host 'Remote sites can run a small connector that dials this computer on TCP 443.'
+                $hub = Read-Host 'Address sites use to reach it, such as stratum.example.net (Enter to skip)'
+                if ($hub -and $hub -notmatch '^[A-Za-z0-9.-]+$') { Fail 'Use a DNS name or IPv4 address, without https:// or a port' }
+            }
+            $profiles = @()
+            if ($database -eq 'postgres') { $profiles += 'postgres' }
+            if ($hub) { $profiles += 'connectors' }
             $password = Hex 24
             $lines = @(
                 "# Stratum settings from install.ps1, $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')).",
                 '# Keep this file private and back it up. It holds the database password',
                 '# and STRATUM_KEY, which decrypts stored device credentials.',
                 'COMPOSE_PROJECT_NAME=stratum',
-                "COMPOSE_PROFILES=$(if ($database -eq 'postgres') { 'postgres' })",
+                "COMPOSE_PROFILES=$($profiles -join ',')",
+                "CONNECTOR_HOST=$hub",
                 "STRATUM_UPDATE_BRANCH=$branch",
                 "MANAGEMENT_CIDRS=$networks",
                 "STRATUM_KEY='$(FernetKey)'"
@@ -108,6 +163,9 @@
 
         Step 'Stratum is running'
         Write-Host 'Open http://127.0.0.1:8000 and sign in.'
+        if (Select-String -Path .env -Pattern '^CONNECTOR_HOST=.' -Quiet) {
+            Write-Host 'Remote sites: allow TCP 443 to this computer, then copy the install command from Sites > Connectors.'
+        }
         if (-not (Select-String -Path .env -Pattern '^MANAGEMENT_CIDRS=.' -Quiet)) {
             Write-Host "Set MANAGEMENT_CIDRS in $dir\.env before adding switches, then run: docker compose up -d"
         }
