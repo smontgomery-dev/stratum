@@ -862,6 +862,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await found.filter({hasText:'dc1-leaf-01.lab'}).innerText(),/Needs review/);
     assert.match(await found.filter({hasText:'lab-tor-old'}).innerText(),/Expired/);
     await shot('discovered');
+    // A simulated connector scan lists identified switches. Adopting needs the server.
+    const scanned=page.locator('#discovered-view .scans tbody tr');
+    await scanned.first().waitFor();
+    assert.match(await scanned.filter({hasText:'10.20.0.31'}).innerText(),/east-idf-31[\s\S]*Ready to adopt/);
+    assert.match(await scanned.filter({hasText:'10.20.0.40'}).innerText(),/Not identified/);
+    assert.equal(await page.locator('#new-scan, [data-adopt]').count(),0);
     await found.filter({hasText:'rack-mgmt-sw'}).locator('[data-review]').click();
     assert.match(await page.innerText('#discovered-body'),/Resolve the conflict/);
     await page.click('#discovered-review [data-close]');

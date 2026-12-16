@@ -12,32 +12,47 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–012. Check every branch before claiming the next one.
-## 2026-12-16 · Claude · Recommended next steps for Codex (whole project)
+- Migration numbers in use: 001–014. Check every branch before claiming the next one.
 
-These cover every active branch, in priority order. Branches: `claude/discovery-overhaul` (discovery, wireless clients, people and access, diagram); `claude/connector-redundancy` (migration 013, with auto-adopt and discovery scans in progress there, so expect 014); `claude/one-line-deploy` (installer, `stratumctl`, database move). Each was cut from `81f4eba`, and `connector-redundancy` has already merged `discovery-overhaul`.
+## 2026-12-16 · Codex · Merge discovery and redundant site connectors
 
-1. **Merge order and checks.** Merge `discovery-overhaul` first (no migration), then `connector-redundancy` (013, and 014 if it lands), then `one-line-deploy`. All three create this file with the same header, so keep the union of entries. Reconfirm migration numbers after each merge. Then run the parts no Claude thread could run on this PC: `docker compose config`, image build and smoke test, `helm lint` and template, the TCP 443 connector lab, and the full PostgreSQL suite.
-2. **Installer on a real Docker host.** Run `sh install.sh` with the bundled PostgreSQL, `--sqlite` and `--external-db`. Then do one updater cycle and `stratumctl move-database`. Check that the optional `depends_on` resolves on Compose 2.20.2. The curl one-liner needs the repository to be public, or the script on `main`.
-3. **Connector failover on two real hosts.** In standby mode, kill the active connector, confirm the standby takes over within about 15 s, and confirm failback after 30 s. Still open there: durable result buffering on the site, and hub warnings for certificate expiry.
-4. **Neighbor collection beyond IOS XE 17.12.** This is the biggest gap for discovery. The readiness list shows most demo switches as "Not collected yet". Add fixed, read-only LLDP and CDP neighbor collection to the Monitors for NX-OS 10.3 (NX-API `show lldp neighbors detail`), EOS, Junos, OS10 and SONiC. Use the same `latest.neighbors[]` contract and sanitized fixtures. Every new link on the diagram and every row on Discovered follows from this.
-5. **Verify the Neighbor discovery plan commands** (`switch.js`, Update 7) against the NX-OS 10.3(x) System Management guide and the IOS XE 17.12 command reference. Then validate them on lab hardware.
-6. **Server-side discovered list.** `discovery.js` builds candidates in the browser from scoped reports. At large sites, move this to an endpoint with the same rules: same site only, never across organizations, conflicts kept, addresses only for unmanaged candidates. Auto-adopt on `connector-redundancy` should reuse those rules rather than invent new ones.
-7. **Wireless clients at scale.** `GET /wireless/clients` caps at 5000 and flattens the latest controller reports. Add server-side paging, search and sorting, and record per-client first and last seen when the controller supplies it.
-8. **Tenant onboarding for dashboard access.** People and access delegates org and site roles. For multiple tenants, add invite links with expiry instead of shared passwords, an audit view of role changes, and optional SSO (OIDC) per organization.
-9. **Diagram at large sites.** The layered layout suits up to roughly 40 switches per site. Beyond that, add grouping (stack, closet or VLAN), collapse access rows, and keep the current tile and link style.
-10. **Release hygiene.** Rebuild the Windows MSI with the connector role changes. Refresh README screenshots after the merge. Keep FEATURE_STATUS honest: hardware validation is still pending for every vendor except the Catalyst IOS XE simulation.
+- Branch `codex/features-next` · base `b896247` · tip is the commit adding this entry (see `git log -1 -S "Merge discovery and redundant site connectors" -- CHANGELOG-AGENTS.md`).
+- API and data — Integrated b896247 with fbd0520 including discovery, site scans, connector roles and failover. Preserved both logs.
+- Migrations — Inherited 013 and 014. No new schema.
+- Checks — Checked migration sequence and conflicts. Combined suite follows installer merge.
+- Follow-up — No open questions.
 
-## 2026-12-16 · Claude · Update 8: network diagram cleanup
+## 2026-12-16 · Claude · Connector scans: find switches and adopt them
 
-**Branch:** `claude/discovery-overhaul`, commit: the one that adds this entry, on top of `e3b9db0`. **Front end only. No API, database or migration changes.**
+**Branch:** `claude/connector-redundancy`, now also containing `claude/discovery-overhaul` up to `e3b9db0` (merged as `ffa87db`; only conflict was this file's header). Commit: the one that adds this entry. **Migration 014 claimed.**
 
-- `operations.js`: links between rows are smooth S-curves (`curve()`) in place of shared orthogonal lanes, so each cable can be followed on its own. Rows are further apart (`rowGap` 104) and tiles wider (232). Tile load text is shorter (`39/54 up · 57 MACs`), so it no longer truncates.
-- Layer toggles (Clients, APs, the new **Port labels**, Discovered) and zoom (−, %, +, Fit) moved into a `.topo-bar` above the canvas. The legend and source note moved into a `.topo-foot` below it, so nothing covers the drawing. Fit no longer reserves room for the overlays.
-- Port names on links are hidden by default. They show for the hovered device's links, or for all links when `topoView.ports` is on. The far-end label drops the speed, which is still in each link's tooltip.
-- `.topo-tools` still holds the zoom group, so existing selectors keep working. `data-topo=ports` is new.
-- Docs: a Network diagram paragraph in `docs/administration.md`.
-- **Tests:** browser suite (Edge) with new checks for hidden labels, the Port labels toggle, no overlays inside the stage, and curved link paths. All steps pass. The final no-failed-requests assertion fails as on `main` on this PC. Python unchanged.
+- **Overlap with Discovered:** builds on Devices → Discovered from `claude/discovery-overhaul`. LLDP/CDP candidates and the Review → wizard flow are unchanged; a new **Scan with a site connector** panel sits on the same page. A later step could link the two (for example, offer a scan for an advertised address), not done yet.
+- **Migration 014:** `discovery_scans` (tenant, site, actor, encrypted `secret`, `networks`, `platforms`, `created`, `expires`, `queued`, `attempts`, `remote_owner`, `lease_until`, `finished`, `outcome`, `scanned`) and `discovery_found` (scan, address, platform, status, reason, hostname, model, serial, release, device). Both cascade on site/scan delete.
+- **API (`discovery_scans.py`; org/site admin, scope-checked, audited):** `GET /discovery/scans?site=`, `POST /discovery/scans {site, username, password, platforms[], networks?}` (only remote sites; ranges must sit inside the site and organization networks and `MANAGEMENT_CIDRS`; at most 1024 addresses; one running scan per site), `POST /discovery/scans/{id}/adopt {addresses[]}` (each goes through `tenancy.enrollment_target` in a savepoint; names come from the hostname, made unique; reuses the scan's encrypted account), `POST /discovery/scans/{id}/discard`. Scans and accounts are deleted 24 h after creation. The account is never returned.
+- **Hub protocol:** new optional `scan` slot beside `poll` and `check`. Site services that send no `scan` key are never given a scan, so older connectors keep working. A scan is leased for 900 s, retried once if its connector vanishes, then marked `failed`. Standby connectors claim no scans. The hub validates the report strictly (`extra=forbid`) and drops entries outside the scan's ranges, outside the site/org ranges or for platforms not requested.
+- **Site service (`connector.py`):** `sweep()` probes management ports (443, Junos 3443, SSH 22) with 32 in parallel and a 1.5 s connect timeout, then runs `ConnectionMonitor.collect` for up to three requested platforms per host, stopping at the first authentication or access rejection. Credentials reach only devices whose certificate or SSH host key the site already trusts (driver behaviour, unchanged). No vendor text leaves the site.
+- **UI (`discovery.js`, `index.html`, `style.css`):** scan panel with state, results, checkboxes, **Adopt selected** and **Discard**; **New scan** dialog. The demo shows one simulated finished scan and cannot adopt.
+- **Tests:** new `test_discovery_scans.py` (scan validation, old-connector compatibility, strict reports, range filtering, managed marking, adoption through enrollment checks with the scanned account, tenant and viewer isolation, discard, retry then fail, site sweep with MockTransport and no retry after a 401). Full suite on SQLite: 64 passed, 1 skipped. Scan and connector tests with `STRATUM_TEST_POSTGRES=1`: 9 passed. Ruff check and format clean. Browser suite passes through a new scan-panel assertion and stops only at the known final "no failed requests" check that also fails on `main` on this PC.
+- **Not run:** no Docker, Helm, MSI rebuild, real network or real switches.
+- **Open for Codex:** please sweep a lab /24 from a real site connector with a mix of trusted and untrusted switch certificates and confirm timing (a /24 should finish in about a minute) and that untrusted hosts never receive the account. Adoption for sites polled by the central worker is not built.
+
+## 2026-12-16 · Claude · Redundant site connectors (two per site, shared or active/standby)
+
+**Branch:** `claude/connector-redundancy`, base `81f4eba` (`codex/client-discovery-noc`), commit: the one that adds this entry. **Migration 013 claimed.** This file was created on this branch with the same header as the other Claude branches; expect a trivial header conflict when they merge.
+
+- **Goal:** two connectors at one client site, on separate machines (Windows MSI or Docker), both dialing the central hub over mTLS on TCP 443, with clean failover, no duplicate polling, clear health and easy enrollment of the second one. Built on the existing leases, reconnect and revocation; nothing replaced.
+- **Migration 013:** `remote_sites.failover TEXT NOT NULL DEFAULT 'shared'`; `site_connectors.priority INTEGER NOT NULL DEFAULT 100`, `connected_at BIGINT`, `last_result BIGINT`, `results BIGINT NOT NULL DEFAULT 0`. The default keeps existing sites behaving exactly as before.
+- **Failover modes** (`connectors.py`): `shared` lets every connected connector claim work (unchanged; the device lease still allows one reader per device). `standby` lets only the most preferred live connector claim (`active()`: ordered by `priority`, then `expires`, then `id`). A connector that reconnects waits `HOLD_SECONDS = 30` before taking work back, unless no settled connector is live. Offline means session gone or no heartbeat for 15 s, so the standby takes new work within that window. A standby still delivers results for leases it already holds.
+- **Pairing order:** new registrations get `priority = 100 + count of connectors ever issued at the site`, so the first pairing is preferred by default. `prefer()` sets the chosen one to `MIN(priority) - 1`, keeping the others' order.
+- **Hub protocol** (`connector_hub.exchange`): for standby-mode sites the reply carries `"role": "active"|"standby"` beside the job slots. Shared sites send no role, so old site services are unaffected, and new site services treat a missing role as active. `accept()` now bumps `results` and `last_result` per delivered poll.
+- **Site service:** `connector.py` notifies `standby` when the role changes; the Windows service writes it to its status file and the menu shows "Connected · standby, ready to take over". The pairing code is removed on either state.
+- **API (platform admin, tenant scoped, audited):** `POST /connectors/failover {site, mode: shared|standby}`; `POST /connectors/{uid}/prefer`. `GET /connectors` adds `failover`, `redundancy` (`none|down|single|degraded|redundant`) and per connector `role` (`active|standby|sharing|null`), `preferred`, `connected_since`, `last_result`, `results`. Only certificate fingerprints are returned, never keys or codes.
+- **UI:** the Sites → Connectors dialog shows the redundancy state, a failover mode selector, each connector's role, preferred tag and poll count, and **Make preferred** in standby mode. Once one connector exists the form reads **Add a backup connector** and suggests the next name (`branch-02`). The Health connector table shows each connector's role. Demo data simulates East DC in standby mode with one host offline.
+- **Lab:** `connector_lab.py --connectors N` is an alias of `--sites N` (one client certificate per connector).
+- **Docs:** `docs/connectors.md` new section "Redundant connectors at one site"; `docs/windows-connector.md`; FEATURE_STATUS and ROADMAP rows.
+- **Tests:** new `test_connectors.py::test_redundant_pair` (shared split with no duplicate device, delivery count, standby gating, failover on disconnect, 30 s failback hold-down, prefer, other-tenant 404, viewer 403, no codes in output). Full suite on SQLite: 58 passed, 1 skipped. `test_connectors.py` and `test_app.py` with `STRATUM_TEST_POSTGRES=1`: passed. Ruff check and format pass; `node --check` on app.js, demo.js and operations.js. Browser suite (`tests/browser.cjs`, msedge) passes every step including the connector dialog and Health checks, then stops at the final "no failed requests" assertion, which fails the same way on `main` on this PC.
+- **Not run:** Docker and Helm are not installed on this PC, so no `docker compose config`, image smoke test, `helm lint` or `tests/connector_install.py` with real processes on port 443, and no Windows MSI rebuild. No real devices or WAN were used.
+- **Open for Codex:** durable result buffering on the site (a restart still loses the in-memory result) and hub-side certificate expiry warnings remain open. Please exercise two real site hosts against a lab hub: kill the active one in standby mode and confirm the standby picks up within ~15 s, then confirm failback after 30 s.
 
 ## 2026-12-16 · Claude · Update 7: discovery settings plan and deployment guide
 
@@ -58,7 +73,6 @@ These cover every active branch, in priority order. Branches: `claude/discovery-
 - `docs/discovery.md`: the required switch settings and deployment recommendations: scoping LLDP away from untrusted ports, preferring LLDP over CDP, a read-only monitoring account, a staged rollout and expected gaps.
 - **Suggested next step for Codex:** neighbor table collection for NX-OS, EOS, Junos, OS10 and SONiC, so more switches report their own neighbors (discovery plan area 5).
 - **Tests:** browser suite (Edge). All steps pass, including the plan output check. The final no-failed-requests assertion fails as it does on `main` on this PC. Python unchanged since Update 6 (60 passed, 1 skipped on SQLite).
-
 
 ## 2026-12-16 · Claude · Update 6: discovery, wireless clients and delegated access
 
@@ -104,17 +118,6 @@ Branch `claude/discovery-overhaul` (commit `f86544b`, pushed), cut from `codex/c
 - Browser suite (Edge): every step passes, including the new discovered, diagram, wireless clients and people steps. The final no-failed-requests check still fails, as it does on main on this machine.
 - PostgreSQL, Docker, Helm and lab verification were not run here.
 
-## 2026-12-15 · Codex · Client discovery and NOC handoff
-
-**Branch:** `codex/client-discovery-noc` (pushed, not in `main`), on top of Claude's `c7f4119`. Commits `a6a23a7`, `33646f7`, `982e996` (last code change), `450d29d`. **Migration claimed:** 012 (`wired_reports`).
-
-- Read-only Catalyst IOS XE 17.12 client and neighbor collection over fixed RESTCONF paths. The latest private report is encrypted in `wired_reports` and cleared on failed collection or a site move.
-- `latest.neighbors[]` carries port, remote name, address, port, protocol, platform and capabilities. `learned_count` and `ports[].mac_count` count distinct MACs, and `rx_bps`/`tx_bps` are nullable rates.
-- Administrator-only `GET /wired?site=&device=` returns device ID → `{stamp, entries}`.
-- Console: `monitor.js` (wired search, Trace MAC, NOC wall), a searchable organization and site sidebar, port neighbor identity and filters, and links between enrolled switchports.
-- Plan for the next round: `docs/NETWORK-DISCOVERY-PLAN.md`.
-- Tests: 57 passed on SQLite, targeted PostgreSQL runs, Edge/Playwright, ruff, mypy, Compose config, Helm lint and render. No hardware.
-
 ## 2026-12-16 · Claude · Update 5: UniFi-style site topology (front end only, plus a proposed backend contract)
 
 Branch `claude/unifi-diagram` (commit `c7f4119`, pushed), cut from `claude/dell-os10`. No API, database, migration or driver changes.
@@ -151,6 +154,43 @@ The diagram reads an optional list on each device's latest snapshot:
 - Checked in the browser at 1440x900 and 390x844 on all three demo sites: fit, zoom, pan, hover, APs toggle, and opening device and AP details.
 - Browser suite diagram steps pass with the new assertions. `pytest` (54 passed, 1 skipped on SQLite) and `ruff check` are unchanged.
 - With a real server today, no driver reports neighbors, so sites show devices in "polled directly" rows without cabling.
+
+## 2026-12-16 · Claude · Recommended next steps for Codex (whole project)
+
+These cover every active branch, in priority order. Branches: `claude/discovery-overhaul` (discovery, wireless clients, people and access, diagram); `claude/connector-redundancy` (migration 013, with auto-adopt and discovery scans in progress there, so expect 014); `claude/one-line-deploy` (installer, `stratumctl`, database move). Each was cut from `81f4eba`, and `connector-redundancy` has already merged `discovery-overhaul`.
+
+1. **Merge order and checks.** Merge `discovery-overhaul` first (no migration), then `connector-redundancy` (013, and 014 if it lands), then `one-line-deploy`. All three create this file with the same header, so keep the union of entries. Reconfirm migration numbers after each merge. Then run the parts no Claude thread could run on this PC: `docker compose config`, image build and smoke test, `helm lint` and template, the TCP 443 connector lab, and the full PostgreSQL suite.
+2. **Installer on a real Docker host.** Run `sh install.sh` with the bundled PostgreSQL, `--sqlite` and `--external-db`. Then do one updater cycle and `stratumctl move-database`. Check that the optional `depends_on` resolves on Compose 2.20.2. The curl one-liner needs the repository to be public, or the script on `main`.
+3. **Connector failover on two real hosts.** In standby mode, kill the active connector, confirm the standby takes over within about 15 s, and confirm failback after 30 s. Still open there: durable result buffering on the site, and hub warnings for certificate expiry.
+4. **Neighbor collection beyond IOS XE 17.12.** This is the biggest gap for discovery. The readiness list shows most demo switches as "Not collected yet". Add fixed, read-only LLDP and CDP neighbor collection to the Monitors for NX-OS 10.3 (NX-API `show lldp neighbors detail`), EOS, Junos, OS10 and SONiC. Use the same `latest.neighbors[]` contract and sanitized fixtures. Every new link on the diagram and every row on Discovered follows from this.
+5. **Verify the Neighbor discovery plan commands** (`switch.js`, Update 7) against the NX-OS 10.3(x) System Management guide and the IOS XE 17.12 command reference. Then validate them on lab hardware.
+6. **Server-side discovered list.** `discovery.js` builds candidates in the browser from scoped reports. At large sites, move this to an endpoint with the same rules: same site only, never across organizations, conflicts kept, addresses only for unmanaged candidates. Auto-adopt on `connector-redundancy` should reuse those rules rather than invent new ones.
+7. **Wireless clients at scale.** `GET /wireless/clients` caps at 5000 and flattens the latest controller reports. Add server-side paging, search and sorting, and record per-client first and last seen when the controller supplies it.
+8. **Tenant onboarding for dashboard access.** People and access delegates org and site roles. For multiple tenants, add invite links with expiry instead of shared passwords, an audit view of role changes, and optional SSO (OIDC) per organization.
+9. **Diagram at large sites.** The layered layout suits up to roughly 40 switches per site. Beyond that, add grouping (stack, closet or VLAN), collapse access rows, and keep the current tile and link style.
+10. **Release hygiene.** Rebuild the Windows MSI with the connector role changes. Refresh README screenshots after the merge. Keep FEATURE_STATUS honest: hardware validation is still pending for every vendor except the Catalyst IOS XE simulation.
+
+## 2026-12-16 · Claude · Update 8: network diagram cleanup
+
+**Branch:** `claude/discovery-overhaul`, commit: the one that adds this entry, on top of `e3b9db0`. **Front end only. No API, database or migration changes.**
+
+- `operations.js`: links between rows are smooth S-curves (`curve()`) in place of shared orthogonal lanes, so each cable can be followed on its own. Rows are further apart (`rowGap` 104) and tiles wider (232). Tile load text is shorter (`39/54 up · 57 MACs`), so it no longer truncates.
+- Layer toggles (Clients, APs, the new **Port labels**, Discovered) and zoom (−, %, +, Fit) moved into a `.topo-bar` above the canvas. The legend and source note moved into a `.topo-foot` below it, so nothing covers the drawing. Fit no longer reserves room for the overlays.
+- Port names on links are hidden by default. They show for the hovered device's links, or for all links when `topoView.ports` is on. The far-end label drops the speed, which is still in each link's tooltip.
+- `.topo-tools` still holds the zoom group, so existing selectors keep working. `data-topo=ports` is new.
+- Docs: a Network diagram paragraph in `docs/administration.md`.
+- **Tests:** browser suite (Edge) with new checks for hidden labels, the Port labels toggle, no overlays inside the stage, and curved link paths. All steps pass. The final no-failed-requests assertion fails as on `main` on this PC. Python unchanged.
+
+## 2026-12-15 · Codex · Client discovery and NOC handoff
+
+**Branch:** `codex/client-discovery-noc` (pushed, not in `main`), on top of Claude's `c7f4119`. Commits `a6a23a7`, `33646f7`, `982e996` (last code change), `450d29d`. **Migration claimed:** 012 (`wired_reports`).
+
+- Read-only Catalyst IOS XE 17.12 client and neighbor collection over fixed RESTCONF paths. The latest private report is encrypted in `wired_reports` and cleared on failed collection or a site move.
+- `latest.neighbors[]` carries port, remote name, address, port, protocol, platform and capabilities. `learned_count` and `ports[].mac_count` count distinct MACs, and `rx_bps`/`tx_bps` are nullable rates.
+- Administrator-only `GET /wired?site=&device=` returns device ID → `{stamp, entries}`.
+- Console: `monitor.js` (wired search, Trace MAC, NOC wall), a searchable organization and site sidebar, port neighbor identity and filters, and links between enrolled switchports.
+- Plan for the next round: `docs/NETWORK-DISCOVERY-PLAN.md`.
+- Tests: 57 passed on SQLite, targeted PostgreSQL runs, Edge/Playwright, ruff, mypy, Compose config, Helm lint and render. No hardware.
 
 ## 2026-12-15 · Claude · Update 4: Dell SmartFabric OS10
 

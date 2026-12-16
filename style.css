@@ -470,6 +470,13 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #connector-list details {font-size:12px;color:var(--muted);margin-top:6px;overflow-wrap:anywhere}
 #connector-list summary {cursor:pointer}
 #pair-connector,#connector-code {border-top:1px solid var(--line)}
+#connector-failover {border-top:1px solid var(--line);padding-top:12px}
+#connector-failover > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+#connector-failover span,#backup-help {color:var(--muted);font-size:12px}
+#connector-failover select {width:100%}
+#connector-list .role {font-size:11px;color:var(--muted);margin-left:6px}
+#connector-list .actions-row {display:flex;gap:6px}
+#connector-list button[data-prefer] {color:inherit}
 #pair-connector div,#connector-code div {display:flex;gap:9px;margin-top:7px}
 #connectors input {margin:0;min-width:0;flex:1}
 #connectors button {white-space:nowrap}
@@ -1640,4 +1647,15 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
   .people .panel-title .filter {flex-basis:100%;margin-left:0}
 }
 .discovered.readiness {margin-top:16px}
+.discovered.scans {margin-top:16px}
+.scan-run {border-top:1px solid var(--line)}
+.scan-head {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 20px}
+.scan-head small {color:var(--muted);font-size:12px}
+.scan-actions {margin-left:auto;display:flex;gap:8px}
+.scan-platforms {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:12px 0}
+.scan-platforms label {display:flex;align-items:center;gap:6px;font-size:13px;margin:0}
+.scan-platforms input {width:auto;margin:0}
+#scan-dialog {width:min(520px,94vw)}
+#scan-form > label {display:block;margin-top:10px}
+#scan-form select,#scan-form input:not([type=checkbox]) {width:100%}
 .discovered.readiness td:last-child {white-space:nowrap}

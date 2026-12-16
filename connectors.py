@@ -12,6 +12,9 @@ from db import now, run
 
 PAIR_SECONDS = 600
 OFFLINE_SECONDS = 15
+# A preferred connector that reconnects waits this long before taking work back,
+# so a flapping WAN link cannot bounce polling between two site hosts.
+HOLD_SECONDS = 30
 
 
 class Pair(BaseModel):
@@ -19,28 +22,60 @@ class Pair(BaseModel):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
 
 
+class Failover(BaseModel):
+    site: str = Field(min_length=1, max_length=80)
+    mode: str = Field(pattern=r"^(shared|standby)$")
+
+
 def digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
+
+
+def live(c, tenant, site, t):
+    """Connected registrations for a site, most preferred first."""
+    return run(
+        c,
+        """SELECT id,connected_at FROM site_connectors WHERE tenant=:tenant AND site=:site
+        AND revoked IS NULL AND session_id IS NOT NULL AND last_seen>:cut
+        ORDER BY priority,expires,id""",
+        tenant=tenant,
+        site=site,
+        cut=t - OFFLINE_SECONDS,
+    ).all()
+
+
+def active(c, tenant, site, t):
+    """The single connector allowed to claim new work in standby mode."""
+    rows = live(c, tenant, site, t)
+    settled = [
+        r for r in rows if r.connected_at is None or r.connected_at <= t - HOLD_SECONDS
+    ]
+    pick = settled or rows
+    return pick[0].id if pick else None
 
 
 def status(user, site):
     tenancy.require_admin(user, platform=True)
     with db.engine.connect() as c:
         params = {"tenant": user["tenant"], "site": site}
-        remote = run(
+        found = run(
             c,
-            """SELECT EXISTS(SELECT 1 FROM remote_sites WHERE tenant=:tenant AND site=:site)
-            FROM sites WHERE tenant=:tenant AND name=:site""",
+            """SELECT r.failover FROM sites s LEFT JOIN remote_sites r
+            ON r.tenant=s.tenant AND r.site=s.name WHERE s.tenant=:tenant AND s.name=:site""",
             **params,
-        ).scalar()
-        if remote is None:
+        ).first()
+        if found is None:
             raise HTTPException(404, "Site unavailable.")
-        entries = []
+        mode = found.failover or "shared"
         t = now()
+        leader = active(c, user["tenant"], site, t) if mode == "standby" else None
+        entries = []
         for item in run(
             c,
-            """SELECT id,name,expires,last_seen,certificate,session_id FROM site_connectors
-            WHERE tenant=:tenant AND site=:site AND revoked IS NULL ORDER BY name""",
+            """SELECT id,name,expires,last_seen,certificate,session_id,connected_at,
+            last_result,results FROM site_connectors
+            WHERE tenant=:tenant AND site=:site AND revoked IS NULL
+            ORDER BY priority,expires,id""",
             **params,
         ):
             if not item.certificate:
@@ -49,17 +84,50 @@ def status(user, site):
                 state = "connected"
             else:
                 state = "offline"
+            role = None
+            if state == "connected":
+                role = (
+                    "sharing"
+                    if mode == "shared"
+                    else "active"
+                    if item.id == leader
+                    else "standby"
+                )
             entries.append(
                 {
                     "id": item.id,
                     "name": item.name,
                     "state": state,
+                    "role": role,
+                    "preferred": False,
                     "last_seen": item.last_seen,
+                    "connected_since": item.connected_at
+                    if state == "connected"
+                    else None,
+                    "last_result": item.last_result,
+                    "results": item.results,
                     "expires": None if item.certificate else item.expires,
                     "fingerprint": item.certificate,
                 }
             )
-        return {"remote": bool(remote), "connectors": entries}
+        paired = [e for e in entries if e["fingerprint"]]
+        if paired:
+            paired[0]["preferred"] = True
+        up = sum(e["state"] == "connected" for e in paired)
+        if not paired:
+            redundancy = "none"
+        elif not up:
+            redundancy = "down"
+        elif len(paired) == 1:
+            redundancy = "single"
+        else:
+            redundancy = "redundant" if up >= 2 else "degraded"
+        return {
+            "remote": found.failover is not None,
+            "failover": mode,
+            "redundancy": redundancy,
+            "connectors": entries,
+        }
 
 
 def lock_site(c, tenant, site):
@@ -117,8 +185,9 @@ def issue(user, data):
             )
         run(
             c,
-            """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash)
-            VALUES(:i,:t,:s,:n,:e,:h)""",
+            """INSERT INTO site_connectors(id,tenant,site,name,expires,code_hash,priority)
+            VALUES(:i,:t,:s,:n,:e,:h,(SELECT 100+COUNT(*) FROM site_connectors
+                WHERE tenant=:t AND site=:s))""",
             i=uid,
             n=data.name,
             e=t + PAIR_SECONDS,
@@ -175,7 +244,7 @@ def authenticate(certificate, code):
     with db.engine.begin() as c:
         row = run(
             c,
-            """UPDATE site_connectors SET last_seen=:t,session_id=:k
+            """UPDATE site_connectors SET last_seen=:t,session_id=:k,connected_at=:t
             WHERE certificate=:cert AND revoked IS NULL RETURNING id""",
             t=now(),
             k=session,
@@ -184,7 +253,7 @@ def authenticate(certificate, code):
         if not row and code:
             row = run(
                 c,
-                """UPDATE site_connectors SET last_seen=:t,session_id=:k,
+                """UPDATE site_connectors SET last_seen=:t,session_id=:k,connected_at=:t,
                 code_hash=NULL,certificate=:cert WHERE code_hash=:h AND expires>:t AND revoked IS NULL
                 RETURNING id,name,tenant,site""",
                 h=digest(code),
@@ -213,7 +282,7 @@ def heartbeat(c, identity):
         raise PermissionError()
     site = run(
         c,
-        """SELECT s.networks,o.collector,o.networks AS parent FROM remote_sites r
+        """SELECT s.networks,o.collector,o.networks AS parent,r.failover FROM remote_sites r
         JOIN sites s ON s.tenant=r.tenant AND s.name=r.site JOIN organizations o ON o.id=r.tenant
         WHERE r.tenant=:t AND r.site=:s""",
         t=row.tenant,
@@ -221,7 +290,67 @@ def heartbeat(c, identity):
     ).first()
     if not site or not site.networks:
         raise PermissionError()
-    return {**row._mapping, **site._mapping}
+    role = "shared"
+    if site.failover == "standby":
+        role = (
+            "active" if active(c, row.tenant, row.site, now()) == row.id else "standby"
+        )
+    return {**row._mapping, **site._mapping, "role": role}
+
+
+def delivered(c, uid):
+    run(
+        c,
+        "UPDATE site_connectors SET last_result=:t,results=results+1 WHERE id=:i",
+        t=now(),
+        i=uid,
+    )
+
+
+def failover(user, data):
+    tenancy.require_admin(user, platform=True)
+    with db.engine.begin() as c:
+        lock_site(c, user["tenant"], data.site)
+        if not run(
+            c,
+            "UPDATE remote_sites SET failover=:m WHERE tenant=:t AND site=:s",
+            m=data.mode,
+            t=user["tenant"],
+            s=data.site,
+        ).rowcount:
+            raise HTTPException(404, "Remote site unavailable.")
+        tenancy.audit(c, user, "connector failover " + data.mode, data.site, data.site)
+    return True
+
+
+def prefer(user, uid):
+    """Make one paired connector the first choice. The others keep their pairing order."""
+    tenancy.require_admin(user, platform=True)
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """SELECT name,site FROM site_connectors WHERE id=:i AND tenant=:t
+            AND revoked IS NULL AND certificate IS NOT NULL""",
+            i=uid,
+            t=user["tenant"],
+        ).first()
+        if not row:
+            raise HTTPException(404, "Connector unavailable.")
+        lock_site(c, user["tenant"], row.site)
+        first = run(
+            c,
+            "SELECT MIN(priority) FROM site_connectors WHERE tenant=:t AND site=:s",
+            t=user["tenant"],
+            s=row.site,
+        ).scalar()
+        run(
+            c,
+            "UPDATE site_connectors SET priority=:p WHERE id=:i",
+            p=first - 1,
+            i=uid,
+        )
+        tenancy.audit(c, user, "prefer connector", row.name, row.site)
+    return True
 
 
 def disconnect(identity):

@@ -91,6 +91,7 @@ def generate(folder: Path, host: str, count: int = 1):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hostname")
-    parser.add_argument("--sites", type=int, default=1)
+    # One client certificate per connector. Two at one site give a redundant pair.
+    parser.add_argument("--sites", "--connectors", dest="count", type=int, default=1)
     args = parser.parse_args()
-    generate(Path("connector-secrets"), args.hostname, args.sites)
+    generate(Path("connector-secrets"), args.hostname, args.count)

@@ -323,6 +323,14 @@
       <span><i data-icon="switch"></i>Stratum hub</span>
     </div>
     <p id="connector-help">Loading site assignment…</p>
+    <section id="connector-failover" hidden>
+      <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>
+      <label for="failover-mode">When two or more connectors are paired</label>
+      <select id="failover-mode">
+        <option value="shared">Shared · every connected connector polls, no device twice</option>
+        <option value="standby">Active / standby · the preferred connector polls, others wait</option>
+      </select>
+    </section>
     <div id="connector-list"></div>
     <section id="connector-code" hidden>
       <label for="pairing-code">One-time pairing code</label>
@@ -330,7 +338,8 @@
       <small id="pairing-help"></small>
     </section>
     <form id="pair-connector" hidden>
-      <label for="connector-name">Connector name</label>
+      <label for="connector-name" id="connector-name-label">Connector name</label>
+      <small id="backup-help" hidden>Install it on a separate machine at the site with its own client certificate. It connects out to the same hub on TCP 443. Pairing it does not interrupt polling.</small>
       <div>
         <input id="connector-name" required maxlength="64" autocomplete="off" placeholder="branch-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens">
         <button id="issue-code" class="primary">Create pairing code</button>
@@ -357,6 +366,22 @@
     </div>
     <div id="discovered-body"></div>
     <div class="actions"><button type="button" data-close>Close</button><button class="primary" id="discovered-add" hidden>Add switch</button></div>
+  </dialog>
+  <dialog id="scan-dialog" aria-labelledby="scan-title">
+    <form id="scan-form">
+      <div class="dialog-head"><i data-icon="search"></i><h2 id="scan-title">Scan for switches</h2>
+        <button type="button" class="icon" data-close aria-label="Close scan"><i data-icon="close"></i></button>
+      </div>
+      <p>The site connector checks these ranges and tries the account on switches it already trusts. Use a dedicated read-only monitoring account.</p>
+      <label for="scan-site">Connector site</label><select id="scan-site" required></select>
+      <label for="scan-networks">Ranges to scan</label>
+      <input id="scan-networks" required maxlength="400" spellcheck="false" placeholder="192.0.2.0/24" title="Up to 1024 addresses inside the site's management networks">
+      <label for="scan-username">Monitoring username</label><input id="scan-username" required maxlength="100" autocomplete="off">
+      <label for="scan-password">Password</label><input id="scan-password" type="password" required maxlength="512" autocomplete="new-password">
+      <fieldset id="scan-platforms" class="scan-platforms"><legend>Platforms to try</legend></fieldset>
+      <div class="alert" role="alert" id="scan-form-error" hidden></div>
+      <div class="actions"><button type="button" data-close>Cancel</button><button class="primary" id="scan-start">Start scan</button></div>
+    </form>
   </dialog>
   <dialog id="mac-trace" aria-labelledby="trace-title">
     <div class="dialog-head"><i data-icon="topology"></i><h2 id="trace-title">MAC sightings</h2>

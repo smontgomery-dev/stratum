@@ -9,7 +9,7 @@ import re
 import socket
 import ssl
 import weakref
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from ipaddress import IPv4Network
 from pathlib import Path
 
@@ -21,6 +21,21 @@ from drivers import ConnectionMonitor, observe, permitted
 
 PERIOD = 1.5
 PORT = 443
+# Discovery scans: the management port each platform's fixed identity read uses.
+SCAN_PORTS = {
+    "nxos": 443,
+    "eos": 443,
+    "iosxe": 443,
+    "sonic": 443,
+    "os10": 443,
+    "junos": 3443,
+    "ios": 22,
+}
+SCAN_WIDTH = 32
+SCAN_SECONDS = 840
+LIMITS = {"poll": 60, "check": 22, "scan": 900}
+# Stop trying other platforms once a device rejects the account, to avoid lockouts.
+REJECTED = ("Authentication failed", "Access denied")
 
 
 async def execute(kind, job):
@@ -42,7 +57,74 @@ async def execute(kind, job):
         return {"status": "error", "reason": "Monitoring unavailable"}
 
 
+async def reachable(address, port):
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), 1.5)
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    with suppress(Exception):
+        await writer.wait_closed()
+    return True
+
+
+async def identify(address, platforms, account):
+    """Try the fixed identity read for platforms whose management port answers.
+
+    Credentials only reach a device whose HTTPS certificate or SSH host key the
+    site already trusts, because the drivers verify before authenticating.
+    """
+    ports = {}
+    for port in dict.fromkeys(SCAN_PORTS[p] for p in platforms):
+        ports[port] = await reachable(address, port)
+    tries = [p for p in platforms if ports[SCAN_PORTS[p]]][:3]
+    if not tries:
+        return None
+    reason = "Monitoring unavailable"
+    for platform in tries:
+        try:
+            result = await asyncio.wait_for(
+                ConnectionMonitor(platform).collect(address, *account), 14
+            )
+        except Exception:  # noqa: BLE001 - never forward vendor text
+            result = {"status": "error", "reason": "Monitoring unavailable"}
+        if result.get("status") in ("online", "partial"):
+            return {**result, "address": address, "platform": platform}
+        reason = str(result.get("reason") or reason)
+        if reason.startswith(REJECTED):
+            break
+    return {"address": address, "platform": None, "status": "error", "reason": reason}
+
+
+async def sweep(job):
+    networks = [IPv4Network(n) for n in job["networks"].split(",")]
+    hosts = [
+        str(h)
+        for net in networks
+        for h in (net.hosts() if net.prefixlen < 31 else net)
+        if permitted(str(h))
+    ][:1024]
+    account = [job["username"], job["password"]]
+    platforms = [p for p in job["platforms"] if p in SCAN_PORTS]
+    gate = asyncio.Semaphore(SCAN_WIDTH)
+
+    async def one(address):
+        async with gate:
+            return await identify(address, platforms, account)
+
+    found = await asyncio.wait_for(
+        asyncio.gather(*(one(h) for h in hosts)), SCAN_SECONDS
+    )
+    return {"scanned": len(hosts), "found": [f for f in found if f]}
+
+
 async def perform(kind, job):
+    if kind == "scan":
+        try:
+            result = await sweep(job)
+        except Exception:  # noqa: BLE001 - report an empty scan, never exception text
+            result = {"scanned": 0, "found": []}
+        return {"id": job["id"], "result": result}
     result = await execute(kind, job)
     if len(json.dumps(result)) > MAX_RESULT - 16384:
         result = {
@@ -91,6 +173,9 @@ async def probe(host, folder):
             raise PermissionError()
 
 
+ROLES = {"active": "connected", "standby": "standby"}
+
+
 async def channel(host, port, context, folder, pending, connected, notify):
     async with outbound(host, port, context) as ws:
         path = folder / "pairing-code"
@@ -104,23 +189,29 @@ async def channel(host, port, context, folder, pending, connected, notify):
         )
         connected.set()
         notify("connected")
+        shown = "connected"
         while True:
             # Two independent slots keep enrollment tests responsive during long polls.
             message = {}
-            for kind in ("poll", "check"):
+            for kind in ("poll", "check", "scan"):
                 task = pending.get(kind)
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"
                 )
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            # The hub names a standby role when another connector covers the site.
+            role = ROLES.get(jobs.pop("role", "active"), "connected")
+            if role != shown:
+                shown = role
+                notify(role)
             for kind, value in message.items():
                 if value != "busy":
                     pending.pop(kind, None)
                     if kind in jobs:
                         pending[kind] = asyncio.create_task(perform(kind, jobs[kind]))
                         asyncio.get_running_loop().call_later(
-                            60 if kind == "poll" else 22,
+                            LIMITS[kind],
                             expire,
                             pending,
                             kind,

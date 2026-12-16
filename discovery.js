@@ -136,6 +136,7 @@ const discovery = (() => {
         ${infra.length ? table(head,infra.map(c=>row(c,showSite))) : empty('topology','No unmanaged network devices',
           reporting.length ? 'Every advertised switch or router in this view is already enrolled.' : 'Neighbor reports appear after switches with LLDP or CDP collection are polled.')}
       </section>
+      ${scanPanel()}
       ${readinessPanel(switches)}
       ${others.length ? `<details class="panel discovered-other"><summary><b>Phones, access points and endpoints</b><span>${formatCount(others.length)}</span></summary>
         <p class="view-note"><span>These advertise themselves to a switch port. They are listed for context and are not candidates for switch monitoring.</span></p>
@@ -184,6 +185,124 @@ const discovery = (() => {
       <button data-page="devices" aria-pressed="${current==='devices'}">Enrolled <small>${formatCount(scoped().length)}</small></button>
       <button data-page="discovered" aria-pressed="${current==='discovered'}">Discovered <small>${formatCount(count)}</small></button></div>`;
   }
+
+  // Connector scans: a site connector sweeps the site's management ranges with one
+  // read-only account and runs the wizard's identity check. Results wait here until an
+  // administrator adopts them. The account never comes back from the server.
+  let scans = {at:0,list:null,error:'',busy:false,picked:new Set()};
+  const scanStates = {queued:['pending','Waiting for connector'],running:['pending','Scanning'],complete:['online','Complete'],failed:['error','Failed']};
+  const scanSites = () => locations.filter(s=>s.remote && (!currentUser.scope || currentUser.scope===s.name) && (!$('site').value || $('site').value===s.name));
+  const canScan = () => !preview() && admin && enrollmentEnabled;
+  async function loadScans(force) {
+    const active = scans.list?.some(s=>['queued','running'].includes(s.state));
+    if (scans.busy || (!force && scans.list && Date.now()-scans.at < (active ? 4000 : 30000))) return;
+    scans.busy = true;
+    try { scans.list = await api('discovery/scans?site='+encodeURIComponent($('site').value)) || []; scans.error = '' }
+    catch (err) { scans.error = err.message }
+    finally {
+      scans.busy = false; scans.at = Date.now();
+      if (shown()) {
+        page();
+        if (scans.list?.some(s=>['queued','running'].includes(s.state))) setTimeout(()=>shown() && loadScans(false),4100);
+      }
+    }
+  }
+  const adoptable = f => ['online','partial'].includes(f.status) && !f.adopted && !f.managed;
+  function scanResult(f) {
+    if (f.adopted) return '<span class="badge online">Adopted</span>';
+    if (f.managed) return '<span class="badge stale">Already managed</span>';
+    if (adoptable(f)) return `<span class="badge ${f.status}">${f.status==='online'?'Ready to adopt':'Partial identity'}</span>`;
+    return `<span class="badge error">Not identified</span><small class="observation-why">${esc(f.reason || 'No identity')}</small>`;
+  }
+  function scanPanel() {
+    if (!(admin || preview())) return '';
+    const sites = scanSites();
+    if (!sites.length && !scans.list?.length) return '';
+    setTimeout(()=>loadScans(false));
+    const list = scans.list || [];
+    const body = scans.error ? `<p class="view-note">${esc(scans.error)}</p>` : !scans.list ? '<p class="view-note">Loading scans…</p>' :
+      !list.length ? empty('search','No scans yet','Start a scan to find switches on a connector site’s management networks.') :
+      list.slice(0,3).map(s=>{
+        const [tone,text] = scanStates[s.state] || ['unknown',s.state];
+        const rows = s.found.map(f=>[
+          adoptable(f) && canScan() ? `<input type="checkbox" data-pick="${esc(s.id)}|${esc(f.address)}" ${scans.picked.has(s.id+'|'+f.address)?'checked':''} aria-label="Adopt ${esc(f.address)}">` : '',
+          `<span class="mono">${esc(f.address)}</span>`,esc(f.hostname || null),esc(platforms[f.platform] || null),esc(f.model || null),esc(f.serial || null),esc(f.release || null),scanResult(f)]);
+        const ready = s.found.filter(adoptable).length;
+        return `<div class="scan-run">
+          <div class="scan-head"><b>${esc(s.site)}</b><span class="mono">${esc(s.networks)}</span><span class="badge ${tone}">${text}</span>
+            <small>Started by ${esc(s.actor)} ${date(s.created)}${s.state==='complete' ? ` · ${formatCount(s.scanned || 0)} addresses checked, ${formatCount(s.found.length)} answered` : ''}</small>
+            <span class="scan-actions">${canScan() && ready ? `<button class="primary" data-adopt="${esc(s.id)}">Adopt selected</button>` : ''}
+            ${canScan() ? `<button data-discard="${esc(s.id)}">Discard</button>` : ''}</span></div>
+          ${s.found.length ? table(['','Address','Hostname','Platform','Model','Serial','Release','Result'],rows) :
+            `<p class="view-note">${s.state==='complete' ? 'No management port answered in these ranges.' : 'Results appear when the connector finishes. A /24 usually takes under a minute.'}</p>`}
+        </div>`;
+      }).join('');
+    return `<section class="panel discovered scans">
+      <div class="panel-title"><h2>Scan with a site connector</h2>${canScan() && sites.length ? '<span class="discovered-counts"><button class="primary" id="new-scan">New scan</button></span>' : ''}</div>
+      <p class="view-note">${icon('shield')}<span>${preview()?'Simulated scan. ':''}The site connector checks the management ports in the ranges you choose and runs the same read-only identity check as <b>Test connection</b>. It only sends the account to switches whose HTTPS certificate or SSH host key the connector already trusts. Nothing is monitored until you adopt it. The account is deleted with the scan after 24 hours.</span></p>
+      <div id="scan-error" class="alert" role="alert" hidden></div>
+      ${body}
+    </section>`;
+  }
+  // Inside this module, page is the render function, so check the view itself.
+  const shown = () => !$('discovered-view').hidden;
+  const scanDialog = $('scan-dialog');
+  function newScan() {
+    const sites = scanSites();
+    const form = $('scan-form');
+    form.reset();
+    message('scan-form-error');
+    $('scan-site').innerHTML = sites.map(s=>`<option>${esc(s.name)}</option>`).join('');
+    const fill = () => { $('scan-networks').value = sites.find(s=>s.name===$('scan-site').value)?.networks || '' };
+    $('scan-site').onchange = fill; fill();
+    $('scan-platforms').innerHTML = Object.entries(platforms).filter(([k])=>k!=='c9800').map(([k,v])=>
+      `<label><input type="checkbox" name="platform" value="${k}" ${['nxos','iosxe','eos'].includes(k)?'checked':''}> ${esc(v)}</label>`).join('');
+    scanDialog.showModal();
+  }
+  $('scan-form').onsubmit = async e => {
+    e.preventDefault();
+    const chosen = [...$('scan-platforms').querySelectorAll('input:checked')].map(i=>i.value);
+    if (!chosen.length) return message('scan-form-error','Choose at least one platform.');
+    const submit = $('scan-start');
+    submit.disabled = true;
+    try {
+      await api('discovery/scans',{site:$('scan-site').value,networks:$('scan-networks').value.trim(),
+        username:$('scan-username').value,password:$('scan-password').value,platforms:chosen});
+      $('scan-password').value = '';
+      scanDialog.close();
+      loadScans(true);
+    } catch (err) { message('scan-form-error',err.message) }
+    finally { submit.disabled = false }
+  };
+  scanDialog.onclose = () => { $('scan-password').value = '' };
+  document.addEventListener('change',e=>{
+    const pick = e.target.closest('[data-pick]')?.dataset.pick;
+    if (pick) e.target.checked ? scans.picked.add(pick) : scans.picked.delete(pick);
+  });
+  document.addEventListener('click',async e=>{
+    if (e.target.closest('#new-scan')) return newScan();
+    const adopt = e.target.closest('[data-adopt]')?.dataset.adopt;
+    const drop = e.target.closest('[data-discard]')?.dataset.discard;
+    if (!adopt && !drop) return;
+    const button = e.target.closest('button');
+    try {
+      if (adopt) {
+        const addresses = [...scans.picked].filter(p=>p.startsWith(adopt+'|')).map(p=>p.split('|')[1]);
+        if (!addresses.length) return message('scan-error','Select the switches to adopt.');
+        button.disabled = true;
+        const result = await api(`discovery/scans/${encodeURIComponent(adopt)}/adopt`,{addresses});
+        addresses.forEach(a=>scans.picked.delete(adopt+'|'+a));
+        const note = `${result.created.length} adopted`+(result.skipped.length ? `. Skipped: ${result.skipped.map(s=>s.address+' ('+s.reason+')').join(', ')}` : '.');
+        await sync();
+        await loadScans(true);
+        message('scan-error',note);
+      } else if (confirm('Discard this scan, its results and its stored account?')) {
+        button.disabled = true;
+        await api(`discovery/scans/${encodeURIComponent(drop)}/discard`,{});
+        await loadScans(true);
+      }
+    } catch (err) { message('scan-error',err.message); button.disabled = false }
+  });
 
   const dialog = $('discovered-review');
   let reviewing = null;

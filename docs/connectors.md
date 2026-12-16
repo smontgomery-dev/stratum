@@ -70,10 +70,34 @@ A native site host can install `requirements-connector.txt` and run `python conn
 
 ![Pairing status in the Sites dialog](connector.png)
 
+## Redundant connectors at one site
+
+Install two connectors at the same site on **separate machines**, for example two Windows hosts, two Docker hosts or one of each. Each machine needs its own client certificate and key and its own pairing code. Both dial the same hub on outbound TCP 443. Nothing at the site listens, and the two hosts never talk to each other. Migration 013 adds the failover mode, the preferred connector and per-connector delivery counts.
+
+1. Pair the first connector as above.
+2. Open **Sites → Connectors** again. The form now reads **Add a backup connector** and suggests the next name, such as `branch-02` after `branch-01`. Create the code. Pairing a second connector never pauses polling.
+3. On the second machine, use its own certificate folder. With the lab script, `python connector_lab.py hub.example.net --connectors 2` writes `site` and `site-2`. Copy `site-2` to the second machine and name it `site` there. Never copy one host's key to the other.
+4. Choose a failover mode in the dialog:
+   - **Shared** (default): every connected connector claims work. A device lease lets only one connector read a device at a time, so nothing is polled twice. If one host fails, the other keeps going without any switchover.
+   - **Active / standby**: only the preferred connector claims work. The standby stays connected and reports *Standby* on its Windows status or in the dialog. When the active connector disconnects, or misses heartbeats for 15 seconds, the standby takes new work on its next exchange. A returning preferred connector waits 30 seconds of stable connection before taking work back, so a flapping link cannot bounce polling. Use **Make preferred** to pick the host. Choose this mode when one host has the better path to the devices or you want predictable load.
+5. The dialog shows **Redundant**, **Degraded**, **No backup** or **Down**, each connector's role and how many polls it delivered. The Health page lists every connector with its role.
+
+A device read already leased to a failed connector finishes or times out after 60 seconds before another connector can lease that device. Other devices move immediately. Revoking a connector hands its work to the other. For certificate rotation with no monitoring gap, pair the replacement, confirm it is connected, then revoke the old registration.
+
+## Find and adopt switches with a scan
+
+A connector can look for switches on its site and hand them to you to adopt. Open **Devices → Discovered**, choose **New scan**, pick the connector site, the ranges (up to 1024 addresses inside the site's management networks), a dedicated read-only monitoring account and the platforms to try. Migration 014 stores scans and their results.
+
+- The connector checks each address for the management port of the chosen platforms (HTTPS 443, Junos 3443, SSH 22 for classic IOS), 32 at a time, and runs the same fixed identity read as **Test connection**. It tries at most three platforms per address and stops at the first rejected login, to avoid account lockouts.
+- **The account is only sent to devices the site already trusts.** HTTPS reads verify the device certificate against `devices.pem` (`DEVICE_CA`) and SSH reads verify the host key against `known_hosts` before authenticating. Switches with untrusted certificates show **Not identified** with a trust reason. Add their CA or host keys to the site's trust files and scan again.
+- Results list address, hostname, platform, model, serial and release, and mark addresses that are already managed. Tick the switches and choose **Adopt selected**. Adoption enrolls them at that site with the scan's account through the same site, organization and `MANAGEMENT_CIDRS` checks as the wizard. They are polled through the site's connectors from then on.
+- The encrypted account and results are deleted after 24 hours, or at once with **Discard**. The API never returns the account. A scan whose connector disappears is retried once on another connector, then marked failed. Only an active connector runs scans; a standby does not.
+- Scans need administrator rights for the site and a paired connector. Sites polled by the central worker cannot be scanned yet.
+
 ## Operation and limits
 
 - The hub derives the tenant, site and collector from the authenticated registration. It sends the read-only credentials for one assigned poll or identity test over mutual TLS. The site host is trusted with those credentials in memory. Isolate it, limit outbound device access with firewall rules, and use dedicated low-privilege accounts. A compromised site host can misreport its own observations.
-- Each connector has a poll slot and an independent identity check slot. Pair additional connectors with separate certificates for parallel work and failover. Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
+- Each connector has a poll slot and an independent identity check slot. Pair additional connectors with separate certificates for parallel work and failover. See [redundant connectors](#redundant-connectors-at-one-site). Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
 - The site sends exchanges roughly every 1.5 seconds. A lost session goes offline on disconnect or after 15 seconds without a heartbeat. Reconnects use increasing delays up to about 30 seconds. A completed result waits in memory until acknowledgement or the job time limit. Expired leases, revoked sessions and duplicate results cannot update history. A service restart loses the memory buffer. No new polling occurs without the hub. Reports are limited to 16 MiB and timestamps represent central receipt.
 - **Revoke** invalidates the registration at the hub. A read already delivered to a site can finish. Rotate device credentials if a site is compromised. For planned certificate rotation, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. Restart the hub when changing its TLS files.
 - With no paired connector, monitoring stays paused. To return to the original worker, revoke every connector, including expired codes, then choose **Restore polling worker**. Confirm the worker has an authorized network path first.

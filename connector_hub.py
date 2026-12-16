@@ -15,6 +15,7 @@ from websockets.exceptions import ConnectionClosed
 import connection_checks as checks
 import connectors
 import db
+import discovery_scans
 import poll
 import remote_results
 from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
@@ -100,7 +101,14 @@ def claim_check(c, remote):
     }
 
 
+def claim_scan(c, remote):
+    return discovery_scans.claim(c, remote)
+
+
 def accept(c, remote, kind, report):
+    if kind == "scan":
+        discovery_scans.accept(c, remote, report, allowed)
+        return
     token = report["id"]
     if not isinstance(token, str) or len(token) > 64:
         raise ValueError()
@@ -138,22 +146,34 @@ def accept(c, remote, kind, report):
             routing_enabled=os.getenv("STRATUM_ROUTING") == "1",
         )
         poll.record(device, result, connection=c)
+        connectors.delivered(c, remote["id"])
 
 
 def exchange(identity, message):
     # Each response acknowledges only after commit. Replayed leases cannot write twice.
     with db.engine.begin() as c:
         remote = connectors.heartbeat(c, identity)
+        # A standby still delivers results for leases it already holds, but claims
+        # nothing new until the preferred connector is gone.
+        standby = remote["role"] == "standby"
         jobs = {}
-        for kind, claim in (("check", claim_check), ("poll", claim_poll)):
-            slot = message[kind]
+        for kind, claim in (
+            ("check", claim_check),
+            ("poll", claim_poll),
+            ("scan", claim_scan),
+        ):
+            # Site services older than discovery scans send no scan slot.
+            slot = message[kind] if kind != "scan" else message.get(kind, "busy")
             if slot == "busy":
                 continue
             if slot is not None:
                 accept(c, remote, kind, slot)
-            job = claim(c, remote)
+            job = None if standby else claim(c, remote)
             if job:
                 jobs[kind] = job
+        if remote["role"] != "shared":
+            # Older site services ignore this key and keep working.
+            jobs["role"] = remote["role"]
         return jobs
 
 
