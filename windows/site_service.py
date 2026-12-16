@@ -167,6 +167,29 @@ def state(root, value):
         logging.getLogger(__name__).warning("Unable to update the local status.")
 
 
+def resume(root=SETTINGS):
+    """Restore a saved profile after an MSI upgrade, without new credentials.
+
+    A major upgrade removes and re-registers the service, which drops its
+    unrestricted service SID and leaves it stopped. Earlier releases also did
+    not grant interactive users read access to the status token. Runs as
+    LocalSystem from the installer and does nothing on a fresh install.
+    """
+    if not (root / PROFILE).is_file():
+        return False
+    import win32serviceutil as scm
+
+    sid = service_identity()
+    updates_folder(root, sid)
+    status = root / "status"
+    status.write_text("connecting", encoding="ascii")
+    secure(status, sid, "FW")
+    if scm.QueryServiceStatus(SERVICE)[1] == win32service.SERVICE_STOPPED:
+        scm.StartService(SERVICE)
+        scm.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 25)
+    return True
+
+
 async def work(root):
     import connector_runtime
 
@@ -237,6 +260,12 @@ def main():
     elif sys.argv[1:] == ["--foreground"]:
         # Diagnostic run of exactly the installed profile, without SCM.
         asyncio.run(work(SETTINGS))
+    elif sys.argv[1:] == ["--resume"]:
+        # Installer custom action. Exit codes only, never details or secrets.
+        try:
+            resume()
+        except Exception:  # noqa: BLE001 - an upgrade must not roll back on a site fault
+            raise SystemExit(1) from None
     elif sys.argv[1:] == ["--tray"]:
         from site_tray import run
 

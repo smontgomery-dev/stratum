@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–026. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Resume a paired Windows site after an MSI upgrade and test 0.1.0 → 0.2.1 on a runner
+
+- Branch `claude/codex-continue` · base `bf9680a` (Codex `codex/features-next`) · tip is the commit adding this entry.
+- API and data — MSI 0.2.1. A deferred, elevated, non-fatal `ResumeSite` custom action runs `StratumConnector.exe --resume` on install and repair (never on removal). With a saved profile it restores the unrestricted service SID that a major upgrade drops, recreates the protected `updates` folder, grants interactive users read on `status` only and starts the service. Without a profile it does nothing, so fresh installs still wait for Save & connect. No API, database, wire protocol or device command changes.
+- Migrations — None. Next free 027.
+- Checks — Ruff check and format. New `upgrade` job in the Windows workflow builds MSI 0.1.0 from `c88a5c2` and this MSI, pairs 0.1.0 with its own code against a loopback hub, upgrades in place, then checks profile kept, SID type unrestricted, service running, status reaches connected, Startup tray shortcut present, and a freshly created standard user can read `status` but not `connection.json`, `key.pem` or `cert.pem`. The `verify` job now runs the same standard-user check after a clean install. Runner result is recorded in the next entry.
+- Next — Codex's tray items are covered by the runner. Physical site rollout and code signing remain.
+- Watch — `windows/verify_install.py` creates and deletes a local user, so it still refuses to run outside a GitHub-hosted runner. Tray helpers left running during an upgrade hold the exe open and can force a reboot.
+
 ## 2026-12-16 · Codex · Polish Windows connector settings and add a live Stratum tray icon
 
 - Branch `codex/features-next` · base `c88a5c2` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Polish Windows connector settings and add a live Stratum tray icon" -- CHANGELOG-AGENTS.md`).

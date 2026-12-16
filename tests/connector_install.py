@@ -227,6 +227,12 @@ with db.engine.begin() as c:
         )
         hub = start(central, backend, "connector_hub.py")
         wait_for(online)
+        if installed_service and agent.upgrade():
+            # The MSI upgrade stops the service. It must return on its own.
+            wait_for(lambda: (code.parent / "status").read_text() == "connected")
+            wait_for(online)
+            agent.check_user()
+            print("Upgraded Windows connector reconnected without Save & connect.")
         assert not (edge / "state").exists()
         api.post("/connectors/" + pair["id"] + "/revoke", json={}).raise_for_status()
         if windows or installed_service:

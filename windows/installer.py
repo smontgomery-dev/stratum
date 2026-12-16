@@ -7,7 +7,7 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
@@ -133,6 +133,10 @@ def package(payload, destination):
     m.add_data(
         db, "AdminUISequence", [row for row in sequence.AdminUISequence if row[2] > 0]
     )
+    # Deferred, elevated and non-fatal: restart a saved site after an upgrade.
+    # 18 runs an installed file, 0x40 ignores its exit code, 0x400 defers it
+    # into the script and 0x800 runs it as LocalSystem.
+    execute.append(("ResumeSite", "NOT REMOVE", 6590))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,
@@ -255,6 +259,11 @@ def package(payload, destination):
     )
     # Stop before replacing files, and stop and remove on uninstall. The menu
     # starts the service after provisioning. Later boots use automatic startup.
+    m.add_data(
+        db,
+        "CustomAction",
+        [("ResumeSite", 18 | 0x40 | 0x400 | 0x800, "F" + key(Path(EXE)), "--resume")],
+    )
     m.add_data(db, "ServiceControl", [("Agent", SERVICE, 0xA2, None, 1, "ServiceHost")])
     cab.commit(db)
     db.Commit()

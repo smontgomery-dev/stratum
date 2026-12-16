@@ -1,18 +1,36 @@
 """Exercise the real Windows service only on a fresh hosted Windows runner."""
 
 import os
+import secrets
 import subprocess
 import sys
 from pathlib import Path
 
 import pywintypes
 import site_menu
+import win32con
+import win32net
+import win32netcon
+import win32security
 import win32service
 import win32serviceutil as scm
 from site_service import SERVICE
+from site_status import STATES
 
 ROOT = Path(__file__).resolve().parents[1]
 MSI = ROOT / "dist" / "Stratum-Site-Connector-x64.msi"
+# Optional checkout of an earlier release whose MSI is installed first and upgraded.
+PREVIOUS = os.getenv("STRATUM_PREVIOUS")
+TRAY_LINK = (
+    Path(os.environ.get("ProgramData", r"C:\ProgramData"))
+    / "Microsoft/Windows/Start Menu/Programs/StartUp/Stratum Connector Tray.lnk"
+)
+PAIR_WITH = """import sys
+from pathlib import Path
+sys.path[:0] = [sys.argv[1] + "/windows", sys.argv[1]]
+import site_menu
+site_menu.apply(sys.argv[2], "192.0.2.0/25", Path(sys.argv[3]), Path(sys.argv[3], "pairing-code").read_text(), False, Path(sys.argv[4]))
+"""
 
 
 def absent():
@@ -25,10 +43,10 @@ def absent():
     raise RuntimeError("Unexpected existing connector service.")
 
 
-def install(action):
-    log = ROOT / ("msi-" + action + ".log")
+def install(action, msi=MSI, label=""):
+    log = ROOT / ("msi-" + action + label + ".log")
     process = subprocess.run(
-        ["msiexec.exe", "/" + action, str(MSI), "/qn", "/norestart", "/L*v", str(log)],
+        ["msiexec.exe", "/" + action, str(msi), "/qn", "/norestart", "/L*v", str(log)],
         timeout=100,
         check=False,
     )
@@ -50,6 +68,9 @@ def install(action):
                 "installation completed",
                 "installation failed",
                 "skipping action: install",
+                "action start",
+                "resumesite",
+                "removeexistingproducts",
                 "return value 3",
             )
         ):
@@ -57,26 +78,125 @@ def install(action):
     process.check_returncode()
 
 
-class Installed:
-    def __init__(self, source, host):
-        mgr = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
-        handle = win32service.OpenService(
-            mgr, SERVICE, win32service.SERVICE_QUERY_CONFIG
+def registered():
+    """Return the service executable and SID type after checking its registration."""
+    mgr = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+    handle = win32service.OpenService(mgr, SERVICE, win32service.SERVICE_QUERY_CONFIG)
+    try:
+        config = win32service.QueryServiceConfig(handle)
+        sid_type = win32service.QueryServiceConfig2(
+            handle, win32service.SERVICE_CONFIG_SERVICE_SID_INFO
+        )
+    finally:
+        win32service.CloseServiceHandle(handle)
+        win32service.CloseServiceHandle(mgr)
+    assert config[1] == win32service.SERVICE_AUTO_START
+    assert config[7].lower() == r"nt authority\localservice"
+    assert config[3].endswith("--service")
+    exe = Path(config[3].removesuffix("--service").strip().strip('"'))
+    assert exe.is_file()
+    return exe, sid_type
+
+
+def standard_user(settings):
+    """Read the site folder as a fresh standard interactive user.
+
+    Returns the status token, or None if it was denied, and the secret files
+    that were readable (which must always be none).
+    """
+    name = "stratum-" + secrets.token_hex(4)
+    password = "Aa1!" + secrets.token_urlsafe(18)
+    win32net.NetUserAdd(
+        None,
+        1,
+        {
+            "name": name,
+            "password": password,
+            "priv": win32netcon.USER_PRIV_USER,
+            "flags": win32netcon.UF_SCRIPT | win32netcon.UF_DONT_EXPIRE_PASSWD,
+        },
+    )
+    try:
+        token = win32security.LogonUser(
+            name,
+            ".",
+            password,
+            win32con.LOGON32_LOGON_INTERACTIVE,
+            win32con.LOGON32_PROVIDER_DEFAULT,
         )
         try:
-            config = win32service.QueryServiceConfig(handle)
+            win32security.ImpersonateLoggedOnUser(token)
+            try:
+                try:
+                    code = (settings / "status").read_text(encoding="ascii")
+                except PermissionError:
+                    code = None
+                leaked = []
+                for secret in ("connection.json", "key.pem", "cert.pem"):
+                    try:
+                        (settings / secret).read_bytes()
+                        leaked.append(secret)
+                    except PermissionError:
+                        pass
+            finally:
+                win32security.RevertToSelf()
         finally:
-            win32service.CloseServiceHandle(handle)
-            win32service.CloseServiceHandle(mgr)
-        assert config[1] == win32service.SERVICE_AUTO_START
-        assert config[7].lower() == r"nt authority\localservice"
-        assert config[3].endswith("--service")
-        exe = Path(config[3].removesuffix("--service").strip().strip('"'))
-        assert exe.is_file()
+            token.Close()
+    finally:
+        win32net.NetUserDel(None, name)
+    return code, leaked
+
+
+class Installed:
+    def __init__(self, source, host):
+        exe, _ = registered()
         self.settings = exe.parent / "Site"
         assert not self.settings.exists()
-        code = (source / "pairing-code").read_text()
-        site_menu.apply(host, "192.0.2.0/25", source, code, False, self.settings)
+        if PREVIOUS:
+            # Pair with the earlier release's own code so its profile is genuine.
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    PAIR_WITH,
+                    PREVIOUS,
+                    host,
+                    str(source),
+                    str(self.settings),
+                ],
+                check=True,
+                timeout=120,
+            )
+        else:
+            code = (source / "pairing-code").read_text()
+            site_menu.apply(host, "192.0.2.0/25", source, code, False, self.settings)
+            self.check_user()
+
+    def check_user(self):
+        code, leaked = standard_user(self.settings)
+        assert leaked == [], leaked
+        assert code in STATES, code
+        assert TRAY_LINK.is_file()
+        print("Standard user read status", repr(code), "and no site secrets.")
+
+    def upgrade(self):
+        """Install this build over the paired earlier release and check it resumes."""
+        if not PREVIOUS:
+            return False
+        code, leaked = standard_user(self.settings)
+        assert leaked == [], leaked
+        print("Earlier release status readable by a standard user:", code is not None)
+        before = (self.settings / "connection.json").read_bytes()
+        install("i", MSI, "-upgrade")
+        exe, sid_type = registered()
+        assert exe.parent / "Site" == self.settings
+        assert sid_type == win32service.SERVICE_SID_TYPE_UNRESTRICTED, sid_type
+        assert (self.settings / "connection.json").read_bytes() == before
+        assert site_menu.running() == win32service.SERVICE_RUNNING
+        print(
+            "Upgrade kept the profile, restored the service SID and restarted the service."
+        )
+        return True
 
     def poll(self):
         return None if site_menu.running() == win32service.SERVICE_RUNNING else 1
@@ -96,7 +216,11 @@ def main():
     from connector_install import main as smoke
 
     absent()
-    install("i")
+    if PREVIOUS:
+        previous = Path(PREVIOUS) / "dist" / "Stratum-Site-Connector-x64.msi"
+        install("i", previous, "-previous")
+    else:
+        install("i")
     try:
         print(
             "Service executable present:",
