@@ -1,0 +1,145 @@
+// Operations pages use the same organization and site selection as inventory.
+const operationsPages = Object.create(null);
+let operationEpoch=0;
+async function showOperation(){
+  const id=++operationEpoch, key=page, site=$('site').value;
+  const root=$(key==='wizards'?'plan-history':'operations-view');
+  const current=()=>id===operationEpoch && page===key && $('site').value===site;
+  const scope=JSON.stringify([key,tenant,site]);
+  if(root.dataset.scope!==scope){ root.dataset.scope=scope; root.replaceChildren() }
+  try {await operationsPages[key](root,current)}
+  catch(error){if(current()) root.textContent=error.message}
+}
+const opUI=(()=>{
+  const esc=escapeText;
+  const options=(list,value)=>list.map(item=>{
+    const [key,label]=Array.isArray(item)?item:[item,item];
+    return `<option value="${esc(key)}" ${value===key?'selected':''}>${esc(label)}</option>`
+  }).join('');
+  const field=(name,label,items=null,value='',optional=false)=>`<label>${esc(label)}${items?
+    `<select name="${name}" ${optional?'':'required'}>${options(items,value)}</select>`:
+    `<input maxlength="160" name="${name}" value="${esc(value)}" ${optional?'':'required'}>`}</label>`;
+  const action=(label,primary=false)=>`<button type="submit" class="${primary?'primary':''}">${label}</button>`;
+  const panel=(title,html,submit)=>{
+    const dialog=$('guide'), form=$('guide-form');
+    $('guide-title').textContent=title;
+    form.innerHTML=html+'<div role="alert"></div>';
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const btn=event.submitter, message=form.querySelector('[role=alert]');
+      if(btn)btn.disabled=true;
+      try{await submit?.(Object.fromEntries(new FormData(form)),form)}
+      catch(error){message.textContent=error.message}
+      finally{if(btn)btn.disabled=false}
+    };
+    if(!dialog.open)dialog.showModal();
+    dialog.scrollTop=0;
+    return form;
+  };
+  return {esc,options,field,action,panel};
+})();
+const startWorkflow=(()=>{
+  const {esc,field,action,panel}=opUI;
+  const catalog={
+    vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
+    wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers.'],
+    profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
+    neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.'],
+    lacp:['switch','Port-channel / LACP','Check member links and plan both ends of a bundle.'],
+    firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
+    bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.']
+  };
+  for(const [kind,[glyph,title,summary]] of Object.entries(catalog)){
+    const b=document.createElement('button');
+    b.innerHTML=icon(glyph)+'<b>'+title+'</b><span>'+summary+'</span>';
+    b.dataset.workflow=kind;
+    b.onclick=()=>start(kind);
+    $('wizard-grid').append(b);
+  }
+  function diff(plan){
+    return `<div class="vpc-risk">${esc(plan.risk)}</div>`+plan.devices.map(d=>{
+      let commands='';
+      if(plan.intent.kind==='neighbors'){
+        const ports=plan.intent.members[d.id];
+        commands=(ports.length?ports:['']).map(scope=>{
+          if(scope && !/^[A-Za-z][\w./:-]+$/.test(scope))return 'Verify interface name';
+          return buildPlan(d.platform==='nxos','Neighbor discovery','',{...plan.intent.fields,scope}).join('\n');
+        }).join('\n');
+      }
+      return `<article><b>${esc(d.name)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${commands?'<pre>'+esc(commands)+'</pre>':''}<span>Rollback · ${esc(d.rollback)}</span></article>`
+    }).join('');
+  }
+  operationsPages.wizards=async(root,current)=>{
+    $('wizard-grid').querySelector('[data-workflow=bootstrap]').hidden=!!currentUser.scope||!admin;
+    const history=preview()?[]:await api('change-plans');
+    if(!current())return;
+    const rows=history.filter(r=>!$('site').value||r.site===$('site').value);
+    const html=rows.length?'<h2>Recent approvals</h2>'+rows.map(r=>`<details><summary>${esc(catalog[r.kind][1])} · ${esc(r.site)} · ${esc(r.actor)} · ${date(r.stamp)} · ${esc(r.state)}</summary>${diff(r.plan)}</details>`).join(''):'';
+    if(root.source!==html){root.innerHTML=html;root.source=html}
+  };
+  function start(kind,preset={}){
+    const title=catalog[kind][1],all=kind==='vlan',bootstrap=kind==='bootstrap';
+    const x={kind,site:preset.site||$('site').value,members:{},fields:preset.fields||{}};
+    const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
+    const back='<button type="button" data-back>Back</button>';
+    const controls=text=>'<footer>'+back+action(text,true)+'</footer>';
+    function scope(){
+      const form=panel(title,heading(1,'Choose scope')+(bootstrap?field('site','New site name',null,x.site):field('site','Site',locations.map(s=>s.name),x.site))+
+        '<div id="guide-devices"></div><footer>'+action('Continue',true)+'</footer>',({site})=>{
+        x.site=site;
+        x.members={};
+        for(const box of form.querySelectorAll('article')){
+          if(box.querySelector('input').checked)x.members[box.dataset.id]=Array.from(box.querySelector('select')?.selectedOptions||[],o=>o.value)
+        }
+        if(!bootstrap&&!Object.keys(x.members).length)throw Error('Choose a device.');
+        details()
+      });
+      function list(){
+        if(bootstrap)return;
+        const rows=devices.filter(d=>d.site===form.elements.site.value&&isController(d)===(kind==='wireless')&&(!preset.platform||d.platform===preset.platform));
+        $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
+          `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.platform?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
+          ${['profile','lacp','neighbors','vlan'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
+      }
+      form.elements.site.onchange=list;list()
+    }
+    function details(){
+      const input=(key,label,items=null,def='',optional=false)=>field(key,label,items,x.fields[key]??def,optional);
+      const vlan=input('vlan','VLAN ID · 1–4094');
+      const fields={
+        vlan:vlan+input('name','VLAN name · optional',null,'',true)+input('svi','SVI IPv4 / prefix · optional',null,'',true)+input('gateway','Gateway switch',[['','None'],...devices.filter(d=>x.members[d.id]).map(d=>[d.id,d.name])],'',true),
+        profile:input('mode','Mode',['Access','Voice'])+vlan+input('description','Description · optional',null,'',true)+input('fast','PortFast',['Leave unchanged','Enable']),
+        lacp:input('channel','Port-channel ID',null,'10'),
+        neighbors:input('protocols','Advertise',['LLDP','LLDP and CDP']),
+        wireless:input('ssid','SSID')+vlan+input('group','AP group'),
+        firmware:input('version','Target version')+input('batch','Devices per wave',null,'1'),
+        bootstrap:input('location','Location',null,'',true)+input('networks','Site subnets · comma separated')
+      };
+      panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{
+        x.fields=values;
+        if(preview())throw Error('Sign in to validate against a current poll.');
+        const plan=await api('change-plans',x);
+        if(!$('guide').open)return;
+        panel(title,heading(3,'Validation passed')+`<p>${plan.devices.length} ${bootstrap?'site':'devices'} · ${esc(x.site)}</p><p>${esc(plan.risk)}</p>`+controls('Review plan'),()=>review(plan)).querySelector('[data-back]').onclick=details;
+      }).querySelector('[data-back]').onclick=scope
+    }
+    function review(plan){
+      const label=bootstrap?'Create site':'Approve rehearsal';
+      panel(title,heading(4,'ChangeGuard review')+diff(plan)+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+        if(!admin)return;
+        await api('change-plans',{...x,approve:plan.digest});
+        await sync();
+        if(!bootstrap)return panel(title,'<h3>Rehearsal saved</h3><p>Devices are unchanged. Review the plan and rollback instructions under Recent approvals.</p>');
+        const form=panel(title,'<h3>Site created</h3><p>Pair the connector, then open discovery to scan and adopt approved devices.</p><button type="button" id="guide-pair">1 · Pair connector</button>'+action('2 · Scan and adopt',true),async()=>{
+          await sync();
+          const s=locations.find(s=>s.name===x.site);
+          if(!s?.connected)throw Error('Connect the site connector first.');
+          $('guide').close();$('site').value=x.site;navigate('discovered');discovery.newScan()
+        });
+        form.querySelector('#guide-pair').onclick=()=>manageConnectors(locations.find(s=>s.name===x.site))
+      }).querySelector('[data-back]').onclick=details
+    }
+    scope()
+  }
+  return start;
+})();

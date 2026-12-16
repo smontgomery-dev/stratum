@@ -345,5 +345,5 @@ const discovery = (() => {
     const b = e.target.closest('[data-review]');
     if (b) review(b.dataset.site,b.dataset.review);
   });
-  return {candidates,ghosts,page,review,tabs,platformHint};
+  return {candidates,ghosts,page,review,tabs,platformHint,newScan};
 })();

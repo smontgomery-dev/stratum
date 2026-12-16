@@ -158,7 +158,7 @@
     $('vpc-changes').innerHTML=`<div class="vpc-risk"><b>High impact</b> · New peer link and trunk on four interfaces.
       ${plan.warnings.map(w=>'<div>'+value(w)+'</div>').join('')}</div>
       <div class="vpc-grid">${plan.peers.map(d=>`<div><strong>${value(d.name)}</strong>
-        <pre>${value(d.lines.join('\n'))}</pre></div>`).join('')}</div>
+        <pre>− No configured peer link\n+ ${value(d.lines.join('\n+ '))}</pre><small>Rollback · restore the approved baseline on both peers.</small></div>`).join('')}</div>
       ${plan.digest?`<details><summary>Review fingerprint</summary><code>${value(plan.digest)}</code></details>`:''}`;
     $('vpc-consent').textContent=plan.lab?'I verified both full candidates, backups, recovery access and the lab maintenance window.':
       'I reviewed both peers and the proposed changes.';

@@ -22,6 +22,8 @@
   <script defer src="./discovery.js"></script>
   <script defer src="./clients.js"></script>
   <script defer src="./settings.js"></script>
+  <link rel="stylesheet" href="./workflows.css">
+  <script defer src="./workflows.js"></script>
 </head>
 <body>
   <div id="access">
@@ -92,8 +94,8 @@
         <button data-page="wired" title="Wired clients"><i data-icon="ports"></i><span>Wired clients</span></button>
         <button data-page="interfaces" title="Interfaces"><i data-icon="ports"></i><span>Interfaces</span></button>
         <button data-page="routing" title="Routing"><i data-icon="routing"></i><span>Routing</span></button>
-        <button id="vpc-open" hidden title="vPC setup"><i data-icon="vpc"></i><span>vPC setup</span><small id="vpc-active" hidden></small></button>
-        <h3 class="admin">Operations</h3>
+        <h3>Operations</h3>
+        <button data-page="wizards" title="Wizards"><i data-icon="configure"></i><span>Wizards</span></button>
         <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
         <h3>Management</h3>
         <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
@@ -166,6 +168,13 @@
         <section id="wired-view" hidden></section>
         <section id="discovered-view" hidden></section>
         <section id="clients-view" hidden></section>
+        <section id="wizards-view" class="ops" hidden>
+          <h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>
+          <div class="op-grid" id="wizard-grid">
+            <button id="vpc-open" hidden><i data-icon="vpc"></i><b>vPC setup</b><span>Pair two Nexus switches with a 60-second rollback timer.</span><small id="vpc-active" hidden></small></button>
+          </div><div id="plan-history"></div>
+        </section>
+        <section id="operations-view" class="ops" hidden></section>
         <section id="noc-view" hidden></section>
         <section id="settings-view" hidden></section>
         <section class="panel" id="welcome" hidden>
@@ -510,6 +519,10 @@
       <div class="actions"><button id="config-back">Edit</button><button id="config-copy">Copy plan</button>
         <button id="config-open" class="primary">Open remote console</button></div>
     </div>
+  </dialog>
+  <dialog id="guide" class="ops" aria-labelledby="guide-title">
+    <div class="dialog-head"><h2 id="guide-title"></h2><button class="icon" data-close aria-label="Close workflow"><i data-icon="close"></i></button></div>
+    <form id="guide-form"></form>
   </dialog>
   <dialog id="vpc" aria-labelledby="vpc-title">
     <div class="dialog-head"><i data-icon="vpc"></i><h2 id="vpc-title">Guided vPC setup</h2>

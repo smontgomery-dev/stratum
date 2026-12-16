@@ -289,7 +289,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-close');
     await page.click('#switch-routes');
     await page.locator('#route-message').getByText(/No current routing snapshot/).waitFor();
-    await page.click('[data-page=dashboard]');
+    await page.click('[data-page=wizards]');
     await page.click('#vpc-open');
     await page.click('#vpc-next');
     for(const [i,el] of (await page.locator('#vpc-interfaces select').all()).entries())
@@ -783,7 +783,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-close');
     await page.click('#detail [data-close]');
     await page.setViewportSize({width:1376,height:816});
-    await page.click('[data-page=dashboard]');
+    await page.click('[data-page=wizards]');
     await page.click('#vpc-open');
     await page.waitForSelector('#vpc-pair:visible');
     await shot('vpc-setup');
@@ -822,6 +822,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#vpc-next');
     await page.locator('#vpc-result').getByText('Confirmed',{exact:true}).waitFor();
     await page.click('#vpc [data-close]');
+    await page.click('[data-page=dashboard]');
     await page.click('[data-device="3"]');
     await page.getByText('No interface data reported.').waitFor();
     await page.keyboard.press('Escape');

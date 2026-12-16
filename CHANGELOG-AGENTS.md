@@ -14,6 +14,14 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–014. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Guide scoped changes from Wizards through ChangeGuard
+
+- Branch `codex/features-next` · base `c13d406` · tip is the commit adding this entry (see `git log -1 -S "Guide scoped changes from Wizards through ChangeGuard" -- CHANGELOG-AGENTS.md`).
+- API and data — Moved vPC into Wizards. POST /change-plans validates seven workflows and rechecks the poll digest on admin approval. GET lists encrypted plans in scope. Bootstrap creates a site and links pairing, scan and adoption.
+- Migrations — 015 change_plans.
+- Checks — SQLite guard and PostgreSQL guard and asset tests passed. JS syntax passed.
+- Follow-up — New device workflows rehearse only. Existing vPC lab gate and rollback remain. Use the server for validation.
+
 ## 2026-12-16 · Codex · Merge installer and Settings with discovery
 
 - Branch `codex/features-next` · base `20baf92` · tip is the commit adding this entry (see `git log -1 -S "Merge installer and Settings with discovery" -- CHANGELOG-AGENTS.md`).

@@ -1,0 +1,287 @@
+"""ChangeGuard intent plans. Only the site record is mutable in this adapter."""
+
+import hashlib
+import json
+import os
+import uuid
+from ipaddress import ip_interface
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field, ValidationError
+
+import db
+from db import now, run, vault
+from tenancy import Site, audit, require_admin, save_site, scope
+
+
+class Intent(BaseModel, extra="forbid"):
+    kind: Literal[
+        "vlan", "wireless", "profile", "neighbors", "lacp", "firmware", "bootstrap"
+    ]
+    site: str = Field(min_length=1, max_length=80)
+    members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
+    fields: dict[str, str] = Field(max_length=10)
+    approve: str = ""
+
+
+def check(ok, reason):
+    if not ok:
+        raise HTTPException(422, reason)
+
+
+def preview(c, user, x):
+    k, f = x.kind, x.fields
+    if user["scope"] and user["scope"] != x.site:
+        raise HTTPException(404, "Site unavailable")
+    allowed = {
+        "vlan": "vlan name gateway svi",
+        "wireless": "ssid vlan group",
+        "profile": "vlan mode description fast",
+        "neighbors": "protocols",
+        "lacp": "channel",
+        "firmware": "version batch",
+        "bootstrap": "location networks",
+    }[k].split()
+    check(
+        all(
+            key in allowed and len(v) <= 160 and (not v or v.isprintable())
+            for key, v in f.items()
+        ),
+        "Check form values",
+    )
+
+    def need(key):
+        value = f.get(key, "").strip()
+        check(value, "Enter " + key)
+        return value
+
+    def number(key, limit):
+        v = need(key)
+        check(v.isdecimal() and 0 < int(v) <= limit, f"{key} must be 1–{limit}")
+        return int(v)
+
+    risks = {
+        "vlan": "Trunk changes can extend a broadcast domain. Check both ends and the allowed list.",
+        "wireless": "Check RF coverage, security policy and the upstream VLAN before advertising.",
+        "profile": "Users may disconnect. PortFast is for endpoint ports only.",
+        "neighbors": "Global discovery can advertise management details on untrusted links.",
+        "lacp": "Wrong cabling or mismatched members can interrupt both switches.",
+        "firmware": "Reboots interrupt forwarding. Verify the image, free space, redundancy and recovery access before each wave.",
+        "bootstrap": "Creates a site in this organization. Pairing, discovery and adoption require separate operator actions.",
+    }
+    plans = []
+    if k == "bootstrap":
+        require_admin(user, organization=True)
+        check(
+            x.site == x.site.strip()
+            and x.site
+            and not run(
+                c,
+                "SELECT 1 FROM sites WHERE tenant=:t AND name=:s",
+                t=user["tenant"],
+                s=x.site,
+            ).first(),
+            "Choose an unused site name",
+        )
+        try:
+            site = Site(name=x.site, **f)
+        except ValidationError:
+            raise HTTPException(422, "Check site name and CIDR ranges") from None
+        plans.append(
+            {
+                "name": x.site,
+                "before": "No site",
+                "after": f"Create site · {site.location} · {site.networks or 'No subnets'}",
+                "rollback": "Remove the empty site before pairing or adoption.",
+            }
+        )
+    else:
+        rows = run(
+            c,
+            "SELECT id,name,platform,latest FROM devices WHERE tenant=:t AND site=:s ORDER BY name",
+            t=user["tenant"],
+            s=x.site,
+        )
+        targets = {
+            r.id: r for r in rows if (r.platform == "c9800") == (k == "wireless")
+        }
+        if k != "vlan":
+            check(
+                x.members and x.members.keys() <= targets.keys(),
+                "Choose devices at this site",
+            )
+            targets = {i: r for i, r in targets.items() if i in x.members}
+        check(targets, "No matching devices")
+        if k == "lacp":
+            check(
+                len(targets) == 2 and len({len(v) for v in x.members.values()}) == 1,
+                "Choose two switches with equal member counts",
+            )
+        if k == "vlan" and f.get("svi"):
+            check(need("gateway") in targets, "Select one SVI owner")
+            try:
+                check(
+                    "/" in f["svi"] and ip_interface(f["svi"]).version == 4,
+                    "Use IPv4/prefix",
+                )
+            except ValueError:
+                raise HTTPException(422, "Use IPv4/prefix") from None
+        speeds = set()
+        for index, (uid, r) in enumerate(targets.items()):
+            d = json.loads(r.latest or "{}")
+            check(
+                d.get("status") == "online"
+                and now() - d.get("stamp", 0)
+                <= max(300, int(os.getenv("INTERVAL", "120")) * 2),
+                r.name + ": refresh the poll first",
+            )
+            ports = {p["port"]: p for p in d.get("ports") or []}
+            selected = x.members.get(uid, [])
+            check(
+                len(set(selected)) == len(selected) and set(selected) <= ports.keys(),
+                r.name + ": port inventory changed",
+            )
+
+            def uplink(p):
+                return (
+                    str(p.get("vlan")).lower() == "trunk"
+                    or p.get("mode") == "trunk"
+                    or p.get("uplink")
+                )
+
+            def describe(p):
+                return f"{p['port']} · VLAN {p.get('vlan') or '?'} · {p.get('description') or '—'}"
+
+            before = (
+                "\n".join(describe(ports[n]) for n in selected)
+                or "Current configuration unavailable"
+            )
+            undo = "Restore the pre-change configuration and verify link state."
+            if k in ("vlan", "wireless", "profile"):
+                vlan = number("vlan", 4094)
+            if k == "vlan":
+                trunk = [
+                    p for p in ports.values() if uplink(p) or p["port"] in selected
+                ]
+                before = "\n".join(map(describe, trunk)) or "No confirmed trunks"
+                after = f"Ensure VLAN {vlan} {f.get('name', '')}\nAllow on " + (
+                    ", ".join(p["port"] for p in trunk)
+                    or "no known trunks · verify uplinks"
+                )
+                if f.get("gateway") == uid and f.get("svi"):
+                    after += f"\nSVI {vlan} · {f['svi']}"
+                undo = "Revert only new trunk allowances and SVI changes. Remove the VLAN only if newly created."
+            elif k == "wireless":
+                check(len(need("ssid").encode()) <= 32, "SSID exceeds 32 bytes")
+                before = f"{d.get('model')} · current WLAN policy unknown"
+                after = f"SSID {need('ssid')} → VLAN {vlan} · AP group {need('group')}"
+                undo = "Detach the new policy and restore the original AP tags."
+            elif k in ("profile", "lacp"):
+                check(
+                    selected and all(not uplink(ports[n]) for n in selected),
+                    "Choose non-trunk ports on every switch",
+                )
+                if k == "profile":
+                    check(
+                        need("mode") in ("Access", "Voice")
+                        and need("fast") in ("Enable", "Leave unchanged"),
+                        "Check profile options",
+                    )
+                    after = f"{', '.join(selected)} · {f['mode']} VLAN {vlan} · PortFast {f['fast']} · {f.get('description') or 'Keep description'}"
+                else:
+                    speeds.update(str(ports[n].get("speed")) for n in selected)
+                    check(
+                        len(speeds) == 1
+                        and not speeds.intersection({"None", "", "unknown"}),
+                        "Verify matching member speeds",
+                    )
+                    after = f"LACP active · channel {number('channel', 4096)} · {', '.join(selected)}"
+                    undo = "Isolate members, restore both peers and verify spanning tree before reconnecting."
+            elif k == "neighbors":
+                check(
+                    need("protocols") in ("LLDP", "LLDP and CDP")
+                    and str(d.get("release", "")).startswith(
+                        {"nxos": "10.3", "iosxe": "17.12"}.get(
+                            r.platform, "unsupported-release"
+                        )
+                    ),
+                    "Requires Nexus 10.3 or Catalyst 17.12",
+                )
+                before = f"{len(d.get('neighbors') or [])} reported neighbors"
+                after = f"Enable {f['protocols']} globally · " + (
+                    ", ".join(selected) or "all default ports"
+                )
+                undo = "Restore previous global and interface discovery settings."
+            else:
+                check(
+                    d.get("release") and d.get("model"), r.name + ": missing inventory"
+                )
+                before = f"{d['model']} · {d['release']}"
+                after = f"Wave {index // number('batch', 100) + 1} · {need('version')} · validate reachability and neighbors before continuing"
+                undo = f"Stop the rollout and boot the verified {d['release']} image."
+            plans.append(
+                {
+                    "id": uid,
+                    "name": r.name,
+                    "platform": r.platform,
+                    "stamp": d["stamp"],
+                    "before": before,
+                    "after": after,
+                    "rollback": undo,
+                }
+            )
+    data = {
+        "devices": plans,
+        "risk": risks[k],
+        "intent": x.model_dump(exclude={"approve"}),
+    }
+    payload = json.dumps([user["tenant"], user["name"], data], sort_keys=True).encode()
+    return dict(data, digest=hashlib.sha256(payload).hexdigest())
+
+
+def guard(user, x):
+    with db.engine.begin() as c:
+        if x.approve:
+            require_admin(user)
+            run(
+                c,
+                "UPDATE devices SET due=due WHERE tenant=:t AND site=:s",
+                t=user["tenant"],
+                s=x.site,
+            )
+        plan = preview(c, user, x)
+        if not x.approve:
+            return plan
+        if x.approve != plan["digest"]:
+            raise HTTPException(409, "State changed. Validate again.")
+        if x.kind == "bootstrap":
+            save_site(c, user, Site(name=x.site, **x.fields))
+        uid = uuid.uuid4().hex
+        state = "created" if x.kind == "bootstrap" else "rehearsed"
+        run(
+            c,
+            "INSERT INTO change_plans VALUES(:id,:t,:s,:k,:a,:n,:p,:state)",
+            id=uid,
+            t=user["tenant"],
+            s=x.site,
+            k=x.kind,
+            a=user["name"],
+            n=now(),
+            p=vault().encrypt(json.dumps(plan).encode()).decode(),
+            state=state,
+        )
+        audit(c, user, "ChangeGuard " + state, x.kind + " " + uid, x.site)
+        return {"id": uid, "state": state}
+
+
+def history(user):
+    with db.engine.connect() as c:
+        return [
+            dict(r._mapping, plan=json.loads(vault().decrypt(r.plan.encode())))
+            for r in run(
+                c,
+                "SELECT * FROM change_plans WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY stamp DESC LIMIT 25",
+                **scope(user),
+            )
+        ]

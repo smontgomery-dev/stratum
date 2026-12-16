@@ -49,7 +49,7 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
+const titles = {wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
@@ -474,9 +474,13 @@ function render() {
   $('discovered-view').hidden=page!=='discovered';
   $('clients-view').hidden=page!=='clients';
   healthIndicator();
-  if (['noc','wired','health','diagram','settings','discovered','clients'].includes(page)) {
+  const operation = Object.hasOwn(operationsPages,page);
+  $('wizards-view').hidden=page!=='wizards';
+  $('operations-view').hidden=!operation || page==='wizards';
+  if (operation || ['noc','wired','health','diagram','settings','discovered','clients'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
+    if (operation) return showOperation();
     if (page==='noc') return monitor.noc();
     if (page==='wired') return monitor.clients($('wired-view'));
     if (page==='discovered') return discovery.page();
@@ -561,7 +565,7 @@ function routeHash() {
   const values = {wall:page==='noc' && $('shell').classList.contains('wall')?'1':'',org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : ''};
-  if (['routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
   const query = params.toString();

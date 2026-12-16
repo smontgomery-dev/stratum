@@ -23,6 +23,7 @@ import routing
 import tenancy as access
 import updates
 import vpc
+import workflows
 from db import digest, engine, init, now, run, vault
 from tenancy import Member, Organization, Site, audit, log, scope
 
@@ -98,6 +99,16 @@ def clients_script():
 @app.get("/operations.js", include_in_schema=False)
 def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
+
+
+@app.get("/workflows.js", include_in_schema=False)
+def workflow_script():
+    return FileResponse(ASSETS / "workflows.js", media_type="application/javascript")
+
+
+@app.get("/workflows.css", include_in_schema=False)
+def workflow_styles():
+    return FileResponse(ASSETS / "workflows.css", media_type="text/css")
 
 
 @app.get("/settings.js", include_in_schema=False)
@@ -935,3 +946,13 @@ async def invalid(request, exc):
         status_code=422,
         content={"detail": "Invalid field: " + str(exc.errors()[0]["loc"][-1])},
     )
+
+
+@app.post("/change-plans")
+def guard_plan(data: workflows.Intent, user: ScopedUser):
+    return workflows.guard(user, data)
+
+
+@app.get("/change-plans")
+def past_plans(user: ScopedUser):
+    return workflows.history(user)

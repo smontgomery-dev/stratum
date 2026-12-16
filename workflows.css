@@ -1,0 +1,29 @@
+.ops{line-height:1.55;min-width:0}
+.ops h2{margin:22px 0 6px;font-size:18px}
+.ops p,.ops span,.ops small{color:#a1afc2}
+.ops small{font-size:12px}
+.op-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:14px;margin:20px 0 32px}
+.ops article,.ops details,.op-grid button,.ops .op-box{background:#15181e;border:1px solid #2b3039;border-radius:12px;padding:18px;overflow-wrap:anywhere;min-width:0}
+.op-grid button{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;text-align:left;white-space:normal;height:auto;gap:7px;font-size:14px;line-height:1.5;padding:22px;transition:border-color .15s}
+.op-grid button:hover{border-color:#ff8733;background:#1d2026}
+.op-grid button svg{color:#ff8733;width:23px;height:23px;margin-bottom:8px}
+.op-grid b{font-size:16px}
+.ops summary{cursor:pointer}
+.ops details,.ops article{margin-top:10px}
+.ops form,.ops label{display:grid;gap:9px;min-width:0}
+.ops form{gap:15px}
+.ops label.inline,.ops footer,.ops .op-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ops footer{justify-content:flex-end;margin-top:8px}
+.ops select[multiple]{height:auto;margin-top:8px}
+.ops [role=alert],.ops .removed{color:#ffa19a}
+.ops .added{color:#62dfbc}
+.ops pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 Consolas,monospace}
+.ops input[type=checkbox]{width:16px;height:16px;accent-color:#ff7900}
+#guide{width:min(680px,96vw)}
+#guide-form{padding:24px}
+#guide h3{margin:0}
+#guide-form>*{min-width:0}
+.ops .op-scroll{overflow:auto;max-height:58vh}
+.ops table{width:100%;min-width:540px}
+.ops td,.ops th{text-align:left;padding:11px}
+.ops button[hidden]{display:none}

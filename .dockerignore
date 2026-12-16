@@ -17,6 +17,8 @@
 !discovery.js
 !clients.js
 !settings.js
+!workflows.js
+!workflows.css
 !vendor/
 !vendor/*.js
 !vendor/*.css
