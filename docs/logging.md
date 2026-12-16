@@ -8,6 +8,8 @@ Every Stratum service (api, worker, hub and site connectors) writes structured l
 |---|---|---|
 | Container output (stderr) | Every record at `STRATUM_LOG_LEVEL` and above | `docker compose logs api worker hub` (or `-f` to follow). One JSON object per line, or readable text with `STRATUM_LOG_FORMAT=text`. |
 | **System log** page (Operations → More) | Warnings, errors and the key events marked below, from all services | Platform administrators. Filter by level, category, time and text. Kept `STRATUM_EVENT_DAYS` (30) days. |
+| Journal folder (optional, Settings → Logging) | Every record at the chosen level | JSON lines in `stratum-api.jsonl`, `stratum-worker.jsonl` and `stratum-hub.jsonl`, rotated by size (default 50 MB, 10 files kept). The folder must be inside the state volume (`/state/logs` by default) or a root listed in `STRATUM_LOG_ROOTS`; to keep it on the host, mount a folder into the api, worker and hub containers and add its path there. |
+| External PostgreSQL (optional, Settings → Logging) | Every record at the chosen level | Written to a table (`stratum_events` by default, created if missing) with columns `ts, event_id, event, level, category, service, host, message, request_id, actor, tenant, fields (jsonb), error`. **TLS is required**: `verify-full` (default), `verify-ca` or `require`; host names only, and each connection is checked with `pg_stat_ssl` before writing. Password and CA certificate are stored encrypted with the installation key. Records are held (up to 20,000) and retried while the database is unreachable; outages are logged as 1802 and 1803. |
 | Your SIEM (optional) | Every record | `STRATUM_LOG_FORWARD=tls://siem.example.net:6514` ships RFC 5424 messages over TLS (RFC 5425, octet-counted). The certificate and host name are verified against the system store or `STRATUM_LOG_FORWARD_CA`; set `STRATUM_LOG_FORWARD_CERT` and `_KEY` for mutual TLS. `tcp://` and `udp://` work too, but log a `system.insecure_transport` warning. |
 
 A JSON record looks like this:
@@ -36,59 +38,81 @@ Fields whose names look like secrets (password, secret, token, cookie, authoriza
 | `STRATUM_EVENT_DAYS` | `30` | System log retention |
 | `STRATUM_LOG_FORWARD` | empty | `tls://host:6514`, `tcp://host:514` or `udp://host:514` |
 | `STRATUM_LOG_FORWARD_CA`, `_CERT`, `_KEY` | empty | Files inside the container for TLS forwarding |
+| `STRATUM_LOG_ROOTS` | empty | Extra folders (comma-separated, inside the containers) allowed as the journal folder |
 
-## Event types
+The journal folder, the PostgreSQL destination and the level they keep are chosen in **Settings → Logging** (platform administrators) and stored in the database. Use **Test** to write a test event (1804) to each destination before saving. Every service applies a saved change within 30 seconds, and the Services table shows whether each one is writing.
+
+## Event types and IDs
+
+Every event type has a permanent numeric **event ID** (like Windows event IDs) as well as a name. IDs are never reused or renumbered; new types only get new numbers. Each record carries both (`event_id` and `event`), so you can filter on `event_id=1201` in a SIEM, the journal files or the PostgreSQL table, and search the System log by ID.
+
+| Range | Area |
+|---|---|
+| 1000–1099 | Service lifecycle and configuration |
+| 1100–1199 | Console API |
+| 1200–1299 | Sign-in and accounts |
+| 1300–1399 | Audit (changes made in Stratum) |
+| 1400–1499 | Polling and connection tests |
+| 1500–1599 | Alerts |
+| 1600–1699 | Site connectors |
+| 1700–1799 | Syslog and SNMP trap intake |
+| 1800–1899 | Delivery of Stratum's own logs |
+| 9000 | Uncatalogued log lines |
 
 Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` calls use `app.log`. Rows marked "not stored" go to the container output only.
 
-| Event | Category | Level | Meaning |
-|---|---|---|---|
-| `alert.delivered` | alert | info | Alert delivered |
-| `alert.evaluation.failed` | alert | error | Alert evaluation failed |
-| `alert.failed` | alert | warning | Alert delivery failed |
-| `http.error` | api | error | Request failed with an internal error |
-| `http.request` | api | info | Request served | (not stored)
-| `http.slow` | api | warning | Slow request |
-| `audit.change` | audit | info | Configuration change in Stratum |
-| `auth.login.blocked` | auth | warning | Sign-in blocked after repeated failures |
-| `auth.login.failed` | auth | warning | Sign-in failed |
-| `auth.login.setup` | auth | info | Signed in, two-step setup required |
-| `auth.login.succeeded` | auth | info | Signed in |
-| `auth.logout` | auth | info | Signed out |
-| `auth.mfa.changed` | auth | info | Two-step sign-in changed |
-| `auth.password.changed` | auth | info | Password changed |
-| `auth.sessions.revoked` | auth | info | Sessions revoked |
-| `connector.connected` | connector | info | Site connector connected |
-| `connector.disconnected` | connector | info | Site connector disconnected |
-| `connector.enrolled` | connector | info | Site connector paired |
-| `connector.exchange.failed` | connector | error | Connector exchange failed |
-| `connector.link.down` | connector | warning | Hub link unavailable |
-| `connector.tunnel.unavailable` | connector | warning | Connector tunnel unavailable |
-| `connector.update.confirmed` | connector | info | Connector update confirmed |
-| `connector.update.rejected` | connector | warning | Connector update rejected |
-| `connector.update.staged` | connector | info | Connector update staged |
-| `check.failed` | poll | warning | Connection test worker error |
-| `poll.failed` | poll | warning | Device poll failed |
-| `poll.recovered` | poll | info | Device poll recovered |
-| `poll.worker.failed` | poll | error | Polling worker error |
-| `connector.link.certificate` | security | error | Hub certificate rejected |
-| `connector.rejected` | security | warning | Site connector rejected |
-| `http.rejected` | security | warning | Request rejected by origin or SSO check |
-| `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |
-| `system.insecure_transport` | security | warning | Unencrypted transport enabled |
-| `syslog.dropped` | syslog | warning | Syslog messages dropped |
-| `syslog.forwarded` | syslog | debug | Syslog batch received | (not stored)
-| `syslog.listener.failed` | syslog | error | Syslog listener could not start |
-| `syslog.listener.started` | syslog | info | Syslog listener started |
-| `syslog.rate_limited` | syslog | warning | Syslog sender rate limited |
-| `syslog.sender.unknown` | syslog | warning | Syslog from an unknown sender |
-| `syslog.store.failed` | syslog | error | Syslog messages could not be stored |
-| `app.log` | system | info | Application message |
-| `log.forward.failed` | system | warning | Log forwarding unavailable |
-| `system.config.warning` | system | warning | Configuration needs attention |
-| `system.database.unavailable` | system | error | Database unavailable |
-| `system.started` | system | info | Service started |
-| `system.stopped` | system | info | Service stopped |
-| `system.task.failed` | system | error | Background task failed |
+| ID | Event | Category | Level | Meaning |
+|---|---|---|---|---|
+| 1000 | `system.started` | system | info | Service started |
+| 1001 | `system.stopped` | system | info | Service stopped |
+| 1002 | `system.config.warning` | system | warning | Configuration needs attention |
+| 1003 | `system.insecure_transport` | security | warning | Unencrypted transport enabled |
+| 1004 | `system.task.failed` | system | error | Background task failed |
+| 1005 | `system.database.unavailable` | system | error | Database unavailable |
+| 1100 | `http.request` | api | info | Request served (not stored) |
+| 1101 | `http.slow` | api | warning | Slow request |
+| 1102 | `http.error` | api | error | Request failed with an internal error |
+| 1103 | `http.rejected` | security | warning | Request rejected by origin or SSO check |
+| 1200 | `auth.login.succeeded` | auth | info | Signed in |
+| 1201 | `auth.login.failed` | auth | warning | Sign-in failed |
+| 1202 | `auth.login.blocked` | auth | warning | Sign-in blocked after repeated failures |
+| 1203 | `auth.login.setup` | auth | info | Signed in, two-step setup required |
+| 1204 | `auth.logout` | auth | info | Signed out |
+| 1205 | `auth.mfa.changed` | auth | info | Two-step sign-in changed |
+| 1206 | `auth.password.changed` | auth | info | Password changed |
+| 1207 | `auth.sessions.revoked` | auth | info | Sessions revoked |
+| 1300 | `audit.change` | audit | info | Configuration change in Stratum |
+| 1400 | `poll.failed` | poll | warning | Device poll failed |
+| 1401 | `poll.recovered` | poll | info | Device poll recovered |
+| 1402 | `poll.worker.failed` | poll | error | Polling worker error |
+| 1403 | `check.failed` | poll | warning | Connection test worker error |
+| 1500 | `alert.delivered` | alert | info | Alert delivered |
+| 1501 | `alert.failed` | alert | warning | Alert delivery failed |
+| 1502 | `alert.evaluation.failed` | alert | error | Alert evaluation failed |
+| 1600 | `connector.connected` | connector | info | Site connector connected |
+| 1601 | `connector.disconnected` | connector | info | Site connector disconnected |
+| 1602 | `connector.rejected` | security | warning | Site connector rejected |
+| 1603 | `connector.enrolled` | connector | info | Site connector paired |
+| 1604 | `connector.exchange.failed` | connector | error | Connector exchange failed |
+| 1605 | `connector.link.down` | connector | warning | Hub link unavailable |
+| 1606 | `connector.link.certificate` | security | error | Hub certificate rejected |
+| 1607 | `connector.update.staged` | connector | info | Connector update staged |
+| 1608 | `connector.update.confirmed` | connector | info | Connector update confirmed |
+| 1609 | `connector.update.rejected` | connector | warning | Connector update rejected |
+| 1610 | `connector.tunnel.unavailable` | connector | warning | Connector tunnel unavailable |
+| 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
+| 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
+| 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |
+| 1703 | `syslog.sender.unknown` | syslog | warning | Syslog from an unknown sender |
+| 1704 | `syslog.rate_limited` | syslog | warning | Syslog sender rate limited |
+| 1705 | `syslog.dropped` | syslog | warning | Syslog messages dropped |
+| 1706 | `syslog.store.failed` | syslog | error | Syslog messages could not be stored |
+| 1707 | `syslog.forwarded` | syslog | debug | Syslog batch received (not stored) |
+| 1800 | `log.forward.failed` | logging | warning | Log forwarding unavailable |
+| 1801 | `log.destination.changed` | logging | info | Log destinations changed |
+| 1802 | `log.destination.failed` | logging | warning | Log destination unavailable |
+| 1803 | `log.destination.recovered` | logging | info | Log destination recovered |
+| 1804 | `log.destination.test` | logging | info | Log destination test |
+| 9000 | `app.log` | system | info | Application message |
 
 Sign-in and account events are produced from the audit trail, so every audited action also appears as `auth.*` or `audit.change` with the actor, site and subject. To add an event type, add it to `events.CATALOG` and call `events.emit("name", key=value)`; the catalog test checks names and categories.

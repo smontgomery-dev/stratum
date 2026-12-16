@@ -1760,3 +1760,11 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
 .totp-key {user-select:all;letter-spacing:.06em}
 .recovery-codes {background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:12px 16px;columns:2;font-size:13px;line-height:1.9;user-select:all}
 #mfa-step label {margin-top:16px}
+.log-results {list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}
+.log-results li {display:flex;gap:8px;color:var(--muted)}
+.log-results li.online b {color:var(--green)}
+.log-results li.error b {color:var(--red)}
+#log-settings textarea {width:100%;font:12px/1.4 Consolas,monospace}
+#log-settings .settings-form p {grid-column:1/-1;margin:0;color:var(--muted);font-size:12.5px}
+#log-settings label.inline {display:flex;flex-direction:row;align-items:center;gap:10px;grid-column:1/-1;color:var(--text)}
+#log-settings label.inline input {width:auto;margin:0}

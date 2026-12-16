@@ -14,7 +14,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–031 (030 on `claude/issues-dashboard`, 031 on `claude/syslog-logging`; `claude/vxlan-evpn-wizards` claims 032). Check every branch before claiming the next one.
+- Migration numbers in use: 001–033 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`). Check every branch before claiming the next one.
+
+## 2026-12-16 · Claude · Numeric event IDs and Settings → Logging (journal folder, external PostgreSQL over TLS)
+
+- Branch `claude/syslog-logging` · base `f3655b4` · tip is the commit adding this entry.
+- API and data — Every `events.CATALOG` entry now has a permanent numeric ID (`Event(id, category, level, summary)`; 1000 system, 1100 API, 1200 sign-in, 1300 audit, 1400 polling, 1500 alerts, 1600 connectors, 1700 syslog, 1800 log delivery, 9000 uncatalogued). Records carry `event_id`; text format shows it; `app_events.event_id`; System log searches by ID and lists the catalog. New events 1801–1804 (`log.destination.*`). New `log_destinations.py`: per-service `Manager` handler (added by `events.setup` when `database=True`) reloads `log_settings` every 30 s and writes to a journal folder (`stratum-<service>.jsonl`, size rotation, files 0640, folder must be inside the state root or `STRATUM_LOG_ROOTS`) and/or external PostgreSQL (TLS only: sslmode require/verify-ca/verify-full, host names only, `pg_stat_ssl` check on every connection, password and CA vault-encrypted, table created if missing, 20k records held and retried). `GET/POST /settings/logging`, `POST /settings/logging/test` (platform admins, audited as "Log destinations"). Settings page gains a **Logging** tab. compose passes `STRATUM_LOG_ROOTS`. SIEM forwarding (`STRATUM_LOG_FORWARD`) unchanged and shown read-only.
+- Migrations — 033: `app_events.event_id`, `log_settings`. Next free 034.
+- Checks — SQLite full suite 207 passed / 3 skipped. PostgreSQL 16 for test_log_destinations, test_events, test_syslog, test_app: 60 passed. New test_log_destinations.py: unique IDs within ranges and listed in docs/logging.md, folder confinement, rotation, settings API/validation/RBAC, a live service journaling events with IDs, and a real PostgreSQL 16 server with `ssl=on` and `hostssl` only: wrong CA refused, wrong password refused without echo, verify-full write and read back. Headless Chrome check of the Logging tab (test, save, service status). Not run: image build, helm.
+- Next — Helm/k8s: pass STRATUM_LOG_* and mount a log folder. Consider client-certificate auth for the PostgreSQL destination.
+- Watch — Never renumber an event ID; add new ones in the area's range. The connector has no database, so journal/PostgreSQL destinations apply to api, worker and hub only (connectors log to their container output).
 
 ## 2026-12-16 · Claude · Structured logging with event types, and syslog and SNMPv3 trap intake through site connectors
 
