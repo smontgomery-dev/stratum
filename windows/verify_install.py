@@ -100,6 +100,9 @@ def install(action, msi=MSI, label=""):
         print(len(kept), "files kept from the earlier install:", *kept[:5], sep="\n")
         target = Path(os.environ["ProgramFiles"]) / "Stratum Site Connector"
         print("Installed files:", sum(1 for f in target.rglob("*") if f.is_file()))
+        print(
+            "python312.dll present:", (target / "_internal" / "python312.dll").is_file()
+        )
         print("Startup message:", startup_message(target / "StratumConnector.exe"))
         subprocess.run(["tasklist", "/FI", "IMAGENAME eq msiexec.exe"], check=False)
         raise

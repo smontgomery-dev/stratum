@@ -96,6 +96,10 @@ def package(payload, destination):
             ("UpgradeCode", UPGRADE),
             ("ARPPRODUCTICON", "Stratum.ico"),
             ("SecureCustomProperties", "STRATUM_OLD;STRATUM_NEW"),
+            # Costing runs before the earlier release is removed, so files of
+            # equal version (python312.dll, the VC runtime) were skipped and
+            # then deleted with it. Always copy this release's private files.
+            ("REINSTALLMODE", "amus"),
         ],
     )
     m.add_data(
@@ -116,14 +120,11 @@ def package(payload, destination):
             )
         ],
     )
-    # Remove the earlier release in its own transaction before this one is
-    # costed and installed. Component GUIDs are stable per path, so removing it
-    # inside this script could take files this install had already counted.
     execute = [
         (
             name,
             condition,
-            {"RemoveExistingProducts": 1401, "LaunchConditions": 300}.get(name, seq),
+            {"RemoveExistingProducts": 1510, "LaunchConditions": 300}.get(name, seq),
         )
         for name, condition, seq in sequence.InstallExecuteSequence
     ]
