@@ -210,7 +210,8 @@ class Installed:
         assert exe.parent / "Site" == self.settings
         assert sid_type == win32service.SERVICE_SID_TYPE_UNRESTRICTED, sid_type
         assert (self.settings / "connection.json").read_bytes() == before
-        assert site_menu.running() == win32service.SERVICE_RUNNING
+        # The installer starts the service without waiting for it.
+        scm.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 25)
         print(
             "Upgrade kept the profile, restored the service SID and restarted the service."
         )

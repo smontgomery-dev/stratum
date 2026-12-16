@@ -133,10 +133,11 @@ def package(payload, destination):
     m.add_data(
         db, "AdminUISequence", [row for row in sequence.AdminUISequence if row[2] > 0]
     )
-    # Deferred, elevated and non-fatal: restart a saved site after an upgrade.
+    # Deferred, elevated and non-fatal: prepare the service SID and a saved
+    # site after InstallServices (5800) and before StartServices (5900).
     # 18 runs an installed file, 0x40 ignores its exit code, 0x400 defers it
     # into the script and 0x800 runs it as LocalSystem.
-    execute.append(("ResumeSite", "NOT REMOVE", 6590))
+    execute.append(("ResumeSite", "NOT REMOVE", 5850))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,
@@ -257,14 +258,23 @@ def package(payload, destination):
             )
         ],
     )
-    # Stop before replacing files, and stop and remove on uninstall. The menu
-    # starts the service after provisioning. Later boots use automatic startup.
+    # Stop before replacing files, and stop and remove on uninstall. Start after
+    # install without waiting: a paired site resumes after an upgrade, and with
+    # no saved profile the service stops again at once. The menu starts it after
+    # provisioning. Later boots use automatic startup.
     m.add_data(
         db,
         "CustomAction",
         [("ResumeSite", 18 | 0x40 | 0x400 | 0x800, "F" + key(Path(EXE)), "--resume")],
     )
-    m.add_data(db, "ServiceControl", [("Agent", SERVICE, 0xA2, None, 1, "ServiceHost")])
+    m.add_data(
+        db,
+        "ServiceControl",
+        [
+            ("Agent", SERVICE, 0xA2, None, 1, "ServiceHost"),
+            ("AgentStart", SERVICE, 0x1, None, 0, "ServiceHost"),
+        ],
+    )
     cab.commit(db)
     db.Commit()
     print("Built", destination)

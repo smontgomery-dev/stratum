@@ -41,7 +41,12 @@ def running():
 def stop():
     if running() != win32service.SERVICE_STOPPED:
         if running() != win32service.SERVICE_STOP_PENDING:
-            scm.StopService(SERVICE)
+            try:
+                scm.StopService(SERVICE)
+            except pywintypes.error as exc:
+                # An unpaired service started by the installer may exit first.
+                if exc.winerror != 1062:
+                    raise
         scm.WaitForServiceStatus(SERVICE, win32service.SERVICE_STOPPED, 25)
 
 

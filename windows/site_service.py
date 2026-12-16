@@ -168,25 +168,21 @@ def state(root, value):
 
 
 def resume(root=SETTINGS):
-    """Restore a saved profile after an MSI upgrade, without new credentials.
+    """Prepare the service and any saved profile before the installer starts it.
 
     A major upgrade removes and re-registers the service, which drops its
-    unrestricted service SID and leaves it stopped. Earlier releases also did
-    not grant interactive users read access to the status token. Runs as
-    LocalSystem from the installer and does nothing on a fresh install.
+    unrestricted service SID. Earlier releases also did not grant interactive
+    users read access to the status token. Runs as LocalSystem from the
+    installer, before StartServices. Without a saved profile the service exits
+    as soon as it starts, so fresh installs still wait for Save & connect.
     """
+    sid = service_identity()
     if not (root / PROFILE).is_file():
         return False
-    import win32serviceutil as scm
-
-    sid = service_identity()
     updates_folder(root, sid)
     status = root / "status"
     status.write_text("connecting", encoding="ascii")
     secure(status, sid, "FW")
-    if scm.QueryServiceStatus(SERVICE)[1] == win32service.SERVICE_STOPPED:
-        scm.StartService(SERVICE)
-        scm.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 25)
     return True
 
 
