@@ -79,20 +79,28 @@ def record(c, uid, release, text, t):
         digest = hashlib.sha256(config).hexdigest()
         previous = run(
             c,
-            "SELECT digest FROM config_versions WHERE device=:i ORDER BY stamp DESC LIMIT 1",
+            "SELECT digest FROM site_versions WHERE device=:i ORDER BY sequence_no DESC LIMIT 1",
             i=uid,
         ).scalar()
         outcome = "unchanged"
         if previous != digest:
+            version_id = uuid.uuid4().hex
             run(
                 c,
                 "INSERT INTO config_versions VALUES(:v,:i,:t,:h,:e,:r)",
-                v=uuid.uuid4().hex,
+                v=version_id,
                 i=uid,
                 t=t,
                 h=digest,
                 e=vault().encrypt(config).decode(),
                 r=release,
+            )
+            run(
+                c,
+                """INSERT INTO version_sites(version,tenant,site,sequence_no)
+                SELECT :v,tenant,site,COALESCE((SELECT MAX(sequence_no) FROM site_versions WHERE device=:i),0)+1 FROM devices WHERE id=:i""",
+                v=version_id,
+                i=uid,
             )
             outcome = "changed" if previous else "baseline"
             if previous:
@@ -109,7 +117,7 @@ def record(c, uid, release, text, t):
 
 def timeline(user, uid):
     with db.engine.connect() as c:
-        authorize(c, user, uid)
+        site = authorize(c, user, uid)
         job = (
             run(
                 c,
@@ -121,8 +129,9 @@ def timeline(user, uid):
         )
         versions = run(
             c,
-            "SELECT id,stamp,release,digest FROM config_versions WHERE device=:i ORDER BY stamp DESC",
+            "SELECT id,stamp,release,digest FROM site_versions WHERE device=:i AND site=:s ORDER BY sequence_no DESC",
             i=uid,
+            s=site,
         )
         return {
             "schedule": dict(job or {}),
@@ -135,8 +144,9 @@ def version(user, uid, vid):
         site = authorize(c, user, uid)
         encrypted = run(
             c,
-            "SELECT encrypted FROM config_versions WHERE device=:i AND id=:v",
+            "SELECT encrypted FROM site_versions WHERE device=:i AND id=:v AND site=:s",
             i=uid,
+            s=site,
             v=vid,
         ).scalar()
         if not encrypted:

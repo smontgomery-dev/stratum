@@ -73,7 +73,7 @@ def report(user):
             c,
             """SELECT d.name,d.site,v.stamp,v.encrypted,j.outcome FROM devices d
             LEFT JOIN backup_jobs j ON j.device=d.id
-            LEFT JOIN config_versions v ON v.id=(SELECT id FROM config_versions WHERE device=d.id ORDER BY stamp DESC LIMIT 1)
+            LEFT JOIN site_versions v ON v.id=(SELECT id FROM site_versions WHERE device=d.id ORDER BY sequence_no DESC LIMIT 1)
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope) ORDER BY d.site,d.name""",
             **scope(user),
         ):

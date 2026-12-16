@@ -297,7 +297,7 @@ const monitor = (() => {
       if (start>=hits.length) start=0;
       field.dataset.start=start;
       const batch=hits.slice(start,start+size);
-      if (!batch.length) list.innerHTML=`<p class="discovery-note">${reporting ? 'No matching addresses.' : 'No current reports. Check Catalyst IOS XE 17.12 and RESTCONF access.'}</p>`;
+      if (!batch.length) list.innerHTML=`<p class="discovery-note">${reporting ? 'No matching addresses.' : 'No current reports. Check the release, table permissions and collector access.'}</p>`;
       else if (map) list.innerHTML=batch.map(({d,entry:e,why})=>`<button ${link(d,e.port)} title="${esc(why.reason)}">
           <strong>${esc(e.mac)}</strong><span>${esc(d.name)} · ${esc(shortPort(e.port))}</span>
           <small>${esc([e.name,e.ip].filter(Boolean).join(' · ') || why.label)} · VLAN ${esc(e.vlan)}</small></button>`).join('');

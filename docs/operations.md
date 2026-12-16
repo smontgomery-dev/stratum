@@ -27,3 +27,23 @@ Set STRATUM_ALERT_ROUTES on the polling worker via a secret. The JSON keys are o
 ```
 
 Email requires STARTTLS. Add user and password to the email object for authenticated SMTP. Teams uses an Adaptive Card workflow. Keep HTTP client debug logging disabled. Only enable channels provisioned for that site. Missing destinations retry up to five attempts. Webhooks can deduplicate by event ID. Disabling a channel cancels queued deliveries. A port must first be observed up for a down transition. Config changes require scheduled backups.
+
+## Multivendor wired discovery
+
+The existing poll adds read-only observations on the releases below. Connector sites collect locally. Update the connector as well as the central installation. No new discovery endpoint or database is required.
+
+| Platform | Collection and vendor references |
+| --- | --- |
+| Nexus 10.3(x) | NX-API JSON for [LLDP](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/system-management/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-103x/m-configuring-lldp-10x.html), [CDP](https://spg.xgslb-v3.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/system-management/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-103x/m-configuring-cdp.html), [dynamic forwarding entries](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/command-reference/show/b_n9k_show_commands_103x/m_m_showcmds.html) and [IPv4 ARP](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide-release-103x/m-n9k-configuring-ipv4-93x.html) |
+| Arista EOS 4.30–4.35 | eAPI JSON for [LLDP](https://www.arista.com/en/um-eos/eos-link-layer-discovery-protocol?searchword=eos+lldp%2F1000), [MAC addresses](https://www.arista.com/assets/data/pdf/user-manual/EOS-User-Manual.pdf#page=2273) and [ARP](https://www.arista.com/assets/data/pdf/user-manual/EOS-User-Manual.pdf#page=1744) |
+| Junos 21–24 R releases | HTTPS RPCs for [LLDP](https://www.juniper.net/documentation/us/en/software/junos-pyez/junos-pyez-developer/junos-pyez-developer.pdf#page=210), [Ethernet switching and ARP tables](https://www.juniper.net/documentation/us/en/software/junos-pyez/junos-pyez-developer/junos-pyez-developer.pdf#page=209) |
+| SONiC 202405 | SSH exec for [show lldp table, show mac and show arp](https://raw.githubusercontent.com/sonic-net/sonic-utilities/202405/doc/Command-Reference.md) |
+| Dell OS10 10.5 | SSH exec for [LLDP neighbors](https://dl.dell.com/manuals/common/SmartFabricOS-10-5-0-UG-en-us.pdf#page=387), [MAC table](https://dl.dell.com/topicspdf/dell-emc-smartfabric-os10_Users-Guide16_en-us.pdf#page=597) and [IPv4 ARP](https://www.dell.com/support/manuals/en-us/smartfabric-os10-emp-partner/smartfabric-os-user-guide-10-5-5/show-ip-arp?guid=guid-018bbe25-ed6a-48af-9ca1-32e907804208&lang=en-us) |
+
+For SONiC and OS10, pin the SSH host key in DEVICE_KNOWN_HOSTS on the polling worker or site connector. The account needs permission for these three commands. Without host trust, RESTCONF inventory continues and the optional tables stay unavailable. CDP is collected on supported Cisco platforms. Other adapters use LLDP.
+
+The poller joins forwarding entries only to recognized inventory interfaces. The private report is available to administrators through the existing Wired clients and port views. Matching requires a unicast MAC and a numeric VLAN. An IP is displayed only for one matching ARP address. Junos IRB unit numbers are treated as VLAN IDs, so verify that convention before relying on the IP match. No inference is made from an ambiguous address or a missing table. A port can report several downstream clients. An observation alone does not establish physical attachment.
+
+Vendor command documentation and synthetic replies cannot establish support for every hardware SKU, JSON field layout or maintenance release. Check each target image with sanitized fixtures before deploying. The additional reads share a five-second budget. Profile gaps and access failures leave optional values unavailable and do not overwrite a successful interface poll.
+
+Moving a device to another site resets its backup schedule and current poll. Configuration history stays bound to the capture site. Run a new capture at the destination.

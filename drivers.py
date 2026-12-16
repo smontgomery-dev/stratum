@@ -6,7 +6,7 @@ import os
 import re
 import ssl
 from pathlib import Path
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 import asyncssh
 import httpx
@@ -1267,6 +1267,378 @@ class RoutingMonitor(HttpsMonitor):
         return report
 
 
+class DiscoveryMonitor(HttpsMonitor):
+    """Supplemental tables. Unknown releases and unavailable tables remain unknown."""
+
+    PROFILES: ClassVar[dict[str, tuple[str, dict[str, str]]]] = {
+        "nxos": (
+            r"10\.3\(",
+            {
+                "lldp": "show lldp neighbors detail",
+                "cdp": "show cdp neighbors detail",
+                "mac": "show mac address-table",
+                "arp": "show ip arp",
+            },
+        ),
+        "eos": (
+            r"4\.3[0-5]\.",
+            {
+                "lldp": "show lldp neighbors",
+                "mac": "show mac address-table",
+                "arp": "show ip arp",
+            },
+        ),
+        "junos": (
+            r"2[1-4]\.[1-4]R",
+            {
+                "lldp": "get-lldp-neighbors-information",
+                "mac": "get-ethernet-switching-table-information",
+                "arp": "get-arp-table-information",
+            },
+        ),
+        "os10": (
+            r"10\.5\.",
+            {
+                "lldp": "show lldp neighbors",
+                "mac": "show mac address-table",
+                "arp": "show ip arp",
+            },
+        ),
+        "sonic": (
+            r"(?:SONiC[.-])?202405",
+            {"lldp": "show lldp table", "mac": "show mac", "arp": "show arp"},
+        ),
+    }
+
+    def __init__(self, platform, result, transport=None):
+        super().__init__(transport)
+        self.platform = platform
+        pattern, commands = self.PROFILES[platform]
+        self.commands = (
+            commands if re.match(pattern, str(result.get("release"))) else {}
+        )
+        self.names = {
+            self.alias(p["port"]): p["port"] for p in result.get("ports") or []
+        }
+
+    @staticmethod
+    def alias(name):
+        name = re.sub(r"\.\d+$", "", str(name).strip().lower())
+        return re.sub(
+            r"^(ethernet|port-channel)",
+            lambda m: "eth" if m[1] == "ethernet" else "po",
+            name,
+        )
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        tables: dict = {}
+        if not self.commands or not permitted(address):
+            return self.normalize(tables)
+        try:
+            async with asyncio.timeout(5):
+                if self.platform in ("sonic", "os10"):
+                    hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+                    if not hosts or not Path(hosts).is_file():
+                        return self.normalize(tables)
+                    async with asyncssh.connect(
+                        address,
+                        username=username,
+                        password=password,
+                        known_hosts=hosts,
+                        config=None,
+                        agent_path=None,
+                        client_keys=None,
+                        preferred_auth="password",
+                        login_timeout=4,
+                    ) as session:
+                        for key, cmd in self.commands.items():
+                            async with session.create_process(
+                                cmd, encoding="utf-8"
+                            ) as proc:
+                                parts = []
+                                length = 0
+                                while block := await proc.stdout.read(65536):
+                                    length += len(block)
+                                    if length > 4194304:
+                                        break
+                                    parts.append(block)
+                                else:
+                                    await proc.wait_closed()
+                                    if proc.exit_status == 0:
+                                        tables[key] = "".join(parts)
+                else:
+                    driver: Junos | Nexus | Arista
+                    if self.platform == "junos":
+                        driver = Junos(self.transport)
+                    elif self.platform == "nxos":
+                        driver = Nexus(self.transport)
+                    else:
+                        driver = Arista(self.transport)
+                    async with driver.client(address, username, password) as client:
+                        for key, cmd in self.commands.items():
+                            try:
+                                payload = await (
+                                    driver._rpc(client, cmd)
+                                    if isinstance(driver, Junos)
+                                    else driver._show(client, cmd)
+                                )
+                                if (
+                                    isinstance(payload, dict)
+                                    and "rpc-error" not in payload
+                                ):
+                                    tables[key] = payload
+                            except httpx.HTTPStatusError as exc:
+                                if exc.response.status_code in (401, 429):
+                                    break
+                            except (KeyError, IndexError, TypeError, ValueError):
+                                continue
+        except (TimeoutError, asyncssh.Error, OSError, httpx.HTTPError, ValueError):
+            pass
+        return self.normalize(tables)
+
+    @staticmethod
+    def rows(data, keys, depth=0):
+        if depth > 12:
+            return
+        if isinstance(data, list):
+            for item in data:
+                yield from DiscoveryMonitor.rows(item, keys, depth + 1)
+        elif isinstance(data, dict):
+            for key, value in data.items():
+                if key in keys:
+                    for row in value if isinstance(value, list) else [value]:
+                        if isinstance(row, dict):
+                            yield row
+                else:
+                    yield from DiscoveryMonitor.rows(value, keys, depth + 1)
+
+    def normalize(self, tables):
+        peers: dict = {}
+        learned: dict = {}
+        addresses: dict = {}
+        names: dict = {}
+        available = set()
+
+        def port_id(value):
+            return self.names.get(self.alias(value))
+
+        def peer(local, name, remote, ip=None, proto="LLDP", chassis=None, model=None):
+            port = port_id(local)
+            label = xe_label(name)
+            remote = xe_label(remote)
+            if not port or not (label or xe_ip(ip)):
+                return
+            key = (port, label, remote)
+            old = peers.get(key, {})
+            peers[key] = {
+                "port": port,
+                "remote_name": label,
+                "remote_port": remote,
+                "remote_address": xe_ip(ip) or old.get("remote_address"),
+                "protocol": "LLDP + CDP" if old and old["protocol"] != proto else proto,
+                "platform": xe_label(model) or old.get("platform"),
+                "capabilities": [],
+            }
+            mac = xe_mac(chassis)
+            if label and mac:
+                names.setdefault((port, mac), set()).add(label)
+
+        def vlan_id(value):
+            hit = re.fullmatch(
+                r"(?:vlan|irb\.)?([0-9]{1,4})", str(value), re.IGNORECASE
+            )
+            if hit and 1 <= int(hit[1]) <= 4094:
+                return int(hit[1])
+            return None
+
+        def mac_entry(local, raw, vlan, kind):
+            port = port_id(local)
+            addr = xe_mac(raw)
+            vid = vlan_id(vlan)
+            if (
+                port
+                and addr
+                and vid
+                and str(kind).lower() in ("dynamic", "learn", "learned", "d", "learnt")
+            ):
+                learned[port, addr, vid] = {
+                    "port": port,
+                    "mac": addr,
+                    "vlan": vid,
+                    "name": None,
+                    "ip": None,
+                }
+
+        def arp(mac, vlan, ip):
+            if xe_mac(mac) and xe_ip(ip) and vlan_id(vlan):
+                addresses.setdefault((xe_mac(mac), vlan_id(vlan)), set()).add(xe_ip(ip))
+
+        def field(row, *keys):
+            for k in keys:
+                v = row.get(k)
+                if isinstance(v, list):
+                    v = junos_value(row, k)
+                if isinstance(v, (int, str)):
+                    return str(v)
+            return None
+
+        def parse_cli(key, body):
+            if not isinstance(body, str) or "--More--" in body:
+                return
+            if not re.search(
+                {
+                    "mac": r"(?i)vlan\s+mac",
+                    "arp": r"(?i)(address|macaddress|hardware)",
+                    "lldp": r"(?i)loc(?:al)?\s*port",
+                }[key],
+                body,
+            ):
+                return
+            available.add(key)
+            for line in body.splitlines():
+                cols = line.split()
+                if len(cols) < 3:
+                    continue
+                if key == "lldp":
+                    peer(*cols[:3])
+                elif key == "arp":
+                    arp(
+                        cols[1],
+                        cols[3]
+                        if self.platform == "sonic" and len(cols) > 3
+                        else cols[2],
+                        cols[0],
+                    )
+                elif self.platform == "sonic" and len(cols) >= 5:
+                    mac_entry(cols[3], cols[2], cols[1], cols[4])
+                elif len(cols) >= 4:
+                    mac_entry(cols[3], cols[1], cols[0], cols[2])
+
+        for key, body in tables.items():
+            if self.platform in ("os10", "sonic"):
+                parse_cli(key, body)
+                continue
+            if not isinstance(body, dict):
+                continue
+            keys = {
+                "lldp": {"ROW_nbor", "lldpNeighbors", "lldp-neighbor-information"},
+                "cdp": {"ROW_cdp_neighbor_detail_info", "ROW_cdp_neighbor_brief_info"},
+                "mac": {
+                    "ROW_mac_address",
+                    "unicastTableEntries",
+                    "l2ng-l2ald-mac-entry-vlan",
+                    "mac-table-entry",
+                    "ethernet-switching-table-entry",
+                },
+                "arp": {"ROW_adj", "ipV4Neighbors", "arp-table-entry"},
+            }[key]
+            roots = {
+                "lldp": {"TABLE_nbor", "lldpNeighbors", "lldp-neighbors-information"},
+                "cdp": {
+                    "TABLE_cdp_neighbor_detail_info",
+                    "TABLE_cdp_neighbor_brief_info",
+                },
+                "mac": {
+                    "TABLE_mac_address",
+                    "unicastTable",
+                    "ethernet-switching-table-information",
+                    "l2ng-l2ald-rtb-macdb",
+                },
+            }
+            if roots.get(key, set()).intersection(body):
+                available.add(key)
+            for r in self.rows(body, keys):
+                available.add(key)
+                if key in ("lldp", "cdp"):
+                    peer(
+                        field(
+                            r,
+                            "l_port_id",
+                            "intf_id",
+                            "port",
+                            "lldp-local-port-id",
+                            "lldp-local-interface",
+                        ),
+                        field(
+                            r,
+                            "sys_name",
+                            "device_id",
+                            "neighborDevice",
+                            "lldp-remote-system-name",
+                        ),
+                        field(
+                            r,
+                            "port_id",
+                            "port_id_v2",
+                            "neighborPort",
+                            "lldp-remote-port-id",
+                        ),
+                        field(
+                            r,
+                            "mgmt_addr",
+                            "v4addr",
+                            "ipv4addr",
+                            "lldp-remote-management-address",
+                        ),
+                        key.upper(),
+                        field(r, "chassis_id", "lldp-remote-chassis-id"),
+                        field(r, "platform_id", "sys_desc"),
+                    )
+                elif key == "mac":
+                    mac_entry(
+                        field(
+                            r,
+                            "disp_port",
+                            "interface",
+                            "l2ng-l2-mac-logical-interface",
+                            "mac-interfaces",
+                            "mac-interface",
+                        ),
+                        field(
+                            r,
+                            "disp_mac_addr",
+                            "macAddress",
+                            "l2ng-l2-mac-address",
+                            "mac-address",
+                        ),
+                        field(
+                            r,
+                            "disp_vlan",
+                            "vlanId",
+                            "l2ng-l2-vlan-id",
+                            "vlan-id",
+                            "mac-vlan",
+                        ),
+                        field(
+                            r,
+                            "disp_type",
+                            "entryType",
+                            "l2ng-l2-mac-entry-flags",
+                            "mac-type",
+                            "mac-entry-type",
+                        ),
+                    )
+                else:
+                    arp(
+                        field(r, "mac", "hwAddress", "mac-address"),
+                        field(r, "intf-out", "interface", "interface-name"),
+                        field(r, "ip-addr-out", "address", "ip-address"),
+                    )
+        for (port, addr, vid), entry in learned.items():
+            ips = addresses.get((addr, vid), set())
+            labels = names.get((port, addr), set())
+            entry["ip"] = next(iter(ips)) if len(ips) == 1 else None
+            entry["name"] = next(iter(labels)) if len(labels) == 1 else None
+        return {
+            "neighbors": list(peers.values())
+            if available.intersection({"lldp", "cdp"})
+            else None,
+            "_learned": list(learned.values())
+            if "mac" in available and len(learned) <= 30000
+            else None,
+        }
+
+
 DRIVERS: dict[str, type[Monitor]] = {
     "ios": ClassicCatalyst,
     "nxos": Nexus,
@@ -1300,6 +1672,16 @@ async def observe(
             "status": "error",
             "reason": "Check credentials, platform and API support",
         }
+    if (
+        platform in DiscoveryMonitor.PROFILES
+        and result.get("ports")
+        and isinstance(driver, HttpsMonitor)
+    ):
+        try:
+            supplement = DiscoveryMonitor(platform, result, driver.transport)
+            result.update(await supplement.collect(address, *credentials))
+        except Exception:  # noqa: BLE001 - optional tables cannot invalidate the port poll
+            result.update(neighbors=None, _learned=None)
     if (
         with_routing
         and platform != "c9800"

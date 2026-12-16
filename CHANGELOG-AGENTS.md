@@ -12,11 +12,19 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–019. Check every branch before claiming the next one.
+- Migration numbers in use: 001–020. Check every branch before claiming the next one.
+
+## 2026-12-16 · Codex · Extend wired discovery across five switch platforms and isolate site history
+
+- Branch `codex/features-next` · base `8924b2d` · tip is the commit adding this entry (see `git log -1 -S "Extend wired discovery across five switch platforms and isolate site history" -- CHANGELOG-AGENTS.md`).
+- API and data — NX-OS 10.3, EOS 4.30–4.35, Junos 21–24 R, SONiC 202405 and OS10 10.5 feed existing neighbor and private /wired views. Nexus collects CDP too. Missing tables stay unknown. Device moves reset current data and capture schedules. See docs/operations.md for transports, fixed reads, command sources and limits.
+- Migrations — 020 version_sites and site_versions bind backups and compliance to the capture site. Next free number is 021 on this branch.
+- Checks — SQLite 91 passed, 2 PostgreSQL-only skips. PostgreSQL 38 passed including migration and updater. Both workflow tests passed separately including bootstrap and wireless. Ruff, mypy, JS syntax, Edge, Compose, Helm lint and renders, staged package lab and outbound mTLS enrollment, restart and revocation on loopback 443 passed.
+- Follow-up — No container runtime available for image smoke tests. Simulated devices only. Verify exact release schema, SSH trust and IRB numbering in an isolated lab. New device plans remain rehearsals. No external alert deliveries.
 
 ## 2026-12-16 · Codex · Evaluate site compliance templates against encrypted history
 
-- Branch `codex/features-next` · base `cd2bee1` · tip is the commit adding this entry (see `git log -1 -S "Evaluate site compliance templates against encrypted history" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `cd2bee1` · tip `8924b2d`.
 - API and data — GET and POST /compliance expose scoped outcomes only for NTP, logging, SSH, LLDP and login banners. Tightened the private-key filter to preserve legitimate hostnames.
 - Migrations — 019 config_policies.
 - Checks — Compliance, missing backup, redaction, permissions and history tests passed.
@@ -24,7 +32,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 
 ## 2026-12-16 · Codex · Track firmware inventory and platform target compliance
 
-- Branch `codex/features-next` · base `dcbb2cd` · tip is the commit adding this entry (see `git log -1 -S "Track firmware inventory and platform target compliance" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `dcbb2cd` · tip `cd2bee1`.
 - API and data — GET /firmware groups scoped devices by model and version in the UI. POST sets an organization target for one platform. Mismatches open a preselected staged upgrade plan, including controllers.
 - Migrations — 018 firmware_targets.
 - Checks — Firmware target transitions, viewer permissions, wizard regression and JS syntax passed.
@@ -32,7 +40,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 
 ## 2026-12-16 · Codex · Deliver scoped network and configuration alerts
 
-- Branch `codex/features-next` · base `59d9c6f` · tip is the commit adding this entry (see `git log -1 -S "Deliver scoped network and configuration alerts" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `59d9c6f` · tip `dcbb2cd`.
 - API and data — Admin GET and POST /alerts. Site rules cover device, port, connector and configuration transitions. Worker retries individual email, webhook and Teams deliveries.
 - Migrations — 017 alert_rules and alert_events.
 - Checks — SQLite and PostgreSQL alert tests with mock delivery passed. Existing browser checks passed.
@@ -40,7 +48,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 
 ## 2026-12-16 · Codex · Compare any two device snapshots side by side
 
-- Branch `codex/features-next` · base `6f6c368` · tip is the commit adding this entry (see `git log -1 -S "Compare any two device snapshots side by side" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `6f6c368` · tip `59d9c6f`.
 - API and data — GET /devices/{uid}/comparison?left=&right= aligns numbered rows after scoped authorization. Changes-only mode hides identical rows.
 - Migrations — None.
 - Checks — Both backup tests passed, including missing versions and viewer rejection.
@@ -48,7 +56,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 
 ## 2026-12-16 · Codex · Schedule encrypted configuration history on local and remote polls
 
-- Branch `codex/features-next` · base `9627f33` · tip is the commit adding this entry (see `git log -1 -S "Schedule encrypted configuration history on local and remote polls" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `9627f33` · tip `6f6c368`.
 - API and data — Admin GET and POST /devices/{uid}/backups and GET /devices/{uid}/backups/{vid}. Off by default. Version only normalized changes. Rebuild site bundles for the optional backup flag.
 - Migrations — 016 backup_jobs and config_versions.
 - Checks — Mocked IOS XE capture, encryption, deduplication, sample isolation, viewer denial and guard tests passed on SQLite.
@@ -56,7 +64,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 
 ## 2026-12-16 · Codex · Guide scoped changes from Wizards through ChangeGuard
 
-- Branch `codex/features-next` · base `c13d406` · tip is the commit adding this entry (see `git log -1 -S "Guide scoped changes from Wizards through ChangeGuard" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `c13d406` · tip `9627f33`.
 - API and data — Moved vPC into Wizards. POST /change-plans validates seven workflows and rechecks the poll digest on admin approval. GET lists encrypted plans in scope. Bootstrap creates a site and links pairing, scan and adoption.
 - Migrations — 015 change_plans.
 - Checks — SQLite guard and PostgreSQL guard and asset tests passed. JS syntax passed.
@@ -64,7 +72,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 
 ## 2026-12-16 · Codex · Merge installer and Settings with discovery
 
-- Branch `codex/features-next` · base `20baf92` · tip is the commit adding this entry (see `git log -1 -S "Merge installer and Settings with discovery" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `20baf92` · tip `c13d406`.
 - API and data — Integrated ffdddc0, preserved discovery and delegated navigation, added Settings asset check and packaged discovery_scans.
 - Migrations — Inherited through 014.
 - Checks — SQLite baseline 72 passed, 8 skipped (PostgreSQL and POSIX).
@@ -115,7 +123,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 
 ## 2026-12-16 · Codex · Merge discovery and redundant site connectors
 
-- Branch `codex/features-next` · base `b896247` · tip is the commit adding this entry (see `git log -1 -S "Merge discovery and redundant site connectors" -- CHANGELOG-AGENTS.md`).
+- Branch `codex/features-next` · base `b896247` · tip `20baf92`.
 - API and data — Integrated b896247 with fbd0520 including discovery, site scans, connector roles and failover. Preserved both logs.
 - Migrations — Inherited 013 and 014. No new schema.
 - Checks — Checked migration sequence and conflicts. Combined suite follows installer merge.

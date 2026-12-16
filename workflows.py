@@ -129,7 +129,7 @@ def preview(c, user, x):
                 )
             except ValueError:
                 raise HTTPException(422, "Use IPv4/prefix") from None
-        speeds = set()
+        speeds: set[str] = set()
         for index, (uid, r) in enumerate(targets.items()):
             d = json.loads(r.latest or "{}")
             check(

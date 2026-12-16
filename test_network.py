@@ -164,14 +164,22 @@ def test_snapshot(client, monkeypatch):
     )
     driver = Nexus(transport)
     assert asyncio.run(poll.once(driver))
-    assert commands == ["show version", "show interface status"]
+    inventory = [
+        "show version",
+        "show interface status",
+        "show lldp neighbors detail",
+        "show cdp neighbors detail",
+        "show mac address-table",
+        "show ip arp",
+    ]
+    assert commands == inventory
     assert client.get(path).json()["stamp"] is None
     monkeypatch.setenv("STRATUM_ROUTING", "1")
     for _ in range(2):
         with db.engine.begin() as c:
             db.run(c, "UPDATE devices SET due=0")
         assert asyncio.run(poll.once(driver))
-    assert commands[4 : 4 + len(routing.NX)] == list(routing.NX.values())
+    assert commands == inventory + (inventory + list(routing.NX.values())) * 2
     data = client.get(path).json()
     assert data["tables"]["IPv4"][0]["protocol"] == "BGP"
     assert data["previous"]["BGP"][0]["prefixes"] == 30

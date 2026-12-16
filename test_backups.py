@@ -68,3 +68,15 @@ def test_compare(client):
     assert client.get(path + "missing").status_code == 404
     login(client, "viewer")
     assert client.get(path + last).status_code == 403
+
+
+def test_moving_device_requires_new_capture(client):
+    login(client)
+    uid = enroll(client)
+    history = f"/devices/{uid}/backups"
+    first = capture(client, uid, "hostname old")[0]["id"]
+    assert client.post(f"/devices/{uid}/site", json={"name": "other"}).is_success
+    assert client.get(history).json() == {"schedule": {}, "versions": []}
+    assert client.get(history + "/" + first).status_code == 404
+    assert len(capture(client, uid, "hostname new")) == 1
+    assert client.get(history + "/" + first).status_code == 404

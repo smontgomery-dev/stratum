@@ -5,6 +5,10 @@ Development preview with monitoring-only defaults for switches and Cisco Catalys
 
 **Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. Migration 006 adds vPC change records and per-peer reservations. Migration 007 adds normalized routing snapshots and console session reservations. Migration 008 adds short-lived switch connection checks. Update both the API and the polling worker. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.
 
+## Operations
+
+See [Wizards, backup history, alert delivery and discovery profiles](docs/operations.md) for the workflows, credential handling and supported reads in migrations 015–020. Upgrade workers and remote connectors together. Admins can compare backups, manage firmware targets and check site templates. Device writes remain disabled by default.
+
 ## Preview the console
 
 Open `index.html` directly from a complete checkout and choose **Explore demo**. This mode runs offline, displays a **Simulation** badge and never contacts a device or the API. The sample data lives in `demo.js`, excluded from the container. For real monitoring, open the server URL using the instructions below.
@@ -123,6 +127,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     python -m pytest -q
     ruff check .
     mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py connectors.py connector_link.py connector_hub.py connector.py connector_lab.py remote_results.py migrate_database.py
+    node --check workflows.js
     node --check enroll.js
     node --check network.js
     node --check switch.js

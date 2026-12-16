@@ -154,7 +154,8 @@ const discovery = (() => {
   function readiness(d) {
     if (!fresh(d)) return ['stale','No current report','Neighbor data returns after the next successful poll.'];
     if (d.latest.neighbors?.length) return null;
-    if (d.platform!=='iosxe') return ['pending','Not collected yet',`Stratum does not read neighbor tables from ${platforms[d.platform]} yet. Enabling LLDP still lets IOS XE neighbors report it.`];
+    if (d.platform==='ios') return ['pending','Not collected yet','Classic IOS neighbor collection is unavailable.'];
+    if (['os10','sonic'].includes(d.platform) && d.latest.neighbors==null) return ['pending','SSH tables unavailable','Verify DEVICE_KNOWN_HOSTS and the read-only SSH account on the site collector.'];
     if (d.latest.neighbors==null) return ['error','Neighbor tables unavailable','LLDP and CDP may be off, or the monitoring account cannot read their tables.'];
     if (!d.latest.neighbors.length) return ['partial','No neighbors reported','LLDP and CDP may be off on this switch or on the ports facing its neighbors.'];
     return null;

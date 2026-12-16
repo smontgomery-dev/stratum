@@ -310,6 +310,8 @@ def test_junos_driver(client, monkeypatch):
         calls.append(name)
         if partial and name == "get-interface-information":
             return httpx.Response(403)
+        if name not in junos_fixtures():
+            return httpx.Response(403)
         return httpx.Response(200, json=junos_fixtures()[name])
 
     monkeypatch.setitem(
@@ -334,6 +336,9 @@ def test_junos_driver(client, monkeypatch):
         "get-software-information",
         "get-chassis-inventory",
         "get-interface-information",
+        "get-lldp-neighbors-information",
+        "get-ethernet-switching-table-information",
+        "get-arp-table-information",
     ]
     assert latest["ports"] == [
         {

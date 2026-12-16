@@ -119,7 +119,7 @@ def evaluate():
         ).all()
         for t, s, k, channels, snapshot in due:
             old = json.loads(snapshot)
-            state = {}
+            state: dict[str, bool] = {}
 
             def visit(
                 key,

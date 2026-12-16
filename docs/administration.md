@@ -101,6 +101,8 @@ Use a dedicated least-privilege device account. Restrict worker egress to the co
 
 ## Wired clients and site links
 
+See [multivendor discovery](operations.md#multivendor-wired-discovery) for release profiles and SSH host trust on SONiC and OS10. Choose **Wizards → Enable LLDP / CDP** to review a Cisco discovery plan.
+
 **Network diagram** draws one site at a time. Each matched cable is its own curved line, so links between core and access layers can be followed one by one. The bar above the drawing turns layers on and off: **Clients**, **APs**, **Port labels** (shows port names on every link) and **Discovered**. It also holds zoom and **Fit**. Hover a device to highlight its links and see its port names. The legend and the source of the links sit below the drawing, so nothing covers it.
 
 **Wired clients** lists the latest dynamic unicast forwarding entries for the selected organization and site. Search by MAC (plain, dotted, hyphenated or colon-separated), IP, LLDP or CDP name, VLAN, switch or interface. **Network diagram → Clients** highlights matching switches at a site. Select a result to open the switch face at that interface when it is present in the port inventory. Switch detail also supports MAC search and shows up to 50 records for a selected port. Use Wired clients for the complete list.

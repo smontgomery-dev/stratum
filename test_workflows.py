@@ -59,3 +59,36 @@ def test_guard(client):
         assert "Gi2" not in db.run(c, "SELECT plan FROM change_plans").scalar()
     login(client, "viewer")
     assert send("vlan", fields, {}, approve=plan["digest"]).status_code == 403
+
+
+def test_wireless_and_site_onboarding(client):
+    login(client)
+    uid = enroll(client, "c9800")
+    request = {
+        "kind": "wireless",
+        "site": "sandbox",
+        "members": {uid: []},
+        "fields": {"ssid": "Fixture", "group": "North", "vlan": "123"},
+    }
+    plan = client.post("/change-plans", json=request).json()
+    assert plan["devices"][0]["after"] == "SSID Fixture → VLAN 123 · AP group North"
+    assert client.post(
+        "/organizations/current", json={"name": "Main", "networks": "192.0.2.0/24"}
+    ).is_success
+    site = {
+        "kind": "bootstrap",
+        "site": "Branch",
+        "fields": {"networks": "192.0.2.128/25", "location": "Lab"},
+    }
+    plan = client.post("/change-plans", json=site).json()
+    assert not any(
+        s["name"] == "Branch" for s in client.get("/inventory").json()["sites"]
+    )
+    assert (
+        client.post("/change-plans", json=dict(site, approve=plan["digest"])).json()[
+            "state"
+        ]
+        == "created"
+    )
+    assert any(s["name"] == "Branch" for s in client.get("/inventory").json()["sites"])
+    assert client.post("/change-plans", json=site).status_code == 422

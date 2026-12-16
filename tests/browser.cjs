@@ -289,7 +289,27 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-close');
     await page.click('#switch-routes');
     await page.locator('#route-message').getByText(/No current routing snapshot/).waitFor();
+    await page.click('[data-page=backups]');
+    await page.waitForSelector('#capture');
+    await page.click('[data-page=firmware]');
+    await page.waitForSelector('#target-version');
+    await page.click('[data-page=alerts]');
+    await page.waitForSelector('[data-rule=port]');
+    await page.click('[data-page=compliance]');
+    await page.waitForSelector('[data-controls]');
     await page.click('[data-page=wizards]');
+    await page.click('[data-workflow=neighbors]');
+    await page.selectOption('#guide [name=site]',{label:'Test lab'});
+    await page.check('#guide [data-id="lab-nexus-1"] input');
+    await page.click('#guide .primary');
+    await page.click('#guide .primary');
+    await page.getByText('Validation passed',{exact:true}).waitFor();
+    await page.click('#guide .primary');
+    await page.getByText('Approve rehearsal',{exact:true}).waitFor();
+    await page.check('#guide input[type=checkbox]');
+    await page.click('#guide .primary');
+    await page.getByText('Rehearsal saved',{exact:true}).waitFor();
+    await page.click('#guide [data-close]');
     await page.click('#vpc-open');
     await page.click('#vpc-next');
     for(const [i,el] of (await page.locator('#vpc-interfaces select').all()).entries())

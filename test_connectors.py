@@ -147,6 +147,27 @@ def test_loopback(client, monkeypatch, tmp_path):
             if command == "show version"
             else {"TABLE_interface": {"ROW_interface": port}}
         )
+        if command == "show mac address-table":
+            body = {
+                "TABLE_mac_address": {
+                    "ROW_mac_address": {
+                        "disp_type": "dynamic",
+                        "disp_vlan": "10",
+                        "disp_port": "Eth1/1",
+                        "disp_mac_addr": "0200.0000.00ab",
+                    }
+                }
+            }
+        if command == "show ip arp":
+            body = {
+                "TABLE_adj": {
+                    "ROW_adj": {
+                        "mac": "0200.0000.00ab",
+                        "intf-out": "Vlan10",
+                        "ip-addr-out": "192.0.2.99",
+                    }
+                }
+            }
         return httpx.Response(
             200,
             json={"ins_api": {"outputs": {"output": {"body": body, "code": "200"}}}},
@@ -183,12 +204,16 @@ def test_loopback(client, monkeypatch, tmp_path):
             assert not calls
             agent = asyncio.create_task(connector.run(host, site, port=bound))
             try:
-                await wait_for(lambda: len(calls) >= 2 or agent.done())
+                await wait_for(lambda: len(calls) >= 6 or agent.done())
                 if agent.done():
                     agent.result()
                 assert calls == [
                     (device["address"], "show version"),
                     (device["address"], "show interface status"),
+                    (device["address"], "show lldp neighbors detail"),
+                    (device["address"], "show cdp neighbors detail"),
+                    (device["address"], "show mac address-table"),
+                    (device["address"], "show ip arp"),
                 ]
                 code.unlink()
                 # Lose the link before the first sample is acknowledged.
@@ -200,7 +225,10 @@ def test_loopback(client, monkeypatch, tmp_path):
                         return db.run(c, "SELECT COUNT(*) FROM samples").scalar() == 1
 
                 await wait_for(saved)
-                assert len(calls) == 2
+                assert len(calls) == 6
+                report = next(iter(client.get("/wired").json().values()))
+                assert report["entries"][0]["ip"] == "192.0.2.99"
+                assert "02:00:00:00:00:ab" not in client.get("/inventory").text
                 assert (
                     client.get(STATUS).json()["connectors"][0]["state"] == "connected"
                 )

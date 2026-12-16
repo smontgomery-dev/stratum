@@ -886,6 +886,9 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         ).scalar()
         if address is None:
             raise HTTPException(404, "Unknown device")
+        previous_site = run(
+            c, "SELECT site FROM devices WHERE id=:i", i=uid
+        ).scalar_one()
         access.enrollment_target(c, user, data.name, address)
         if not run(
             c,
@@ -900,6 +903,10 @@ def relocate(uid: str, data: Site, user: ScopedUser):
             raise HTTPException(
                 409, "A poll, console or vPC change is active for this device."
             )
+        # A schedule approved at the old site must not carry over to another connector.
+        if address and previous_site != data.name:
+            run(c, "DELETE FROM backup_jobs WHERE device=:id", id=uid)
+            run(c, "UPDATE devices SET latest=NULL,due=0 WHERE id=:id", id=uid)
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         audit(c, user, "move device", uid, data.name)
