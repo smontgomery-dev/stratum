@@ -15,15 +15,46 @@ const monitor = (() => {
     return text.includes(q) || (/^[a-f0-9]{3,12}$/.test(flat) && text.includes(flat));
   }
 
+  const roleNames={telephone:'Phone','access-point':'Access point',bridge:'Bridge',station:'Station',router:'Router',docsis:'DOCSIS',repeater:'Repeater'};
+  const roles=peer=>(peer.capabilities||[]).map(c=>roleNames[c]).filter(Boolean).join(' · ');
+  const peerName=n=>n.remote_name || n.remote_address || 'Unnamed neighbor';
+  const lookupPort=(d,name)=>name && d.latest.ports?.find(p=>shortPort(p.port).toLowerCase()===shortPort(name).toLowerCase());
+  function includesPort(p,report,filter) {
+    switch (filter) {
+      case 'connected': return connected(p);
+      case 'other': return !connected(p);
+      case 'peers': return report.peers.has(p.port);
+      case 'learned': return report.current && p.mac_count>0;
+      case 'multi': return report.current && p.mac_count>1;
+      case 'quiet': return report.current && p.mac_count===0;
+      default:return true;
+    }
+  }
+  function identity(p,report) {
+    const peers=report.peers.get(p.port), rows=report.rows.get(p.port);
+    let title='';
+    if (peers) title=peerName(peers[0])+(peers.length>1?' +'+(peers.length-1):'');
+    else if (report.current && p.mac_count>1) title=formatCount(p.mac_count)+' MACs';
+    else if (rows) title=rows[0].name || rows[0].ip || rows[0].mac;
+    if (!title) return '—';
+    return `<span class="learned-name" title="${esc(title)}">${esc(title)}</span>`;
+  }
   async function forDevice(d) {
-    const result={state:'unavailable',search:new Map(),entries:[]};
-    if (!mayRead() || !available(d)) return result;
+    const result={state:'unavailable',current:available(d),search:new Map(),rows:new Map(),peers:new Map()};
+    const add=(map,k,v,text)=>{
+      if (!map.has(k)) map.set(k,[]);
+      map.get(k).push(v);
+      result.search.set(k,(result.search.get(k)||'')+' '+text.toLowerCase());
+    };
+    if (fresh(d)) for (const n of d.latest.neighbors||[]) {
+      add(result.peers,n.port,n,[n.remote_name,n.remote_address,n.remote_port,n.protocol,n.platform,roles(n)].join(' '));
+    }
+    if (!mayRead() || !result.current) return result;
     try {
       const r=(await api('wired?device='+encodeURIComponent(d.id)))?.[d.id];
       if (valid(d,r)) {
         result.state=r.stamp;
-        result.entries=r.entries;
-        for (const e of r.entries) result.search.set(e.port,(result.search.get(e.port)||'')+' '+index(e));
+        for (const e of r.entries) add(result.rows,e.port,e,index(e));
       }
     } catch { result.state='failed' }
     return result;
@@ -38,19 +69,93 @@ const monitor = (() => {
   }
   const caution='A learned MAC can be behind an uplink, phone or access point.';
   function port(p,report,d) {
-    const title=`<b>Wired clients</b> · ${pair(p)} RX / TX`;
+    const peers=report.peers.get(p.port)||[], rows=report.rows.get(p.port)||[];
+    const resolve=peers.length ? neighborLookup(devices.filter(other=>other.site===d.site && other!==d)) : null;
+    const cards=peers.map(n=>{
+      const peer=resolve(n);
+      const name=esc(peerName(n));
+      const target=peer && lookupPort(peer,n.remote_port);
+      const title=peer?`<button class="peer-jump" ${link(peer,target?.port||'')}>${name}${icon('arrow')}</button>`:`<b>${name}</b>`;
+      const detail=[n.platform,roles(n),n.remote_name && n.remote_address,n.remote_port && 'Port '+n.remote_port].filter(Boolean);
+      return `<div class="peer-info">${icon('topology')}<div>${title}${detail.length?`<small>${esc(detail.join(' · '))}</small>`:''}</div>
+        <span>${esc(n.protocol||'Neighbor')}</span></div>`;
+    }).join('');
     let body='';
-    if (!available(d)) body='No current MAC table for this switch.';
+    if (!report.current) body='No current MAC table for this switch.';
     else if (!mayRead()) body=`${p.mac_count} learned · Sign in as an administrator for addresses.`;
     else if (typeof report.state!=='number') body='Client report unavailable. Waiting for the next refresh.';
-    else {
-      const rows=report.entries.filter(e=>e.port===p.port);
-      body=rows.length ? `${pathType(d,p)} · ${rows.length} ${rows.length===1?'record':'records'}. ${caution}`+
-        table(['MAC address','VLAN','LLDP name','IP address'],rows.slice(0,50).map(e=>[esc(e.mac),esc(e.vlan),esc(e.name),esc(e.ip)]))+
-        (rows.length>50?'Showing 50 records. Search Wired clients for all entries.':'') : 'No dynamic MACs learned.';
-    }
-    return `<div class="port-clients">${title}<div>${body}</div></div>`;
+    else if (rows.length) {
+      const term=$('port-search').value.trim().toLowerCase();
+      const matching=term?rows.filter(e=>matches(index(e),term)):[];
+      const visible=matching.length?matching:rows;
+      body=`<div>${pathType(d,p)} · ${rows.length} ${rows.length===1?'record':'records'}. ${caution}</div>`+
+        table(['MAC address','VLAN','Advertised name','IP address','Site lookup'],visible.slice(0,50).map(e=>[
+          esc(e.mac),esc(e.vlan),esc(e.name),esc(e.ip),
+          `<button class="trace-link" data-mac="${esc(e.mac)}" data-vlan="${esc(e.vlan)}">${icon('search')}Trace MAC</button>`]))+
+        (visible.length>50 || visible.length!==rows.length?`Showing ${Math.min(visible.length,50)} of ${rows.length}. Search by MAC to narrow the list.`:'');
+    } else body='No dynamic MACs learned.';
+    return `<div class="port-clients">${cards}<div class="learned-head"><b>Wired clients</b><span>RX ${rate(p[rx])} · TX ${rate(p[tx])}</span></div>${body}</div>`;
   }
+
+  // A forwarding table is a set of observations, not a confirmed physical path.
+  // Filter in memory so a client MAC never appears in a URL, log or bookmark.
+  let traceId=0;
+  const traceDialog=$('mac-trace'), traceResults=$('trace-results');
+  traceDialog.onclose=()=>{traceId++;traceResults.replaceChildren()};
+  async function trace(d,mac,vlan) {
+    if (!mayRead() || !available(d)) return;
+    const request=++traceId, owner=tenant;
+    traceResults.textContent='Reading current switch reports…';
+    traceDialog.showModal();
+    const local=devices.filter(s=>s.site===d.site && !isController(s));
+    try {
+      const reports=await api('wired?site='+encodeURIComponent(d.site));
+      if (request!==traceId || owner!==tenant || !traceDialog.open || !reports) return;
+      const seen=[];
+      let reporting=0;
+      for (const s of local) {
+        const report=reports[s.id];
+        if (!valid(s,report)) continue;
+        reporting++;
+        for (const e of report.entries) {
+          if (e.mac!==mac || String(e.vlan)!==vlan) continue;
+          const p=lookupPort(s,e.port);
+          seen.push({s,e,p,type:pathType(s,p)});
+        }
+      }
+      seen.sort((a,b)=>Number(a.type!=='Learned')-Number(b.type!=='Learned') || collator.compare(a.s.name,b.s.name));
+      traceResults.innerHTML=`<div class="trace-meta"><b>${esc(mac)}</b> · VLAN ${esc(vlan)} · ${esc(d.site)}</div>
+        <p>${reporting} of ${local.length} switches reporting. ${caution}</p>`+
+        (seen.length?seen.map(({s,e,p,type})=>{
+          const neighbor=s.latest.neighbors?.find(n=>n.port===e.port);
+          const context=neighbor?'Neighbor · '+[peerName(neighbor),roles(neighbor)].filter(Boolean).join(' · '):type;
+          const here=s.id===d.id && e.port===$('ports')?.dataset.selected;
+          return `<button class="trace-hop" ${link(s,e.port)} ${here || !p?'disabled':''}>
+            ${icon('switch')}<span><b>${esc(s.name)} · ${esc(shortPort(e.port))}</b>
+            <small>${esc([e.name,e.ip,context,date(s.latest.stamp)].filter(Boolean).join(' · '))}</small></span>
+            ${here?'Selected':p?icon('right'):''}</button>`;
+        }).join(''):'No current sightings of this MAC on the same VLAN.');
+    } catch {
+      if (request===traceId) traceResults.textContent='Could not read site reports. Close and retry.';
+    }
+  }
+  function jump(button) {
+    const d=devices.find(s=>s.id===button.dataset.device);
+    if (!d || d.site!==devices.find(s=>s.id===selected)?.site) return;
+    if (traceDialog.open) traceDialog.close();
+    inspect(d.id,button.dataset.interface || undefined);
+  }
+  traceResults.onclick=e=>{
+    const b=e.target.closest('button[data-device]');
+    if (b) jump(b);
+  };
+  $('inspection').addEventListener('click',e=>{
+    const b=e.target.closest('.port-clients button');
+    if (!b) return;
+    const d=devices.find(s=>s.id===selected);
+    if (d && b.dataset.mac) trace(d,b.dataset.mac,b.dataset.vlan);
+    else if (b.dataset.device) jump(b);
+  });
   function link(d,name) {
     return `data-device="${esc(d.id)}" data-interface="${esc(name)}"`;
   }
@@ -138,7 +243,7 @@ const monitor = (() => {
       else if (map) list.innerHTML=batch.map(({d,entry:e,type})=>`<button ${link(d,e.port)}>
           <strong>${esc(e.mac)}</strong><span>${esc(d.name)} · ${esc(shortPort(e.port))}</span>
           <small>${esc([e.name,e.ip].filter(Boolean).join(' · ') || type)} · VLAN ${esc(e.vlan)}</small></button>`).join('');
-      else list.innerHTML=table(['MAC address','LLDP name','IP address','VLAN','Switch','Port','Observation','Last poll'],
+      else list.innerHTML=table(['MAC address','Advertised name','IP address','VLAN','Switch','Port','Observation','Last poll'],
         batch.map(({d,entry:e,type})=>[
           `<button class="ap-link" ${link(d,e.port)}>${esc(e.mac)}</button>`,esc(e.name),esc(e.ip),esc(e.vlan),
           esc(d.name),`<button class="ap-link" ${link(d,e.port)}>${esc(shortPort(e.port))}</button>`,type,date(d.latest.stamp)]));
@@ -370,5 +475,5 @@ const monitor = (() => {
     body.querySelectorAll('.pin-card').forEach((card,i)=>bindTrend(card,traces[i]));
   }
 
-  return {clients,diagram,forDevice,matches,port,noc,pair,wall};
+  return {clients,diagram,forDevice,identity,includesPort,matches,port,noc,pair,wall};
 })();

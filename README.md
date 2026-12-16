@@ -13,7 +13,7 @@ Open `index.html` directly from a complete checkout and choose **Explore demo**.
 
 [Sign in](docs/signin.png) · [Switch details](docs/device.png) · [Port history](docs/port.png) · [Guided vPC setup](docs/vpc-setup.png) · [Client details](docs/client.png) · [Wireless](docs/wireless.png) · [Controller](docs/controller.png) · [Access points](docs/access-points.png) · [Sites](docs/sites.png) · [Organizations](docs/organizations.png) · [Mobile sign-in](docs/mobile-login.png) · [Mobile dashboard](docs/mobile-dashboard.png) · [Mobile inventory](docs/mobile-devices.png)
 
-Switch between the two simulated organizations using the selector at the top. Open Sites to see the device counts for each location. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
+Select **Organization** or **Site** below the Stratum logo to open the [sidebar switcher](docs/scope-sites.png). Search by organization, site or location. Open **Management → Sites** for detailed counts. The demo runs as a viewer. The connected console provides platform administrators with Organizations and Access screens.
 
 The address bar follows the console. Copy it to share the current organization, page, site, filters, sort order and open device or port. A link only opens data the signed-in account can already see. Back and Forward move between pages. Select anywhere on a table row to open its device, access point, interface or client. If a refresh fails, the heading shows how old the data is and the console retries after 30, 60 and then 120 seconds. It pauses while the browser is offline.
 
@@ -36,6 +36,8 @@ Choose **Devices → Add switch**, select Cisco, Arista, Dell, Juniper or SONiC 
 ## Find a wired client and watch traffic
 
 Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Wired clients** searches all switches in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
+
+To try [shared-port discovery](docs/port-discovery.png), choose **East DC → Devices → dc2-core-01 → Gi1/0/12**. The simulated phone advertises its identity. Select **Trace MAC** beside the second address to compare [same-site sightings](docs/mac-sightings.png) and open the other switchport.
 
 Open **NOC dashboard → Customize** to choose a switch, pin up to six interfaces, name the board and show or hide the busiest ports. **Wall display** hides navigation. Bookmark the resulting URL on the signed-in display. Settings stay in that browser. Hover over a trend or use the arrow keys to read individual polls. See the [wall display](docs/noc-wall.png) and [diagram client search](docs/diagram-clients.png) in simulation.
 

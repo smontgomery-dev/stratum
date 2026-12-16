@@ -350,31 +350,70 @@ class Catalyst(StructuredMonitor):
     def normalize(tables, ports):
         names = {xe_port(p["port"]): p["port"] for p in ports}
         peers: dict = {}
-        labels = {}
+        labels: dict = {}
         addresses: dict = {}
 
-        def peer(local, remote, name, ip, mac=None):
+        def peer(
+            local,
+            remote,
+            name,
+            ip,
+            mac=None,
+            *,
+            cdp=False,
+            platform=None,
+            capabilities=None,
+        ):
             interface = names.get(xe_port(local))
             name = xe_label(name)
             ip = xe_ip(ip)
-            if not interface or not (name or ip):
+            if not interface:
                 return
+            # A neighbor can use a MAC as its port ID or system name. Never
+            # copy such identifiers into the public topology record.
             if xe_mac(name):
                 name = None
-            if name and mac:
-                labels[interface, mac] = name
             if xe_mac(remote):
                 remote = None
-            if name or ip:
-                peers.setdefault(
-                    (interface, xe_port(remote)),
-                    {
-                        "port": interface,
-                        "remote_port": xe_label(remote),
-                        "remote_name": name,
-                        "remote_address": ip,
-                    },
+            if not (name or ip):
+                return
+            if name and mac:
+                labels.setdefault((interface, mac), set()).add(name)
+            # Do not collapse distinct peers on shared media just because
+            # both advertise the same remote port (e.g. "eth0").
+            key = (interface, xe_port(remote), (name or ip).casefold())
+            entry = peers.setdefault(
+                key,
+                {
+                    "port": interface,
+                    "remote_port": xe_label(remote),
+                    "remote_name": name,
+                    "remote_address": ip,
+                    "protocol": "CDP" if cdp else "LLDP",
+                    "platform": None,
+                    "capabilities": [],
+                },
+            )
+            if cdp:
+                if entry["protocol"] == "LLDP":
+                    entry["protocol"] = "LLDP + CDP"
+                entry["remote_address"] = entry["remote_address"] or ip
+                if not xe_mac(platform):
+                    entry["platform"] = xe_label(platform)
+            elif isinstance(capabilities, dict):
+                # These YANG empty leaves are encoded as [null] in JSON.
+                roles = (
+                    "telephone",
+                    "access-point",
+                    "router",
+                    "bridge",
+                    "station",
+                    "repeater",
+                    "docsis",
                 )
+                entry["capabilities"] = [
+                    role for role in roles if capabilities.get(role) == [None]
+                ]
 
         neighbors = False
         try:
@@ -395,6 +434,7 @@ class Catalyst(StructuredMonitor):
                         n.get("system-name"),
                         ip,
                         xe_mac(n.get("peer-src-mac")),
+                        capabilities=n.get("enabled-capabilities"),
                     )
             if not lldp.get("lldp-intf-details"):
                 for n in lldp.get("lldp-entry", []):
@@ -403,6 +443,7 @@ class Catalyst(StructuredMonitor):
                         n.get("connecting-interface"),
                         n.get("device-id"),
                         None,
+                        capabilities=n.get("capabilities"),
                     )
             neighbors = True
         except (KeyError, TypeError, AttributeError):
@@ -413,7 +454,10 @@ class Catalyst(StructuredMonitor):
                     n["local-intf-name"],
                     n.get("port-id"),
                     n.get("device-name") or n.get("device-id"),
-                    n.get("mgmt-address") or n.get("ip-address"),
+                    xe_ip(n.get("mgmt-address")) or n.get("ip-address"),
+                    xe_mac(n.get("neighbor-port-mac")),
+                    cdp=True,
+                    platform=n.get("platform-name"),
                 )
             neighbors = True
         except (KeyError, TypeError, AttributeError):
@@ -449,12 +493,15 @@ class Catalyst(StructuredMonitor):
                     if not interface:
                         continue
                     ips = addresses.get((mac, vlan), set())
+                    advertised = labels.get((interface, mac), set())
                     records[interface, mac, vlan] = {
                         "port": interface,
                         "mac": mac,
                         "vlan": vlan,
                         "ip": next(iter(ips)) if len(ips) == 1 else None,
-                        "name": labels.get((interface, mac)),
+                        "name": next(iter(advertised))
+                        if len(advertised) == 1
+                        else None,
                     }
                     if len(records) > 30000:
                         return result

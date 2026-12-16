@@ -49,6 +49,19 @@ class Neighbor(Record):
     remote_name: str | None
     remote_address: str | None
     remote_port: str | None
+    protocol: Literal["LLDP", "CDP", "LLDP + CDP"] | None = None
+    platform: str | None = None
+    capabilities: list[
+        Literal[
+            "telephone",
+            "access-point",
+            "router",
+            "bridge",
+            "station",
+            "repeater",
+            "docsis",
+        ]
+    ] = Field(default_factory=list, max_length=7)
 
 
 class Switch(Identity):

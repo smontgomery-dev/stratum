@@ -162,3 +162,87 @@ def test_missing_tables_and_aliases():
         "_learned": [],
     }
     assert Catalyst.normalize({"mac": {"matm-table": [None]}}, [])["_learned"] is None
+
+
+def test_shared_port_identity_and_capabilities():
+    from drivers import Catalyst
+    from remote_results import normalize
+
+    port = "GigabitEthernet1/0/1"
+    mac = "02:22:33:44:55:66"
+    pc = "02:22:33:44:55:67"
+    phone = {
+        "system-name": "desk-41",
+        "peer-src-mac": mac,
+        "port-id": "eth0",
+        "enabled-capabilities": {
+            "telephone": [None],
+            "bridge": [None],
+            "router": False,
+            "unsupported": [None],
+        },
+    }
+    neighbor = {
+        "device-id": "desk-41",
+        "local-intf-name": "Gi1/0/1",
+        "port-id": "eth0",
+        "neighbor-port-mac": mac,
+        "platform-name": "Test phone",
+        "ip-address": "192.0.2.10",
+        "version": "do not retain",
+    }
+    cdp = [
+        neighbor,
+        dict(
+            neighbor,
+            **{
+                "device-id": "other",
+                "platform-name": "Test bridge",
+                "neighbor-port-mac": "02:22:33:44:55:70",
+                "ip-address": "192.0.2.40",
+            },
+        ),
+    ]
+    tables = {
+        "lldp": {
+            "lldp-intf-details": [{"if-name": port, "lldp-neighbor-details": [phone]}]
+        },
+        "cdp": {"cdp-neighbor-detail": cdp},
+        "mac": {
+            "matm-table": [
+                {
+                    "vlan-id-number": 10,
+                    "matm-mac-entry": [
+                        {"mac": m, "port": "Gi1/0/1", "mat-addr-type": "dynamic"}
+                        for m in [mac, pc]
+                    ],
+                }
+            ]
+        },
+    }
+    result = Catalyst.normalize(tables, [{"port": port}])
+    assert len(result["neighbors"]) == 2
+    first = result["neighbors"][0]
+    assert first["protocol"] == "LLDP + CDP"
+    assert first["capabilities"] == ["telephone", "bridge"]
+    assert first["platform"] == "Test phone"
+    assert first["remote_address"] == "192.0.2.10"
+    assert mac not in json.dumps(result["neighbors"])
+    assert "do not retain" not in json.dumps(result)
+    assert [e["name"] for e in result["_learned"]] == ["desk-41", None]
+    normalized = normalize(dict(result, status="online"), "iosxe")
+    assert normalized["neighbors"] == result["neighbors"]
+    with pytest.raises(ValueError):
+        normalize(
+            {
+                "status": "online",
+                "neighbors": [dict(first, capabilities=["arbitrary"])],
+            },
+            "iosxe",
+        )
+    del tables["lldp"]
+    assert (
+        Catalyst.normalize(tables, [{"port": port}])["_learned"][0]["name"] == "desk-41"
+    )
+    cdp.append(dict(neighbor, **{"device-id": "different-name"}))
+    assert Catalyst.normalize(tables, [{"port": port}])["_learned"][0]["name"] is None

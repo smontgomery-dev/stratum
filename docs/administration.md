@@ -14,6 +14,12 @@ Migration 005 adds wireless client observations. Each associated station contrib
 
 Migration 006 creates vPC change and lock tables. It enables guided plans and rehearsals for administrators. The normal deployment has no write worker or configuration credentials. Read the [vPC guide](vpc.md) for scope, recovery and isolated lab requirements.
 
+## Switch organizations and sites
+
+Open **Organization** or **Site** below the logo. The tabs list only authorized organizations and sites. Search by name or location, then click a result or use the arrow keys and Enter. Changing organization opens that organization’s dashboard. Selecting a site retains the current monitoring view. From an organization-wide management page, selecting a site opens its dashboard. The compact header and phone layout also provide selectors.
+
+The site list shows visible device counts and highlights overdue, failed or partial polls and offline remote collection. Site-restricted accounts see their assigned site. **Management → Sites** opens the directory. Platform administrators can also manage organizations and access. Changing views does not grant additional permissions.
+
 ## Set up a customer
 
 1. Sign in as a platform administrator. Choose **Organizations → Add organization**. Enter the customer name and collector pool. Use `local` for a shared worker with nonoverlapping destinations. A collector name selects a worker pool and cannot be changed after creation.
@@ -93,7 +99,11 @@ Use a dedicated least-privilege device account. Restrict worker egress to the co
 
 ## Wired clients and site links
 
-**Wired clients** lists the latest dynamic unicast forwarding entries for the selected organization and site. Search by MAC (plain, dotted, hyphenated or colon-separated), IP, LLDP name, VLAN, switch or interface. **Network diagram → Clients** highlights matching switches at a site. Select a result to open the switch face at that interface when it is present in the port inventory. Switch detail also supports MAC search and shows up to 50 records for a selected port. Use Wired clients for the complete list.
+**Wired clients** lists the latest dynamic unicast forwarding entries for the selected organization and site. Search by MAC (plain, dotted, hyphenated or colon-separated), IP, LLDP or CDP name, VLAN, switch or interface. **Network diagram → Clients** highlights matching switches at a site. Select a result to open the switch face at that interface when it is present in the port inventory. Switch detail also supports MAC search and shows up to 50 records for a selected port. Use Wired clients for the complete list.
+
+In **Devices**, select a switch and use the port filter to find neighbors, learned MACs, multiple addresses or a reported empty table. Missing tables do not qualify as empty. Search matches advertised names, roles, platforms and management addresses as well as the visible client records. The neighbor card is separate from the learned MAC table. A name is assigned to a learned MAC only when the advertised source address and local port match and the name is unambiguous. An enrolled same-site neighbor links to its switch and to the advertised remote port when that port can be matched.
+
+Administrators can choose **Trace MAC** for a snapshot of the same MAC and VLAN across fresh switch reports at this site. Select another sighting to open that port. The lookup uses the existing scoped site report and compares addresses in browser memory. It creates no history or URL containing the MAC. The latest poll times can differ across switches.
 
 A switch learns a source address on the port where frames arrive. The same address can appear at several hops or on multiple VLANs. Check the neighbor and downstream switch before interpreting an observation as a physical attachment. Switch and port counts use distinct MACs while the list preserves each port, MAC and VLAN combination. Quiet hosts can age out. No probing, reverse DNS or configuration is performed.
 
@@ -105,8 +115,8 @@ Use a read-only monitoring identity with access to the relevant RESTCONF operati
 |---|---|---|
 | [interfaces](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-interfaces-oper.yang) | `interfaces` | Per-interface statistics `rx-kbps` and `tx-kbps`, converted from decimal kilobits to bits per second |
 | [matm](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-matm-oper.yang) | `matm-oper-data` | Dynamic VLAN forwarding entries from the [Cisco MAC Address Table Manager](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/222060-troubleshoot-mac-address-table-manager-o.html) |
-| [lldp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-lldp-oper.yang) | `lldp-entries` | Peer name, local and remote ports and management address. Client name requires a matching source MAC on the same local port |
-| [cdp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-cdp-oper.yang) | `cdp-neighbor-details` | Additional neighbor links to managed devices |
+| [lldp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-lldp-oper.yang) | `lldp-entries` | Peer name, source MAC, ports, management address and enabled capabilities such as telephone, bridge or access point |
+| [cdp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-cdp-oper.yang) | `cdp-neighbor-details` | Neighbor links, advertised platform and source port MAC when available |
 | [arp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-arp-oper.yang) | `arp-data` | IP only when a single address matches that MAC on a VLAN interface with the same VLAN number |
 
 Optional reads run on Catalyst switches reporting 17.12 or a 17.12 patch release with port data. Each has a four-second limit and an 8 MiB decoded limit within a 23-second collection budget. MAC reports above 30,000 normalized entries are unavailable. Missing tables leave the corresponding fields unavailable. Check supported models, permissions, deployment limits and switch load before enabling a large site. An empty MAC table means the switch reported no matching entries. Other switch platforms do not yet collect wired clients.

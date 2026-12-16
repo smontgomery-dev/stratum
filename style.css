@@ -121,6 +121,54 @@ aside {
 }
 aside .brand {height:var(--toolbar);padding-left:24px;flex:none;border-bottom:1px solid var(--line);margin:0 -13px}
 aside .brand img {width:42px}
+#scope-bar {margin:14px 0 0;background:#171b21;border-radius:10px;border:1px solid var(--line);flex:none}
+#scope-bar button {width:100%;background:none;border:0;color:var(--muted);padding:9px 11px;text-align:left;justify-content:flex-start;gap:10px}
+#scope-bar button:hover,#scope-bar button[aria-expanded=true] {background:#20252d;color:var(--accent)}
+#scope-bar svg:last-child {width:14px;margin-left:auto}
+#scope-bar span {display:block;font-size:11px;min-width:0;font-weight:500}
+#scope-bar b {display:block;color:var(--text);font-size:13px;letter-spacing:-.2px;font-weight:600;text-overflow:ellipsis;overflow:hidden;margin-top:2px}
+#choose-org svg:first-child {color:var(--accent)}
+#scope-bar button+button {border-top:1px solid var(--line);border-top-left-radius:0;border-top-right-radius:0}
+#scope-picker {position:fixed;margin:0;inset:auto;width:min(380px,100vw - 16px);padding:0;max-height:calc(100dvh - 16px);box-shadow:0 12px 42px #0009}
+#scope-picker::backdrop {background:#04060a55;backdrop-filter:none}
+#scope-picker>.icon {position:absolute;right:9px;top:9px}
+.scope-tabs {display:flex;border-bottom:1px solid var(--line);gap:18px;padding:0 48px 0 16px}
+.scope-tabs button {padding:0;height:52px;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);font-size:13px;gap:6px}
+.scope-tabs button[aria-selected=true] {color:var(--accent);border-bottom-color:currentColor}
+.scope-tabs svg {width:16px}
+#scope-picker .field {margin:16px;width:auto;height:38px;font-size:13px}
+#scope-query {height:100%;margin:0}
+#scope-results {overflow-y:auto;max-height:clamp(100px,100dvh - 260px,370px);padding:0 8px 10px;scrollbar-width:thin}
+#scope-results button,#scope-directory {width:100%;justify-content:flex-start;border:0;min-height:44px;background:none;font-size:13px;gap:12px;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere}
+#scope-results button:hover,#scope-directory:hover {background:#282e36}
+#scope-results button:focus-visible {outline-offset:-2px}
+#scope-results button[aria-current=true] {background:#ff790017;color:#ff9b42}
+#scope-results p {margin:10px 12px 20px}
+#scope-results small {margin:3px 0 0;font-weight:400}
+#scope-results button[aria-current=true] svg:last-child,#scope-directory svg:last-child {margin-left:auto;width:16px}
+#scope-directory {border-top:1px solid var(--line);border-radius:0;padding:14px 18px;color:#c2cbd7}
+.scope-dot {flex:none;width:7px;height:7px;border-radius:50%;background:var(--muted);margin:0 5px}
+.scope-dot.online {background:var(--green)}
+.scope-dot.error {background:var(--red)}
+.scope-dot.partial {background:var(--yellow)}
+@media(min-width:901px) {
+  #shell:not(.compact) header .site {display:none}
+  #shell:not(.compact) #find {margin-left:0;margin-right:auto;width:min(37vw,400px)}
+  #shell:not(.compact) #find span {display:block}
+  .compact #scope-bar {background:none;border:0}
+  .compact #scope-bar button {justify-content:center;border:none;padding:0}
+  .compact #scope-bar button svg:last-child {display:none}
+}
+@media(max-height:860px) {
+  #sidebar nav h3 {margin-block:17px 8px}
+  #sidebar nav button {min-height:35px;margin-bottom:2px}
+  #sidebar .mode {margin-block:8px 12px}
+  #sidebar .account {padding-block:12px}
+}
+@media(max-width:380px) {
+  .scope-tabs {gap:12px}
+  .scope-tabs button {font-size:12px}
+}
 nav {flex:1;overflow:auto;scrollbar-width:thin;padding-bottom:20px}
 nav h3 {margin:28px 13px 10px;color:#8d96a5;font-size:10px;letter-spacing:1.45px;font-weight:650}
 nav button {
@@ -1441,4 +1489,43 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
   .wall .traffic-head {margin-bottom:1vh}
   .wall .pin-grid:not(:has(>:nth-child(4))) .pin-card svg {height:23vh}
   .wall .pin-grid:not(:has(>:nth-child(4))) {grid-template-columns:repeat(auto-fit,minmax(29%,1fr))}
+}
+
+/* Per-port observations */
+#port-list td,#port-list th {padding-inline:10px}
+#port-list .learned-name {display:block;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d7e1f0}
+#detail .peer-info,.learned-head,.trace-meta {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#detail .peer-info {margin-bottom:12px;padding:10px 14px;background:#1a2028;border:1px solid #303845;border-radius:8px}
+.peer-info svg:first-child,.trace-hop>svg:first-child {color:var(--accent)}
+.peer-info>div {flex:1;min-width:120px}
+.peer-info>span {font-size:11px;font-weight:550;color:#bed0e9}
+#detail .peer-info small,.trace-hop small {display:block;margin:3px 0 0;font-weight:400;line-height:1.5}
+#detail .peer-jump,#detail .trace-link {border:0;background:none;color:var(--accent);min-height:24px;padding:0;gap:6px;font-size:13px;white-space:normal;text-align:left}
+#detail .peer-jump:hover,#detail .trace-link:hover {text-decoration:underline}
+#detail .trace-link svg,.peer-jump svg {width:14px;color:inherit}
+#detail .learned-head {margin-bottom:4px;justify-content:space-between}
+#detail .learned-head b,#detail .peer-info b {font-weight:600;font-size:13px}
+#mac-trace {width:min(620px,95vw)}
+#mac-trace .trace-meta {margin-top:20px;gap:6px;color:var(--muted)}
+.trace-meta b {color:var(--text);font:600 16px var(--mono)}
+#trace-results p {margin:8px 0 18px}
+.trace-hop {width:100%;padding:12px;justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-top:8px;gap:12px;font-size:13px}
+.trace-hop:disabled {opacity:1;color:var(--muted);background:#101318}
+.trace-hop b {color:var(--text)}
+.trace-hop span {flex:1}
+@media(max-width:760px) {
+  #detail .port-clients :is(table,tbody) {display:block;white-space:normal}
+  #detail .port-clients thead {display:none}
+  #detail .port-clients tr {display:grid;gap:3px;grid-template-columns:minmax(0,1fr) auto;padding:10px;border-top:1px solid var(--line)}
+  #detail .port-clients td {padding:0;max-width:none;border:0;overflow-wrap:anywhere;font-size:12px}
+  #detail .port-clients td:first-child {color:var(--text)}
+  #detail .port-clients td:nth-child(2) {text-align:right}
+  #detail .port-clients td:nth-child(2)::before {content:"VLAN "}
+  #detail .port-clients td:nth-child(4) {grid-row:3}
+  #detail .port-clients td:last-child {grid-column:2;grid-row:2/4;align-self:center}
+  #detail #port-list td[data-column="Discovered device"] {grid-column:1/-1;display:flex;gap:6px}
+  #port-list td[data-column="Discovered device"]::before {content:"Device"}
+  #port-list td[data-column="MACs"]::before {content:"MACs "}
+  #port-list td[data-column="RX / TX"] {grid-column:1/-1}
+  #port-list td[data-column="RX / TX"]::before {content:"RX / TX "}
 }

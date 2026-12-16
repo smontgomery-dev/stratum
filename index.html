@@ -68,12 +68,19 @@
     <button id="backdrop" hidden aria-label="Close navigation"></button>
     <aside id="sidebar">
       <div class="brand"><img src="./stratum.png" alt=""><span>STRATUM</span></div>
+      <div id="scope-bar" role="group" aria-label="Organizations and sites">
+        <button id="choose-org" aria-haspopup="dialog" aria-controls="scope-picker" aria-expanded="false">
+          <i data-icon="building"></i><span>Organization<b id="org-name"></b></span><i data-icon="right"></i>
+        </button>
+        <button id="choose-site" aria-haspopup="dialog" aria-controls="scope-picker" aria-expanded="false">
+          <i data-icon="pin"></i><span>Site<b id="site-name"></b></span><i data-icon="right"></i>
+        </button>
+      </div>
       <nav aria-label="Console">
         <h3>Overview</h3>
         <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
         <button data-page="noc" title="NOC dashboard"><i data-icon="activity"></i><span>NOC dashboard</span></button>
         <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
-        <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
         <h3>Network</h3>
         <button data-page="diagram" title="Network diagram"><i data-icon="topology"></i><span>Network diagram</span></button>
         <button data-page="devices" title="Devices"><i data-icon="switch"></i><span>Devices</span><small id="count"></small></button>
@@ -84,7 +91,8 @@
         <button id="vpc-open" hidden title="vPC setup"><i data-icon="vpc"></i><span>vPC setup</span><small id="vpc-active" hidden></small></button>
         <h3 class="admin">Operations</h3>
         <button class="admin" data-page="audit" title="Audit log"><i data-icon="history"></i><span>Audit log</span></button>
-        <h3 class="platform" hidden>Administration</h3>
+        <h3>Management</h3>
+        <button data-page="locations" title="Sites"><i data-icon="pin"></i><span>Sites</span><small id="site-count"></small></button>
         <button class="platform" hidden data-page="organizations" title="Organizations"><i data-icon="building"></i><span>Organizations</span></button>
         <button class="platform" hidden data-page="members" title="Access"><i data-icon="user"></i><span>Access</span></button>
         <button id="updates-nav" hidden data-page="updates" title="Updates"><i data-icon="sync"></i><span>Updates</span></button>
@@ -280,6 +288,18 @@
       </div>
     </form>
   </dialog>
+  <dialog id="scope-picker" aria-label="Organizations and sites">
+    <div class="scope-tabs" role="tablist" aria-label="Switch scope">
+      <button role="tab" id="org-tab" aria-controls="scope-panel"><i data-icon="building"></i>Organizations</button>
+      <button role="tab" id="site-tab" aria-controls="scope-panel"><i data-icon="pin"></i>Sites</button>
+    </div>
+    <div id="scope-panel" role="tabpanel">
+      <label class="field"><i data-icon="search"></i><input type="search" id="scope-query" autocomplete="off" maxlength="120"></label>
+      <div id="scope-results"></div>
+      <button id="scope-directory"></button>
+    </div>
+    <button class="icon" aria-label="Close switcher" data-close><i data-icon="close"></i></button>
+  </dialog>
   <dialog id="noc-settings" aria-labelledby="noc-title">
     <div class="dialog-head"><h2 id="noc-title">Customize dashboard</h2><button class="icon" data-close aria-label="Close dashboard settings"><i data-icon="close"></i></button></div>
     <form id="noc-form"></form>
@@ -323,6 +343,12 @@
       <div class="alert" role="alert" id="editor-error" hidden></div>
       <div class="actions"><button type="button" data-close>Cancel</button><button id="apply" class="primary">Save</button></div>
     </form>
+  </dialog>
+  <dialog id="mac-trace" aria-labelledby="trace-title">
+    <div class="dialog-head"><i data-icon="topology"></i><h2 id="trace-title">MAC sightings</h2>
+      <button class="icon" data-close aria-label="Close MAC sightings"><i data-icon="close"></i></button>
+    </div>
+    <div id="trace-results" role="status"></div>
   </dialog>
   <dialog id="detail" aria-labelledby="device-title">
     <div class="dialog-head">

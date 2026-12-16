@@ -118,7 +118,11 @@ window.demoTerminal=function(term,d) {
   const cables = host => cabling.flatMap(([a,pa,b,pb,down])=>a===host ? [[pa,b,pb,down]] : b===host ? [[pb,a,pa,down]] : []);
   function sample(index, stamp, status) {
     const [hostname,,model,,platform='nxos'] = fixtures[index];
-    const neighbors = cables(hostname).map(([port,remote_name,remote_port])=>({port,remote_name,remote_port}));
+    const neighbors = cables(hostname).map(([port,remote_name,remote_port])=>({
+      port,remote_name,remote_port,protocol:'LLDP',capabilities:['bridge']
+    }));
+    if (index===6) neighbors.push({port:'Gi1/0/12',remote_name:'desk-phone-12',remote_address:'198.51.100.12',
+      remote_port:'SW',protocol:'LLDP + CDP',platform:'Cisco 8841',capabilities:['telephone','bridge']});
     if (platform==='c9800') {
       const lab = hostname.startsWith('lab');
       const count = lab ? 1 : 7;
@@ -144,7 +148,7 @@ window.demoTerminal=function(term,d) {
         speed:(index===0 || campus) && j===10 ? '100M' : campus ? '1G' : dell ? '25G' : '10G', vlan:platform==='sonic' ? null : String(100+Math.floor(j/8)),
         state:(index===0 || campus) && j===21 ? 'disabled' :
           index===0 && j===35 ? 'err-disabled' : connected ? 'connected' : 'notconnect',
-        description:connected ? 'Server '+(j+1) : ''
+        description:connected ? index===6 && j===11?'Reception':'Server '+(j+1) : ''
       };
     });
     for (const [name,peer,,down] of cables(hostname)) {
@@ -216,6 +220,15 @@ window.demoTerminal=function(term,d) {
           vlan:Number(p.vlan)||100,port:p.port,ip:k?null:'198.51.100.'+(j+1),
           name:k||p.vlan==='trunk'?null:['Workstation','IP phone','Printer','Access point'][j%4]+'-'+(j+1)
         })));
+        // The phone is directly advertised. Its downstream PC is learned on
+        // the same jack and on the uplink of the other switch at this site.
+        if (d.id==='6') {
+          const desk=entries.filter(e=>e.port==='Gi1/0/12');
+          desk[0].name='desk-phone-12';
+          desk[1].ip='198.51.100.112';
+        }
+        if (d.id==='7') Object.assign(entries.find(e=>e.port==='Te1/1/3'),
+          {mac:'02:2a:10:06:0c:02',vlan:101,ip:'198.51.100.112',name:null});
         return [d.id,{stamp:d.latest.stamp,entries}];
       }));
     }

@@ -202,8 +202,9 @@ function setDevices(data) {
   const sites = locations.map(s=>s.name);
   $('site-count').textContent = sites.length;
   const site = $('site').value;
-  $('site').replaceChildren(new Option('All sites',''),...sites.map(s => new Option(s,s)));
-  $('site').value = sites.includes(site) ? site : '';
+  $('site').replaceChildren(...sites.map(s=>new Option(s,s)));
+  if (!currentUser.scope) $('site').prepend(new Option('All sites',''));
+  $('site').value = currentUser.scope || (sites.includes(site) ? site : '');
   $('sites').replaceChildren(...sites.map(s => new Option(s,s)));
   $('count').textContent = scoped().length;
   lastSync = Date.now();
@@ -458,6 +459,8 @@ function welcome() {
       : 'Ask your administrator to assign management networks to your organization and site.';
 }
 function render() {
+  scopePicker.refresh();
+  $('count').textContent=scoped().length;
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
   $('routing-view').hidden=page!=='routing';
@@ -574,7 +577,7 @@ function applyRoute(route=readRoute()) {
   restoring = true;
   try {
     const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page : 'dashboard';
-    $('site').value = Array.from($('site').options).some(o=>o.value===route.site) ? route.site : '';
+    $('site').value = currentUser.scope || (Array.from($('site').options).some(o=>o.value===route.site) ? route.site : '');
     $('count').textContent = scoped().length;
     const column = /^\d{1,2}$/.test(route.sort) ? Number(route.sort) : -1;
     monitor.wall(target==='noc' && route.wall==='1');
@@ -738,7 +741,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     group.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
     if (selectedIndex<0 || btn?.disabled) {
       delete group.dataset.selected;
-      info.textContent = 'Select a port to see link history.';
+      info.textContent = 'Select a port to see discovered devices and link history.';
       writeRoute();
       return;
     }
@@ -752,18 +755,21 @@ function showPorts(list,history,saved,requested,model,wired) {
   function filter() {
     const q = search.value.trim().toLowerCase();
     const filtered = list.filter((p,i)=>{
-      const match = (!state.value || (state.value==='connected')===connected(p)) &&
+      const match = monitor.includesPort(p,wired,state.value) &&
         ([p.port,p.description,p.speed,p.vlan,p.state,linkName(p.state)].join(' ').toLowerCase().includes(q) || monitor.matches(wired?.search.get(p.port),q));
       const jack = jacks.get(i);
       if (jack) jack.disabled = !match;
       return match;
     });
-    if (group.dataset.selected && !filtered.some(p=>p.port===group.dataset.selected)) select(null);
+    if (group.dataset.selected) {
+      if (!filtered.some(p=>p.port===group.dataset.selected)) select(null);
+      else select(group.dataset.selected,false);
+    }
     if (q && filtered.length===1) reveal(jacks.get(list.indexOf(filtered[0])));
     $('port-total').textContent = q || state.value ? filtered.length+' of '+list.length+' matching' :
       list.filter(connected).length+' of '+list.length+' connected';
-    inventory.innerHTML = filtered.length ? table(['Interface','Description','Link','VLAN','Speed','MACs','RX / TX'],filtered.map(p=>[
-      portLink(p),escapeText(p.description || ''),linkBadge(p,model),escapeText(p.vlan),escapeText(p.speed),escapeText(p.mac_count),monitor.pair(p)
+    inventory.innerHTML = filtered.length ? table(['Interface','Description','Link','Discovered device','VLAN','Speed','MACs','RX / TX'],filtered.map(p=>[
+      portLink(p),escapeText(p.description || ''),linkBadge(p,model),monitor.identity(p,wired),escapeText(p.vlan),escapeText(p.speed),escapeText(p.mac_count),monitor.pair(p)
     ])) : '<p>No matching interfaces.</p>';
   }
   group.onkeydown = e => {
@@ -802,13 +808,13 @@ function switchReport(d,history) {
   const board = list?.length ? `<div class="port-panel">
     <div class="port-tools">
       <div class="face-summary"><strong>Switch face</strong><span id="port-total"></span></div>
-      <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Find a port or MAC" title="Search by interface, description, MAC, speed or VLAN" aria-label="Find interface, MAC or VLAN"></div>
-      <select id="port-state" aria-label="Filter by link state"><option value="">All links</option><option value="connected">Connected</option><option value="other">Other states</option></select>
+      <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Port, device, MAC or IP" title="Search ports and discovered devices" aria-label="Search ports and discovered devices"></div>
+      <select id="port-state" aria-label="Filter ports by link or discovery"><option value="">All ports</option><option value="connected">Connected</option><option value="other">Other states</option><optgroup label="Discovery"><option value="peers">Neighbor ports</option><option value="learned">Learned MACs</option><option value="multi">Multiple MACs</option><option value="quiet">No MACs learned</option></optgroup></select>
       <div id="face-nav" hidden><button id="face-back" aria-label="Earlier ports">${icon('left')}</button>
         <button id="face-next" aria-label="Later ports">${icon('right')}</button></div>
     </div>
     ${switchFace.render(d)}
-    <div id="port-info" aria-live="polite">Select a port to see link history.</div></div>
+    <div id="port-info" aria-live="polite">Select a port to see discovered devices and link history.</div></div>
     ` : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
@@ -834,7 +840,12 @@ function controllerReport(d,history) {
     '<h3>Access points</h3>'+list+'<h3>Recent polls</h3>'+log;
 }
 async function inspect(id,requested) {
-  if (selected && selected!==id) closeTerminal();
+  if (selected && selected!==id) {
+    closeTerminal();
+    lastInspection='';
+    $('device-report').textContent='Loading…';
+    $('switch-tables').replaceChildren();
+  }
   selected = id;
   const request = ++detailId;
   const d = devices.find(row => row.id === id);
@@ -873,9 +884,9 @@ async function inspect(id,requested) {
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
     const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+report;
     const markup=summaryBlock+tables+String(wired?.state);
-    if (lastInspection !== markup) {
+    if (lastInspection !== markup || requested) {
       faceSize?.disconnect();
-      const saved = {left:$('face-window')?.scrollLeft,name:$('ports')?.dataset.selected, query:$('port-search')?.value,
+      const saved = requested ? {} : {left:$('face-window')?.scrollLeft,name:$('ports')?.dataset.selected, query:$('port-search')?.value,
         state:$('port-state')?.value, focus:document.activeElement===$('port-search')};
       const scroll = Array.from($('inspection').querySelectorAll('.scroll'),el=>[el.scrollLeft,el.scrollTop]);
       $('device-report').innerHTML=summaryBlock;
@@ -1025,6 +1036,127 @@ function accessible(next) {
   if (next==='updates') return (platformAdmin && currentUser.tenant==='default') || location.protocol==='file:';
   return !['organizations','members'].includes(next) || platformAdmin;
 }
+// The sidebar and the compact header share the same authorized inventory and route.
+const scopePicker=(()=>{
+  const dialog=$('scope-picker'), query=$('scope-query'), results=$('scope-results');
+  const orgButton=$('choose-org'), siteButton=$('choose-site'), directory=$('scope-directory');
+  const tabs=[$('org-tab'),$('site-tab')];
+  let sites=true, snapshot='';
+  function position() {
+    if (!dialog.open) return;
+    const edge=$('sidebar').getBoundingClientRect();
+    dialog.style.left=Math.max(8,Math.min(edge.right+8,innerWidth-dialog.offsetWidth-8))+'px';
+    dialog.style.top=Math.max(8,Math.min(orgButton.getBoundingClientRect().top,innerHeight-dialog.offsetHeight-8))+'px';
+  }
+  function draw() {
+    const term=query.value.trim().toLowerCase();
+    const active=sites?currentUser.scope || $('site').value:tenant;
+    const options=sites?(currentUser.scope?locations:[{name:'',location:''},...locations]):currentUser.organizations;
+    const bySite=new Map();
+    if (sites) for (const d of devices) {
+      if (!bySite.has(d.site)) bySite.set(d.site,[]);
+      bySite.get(d.site).push(d);
+    }
+    const rows=options.map(row=>{
+      const name=row.name || 'All sites', id=sites?row.name:row.id;
+      if (![name,row.location].join(' ').toLowerCase().includes(term)) return '';
+      let sub='',mark=icon('building');
+      if (sites) {
+        const local=id?bySite.get(id)||[]:devices;
+        const issues=local.filter(d=>['error','partial','stale'].includes(status(d))).length;
+        const down=row.remote && !row.connected;
+        const state=down?'error':issues?'partial':local.length && local.every(d=>status(d)==='online')?'online':'pending';
+        const statusText=down?'Connector offline':issues?issues+(issues===1?' needs attention':' need attention'):state==='online'?'All online':local.length?'Awaiting data':'No devices';
+        mark=`<i class="scope-dot ${state}" title="${statusText}" aria-label="${statusText}"></i>`;
+        sub=[id?row.location:activeOrganization()?.name,local.length+' device'+(local.length===1?'':'s'),
+          down || issues ? statusText : ''].filter(Boolean).join(' · ');
+      }
+      return `<button data-scope-id="${escapeText(id)}" aria-current="${active===id}">
+        ${mark}<span>${escapeText(name)}${sub?`<small>${escapeText(sub)}</small>`:''}</span>${active===id?icon('check'):''}</button>`;
+    }).join('');
+    const html=rows || '<p role="status">No matching '+(sites?'sites':'organizations')+'.</p>';
+    if (snapshot!==html) {
+      snapshot=html;
+      const focus=results.contains(document.activeElement)?document.activeElement.dataset.scopeId:null;
+      results.innerHTML=html;
+      if (focus!=null) ([...results.children].find(b=>b.dataset.scopeId===focus)||query).focus();
+    }
+    position();
+  }
+  function refresh() {
+    const org=activeOrganization()?.name || 'Organization';
+    const site=currentUser.scope || ($('site').disabled?'Choose a site':$('site').value || 'All sites');
+    for (const [button,label,value,title] of [[orgButton,$('org-name'),org,'Organization'],[siteButton,$('site-name'),site,'Site']]) {
+      label.textContent=value;
+      button.title=title+' · '+value;
+      button.setAttribute('aria-label',button.title);
+    }
+    if (dialog.open) draw();
+  }
+  function tab(showSites) {
+    sites=showSites;
+    orgButton.setAttribute('aria-expanded',String(!sites));
+    siteButton.setAttribute('aria-expanded',String(sites));
+    tabs.forEach((t,i)=>{
+      const active=Boolean(i)===sites;
+      t.setAttribute('aria-selected',String(active));
+      t.tabIndex=active?0:-1;
+      if (active) $('scope-panel').setAttribute('aria-labelledby',t.id);
+    });
+    directory.hidden=!sites && !platformAdmin;
+    directory.innerHTML=icon('configure')+(sites?(admin&&!currentUser.scope?'Manage sites':'View sites'):'Manage organizations')+icon('arrow');
+    query.value='';
+    query.placeholder=sites?'Find a site or location':'Find an organization';
+    query.setAttribute('aria-label',query.placeholder);
+    draw();
+    results.scrollTop=0;
+  }
+  function open(showSites) {
+    tab(showSites);
+    dialog.showModal();
+    position();
+    query.focus();
+  }
+  orgButton.onclick=()=>open(false);
+  siteButton.onclick=()=>open(true);
+  tabs.forEach((t,i)=>{
+    t.onclick=()=>{tab(!!i);query.focus()};
+    t.onkeydown=e=>{
+      if (['ArrowRight','ArrowLeft'].includes(e.key)) {e.preventDefault();tab(!i);tabs[1-i].focus()}
+    };
+  });
+  dialog.onclose=()=>{for (const b of [orgButton,siteButton]) b.setAttribute('aria-expanded','false')};
+  dialog.onclick=e=>{
+    const rect=dialog.getBoundingClientRect();
+    if (e.target===dialog && (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom)) dialog.close();
+  };
+  directory.onclick=()=>{dialog.close();navigate(sites?'locations':'organizations')};
+  query.oninput=draw;
+  query.onkeydown=e=>{
+    if (e.key==='Enter') {e.preventDefault();results.querySelector('button')?.click()}
+    if (e.key==='ArrowDown') {e.preventDefault();results.querySelector('button')?.focus()}
+  };
+  results.onkeydown=e=>{
+    if (e.key==='ArrowDown' || e.key==='ArrowUp') {
+      e.preventDefault();
+      (e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling||query)?.focus();
+    }
+  };
+  results.onclick=e=>{
+    const id=e.target.closest('[data-scope-id]')?.dataset.scopeId;
+    if (id==null) return;
+    if (!sites && id===tenant) {tab(true);query.focus();return}
+    dialog.close();
+    closeMenu();
+    if (!sites) return switchTenant(id);
+    $('site').value=id;
+    if ($('site').disabled) navigate('dashboard');
+    else $('site').onchange();
+  };
+  addEventListener('resize',position);
+  return {refresh};
+})();
+
 function switchTenant(id,keepRoute=false) {
   // Choosing another organization starts at its dashboard. A followed link keeps its page and filters.
   if (!keepRoute) setHash('#/dashboard?org=' + encodeURIComponent(id));

@@ -208,18 +208,22 @@ function shortPort(name) {
     .replace(/^twentyfivegige/i,'Twe').replace(/^fortygigabitethernet/i,'Fo').replace(/^hundredgige/i,'Hu').replace(/^port-channel/i,'Po');
 }
 // Pair neighbor reports with enrolled devices at this site. Unknown neighbors are left out.
-function siteLinks(local) {
+function neighborLookup(local) {
   const lookup = new Map();
   for (const d of local) for (const name of [d.name,d.latest?.hostname]) if (name) {
     const k=topoKey(name);
     lookup.set(k,lookup.has(k) && lookup.get(k)!==d ? null : d);
   }
   const byAddress=new Map(local.map(d=>[d.address,d]));
+  return n=>byAddress.get(n?.remote_address) || lookup.get(topoKey(n?.remote_name));
+}
+function siteLinks(local) {
+  const findPeer=neighborLookup(local);
   const pairs = new Map();
   for (const d of local) {
     if (status(d)==='stale' || !Array.isArray(d.latest?.neighbors)) continue;
     for (const n of d.latest.neighbors) {
-      const peer = byAddress.get(n?.remote_address) || lookup.get(topoKey(n?.remote_name));
+      const peer = findPeer(n);
       if (!peer || peer===d || typeof n.port!=='string') continue;
       const [a,b] = d.id < peer.id ? [d,peer] : [peer,d];
       const key = a.id+'\n'+b.id;
