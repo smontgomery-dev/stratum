@@ -251,8 +251,73 @@ def save_site(c, user, data, original=None):
     return {"name": data.name}
 
 
+def delegation(user):
+    """Return what an administrator may grant in the active organization.
+
+    Platform administrators and organization administrators manage every role and
+    site. A site administrator grants only dashboard (viewer) access to their own
+    site. Viewers manage nothing.
+    """
+    require_admin(user)
+    if user["platform_admin"] or not user["scope"]:
+        return {"roles": ("admin", "viewer"), "site": None}
+    return {"roles": ("viewer",), "site": user["scope"]}
+
+
+def list_members(c, user):
+    rules = delegation(user)
+    return [
+        dict(r)
+        for r in run(
+            c,
+            """SELECT username,role,site FROM memberships WHERE tenant=:t
+            AND (:s='' OR site=:s) ORDER BY username""",
+            t=user["tenant"],
+            s=rules["site"] or "",
+        ).mappings()
+    ]
+
+
+def _managed(c, user, rules, username):
+    """Check an existing membership is inside the caller's delegation."""
+    if username == user["name"]:
+        raise HTTPException(403, "You cannot change your own access")
+    current = (
+        run(
+            c,
+            "SELECT role,site FROM memberships WHERE tenant=:t AND username=:n",
+            t=user["tenant"],
+            n=username,
+        )
+        .mappings()
+        .first()
+    )
+    if (
+        current
+        and rules["site"]
+        and (current["role"] != "viewer" or current["site"] != rules["site"])
+    ):
+        raise HTTPException(403, "Account outside your delegated access")
+    return current
+
+
 def assign(c, user, data):
-    require_admin(user, platform=True)
+    rules = delegation(user)
+    if data.role not in rules["roles"] or (
+        rules["site"] and data.site != rules["site"]
+    ):
+        raise HTTPException(403, "Insufficient administrative access")
+    if (
+        data.site
+        and not run(
+            c,
+            "SELECT 1 FROM sites WHERE tenant=:t AND name=:s",
+            t=user["tenant"],
+            s=data.site,
+        ).first()
+    ):
+        raise HTTPException(404, "Site unavailable")
+    current = _managed(c, user, rules, data.username)
     role = run(c, "SELECT role FROM users WHERE name=:n", n=data.username).scalar()
     if role == "admin":
         raise HTTPException(409, "Platform administrators already have full access")
@@ -272,6 +337,12 @@ def assign(c, user, data):
             409,
             "Account exists. Leave password blank to assign access without changing it.",
         )
+    elif not current and not user["platform_admin"]:
+        # Accounts can span organizations. Only platform administrators link an
+        # account that belongs to someone else's organization.
+        raise HTTPException(
+            409, "Username unavailable. Choose another or ask a platform administrator."
+        )
     run(
         c,
         """INSERT INTO memberships(username,tenant,site,role) VALUES(:n,:t,:s,:r)
@@ -281,7 +352,28 @@ def assign(c, user, data):
         s=data.site,
         r=data.role,
     )
+    # The new scope applies on the next request, because access is read per request.
+    # Open consoles notice the change and reload.
     audit(c, user, "assign " + data.role, data.username, data.site)
+    return True
+
+
+def revoke(c, user, username):
+    rules = delegation(user)
+    if not _managed(c, user, rules, username):
+        raise HTTPException(404, "Unknown member")
+    run(
+        c,
+        "DELETE FROM memberships WHERE tenant=:t AND username=:n",
+        t=user["tenant"],
+        n=username,
+    )
+    # Access is read on every request, so this organization is closed at once.
+    # Sessions end only when no organization remains: an administrator here
+    # cannot sign the account out of another organization.
+    if not run(c, "SELECT 1 FROM memberships WHERE username=:n", n=username).first():
+        run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
+    audit(c, user, "revoke access", username, rules["site"])
     return True
 
 

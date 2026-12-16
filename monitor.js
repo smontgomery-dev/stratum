@@ -60,12 +60,61 @@ const monitor = (() => {
     return result;
   }
 
-  function pathType(d,p) {
-    if (!p) return 'Unmatched port';
-    if (/^(po|port-channel)\d/i.test(p.port)) return 'Aggregate';
-    if (d.latest.neighbors?.some(n=>n.port===p.port)) return 'Neighbor port';
-    if (/trunk/i.test(p.vlan)) return 'Trunk';
-    return p.mac_count>1 ? 'Multiple MACs' : 'Learned';
+  // One explanation per observation. The port panel, Wired clients, Trace MAC and the
+  // diagram search all use it, so the same sighting reads the same everywhere.
+  // A forwarding entry says where a frame arrived, not where a cable ends.
+  const samePort=(a,b)=>!!a && !!b && shortPort(a).toLowerCase()===shortPort(b).toLowerCase();
+  const peersOf=(d,p)=>(fresh(d) && Array.isArray(d.latest.neighbors) ? d.latest.neighbors : []).filter(n=>samePort(n.port,p.port));
+  const lookups=new Map();
+  function siteLookup(d) {
+    const stamp=devices.map(o=>o.id+o.latest.stamp).join();
+    const hit=lookups.get(d.site);
+    if (hit?.stamp===stamp) return hit.find;
+    const find=neighborLookup(devices.filter(o=>o.site===d.site));
+    lookups.set(d.site,{stamp,find});
+    return find;
+  }
+  function explain(d,p,e) {
+    if (!p) return {kind:'unknown',label:'Unmatched port',rank:7,
+      reason:'This port is not in the switch’s latest interface list, so the sighting cannot be placed.'};
+    const here=shortPort(p.port);
+    if (e?.name) return {kind:'advertised',label:'Advertised here',rank:0,
+      reason:`Sent LLDP or CDP from this MAC on ${here}. The switch matched the source MAC to the local port.`};
+    const peers=peersOf(d,p);
+    const find=peers.length ? siteLookup(d) : null;
+    for (const n of peers) {
+      const peer=find(n);
+      if (peer && peer!==d) {
+        const reporting=available(peer);
+        return {kind:'uplink',label:'Seen through uplink',rank:5,peer,peerPort:n.remote_port,
+          reason:`${here} connects to ${peer.name}, a managed switch. The client is attached further along.`+
+            (reporting ? '' : ` Evidence ends here: ${peer.name} has no current client report.`)};
+      }
+    }
+    if (/^(po|port-channel|ae|bond)\d/i.test(p.port)) return {kind:'transit',label:'Aggregate',rank:6,
+      reason:`Learned on ${here}, a link aggregate. The client is beyond this switch.`};
+    if (peers.length) {
+      const n=peers[0], what=roles(n), caps=n.capabilities||[];
+      const via=caps.includes('telephone')?'phone':caps.includes('access-point')?'access point':
+        caps.some(c=>['bridge','router'].includes(c))?'unmanaged switch':'neighbor';
+      return {kind:'behind',label:'Behind '+via,rank:2,through:peerName(n),
+        reason:`Learned through ${peerName(n)}${what?' ('+what+')':''}, which advertises itself on ${here}. This MAC is a separate device.`+
+          (via==='unmanaged switch'?` Evidence ends here: Stratum does not manage ${peerName(n)}.`:'')};
+    }
+    if (/trunk/i.test(p.vlan)) return {kind:'transit',label:'Trunk',rank:6,
+      reason:`Learned on trunk ${here} with no neighbor report. Evidence ends at this port.`};
+    if (p.mac_count>1) return {kind:'shared',label:'Shared port',rank:3,
+      reason:`One of ${formatCount(p.mac_count)} MACs on ${here}. A phone, hub or unmanaged switch may sit between.`};
+    return {kind:'learned',label:'Learned here',rank:1,
+      reason:`The only MAC on access port ${here}. Direct attachment is likely but not confirmed.`};
+  }
+  const tag=x=>`<span class="observation ${x.kind}" title="${esc(x.reason)}">${esc(x.label)}</span>`;
+  // Name switches whose evidence is missing so a trace never implies full coverage.
+  function coverage(switches,reported) {
+    const missing=switches.filter(s=>!reported.has(s.id));
+    if (!missing.length) return `All ${switches.length} switches at this site reported.`;
+    const names=missing.slice(0,4).map(s=>s.name+' ('+(fresh(s)?(s.latest.learned_count==null?'no client table':'report expired'):labels[status(s)].toLowerCase())+')');
+    return `${switches.length-missing.length} of ${switches.length} switches reported. No evidence from ${names.join(', ')}${missing.length>4?' and '+(missing.length-4)+' more':''}.`;
   }
   const caution='A learned MAC can be behind an uplink, phone or access point.';
   function port(p,report,d) {
@@ -88,9 +137,12 @@ const monitor = (() => {
       const term=$('port-search').value.trim().toLowerCase();
       const matching=term?rows.filter(e=>matches(index(e),term)):[];
       const visible=matching.length?matching:rows;
-      body=`<div>${pathType(d,p)} · ${rows.length} ${rows.length===1?'record':'records'}. ${caution}</div>`+
-        table(['MAC address','VLAN','Advertised name','IP address','Site lookup'],visible.slice(0,50).map(e=>[
-          esc(e.mac),esc(e.vlan),esc(e.name),esc(e.ip),
+      const notes=new Map(rows.map(e=>[e,explain(d,p,e)]));
+      const kinds=[...new Set([...notes.values()].map(x=>x.kind))];
+      const lead=kinds.length===1 ? notes.get(rows[0]).reason : `${rows.length} records with different explanations. Hover a label for the reason.`;
+      body=`<p class="observation-lead">${esc(lead)}</p>`+
+        table(['MAC address','VLAN','Advertised name','IP address','Observation','Site lookup'],visible.slice(0,50).map(e=>[
+          esc(e.mac),esc(e.vlan),esc(e.name),esc(e.ip),tag(notes.get(e)),
           `<button class="trace-link" data-mac="${esc(e.mac)}" data-vlan="${esc(e.vlan)}">${icon('search')}Trace MAC</button>`]))+
         (visible.length>50 || visible.length!==rows.length?`Showing ${Math.min(visible.length,50)} of ${rows.length}. Search by MAC to narrow the list.`:'');
     } else body='No dynamic MACs learned.';
@@ -111,29 +163,35 @@ const monitor = (() => {
     try {
       const reports=await api('wired?site='+encodeURIComponent(d.site));
       if (request!==traceId || owner!==tenant || !traceDialog.open || !reports) return;
-      const seen=[];
-      let reporting=0;
+      const seen=[], reported=new Set();
       for (const s of local) {
         const report=reports[s.id];
         if (!valid(s,report)) continue;
-        reporting++;
+        reported.add(s.id);
         for (const e of report.entries) {
           if (e.mac!==mac || String(e.vlan)!==vlan) continue;
           const p=lookupPort(s,e.port);
-          seen.push({s,e,p,type:pathType(s,p)});
+          seen.push({s,e,p,why:explain(s,p,e)});
         }
       }
-      seen.sort((a,b)=>Number(a.type!=='Learned')-Number(b.type!=='Learned') || collator.compare(a.s.name,b.s.name));
+      // Most direct evidence first. Each sighting keeps its own poll time.
+      seen.sort((a,b)=>a.why.rank-b.why.rank || collator.compare(a.s.name,b.s.name));
+      const best=seen[0]?.why;
+      const verdict=!seen.length ? '' : best.kind==='advertised' ? `Advertised on ${seen[0].s.name} ${shortPort(seen[0].e.port)}.` :
+        best.kind==='learned' ? `Most likely attached at ${seen[0].s.name} ${shortPort(seen[0].e.port)}. Not confirmed by a neighbor report.` :
+        best.kind==='behind' ? `Connected through ${best.through} on ${seen[0].s.name} ${shortPort(seen[0].e.port)}.` :
+        'No access-port sighting. The client may sit behind a device Stratum does not manage.';
       traceResults.innerHTML=`<div class="trace-meta"><b>${esc(mac)}</b> · VLAN ${esc(vlan)} · ${esc(d.site)}</div>
-        <p>${reporting} of ${local.length} switches reporting. ${caution}</p>`+
-        (seen.length?seen.map(({s,e,p,type})=>{
-          const neighbor=s.latest.neighbors?.find(n=>n.port===e.port);
-          const context=neighbor?'Neighbor · '+[peerName(neighbor),roles(neighbor)].filter(Boolean).join(' · '):type;
+        ${verdict?`<p class="trace-verdict">${esc(verdict)}</p>`:''}
+        <p>${esc(coverage(local,reported))} Other VLANs, sites and organizations are excluded.</p>`+
+        (seen.length?seen.map(({s,e,p,why})=>{
           const here=s.id===d.id && e.port===$('ports')?.dataset.selected;
-          return `<button class="trace-hop" ${link(s,e.port)} ${here || !p?'disabled':''}>
-            ${icon('switch')}<span><b>${esc(s.name)} · ${esc(shortPort(e.port))}</b>
-            <small>${esc([e.name,e.ip,context,date(s.latest.stamp)].filter(Boolean).join(' · '))}</small></span>
-            ${here?'Selected':p?icon('right'):''}</button>`;
+          const onward=why.peer ? `<span class="trace-onward">Managed peer <button class="ap-link" ${link(why.peer,lookupPort(why.peer,why.peerPort)?.port||'')}>${esc(why.peer.name)}${why.peerPort?' · '+esc(shortPort(why.peerPort)):''}</button></span>` : '';
+          return `<div class="trace-row"><button class="trace-hop" ${link(s,e.port)} ${here || !p?'disabled':''}>
+            ${icon('switch')}<span><b>${esc(s.name)} · ${esc(shortPort(e.port))}</b> ${tag(why)}
+            <small>${esc(why.reason)}</small>
+            <small>${esc([e.name,e.ip,'Polled '+date(s.latest.stamp)].filter(Boolean).join(' · '))}</small></span>
+            ${here?'Selected':p?icon('right'):''}</button>${onward}</div>`;
         }).join(''):'No current sightings of this MAC on the same VLAN.');
     } catch {
       if (request===traceId) traceResults.textContent='Could not read site reports. Close and retry.';
@@ -218,12 +276,12 @@ const monitor = (() => {
       for (const entry of report.entries) {
         const p=ports.get(entry.port);
         const search=index(entry)+' '+[d.name,d.site,p?.description].join(' ').toLowerCase();
-        rows.push({d,entry,search,type:pathType(d,p)});
+        const why=explain(d,p,entry);
+        rows.push({d,entry,search:search+' '+why.label.toLowerCase(),why});
       }
     }
-    // Keep every observation, placing single-address ports before possible transit links.
-    const order={'Learned':0,'Multiple MACs':1,'Neighbor port':2,'Trunk':3,'Aggregate':4,'Unmatched port':5};
-    rows.sort((a,b)=>order[a.type]-order[b.type]);
+    // Keep every observation, placing direct evidence before possible transit links.
+    rows.sort((a,b)=>a.why.rank-b.why.rank);
     const size=map?12:30;
     let start=Number(field.dataset.start||0) || 0;
     function update() {
@@ -240,13 +298,14 @@ const monitor = (() => {
       field.dataset.start=start;
       const batch=hits.slice(start,start+size);
       if (!batch.length) list.innerHTML=`<p class="discovery-note">${reporting ? 'No matching addresses.' : 'No current reports. Check Catalyst IOS XE 17.12 and RESTCONF access.'}</p>`;
-      else if (map) list.innerHTML=batch.map(({d,entry:e,type})=>`<button ${link(d,e.port)}>
+      else if (map) list.innerHTML=batch.map(({d,entry:e,why})=>`<button ${link(d,e.port)} title="${esc(why.reason)}">
           <strong>${esc(e.mac)}</strong><span>${esc(d.name)} · ${esc(shortPort(e.port))}</span>
-          <small>${esc([e.name,e.ip].filter(Boolean).join(' · ') || type)} · VLAN ${esc(e.vlan)}</small></button>`).join('');
+          <small>${esc([e.name,e.ip].filter(Boolean).join(' · ') || why.label)} · VLAN ${esc(e.vlan)}</small></button>`).join('');
       else list.innerHTML=table(['MAC address','Advertised name','IP address','VLAN','Switch','Port','Observation','Last poll'],
-        batch.map(({d,entry:e,type})=>[
+        batch.map(({d,entry:e,why})=>[
           `<button class="ap-link" ${link(d,e.port)}>${esc(e.mac)}</button>`,esc(e.name),esc(e.ip),esc(e.vlan),
-          esc(d.name),`<button class="ap-link" ${link(d,e.port)}>${esc(shortPort(e.port))}</button>`,type,date(d.latest.stamp)]));
+          esc(d.name),`<button class="ap-link" ${link(d,e.port)}>${esc(shortPort(e.port))}</button>`,
+          `${tag(why)}<small class="observation-why">${esc(why.reason)}</small>`,date(d.latest.stamp)]));
       foot.hidden=hits.length<=size;
       foot.querySelector('small').textContent=`${start+1}–${start+batch.length} of ${formatCount(hits.length)}`;
       foot.querySelector('[data-prev]').disabled=!start;
@@ -475,5 +534,5 @@ const monitor = (() => {
     body.querySelectorAll('.pin-card').forEach((card,i)=>bindTrend(card,traces[i]));
   }
 
-  return {clients,diagram,forDevice,identity,includesPort,matches,port,noc,pair,wall};
+  return {clients,diagram,explain,forDevice,identity,includesPort,matches,port,noc,pair,wall};
 })();

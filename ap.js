@@ -280,16 +280,23 @@ const refreshClient = (() => {
     const value = e.target.closest('button')?.dataset.hours;
     if (value) { hours = Number(value); plot() }
   };
+  // The AP drawer and the Wireless clients page open the same client panel.
+  $('clients-view').addEventListener('click',e => {
+    const button = e.target.closest('[data-station]');
+    if (button) open(button);
+  });
   $('ap-clients').onclick = e => {
     const button = e.target.closest('[data-station]') || e.target.closest('tr')?.querySelector('[data-station]');
-    if (!button) return;
+    if (button) open(button);
+  };
+  function open(button) {
     target = {...button.dataset};
     hours = 1;
     clear('Loading client…');
     panel.showModal();
     panel.scrollTop = 0;
     refresh();
-  };
+  }
   panel.onclose = () => { generation++; target = null; clear('') };
   new ResizeObserver(plot).observe(panel);
   return refresh;

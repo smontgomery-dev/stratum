@@ -260,16 +260,23 @@ const enroll = (() => {
       lock(false);
     }
   };
-  return function openEnrollment(wireless=wirelessView()) {
+  // A discovered device fills in what it advertised. The operator still picks the
+  // platform first, then confirms the address and tests access before anything is saved.
+  return function openEnrollment(wireless=wirelessView(),found=null) {
     if (busy || (demo?wireless:!admin||!enrollmentEnabled)) return;
     wizard.reset();
     clearTest();
     for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
-    fields.site.value=currentUser.scope || $('site').value || '';
+    fields.site.value=currentUser.scope || found?.site || $('site').value || '';
     fields.site.readOnly=!!currentUser.scope;
     $('enroll-auth').hidden=fields.username.disabled=fields.password.disabled=demo;
-    selectPlatform(wireless?'c9800':'nxos');
+    selectPlatform(wireless?'c9800':profiles[found?.platform]?.vendor?found.platform:'nxos');
+    if (found) {
+      fields.name.value=found.name || '';
+      fields.address.value=found.address || '';
+    }
     show(wireless?1:0,false);
+    if (found) message('enroll-success','From discovery: '+[found.name,found.address||'address not confirmed'].join(' · ')+'. Choose the platform and check each field.');
     dialog.showModal();
   };
 })();

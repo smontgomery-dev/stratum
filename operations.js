@@ -187,7 +187,7 @@ function manage(site) {
 // reports (latest.neighbors: [{port, remote_name, remote_address, remote_port}]).
 // Without them every device hangs from the collection path and no cabling is implied.
 const TOPO = {w:214,h:70,rowGap:76,looseGap:54,ap:{w:148,h:34,gap:10}};
-const topoView = {site:null,x:0,y:0,k:1,user:false,aps:true};
+const topoView = {site:null,x:0,y:0,k:1,user:false,aps:true,found:false};
 let topoBounds = null, topoDrag = null, topoMoved = false;
 const topoPointers = new Map();
 
@@ -229,17 +229,22 @@ function siteLinks(local) {
       const key = a.id+'\n'+b.id;
       const link = pairs.get(key) || pairs.set(key,{a,b,ports:new Map()}).get(key);
       const ends = d===a ? [n.port,n.remote_port] : [n.remote_port,n.port];
-      link.ports.set(ends.map(p=>shortPort(p).toLowerCase()).join('\n'),ends);
+      const k = ends.map(p=>shortPort(p).toLowerCase()).join('\n');
+      const member = link.ports.get(k) || link.ports.set(k,{ends,from:new Set()}).get(k);
+      member.from.add(d.id);
     }
   }
   return [...pairs.values()].map(link=>{
     const find = (d,name) => (Array.isArray(d.latest?.ports) && status(d)!=='stale' ? d.latest.ports : []).find(p=>shortPort(p.port).toLowerCase()===shortPort(name).toLowerCase());
-    const members = [...link.ports.values()].map(([pa,pb])=>({pa,pb,ra:find(link.a,pa),rb:find(link.b,pb)}));
+    const members = [...link.ports.values()].map(({ends:[pa,pb],from})=>({pa,pb,from,ra:find(link.a,pa),rb:find(link.b,pb)}));
+    // A cable both ends report is confirmed. A one-sided report stays visibly unconfirmed.
+    const confirmed = members.every(m=>m.from.size>1);
+    const reporter = confirmed ? null : [link.a,link.b].find(d=>members.some(m=>m.from.has(d.id)));
     const known = members.flatMap(m=>[m.ra,m.rb]).filter(Boolean);
     const state = !known.length ? 'unknown' : members.some(m=>[m.ra,m.rb].some(p=>p && connected(p))) ?
       (members.every(m=>[m.ra,m.rb].every(p=>!p || connected(p))) ? 'up' : 'degraded') : 'down';
     const speed = known.map(p=>p.speed).find(Boolean) || null;
-    return {...link,members,state,speed};
+    return {...link,members,state,speed,confirmed,reporter};
   });
 }
 function topoAps(d) {
@@ -332,6 +337,7 @@ function topoNode(d,p) {
     <span class="tnode-text"><b>${escapeText(d.name)}</b><small>${escapeText(facts)}</small>
       <small class="tnode-load"><i class="tdot"></i>${load}${!ctl && state!=='stale' && d.latest.learned_count!=null?' · '+formatCount(d.latest.learned_count)+' MACs':''}</small></span></button>`;
 }
+const oneSided = l => l.confirmed ? '' : ` · Reported by ${l.reporter?.name || 'one side'} only. Unconfirmed.`;
 function topoScene(chosen,r) {
   const local = r.local;
   const links = siteLinks(local);
@@ -401,8 +407,8 @@ function topoScene(chosen,r) {
     const upPort = l.up===l.a ? m.pa : m.pb, downPort = l.up===l.a ? m.pb : m.pa;
     const extra = l.members.length > 1 ? ` ×${l.members.length}` : '';
     const ends = escapeText(l.a.id+' '+l.b.id);
-    wires.push(`<path class="tlink phys ${l.state}" data-ends="${ends}" d="${elbow(x1,y1,x2,y2,ym)}"><title>${escapeText(
-      `${l.up.name} ${upPort || '?'} ↔ ${l.down.name} ${downPort || '?'}${l.speed ? ' · '+l.speed : ''}`)}</title></path>`);
+    wires.push(`<path class="tlink phys ${l.state}${l.confirmed ? '' : ' oneway'}" data-ends="${ends}" d="${elbow(x1,y1,x2,y2,ym)}"><title>${escapeText(
+      `${l.up.name} ${upPort || '?'} ↔ ${l.down.name} ${downPort || '?'}${l.speed ? ' · '+l.speed : ''}${oneSided(l)}`)}</title></path>`);
     text.push(`<text class="tport" data-ends="${ends}" x="${x2}" y="${y2-7}">${escapeText(shortPort(downPort)+extra)}</text>`);
     text.push(`<text class="tport far" data-ends="${ends}" x="${x1}" y="${y1+14}">${escapeText(shortPort(upPort)+(l.speed ? ' · '+l.speed : ''))}</text>`);
   }
@@ -414,8 +420,8 @@ function topoScene(chosen,r) {
     const d = adjacent ? `M${pl.x+w} ${y}H${pr.x}` : `M${pl.cx} ${pl.y}V${pl.y-14}Q${pl.cx} ${pl.y-22} ${pl.cx+8} ${pl.y-22}H${pr.cx-8}Q${pr.cx} ${pr.y-22} ${pr.cx} ${pr.y-14}V${pr.y}`;
     const ends = escapeText(l.a.id+' '+l.b.id);
     const m = l.members[0];
-    wires.push(`<path class="tlink phys ${l.state}" data-ends="${ends}" d="${d}"><title>${escapeText(
-      `${l.a.name} ${m.pa || '?'} ↔ ${l.b.name} ${m.pb || '?'}`)}</title></path>`);
+    wires.push(`<path class="tlink phys ${l.state}${l.confirmed ? '' : ' oneway'}" data-ends="${ends}" d="${d}"><title>${escapeText(
+      `${l.a.name} ${m.pa || '?'} ↔ ${l.b.name} ${m.pb || '?'}${oneSided(l)}`)}</title></path>`);
     if (adjacent) text.push(`<text class="tport mid" data-ends="${ends}" x="${(pl.x+w+pr.x)/2}" y="${y-6}">${escapeText(
       (l.members.length > 1 ? l.members.length+' links' : shortPort(pl.d===l.a ? m.pa : m.pb)))}</text>`);
   }
@@ -445,9 +451,33 @@ function topoScene(chosen,r) {
     const cols = [...new Set(centres)];
     wires.push(`<path class="tlink air" data-ends="${ends}" d="M${p.cx} ${p.y+h}V${top-12}${cols.length>1 ? `M${Math.min(...cols)} ${top-12}H${Math.max(...cols)}` : ''}${cols.map(x=>`M${x} ${top-12}V${top}`).join('')}"/>`);
   }
+  // Optional layer: switches the site advertises but Stratum does not manage. Dotted lines
+  // run from each reporting port. Tiles open the review, never a device.
+  let end = bottom;
+  const found = topoView.found ? discovery.ghosts(chosen.name) : [];
+  if (found.length) {
+    const gy = bottom + 34, gap = 40, total = found.length*w + (found.length-1)*gap;
+    text.push(`<text class="trow-label" x="${-total/2}" y="${gy-14}">Advertised by your switches · not managed</text>`);
+    found.forEach((c,i)=>{
+      const x = -total/2 + i*(w+gap), cx = x + w/2;
+      for (const s of c.live) {
+        const p = place.get(s.d.id);
+        if (!p) continue;
+        const y1 = p.y + h + Math.max(0,apBlock(p.d).h);
+        wires.push(`<path class="tlink found" data-ends="${escapeText(s.d.id)}" d="${elbow(p.cx+(i%3-1)*18,y1,cx,gy,gy-20-(i%3)*6)}"><title>${escapeText(s.d.name+' '+s.port+' advertises '+c.name)}</title></path>`);
+        text.push(`<text class="tport far" data-ends="${escapeText(s.d.id)}" x="${p.cx+(i%3-1)*18}" y="${y1+14}">${escapeText(shortPort(s.port))}</text>`);
+      }
+      html.push(`<button class="tnode found ${c.state}" data-review="${escapeText(c.key)}" data-site="${escapeText(c.site)}" style="left:${x}px;top:${gy}px"
+        aria-label="${escapeText(c.name+', not managed. Review')}"><span class="tnode-glyph">${glyphs.switch}</span>
+        <span class="tnode-text"><b>${escapeText(c.name)}</b><small>${escapeText([c.platform,c.addresses[0]].filter(Boolean).join(' · ') || 'No details advertised')}</small>
+        <small class="tnode-load">${c.state==='ambiguous'?'Needs review':'Not managed'} · Review</small></span></button>`);
+    });
+    end = gy + h + 30;
+  }
   const xs = [...place.values()].flatMap(p=>[p.x,p.x+Math.max(w,apBlock(p.d).w)]);
+  if (found.length) xs.push(-(found.length*(w+40))/2,(found.length*(w+40))/2);
   const minX = Math.min(-140,...xs.map(x=>x-40)), maxX = Math.max(140,...xs.map(x=>x+40));
-  topoBounds = {minX,maxX,minY:-20,maxY:bottom};
+  topoBounds = {minX,maxX,minY:-20,maxY:end};
   const svg = `<svg class="twires" width="1" height="1" aria-hidden="true">${wires.join('')}${text.join('')}</svg>`;
   return {html:svg+html.join(''),links};
 }
@@ -495,6 +525,7 @@ function diagramPage() {
   if (topoView.site !== chosen.name) Object.assign(topoView,{site:chosen.name,user:false});
   const r = siteHealth(chosen);
   const scene = r.local.length ? topoScene(chosen,r) : null;
+  const foundCount = scene ? discovery.ghosts(chosen.name).length : 0;
   const apCount = r.local.filter(isController).reduce((n,d)=>n+(status(d)!=='stale' && Array.isArray(d.latest.access_points) ? d.latest.access_points.length : 0),0);
   const stats = [[r.local.filter(d=>!isController(d)).length,'switch','switches'],[r.local.filter(isController).length,'controller','controllers'],
     [apCount,'access point','access points'],[scene ? scene.links.length : 0,'link','links']].filter(([n],i)=>n || i===0)
@@ -503,7 +534,8 @@ function diagramPage() {
   const note = linked ? (preview() ? 'Links are simulated neighbor reports. ' : 'Links come from LLDP or CDP neighbor reports. ') +
       'Dashed orange lines show where Stratum’s collection path enters the site.' :
     'No matched neighbor links. Dashed paths show polling relationships, not physical cabling.';
-  const legend = `<span class="tleg phys">Link up</span><span class="tleg down">Link down</span><span class="tleg poll">Collection path</span><span class="tleg air">AP association</span>`;
+  const oneway = scene?.links.some(l=>!l.confirmed);
+  const legend = `<span class="tleg phys">Link up</span>${oneway ? '<span class="tleg oneway">Reported by one side</span>' : ''}${topoView.found && foundCount ? '<span class="tleg found">Advertised, not managed</span>' : ''}<span class="tleg down">Link down</span><span class="tleg poll">Collection path</span><span class="tleg air">AP association</span>`;
   draw('diagram-view',`<div class="panel topology">
       <div class="panel-title"><h2>${escapeText(chosen.name)}</h2>${healthBadge(r.tone)}
         <small class="topology-meta">${escapeText(chosen.location || '')}</small><div class="topology-stats">${stats}</div></div>
@@ -515,6 +547,7 @@ function diagramPage() {
           <button data-topo="in" aria-label="Zoom in" title="Zoom in">+</button>
           <button data-topo="fit" title="Fit to view">Fit</button>
           ${apCount ? `<button data-topo="aps" aria-pressed="${topoView.aps}" title="Show access points">${icon('wifi')}APs</button>` : ''}
+          ${foundCount ? `<button data-topo="found" aria-pressed="${topoView.found}" title="Show switches your devices advertise but Stratum does not manage">${icon('search')}Discovered <small>${foundCount}</small></button>` : ''}
         </div>
         <div class="topo-legend">${legend}</div>
       </div><section id="map-client-list" hidden></section></div>` : empty('switch','No devices at this site','Enroll a switch or controller at '+chosen.name+' to draw its diagram.')}
@@ -697,6 +730,7 @@ setInterval(()=>{ if (page==='updates' && !$('shell').hidden && !document.hidden
     const stage = view.querySelector('.topo-stage');
     if (tool === 'fit') topoApply(true);
     else if (tool === 'aps') { topoView.aps = !topoView.aps; diagramPage() }
+    else if (tool === 'found') { topoView.found = !topoView.found; diagramPage(); topoApply(true) }
     else topoZoom(tool === 'in' ? 1.25 : 0.8,stage.clientWidth/2,stage.clientHeight/2);
   },true);
   view.addEventListener('wheel',e=>{

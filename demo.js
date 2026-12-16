@@ -121,6 +121,17 @@ window.demoTerminal=function(term,d) {
     const neighbors = cables(hostname).map(([port,remote_name,remote_port])=>({
       port,remote_name,remote_port,protocol:'LLDP',capabilities:['bridge']
     }));
+    // Simulated devices that switches advertise but Stratum does not manage.
+    const unmanaged = {
+      6:[{port:'Gi1/0/40',remote_name:'idf-3-sw.example.net',remote_address:'192.0.2.40',remote_port:'Gi1/0/1',platform:'cisco C9200L-24P-4G',capabilities:['bridge','router']},
+         {port:'Gi1/0/30',remote_name:'east-ap-lobby',remote_address:'198.51.100.30',remote_port:'GigabitEthernet0',platform:'cisco C9120AXI-B',capabilities:['access-point','bridge']}],
+      7:[{port:'Gi1/0/40',remote_name:'idf-3-sw',remote_address:'192.0.2.40',remote_port:'Gi1/0/2',platform:'cisco C9200L-24P-4G',capabilities:['bridge','router']}],
+      4:[{port:'Ethernet40',remote_name:'rack-mgmt-sw',remote_address:'192.0.2.60',remote_port:'ge-0/0/47',platform:'Juniper EX2300-48T',capabilities:['bridge']}],
+      5:[{port:'Ethernet40',remote_name:'rack-mgmt-sw',remote_address:'192.0.2.61',remote_port:'ge-0/0/46',platform:'Juniper EX2300-48T',capabilities:['bridge']}],
+      10:[{port:'Ethernet1/40',remote_name:'lab-tor-old',remote_address:'192.0.2.95',remote_port:'Ethernet12',platform:'Arista DCS-7010T',capabilities:['bridge']}],
+      11:[{port:'Ethernet160',remote_name:'dc1-leaf-01.lab.example.net',remote_address:'192.0.2.97',remote_port:'Ethernet1/1',platform:'Cisco Nexus 3048',capabilities:['bridge']}]
+    };
+    for (const n of unmanaged[index] || []) neighbors.push({...n,protocol:'LLDP'});
     if (index===6) neighbors.push({port:'Gi1/0/12',remote_name:'desk-phone-12',remote_address:'198.51.100.12',
       remote_port:'SW',protocol:'LLDP + CDP',platform:'Cisco 8841',capabilities:['telephone','bridge']});
     if (platform==='c9800') {
@@ -231,6 +242,23 @@ window.demoTerminal=function(term,d) {
           {mac:'02:2a:10:06:0c:02',vlan:101,ip:'198.51.100.112',name:null});
         return [d.id,{stamp:d.latest.stamp,entries}];
       }));
+    }
+    // Simulated accounts. The demo user is a viewer, so this list shows only in screenshots and tests.
+    if (route === 'members') return tenant==='north' ? [{username:'north-noc',role:'viewer',site:null}] : [
+      {username:'avery.ops',role:'admin',site:null},{username:'central-noc-wall',role:'viewer',site:'Central DC'},
+      {username:'east-lead',role:'admin',site:'East DC'},{username:'east-helpdesk',role:'viewer',site:'East DC'},
+      {username:'lab-intern',role:'viewer',site:'Lab'},{username:'customer-portal',role:'viewer',site:null}];
+    if (route === 'wireless/clients') {
+      const site = new URLSearchParams(query).get('site');
+      const controllers = window.previewData('inventory',tenant).devices.filter(d=>d.platform==='c9800' && (!site || d.site===site));
+      const clients = controllers.flatMap(d=>(d.latest.access_points||[]).filter(p=>p.joined).flatMap(p=>{
+        const report = window.previewData('devices/'+d.id+'/access-points/'+p.id,tenant);
+        const bands = new Map(report.radios.map(r=>[r.slot,r.band]));
+        return report.clients.map(c=>({...c,band:bands.get(c.slot),ap_id:p.id,ap_name:p.name,controller:d.id,
+          controller_name:d.name,site:d.site,stamp:report.stamp}));
+      }));
+      return {clients,total:clients.length,limit:5000,
+        controllers:controllers.map(d=>({id:d.id,name:d.name,site:d.site,stamp:d.latest.stamp,current:true}))};
     }
     if (route === 'inventory') {
       const devices = fixtures.map(([name,site,,,platform='nxos'],i) => {

@@ -399,7 +399,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#editor [name=password]',password);
     await page.selectOption('#editor [name=site]','Downtown');
     await page.click('#apply');
-    await page.getByRole('heading',{name:'branch-viewer'}).waitFor();
+    await page.locator('#people-list tr',{hasText:'branch-viewer'}).waitFor();
+    assert.match(await page.locator('#people-list tr',{hasText:'branch-viewer'}).innerText(),/Dashboard access[\s\S]*Downtown/);
+    await shot('people');
     await page.click('[data-page=organizations]');
     await shot('organizations');
     await page.click('#logout');
@@ -825,7 +827,10 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('.trace-link[data-mac="02:2a:10:06:0c:02"]');
     await page.waitForSelector('.trace-hop:enabled');
     assert.equal(await page.locator('.trace-hop').count(),2);
-    assert.match(await page.innerText('#trace-results'),/Neighbor · desk-phone-12/);
+    const trace=await page.innerText('#trace-results');
+    assert.match(trace,/Connected through desk-phone-12 on dc2-core-01 Gi1\/0\/12/);
+    assert.match(trace,/Behind phone[\s\S]*Seen through uplink/);
+    assert.match(trace,/Evidence|No evidence from dc2-edge-01/);
     await shot('mac-sightings');
     await page.click('.trace-hop:enabled');
     await page.waitForSelector('#ports[data-selected="Te1/1/3"]');
@@ -834,8 +839,48 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#ports[data-selected="Te1/1/3"]');
     assert.match(await page.innerText('#device-title'),/dc2-core-01/);
     await page.selectOption('#port-state','peers');
-    assert.equal(await page.locator('#port-list tbody tr').count(),4);
+    // Four managed links plus the simulated unmanaged switch and access point.
+    assert.equal(await page.locator('#port-list tbody tr').count(),6);
     await page.click('#detail [data-close]');
+    // Discovered devices: two reports of one switch make one candidate, conflicts need review.
+    await chooseScope('site','');
+    await page.click('nav [data-page=devices]');
+    await page.click('#device-tabs [data-page=discovered]');
+    const found=page.locator('#discovered-view tbody tr');
+    assert.equal(await found.filter({hasText:'idf-3-sw'}).count(),1);
+    assert.match(await found.filter({hasText:'idf-3-sw'}).innerText(),/Not managed[\s\S]*dc2-core-01 Gi1\/0\/40, dc2-core-02 Gi1\/0\/40/);
+    assert.match(await found.filter({hasText:'rack-mgmt-sw'}).innerText(),/Needs review/);
+    assert.match(await found.filter({hasText:'dc1-leaf-01.lab'}).innerText(),/Needs review/);
+    assert.match(await found.filter({hasText:'lab-tor-old'}).innerText(),/Expired/);
+    await shot('discovered');
+    await found.filter({hasText:'rack-mgmt-sw'}).locator('[data-review]').click();
+    assert.match(await page.innerText('#discovered-body'),/Resolve the conflict/);
+    await page.click('#discovered-review [data-close]');
+    await found.filter({hasText:'idf-3-sw'}).locator('[data-review]').click();
+    await page.click('#discovered-add');
+    assert.equal(await page.inputValue('#enroll [name=address]'),'192.0.2.40');
+    assert.equal(await page.inputValue('#enroll [name=site]'),'East DC');
+    await page.click('#modal .dialog-head [data-close]');
+    await page.waitForSelector('#modal',{state:'hidden'});
+    // The diagram marks one-sided links and shows unmanaged switches only on request.
+    await chooseScope('site','East DC');
+    await page.click('nav [data-page=diagram]');
+    assert.equal(await page.locator('.tnode.found').count(),0);
+    await page.click('[data-topo=found]');
+    assert.equal(await page.locator('.tnode.found').count(),1);
+    assert.equal(await page.locator('.tlink.found').count(),2);
+    await shot('diagram-discovered');
+    // Wireless clients from every authorized controller, with search and the shared client panel.
+    await chooseScope('site','');
+    await page.click('nav [data-page=clients]');
+    await page.waitForSelector('#clients-view .wclient-list tbody tr');
+    assert.match(await page.innerText('#clients-view .wclient-meta'),/2 of 2 controllers reporting/);
+    await page.fill('#wclient-search','ipad');
+    assert(await page.locator('#clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/ipad/i.test(r.innerText))));
+    await shot('wireless-clients');
+    await page.locator('#clients-view [data-station]').first().click();
+    await page.waitForSelector('#signal-chart svg');
+    await page.click('#client-panel [data-close]');
     await page.keyboard.press('Control+k');
     await page.fill('#query','dashboard');
     await page.keyboard.press('Enter');
