@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
+from site_icons import build_icons
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".ui_cache"
@@ -15,13 +15,8 @@ NAME = "StratumConnector"
 def bundle():
     CACHE.mkdir(exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix="site-msi-", dir=CACHE))
-    icon = out / "site.ico"
-    with Image.open(ROOT / "stratum.png") as logo:
-        logo.save(
-            icon,
-            format="ICO",
-            sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
-        )
+    icons = out / "icons"
+    build_icons(icons)
     subprocess.run(
         [
             sys.executable,
@@ -35,11 +30,11 @@ def bundle():
             "--name",
             NAME,
             "--icon",
-            str(icon),
+            str(icons / "brand.ico"),
             "--paths",
             str(ROOT),
             "--add-data",
-            str(ROOT / "stratum.png") + ";.",
+            str(icons) + ";icons",
             "--hidden-import",
             "win32timezone",
             "--workpath",

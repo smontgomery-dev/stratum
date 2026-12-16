@@ -1,8 +1,22 @@
 # Stratum Site Connector for Windows
 
-The x64 MSI is a **separate installation on a Windows computer at the remote site**. It includes the monitoring runtime, a Windows service and a Start menu configuration tool. It runs independently of the signed-in user. No local Python installation, Docker engine, database or inbound connector port is required.
+The x64 MSI is a **separate installation on a Windows computer at the remote site**. It includes the monitoring runtime, a Windows service, a tray icon and a Start menu configuration tool. It runs independently of the signed-in user. No local Python installation, Docker engine, database or inbound connector port is required.
 
 ![Stratum Site Connector configuration window](windows-connector.png)
+
+## Tray icon
+
+Version 0.2.0 adds a status icon for each signed-in Windows session. It starts at sign-in or when you open **Stratum Site Connector** from Start. If it is hidden, expand the notification area on the taskbar. The service continues running when nobody is signed in.
+
+![Connected, standby, connecting, error and stopped tray icons](windows-tray-states.png)
+
+- Hover to read the status. Green means connected, blue means standby, yellow indicates a transition or retry, red requires attention, and gray indicates a stopped service or unavailable link status.
+- Click to see connection details and open **Connector settings**. Settings require administrator access. The icon refreshes every two seconds. Press Escape to dismiss the panel.
+- Right-click for settings, refresh or **Exit tray icon**. Exiting closes the helper until you relaunch it or sign in again. To stop monitoring, use **Stop service** in the administrator settings.
+
+![Connected status panel with a shortcut to connector settings](windows-tray.png)
+
+The tray checks Windows service state and reads a single status word. It does not open the profile, contact the hub or read credentials. On upgrade, use **Save & connect** once to grant interactive users read access to the status file alone. Existing secret files retain their restricted permissions.
 
 ## Before installing
 
@@ -20,7 +34,7 @@ The x64 MSI is a **separate installation on a Windows computer at the remote sit
 4. As a platform administrator, choose **Sites → Connectors** in the dashboard. Check the site, choose a name, and select **Create pairing code**. Creating the first code switches that site to remote polling immediately.
 5. Paste the single-use code into the masked field and choose **Save & connect** within ten minutes. The service confirms pairing, removes its stored code and reconnects later using the certificate. Confirm **Connected** in the dashboard and compare the certificate fingerprint. Close the menu or sign out. Windows starts the service automatically on subsequent boots.
 
-Use **Stop service** and **Start service** in the menu for maintenance. To change a hostname, update the field and save again. Leave the code blank when resuming an already paired certificate. For a replacement certificate, pair a new registration and revoke the old one. The routing option enables only supported read operations and also requires routing enabled on the hub. Terminal and switch configuration traffic never traverse this channel.
+Use **Stop service** and **Start service** in the menu for maintenance. To change a hostname, update the field and save again. Leave the code blank when resuming an already paired certificate. For a replacement certificate, pair a new registration and revoke the old one. The routing option enables only supported read operations and also requires routing enabled on the hub. Interactive terminals remain unavailable over this channel. [Remote ChangeGuard](changeguard.md#remote-sites) requires separate authorization.
 
 ## Administration
 
@@ -28,8 +42,8 @@ Use **Stop service** and **Start service** in the menu for maintenance. To chang
 - The configuration tool copies the selected material into the protected `Site` directory beneath the installation folder, normally `C:\Program Files\Stratum Site Connector\Site`. Administrators and SYSTEM manage the files. The service can read its configuration, write the status file and delete the used code. The configuration tool never displays the saved private key or pairing code.
 - **Test hub** failures usually indicate DNS, trust, clock, TCP routing or TLS termination problems. If the service reconnects but pairing is rejected, verify the registration has not been revoked and the code is still valid. A pairing code cannot be reused with another certificate.
 - The connector keeps its own code on the central version by itself. See [automatic connector updates](connectors.md#automatic-connector-updates). While it switches, the menu shows **Installing a connector update from the hub**. An MSI is only needed when the console says **Needs reinstall**.
-- To upgrade, close the menu and install the newer MSI. Open the menu, choose **Save & connect** once so it can create the protected `updates` folder, and start the service again. To decommission, revoke the site connector centrally and uninstall it through Windows **Installed apps**. The protected site settings survive removal for upgrades. Securely retire the remaining `Site` directory and source credentials when decommissioning the host.
-- The site keeps completed monitoring results only in memory within the job lifetime. A WAN failure pauses new reads. For redundancy, install the MSI on a second Windows computer at the site with its own certificate folder and pair it as a backup. See [redundant connectors](connectors.md#redundant-connectors-at-one-site). In active/standby mode the waiting host's menu shows **Connected · standby, ready to take over**.
+- To upgrade, close the menu, exit any running tray icons and install the newer MSI. Open the menu, choose **Save & connect** once so it can create the protected `updates` folder, and start the service again. To decommission, exit the tray icon, revoke the site connector centrally and uninstall it through Windows **Installed apps**. The protected site settings survive removal for upgrades. Securely retire the remaining `Site` directory and source credentials when decommissioning the host.
+- The site keeps completed monitoring results only in memory within the job lifetime. A WAN failure pauses new reads. For redundancy, install the MSI on a second Windows computer at the site with its own certificate folder and pair it as a backup. See [redundant connectors](connectors.md#redundant-connectors-at-one-site). In active/standby mode the waiting host's menu shows **Standby**.
 
 ## Rebuild and verify
 

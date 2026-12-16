@@ -1,0 +1,97 @@
+"""Verify tray resources, menu wiring and status isolation without a desktop or service."""
+
+import msilib
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import site_icons
+import site_service
+import site_status
+import site_tray
+import win32gui as gui
+import win32security
+import win32service
+from PIL import Image
+
+
+def verify_status(root):
+    running = win32service.SERVICE_RUNNING
+    assert site_status.status(running, root) == "running"
+    for code in (
+        "connected",
+        "standby",
+        "updating",
+        "rejected",
+        "certificate",
+        "retrying",
+    ):
+        site_service.state(root, code)
+        assert site_status.status(running, root) == code
+        assert site_status.status(win32service.SERVICE_STOPPED, root) == "stopped"
+    site_service.state(root, "unrecognized fixture text")
+    assert (root / "status").read_text() == "running"
+    # Parse the real Windows ACL without applying it to the host.
+    with patch.object(win32security, "SetNamedSecurityInfo") as setter:
+        for name, extra in [
+            ("status", "FW"),
+            ("connection.json", ""),
+            ("guard-grants.json", ""),
+            ("key.pem", ""),
+        ]:
+            site_service.secure(root / name, "S-1-5-80-123", extra)
+            acl = setter.call_args.args[5]
+            interactive = [
+                mask
+                for _, mask, sid in (acl.GetAce(i) for i in range(acl.GetAceCount()))
+                if win32security.ConvertSidToStringSid(sid) == "S-1-5-4"
+            ]
+            assert interactive == ([0x120089] if name == "status" else [])
+
+
+def verify_menu():
+    tray = Mock(hwnd=1, code="connected")
+    with (
+        patch.object(gui, "SetForegroundWindow"),
+        patch.object(gui, "PostMessage"),
+        patch.object(gui, "GetCursorPos", return_value=(0, 0)),
+        patch.object(gui, "TrackPopupMenu", side_effect=[1, 2, 3]),
+        patch.object(site_tray, "settings") as launch,
+    ):
+        for _ in range(3):
+            site_tray.Tray.menu(tray)
+        launch.assert_called_once()
+        tray.refresh.assert_any_call(True)
+        tray.root.quit.assert_called_once()
+
+
+def verify_package(msi):
+    db = msilib.OpenDatabase(str(msi), msilib.MSIDBOPEN_READONLY)
+    view = db.OpenView(
+        "SELECT `Directory_`, `Arguments` FROM `Shortcut` WHERE `Shortcut` = 'TrayAtSignIn'"
+    )
+    view.Execute(None)
+    entry = view.Fetch()
+    assert entry.GetString(1) == "StartupFolder" and entry.GetString(2) == "--tray"
+    view.Close()
+    view = db.OpenView("SELECT `FileName` FROM `File`")
+    view.Execute(None)
+    files = set()
+    while row := view.Fetch():
+        files.add(row.GetString(1).split("|")[-1])
+    view.Close()
+    assert {name + ".ico" for name in site_icons.BADGES} <= files
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+        verify_status(folder)
+        site_icons.build_icons(folder)
+        for name in site_icons.BADGES:
+            with Image.open(folder / (name + ".ico")) as resource:
+                assert resource.ico.sizes() == {(n, n) for n in site_icons.SIZES}
+    verify_menu()
+    verify_package(Path(sys.argv[1]))
+    print("Tray icons, status permissions, native menu and startup shortcut passed.")

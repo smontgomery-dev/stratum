@@ -24,6 +24,8 @@ FILES = (
     "docs/connector.png",
     "docs/windows-connector.md",
     "docs/windows-connector.png",
+    "docs/windows-tray.png",
+    "docs/windows-tray-states.png",
 )
 
 

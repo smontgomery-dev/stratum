@@ -7,7 +7,7 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
@@ -32,7 +32,7 @@ def dialogs(db):
         (
             "Welcome",
             "Install the Stratum Site Connector",
-            "This installs a Windows service on this computer. It connects out to your Stratum hub on TCP 443. You can configure your site from the Start menu after setup.",
+            "This installs a Windows service on this computer. It connects out to your Stratum hub on TCP 443. The Stratum tray icon shows connection status at sign-in. Open the Start menu to configure the connector.",
             "Install",
         ),
         (
@@ -94,6 +94,7 @@ def package(payload, destination):
             ("INSTALLLEVEL", "1"),
             ("DefaultUIFont", "Normal"),
             ("UpgradeCode", UPGRADE),
+            ("ARPPRODUCTICON", "Stratum.ico"),
             ("SecureCustomProperties", "STRATUM_OLD;STRATUM_NEW"),
         ],
     )
@@ -145,11 +146,17 @@ def package(payload, destination):
     dialogs(db)
     m.add_data(
         db,
+        "Icon",
+        [("Stratum.ico", m.Binary(str(payload / "_internal" / "icons" / "brand.ico")))],
+    )
+    m.add_data(
+        db,
         "Directory",
         [
             ("TARGETDIR", None, "SourceDir"),
             ("ProgramFiles64Folder", "TARGETDIR", "."),
             ("ProgramMenuFolder", "TARGETDIR", "."),
+            ("StartupFolder", "TARGETDIR", "."),
             ("SiteRoot", "ProgramFiles64Folder", "STRATUM|Stratum Site Connector"),
         ],
     )
@@ -207,7 +214,21 @@ def package(payload, destination):
                 None,
                 1,
                 "SiteRoot",
-            )
+            ),
+            (
+                "TrayAtSignIn",
+                "StartupFolder",
+                "STRAY|Stratum Connector Tray",
+                "ServiceHost",
+                "[#F" + key(Path(EXE)) + "]",
+                "--tray",
+                "Show Stratum connector status in the notification area",
+                None,
+                None,
+                None,
+                1,
+                "SiteRoot",
+            ),
         ],
     )
     m.add_data(

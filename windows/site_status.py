@@ -1,0 +1,121 @@
+"""Public status vocabulary. Never display arbitrary file contents or profile fields."""
+
+import sys
+from pathlib import Path
+
+import pywintypes
+import win32service
+from site_service import SERVICE, SETTINGS
+
+ICONS = (
+    Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1] / ".ui_cache"))
+    / "icons"
+)
+COLORS = {
+    "connected": "#47e39c",
+    "standby": "#67bdff",
+    "waiting": "#ffcf50",
+    "attention": "#ff797d",
+    "stopped": "#aab5c2",
+}
+STATES = {
+    "connected": (
+        "connected",
+        "Connected",
+        "Secure link to the Stratum hub over TCP 443.",
+    ),
+    "standby": (
+        "standby",
+        "Standby",
+        "Connected and ready to take over if the active connector goes offline.",
+    ),
+    "connecting": (
+        "waiting",
+        "Connecting",
+        "Establishing a secure connection to the hub.",
+    ),
+    "updating": (
+        "waiting",
+        "Updating",
+        "Installing a signed connector update from the hub.",
+    ),
+    "retrying": (
+        "waiting",
+        "Reconnecting",
+        "The hub is unavailable. The connector will retry automatically.",
+    ),
+    "rejected": (
+        "attention",
+        "Pairing rejected",
+        "Check the pairing code and connector registration in Stratum.",
+    ),
+    "certificate": (
+        "attention",
+        "Certificate error",
+        "Verify the hub hostname, certificate and trusted CA.",
+    ),
+    "cleanup": (
+        "waiting",
+        "Pairing complete",
+        "Remove the used pairing-code file from the site folder.",
+    ),
+    "configuration": (
+        "attention",
+        "Check settings",
+        "Review the saved connection settings and certificate files.",
+    ),
+    "stopped": (
+        "stopped",
+        "Service stopped",
+        "Open settings to pair this site or start the Windows service.",
+    ),
+    "changing": (
+        "waiting",
+        "Starting or stopping",
+        "Waiting for Windows to finish the service transition.",
+    ),
+    "running": (
+        "stopped",
+        "Service running",
+        "Open settings to check the connection to the hub.",
+    ),
+    "unavailable": (
+        "attention",
+        "Service unavailable",
+        "Check the Stratum installation and Windows service permissions.",
+    ),
+}
+
+
+def service_state():
+    manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+    try:
+        handle = win32service.OpenService(
+            manager, SERVICE, win32service.SERVICE_QUERY_STATUS
+        )
+        try:
+            return win32service.QueryServiceStatus(handle)[1]
+        finally:
+            win32service.CloseServiceHandle(handle)
+    finally:
+        win32service.CloseServiceHandle(manager)
+
+
+def status(current, root=SETTINGS):
+    if current == win32service.SERVICE_STOPPED:
+        return "stopped"
+    if current != win32service.SERVICE_RUNNING:
+        return "changing"
+    try:
+        with (root / "status").open("r", encoding="ascii") as stream:
+            code = stream.read(32).strip()
+    except (OSError, UnicodeError):
+        return "running"
+    return code if code in STATES and code not in ("stopped", "changing") else "running"
+
+
+def read():
+    try:
+        return status(service_state())
+    except (OSError, pywintypes.error):
+        return "unavailable"

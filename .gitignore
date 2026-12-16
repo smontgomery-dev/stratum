@@ -14,3 +14,4 @@ dist/Stratum-Site-Connector-x64.msi
 .env.before-move
 .env.next
 guard-grants.json
+dist/connector-*/

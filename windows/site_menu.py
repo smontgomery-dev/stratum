@@ -2,13 +2,13 @@
 
 import asyncio
 import ssl
-import sys
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import filedialog
 
 import pywintypes
+import site_status
 import win32service
 import win32serviceutil as scm
 from site_service import (
@@ -32,17 +32,6 @@ FG = "#f1f4f7"
 ORANGE = "#ff851b"
 GREEN = "#48dba7"
 RED = "#ff937e"
-STATES = {
-    "connecting": ("Connecting to the hub", DIM),
-    "connected": ("Connected to Stratum", GREEN),
-    "standby": ("Connected · standby, ready to take over", GREEN),
-    "updating": ("Installing a connector update from the hub", DIM),
-    "retrying": ("Offline · retrying automatically", ORANGE),
-    "rejected": ("Pairing rejected · check code or revocation", RED),
-    "certificate": ("TLS error · check the hostname and CA", RED),
-    "cleanup": ("Connected · remove the used pairing-code file", ORANGE),
-    "configuration": ("Check the saved configuration", RED),
-}
 
 
 def running():
@@ -80,13 +69,8 @@ def show():
     root.title(DISPLAY)
     root.configure(bg=BG)
     root.resizable(False, False)
-    asset = (
-        Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
-        / "stratum.png"
-    )
-    logo = tk.PhotoImage(file=str(asset))
-    root.iconphoto(True, logo.subsample(16))
-    mark = logo.subsample(25)
+    root.iconbitmap(default=str(site_status.ICONS / "brand.ico"))
+    mark = tk.PhotoImage(file=str(site_status.ICONS / "brand.png"))
     body = tk.Frame(root, bg=BG, padx=26, pady=20)
     body.pack(fill="both", expand=True)
     pool = ThreadPoolExecutor(max_workers=1)
@@ -100,6 +84,7 @@ def show():
             fg=color,
             font=("Segoe UI", size, "bold" if bold else "normal"),
             anchor="w",
+            justify=kwargs.pop("justify", "left"),
             padx=0,
             pady=0,
             **kwargs,
@@ -141,7 +126,7 @@ def show():
             show="•" if hide else "",
         )
         field.insert(0, value)
-        field.pack(side="left", fill="x", ipady=7, expand=True)
+        field.pack(side="left", fill="x", ipady=5, expand=True)
         return row, field
 
     try:
@@ -151,19 +136,21 @@ def show():
     head = tk.Frame(body, bg=BG)
     head.pack(fill="x")
     tk.Label(head, image=mark, bg=BG).pack(side="left", padx=(0, 10))
-    label(head, "Site connector", 17, bold=True).pack(side="left")
-    label(head, "STRATUM", 10, ORANGE, True).pack(side="right")
-    status = label(body, "Checking Windows service…", 10, DIM, True)
+    title = tk.Frame(head, bg=BG)
+    title.pack(side="left")
+    label(title, "S T R A T U M", 9, ORANGE, True).pack(anchor="w")
+    label(title, "Site connector", 16, bold=True).pack(anchor="w")
+    label(head, "Outbound  ·  TCP 443", 9, DIM, True).pack(side="right")
+    status = label(body, "Checking Windows service…", 10, DIM, True, wraplength=505)
     status.pack(fill="x", pady=(10, 13))
     card = tk.Frame(
         body, bg=PANEL, padx=18, pady=6, highlightbackground=LINE, highlightthickness=1
     )
     card.pack(fill="both")
     row, host = entry(card, "Stratum hub", profile.get("host", ""))
-    label(row, "TCP 443", 10, ORANGE, True).pack(side="right", padx=(14, 0))
     label(
         card,
-        "Outbound only   ·   Enter a hostname such as stratum.mydomain.com",
+        "Enter the hostname only, for example stratum.mydomain.com",
         9,
         DIM,
     ).pack(fill="x", pady=(5, 0))
@@ -185,7 +172,7 @@ def show():
     button(row, "Browse…", browse).pack(side="right", padx=(8, 0))
     label(
         card,
-        "Include ca.pem, cert.pem and key.pem. ChangeGuard requires guard-grants.json, known_hosts and release.pub.",
+        "Include ca.pem, cert.pem and key.pem. For ChangeGuard, also include\nguard-grants.json, known_hosts and release.pub.",
         9,
         DIM,
     ).pack(fill="x", pady=(5, 0))
@@ -209,7 +196,15 @@ def show():
         font=("Segoe UI", 10),
         padx=0,
     ).pack(anchor="w", pady=(11, 8))
-    result = label(body, "", 9, DIM, wraplength=500, justify="left", height=2)
+    result = label(
+        body,
+        "Check connection status from the Stratum icon in the system tray.",
+        9,
+        DIM,
+        wraplength=500,
+        justify="left",
+        height=2,
+    )
     result.pack(fill="x", pady=5)
     actions = tk.Frame(body, bg=BG)
     actions.pack(fill="x")
@@ -217,20 +212,13 @@ def show():
     def update():
         try:
             current = running()
-            if current == win32service.SERVICE_RUNNING:
-                try:
-                    value = (SETTINGS / "status").read_text(encoding="ascii")
-                except OSError:
-                    value = "connecting"
-                text, color = STATES.get(value, STATES["connecting"])
-            elif current == win32service.SERVICE_STOPPED:
-                text, color = (
-                    ("Service stopped", DIM)
-                    if (SETTINGS / PROFILE).exists()
-                    else ("Ready for first pairing", DIM)
-                )
-            else:
-                text, color = "Changing service state…", DIM
+            value = site_status.status(current)
+            badge, text, detail = site_status.STATES[value]
+            color = site_status.COLORS[badge]
+            if value == "stopped" and not (SETTINGS / PROFILE).is_file():
+                text = "Ready for first pairing"
+            elif badge in ("attention", "waiting"):
+                text += " · " + detail
             is_running = current == win32service.SERVICE_RUNNING
             can_toggle = (SETTINGS / PROFILE).is_file() and current in (
                 win32service.SERVICE_STOPPED,

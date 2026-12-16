@@ -7,6 +7,10 @@ on:
       - windows/**
       - connector.py
       - connector_link.py
+      - site_guard.py
+      - guard_device.py
+      - wizard_commands.py
+      - connector_runtime.py
       - connector_hub.py
       - requirements-connector.txt
       - .github/workflows/windows-connector.yml
@@ -31,6 +35,8 @@ jobs:
           python -m pip install -r windows/requirements-build.txt
           if ($LASTEXITCODE) { exit 1 }
           python windows/build.py
+      - name: Verify tray resources, status permissions and MSI shortcut
+        run: python windows/verify_tray.py dist/Stratum-Site-Connector-x64.msi
       - name: Exercise Windows service registration and outbound TLS on loopback
         env:
           STRATUM_RUNNER: ${{ runner.environment }}

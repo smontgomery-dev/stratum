@@ -16,10 +16,6 @@ import win32security
 import win32service
 import win32serviceutil
 
-import connector
-import connector_runtime
-from connector_link import tls
-
 SERVICE = "StratumSiteConnector"
 DISPLAY = "Stratum Site Connector"
 HOME = (
@@ -36,9 +32,12 @@ PROFILE = "connection.json"
 
 
 def secure(path, sid, extra=""):
-    """Only Administrators, SYSTEM and this service can read copied material."""
+    """Protect the profile and expose only the sanitized status token."""
     inherit = "OICI" if path.is_dir() else ""
     acl = f"D:P(A;{inherit};FA;;;SY)(A;{inherit};FA;;;BA)(A;{inherit};FRFX{extra};;;{sid})"
+    # Interactive users can read only the fixed status token by exact path.
+    if path.name == "status" and extra == "FW":
+        acl += "(A;;FR;;;IU)"
     sd = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(acl, 1)
     win32security.SetNamedSecurityInfo(
         str(path),
@@ -94,6 +93,9 @@ def config(root):
 
 
 def check_inputs(host, networks, source, code):
+    import connector
+    from connector_link import tls
+
     ranges = connector.validate(host, networks)
     if code and not re.fullmatch(r"[a-zA-Z0-9_-]{43}", code):
         raise ValueError("Invalid pairing code")
@@ -105,6 +107,8 @@ def check_inputs(host, networks, source, code):
 
 def save(root, sid, host, networks, source, code, routing):
     """Stage and validate before replacing the last working profile."""
+    from connector_link import tls
+
     ranges = check_inputs(host, networks, source, code)
     root.mkdir(exist_ok=True)
     secure(root, sid)
@@ -147,6 +151,10 @@ def save(root, sid, host, networks, source, code, routing):
 
 
 def state(root, value):
+    from site_status import STATES
+
+    if value not in STATES:
+        value = "running"
     if value in ("connected", "standby", "updating"):
         # The code is already invalidated at the hub before this acknowledgement.
         try:
@@ -160,6 +168,8 @@ def state(root, value):
 
 
 async def work(root):
+    import connector_runtime
+
     profile = config(root)
     os.environ["MANAGEMENT_CIDRS"] = profile["networks"]
     os.environ["STRATUM_ROUTING"] = "1" if profile["routing"] else "0"
@@ -227,12 +237,23 @@ def main():
     elif sys.argv[1:] == ["--foreground"]:
         # Diagnostic run of exactly the installed profile, without SCM.
         asyncio.run(work(SETTINGS))
-    elif not sys.argv[1:]:
-        if getattr(sys, "frozen", False) and not ctypes.windll.shell32.IsUserAnAdmin():
+    elif sys.argv[1:] == ["--tray"]:
+        from site_tray import run
+
+        run()
+    elif not sys.argv[1:] or sys.argv[1:] == ["--settings"]:
+        frozen = getattr(sys, "frozen", False)
+        if frozen and not sys.argv[1:]:
+            # Launch the session helper before elevating the settings process.
             ctypes.windll.shell32.ShellExecuteW(
-                None, "runas", sys.executable, None, str(HOME), 1
+                None, "open", sys.executable, "--tray", str(HOME), 1
+            )
+        if frozen and not ctypes.windll.shell32.IsUserAnAdmin():
+            ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", sys.executable, "--settings", str(HOME), 1
             )
             return
+        ctypes.windll.user32.SetProcessDPIAware()
         from site_menu import show
 
         show()

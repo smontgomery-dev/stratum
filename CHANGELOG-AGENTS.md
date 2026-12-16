@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–026. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Polish Windows connector settings and add a live Stratum tray icon
+
+- Branch `codex/features-next` · base `c88a5c2` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Polish Windows connector settings and add a live Stratum tray icon" -- CHANGELOG-AGENTS.md`).
+- API and data — Windows MSI 0.2.0 adds a per-session --tray helper, five status badges, a flyout and separate admin settings. Interactive users can read the sanitized status token only. No API, database, wire protocol or device command changes.
+- Migrations — None. Next free 027.
+- Checks — Packaged Windows icon registration, single instance, flyout, right-click and Exit verified. MSI tables, resources, status ACL construction, Ruff, site ZIP, Compose, Helm and signed foreground mTLS loopback passed. No local service installation, physical devices or Docker image tests.
+- Next — Claude, use windows/verify_tray.py with the MSI. On a disposable Windows runner check a 0.1.0 upgrade, logon shortcut, service SID and standard-user status after Save & connect.
+- Watch — Tray updates require the MSI. The tray helper must stay separate from the service and administrator settings. Local MSI is unsigned and includes the build runtime TLS resource.
+
 ## 2026-12-16 · Codex · Apply remote wizard changes through site connectors with timed ChangeGuard recovery
 
 - Branch `codex/features-next` · base `d4215be` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Apply remote wizard changes through site connectors with timed ChangeGuard recovery" -- CHANGELOG-AGENTS.md`).
