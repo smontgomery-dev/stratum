@@ -218,7 +218,10 @@ async def handle(ws):
             await ws.send("ready")
             return
         identity = await asyncio.to_thread(
-            connectors.authenticate, fingerprint, hello if hello != "resume" else ""
+            connectors.authenticate,
+            fingerprint,
+            hello if hello != "resume" else "",
+            int(expires),
         )
         await ws.send("paired")
         while now() < expires:

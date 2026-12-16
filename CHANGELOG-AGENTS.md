@@ -14,7 +14,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–026. Check every branch before claiming the next one.
+- Migration numbers in use: 001–027. Check every branch before claiming the next one.
+
+## 2026-12-16 · Claude · Warn before connector client certificates expire
+
+- Branch `claude/codex-continue` · base `1301f63` · tip is the commit adding this entry.
+- API and data — The hub passes each client certificate's notAfter to `connectors.authenticate(certificate, code, expires=None)` at every handshake. `GET /connectors?site=` adds `certificate_expires` (epoch seconds or null) and `certificate` (`valid`, `expiring` within 30 days, `expired`, or null until a pre-027 connector reconnects). The connector dialog shows a badge and the validity date, Health lists expiring and expired certificates under Needs attention, and the existing `connector` alert rule sends one message when a certificate starts expiring and another when it expires. The demo's Lab connector expires in 12 days. Windows workflow now flushes and prints the MSI log on a timeout.
+- Migrations — 027 adds `site_connectors.certificate_expires`. Next free 028.
+- Checks — SQLite full suite 138 passed / 2 skipped. PostgreSQL 16 for test_certificates, test_connectors, test_alerts and test_connector_updates, 15 passed. Ruff, node --check, offline demo Health page checked in headless Chrome. First runner try of the 0.1.0 upgrade timed out inside msiexec with no log captured; it confirmed 0.1.0 does not let a standard user read `status`. Clean-install job passed including the standard-user check.
+- Next — Read the upgrade job's printed MSI log and fix whatever action waits. Hub server certificate expiry and durable result buffering on the connector are still open from the earlier handoff.
+- Watch — Renewal is still pair-a-replacement-then-revoke, so the alert's "valid" recovery only follows a clock or data fix.
 
 ## 2026-12-16 · Claude · Resume a paired Windows site after an MSI upgrade and test 0.1.0 → 0.2.1 on a runner
 

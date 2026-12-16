@@ -6,6 +6,7 @@ import logging
 import os
 import smtplib
 import ssl
+import time
 import uuid
 from email.message import EmailMessage
 from typing import Literal
@@ -15,7 +16,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 import db
-from connectors import OFFLINE_SECONDS
+from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
 from tenancy import audit, require_admin, scope
 
@@ -132,6 +133,7 @@ def evaluate():
                 previous=old,
                 current=state,
                 destinations=channels,
+                words=(" · down", " · recovered"),
             ):
                 current[key] = down
                 if previous.get(key, False) != down and (
@@ -143,13 +145,13 @@ def evaluate():
                         site,
                         kind,
                         json.loads(destinations),
-                        label + (" · down" if down else " · recovered"),
+                        label + (words[0] if down else words[1]),
                     )
 
             if k == "connector":
                 for r in run(
                     c,
-                    "SELECT id,name,last_seen,session_id FROM site_connectors WHERE tenant=:t AND site=:s AND revoked IS NULL AND last_seen IS NOT NULL",
+                    "SELECT id,name,last_seen,session_id,certificate_expires FROM site_connectors WHERE tenant=:t AND site=:s AND revoked IS NULL AND last_seen IS NOT NULL",
                     t=t,
                     s=s,
                 ):
@@ -158,6 +160,33 @@ def evaluate():
                         r.name,
                         not r.session_id or r.last_seen <= stamp - OFFLINE_SECONDS,
                     )
+                    cert = certificate_state(r.certificate_expires, stamp)
+                    if cert:
+                        # A renewed certificate pairs as a new connector, so
+                        # "recovered" here only follows a clock or data fix.
+                        visit(
+                            r.id + "/certificate",
+                            r.name + " · client certificate",
+                            cert != "valid",
+                            words=(
+                                " · expires "
+                                + time.strftime(
+                                    "%Y-%m-%d", time.gmtime(r.certificate_expires)
+                                )
+                                if cert != "valid"
+                                else "",
+                                " · valid",
+                            ),
+                        )
+                        visit(
+                            r.id + "/certificate-expired",
+                            r.name + " · client certificate",
+                            cert == "expired",
+                            words=(
+                                " · expired, the connector cannot reconnect",
+                                " · valid",
+                            ),
+                        )
             else:
                 for r in run(
                     c,

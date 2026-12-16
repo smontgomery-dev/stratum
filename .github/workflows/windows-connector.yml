@@ -57,7 +57,7 @@ jobs:
 
   upgrade:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -84,6 +84,7 @@ jobs:
         env:
           STRATUM_RUNNER: ${{ runner.environment }}
           STRATUM_PREVIOUS: ${{ github.workspace }}/previous
+          PYTHONUNBUFFERED: '1'
           PYTHONPATH: ${{ github.workspace }}
         run: python windows/verify_install.py
       - if: always()

@@ -55,6 +55,7 @@ document.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.da
 const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
+const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
 const titles = {compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
@@ -1356,14 +1357,17 @@ function manageConnectors(site) {
       const work = c.fingerprint ? ' · '+(c.results||0)+' polls delivered'+(c.last_result ? ', last '+date(c.last_result) : '') : '';
       const role = c.role && paired.length > 1 ? `<span class="role">${escapeText(roles[c.role]||c.role)}</span>` : '';
       const tag = c.preferred && paired.length > 1 ? '<span class="role">Preferred</span>' : '';
-      const cert = c.fingerprint ? `<details><summary>Certificate SHA-256</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
+      const valid = c.certificate_expires ? (c.certificate==='expired' ? ' · expired ' : ' · valid until ')+day(c.certificate_expires) : '';
+      const cert = c.fingerprint ? `<details><summary>Certificate SHA-256${escapeText(valid)}</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
+      const certWarn = {expired:['error','Certificate expired'],expiring:['partial','Certificate expires '+day(c.certificate_expires)]}[c.certificate];
+      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="Pair a connector with a renewed certificate, then revoke this one.">${escapeText(certWarn[1])}</span>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
       const version = c.update ? `<span class="version">${c.version ? 'Version '+escapeText(c.version) : 'Version not reported'}${c.runtime ? ' · '+escapeText({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime) : ''}
         <span class="badge ${utone}">${ulabel}</span>${c.update_note ? ' '+escapeText(c.update_note) : ''}</span>` : '';
       const update = ['available','queued','rolled_back'].includes(c.update) ? `<button data-update="${escapeText(c.id)}" aria-label="Update ${escapeText(c.name)}">${c.update==='rolled_back' ? 'Retry update' : 'Update'}</button>` : '';
-      return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${tag}${role}
+      return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
         <small>${escapeText(when+work)}</small>${version}${cert}</div>
         <div class="actions-row">${update}${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;
     }).join('');

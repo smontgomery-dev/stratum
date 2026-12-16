@@ -12,6 +12,19 @@ from db import now, run
 
 PAIR_SECONDS = 600
 OFFLINE_SECONDS = 15
+# Warn this long before a connector's client certificate stops it connecting.
+CERTIFICATE_WARN_SECONDS = 30 * 86400
+
+
+def certificate_state(expires, t):
+    """Classify a connector client certificate by its notAfter time."""
+    if not expires:
+        return None
+    if expires <= t:
+        return "expired"
+    return "expiring" if expires - t <= CERTIFICATE_WARN_SECONDS else "valid"
+
+
 # A preferred connector that reconnects waits this long before taking work back,
 # so a flapping WAN link cannot bounce polling between two site hosts.
 HOLD_SECONDS = 30
@@ -75,7 +88,7 @@ def status(user, site):
             c,
             """SELECT id,name,expires,last_seen,certificate,session_id,connected_at,
             last_result,results,code_version,code_mode,runtime_kind,runtime_api,can_update,
-            update_problem,rejected,offered,offered_at,update_requested FROM site_connectors
+            update_problem,rejected,offered,offered_at,update_requested,certificate_expires FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -110,6 +123,13 @@ def status(user, site):
                     "results": item.results,
                     "expires": None if item.certificate else item.expires,
                     "fingerprint": item.certificate,
+                    # Recorded at each handshake. None until a connector reconnects after 027.
+                    "certificate_expires": item.certificate_expires
+                    if item.certificate
+                    else None,
+                    "certificate": certificate_state(item.certificate_expires, t)
+                    if item.certificate
+                    else None,
                     **versions(item, release, found.updates or "auto", t),
                 }
             )
@@ -266,25 +286,29 @@ def restore(user, site):
     return True
 
 
-def authenticate(certificate, code):
+def authenticate(certificate, code, expires=None):
+    """Bind a session to a client certificate. expires is its notAfter in epoch seconds."""
     session = secrets.token_hex(24)
     with db.engine.begin() as c:
         row = run(
             c,
-            """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t
-            WHERE certificate=:cert AND revoked IS NULL RETURNING id""",
+            """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t,
+            certificate_expires=:x WHERE certificate=:cert AND revoked IS NULL RETURNING id""",
             t=now(),
             k=session,
             cert=certificate,
+            x=expires,
         ).first()
         if not row and code:
             row = run(
                 c,
                 """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t,
-                code_hash=NULL,certificate=:cert WHERE code_hash=:h AND expires>:t AND revoked IS NULL
+                code_hash=NULL,certificate=:cert,certificate_expires=:x
+                WHERE code_hash=:h AND expires>:t AND revoked IS NULL
                 RETURNING id,name,tenant,site""",
                 h=digest(code),
                 cert=certificate,
+                x=expires,
                 k=session,
                 t=now(),
             ).first()

@@ -45,11 +45,28 @@ def absent():
 
 def install(action, msi=MSI, label=""):
     log = ROOT / ("msi-" + action + label + ".log")
-    process = subprocess.run(
-        ["msiexec.exe", "/" + action, str(msi), "/qn", "/norestart", "/L*v", str(log)],
-        timeout=100,
-        check=False,
-    )
+    try:
+        process = subprocess.run(
+            [
+                "msiexec.exe",
+                "/" + action,
+                str(msi),
+                "/qn",
+                "/norestart",
+                "/L*v!",
+                str(log),
+            ],
+            timeout=180,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        # The flushed log shows which action is still waiting.
+        raw = log.read_bytes()
+        text = raw.decode(
+            "utf-16" if raw.startswith(b"\xff\xfe") else "mbcs", errors="replace"
+        )
+        print("\n".join(line[:320] for line in text.splitlines()[-60:]), flush=True)
+        raise
     raw = log.read_bytes()
     text = raw.decode(
         "utf-16" if raw.startswith(b"\xff\xfe") else "mbcs", errors="replace"
@@ -75,6 +92,7 @@ def install(action, msi=MSI, label=""):
             )
         ):
             print(line[:320])
+    sys.stdout.flush()
     process.check_returncode()
 
 

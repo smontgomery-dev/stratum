@@ -257,7 +257,7 @@ window.demoTerminal=function(term,d) {
   ];
   const connectors = {
     'East DC':[['east-connector-01','connected',4],['east-connector-02','offline',2400]],
-    'Lab':[['lab-connector-01','connected',7]]
+    'Lab':[['lab-connector-01','connected',7,12]]
   };
   const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'},{id:'homes',name:'Residential'}];
   const addedSites={demo:[],north:[],homes:[]};
@@ -374,8 +374,10 @@ window.demoTerminal=function(term,d) {
       return {remote:list.length>0,failover,updates:'auto',
         release:{version:'5f1c0d9e2a7b'.padEnd(64,'0'),label:'5f1c0d9e2a7b',key:'SIMULATED-RELEASE-KEY',enabled:true},
         redundancy:!list.length?'none':!up?'down':list.length===1?'single':up>1?'redundant':'degraded',
-        connectors:list.map(([name,state,age],i)=>({
+        connectors:list.map(([name,state,age,days=290],i)=>({
         id:'sim-'+name,name,state,last_seen:end-age,expires:null,fingerprint:'SIMULATED-'+String(i+1).padStart(2,'0'),
+        // Simulated certificates: the Lab connector's client certificate runs out in 12 days.
+        certificate_expires:end+days*86400,certificate:days<=30?'expiring':'valid',
         preferred:i===0,role:state!=='connected'?null:failover==='shared'?'sharing':'active',
         connected_since:state==='connected'?end-86400:null,results:state==='connected'?1440-i*600:310,last_result:end-age-30,
         // Simulated versions: the offline host missed the latest release and updates when it returns.

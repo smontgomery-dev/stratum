@@ -67,6 +67,12 @@ function siteHealth(site) {
   for (const c of siteConnectors(site) || []) {
     if (outdated[c.update])
       issues.push({tone:'stale',site,text:`Connector ${c.name} is not on the central version: ${outdated[c.update]}.`});
+    if (c.certificate === 'expired')
+      issues.push({tone:'error',site,text:`Connector ${c.name}’s client certificate expired ${day(c.certificate_expires)}. It cannot reconnect until you pair a connector with a renewed certificate.`});
+    else if (c.certificate === 'expiring') {
+      const days = Math.max(0,Math.ceil((c.certificate_expires*1000 - Date.now())/86400000));
+      issues.push({tone:'stale',site,text:`Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Pair a connector with a renewed certificate, then revoke this one.`});
+    }
     if (c.state === 'offline' && site.connected)
       issues.push({tone:'stale',site,text:`Connector ${c.name} is offline. Last seen ${c.last_seen ? ago(c.last_seen)+' ago' : 'never'}.`});
   }
