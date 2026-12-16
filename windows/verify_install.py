@@ -66,6 +66,12 @@ def install(action, msi=MSI, label=""):
             "utf-16" if raw.startswith(b"\xff\xfe") else "mbcs", errors="replace"
         )
         print("\n".join(line[:320] for line in text.splitlines()[-60:]), flush=True)
+        trace = Path(os.environ["SystemRoot"]) / "Temp" / "stratum-resume.log"
+        print("Resume steps:", trace.read_text() if trace.is_file() else "none")
+        subprocess.run(
+            ["tasklist", "/V", "/FI", "IMAGENAME eq StratumConnector.exe"], check=False
+        )
+        subprocess.run(["tasklist", "/FI", "IMAGENAME eq msiexec.exe"], check=False)
         raise
     raw = log.read_bytes()
     text = raw.decode(

@@ -167,6 +167,15 @@ def state(root, value):
         logging.getLogger(__name__).warning("Unable to update the local status.")
 
 
+def trace(step):
+    """Record installer progress by step name only, for upgrade diagnostics."""
+    try:
+        with open(Path(tempfile.gettempdir()) / "stratum-resume.log", "a") as out:
+            out.write(f"{step}\n")
+    except OSError:
+        pass
+
+
 def resume(root=SETTINGS):
     """Prepare the service and any saved profile before the installer starts it.
 
@@ -176,13 +185,17 @@ def resume(root=SETTINGS):
     installer, before StartServices. Without a saved profile the service exits
     as soon as it starts, so fresh installs still wait for Save & connect.
     """
+    trace("start")
     sid = service_identity()
+    trace("sid")
     if not (root / PROFILE).is_file():
         return False
     updates_folder(root, sid)
+    trace("updates")
     status = root / "status"
     status.write_text("connecting", encoding="ascii")
     secure(status, sid, "FW")
+    trace("status")
     return True
 
 
@@ -258,8 +271,10 @@ def main():
         asyncio.run(work(SETTINGS))
     elif sys.argv[1:] == ["--resume"]:
         # Installer custom action. Exit codes only, never details or secrets.
+        trace("launched")
         try:
             resume()
+            trace("done")
         except Exception:  # noqa: BLE001 - an upgrade must not roll back on a site fault
             raise SystemExit(1) from None
     elif sys.argv[1:] == ["--tray"]:
