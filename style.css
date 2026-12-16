@@ -1278,7 +1278,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 /* Site topology */
 .topology-stats {display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--muted)}
 .topology-stats strong {color:var(--text);font-weight:600;margin-right:2px}
-.topo-stage {--wire:#7d8796;position:relative;height:clamp(440px,calc(100vh - 300px),900px);overflow:hidden;border-top:1px solid var(--line);
+.topo-stage {--wire:#7d8796;position:relative;height:clamp(420px,calc(100vh - 360px),860px);overflow:hidden;border-top:1px solid var(--line);
   background:radial-gradient(circle,#ffffff0b 1px,transparent 1.3px) 0 0 / 24px 24px,linear-gradient(#111419,#0f1216);cursor:grab;touch-action:none;outline:0}
 .topo-stage:focus-visible {box-shadow:inset 0 0 0 2px #ff790066}
 .topo-stage.panning {cursor:grabbing}
@@ -1295,14 +1295,15 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .tlink.air {stroke:#5d6674;stroke-dasharray:1.5 5}
 .twires text {font:10.5px var(--mono);fill:#a7afbb;paint-order:stroke;stroke:#101317;stroke-width:4px;stroke-linejoin:round;transition:opacity .15s}
 .twires .tport {text-anchor:middle}
-.twires .tport.far {opacity:0}
+.twires .tport {opacity:0}
+.topo-stage.labels .twires .tport:not(.far) {opacity:1}
 .twires .tport.mid {text-anchor:middle}
 .twires .trow-label {font:600 10.5px var(--sans,inherit);fill:#7e8794;letter-spacing:.6px;text-transform:uppercase}
 .topo-stage.focusing .tlink:not(.hot),.topo-stage.focusing .twires text:not(.hot):not(.trow-label) {opacity:.18}
 .topo-stage.focusing .tnode:not(.hot,.hub,.collector) {opacity:.55}
 .topo-stage .tlink.hot {stroke-width:2.8}
 .topo-stage .twires text.tport.far:not(.hot) {opacity:0}
-.topo-stage .tport.far.hot {opacity:1}
+.topo-stage .twires text.tport.hot {opacity:1}
 .tnode {--tone:#6c7482;position:absolute;display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:10px;width:214px;height:70px;
   padding:0 12px 0 10px;background:linear-gradient(#1f242c,#1a1e25);border:1px solid #343b47;border-radius:12px;text-align:left;
   white-space:normal;font-weight:400;color:var(--muted);box-shadow:0 6px 18px #0006;transition:opacity .15s,border-color .15s,background .15s;cursor:pointer}
@@ -1348,15 +1349,18 @@ button.tnode:hover:not(:disabled),button.tnode:focus-visible {background:linear-
 .tap.unknown,.tap.more {--tone:#8a93a1}
 .tap.more {justify-content:center;color:var(--muted)}
 button.tap:hover {border-color:#ff790099;background:#20252d}
-.topo-tools {position:absolute;right:14px;top:14px;display:flex;align-items:center;gap:2px;padding:4px;background:#171b21ee;border:1px solid #2f3540;
-  border-radius:10px;box-shadow:0 6px 18px #0006;cursor:default}
-.topo-tools button {min-height:30px;min-width:30px;padding:0 9px;background:none;border:0;border-radius:7px;font-size:13px;color:#d4dae3}
-.topo-tools button:hover {background:#262b33}
-.topo-tools button[aria-pressed=true] {color:var(--accent)}
-.topo-tools button svg {width:15px;margin-right:5px}
+/* Layer toggles and zoom sit in a bar above the canvas, so nothing covers the drawing. */
+.topo-bar {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);background:#15181d}
+.topo-layers,.topo-tools {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.topo-layers button,.topo-tools button {min-height:30px;min-width:30px;padding:0 10px;background:none;border:1px solid transparent;border-radius:7px;font-size:12.5px;color:#c3cad5}
+.topo-layers button:hover,.topo-tools button:hover {background:#232830}
+.topo-layers button[aria-pressed=true] {color:var(--accent);background:#ff79000f;border-color:#ff790040}
+.topo-layers button svg {width:15px;margin-right:6px}
+.topo-tools {padding:2px;border:1px solid #2a2f38;border-radius:9px}
 .topo-tools [data-zoom] {min-width:44px;text-align:center;font:12px var(--mono);color:var(--muted)}
-.topo-legend {position:absolute;left:14px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px 16px;padding:7px 12px;background:#171b21dd;border:1px solid #2a2f38;
-  border-radius:9px;font-size:11.5px;color:var(--muted);cursor:default}
+.topo-foot {display:flex;align-items:center;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line)}
+.topo-foot .topology-note {margin:0;padding:0;border:0}
+.topo-legend {display:flex;flex-wrap:wrap;gap:6px 16px;font-size:11.5px;color:var(--muted)}
 .tleg {display:inline-flex;align-items:center;gap:7px}
 .tleg::before {content:"";width:20px;border-top:2px solid #8fd3b6}
 .tleg.down::before {border-top:2px dashed var(--red)}
@@ -1365,8 +1369,8 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
 @media(max-width:740px) {
   .topo-stage {height:62vh}
   .topology-stats {width:100%}
-  .topo-tools {right:8px;top:8px}
-  .topo-legend {left:8px;right:8px;bottom:8px;gap:4px 12px;font-size:11px}
+  .topo-bar {padding:6px 8px}
+  .topo-legend {gap:4px 12px;font-size:11px}
 }
 /* Wired forwarding tables and site diagram locator */
 .discovery-head,.discovery-foot,.board-tools,.traffic-head,.pin-toolbar,.pin-name,.pair,.trend-labels {
@@ -1386,7 +1390,7 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
 .port-clients .scroll {margin-top:8px;max-height:210px}
 .diagram-split:has(#map-client-list:not([hidden])) {display:grid;grid-template-columns:minmax(0,1fr) 310px}
 #map-client-list {border-left:1px solid var(--line);border-top:1px solid var(--line);min-width:0}
-#map-client-list .discovery {display:flex;flex-direction:column;height:clamp(440px,calc(100vh - 300px),900px);border:0;border-radius:0}
+#map-client-list .discovery {display:flex;flex-direction:column;height:clamp(420px,calc(100vh - 360px),860px);border:0;border-radius:0}
 #map-client-list .discoveries {overflow:auto;flex:1}
 #map-client-list .discoveries button {display:grid;text-align:left;justify-content:start;gap:2px;width:100%;border:none;border-top:1px solid var(--line);border-radius:0;background:transparent;padding:11px 18px;font-weight:400}
 #map-client-list .discoveries button:hover {background:var(--raised)}

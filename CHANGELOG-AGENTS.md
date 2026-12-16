@@ -13,6 +13,32 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–012. Check every branch before claiming the next one.
+## 2026-12-16 · Claude · Recommended next steps for Codex (whole project)
+
+These cover every active branch, in priority order. Branches: `claude/discovery-overhaul` (discovery, wireless clients, people and access, diagram); `claude/connector-redundancy` (migration 013, with auto-adopt and discovery scans in progress there, so expect 014); `claude/one-line-deploy` (installer, `stratumctl`, database move). Each was cut from `81f4eba`, and `connector-redundancy` has already merged `discovery-overhaul`.
+
+1. **Merge order and checks.** Merge `discovery-overhaul` first (no migration), then `connector-redundancy` (013, and 014 if it lands), then `one-line-deploy`. All three create this file with the same header, so keep the union of entries. Reconfirm migration numbers after each merge. Then run the parts no Claude thread could run on this PC: `docker compose config`, image build and smoke test, `helm lint` and template, the TCP 443 connector lab, and the full PostgreSQL suite.
+2. **Installer on a real Docker host.** Run `sh install.sh` with the bundled PostgreSQL, `--sqlite` and `--external-db`. Then do one updater cycle and `stratumctl move-database`. Check that the optional `depends_on` resolves on Compose 2.20.2. The curl one-liner needs the repository to be public, or the script on `main`.
+3. **Connector failover on two real hosts.** In standby mode, kill the active connector, confirm the standby takes over within about 15 s, and confirm failback after 30 s. Still open there: durable result buffering on the site, and hub warnings for certificate expiry.
+4. **Neighbor collection beyond IOS XE 17.12.** This is the biggest gap for discovery. The readiness list shows most demo switches as "Not collected yet". Add fixed, read-only LLDP and CDP neighbor collection to the Monitors for NX-OS 10.3 (NX-API `show lldp neighbors detail`), EOS, Junos, OS10 and SONiC. Use the same `latest.neighbors[]` contract and sanitized fixtures. Every new link on the diagram and every row on Discovered follows from this.
+5. **Verify the Neighbor discovery plan commands** (`switch.js`, Update 7) against the NX-OS 10.3(x) System Management guide and the IOS XE 17.12 command reference. Then validate them on lab hardware.
+6. **Server-side discovered list.** `discovery.js` builds candidates in the browser from scoped reports. At large sites, move this to an endpoint with the same rules: same site only, never across organizations, conflicts kept, addresses only for unmanaged candidates. Auto-adopt on `connector-redundancy` should reuse those rules rather than invent new ones.
+7. **Wireless clients at scale.** `GET /wireless/clients` caps at 5000 and flattens the latest controller reports. Add server-side paging, search and sorting, and record per-client first and last seen when the controller supplies it.
+8. **Tenant onboarding for dashboard access.** People and access delegates org and site roles. For multiple tenants, add invite links with expiry instead of shared passwords, an audit view of role changes, and optional SSO (OIDC) per organization.
+9. **Diagram at large sites.** The layered layout suits up to roughly 40 switches per site. Beyond that, add grouping (stack, closet or VLAN), collapse access rows, and keep the current tile and link style.
+10. **Release hygiene.** Rebuild the Windows MSI with the connector role changes. Refresh README screenshots after the merge. Keep FEATURE_STATUS honest: hardware validation is still pending for every vendor except the Catalyst IOS XE simulation.
+
+## 2026-12-16 · Claude · Update 8: network diagram cleanup
+
+**Branch:** `claude/discovery-overhaul`, commit: the one that adds this entry, on top of `e3b9db0`. **Front end only. No API, database or migration changes.**
+
+- `operations.js`: links between rows are smooth S-curves (`curve()`) in place of shared orthogonal lanes, so each cable can be followed on its own. Rows are further apart (`rowGap` 104) and tiles wider (232). Tile load text is shorter (`39/54 up · 57 MACs`), so it no longer truncates.
+- Layer toggles (Clients, APs, the new **Port labels**, Discovered) and zoom (−, %, +, Fit) moved into a `.topo-bar` above the canvas. The legend and source note moved into a `.topo-foot` below it, so nothing covers the drawing. Fit no longer reserves room for the overlays.
+- Port names on links are hidden by default. They show for the hovered device's links, or for all links when `topoView.ports` is on. The far-end label drops the speed, which is still in each link's tooltip.
+- `.topo-tools` still holds the zoom group, so existing selectors keep working. `data-topo=ports` is new.
+- Docs: a Network diagram paragraph in `docs/administration.md`.
+- **Tests:** browser suite (Edge) with new checks for hidden labels, the Port labels toggle, no overlays inside the stage, and curved link paths. All steps pass. The final no-failed-requests assertion fails as on `main` on this PC. Python unchanged.
+
 ## 2026-12-16 · Claude · Update 7: discovery settings plan and deployment guide
 
 **Branch:** `claude/discovery-overhaul`, base `81f4eba` (`codex/client-discovery-noc`), commits `f86544b` (Update 6) and `65fe67c`. **No API, database or migration changes.**

@@ -490,6 +490,14 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-topo=aps]');
     assert.equal(await page.locator('.topo-world .tap').count(),0);
     await page.click('[data-topo=aps]');
+    // Port names stay hidden until asked for, and the toolbar sits outside the drawing.
+    const labelOpacity = ()=>page.locator('.twires .tport.near').first().evaluate(el=>getComputedStyle(el).opacity);
+    assert.equal(await labelOpacity(),'0');
+    await page.click('[data-topo=ports]');
+    assert.equal(await labelOpacity(),'1');
+    await page.click('[data-topo=ports]');
+    assert.equal(await page.locator('.topo-stage .topo-tools, .topo-stage .topo-legend').count(),0);
+    assert.match(await page.locator('.tlink.phys').first().getAttribute('d'),/^M[\d.-]+ [\d.-]+(C|V)/);
     await fit();
     await shot('diagram');
     await page.click('#map-clients');

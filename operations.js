@@ -186,8 +186,8 @@ function manage(site) {
 // tiles joined by link lines. Physical links are drawn only from neighbor
 // reports (latest.neighbors: [{port, remote_name, remote_address, remote_port}]).
 // Without them every device hangs from the collection path and no cabling is implied.
-const TOPO = {w:214,h:70,rowGap:76,looseGap:54,ap:{w:148,h:34,gap:10}};
-const topoView = {site:null,x:0,y:0,k:1,user:false,aps:true,found:false};
+const TOPO = {w:232,h:70,rowGap:104,looseGap:54,ap:{w:148,h:34,gap:10}};
+const topoView = {site:null,x:0,y:0,k:1,user:false,aps:true,found:false,ports:false};
 let topoBounds = null, topoDrag = null, topoMoved = false;
 const topoPointers = new Map();
 
@@ -317,6 +317,12 @@ function topoLayout(local,links,start) {
   });
   return {rows,place,adj,bottom:y};
 }
+// Smooth S-curve between tiles on different rows, so each cable can be followed on its own.
+function curve(x1,y1,x2,y2) {
+  if (Math.abs(x1-x2) < 1) return `M${x1} ${y1}V${y2}`;
+  const bend = Math.max(28,(y2-y1)*.55);
+  return `M${x1} ${y1}C${x1} ${y1+bend} ${x2} ${y2-bend} ${x2} ${y2}`;
+}
 // Orthogonal line with rounded corners: down, across, down.
 function elbow(x1,y1,x2,y2,ym) {
   if (Math.abs(x1-x2) < 1) return `M${x1} ${y1}V${y2}`;
@@ -329,7 +335,7 @@ function topoNode(d,p) {
   const ctl = isController(d);
   const ports = state!=='stale' && Array.isArray(d.latest.ports) ? d.latest.ports : null;
   const load = ctl ? (state==='stale' ? 'No recent report' : `${formatCount(d.latest.joined_aps)} ${d.latest.joined_aps===1 ? 'AP' : 'APs'} · ${formatCount(d.latest.clients)} ${d.latest.clients===1 ? 'client' : 'clients'}`) :
-    ports ? `${formatCount(ports.filter(connected).length)} of ${formatCount(ports.length)} ports up` : 'Ports unavailable';
+    ports ? `${formatCount(ports.filter(connected).length)}/${formatCount(ports.length)} up` : 'Ports unavailable';
   const facts = [d.latest.model || platforms[d.platform],d.address].filter(Boolean).join(' · ');
   return `<button class="tnode ${state}" data-device="${escapeText(d.id)}" data-node="${escapeText(d.id)}"
       style="left:${p.x}px;top:${p.y}px" aria-label="${escapeText(d.name+', '+labels[state])}">
@@ -401,16 +407,14 @@ function topoScene(chosen,r) {
     const pu = place.get(l.up.id), pd = place.get(l.down.id);
     const x1 = pu.cx + offset(l.up.id,'b',l.down.id), x2 = pd.cx + offset(l.down.id,'t',l.up.id);
     const y1 = pu.y + h + Math.max(0,apBlock(l.up).h), y2 = pd.y;
-    const lane = (rows[pu.row].nodes.indexOf(l.up) % 3) * 12;
-    const ym = Math.round(y2 - 30 - lane);
     const m = l.members[0];
     const upPort = l.up===l.a ? m.pa : m.pb, downPort = l.up===l.a ? m.pb : m.pa;
     const extra = l.members.length > 1 ? ` ×${l.members.length}` : '';
     const ends = escapeText(l.a.id+' '+l.b.id);
-    wires.push(`<path class="tlink phys ${l.state}${l.confirmed ? '' : ' oneway'}" data-ends="${ends}" d="${elbow(x1,y1,x2,y2,ym)}"><title>${escapeText(
+    wires.push(`<path class="tlink phys ${l.state}${l.confirmed ? '' : ' oneway'}" data-ends="${ends}" d="${curve(x1,y1,x2,y2)}"><title>${escapeText(
       `${l.up.name} ${upPort || '?'} ↔ ${l.down.name} ${downPort || '?'}${l.speed ? ' · '+l.speed : ''}${oneSided(l)}`)}</title></path>`);
-    text.push(`<text class="tport" data-ends="${ends}" x="${x2}" y="${y2-7}">${escapeText(shortPort(downPort)+extra)}</text>`);
-    text.push(`<text class="tport far" data-ends="${ends}" x="${x1}" y="${y1+14}">${escapeText(shortPort(upPort)+(l.speed ? ' · '+l.speed : ''))}</text>`);
+    text.push(`<text class="tport near" data-ends="${ends}" x="${x2}" y="${y2-7}">${escapeText(shortPort(downPort)+extra)}</text>`);
+    text.push(`<text class="tport far" data-ends="${ends}" x="${x1}" y="${y1+14}">${escapeText(shortPort(upPort))}</text>`);
   }
   // Links within a layer, such as a core pair, run between the tiles.
   for (const l of links.filter(l=>place.get(l.a.id).row === place.get(l.b.id).row)) {
@@ -487,10 +491,10 @@ function topoApply(fit=false) {
   if (!world || !topoBounds) return;
   if (fit || !topoView.user) {
     const bw = topoBounds.maxX - topoBounds.minX, bh = topoBounds.maxY - topoBounds.minY;
-    const k = Math.max(.3,Math.min(1,(stage.clientWidth-40)/bw,(stage.clientHeight-80)/bh));
+    const k = Math.max(.3,Math.min(1,(stage.clientWidth-40)/bw,(stage.clientHeight-36)/bh));
     topoView.k = k;
     topoView.x = (stage.clientWidth - bw*k)/2 - topoBounds.minX*k;
-    topoView.y = Math.max(18,(stage.clientHeight - 44 - bh*k)/2) - topoBounds.minY*k;
+    topoView.y = Math.max(18,(stage.clientHeight - bh*k)/2) - topoBounds.minY*k;
     if (fit) topoView.user = false;
   }
   world.style.transform = `translate(${topoView.x}px,${topoView.y}px) scale(${topoView.k})`;
@@ -539,19 +543,24 @@ function diagramPage() {
   draw('diagram-view',`<div class="panel topology">
       <div class="panel-title"><h2>${escapeText(chosen.name)}</h2>${healthBadge(r.tone)}
         <small class="topology-meta">${escapeText(chosen.location || '')}</small><div class="topology-stats">${stats}</div></div>
-      ${scene ? `<div class="diagram-split"><div class="topo-stage" tabindex="0" aria-label="${escapeText(chosen.name+' network diagram. Drag to pan, scroll to zoom.')}">
-        <div class="topo-world">${scene.html}</div>
-        <div class="topo-tools" role="toolbar" aria-label="Diagram view">
+      ${scene ? `<div class="topo-bar">
+        <div class="topo-layers" role="toolbar" aria-label="Diagram layers">
           <button id="map-clients" aria-pressed="false" title="Find wired clients">${icon("ports")}Clients</button>
+          ${apCount ? `<button data-topo="aps" aria-pressed="${topoView.aps}" title="Show access points">${icon('wifi')}APs</button>` : ''}
+          ${scene.links.length ? `<button data-topo="ports" aria-pressed="${topoView.ports}" title="Show port names on every link. Hover a device to see its own.">${icon('switch')}Port labels</button>` : ''}
+          ${foundCount ? `<button data-topo="found" aria-pressed="${topoView.found}" title="Show switches your devices advertise but Stratum does not manage">${icon('search')}Discovered <small>${foundCount}</small></button>` : ''}
+        </div>
+        <div class="topo-tools" role="toolbar" aria-label="Zoom">
           <button data-topo="out" aria-label="Zoom out" title="Zoom out">−</button><span data-zoom>100%</span>
           <button data-topo="in" aria-label="Zoom in" title="Zoom in">+</button>
           <button data-topo="fit" title="Fit to view">Fit</button>
-          ${apCount ? `<button data-topo="aps" aria-pressed="${topoView.aps}" title="Show access points">${icon('wifi')}APs</button>` : ''}
-          ${foundCount ? `<button data-topo="found" aria-pressed="${topoView.found}" title="Show switches your devices advertise but Stratum does not manage">${icon('search')}Discovered <small>${foundCount}</small></button>` : ''}
         </div>
-        <div class="topo-legend">${legend}</div>
+      </div>
+      <div class="diagram-split"><div class="topo-stage${topoView.ports ? ' labels' : ''}" tabindex="0" aria-label="${escapeText(chosen.name+' network diagram. Drag to pan, scroll to zoom.')}">
+        <div class="topo-world">${scene.html}</div>
       </div><section id="map-client-list" hidden></section></div>` : empty('switch','No devices at this site','Enroll a switch or controller at '+chosen.name+' to draw its diagram.')}
-      <p class="view-note topology-note">${icon('shield')}<span>${note}</span></p>
+      <div class="topo-foot">${scene ? `<div class="topo-legend">${legend}</div>` : ''}
+        <p class="view-note topology-note">${icon('shield')}<span>${note}</span></p></div>
     </div>`);
   monitor.diagram();
   topoApply();
@@ -730,6 +739,7 @@ setInterval(()=>{ if (page==='updates' && !$('shell').hidden && !document.hidden
     const stage = view.querySelector('.topo-stage');
     if (tool === 'fit') topoApply(true);
     else if (tool === 'aps') { topoView.aps = !topoView.aps; diagramPage() }
+    else if (tool === 'ports') { topoView.ports = !topoView.ports; diagramPage() }
     else if (tool === 'found') { topoView.found = !topoView.found; diagramPage(); topoApply(true) }
     else topoZoom(tool === 'in' ? 1.25 : 0.8,stage.clientWidth/2,stage.clientHeight/2);
   },true);
