@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–028. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Replace the LLDP wizard with Switch setup for Stratum
+
+- Branch `claude/vxlan-evpn-wizards` · base `a982b86` · tip is the commit adding this entry.
+- API and data — New reference kind `setup` (fields `collector ntp vrf protocols snmp`) in `wizard_reference.setup`. Per vendor it turns on the API Stratum polls (IOS XE RESTCONF, classic IOS SSH, NX-API, eAPI, Junos REST 3443, OS10 RESTCONF, AOS-CX `https-server` read-only, AOS-S `rest-interface`), LLDP (CDP on Cisco when chosen, LLDP-MED on Junos), syslog at informational to the connector address, optional NTP, and optional SNMPv3 read-only with `<AUTH-SECRET>`/`<PRIV-SECRET>` placeholders (IOS adds an ACL for the connector). UniFi devices get a note to adopt the console. `management()` no longer emits NTP enable lines on AOS-CX/AOS-S without servers. The **Enable LLDP / CDP** card is hidden (`neighbors` stays in the catalog and backend so earlier approvals and its ChangeGuard path still work); Switch setup takes its place in the grid. Plans carry no ChangeGuard lines, so nothing is pushed.
+- Migrations — None. Next free 029 on this branch (030 and 031 are claimed by the issues-dashboard and syslog threads).
+- Checks — Ruff. SQLite full suite 141 passed / 2 skipped (new `test_workflows.py::test_switch_setup`). Browser suite: the neighbors block is now a Switch setup block (asserts the old card is gone, NX-OS output, screenshot `wizard-setup`) and passes; the suite ends at the same pre-existing Health count and failed-request assertions. API enable lines follow docs/administration.md, docs/aruba.md and docs/operations.md; SNMP from Dell `os10_snmp`, SONiC Command-Reference.md and CIS AOS-CX/AOS-S guidance. Not run on hardware.
+- Next — Stratum does not poll SNMP yet; the SNMPv3 user is ready for it. Hardware checks of the AOS-S `snmpv3 enable` prompts and Junos REST certificate step. Switch setup could prefill the connector address once the hub records each connector's LAN address.
+- Watch — Stratum never stores SNMP secrets; the placeholders must be replaced on the switch. The `vrf` field drives AOS-CX `https-server vrf` and `snmp-server vrf` (default `mgmt`).
+
 ## 2026-12-16 · Claude · Add VXLAN/EVPN, edge-port protection, static route and NTP/syslog wizards
 
 - Branch `claude/vxlan-evpn-wizards` · base `0f11687` (`claude/command-helper`) · tip is the commit adding this entry. Does not include `claude/easy-deploy` (`35c431f`), which branched from the same base.

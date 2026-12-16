@@ -45,7 +45,9 @@ const startWorkflow=(()=>{
     vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
     wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers or UniFi consoles.'],
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
-    neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.'],
+    setup:['switch','Switch setup for Stratum','Turn on the API, LLDP, syslog, NTP and optional SNMP so every dashboard view fills in. All vendors.'],
+    // Replaced by Switch setup. Kept so earlier approvals keep their title.
+    neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.',true],
     lacp:['switch','Port-channel / LACP','Check member links and plan both ends of a bundle.'],
     firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
     restart:['power','Restart device','Plan a restart and the checks that confirm recovery.'],
@@ -57,8 +59,9 @@ const startWorkflow=(()=>{
     management:['sync','NTP and syslog','Point switches at the same time and log servers.']
   };
   // These wizards plan and explain. The operator applies the configuration by hand.
-  const referenceKinds=['vxlan','edge','static','management'];
-  for(const [kind,[glyph,title,summary]] of Object.entries(catalog)){
+  const referenceKinds=['vxlan','edge','static','management','setup'];
+  for(const [kind,[glyph,title,summary,retired]] of Object.entries(catalog)){
+    if(retired)continue;
     const b=document.createElement('button');
     b.innerHTML=icon(glyph)+'<b>'+title+'</b><span>'+summary+'</span>';
     b.dataset.workflow=kind;
@@ -168,6 +171,12 @@ const startWorkflow=(()=>{
           `<div class="guard-fields">${input('l3vlan','L3 VNI VLAN',null,'',true)}${input('gateway','Anycast gateway IPv4 / prefix',null,'',true)}</div>`,
         edge:input('guard','Protection',['BPDU guard and edge port','Edge port only']),
         static:`<div class="guard-fields">${input('prefix','Destination · e.g. 10.40.0.0/16')}${input('nexthop','Next hop IPv4')}</div>`+input('vrf','VRF · optional',null,'',true)+input('label','Route name · optional',null,'',true),
+        setup:'<p>Point everything at the site connector, or at the Stratum host for a site without one.</p>'+
+          input('collector','Connector IPv4 · syslog and SNMP target')+
+          input('protocols','Neighbor discovery',['LLDP and CDP','LLDP only'])+
+          input('snmp','SNMP',['SNMPv3 read-only','Skip SNMP'])+
+          input('ntp','NTP servers · optional, comma separated',null,'',true)+
+          input('vrf','Management VRF · optional',null,'',true),
         management:input('ntp','NTP servers · up to three, comma separated')+input('syslog','Syslog server · optional',null,'',true)+input('vrf','Management VRF · optional',null,'',true)
       };
       panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{

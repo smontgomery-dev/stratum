@@ -12,7 +12,7 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from wizard_commands import InvalidPlan, require, token
 
 # Kinds planned here. Their device plans keep `lines` empty so ChangeGuard refuses to apply them.
-KINDS = ("vxlan", "edge", "static", "management")
+KINDS = ("vxlan", "edge", "static", "management", "setup")
 
 # One locally administered MAC for every anycast gateway this wizard writes.
 ANYCAST = "02:00:00:00:01:01"
@@ -840,17 +840,19 @@ def management(platform, m):
                 "OS10 picks the management VRF from its own settings. Check ntp and logging with show running-config."
             )
     elif platform == "aoscx":
-        out += [f"ntp server {s} iburst" for s in servers] + ["ntp enable"]
-        if vrf:
-            out.append(f"ntp vrf {vrf}")
+        if servers:
+            out += [f"ntp server {s} iburst" for s in servers] + ["ntp enable"]
+            if vrf:
+                out.append(f"ntp vrf {vrf}")
         if log:
             out.append(f"logging {log}{' vrf ' + vrf if vrf else ''}")
     elif platform == "aoss":
-        out += (
-            ["timesync ntp", "ntp unicast"]
-            + [f"ntp server {s} iburst" for s in servers]
-            + ["ntp enable"]
-        )
+        if servers:
+            out += (
+                ["timesync ntp", "ntp unicast"]
+                + [f"ntp server {s} iburst" for s in servers]
+                + ["ntp enable"]
+            )
         if log:
             out.append(f"logging {log}")
     elif platform == "junos":
@@ -873,3 +875,167 @@ def management(platform, m):
             f"Set NTP and syslog for {NAMES.get(platform, platform)} in its controller."
         )
     return out, notes
+
+
+# Switch setup for Stratum ----------------------------------------------------------------
+
+
+def setup_intent(fields):
+    collector = address(fields.get("collector", ""), "connector address")
+    ntp = management_intent({"ntp": fields["ntp"]})["ntp"] if fields.get("ntp") else []
+    require(
+        fields.get("protocols") in ("LLDP and CDP", "LLDP only"),
+        "Choose which neighbor protocols to run.",
+    )
+    require(
+        fields.get("snmp") in ("SNMPv3 read-only", "Skip SNMP"),
+        "Choose whether to add SNMP.",
+    )
+    vrf = token(fields["vrf"]) if fields.get("vrf") else ""
+    return {
+        "collector": collector,
+        "ntp": ntp,
+        "vrf": vrf,
+        "cdp": fields["protocols"] == "LLDP and CDP",
+        "snmp": fields["snmp"] == "SNMPv3 read-only",
+    }
+
+
+# The secrets stay on the switch. Stratum never stores or shows real values.
+AUTH, PRIV = "<AUTH-SECRET>", "<PRIV-SECRET>"
+
+
+def setup(platform, s):
+    """Everything Stratum reads from a switch: its API, neighbors, time, logs and SNMP."""
+    out, notes = [], []
+    vrf, cdp = s["vrf"], s["cdp"]
+    if platform in ("iosxe", "ios"):
+        if platform == "iosxe":
+            out += ["ip http secure-server", "ip http authentication local", "restconf"]
+        else:
+            out.append("ip ssh version 2")
+            notes.append(
+                "Classic IOS is read over SSH. The switch needs a domain name and an RSA key (crypto key generate rsa modulus 2048) before SSH answers."
+            )
+        out.append("lldp run")
+        out.append("cdp run" if cdp else "no cdp run")
+    elif platform == "nxos":
+        out += ["feature nxapi", "feature lldp"]
+        out.append("cdp enable" if cdp else "no cdp enable")
+    elif platform == "eos":
+        out += [
+            "management api http-commands",
+            " protocol https",
+            " no shutdown",
+            " exit",
+            "lldp run",
+        ]
+        if vrf:
+            notes.append(
+                f"If eAPI should answer in VRF {vrf}, add vrf {vrf} with no shutdown under management api http-commands."
+            )
+    elif platform == "junos":
+        out += [
+            "set system services rest https port 3443",
+            "set protocols lldp interface all",
+            "set protocols lldp-med interface all",
+        ]
+        notes.append(
+            "The REST API also needs set system services rest https server-certificate with a local certificate that Stratum trusts through DEVICE_CA."
+        )
+    elif platform == "os10":
+        out += ["rest api restconf", "lldp enable"]
+        notes.append(
+            "OS10 serves RESTCONF with its HTTPS certificate. Trust it through DEVICE_CA. SSH stays on for the LLDP, MAC and ARP tables."
+        )
+    elif platform == "aoscx":
+        out += [
+            f"https-server vrf {vrf or 'mgmt'}",
+            "https-server rest access-mode read-only",
+            "lldp",
+        ]
+    elif platform == "aoss":
+        out += ["web-management ssl", "rest-interface", "lldp run"]
+    elif platform == "sonic":
+        out += ["sudo config feature state lldp enabled"]
+        notes.append(
+            "SONiC is read through the management framework's RESTCONF and SSH. Both are on in standard images."
+        )
+    else:
+        return [], [
+            f"{NAMES.get(platform, platform)} is managed through its UniFi console. Adopt the console in Stratum instead."
+        ]
+    if cdp and platform not in ("iosxe", "ios", "nxos"):
+        notes.append("CDP is Cisco only. This switch runs LLDP.")
+    logs, more = management(
+        platform,
+        {"ntp": s["ntp"], "syslog": s["collector"], "vrf": vrf},
+    )
+    # management() saves SONiC itself. Keep a single save at the end.
+    out += [line for line in logs if line != "sudo config save -y"]
+    notes += more
+    if s["snmp"]:
+        out += _snmp(platform, s["collector"], vrf, notes)
+        notes.append(
+            f"Replace {AUTH} and {PRIV} with secrets of 8 or more characters before pasting. Stratum does not keep them."
+        )
+    if platform == "sonic":
+        out.append("sudo config save -y")
+    notes.append(
+        "Clients come from the MAC and ARP tables Stratum already reads, matched to ports through LLDP. DHCP snooping is left off because a wrong trusted port stops DHCP."
+    )
+    notes.append(
+        "Use a read-only account for Stratum and save the configuration once the dashboard shows the switch online."
+    )
+    return out, notes
+
+
+def _snmp(platform, collector, vrf, notes):
+    if platform in ("iosxe", "ios"):
+        return [
+            "ip access-list standard STRATUM-SNMP",
+            f" permit host {collector}",
+            "snmp-server group STRATUM v3 priv access STRATUM-SNMP",
+            f"snmp-server user stratum STRATUM v3 auth sha {AUTH} priv aes 128 {PRIV}",
+        ]
+    if platform == "nxos":
+        return [
+            f"snmp-server user stratum network-operator auth sha {AUTH} priv aes-128 {PRIV}"
+        ]
+    if platform == "eos":
+        return [
+            "snmp-server group STRATUM v3 priv",
+            f"snmp-server user stratum STRATUM v3 auth sha {AUTH} priv aes {PRIV}",
+        ] + ([f"snmp-server vrf {vrf}"] if vrf else [])
+    if platform == "junos":
+        u = "set snmp v3 usm local-engine user stratum"
+        return [
+            f"{u} authentication-sha authentication-password {AUTH}",
+            f"{u} privacy-aes128 privacy-password {PRIV}",
+            "set snmp v3 vacm security-to-group security-model usm security-name stratum group STRATUM",
+            "set snmp v3 vacm access group STRATUM default-context-prefix security-model usm security-level privacy read-view all",
+            "set snmp view all oid .1 include",
+        ]
+    if platform == "os10":
+        return [
+            "snmp-server view ALL 1.3.6.1 included",
+            "snmp-server group STRATUM 3 priv read ALL",
+            f"snmp-server user stratum STRATUM 3 auth sha {AUTH} priv aes {PRIV}",
+        ]
+    if platform == "aoscx":
+        return [
+            f"snmp-server vrf {vrf or 'mgmt'}",
+            f"snmpv3 user stratum auth sha auth-pass plaintext {AUTH} priv aes priv-pass plaintext {PRIV}",
+        ]
+    if platform == "aoss":
+        notes.append(
+            "snmpv3 enable asks for an initial user. Answer n to the prompts, then run the user and group lines."
+        )
+        return [
+            "snmpv3 enable",
+            f"snmpv3 user stratum auth sha {AUTH} priv aes {PRIV}",
+            "snmpv3 group operatorauth user stratum sec-model ver3",
+        ]
+    if platform == "sonic":
+        return [f"sudo config snmp user add stratum priv ro sha {AUTH} aes {PRIV}"]
+    return []

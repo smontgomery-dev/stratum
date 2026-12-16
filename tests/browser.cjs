@@ -360,15 +360,19 @@ with tempfile.TemporaryDirectory() as folder:
       }
       await page.click('#guide [data-close]');
     }
-    await page.click('[data-workflow=neighbors]');
+    // Switch setup replaces the Cisco-only LLDP wizard and is planned for copying by hand.
+    assert.equal(await page.locator('[data-workflow=neighbors]').count(),0);
+    await page.click('[data-workflow=setup]');
     await page.selectOption('#guide [name=site]',{label:'Test lab'});
     await page.check('#guide [data-id="lab-nexus-1"] input');
     await page.click('#guide .primary');
+    await page.fill('#guide [name=collector]','192.0.2.10');
     await page.click('#guide .primary');
     await page.getByText('Validation passed',{exact:true}).waitFor();
     await page.click('#guide .primary');
-    await page.click('#guide [data-rehearse]');
-        await page.getByText('Approve rehearsal',{exact:true}).waitFor();
+    await page.getByText('Approve rehearsal',{exact:true}).waitFor();
+    assert.match(await page.innerText('#guide'),/feature nxapi[\s\S]*logging server 192\.0\.2\.10 6/);
+    await shot('wizard-setup');
     await page.check('#guide input[type=checkbox]');
     await page.click('#guide .primary');
     await page.getByText('Rehearsal saved',{exact:true}).waitFor();

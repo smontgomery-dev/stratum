@@ -197,3 +197,63 @@ def test_reference_wizards(client):
             0
         ]
         assert reference.management(platform, reference.management_intent(mgmt))[0]
+
+
+def test_switch_setup(client):
+    import wizard_reference as reference
+
+    login(client)
+    a = enroll(client)
+    b = enroll(client, "nxos", name="other", address="192.0.2.21")
+    fields = {
+        "collector": "192.0.2.10",
+        "protocols": "LLDP and CDP",
+        "snmp": "SNMPv3 read-only",
+        "ntp": "",
+        "vrf": "",
+    }
+    request = {
+        "site": "sandbox",
+        "kind": "setup",
+        "fields": fields,
+        "members": {a: [], b: []},
+    }
+    plan = client.post("/change-plans", json=request).json()
+    lab, other = plan["devices"]
+    assert lab["lines"] == [] and other["lines"] == []
+    assert lab["reference"][:5] == [
+        "ip http secure-server",
+        "ip http authentication local",
+        "restconf",
+        "lldp run",
+        "cdp run",
+    ]
+    assert "logging host 192.0.2.10" in lab["reference"]
+    assert " permit host 192.0.2.10" in lab["reference"]
+    assert other["reference"][:3] == ["feature nxapi", "feature lldp", "cdp enable"]
+    assert not any("ntp" in line for line in other["reference"])
+    assert "<AUTH-SECRET>" in "\n".join(other["reference"])
+    bad = dict(request, fields=dict(fields, collector="10.0.0"))
+    assert client.post("/change-plans", json=bad).status_code == 422
+    approved = client.post("/change-plans", json=dict(request, approve=plan["digest"]))
+    assert approved.json()["state"] == "rehearsed"
+
+    s = reference.setup_intent(dict(fields, ntp="192.0.2.123", vrf="mgmt"))
+    for platform in (
+        "iosxe",
+        "ios",
+        "nxos",
+        "eos",
+        "junos",
+        "os10",
+        "aoscx",
+        "aoss",
+        "sonic",
+    ):
+        lines, notes = reference.setup(platform, s)
+        text = "\n".join(lines)
+        assert "192.0.2.10" in text and "192.0.2.123" in text, platform
+        assert "lldp" in text.lower(), platform
+        assert "<PRIV-SECRET>" in text, platform
+        assert notes, platform
+    assert reference.setup("unifi-device", s)[0] == []

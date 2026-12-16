@@ -33,6 +33,7 @@ class Intent(BaseModel, extra="forbid"):
         "edge",
         "static",
         "management",
+        "setup",
     ]
     site: str = Field(min_length=1, max_length=80)
     members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
@@ -71,6 +72,7 @@ def build_preview(c, user, x):
         "edge": "guard",
         "static": "prefix nexthop vrf label",
         "management": "ntp syslog vrf",
+        "setup": "collector ntp vrf protocols snmp",
     }[k].split()
     check(
         all(
@@ -104,6 +106,7 @@ def build_preview(c, user, x):
         "vxlan": "A wrong VNI, route target or VTEP address can bridge or leak tenants. Build the underlay first and add one VTEP at a time.",
         "edge": "A port with BPDU guard shuts down if it hears a switch. Apply only to ports facing end hosts.",
         "static": "A static route overrides learned paths for its prefix. Check for a more specific route and a reachable next hop.",
+        "setup": "Turning on an API, LLDP or SNMP exposes management details. Use a management VRF or ACL and read-only accounts.",
         "management": "Clock changes can shift log and certificate times. Check that the servers are reachable from each switch.",
     }
     plans = []
@@ -172,6 +175,7 @@ def build_preview(c, user, x):
             "vxlan": lambda: reference.vxlan_intent(f, len(targets)),
             "static": lambda: reference.route_intent(f),
             "management": lambda: reference.management_intent(f),
+            "setup": lambda: reference.setup_intent(f),
         }.get(k, dict)()
         for index, (uid, r) in enumerate(targets.items()):
             d = json.loads(r.latest or "{}")
@@ -233,6 +237,20 @@ def build_preview(c, user, x):
                         f" · VRF {shared['vrf']}" if shared["vrf"] else ""
                     )
                     undo = "Remove the static route and confirm the previous path in the routing table."
+                elif k == "setup":
+                    text, notes = reference.setup(r.platform, shared)
+                    before = f"{d.get('model')} · {d.get('release')} · {len(d.get('neighbors') or [])} reported neighbors"
+                    after = (
+                        ("LLDP and CDP" if shared["cdp"] else "LLDP")
+                        + f" · API on · syslog to {shared['collector']}"
+                        + (" · SNMPv3 read-only" if shared["snmp"] else "")
+                        + (
+                            " · NTP " + ", ".join(map(str, shared["ntp"]))
+                            if shared["ntp"]
+                            else ""
+                        )
+                    )
+                    undo = "Remove the added lines. Stratum polling stops working if the API is turned off."
                 else:
                     text, notes = reference.management(r.platform, shared)
                     before = f"{d.get('model')} · current NTP and syslog not read"
