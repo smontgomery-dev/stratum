@@ -103,13 +103,27 @@ window.demoTerminal=function(term,d) {
     ['north-sw-01','North campus','C9300-48P','online','iosxe'],
     ['north-sw-02','North campus','DCS-7050','online','eos']
   ];
+  // Simulated LLDP neighbor reports for the network diagram. [device, port, peer, peer port, down]
+  const cabling = [
+    ['dc1-spine-01','Ethernet1/1','dc1-leaf-01','Ethernet1/49'],['dc1-spine-01','Ethernet1/2','dc1-leaf-02','Ethernet1/49'],
+    ['dc1-spine-01','Ethernet1/3','dc1-leaf-03','Ethernet47'],['dc1-spine-01','Ethernet1/4','dc1-leaf-04','Ethernet47'],
+    ['dc1-spine-02','Ethernet1/1','dc1-leaf-01','Ethernet1/50'],['dc1-spine-02','Ethernet1/2','dc1-leaf-02','Ethernet1/50',true],
+    ['dc1-spine-02','Ethernet1/3','dc1-leaf-03','Ethernet48'],['dc1-spine-02','Ethernet1/4','dc1-leaf-04','Ethernet48'],
+    ['dc1-spine-01','Ethernet1/53','dc1-spine-02','Ethernet1/53'],['dc1-leaf-01','Ethernet1/48','dc1-wlc-01','Te0/1/0'],
+    ['dc2-core-01','Te1/1/3','dc2-core-02','Te1/1/3'],['dc2-core-01','Te1/1/1','dc2-edge-01','Ethernet1/49'],
+    ['dc2-core-02','Te1/1/1','dc2-edge-01','Ethernet1/50'],['dc2-core-01','Te1/1/2','dc2-edge-02','Gi1/0/47'],
+    ['dc2-core-02','Te1/1/2','dc2-edge-02','Gi1/0/48'],['lab-sw-02','Ethernet0','lab-sw-01','Ethernet1/49'],
+    ['lab-sw-01','Ethernet1/48','lab-wlc-01','Gi1']
+  ];
+  const cables = host => cabling.flatMap(([a,pa,b,pb,down])=>a===host ? [[pa,b,pb,down]] : b===host ? [[pb,a,pa,down]] : []);
   function sample(index, stamp, status) {
     const [hostname,,model,,platform='nxos'] = fixtures[index];
+    const neighbors = cables(hostname).map(([port,remote_name,remote_port])=>({port,remote_name,remote_port}));
     if (platform==='c9800') {
       const lab = hostname.startsWith('lab');
       const count = lab ? 1 : 7;
       return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),
-        ports:null,joined_aps:count,clients:lab ? 0 : 120+Math.floor(stamp/120)%9};
+        ports:null,joined_aps:count,clients:lab ? 0 : 120+Math.floor(stamp/120)%9,neighbors};
     }
     const juniper = platform==='junos', dell = platform==='os10';
     const campus = platform.startsWith('ios') || juniper;
@@ -133,10 +147,14 @@ window.demoTerminal=function(term,d) {
         description:connected ? 'Server '+(j+1) : ''
       };
     });
+    for (const [name,peer,,down] of cables(hostname)) {
+      const p = ports?.find(x=>x.port===name);
+      if (p) Object.assign(p,{state:down ? 'notconnect' : 'connected',description:peer,speed:down ? null : p.speed || '10G'});
+    }
     const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
     return {stamp,status,model,hostname,serial:platform==='sonic'&&!model||dell?null:'SIM-'+(index+1),
-      release:versions[platform],ports};
+      release:versions[platform],ports,neighbors};
   }
   function history(index, end, count) {
     const state = fixtures[index][3];
