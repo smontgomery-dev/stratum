@@ -14,6 +14,7 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–013 (013 is claimed by `claude/connector-redundancy`). Check every branch before claiming the next one.
 
+
 ## 2026-12-16 · Claude · Redundant site connectors (two per site, shared or active/standby)
 
 **Branch:** `claude/connector-redundancy`, base `81f4eba` (`codex/client-discovery-noc`), commit: the one that adds this entry. **Migration 013 claimed.** This file was created on this branch with the same header as the other Claude branches; expect a trivial header conflict when they merge.
@@ -31,3 +32,329 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - **Tests:** new `test_connectors.py::test_redundant_pair` (shared split with no duplicate device, delivery count, standby gating, failover on disconnect, 30 s failback hold-down, prefer, other-tenant 404, viewer 403, no codes in output). Full suite on SQLite: 58 passed, 1 skipped. `test_connectors.py` and `test_app.py` with `STRATUM_TEST_POSTGRES=1`: passed. Ruff check and format pass; `node --check` on app.js, demo.js and operations.js. Browser suite (`tests/browser.cjs`, msedge) passes every step including the connector dialog and Health checks, then stops at the final "no failed requests" assertion, which fails the same way on `main` on this PC.
 - **Not run:** Docker and Helm are not installed on this PC, so no `docker compose config`, image smoke test, `helm lint` or `tests/connector_install.py` with real processes on port 443, and no Windows MSI rebuild. No real devices or WAN were used.
 - **Open for Codex:** durable result buffering on the site (a restart still loses the in-memory result) and hub-side certificate expiry warnings remain open. Please exercise two real site hosts against a lab hub: kill the active one in standby mode and confirm the standby picks up within ~15 s, then confirm failback after 30 s.
+
+## 2026-12-16 · Claude · Update 7: discovery settings plan and deployment guide
+
+**Branch:** `claude/discovery-overhaul`, base `81f4eba` (`codex/client-discovery-noc`), commits `f86544b` (Update 6) and `65fe67c`. **No API, database or migration changes.**
+
+- **Discovery readiness** (`discovery.js`): the Discovered page lists switches that add nothing to discovery and says why:
+  - no current report;
+  - platform not read yet (only IOS XE reports neighbor tables today);
+  - neighbor tables unavailable;
+  - no neighbors reported.
+
+  Administrators get a **Prepare settings** button for NX-OS 10.3 and IOS XE 17.12.
+- **Neighbor discovery** plan (`switch.js`): a new Configure kind with fixed commands, for the whole switch or one reported interface.
+  - NX-OS 10.3: `feature lldp`, optionally `cdp enable`, and per interface `lldp transmit`, `lldp receive`, `cdp enable`.
+  - IOS XE 17.12: `lldp run`, optionally `cdp run`, with the same interface lines.
+
+  Like every other plan, it is entered only through the grant-gated console. Stratum never sends it. The commands were checked against Cisco documentation summaries only, not hardware. Codex, please verify them against the 10.3(x) System Management guide and the 17.12 command reference.
+- `docs/discovery.md`: the required switch settings and deployment recommendations: scoping LLDP away from untrusted ports, preferring LLDP over CDP, a read-only monitoring account, a staged rollout and expected gaps.
+- **Suggested next step for Codex:** neighbor table collection for NX-OS, EOS, Junos, OS10 and SONiC, so more switches report their own neighbors (discovery plan area 5).
+- **Tests:** browser suite (Edge). All steps pass, including the plan output check. The final no-failed-requests assertion fails as it does on `main` on this PC. Python unchanged since Update 6 (60 passed, 1 skipped on SQLite).
+
+
+## 2026-12-16 · Claude · Update 6: discovery, wireless clients and delegated access
+
+Branch `claude/discovery-overhaul` (commit `f86544b`, pushed), cut from `codex/client-discovery-noc` (`81f4eba`). No migration. Two API changes, both described below for review.
+
+### Discovery (follows docs/NETWORK-DISCOVERY-PLAN.md areas 1 to 3, front end only)
+
+- `monitor.js`: `pathType` is replaced by `explain(device, port, entry)`, which returns a kind, label, rank and reason. The kinds are advertised, learned, behind (phone, access point or unmanaged switch), shared, uplink, transit (aggregate or trunk) and unknown. The port panel, Wired clients, Trace MAC and the diagram client search all use it, so one sighting reads the same everywhere. Trace MAC sorts by rank, gives a one-line verdict, names switches with no current report, and links the managed peer behind an uplink.
+- `discovery.js` (new): `candidates(site)` groups same-site LLDP/CDP neighbors that match no enrolled device. The key is the topology name, or the address when there is no name. Reports of one device from several switches merge into one candidate. States:
+  - expired: no fresh reporter;
+  - ambiguous: the name is used by an enrolled device, more than one address was advertised, or the name or address is used at another site;
+  - unmanaged otherwise.
+- **Devices → Discovered** tab with a review dialog. **Add switch** opens the existing wizard (`openEnrollment(false, {name, site, platform, address})`) at the platform step. The address is filled in only for an unambiguous candidate. Nothing is saved without the usual connection test.
+- `operations.js`: `siteLinks` records which ends reported each link. A link that only one end reported is dashed and its title says so. An optional **Discovered** layer on the diagram draws unmanaged switches as dashed tiles, with dotted lines from the reporting ports. Tiles open the review, never a device.
+- `demo.js`: simulated unmanaged neighbors for each case: a switch reported twice (once as an FQDN), a conflicting address, a reused name in Lab, an expired report and an AP endpoint.
+
+### Wireless clients (API addition, please review)
+
+- `GET /wireless/clients?site=` in `api.py` reads the latest encrypted `ap_reports` of every authorized C9800 and returns `{clients, total, limit, controllers}`.
+  - Each client has id, hostname, ip, mac, ssid, band, channel, rssi, ap_id, ap_name, controller, controller_name, site and stamp.
+  - Stale controllers are listed with `current:false` and their clients are left out, using the same staleness rule as `read_report`.
+  - Tenant and site scope are the same as the other wireless endpoints. Viewers get the shortened MAC. Mobility and observations stay behind the per-client endpoint.
+  - The response is capped at 5000 clients and `total` gives the full count.
+- `clients.js` (new) adds the **Wireless clients** page: a nav entry and a third tab under Wireless. It has band and weak-signal counts, search by name, IP, MAC, AP or SSID, filters for SSID, band and signal, four sort orders and paging. Clicking a row opens the existing client panel (`ap.js` now opens it from either page).
+- Tests: `test_c9800` covers the listing, the site filter, viewer masking, a restricted site, another organization and expiry.
+
+### People and access (authorization change, please review)
+
+- `tenancy.py`:
+  - `delegation(user)` sets the rules. Platform and organization admins grant any role at any site in the organization. A site admin grants only viewer access at their own site.
+  - `list_members` returns the members the caller may see. `assign` and `revoke` check the target's current membership against the caller's delegation.
+  - Nobody can change their own access.
+  - The requested site must exist in the organization (this was not checked before).
+  - A delegated admin cannot link an existing account that has no membership in the organization, because usernames are installation-wide. That stays with platform administrators. The 409 confirms that the username exists, but not where.
+  - Revoking deletes sessions only when the account has no organization left. Access is already read on every request through `context()`.
+- `api.py`: `/members` and `/members/revoke` now call these instead of requiring a platform admin.
+- `app.js`: the Access page is now **People** for every administrator. It shows three level cards and a searchable table with a site filter. Rows outside the caller's delegation show who manages them. Site cards get a **People** action. The viewer role is presented as "Dashboard access (read-only)".
+- Tests: new `test_delegation.py`, and `test_tenant_boundaries` now expects an organization admin to list their own organization.
+
+### Validation
+
+- `pytest` on SQLite: 60 passed, 1 skipped. `ruff check` and `ruff format --check` are clean. `mypy` reports only missing third-party stubs (pywin32, PIL, yaml), which is unrelated. `node --check` passes on every changed script.
+- Browser suite (Edge): every step passes, including the new discovered, diagram, wireless clients and people steps. The final no-failed-requests check still fails, as it does on main on this machine.
+- PostgreSQL, Docker, Helm and lab verification were not run here.
+
+## 2026-12-15 · Codex · Client discovery and NOC handoff
+
+**Branch:** `codex/client-discovery-noc` (pushed, not in `main`), on top of Claude's `c7f4119`. Commits `a6a23a7`, `33646f7`, `982e996` (last code change), `450d29d`. **Migration claimed:** 012 (`wired_reports`).
+
+- Read-only Catalyst IOS XE 17.12 client and neighbor collection over fixed RESTCONF paths. The latest private report is encrypted in `wired_reports` and cleared on failed collection or a site move.
+- `latest.neighbors[]` carries port, remote name, address, port, protocol, platform and capabilities. `learned_count` and `ports[].mac_count` count distinct MACs, and `rx_bps`/`tx_bps` are nullable rates.
+- Administrator-only `GET /wired?site=&device=` returns device ID → `{stamp, entries}`.
+- Console: `monitor.js` (wired search, Trace MAC, NOC wall), a searchable organization and site sidebar, port neighbor identity and filters, and links between enrolled switchports.
+- Plan for the next round: `docs/NETWORK-DISCOVERY-PLAN.md`.
+- Tests: 57 passed on SQLite, targeted PostgreSQL runs, Edge/Playwright, ruff, mypy, Compose config, Helm lint and render. No hardware.
+
+## 2026-12-16 · Claude · Update 5: UniFi-style site topology (front end only, plus a proposed backend contract)
+
+Branch `claude/unifi-diagram` (commit `c7f4119`, pushed), cut from `claude/dell-os10`. No API, database, migration or driver changes.
+
+### What changed in the console
+
+- `operations.js`: the per-site Network diagram is rebuilt as a pannable, zoomable topology tree. The old row and rail layout (`.topo`, `.topo-row`, `.node`, `.ap-cloud`) is gone; the new classes are `.topo-stage`, `.topo-world`, `.tnode`, `.tap`, `.twires`, `.tlink`, `.topo-tools` and `.topo-legend`.
+  - Order from the top: the Stratum hub, then the collection path (the polling worker or the site connectors, with each connector's state), then switches layered by uplink, controllers, and access points under their controller (up to 9, then "+N more").
+  - Layout: devices with neighbor links are layered breadth first from the best-connected switches, ordered to reduce crossings. Devices with no neighbor report sit in rows marked "No neighbor report · polled directly".
+  - Links are drawn as rounded uplink lines, coloured by port state (up, degraded, down, unknown). Near-end port names are always shown; far-end ports and speed appear on hover.
+  - Controls: drag or arrow keys to pan, wheel, pinch or +/- to zoom, Fit or 0 to refit, and an APs toggle. Hovering a device highlights its links. Clicking a device or access point opens its existing detail panel.
+- `style.css`: the new topology block replaces the old diagram rules, with a phone layout.
+- `demo.js`: offline preview devices now carry simulated `latest.neighbors` for Central DC, East DC and Lab, with matching port states (one spine to leaf link is down). The diagram note says the links are simulated.
+- `tests/browser.cjs`: diagram assertions use the new selectors and also check zoom, Fit and the APs toggle.
+
+### Proposed contract for Codex: neighbor collection
+
+The diagram reads an optional list on each device's latest snapshot:
+
+```json
+"neighbors": [
+  {"port": "Ethernet1/49", "remote_name": "dc1-spine-01", "remote_address": "192.0.2.1", "remote_port": "Ethernet1/1"}
+]
+```
+
+- `port` is the local interface name in the same form as `ports[].port`. `remote_port` is the peer's interface. `remote_address` is optional.
+- The console matches `remote_name` against enrolled device names and hostnames (case-insensitive, domain suffix ignored), or `remote_address` against device addresses. Unmatched neighbors are ignored for now.
+- Leave `neighbors` absent or `null` when the platform does not collect it, and `[]` when it was collected and empty. The console treats both the same today.
+- Suggested sources, all read-only and fixed: NX-OS `show lldp neighbors detail` and `show cdp neighbors detail` over NX-API; IOS-XE `Cisco-IOS-XE-lldp-oper` / `Cisco-IOS-XE-cdp-oper` over RESTCONF; EOS `show lldp neighbors detail` over eAPI; Junos `get-lldp-neighbors-information`; OS10 and SONiC through their LLDP state models. Each command needs checking against the vendor documentation for the release, as AGENTS.md asks.
+- Per AGENTS.md this needs normalized results in `drivers.py`, sanitized fixtures and no stored raw replies. No migration should be needed if it lives in the existing snapshot JSON.
+
+### Validation
+
+- Checked in the browser at 1440x900 and 390x844 on all three demo sites: fit, zoom, pan, hover, APs toggle, and opening device and AP details.
+- Browser suite diagram steps pass with the new assertions. `pytest` (54 passed, 1 skipped on SQLite) and `ruff check` are unchanged.
+- With a real server today, no driver reports neighbors, so sites show devices in "polled directly" rows without cabling.
+
+## 2026-12-15 · Claude · Update 4: Dell SmartFabric OS10
+
+**Branch:** `claude/dell-os10`, branched from `claude/in-app-updates`. Pushed to origin. No PR. sam asked for "dell enterprise switches". I read that as Dell PowerSwitch running SmartFabric OS10, which is Dell's current enterprise data center and campus OS. OS9 and N-Series (OS6) are not covered.
+**Scope:** one driver, migration **011**, and wizard, demo and docs entries. The tenancy, poller, connector and update changes are unchanged.
+
+### Claimed numbers and names
+
+- **Migration `011.sql`**: `INSERT INTO device_platforms VALUES ('os10');`
+- **Platform code `os10`** is used in:
+  - the `Device` and `SwitchCheck` `Literal`s;
+  - `DRIVERS` and `ConnectionMonitor`;
+  - `platforms`/`apiNames` (displayed as "Dell OS10" and "OS10 RESTCONF");
+  - the enroll profile (vendor `dell`, "Dell PowerSwitch · SmartFabric OS10", RESTCONF · 443);
+  - a new **Dell** vendor button (the vendor grid is now 5 columns on desktop and 3 on mobile).
+
+### Driver (`DellOS10` in `drivers.py`)
+
+- **Transport:** RESTCONF on HTTPS 443 with basic auth and `Accept: application/json`, as in Dell's examples. Replies are capped at 8 MiB. Trust, CIDR checks and transport injection come from `HttpsMonitor`.
+- **Fixed GETs:**
+  - `dell-system-software:system-sw-state/sw-version`, which is the request OS10's own `cli mode rest-translate` gives for `show version` in the 10.5.1 user guide.
+  - `dell-system:system/hostname` (from the guide's System example). This read is optional.
+  - `ietf-interfaces:interfaces-state`, falling back to `ietf-interfaces:interfaces` when the state tree is missing or has no `oper-status` (NMDA servers).
+- **Normalization:**
+  - Release comes from `sw-version` and model from `sw-platform`.
+  - Serial is `None`: the service tag is not in that reply. The connection test therefore reports **partial**, and the demo does the same.
+  - Only `ethernetN/N/N`, breakouts `ethernetN/N/N:N` and `port-channelN` are kept. Admin-down or `enabled: false` maps to `disabled`. Speed is the ietf bits-per-second value through the existing `speed()` (`25000000000` → `25G`).
+- **Honesty note:** Dell's guide documents the URIs but not the reply leaf names. Those follow the YANG models and are tested only with synthetic fixtures. FEATURE_STATUS and the administration table say so. Please confirm them on a lab OS10 switch before calling this done.
+- **Tests:** `test_os10_driver` (full poll, request assertions, both interface layouts, partial on 403) and `test_os10_identity` (partial without a service tag, missing hostname, 401, 404).
+- **Front end:** `visuals.js` already reads `ethernet1/1/N` into one face. The demo has Dell port naming with 48×25G and 4×100G ports.
+
+### Validation
+
+- `pytest`: 54 passed and 1 skipped on SQLite, and 55 passed on PostgreSQL. This includes migration 011 through `test_upgrade`.
+- `ruff check .` and `ruff format --check .` are clean, `mypy` passes on 20 files and `node --check` passes.
+- In the demo, the Dell wizard path ran end to end: platform choice, connection test with partial identity, review, add, then the switch face and port list.
+- Not run against hardware, Docker or Helm.
+
+## 2026-12-15 · Claude · Update 3: In-app updates with backup and rollback
+
+**Branch:** `claude/in-app-updates`, branched from `claude/juniper-health-diagram` (so it contains `80dbb0c` and `c30e970`). Pushed to origin as `15aa479`, plus `Run compose with the checkout as PWD` (the updater now sets `PWD` to the checkout when it calls Compose, because `compose.yaml` uses `${PWD}`). No PR. sam asked for this directly: an Update button that pulls code from GitHub, with a persistent database, a backup first, health checks after, and a rollback to the backup if the checks fail.
+**Scope:** this is an **architecture and API change**. It adds three API routes, one new optional Compose service with its own image, and two new Python modules in the API image. There is no migration, no new table and no change to tenancy, polling, drivers or connectors.
+
+### Design
+
+- The API never runs Git, Docker or a shell. `updates.py` reads `/state/update/status.json` and writes one `/state/update/request.json` atomically. Requests are audited (`check for updates`, `request update`).
+- `updater.py` runs in the new opt-in **`updater` Compose profile** (`Dockerfile.updater`: python:3.12-alpine with git, the docker CLI with the compose and buildx plugins, and PostgreSQL 17 client tools). It mounts the state volume, the checkout at the same host path (`${PWD}`) and `/var/run/docker.sock`. The docs say plainly that the socket gives control of the host. It is off by default.
+- Every command is a fixed argument list. The only request value used is a commit SHA, and it must equal the `available` commit that the updater found itself by `git fetch origin <branch>`. Updates are fast-forward only, refuse a dirty checkout and run Git as the checkout's owner.
+- Run order: check → stop api/worker(/hub) → back up → `git merge --ff-only` → `compose build` → `compose up -d --no-deps` → health checks.
+- **Backup:** SQLite file plus `-wal`/`-shm`, copied while the services are stopped. PostgreSQL uses `pg_dump --no-owner --no-privileges`, with the connection passed as `PG*` environment variables so the password never appears in argv. The Fernet `key` is copied too, and each file gets a SHA-256 in `manifest.json`. Backups live in `/state/backups/<utc>-<sha12>` with mode 0700. The newest five are kept.
+- **Health checks:** three consecutive `/health` ready replies within 240 s, the console page loads, `update_check.py` runs in the new API container (every `NNN.sql` applied, `devices`/`users` readable, the key decrypts a stored secret; it prints only booleans, missing file names and an exception type), and every service is still `running` 10 s later.
+- **Rollback** (any failure after the backup): stop → verify checksums → restore. SQLite files are copied back. PostgreSQL runs `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` plus the dump in one `psql --single-transaction`, which also removes tables added by the failed version's migrations. Then the key is restored, `git reset --keep <previous>`, rebuild, start, and the same health checks. Final states are `succeeded`, `rolled back`, `rollback failed`, `failed` (nothing changed) and `interrupted` (the updater restarted mid-run).
+
+### API (new routes, platform admin in the `default` organization only)
+
+- `GET /system/update` returns the status with `enabled` (heartbeat within 30 s) and `pending`.
+- `POST /system/update/check` queues a fetch.
+- `POST /system/update/apply {commit}`, where `commit` is a 40-hex SHA that must match `available`. It returns 409 if the updater is down, a run is busy or the offer changed.
+
+### Console
+
+- New **Updates** page (`#/updates`, in `operations.js`) and a nav entry shown only to platform admins in the platform organization. It shows the running version, source, last check, updater state, the commits in the available update, every step of the last run with its result, and the backups. "Update now" asks for confirmation that names the commit and explains the rollback. The page polls every 3 s while it is open and says "restarting" while the API is down mid-update.
+- The demo returns a clearly labeled simulated status (a run that failed the database check and was rolled back). Buttons are disabled in the demo.
+
+### Files
+
+`updates.py`, `updater.py`, `update_check.py`, `Dockerfile.updater` and `docs/updates.md` are new. `test_updater.py` is new. Changed: `api.py` (3 routes), `Dockerfile` (copies `updates.py` and `update_check.py`), `compose.yaml` (`updater` service under its profile), `operations.js`, `app.js`, `index.html`, `style.css`, `demo.js`, `tests/browser.cjs`, `README.md` and `FEATURE_STATUS.md`.
+
+### Validation
+
+- `pytest`: 52 passed and 1 skipped on SQLite, and 53 passed on PostgreSQL. `test_updater.py` uses real temporary Git repositories (bare origin plus clones) and a simulated Docker host, covering:
+  - a successful update and its backup contents;
+  - failed checks that restore the database, key and code;
+  - a rollback whose own checks pass;
+  - a dirty checkout blocked before anything stops;
+  - a commit other than the offered one refused;
+  - pruning, redaction and `pg_env`;
+  - the API queue, roles and audit.
+- The PostgreSQL test runs the real `pg_dump` and `psql` from pgserver and confirms that rows are restored and that an added table is dropped.
+- `ruff check .` and `ruff format --check .` are clean. `mypy` (README command plus the three new modules) finds no issues in 20 files. `node --check` passes.
+- Updates page checked in the offline demo at 1440×900 and 390×844, with no horizontal overflow.
+- **Not run:** a real Docker host, `docker compose config`, the image builds, helm lint and lab verification. Docker and Helm are not installed on this PC. Treat the Compose wiring as unverified until someone runs it on a lab host.
+
+### Notes for Codex
+
+- Helm/Kubernetes and the Windows connector are out of scope: the docs point them to `helm upgrade` and the MSI. A Kubernetes version would be a Job that patches the image tag, not this socket design.
+- If you add a migration, `update_check.py` picks it up automatically because it compares against every `NNN.sql` in the image.
+- Suggested follow-ups: signed tags or commit signature verification before applying, a "restore this backup" action, and a maintenance banner for other signed-in users.
+
+---
+
+## 2026-12-15 · Claude · Update 2: Juniper Junos, Health page and per-site Network diagram
+
+**Branch:** `claude/juniper-health-diagram`, commit `c30e970`, branched from `claude/console-navigation-state` (so it contains `80dbb0c`). Pushed to `origin/claude/juniper-health-diagram` on 2026-12-15. No PR. sam asked for this work directly.
+**Scope:** one new driver, one new migration (**010**), one new static script route, two new console pages. No changes to tenancy, connectors, the poller loop, the connector hub or remote result validation.
+
+### Claimed numbers and names (please avoid collisions)
+
+- **Migration `010.sql`**: `INSERT INTO device_platforms VALUES ('junos');`. If you have a 010 in flight, tell sam and I will renumber.
+- **Platform code `junos`**: added to the `Device` and `SwitchCheck` `Literal`s in `api.py`, `DRIVERS` and the `ConnectionMonitor` table in `drivers.py`, `platforms`/`apiNames` in `app.js`, and the enrollment profiles in `enroll.js`.
+- **Page keys `health` and `diagram`**: in `titles` (app.js) and the hash routes.
+- **New file `operations.js`**: served by `GET /operations.js` in `api.py`, and listed in `Dockerfile`, `.dockerignore` and both asset lists in `test_app.py`.
+
+### Juniper Junos driver (`drivers.py`)
+
+- `Junos(StructuredMonitor)` uses the Junos REST API over HTTPS on **port 3443**, the Junos default. It sets the httpx `base_url` to `https://{address}:3443`. Trust (`DEVICE_CA`), `MANAGEMENT_CIDRS` checks and transport injection all come from `HttpsMonitor`.
+- Only three fixed read-only RPCs, sent as GET with `Accept: application/json`: `get-software-information`, `get-chassis-inventory` and `get-interface-information`. Each reply is capped at 8 MiB while streaming. Raw replies are never stored.
+- Normalization:
+  - Junos `[{"data": …}]` leaves are read through `junos_value()`.
+  - Identity: hostname, `junos-version` and `product-model` come from the software information. Serial and the chassis description come from inventory.
+  - Virtual Chassis and dual routing engines (`multi-routing-engine-results`) keep a value only when every member agrees. Model and serial stay `None` when there is more than one member.
+  - Only physical `ge`, `xe`, `et`, `mge`, `fe` and `ae` interfaces are kept. An admin-down port maps to `disabled`. Speed is `1000mbps` → `1G` and `10Gbps` → `10G`. VLAN is `None` because it is not collected.
+  - A denied inventory RPC leaves the identity partial. A 401 or 429 is raised.
+- `RoutingMonitor`, `routing.profile()` and the configuration plans have **no** Junos support. `remote_results.normalize()` already accepts Junos samples through the generic `Switch` model.
+- Front end: Juniper vendor button and profile with "REST API · 3443". `visuals.js` reads `ge-0/0/0` style names into one face per FPC/PIC, keeps original numbers and never guesses the media type. Demo test and enroll data are in `demo.js`.
+- Tests: `test_junos_driver` covers the full poll through `poll.once()` with `httpx.MockTransport` (port, method and header assertions, then a partial result when interfaces are denied). `test_junos_identity` covers the pre-enrollment check, the Virtual Chassis rule and a 401. Fixtures are sanitized and use 192.0.2.0/24.
+- Docs: `docs/administration.md` has a profile row with links to Juniper's REST API guide. README and `FEATURE_STATUS.md` are updated.
+
+### Health page (`#/health`, `operations.js`)
+
+- Built only from existing data: `/inventory` (device `status()`, site `remote` and `connected`), plus `GET connectors?site=` for **platform admins only**, re-read at most every 15 s while the page is open. There is no new endpoint.
+- Rules:
+  - A site needs **action** when it is remote with no connected connector, or when every device is stale or failed.
+  - Any device error, stale or partial result, or an offline connector at a site that still has another connector, makes the site **degraded**.
+  - A failing console refresh or offline browser makes the overall state degraded.
+  - The attention list puts interrupted sites first, then failed polls, missing reports and partial data. When a site is interrupted, its stale devices are folded into the site item.
+- Viewers see "Visible to administrators" where the API omits connector data.
+- The sidebar marker `#health-state` (amber or red dot) covers every site, whatever the site filter. `healthIndicator()` runs on every `render()` and after refresh failures.
+- Platform admins get a "Manage" link that opens the existing `manageConnectors(site)` dialog.
+
+### Network diagram (`#/diagram?site=`)
+
+- One diagram per site, chosen with the header site selector or a site card. "All sites" shows a site picker. Site cards on the Sites page also have a new "Diagram" action.
+- Layout: Stratum, then the collection path (polling worker, or site connectors with each connector's state), then every switch and controller. Each device shows its status, model, address and ports up. APs show under their controller, and joined APs open the existing AP panel.
+- **No inferred links.** The page says that inter-switch cabling is not collected. When you add LLDP/CDP neighbor collection, the rows in `diagramPage()` are where real links would be drawn.
+- Rows wrap to the panel width (`columns` is computed in JS and redrawn on resize). Mobile is a single indented column. `draw()` replaces markup only when it changed, so 15-second refreshes keep scroll and focus.
+
+### Validation
+
+- `pytest`: 45 passed on SQLite and 45 passed on PostgreSQL (`STRATUM_TEST_POSTGRES=1`, pgserver 0.1.4). This includes migration 010 on both engines through `test_upgrade`.
+- `ruff check .` and `ruff format --check .` are clean. The README `mypy` command finds no issues in 17 files. `node --check` passes on every script.
+- Browser suite (Edge): every functional step passes, including the new Health, diagram and Juniper wizard assertions. The final "no failed requests" check still fails on this PC for the same pre-existing reason as before (requests aborted when a page reloads).
+- Manually checked the offline demo at 1440×900 and 375×812, with no console errors. Not run: docker compose config, image smoke test, helm lint, template validation and lab verification (Docker and Helm are not installed on this PC). No hardware was contacted.
+
+### Notes for Codex
+
+- The demo `locations` now carry `remote` and `connected`, and `previewData('connectors?site=')` returns simulated sessions for East DC (one of two offline) and Lab.
+- A future `/sites/health` or connector fleet endpoint could replace the N per-site `connectors?site=` reads in `readConnectors()`.
+
+---
+
+## 2026-12-15 · Claude · Update 1: Console navigation and state
+
+**Date:** 2026-12-15
+**Branch:** `claude/console-navigation-state`, commit `80dbb0c`, based on `main` at `abff8ed`. Local only, on sam's PC. Not pushed.
+**Scope:** browser console only. No API, database, migration, driver, worker or connector changes.
+
+### Files touched
+
+| File | Change |
+|---|---|
+| `app.js` | Hash routing, whole-row selection, refresh backoff and offline handling, remembered sidebar |
+| `style.css` | Amber "behind" timestamp, connection warning layout, clickable row cursor and hover |
+| `tests/browser.cjs` | New demo assertions: the hash tracks filters and the open device, and a reload restores the view |
+| `README.md` | One paragraph under "Preview the console" |
+| `FEATURE_STATUS.md` | One new row: console links, row selection, refresh backoff |
+
+`index.html`, `ap.js`, `network.js`, `enroll.js`, `vpc.js`, `switch.js`, `visuals.js` and `demo.js` are unchanged. The switch face is unchanged.
+
+### Behavior changes
+
+1. **URL hash state.** The format is `#/<page>?org=&site=&q=&state=&sort=&dir=&device=&port=`. Only non-empty keys are written.
+   - `navigate()` now takes an optional third argument, `view` = `{query, sort, ascending}`, and pushes a history entry. Filters, sorting, site, the open device and the selected port use `replaceState`.
+   - New globals: `readRoute`, `setHash`, `routeHash`, `writeRoute(push)`, `applyRoute(route)`. `showConsole()` now calls `applyRoute()` instead of `navigate('dashboard')`. `popstate` re-applies the route.
+   - Bad pages, sites, states and sort columns fall back to defaults. A page the user can't access goes to the dashboard.
+   - **Organization:** the initial `tenant` is read from `#…org=` first, then from sessionStorage. A 403 on `inventory` removes `org` from the hash before reloading, so the reload can't loop. If a link names another permitted organization, `switchTenant(id, true)` follows it once and keeps the route. Choosing an organization in the selector still goes to that organization's dashboard, as before.
+   - Sign-out clears the hash.
+   - Tenant isolation is unchanged. The server still decides access, and a link only opens what the account can already see.
+2. **Whole-row selection.** A delegated `click` listener on `document` clicks the first button in a `tbody tr`'s first cell. It skips clicks on buttons, links, form controls and summaries, and clicks made while text is selected. It applies to devices, controllers, APs, interfaces, AP clients and routing neighbors.
+3. **Refresh scheduling.** `setInterval(sync, 15000)` is replaced by a 1-second heartbeat that calls `sync()` when `Date.now() >= nextRefresh`.
+   - After a success, the next refresh is 15 s later. After a failure, it is 30, 60 and then 120 s (`failures` counter).
+   - `#updated` now gets the class `live`, or `behind` with "Last updated HH:MM · N min ago".
+   - Refresh failures show `#warning.connection` with a **Retry now** button.
+   - `offline` and `online` events pause and resume refreshing. The offline demo (`file:`) ignores them.
+   - The function `sync()` keeps its name and signature, because the tests call it directly.
+4. **Sidebar.** The compact state is stored in `localStorage['stratum.rail']`.
+
+### Validation
+
+- `python -m pytest -q`: 43 passed.
+- `ruff check .`: clean.
+- `node --check` on all console scripts: clean.
+- `node tests/browser.cjs` with `TEST_BROWSER=msedge` on Windows 11: all functional steps pass, including the new routing assertions. The final "no failed requests" assertion fails on this PC because in-flight `/console/inventory` requests are aborted by page reloads. Unmodified `main` fails the same way here, so this is pre-existing.
+- Manual checks in the offline demo on desktop (1440×900) and mobile (375×812):
+  - Back and Forward.
+  - Cold reload with a device and port in the link.
+  - Links naming another organization, and bad parameters.
+  - Simulated refresh failure, offline and online.
+  - Tapping a whole mobile card.
+
+### Coordination notes for Codex
+
+- If you add new pages or dialogs, add their state to `routeKeys` and `routeHash()` so they keep working with Back, Forward and shared links.
+- Anything that calls `navigate()` now creates a history entry. Pass a filter as the second argument, as before.
+- Anything that should clear the hash on an auth reset should call `setHash('')`.
+
+### Next items Claude plans to take (front end only unless noted)
+
+- Group 2: device details sections, previous/next device, copy buttons, a "Demo" badge in place of the title prefix, and a dashboard "Needs attention" list.
+- Group 3: wider command palette search, interface filters, CSV export, and denser mobile cards.
+- Needs Codex first (API or DB): config backups and history, then comparison and restore; MAC, ARP and DHCP visibility; topology (CDP/LLDP); alerting; compliance; a connector fleet-health endpoint; a global wireless client search; and firmware lifecycle beyond a read-only view.
+
+---

@@ -1,2 +1,5 @@
 # Working on Stratum
 Read REQUIREMENTS.md, ROADMAP.md and FEATURE_STATUS.md first. Preserve monitoring-only defaults. Never test against production switches. Use isolated databases and httpx.MockTransport. Keep device commands fixed and verify each against Cisco documentation for the release. Add a Monitor implementation in drivers.py with normalized results, explicit unavailable fields and sanitized fixtures. Never log secrets or store raw command responses. Append numbered SQL migrations and exercise both database engines. Run README checks plus docker compose config, image smoke tests, helm lint, template validation and lab verification before marking a milestone complete.
+
+## Shared change log
+Read CHANGELOG-AGENTS.md before starting work. With every commit, add an entry at the top of it: date, agent (Claude or Codex), branch with base and tip commits, API, data and contract changes, migrations claimed, tests run and not run, and open questions. Commit the entry with the work or right after it and push it with the branch. Check the file on every active branch, because branches keep their own entries until they are merged.

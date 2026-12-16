@@ -18,14 +18,14 @@ Migration 006 creates vPC change and lock tables. It enables guided plans and re
 
 Open **Organization** or **Site** below the logo. The tabs list only authorized organizations and sites. Search by name or location, then click a result or use the arrow keys and Enter. Changing organization opens that organization’s dashboard. Selecting a site retains the current monitoring view. From an organization-wide management page, selecting a site opens its dashboard. The compact header and phone layout also provide selectors.
 
-The site list shows visible device counts and highlights overdue, failed or partial polls and offline remote collection. Site-restricted accounts see their assigned site. **Management → Sites** opens the directory. Platform administrators can also manage organizations and access. Changing views does not grant additional permissions.
+The site list shows visible device counts and highlights overdue, failed or partial polls and offline remote collection. Site-restricted accounts see their assigned site. **Management → Sites** opens the directory. Administrators open **Management → People** for the accounts they may manage. Platform administrators also manage organizations. Changing views does not grant additional permissions.
 
 ## Set up a customer
 
 1. Sign in as a platform administrator. Choose **Organizations → Add organization**. Enter the customer name and collector pool. Use `local` for a shared worker with nonoverlapping destinations. A collector name selects a worker pool and cannot be changed after creation.
 2. Set management networks to comma-separated IPv4 CIDRs within the API's MANAGEMENT_CIDRS. Networks must not overlap those delegated to other customers on the same pool. Only platform administrators may enroll devices when an organization has no assigned ranges. An empty global allowlist disables all enrollment.
 3. Open **Sites → Add site**. Add a location and optional subnets within the organization's assigned networks. Assign disjoint site subnets if site administrators need to enroll devices. With no assigned networks, site administrators can still view devices and request polls.
-4. Open **Access → Assign access**. Choose an administrator or viewer role and all sites or one site. For a new account enter a password of at least 14 characters. For a known existing username leave the password blank. Usernames are installation-wide. Check the intended identity before granting access. Each account has one grant per organization. Editing changes that grant. Revoking ends its current sessions across the installation.
+4. Open **People → Add person**. Choose **Organization admin**, **Site admin** (one site) or **Dashboard access** (read-only, one site or all sites). For a new account enter a password of at least 14 characters. Usernames are installation-wide, so only a platform administrator can add an account that already exists outside this organization. Leave the password blank to change an account that is already in this organization. Each account has one level of access per organization. Organization admins can then delegate people for their own organization. Site admins give dashboard access at their site only. Nobody can change or remove their own access. Removing access takes effect on the next request. Sessions end only when the account has no organization left.
 5. Use **Devices → Add switch**, select the vendor or network OS, then choose the exact switch platform and site. Controllers use **Wireless → Add controller**. Organization administrators may also create an unscoped site by entering a new site name during enrollment. A site administrator can enroll only at their assigned site. Recheck the active organization before adding a device.
 6. From **Sites**, use **View devices** to filter by site. An organization administrator can change site names and locations, remove empty sites without assignments, or use **Move site** from device details. A move stays inside the same organization and transfers visibility of the device and its full sample history, including available client observations. Devices must satisfy destination network rules.
 
@@ -37,7 +37,8 @@ The site list shows visible device counts and highlights overdue, failed or part
 | Read operational audit, request polls | Any organization | Assigned organization | Assigned site | No |
 | Enroll with read-only credentials | Allowed networks | Delegated organization ranges | Delegated site ranges | No |
 | Edit sites and move devices | Yes | Within organization | No | No |
-| Create organizations and manage access | Yes | No | No | No |
+| Create organizations | Yes | No | No | No |
+| Manage people | Any organization | Every role and site in organization | Dashboard access at assigned site | No |
 | Open an interactive switch console | Separate grant | Separate grant in scope | Separate grant in scope | No |
 
 The [console grant and device account](routing.md#enable-an-interactive-session) determine interactive access. Read-only enrollment does not authorize configuration. Manual SSH changes have no automatic rollback.
@@ -58,7 +59,8 @@ Use GET /inventory after login. The response includes user.organizations, user.t
 - POST /sites creates a site. Supply the original name in the original query parameter to edit one. POST /sites/remove accepts a name.
 - POST /devices/test-connection accepts the switch platform, address, site, username and password. It checks a single identity on the assigned collector without enrolling the device. Allow at least 28 seconds at the proxy. Never log request bodies.
 - POST /devices/{uid}/site moves a device within its current organization.
-- GET /members and POST /members list and assign scoped access. POST /members/revoke accepts a username query parameter.
+- GET /members and POST /members list and assign access within the caller's delegation: organization admins see and manage their organization, site admins see their site and grant only viewer access there. POST /members/revoke accepts a username query parameter.
+- GET /wireless/clients lists stations from the current AP reports of authorized C9800 controllers. Use the site query parameter to narrow it. Viewers receive shortened MACs.
 
 ## Add switches
 
@@ -106,6 +108,12 @@ In **Devices**, select a switch and use the port filter to find neighbors, learn
 Administrators can choose **Trace MAC** for a snapshot of the same MAC and VLAN across fresh switch reports at this site. Select another sighting to open that port. The lookup uses the existing scoped site report and compares addresses in browser memory. It creates no history or URL containing the MAC. The latest poll times can differ across switches.
 
 A switch learns a source address on the port where frames arrive. The same address can appear at several hops or on multiple VLANs. Check the neighbor and downstream switch before interpreting an observation as a physical attachment. Switch and port counts use distinct MACs while the list preserves each port, MAC and VLAN combination. Quiet hosts can age out. No probing, reverse DNS or configuration is performed.
+
+Each sighting carries an **Observation** label with its reason: *Advertised here* (the MAC sent LLDP or CDP on this port), *Learned here* (the only MAC on an access port, likely but not confirmed), *Behind phone*, *access point* or *unmanaged switch* (a neighbor advertises itself on the port), *Shared port*, *Seen through uplink* (the port connects to a managed switch at the site), and *Aggregate* or *Trunk*. Trace MAC orders sightings from the most direct, states a verdict, names switches without a current report and links the managed peer behind an uplink. Evidence ends at an unmanaged device or a switch without a current client report.
+
+### Discovered devices
+
+**Devices → Discovered** lists switches and routers that enrolled devices advertise over LLDP or CDP at the same site but Stratum does not manage. Reports of one device from several switches merge into one row. A name already used by an enrolled device, more than one advertised address, or a name or address used at another site is marked **Needs review**; its wizard opens without an address so nothing is assumed. A device whose reporting switch is stale is **Expired**. Phones, access points and endpoints are listed separately. Administrators choose **Review → Add switch** to open the wizard with the advertised name, site and address filled in; the platform, the address and a connection test still need confirmation before anything is saved. On **Network diagram**, **Discovered** shows the same unmanaged switches as dashed tiles connected to the reporting ports, and a dashed link means only one end reported it. **Discovery readiness** on the same page lists switches that add nothing to discovery and prepares the LLDP and CDP settings as a reviewed plan. See [Network discovery](discovery.md) for the settings and rollout recommendations.
 
 ### Catalyst IOS XE collection
 

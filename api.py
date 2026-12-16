@@ -84,6 +84,16 @@ def monitor_script():
     return FileResponse(ASSETS / "monitor.js", media_type="application/javascript")
 
 
+@app.get("/discovery.js", include_in_schema=False)
+def discovery_script():
+    return FileResponse(ASSETS / "discovery.js", media_type="application/javascript")
+
+
+@app.get("/clients.js", include_in_schema=False)
+def clients_script():
+    return FileResponse(ASSETS / "clients.js", media_type="application/javascript")
+
+
 @app.get("/operations.js", include_in_schema=False)
 def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
@@ -618,6 +628,84 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
     }
 
 
+WIRELESS_CLIENT_LIMIT = 5000
+
+
+@app.get("/wireless/clients")
+def wireless_clients(user: ScopedUser, site: str = ""):
+    """List associated stations from the latest AP reports of every authorized controller.
+
+    Only current reports are read. Viewers see shortened MACs, and roaming history stays
+    behind the per-client endpoint. The station id is the per-controller token from polling.
+    """
+    interval = max(30, int(os.getenv("INTERVAL", "120")))
+    with engine.connect() as c:
+        rows = (
+            run(
+                c,
+                """SELECT d.id,d.name,d.site,d.latest,d.due,r.ap_id,r.stamp,r.encrypted
+                FROM ap_reports r JOIN devices d ON d.id=r.device
+                WHERE d.platform='c9800' AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+                AND (:site='' OR d.site=:site) ORDER BY d.name,r.ap_id""",
+                site=site,
+                **scope(user),
+            )
+            .mappings()
+            .all()
+        )
+    cipher = vault()
+    clients: list[dict] = []
+    controllers: dict[str, dict] = {}
+    names: dict[str, dict] = {}
+    for row in rows:
+        current = now() <= (row["due"] or row["stamp"] + interval) + 60
+        controllers.setdefault(
+            row["id"],
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "site": row["site"],
+                "stamp": row["stamp"],
+                "current": current,
+            },
+        )
+        if not current:
+            continue
+        if row["id"] not in names:
+            points = json.loads(row["latest"] or "{}").get("access_points") or []
+            names[row["id"]] = {p.get("id"): p.get("name") for p in points}
+        report = json.loads(cipher.decrypt(row["encrypted"].encode()))
+        bands = {r.get("slot"): r.get("band") for r in report.get("radios") or []}
+        for station in report.get("clients") or []:
+            address = station.get("mac") or ""
+            clients.append(
+                {
+                    "id": station.get("id"),
+                    "hostname": station.get("hostname"),
+                    "ip": station.get("ip"),
+                    "mac": address
+                    if user["role"] == "admin"
+                    else "••:••:••:" + address[-8:],
+                    "ssid": station.get("ssid"),
+                    "band": bands.get(station.get("slot")),
+                    "channel": station.get("channel"),
+                    "rssi": station.get("rssi"),
+                    "ap_id": row["ap_id"],
+                    "ap_name": names[row["id"]].get(row["ap_id"]),
+                    "controller": row["id"],
+                    "controller_name": row["name"],
+                    "site": row["site"],
+                    "stamp": row["stamp"],
+                }
+            )
+    return {
+        "clients": clients[:WIRELESS_CLIENT_LIMIT],
+        "total": len(clients),
+        "limit": WIRELESS_CLIENT_LIMIT,
+        "controllers": list(controllers.values()),
+    }
+
+
 @app.get("/wired")
 def wired(user: ScopedUser, site: str = "", device: str = ""):
     access.require_admin(user)
@@ -779,16 +867,8 @@ def relocate(uid: str, data: Site, user: ScopedUser):
 
 @app.get("/members")
 def members(user: ScopedUser):
-    access.require_admin(user, platform=True)
     with engine.connect() as c:
-        return [
-            dict(r)
-            for r in run(
-                c,
-                "SELECT username,role,site FROM memberships WHERE tenant=:t ORDER BY username",
-                t=user["tenant"],
-            ).mappings()
-        ]
+        return access.list_members(c, user)
 
 
 @app.post("/members")
@@ -799,18 +879,8 @@ def set_member(data: Member, user: ScopedUser):
 
 @app.post("/members/revoke")
 def revoke(user: ScopedUser, username: str):
-    access.require_admin(user, platform=True)
     with engine.begin() as c:
-        if not run(
-            c,
-            "DELETE FROM memberships WHERE tenant=:t AND username=:n",
-            t=user["tenant"],
-            n=username,
-        ).rowcount:
-            raise HTTPException(404, "Unknown member")
-        run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
-        audit(c, user, "revoke access", username)
-        return True
+        return access.revoke(c, user, username)
 
 
 @app.get("/system/update")

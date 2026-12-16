@@ -232,6 +232,28 @@ def test_c9800(client, monkeypatch):
     assert report["radios"] == [
         {"slot": 1, "band": "5 GHz", "channel": 44, "utilization": 0}
     ]
+    # One list across the authorized controllers, without roaming history.
+    listing = client.get("/wireless/clients").json()
+    assert listing["total"] == 1 and listing["controllers"][0]["current"]
+    assert listing["clients"] == [
+        {
+            "id": token,
+            "hostname": "lab-notebook",
+            "ip": "192.0.2.77",
+            "mac": STATION.lower(),
+            "ssid": "Lab WiFi",
+            "band": "5 GHz",
+            "channel": 44,
+            "rssi": -57,
+            "ap_id": p1["id"],
+            "ap_name": "Lab-1",
+            "controller": uid,
+            "controller_name": device["name"],
+            "site": device["site"],
+            "stamp": latest["stamp"],
+        }
+    ]
+    assert client.get("/wireless/clients?site=Elsewhere").json()["total"] == 0
     import db
 
     with db.engine.connect() as c:
@@ -255,6 +277,8 @@ def test_c9800(client, monkeypatch):
     assert client.post(f"/devices/{uid}/refresh").status_code == 403
     assert client.get(url).json()["mac"] == "••:••:••:01:23:45"
     assert client.get(report_url).json()["clients"][0]["mac"] == "••:••:••:01:23:45"
+    listed = client.get("/wireless/clients").json()["clients"]
+    assert listed[0]["mac"] == "••:••:••:01:23:45"
     login(client)
     client.post("/sites", json={"name": "Other site"}).raise_for_status()
     client.post(
@@ -267,6 +291,7 @@ def test_c9800(client, monkeypatch):
         },
     ).raise_for_status()
     login(client, "restricted")
+    assert client.get("/wireless/clients").json()["clients"] == []
     assert client.get(report_url).status_code == 404
     assert client.get(url).status_code == 404
     login(client)
@@ -278,6 +303,7 @@ def test_c9800(client, monkeypatch):
     assert client.get(f"/devices/{uid}/history").json() == []
     assert client.get(report_url).status_code == 404
     assert client.get(url).status_code == 404
+    assert client.get("/wireless/clients").json()["controllers"] == []
     del client.headers["X-Stratum-Organization"]
     import api
 
@@ -285,6 +311,8 @@ def test_c9800(client, monkeypatch):
         expired.setattr(api, "now", lambda: d["due"] + 61)
         assert client.get(report_url).status_code == 409
         assert client.get(url).status_code == 409
+        stale = client.get("/wireless/clients").json()
+        assert stale["clients"] == [] and not stale["controllers"][0]["current"]
     client.post(f"/devices/{uid}/refresh").raise_for_status()
     poll.record(poll.claim(), {"status": "error", "reason": "Timeout"})
     assert client.get(report_url).status_code == 404

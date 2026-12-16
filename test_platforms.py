@@ -598,7 +598,10 @@ def test_tenant_boundaries(client, monkeypatch):
     )
     assert not sum(b["online"] for b in client.get("/activity").json()["buckets"])
     assert first not in client.get("/audit").text
-    assert client.get("/members").status_code == 403
+    # An organization administrator sees only their own organization's accounts.
+    assert client.get("/members").json() == [
+        {"username": "regional", "role": "admin", "site": None}
+    ]
     assert client.post("/organizations", json=org).status_code == 403
     client.headers[TENANT] = "default"
     for path in ("inventory", "activity", "audit", f"devices/{first}/history"):
