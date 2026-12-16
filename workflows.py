@@ -273,7 +273,11 @@ def build_preview(c, user, x):
                     text, notes = reference.setup(r.platform, shared)
                     before = f"{d.get('model')} · {d.get('release')} · {len(d.get('neighbors') or [])} reported neighbors"
                     after = (
-                        ("LLDP and CDP" if shared["cdp"] else "LLDP")
+                        (
+                            "LLDP and CDP"
+                            if shared["cdp"] and r.platform in ("iosxe", "ios", "nxos")
+                            else "LLDP"
+                        )
                         + f" · API on · syslog to {shared['collector']}"
                         + (" · SNMPv3 read-only" if shared["snmp"] else "")
                         + (

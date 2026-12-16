@@ -46,9 +46,7 @@ def test_guard(client):
         == 409
     )
     assert send("lacp", {"channel": "1"}, {a: ["Gi1"], b: ["Gi1"]}).is_success
-    assert (
-        send("lacp", {"channel": "200"}, {a: ["Gi1"], b: ["Gi1"]}).status_code == 422
-    )
+    assert send("lacp", {"channel": "200"}, {a: ["Gi1"], b: ["Gi1"]}).status_code == 422
     assert (
         send(
             "profile", {"vlan": "1", "mode": "Access", "fast": "Enable"}, {a: ["Gi2"]}
@@ -345,3 +343,7 @@ def test_switch_setup(client, monkeypatch):
         "snmp-server host 192.0.2.10 trap version v3 user stratum vrf mgmt"
         in reference.setup("aoscx", s)[0]
     )
+    # With no VRF, every AOS-CX service leaves through the same (mgmt) VRF.
+    bare = reference.setup_intent(dict(fields, vrf=""), ["192.0.2.10"])
+    lines = reference.setup("aoscx", bare)[0]
+    assert "logging 192.0.2.10 vrf mgmt" in lines and "https-server vrf mgmt" in lines

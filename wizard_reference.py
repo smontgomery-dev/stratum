@@ -978,6 +978,14 @@ def setup(platform, s):
         ]
     if cdp and platform not in ("iosxe", "ios", "nxos"):
         notes.append("CDP is Cisco only. This switch runs LLDP.")
+    if platform == "aoscx":
+        # The REST API and SNMP default to the mgmt VRF, so logs, time and traps
+        # must leave the same way or they would take the default VRF instead.
+        vrf = vrf or "mgmt"
+        if not s["vrf"]:
+            notes.append(
+                "With no VRF entered, AOS-CX uses the mgmt VRF (the out-of-band port) for the API, SNMP, syslog and NTP. Enter default to use in-band ports."
+            )
     logs, more = management(
         platform,
         {"ntp": s["ntp"], "syslog": s["collector"], "vrf": vrf},
