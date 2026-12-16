@@ -140,3 +140,24 @@ def version(user, uid, vid):
             raise HTTPException(404, "Version unavailable")
         audit(c, user, "Read config version", vid, site)
         return vault().decrypt(encrypted.encode()).decode()
+
+
+def compare(user, uid, left, right):
+    from difflib import SequenceMatcher
+
+    a = version(user, uid, left).splitlines()
+    b = version(user, uid, right).splitlines()
+    rows = []
+    for op, i, j, m, n in SequenceMatcher(None, a, b).get_opcodes():
+        for offset in range(max(j - i, n - m)):
+            x, y = i + offset, m + offset
+            rows.append(
+                [
+                    op,
+                    x + 1 if x < j else None,
+                    a[x] if x < j else "",
+                    y + 1 if y < n else None,
+                    b[y] if y < n else "",
+                ]
+            )
+    return {"rows": rows}

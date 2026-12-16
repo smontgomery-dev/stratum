@@ -27,3 +27,10 @@
 .ops table{width:100%;min-width:540px}
 .ops td,.ops th{text-align:left;padding:11px}
 .ops button[hidden]{display:none}
+
+.ops .op-diff{table-layout:fixed;font:12px/1.55 Consolas,monospace}
+.ops .op-diff td{white-space:pre-wrap;overflow-wrap:anywhere;vertical-align:top;padding:4px 10px}
+.ops .op-diff small{display:inline-block;width:5ch;color:#8997aa}
+.op-diff :is(.replace,.delete) td:first-child{background:#46262d;color:#ffbbb2}
+.op-diff :is(.replace,.insert) td:last-child{background:#143b32;color:#90e7ca}
+.only-changes .equal{display:none}

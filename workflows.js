@@ -171,6 +171,24 @@ operationsPages.backups=async(root,current)=>{
   }
   root.querySelector('form').onsubmit=e=>{e.preventDefault();save(false)};
   $('capture').onclick=()=>save(true);
+  if(versions.length>1){
+    const list=versions.map(v=>[v.id,date(v.stamp)+' · '+v.digest.slice(0,8)]);
+    const actions=$('version-actions');
+    actions.innerHTML=`<form class="op-row">${field('left','Before',list,list[1][0])}${field('right','After',list)}${action('Compare',true)}</form><div></div>`;
+    actions.firstElementChild.onsubmit=async e=>{
+      e.preventDefault();
+      const params=new URLSearchParams(new FormData(e.target));
+      const output=actions.lastElementChild;
+      output.textContent='Comparing…';
+      try{
+        const result=await api('devices/'+encodeURIComponent(id)+'/comparison?'+params);
+        const count=result.rows.filter(([op])=>op!=='equal').length;
+        output.innerHTML=`<label class="inline"><input type="checkbox"> Changes only · ${count} changed rows</label>
+          <div class="op-scroll"><table class="op-diff"><thead><tr><th>Before</th><th>After</th></tr></thead><tbody>${result.rows.map(([op,i,a,j,b])=>`<tr class="${op}"><td><small>${i||''}</small> ${esc(a)}</td><td><small>${j||''}</small> ${esc(b)}</td></tr>`).join('')}</tbody></table></div>`;
+        output.querySelector('input').onchange=e=>output.classList.toggle('only-changes',e.target.checked)
+      }catch(err){output.textContent=err.message}
+    }
+  }
   for(const b of root.querySelectorAll('[data-read]'))b.onclick=async()=>{
     try{
       const v=versions[b.dataset.read], r=await api(base+'/'+v.id);

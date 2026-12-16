@@ -972,3 +972,8 @@ def schedule_versions(uid: str, data: backups.Schedule, user: ScopedUser):
 @app.get("/devices/{uid}/backups/{vid}")
 def read_version(uid: str, vid: str, user: ScopedUser):
     return {"config": backups.version(user, uid, vid)}
+
+
+@app.get("/devices/{uid}/comparison")
+def compare_versions(uid: str, left: str, right: str, user: ScopedUser):
+    return backups.compare(user, uid, left, right)

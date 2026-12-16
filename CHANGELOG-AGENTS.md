@@ -14,6 +14,14 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–014. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Compare any two device snapshots side by side
+
+- Branch `codex/features-next` · base `6f6c368` · tip is the commit adding this entry (see `git log -1 -S "Compare any two device snapshots side by side" -- CHANGELOG-AGENTS.md`).
+- API and data — GET /devices/{uid}/comparison?left=&right= aligns numbered rows after scoped authorization. Changes-only mode hides identical rows.
+- Migrations — None.
+- Checks — Both backup tests passed, including missing versions and viewer rejection.
+- Follow-up — No open questions.
+
 ## 2026-12-16 · Codex · Schedule encrypted configuration history on local and remote polls
 
 - Branch `codex/features-next` · base `9627f33` · tip is the commit adding this entry (see `git log -1 -S "Schedule encrypted configuration history on local and remote polls" -- CHANGELOG-AGENTS.md`).

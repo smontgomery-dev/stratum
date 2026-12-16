@@ -55,3 +55,16 @@ def test_backup(client):
             assert all("hostname" not in row[0] for row in db.run(c, query))
     login(client, "viewer")
     assert client.get(path).status_code == 403
+
+
+def test_compare(client):
+    login(client)
+    uid = enroll(client)
+    first = capture(client, uid, "a\nb")[0]["id"]
+    last = next(v["id"] for v in capture(client, uid, "a\nc\nd") if v["id"] != first)
+    path = f"/devices/{uid}/comparison?left={first}&right="
+    rows = client.get(path + last).json()["rows"]
+    assert rows[0][0] == "equal" and rows[1][2:] == ["b", 2, "c"] and rows[2][1] is None
+    assert client.get(path + "missing").status_code == 404
+    login(client, "viewer")
+    assert client.get(path + last).status_code == 403
