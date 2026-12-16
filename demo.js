@@ -266,8 +266,15 @@ window.demoTerminal=function(term,d) {
     if (route === 'connectors') {
       const site = new URLSearchParams(query).get('site');
       const list = tenant==='demo' && connectors[site] || [];
-      return {remote:list.length>0,connectors:list.map(([name,state,age],i)=>({
-        id:'sim-'+name,name,state,last_seen:end-age,expires:null,fingerprint:'SIMULATED-'+String(i+1).padStart(2,'0')
+      const up = list.filter(c=>c[1]==='connected').length;
+      // Simulated redundancy: East DC runs active/standby with its preferred host down.
+      const failover = site==='East DC' ? 'standby' : 'shared';
+      return {remote:list.length>0,failover,
+        redundancy:!list.length?'none':!up?'down':list.length===1?'single':up>1?'redundant':'degraded',
+        connectors:list.map(([name,state,age],i)=>({
+        id:'sim-'+name,name,state,last_seen:end-age,expires:null,fingerprint:'SIMULATED-'+String(i+1).padStart(2,'0'),
+        preferred:i===0,role:state!=='connected'?null:failover==='shared'?'sharing':'active',
+        connected_since:state==='connected'?end-86400:null,results:state==='connected'?1440-i*600:310,last_result:end-age-30
       }))};
     }
     if (route === 'activity') {

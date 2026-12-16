@@ -709,6 +709,16 @@ def revoke_connector(uid: str, user: ScopedUser):
     return connectors.revoke(user, uid)
 
 
+@app.post("/connectors/{uid}/prefer")
+def prefer_connector(uid: str, user: ScopedUser):
+    return connectors.prefer(user, uid)
+
+
+@app.post("/connectors/failover")
+def connector_failover(data: connectors.Failover, user: ScopedUser):
+    return connectors.failover(user, data)
+
+
 @app.post("/connectors/local")
 def restore_worker(data: Site, user: ScopedUser):
     return connectors.restore(user, data.name)

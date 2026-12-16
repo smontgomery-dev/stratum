@@ -35,6 +35,7 @@ RED = "#ff937e"
 STATES = {
     "connecting": ("Connecting to the hub", DIM),
     "connected": ("Connected to Stratum", GREEN),
+    "standby": ("Connected · standby, ready to take over", GREEN),
     "retrying": ("Offline · retrying automatically", ORANGE),
     "rejected": ("Pairing rejected · check code or revocation", RED),
     "certificate": ("TLS error · check the hostname and CA", RED),

@@ -316,6 +316,14 @@
       <span><i data-icon="switch"></i>Stratum hub</span>
     </div>
     <p id="connector-help">Loading site assignment…</p>
+    <section id="connector-failover" hidden>
+      <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>
+      <label for="failover-mode">When two or more connectors are paired</label>
+      <select id="failover-mode">
+        <option value="shared">Shared · every connected connector polls, no device twice</option>
+        <option value="standby">Active / standby · the preferred connector polls, others wait</option>
+      </select>
+    </section>
     <div id="connector-list"></div>
     <section id="connector-code" hidden>
       <label for="pairing-code">One-time pairing code</label>
@@ -323,7 +331,8 @@
       <small id="pairing-help"></small>
     </section>
     <form id="pair-connector" hidden>
-      <label for="connector-name">Connector name</label>
+      <label for="connector-name" id="connector-name-label">Connector name</label>
+      <small id="backup-help" hidden>Install it on a separate machine at the site with its own client certificate. It connects out to the same hub on TCP 443. Pairing it does not interrupt polling.</small>
       <div>
         <input id="connector-name" required maxlength="64" autocomplete="off" placeholder="branch-01" pattern="[a-zA-Z0-9_.\-]+" title="Use letters, numbers, dots, underscores or hyphens">
         <button id="issue-code" class="primary">Create pairing code</button>

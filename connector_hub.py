@@ -138,12 +138,16 @@ def accept(c, remote, kind, report):
             routing_enabled=os.getenv("STRATUM_ROUTING") == "1",
         )
         poll.record(device, result, connection=c)
+        connectors.delivered(c, remote["id"])
 
 
 def exchange(identity, message):
     # Each response acknowledges only after commit. Replayed leases cannot write twice.
     with db.engine.begin() as c:
         remote = connectors.heartbeat(c, identity)
+        # A standby still delivers results for leases it already holds, but claims
+        # nothing new until the preferred connector is gone.
+        standby = remote["role"] == "standby"
         jobs = {}
         for kind, claim in (("check", claim_check), ("poll", claim_poll)):
             slot = message[kind]
@@ -151,9 +155,12 @@ def exchange(identity, message):
                 continue
             if slot is not None:
                 accept(c, remote, kind, slot)
-            job = claim(c, remote)
+            job = None if standby else claim(c, remote)
             if job:
                 jobs[kind] = job
+        if remote["role"] != "shared":
+            # Older site services ignore this key and keep working.
+            jobs["role"] = remote["role"]
         return jobs
 
 

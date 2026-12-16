@@ -126,7 +126,7 @@ def save(root, sid, host, networks, source, code, routing):
 
 
 def state(root, value):
-    if value == "connected":
+    if value in ("connected", "standby"):
         # The code is already invalidated at the hub before this acknowledgement.
         try:
             (root / "pairing-code").unlink(missing_ok=True)

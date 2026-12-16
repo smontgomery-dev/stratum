@@ -28,7 +28,7 @@ Use **Stop service** and **Start service** in the menu for maintenance. To chang
 - The configuration tool copies the selected material into the protected `Site` directory beneath the installation folder, normally `C:\Program Files\Stratum Site Connector\Site`. Administrators and SYSTEM manage the files. The service can read its configuration, write the status file and delete the used code. The configuration tool never displays the saved private key or pairing code.
 - **Test hub** failures usually indicate DNS, trust, clock, TCP routing or TLS termination problems. If the service reconnects but pairing is rejected, verify the registration has not been revoked and the code is still valid. A pairing code cannot be reused with another certificate.
 - To upgrade, close the menu and install the newer MSI. Open the menu and start the service again. To decommission, revoke the site connector centrally and uninstall it through Windows **Installed apps**. The protected site settings survive removal for upgrades. Securely retire the remaining `Site` directory and source credentials when decommissioning the host.
-- The site keeps completed monitoring results only in memory within the job lifetime. A WAN failure pauses new reads. A second connector with its own certificate can cover the same site.
+- The site keeps completed monitoring results only in memory within the job lifetime. A WAN failure pauses new reads. For redundancy, install the MSI on a second Windows computer at the site with its own certificate folder and pair it as a backup. See [redundant connectors](connectors.md#redundant-connectors-at-one-site). In active/standby mode the waiting host's menu shows **Connected · standby, ready to take over**.
 
 ## Rebuild and verify
 

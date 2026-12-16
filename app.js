@@ -1231,6 +1231,17 @@ function drawDirectory() {
   };
 }
 
+// Suggest branch-02 after branch-01, or name-2 after name, skipping names in use.
+function nextName(names) {
+  const base = names[0] || 'connector';
+  const m = base.match(/^(.*?)(\d+)$/);
+  for (let i = 2; i < 100; i++) {
+    const candidate = m ? m[1] + String(Number(m[2]) + i - 1).padStart(m[2].length,'0') : base + '-' + i;
+    if (!names.includes(candidate)) return candidate.slice(0,64);
+  }
+  return '';
+}
+
 function manageConnectors(site) {
   const modal = $('connectors'), form = $('pair-connector'), list = $('connector-list');
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
@@ -1241,19 +1252,41 @@ function manageConnectors(site) {
     $('connector-code').hidden = true;
     $('copy-code').textContent = 'Copy';
   }
-  function render({remote,connectors}) {
+  function render({remote,connectors,failover='shared',redundancy}) {
     const states = {connected:['online','Connected'], offline:['stale','Offline'], pending:['pending','Pending'], expired:['error','Expired']};
+    const roles = {active:'Active · polling',standby:'Standby · ready to take over',sharing:'Sharing the polling'};
     const activeCode = pairing && connectors.find(c=>c.id===pairing && c.state==='pending');
     if (!activeCode) clearCode();
+    const paired = connectors.filter(c=>c.fingerprint);
     const rows = connectors.map(c=>{
       const [tone,label] = states[c.state];
       const when = c.last_seen ? 'Last seen '+date(c.last_seen) : (c.state==='expired'?'Expired ':'Expires ')+date(c.expires);
+      const work = c.fingerprint ? ' · '+(c.results||0)+' polls delivered'+(c.last_result ? ', last '+date(c.last_result) : '') : '';
+      const role = c.role && paired.length > 1 ? `<span class="role">${escapeText(roles[c.role]||c.role)}</span>` : '';
+      const tag = c.preferred && paired.length > 1 ? '<span class="role">Preferred</span>' : '';
       const cert = c.fingerprint ? `<details><summary>Certificate SHA-256</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
-      return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>
-        <small>${escapeText(when)}</small>${cert}</div>
-        <button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></article>`;
+      const prefer = c.fingerprint && !c.preferred && failover==='standby'
+        ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
+      return `<article><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${tag}${role}
+        <small>${escapeText(when+work)}</small>${cert}</div>
+        <div class="actions-row">${prefer}<button data-revoke="${escapeText(c.id)}" aria-label="Revoke ${escapeText(c.name)}">Revoke</button></div></article>`;
     }).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
+    const up = paired.filter(c=>c.state==='connected').length;
+    const summary = {
+      redundant:['Redundant',`${up} of ${paired.length} connectors connected. Losing one host keeps the site monitored.`],
+      degraded:['Degraded',`${up} of ${paired.length} connectors connected. The site is monitored but has no backup right now.`],
+      single:['No backup',up ? 'One connector covers this site. Pair a second on another machine for redundancy.' : ''],
+      down:['Down','No connector is connected. Polling at this site is paused.'],
+    }[redundancy];
+    $('connector-failover').hidden = !remote || !summary;
+    if (summary) { $('redundancy-state').textContent = summary[0]; $('redundancy-detail').textContent = summary[1]; }
+    if (document.activeElement !== $('failover-mode')) $('failover-mode').value = failover;
+    const backup = remote && connectors.some(c=>c.state!=='expired');
+    $('connector-name-label').textContent = backup ? 'Add a backup connector' : 'Connector name';
+    $('backup-help').hidden = !backup;
+    const field = $('connector-name');
+    if (backup && !field.value && document.activeElement !== field) field.value = nextName(connectors.map(c=>c.name));
     $('connector-help').textContent = !site.networks ? 'Edit this site and assign a management network before pairing.' :
       remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
       'Start the hub and prepare a client certificate first. Creating a code moves monitoring to this site. Polling pauses until a connector pairs.';
@@ -1300,7 +1333,7 @@ function manageConnectors(site) {
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=true;
+  form.hidden=restore.hidden=$('connector-failover').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
@@ -1311,9 +1344,17 @@ function manageConnectors(site) {
     try { await navigator.clipboard.writeText(code.value); $('copy-code').textContent='Copied' }
     catch { message('connector-error','Copy the selected code with your keyboard.') }
   };
+  $('failover-mode').onchange=e=>{
+    const standby = e.target.value==='standby';
+    if (confirm(standby ? 'Only the preferred connector will poll. Others take over within about 15 seconds if it disconnects. Continue?'
+      : 'Every connected connector will share the polling. Continue?')) change('connectors/failover',{site:site.name,mode:e.target.value});
+    else refresh();
+  };
   list.onclick=e=>{
+    const prefer=e.target.closest('[data-prefer]');
+    if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
     const button=e.target.closest('[data-revoke]');
-    if (button && confirm('Revoke this connector? If it is the last connector, polling will pause.'))
+    if (button && confirm('Revoke this connector? Another connected connector takes over its work. If it is the last connector, polling will pause.'))
       change('connectors/'+button.dataset.revoke+'/revoke',{});
   };
   restore.onclick=()=>{

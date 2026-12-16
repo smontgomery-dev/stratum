@@ -153,7 +153,8 @@ function healthPage() {
       return entry.data.connectors.map(c=>{
         const [tone,label] = connectorLabels[c.state] || ['unknown',c.state];
         const seen = c.last_seen ? `<time title="${date(c.last_seen)}">${ago(c.last_seen)} ago</time>` : c.expires ? 'Code expires '+date(c.expires) : '—';
-        return [escapeText(s.name),`<span class="mono">${escapeText(c.name)}</span>`,`<span class="badge ${tone}">${label}</span>`,seen,manage(s)];
+        const role = c.role && entry.data.connectors.length > 1 ? ` <small>${{active:'Active',standby:'Standby',sharing:'Sharing'}[c.role]||''}</small>` : '';
+        return [escapeText(s.name),`<span class="mono">${escapeText(c.name)}</span>`,`<span class="badge ${tone}">${label}</span>${role}`,seen,manage(s)];
       });
     });
     connectors = table(['Site','Connector','State','Last seen',''],list);

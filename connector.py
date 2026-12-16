@@ -91,6 +91,9 @@ async def probe(host, folder):
             raise PermissionError()
 
 
+ROLES = {"active": "connected", "standby": "standby"}
+
+
 async def channel(host, port, context, folder, pending, connected, notify):
     async with outbound(host, port, context) as ws:
         path = folder / "pairing-code"
@@ -104,6 +107,7 @@ async def channel(host, port, context, folder, pending, connected, notify):
         )
         connected.set()
         notify("connected")
+        shown = "connected"
         while True:
             # Two independent slots keep enrollment tests responsive during long polls.
             message = {}
@@ -114,6 +118,11 @@ async def channel(host, port, context, folder, pending, connected, notify):
                 )
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            # The hub names a standby role when another connector covers the site.
+            role = ROLES.get(jobs.pop("role", "active"), "connected")
+            if role != shown:
+                shown = role
+                notify(role)
             for kind, value in message.items():
                 if value != "busy":
                     pending.pop(kind, None)

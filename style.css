@@ -470,6 +470,13 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #connector-list details {font-size:12px;color:var(--muted);margin-top:6px;overflow-wrap:anywhere}
 #connector-list summary {cursor:pointer}
 #pair-connector,#connector-code {border-top:1px solid var(--line)}
+#connector-failover {border-top:1px solid var(--line);padding-top:12px}
+#connector-failover > div {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+#connector-failover span,#backup-help {color:var(--muted);font-size:12px}
+#connector-failover select {width:100%}
+#connector-list .role {font-size:11px;color:var(--muted);margin-left:6px}
+#connector-list .actions-row {display:flex;gap:6px}
+#connector-list button[data-prefer] {color:inherit}
 #pair-connector div,#connector-code div {display:flex;gap:9px;margin-top:7px}
 #connectors input {margin:0;min-width:0;flex:1}
 #connectors button {white-space:nowrap}

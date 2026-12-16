@@ -303,3 +303,93 @@ def test_edge_scope(monkeypatch):
         asyncio.run(connector.execute("poll", {"address": "192.0.2.190"}))["reason"]
         == "Outside permitted ranges"
     )
+
+
+def test_redundant_pair(client):
+    """Two site hosts cover one site: shared work, then active/standby with failback."""
+    import connector_hub as hub
+    import connectors
+    import db
+
+    first = prepare(client)
+    assert client.post(
+        "/devices", json=dict(device, name="lab-2", address="192.0.2.21")
+    ).is_success
+    second = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()
+    a = connectors.authenticate("cert-a", first["code"])
+    view = client.get(STATUS).json()
+    assert view["redundancy"] == "single" and view["failover"] == "shared"
+    b = connectors.authenticate("cert-b", second["code"])
+
+    # Shared: each connector leases a different device. Nothing is polled twice.
+    one, two = hub.exchange(a, EMPTY)["poll"], hub.exchange(b, EMPTY)["poll"]
+    assert {one["address"], two["address"]} == {"192.0.2.20", "192.0.2.21"}
+    view = client.get(STATUS).json()
+    assert view["redundancy"] == "redundant"
+    assert [c["role"] for c in view["connectors"]] == ["sharing", "sharing"]
+    assert (
+        view["connectors"][0]["preferred"]
+        and view["connectors"][0]["name"] == "branch-1"
+    )
+    done = {"status": "error", "reason": "Monitoring unavailable"}
+    hub.exchange(b, {"poll": {"id": two["id"], "result": done}, "check": None})
+    assert client.get(STATUS).json()["connectors"][1]["results"] == 1
+
+    # Standby: only the preferred connector claims. The standby still delivers its lease.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET until_at=0,due=0,lease=NULL,remote_owner=NULL")
+        db.run(c, "UPDATE site_connectors SET connected_at=0")
+    bad = {"site": SITE, "mode": "primary"}
+    assert client.post("/connectors/failover", json=bad).status_code == 422
+    assert client.post(
+        "/connectors/failover", json={"site": SITE, "mode": "standby"}
+    ).is_success
+    assert hub.exchange(b, EMPTY) == {"role": "standby"}
+    job = hub.exchange(a, EMPTY)
+    assert job["role"] == "active" and job["poll"]
+    view = client.get(STATUS).json()
+    assert [c["role"] for c in view["connectors"]] == ["active", "standby"]
+
+    # The active host goes away: the standby takes new work at once.
+    connectors.disconnect(a)
+    taken = hub.exchange(b, EMPTY)
+    assert (
+        taken["role"] == "active" and taken["poll"]["address"] != job["poll"]["address"]
+    )
+    assert client.get(STATUS).json()["redundancy"] == "degraded"
+
+    # It returns, but waits out the hold-down so a flapping link cannot bounce work.
+    a = connectors.authenticate("cert-a", "")
+    assert hub.exchange(a, EMPTY) == {"role": "standby"}
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_connectors SET connected_at=0")
+    assert hub.exchange(a, EMPTY)["role"] == "active"
+    assert hub.exchange(b, EMPTY) == {"role": "standby"}
+
+    # An administrator can prefer the other host.
+    assert client.post(f"/connectors/{second['id']}/prefer", json={}).is_success
+    assert hub.exchange(b, EMPTY)["role"] == "active"
+    view = client.get(STATUS).json()
+    assert (
+        view["connectors"][0]["name"] == "branch-2"
+        and view["connectors"][0]["preferred"]
+    )
+    assert "cert-a" in client.get(STATUS).text  # fingerprints only, never keys or codes
+    assert first["code"] not in client.get(STATUS).text
+    assert "prefer connector" in client.get("/audit").text
+
+    # Another organization and non-administrators cannot change failover.
+    org = client.post(
+        "/organizations", json={"name": "Other", "collector": "east"}
+    ).json()
+    client.headers["X-Stratum-Organization"] = org["id"]
+    assert client.post(f"/connectors/{first['id']}/prefer", json={}).status_code == 404
+    assert (
+        client.post(
+            "/connectors/failover", json={"site": SITE, "mode": "shared"}
+        ).status_code
+        == 404
+    )
+    del client.headers["X-Stratum-Organization"]
+    login(client, "viewer")
+    assert client.post(f"/connectors/{first['id']}/prefer", json={}).status_code == 403
