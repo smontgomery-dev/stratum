@@ -15,7 +15,7 @@ import db
 import wizard_commands as commands
 import wizard_reference as reference
 from db import now, run, vault
-from tenancy import Site, audit, require_admin, save_site, scope
+from tenancy import Site, audit, check_site, require_admin, save_site, scope
 
 
 class Intent(BaseModel, extra="forbid"):
@@ -128,6 +128,9 @@ def build_preview(c, user, x):
             site = Site(name=x.site, **f)
         except ValidationError:
             raise HTTPException(422, "Check site name and CIDR ranges") from None
+        # Run the same checks as creation now, so an overlapping or out-of-range
+        # subnet is refused at validation rather than at the final approval.
+        check_site(c, user, site)
         plans.append(
             {
                 "name": x.site,

@@ -194,6 +194,14 @@ def save_site(c, user, data, original=None):
     require_admin(user, organization=True)
     tenant = user["tenant"]
     run(c, "UPDATE organizations SET name=name WHERE id=:t", t=tenant)
+    nets = check_site(c, user, data, original)
+    fields = {"t": tenant, "n": data.name, "r": data.networks, "l": data.location}
+    return _write_site(c, user, data, original, nets, fields)
+
+
+def check_site(c, user, data, original=None):
+    """Refuse subnets outside the organization, overlapping another site or its switches."""
+    tenant = user["tenant"]
     parents = ranges(
         run(c, "SELECT networks FROM organizations WHERE id=:t", t=tenant).scalar_one()
     )
@@ -216,7 +224,11 @@ def save_site(c, user, data, original=None):
         inside = permitted(ip, data.networks)
         if (site != original and inside) or (site == original and nets and not inside):
             raise HTTPException(409, "Network conflicts with enrolled switches")
-    fields = {"t": tenant, "n": data.name, "r": data.networks, "l": data.location}
+    return nets
+
+
+def _write_site(c, user, data, original, nets, fields):
+    tenant = user["tenant"]
     if original is not None:
         if (
             not nets

@@ -95,6 +95,13 @@ def test_wireless_and_site_onboarding(client):
     )
     assert any(s["name"] == "Branch" for s in client.get("/inventory").json()["sites"])
     assert client.post("/change-plans", json=site).status_code == 422
+    # An overlapping subnet is refused when validating, not at approval.
+    overlap = dict(site, site="Branch-2", fields=dict(site["fields"]))
+    response = client.post("/change-plans", json=overlap)
+    assert response.status_code == 409 and "another site" in response.json()["detail"]
+    assert not any(
+        s["name"] == "Branch-2" for s in client.get("/inventory").json()["sites"]
+    )
 
 
 def test_reference_wizards(client):
