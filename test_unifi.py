@@ -366,3 +366,63 @@ def test_console_poll_creates_member_devices(client, monkeypatch):
     assert asyncio.run(poll.once())
     devices = {d["name"]: d for d in client.get("/inventory").json()["devices"]}
     assert devices["garage-switch"]["latest"]["status"] == "error"
+
+
+def test_unifi_wizards_plan_without_device_writes(client, monkeypatch):
+    import poll
+    from test_app import login
+
+    login(client)
+    console = {
+        "name": "lake-house",
+        "address": CONSOLE,
+        "site": "Lake house",
+        "platform": "unifi",
+        "username": "default",
+        "password": KEY,
+    }
+    uid = client.post("/devices", json=console).json()["id"]
+    seen: list = []
+    implementation = poll.DRIVERS["unifi"]
+    monkeypatch.setitem(poll.DRIVERS, "unifi", lambda: implementation(transport(seen)))
+    assert asyncio.run(poll.once())
+    assert {r.method for r in seen} == {"GET"}
+    switch = next(
+        d for d in client.get("/inventory").json()["devices"] if d["parent"] == uid
+    )
+
+    def plan(kind, members, **fields):
+        return client.post(
+            "/change-plans",
+            json={
+                "kind": kind,
+                "site": "Lake house",
+                "members": members,
+                "fields": fields,
+            },
+        )
+
+    vlan = plan("vlan", {}, vlan="30", name="Cameras").json()
+    assert [d["name"] for d in vlan["devices"]] == ["garage-switch"]
+    assert "UniFi network Cameras · VLAN 30" in vlan["devices"][0]["after"]
+    wifi = plan("wireless", {uid: []}, ssid="Lake", vlan="30", group="All").json()
+    assert "UniFi Wi-Fi broadcast Lake" in wifi["devices"][0]["after"]
+    restart = plan("restart", {switch["id"]: []}, reason="Firmware hang").json()
+    assert restart["devices"][0]["after"].startswith("Restart garage-switch")
+    poe = plan("poe", {switch["id"]: ["Port 1"]}, reason="Camera frozen").json()
+    assert poe["devices"][0]["before"] == "Port 1 · PoE up"
+    # Port 2 delivers no PoE, so it cannot be power-cycled.
+    assert plan("poe", {switch["id"]: ["Port 2"]}, reason="x").status_code == 422
+    saved = client.post(
+        "/change-plans",
+        json={
+            "kind": "poe",
+            "site": "Lake house",
+            "members": {switch["id"]: ["Port 1"]},
+            "fields": {"reason": "Camera frozen"},
+            "approve": poe["digest"],
+        },
+    ).json()
+    assert saved["state"] == "rehearsed"
+    # A rehearsal never contacts the console.
+    assert {r.method for r in seen} == {"GET"}

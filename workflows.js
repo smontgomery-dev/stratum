@@ -42,11 +42,13 @@ const startWorkflow=(()=>{
   const {esc,field,action,panel}=opUI;
   const catalog={
     vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
-    wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers.'],
+    wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers or UniFi consoles.'],
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
     neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.'],
     lacp:['switch','Port-channel / LACP','Check member links and plan both ends of a bundle.'],
     firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
+    restart:['sync','Restart device','Plan a restart and the checks that confirm recovery.'],
+    poe:['plug','PoE power-cycle','Power-cycle PoE ports to reboot access points, cameras or phones.'],
     bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.']
   };
   for(const [kind,[glyph,title,summary]] of Object.entries(catalog)){
@@ -96,10 +98,10 @@ const startWorkflow=(()=>{
       });
       function list(){
         if(bootstrap)return;
-        const rows=devices.filter(d=>d.site===form.elements.site.value&&!d.platform.startsWith('unifi')&&(kind==='firmware'||isController(d)===(kind==='wireless'))&&(!preset.platform||d.platform===preset.platform));
+        const rows=devices.filter(d=>d.site===form.elements.site.value&&(kind==='firmware'||kind==='restart'||isController(d)===(kind==='wireless'))&&(!preset.platform||d.platform===preset.platform));
         $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
           `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
-          ${['profile','lacp','neighbors','vlan'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
+          ${['profile','lacp','neighbors','vlan','poe'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='poe'?'PoE ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
       }
       form.elements.site.onchange=list;list()
     }
@@ -113,7 +115,9 @@ const startWorkflow=(()=>{
         neighbors:input('protocols','Advertise',['LLDP','LLDP and CDP']),
         wireless:input('ssid','SSID')+vlan+input('group','AP group'),
         firmware:input('version','Target version')+input('batch','Devices per wave',null,'1'),
-        bootstrap:input('location','Location',null,'',true)+input('networks','Site subnets · comma separated')
+        bootstrap:input('location','Location',null,'',true)+input('networks','Site subnets · comma separated'),
+        restart:input('reason','Reason'),
+        poe:input('reason','Reason')
       };
       panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{
         x.fields=values;

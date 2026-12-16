@@ -17,7 +17,15 @@ from tenancy import Site, audit, require_admin, save_site, scope
 
 class Intent(BaseModel, extra="forbid"):
     kind: Literal[
-        "vlan", "wireless", "profile", "neighbors", "lacp", "firmware", "bootstrap"
+        "vlan",
+        "wireless",
+        "profile",
+        "neighbors",
+        "lacp",
+        "firmware",
+        "bootstrap",
+        "restart",
+        "poe",
     ]
     site: str = Field(min_length=1, max_length=80)
     members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
@@ -42,6 +50,8 @@ def preview(c, user, x):
         "lacp": "channel",
         "firmware": "version batch",
         "bootstrap": "location networks",
+        "restart": "reason",
+        "poe": "reason",
     }[k].split()
     check(
         all(
@@ -69,6 +79,8 @@ def preview(c, user, x):
         "lacp": "Wrong cabling or mismatched members can interrupt both switches.",
         "firmware": "Reboots interrupt forwarding. Verify the image, free space, redundancy and recovery access before each wave.",
         "bootstrap": "Creates a site in this organization. Pairing, discovery and adoption require separate operator actions.",
+        "restart": "A restart interrupts forwarding and every client behind the device. Schedule it and check recovery access.",
+        "poe": "Powered devices on these ports lose power and reboot, such as access points, cameras and phones.",
     }
     plans = []
     if k == "bootstrap":
@@ -106,9 +118,9 @@ def preview(c, user, x):
         targets = {
             r.id: r
             for r in rows
-            # UniFi consoles are read-only here: no guided change plans target them.
-            if not r.platform.startswith("unifi")
-            and (k == "firmware" or (r.platform == "c9800") == (k == "wireless"))
+            # A UniFi console plans Wi-Fi like a controller. Its switches plan like switches.
+            if k in ("firmware", "restart")
+            or (r.platform in ("c9800", "unifi")) == (k == "wireless")
         }
         if k != "vlan":
             check(
@@ -135,7 +147,11 @@ def preview(c, user, x):
         for index, (uid, r) in enumerate(targets.items()):
             d = json.loads(r.latest or "{}")
             check(
-                d.get("status") == "online"
+                # A UniFi console is partial when one of its devices is down. It still answers.
+                (
+                    d.get("status") == "online"
+                    or (r.platform == "unifi" and d.get("status") == "partial")
+                )
                 and now() - d.get("stamp", 0)
                 <= max(300, int(os.getenv("INTERVAL", "120")) * 2),
                 r.name + ": refresh the poll first",
@@ -162,6 +178,7 @@ def preview(c, user, x):
                 or "Current configuration unavailable"
             )
             undo = "Restore the pre-change configuration and verify link state."
+            unifi = r.platform.startswith("unifi")
             if k in ("vlan", "wireless", "profile"):
                 vlan = number("vlan", 4094)
             if k == "vlan":
@@ -176,11 +193,23 @@ def preview(c, user, x):
                 if f.get("gateway") == uid and f.get("svi"):
                     after += f"\nSVI {vlan} · {f['svi']}"
                 undo = "Revert only new trunk allowances and SVI changes. Remove the VLAN only if newly created."
+                if unifi:
+                    # UniFi networks are site-wide. Ports on the Allow All profile carry them.
+                    before = "UniFi networks are defined once per UniFi site"
+                    after = (
+                        f"Ensure UniFi network {f.get('name') or 'VLAN ' + str(vlan)} · VLAN {vlan}"
+                        + (f" · gateway {f['svi']}" if f.get("svi") else "")
+                        + "\nCarried on ports that allow all VLANs. Check custom port profiles."
+                    )
+                    undo = "Remove the network only if it was newly created and no clients use it."
             elif k == "wireless":
                 check(len(need("ssid").encode()) <= 32, "SSID exceeds 32 bytes")
                 before = f"{d.get('model')} · current WLAN policy unknown"
                 after = f"SSID {need('ssid')} → VLAN {vlan} · AP group {need('group')}"
                 undo = "Detach the new policy and restore the original AP tags."
+                if unifi:
+                    after = f"UniFi Wi-Fi broadcast {f['ssid']} → network VLAN {vlan} · AP group {f['group']}"
+                    undo = "Disable or delete the new Wi-Fi broadcast."
             elif k in ("profile", "lacp"):
                 check(
                     selected and all(not uplink(ports[n]) for n in selected),
@@ -193,6 +222,9 @@ def preview(c, user, x):
                         "Check profile options",
                     )
                     after = f"{', '.join(selected)} · {f['mode']} VLAN {vlan} · PortFast {f['fast']} · {f.get('description') or 'Keep description'}"
+                    if unifi:
+                        after = f"{', '.join(selected)} · UniFi port profile with native VLAN {vlan} · {f['mode']}"
+                        undo = "Return the ports to their previous port profile."
                 else:
                     speeds.update(str(ports[n].get("speed")) for n in selected)
                     check(
@@ -202,6 +234,27 @@ def preview(c, user, x):
                     )
                     after = f"LACP active · channel {number('channel', 4096)} · {', '.join(selected)}"
                     undo = "Isolate members, restore both peers and verify spanning tree before reconnecting."
+            elif k == "restart":
+                check(d.get("model"), r.name + ": missing inventory")
+                before = (
+                    f"{d['model']} · {d.get('release') or 'release unknown'} · online"
+                )
+                after = f"Restart {r.name} · {need('reason')}\nConfirm it returns online and its links recover"
+                undo = "A restart cannot be undone. If it does not return, check power and the uplink."
+            elif k == "poe":
+                powered = [
+                    n for n in selected if (ports[n].get("poe") or {}).get("enabled")
+                ]
+                check(
+                    selected and powered == selected,
+                    r.name + ": choose ports that deliver PoE",
+                )
+                before = "\n".join(
+                    f"{n} · PoE {ports[n]['poe'].get('state') or 'unknown'}"
+                    for n in selected
+                )
+                after = f"Power-cycle {', '.join(selected)} · {need('reason')}"
+                undo = "Power returns on its own. If a device stays down, check its port and power budget."
             elif k == "neighbors":
                 check(
                     need("protocols") in ("LLDP", "LLDP and CDP")
