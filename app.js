@@ -31,6 +31,7 @@ const icons = {
   pin: 'M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   expand: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   sync: 'M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14A9 9 0 0 1 5 18l-2-3m0 6v-6h6',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
   plus: 'M5 12h14m-7-7v14',
   close: 'M5 5l14 14M5 19 19 5',
   check: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM7 12l4 4 6-8',
@@ -48,7 +49,7 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',routing:'Routing',health:'Health',diagram:'Network diagram',updates:'Updates',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
+const titles = {dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF'};
 const directoryPages = ['organizations','locations','members'];
@@ -59,7 +60,8 @@ const routeKeys = ['org','site','q','state','sort','dir','device','port','wall']
 function readRoute() {
   const [path,query=''] = location.hash.replace(/^#\/?/,'').split('?');
   const params = new URLSearchParams(query);
-  return {page:path,...Object.fromEntries(routeKeys.map(key=>[key,params.get(key) || '']))};
+  // Updates moved into Settings. Old links still open it.
+  return {page:path==='updates' ? 'settings' : path,...Object.fromEntries(routeKeys.map(key=>[key,params.get(key) || '']))};
 }
 function setHash(hash,push=false) {
   try { history[push ? 'pushState' : 'replaceState'](null,'',hash || location.pathname + location.search) } catch {}
@@ -180,7 +182,7 @@ function showConsole(result) {
   tenant = currentUser.tenant || '';
   locations = result.sites || [];
   document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
-  $('updates-nav').hidden = !accessible('updates');
+  $('settings-nav').hidden = !accessible('settings');
   admin = result.user.role === 'admin';
   $('vpc-open').hidden = !admin && location.protocol!=='file:';
   enrollmentEnabled = result.enrollment_enabled;
@@ -468,14 +470,14 @@ function render() {
   $('noc-view').hidden=page!=='noc';
   $('health-view').hidden=page!=='health';
   $('diagram-view').hidden=page!=='diagram';
-  $('updates-view').hidden=page!=='updates';
+  $('settings-view').hidden=page!=='settings';
   healthIndicator();
-  if (['noc','wired','health','diagram','updates'].includes(page)) {
+  if (['noc','wired','health','diagram','settings'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (page==='noc') return monitor.noc();
     if (page==='wired') return monitor.clients($('wired-view'));
-    return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : updatesPage();
+    return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : settingsPage();
   }
   if (page==='routing') {
     $('wireless-tabs').hidden=true;
@@ -553,7 +555,7 @@ function routeHash() {
   const values = {wall:page==='noc' && $('shell').classList.contains('wall')?'1':'',org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : ''};
-  if (['routing','noc','wired','health','diagram','updates',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (['routing','noc','wired','health','diagram','settings',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
   const query = params.toString();
@@ -1032,8 +1034,8 @@ function activeOrganization() {
 }
 function accessible(next) {
   if (next==='audit') return admin;
-  // Updates replace code for every organization. The demo shows a simulated status.
-  if (next==='updates') return (platformAdmin && currentUser.tenant==='default') || location.protocol==='file:';
+  // Settings update code for every organization. The demo shows a simulated status.
+  if (next==='settings') return (platformAdmin && currentUser.tenant==='default') || location.protocol==='file:';
   return !['organizations','members'].includes(next) || platformAdmin;
 }
 // The sidebar and the compact header share the same authorized inventory and route.

@@ -14,6 +14,32 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–012. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Settings tab: in-app updates that keep your data
+
+**Branch:** `claude/one-line-deploy`, base `81f4eba`, previous tip `2deaebd`, commit: the one that adds this entry. **No migration claimed.** One API addition and one response field, described below.
+
+- **Console:** the **Updates** page is now **Settings** (gear icon, same platform-admin and platform-organization rule) with three tabs.
+  - **Updates**: running version, check now and update now, available changes, last run steps, a "How your data is kept" panel, and **Preferences** (check interval of 0, 6, 24 or 168 hours, and 1–20 backups to keep). Nothing installs automatically.
+  - **Backups**: the list from the updater.
+  - **Database**: bundled PostgreSQL, external PostgreSQL or SQLite, the location without credentials, the schema version and the key source, with a pointer to `./stratumctl move-database`.
+
+  The code moved from `operations.js` into the new `settings.js`. `#updates` links still open Settings. Page key `updates` became `settings` in `app.js` (titles, `accessible`, render). `index.html` changes the nav button and view id and adds the script. `style.css` replaces the old updates block in place. **Merge note:** `claude/discovery-overhaul` also edits `app.js`, `index.html`, `operations.js` and `style.css`. The hunks here are small and local.
+- **API:**
+  - `POST /system/update/settings` `{check_hours: 0|6|24|168, keep: 1..20}`. Platform admin in the platform organization only. Writes `/state/update/settings.json` atomically and audits `change update settings`.
+  - `GET /system/update` now also returns `database: {engine, location, bundled, key, migrations, schema}`.
+  - Route `/settings.js`. Added to the Dockerfile and `.dockerignore`.
+- **Updater (`updater.py`):**
+  - Reads `settings.json` every loop. Out-of-range values fall back to the environment defaults. The values are echoed as `status.preferences`.
+  - **Integrity first:** SQLite `PRAGMA quick_check` runs before the copy. A PostgreSQL dump must end with pg_dump's completion line. A failure stops the update before any code or data changes.
+  - **Row counts:** the durable tables (`users, organizations, sites, memberships, devices, site_connectors, remote_sites, audit`) are counted directly (sqlite3 read-only, or `psql`) after services stop. The counts are stored in `manifest.json` as `rows`.
+  - **New final step `Verify data kept`:** any table with fewer rows triggers the normal rollback.
+  - The updater never stops or rebuilds the bundled `db` service, so database data is never touched by a code update.
+- **Tests:** `test_updater.py` now uses a real SQLite fixture. New tests: an update that loses rows is rolled back, a damaged database stops before any change, preferences override defaults and invalid values fall back, the settings endpoint (validation, audit, viewer 403), the database info has no password, and PostgreSQL row counts via `psql`.
+  - Full suite on SQLite: 71 passed, 2 skipped. `test_updater.py`, `test_deploy.py` and `test_app.py` with `STRATUM_TEST_POSTGRES=1`: 36 passed.
+  - Ruff, mypy (20 files) and `node --check` all pass.
+  - Browser suite (Edge): every step passes, including the new Settings, Backups and Database checks and screenshots. The final no-failed-requests assertion fails as it does on `main` on this PC.
+- **Not run:** a real update on a Docker host. The updater container still runs its own old code until it is restarted (`./stratumctl set-profile updater on`). Self-update was deliberately not added.
+
 ## 2026-12-16 · Claude · One-line Docker install and external database move
 
 **Branch:** `claude/one-line-deploy`, base `81f4eba` (`codex/client-discovery-noc`), commit: the one that adds this entry. **No migration claimed. No API change.** This file was created on this branch with the same header as on `claude/discovery-overhaul`; expect a trivial conflict in the header when both merge.

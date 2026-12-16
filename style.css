@@ -1243,32 +1243,52 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
   .health-summary.error .health-pulse {animation:health-pulse 2.4s ease-in-out infinite}
 }
 @keyframes health-pulse {50% {box-shadow:0 0 0 9px color-mix(in srgb,var(--tone) 6%,transparent)}}
-/* In-app updates */
-#updates-view {display:grid;gap:16px}
-#updates-view[hidden] {display:none}
-.update-summary {display:flex;align-items:center;gap:20px;padding:18px 22px;flex-wrap:wrap}
-.update-summary dl {display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr);gap:10px 28px;margin:0;flex:1;min-width:0;border:0;padding:0;background:none}
-.update-summary code,.update-route code,#updates-view td code {white-space:nowrap}
-.update-summary dd {margin:4px 0 0;font-size:13px;color:var(--text);display:flex;gap:8px;align-items:center;min-width:0}
-.update-summary dd span:not(.badge) {color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Settings: updates, backups and database */
+#settings-view {display:grid;gap:16px}
+#settings-view[hidden] {display:none}
+.settings-tabs {display:flex;gap:22px;border-bottom:1px solid var(--line);margin-top:-6px}
+.settings-tabs button {
+  min-height:40px;padding:0 2px;background:transparent;color:var(--muted);
+  font-size:13px;font-weight:550;border:0;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px
+}
+.settings-tabs button:hover {color:var(--text)}
+.settings-tabs button[aria-selected=true] {color:var(--accent);border-color:var(--orange)}
+.settings-facts {grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 28px;margin:0;flex:1;min-width:0;border:0;padding:0;background:none}
+.settings-facts dd {margin:4px 0 0;font-size:13px;color:var(--text);display:flex;gap:8px;align-items:center;min-width:0}
+.settings-facts dd span:not(.badge) {color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-facts code,.update-route code,#settings-view td code {white-space:nowrap}
+.update-summary,.settings-database {display:flex;align-items:center;gap:20px;padding:18px 22px;flex-wrap:wrap}
+.update-summary .settings-facts {grid-template-columns:minmax(0,1.4fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr)}
 .update-summary .actions {gap:10px}
 .update-summary button svg {width:16px}
 .update-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.settings-stack {display:grid;gap:16px}
 .update-route {margin:0;padding:0 20px 12px;font-size:12.5px;display:flex;gap:8px;align-items:center}
-#updates-view .alert {margin:0 20px 14px}
-#updates-view>.alert {margin:0}
+#settings-view .alert {margin:0 20px 14px}
+#settings-view>.alert {margin:0}
 .update-steps {list-style:none;margin:0;padding:0}
 .update-steps li {--tone:var(--yellow);display:grid;grid-template-columns:8px minmax(0,max-content) minmax(0,1fr);gap:12px;align-items:center;padding:9px 20px;border-top:1px solid var(--line);font-size:12.5px}
 .update-steps li.online {--tone:var(--green)}
 .update-steps li.error {--tone:var(--red)}
 .update-steps b {font-weight:550;color:var(--text)}
 .update-steps small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-safety ul {list-style:none;margin:0;padding:0 20px 16px;display:grid;gap:11px}
+.settings-safety li {display:flex;gap:11px;align-items:flex-start;font-size:12.5px;color:var(--muted);line-height:1.45}
+.settings-safety li svg {width:16px;flex:none;color:var(--green);margin-top:1px}
+.settings-safety b {color:var(--text);font-weight:550}
+.settings-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;padding:0 20px 18px}
+.settings-form label {display:grid;gap:6px;font-size:12px;color:var(--muted)}
+.settings-form select {width:100%;background:var(--raised);border-color:#343a45;height:36px;cursor:pointer}
+.settings-form .actions {grid-column:1/-1;gap:12px;align-items:center}
+.settings-form .actions small {color:var(--muted)}
+.settings-form p {grid-column:1/-1;margin:0;font-size:12px;color:var(--muted)}
 @media(max-width:1060px) {
   .update-grid {grid-template-columns:minmax(0,1fr)}
-  .update-summary dl {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .settings-facts,.update-summary .settings-facts {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:600px) {
-  .update-summary dl {grid-template-columns:minmax(0,1fr)}
+  .settings-facts,.update-summary .settings-facts {grid-template-columns:minmax(0,1fr)}
+  .settings-form {grid-template-columns:minmax(0,1fr)}
   .update-summary .actions {width:100%}
   .update-summary .actions button {flex:1}
   .update-steps li {grid-template-columns:8px minmax(0,1fr)}

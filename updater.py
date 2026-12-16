@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -29,6 +30,21 @@ from typing import Any
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 SERVICES = ("api", "worker", "hub")
 CREDENTIALS = re.compile(r"(\w+://)[^/@\s]+@")
+# Tables whose rows an update must never lose. Samples and observations are
+# left out because retention prunes them while the new version runs.
+DURABLE = (
+    "users",
+    "organizations",
+    "sites",
+    "memberships",
+    "devices",
+    "site_connectors",
+    "remote_sites",
+    "audit",
+)
+# Choices an administrator can make on the Settings page.
+CHECK_CHOICES = (0, 6, 24, 168)
+KEEP_CHOICES = range(1, 21)
 
 
 class StepFailed(Exception):
@@ -127,6 +143,7 @@ class Updater:
             "backups": [],
         }
         self.last_check = 0.0
+        self.defaults = {"check_hours": self.s.check_hours, "keep": self.s.keep}
 
     # Status shared with the API through the state volume.
     def save(self):
@@ -273,6 +290,81 @@ class Updater:
             == 0
         )
 
+    # Preferences saved from the Settings page. Environment values are defaults.
+    def load_preferences(self):
+        try:
+            saved = json.loads((self.folder / "settings.json").read_text())
+        except (OSError, ValueError):
+            saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
+        hours = saved.get("check_hours")
+        keep = saved.get("keep")
+        self.s.check_hours = (
+            float(hours) if hours in CHECK_CHOICES else self.defaults["check_hours"]
+        )
+        self.s.keep = (
+            keep
+            if isinstance(keep, int) and keep in KEEP_CHOICES
+            else self.defaults["keep"]
+        )
+        self.status["preferences"] = {
+            "check_hours": self.s.check_hours,
+            "keep": self.s.keep,
+        }
+
+    # Row counts of durable tables, read straight from the database so they do
+    # not depend on the version of Stratum that is running.
+    def count_rows(self):
+        database = self.sqlite_path()
+        if database:
+            try:
+                with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as c:
+                    present = {
+                        r[0]
+                        for r in c.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        )
+                    }
+                    return {
+                        t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                        for t in DURABLE
+                        if t in present
+                    }
+            except sqlite3.Error as exc:
+                raise StepFailed(f"Could not read the database ({type(exc).__name__})")
+        names = ",".join(f"'{t}'" for t in DURABLE)
+        present = set(
+            self.psql(
+                "SELECT table_name FROM information_schema.tables "
+                f"WHERE table_schema='public' AND table_name IN ({names})"
+            ).split()
+        )
+        tables = [t for t in DURABLE if t in present]
+        if not tables:
+            return {}
+        query = " UNION ALL ".join(f"SELECT '{t}', COUNT(*) FROM {t}" for t in tables)
+        counts = {}
+        for line in self.psql(query).splitlines():
+            name, _, value = line.partition("|")
+            if name in tables and value.isdigit():
+                counts[name] = int(value)
+        return counts
+
+    def psql(self, query):
+        return self.run_command(
+            ["psql", "--no-psqlrc", "-At", "-F", "|", "--command", query],
+            env=pg_env(self.s.database),
+            timeout=300,
+        ).stdout
+
+    def kept(self, before):
+        after = self.count_rows()
+        lost = [t for t, n in before.items() if after.get(t, -1) < n]
+        if lost:
+            raise StepFailed("Rows are missing after the update: " + ", ".join(lost))
+        return describe({t: after.get(t, 0) for t in before}) + " kept"
+
     # Backups hold the database and its key. They stay in the state volume.
     def sqlite_path(self):
         if not self.s.database.startswith("sqlite:///"):
@@ -282,7 +374,7 @@ class Updater:
             raise StepFailed("The SQLite database must live in the state volume")
         return path
 
-    def backup(self, commit):
+    def backup(self, commit, rows=None):
         stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
         target = self.backups / f"{stamp}-{commit[:12]}"
         target.mkdir(parents=True, exist_ok=False)
@@ -295,6 +387,15 @@ class Updater:
             free = shutil.disk_usage(self.s.state).free
             if free < database.stat().st_size * 2 + 50 * 2**20:
                 raise StepFailed("Not enough free space for a backup")
+            try:
+                with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as c:
+                    ok = c.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            except sqlite3.Error:
+                ok = False
+            if not ok:
+                raise StepFailed(
+                    "The database failed its integrity check. Nothing was changed"
+                )
             for suffix in ("", "-wal", "-shm"):
                 source = Path(str(database) + suffix)
                 if source.exists():
@@ -307,6 +408,11 @@ class Updater:
                 env=pg_env(self.s.database),
                 timeout=1800,
             )
+            # pg_dump writes this line last. Without it the dump is incomplete.
+            with dump.open("rb") as written:
+                written.seek(max(0, dump.stat().st_size - 4096))
+                if b"PostgreSQL database dump complete" not in written.read():
+                    raise StepFailed("The database backup is incomplete")
             files[dump.name] = digest(dump)
         key = self.s.state / "key"
         if key.exists():
@@ -317,6 +423,7 @@ class Updater:
             "stamp": now(),
             "files": files,
             "database": "sqlite" if database else "postgresql",
+            "rows": rows or {},
         }
         (target / "manifest.json").write_text(json.dumps(manifest))
         return target
@@ -469,6 +576,7 @@ class Updater:
         previous = None
         backup = None
         services: list[str] = []
+        before: dict[str, int] = {}
         changed = False
         try:
 
@@ -504,8 +612,9 @@ class Updater:
 
             def save_backup():
                 nonlocal backup
-                backup = self.backup(previous)
-                return "Saved " + backup.name
+                before.update(self.count_rows())
+                backup = self.backup(previous, before)
+                return f"Saved {backup.name} · {describe(before)}"
 
             def code():
                 nonlocal changed
@@ -522,6 +631,7 @@ class Updater:
                 lambda: self.compose("up", "-d", "--no-deps", *services) and None,
             )
             self.step("Health checks", lambda: self.healthy(services))
+            self.step("Verify data kept", lambda: self.kept(before))
         except StepFailed as exc:
             run["error"] = redact(exc)
             if backup is None:
@@ -603,6 +713,7 @@ class Updater:
             self.status["run"] = previous
         while True:
             try:
+                self.load_preferences()
                 handled = self.handle()
                 due = (
                     self.s.check_hours > 0
@@ -629,6 +740,13 @@ class Updater:
                 "The updater restarted during this run. Check the services and backups."
             )
         return run
+
+
+def describe(counts):
+    tables = len(counts)
+    return (
+        f"{sum(counts.values()):,} rows in {tables} table{'' if tables == 1 else 's'}"
+    )
 
 
 def is_root():

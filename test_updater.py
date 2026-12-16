@@ -6,6 +6,7 @@ No network, registry or Docker daemon is used.
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,17 @@ import updater
 from test_app import login
 
 GIT = shutil.which("git")
+
+
+def marker(path):
+    """Which version of the data a SQLite file holds."""
+    with sqlite3.connect(path) as c:
+        return c.execute("SELECT v FROM version").fetchone()[0]
+
+
+def set_marker(path, value):
+    with sqlite3.connect(path) as c:
+        c.execute("UPDATE version SET v=?", (value,))
 
 
 def git(path, *args):
@@ -43,8 +55,9 @@ def commit(path, name, text, message):
 class Host:
     """Records Docker commands and plays the new version's behavior."""
 
-    def __init__(self, database, check_ok=True):
+    def __init__(self, database, check_ok=True, lose_rows=False):
         self.calls = []
+        self.lose_rows = lose_rows
         self.database = database
         self.repo = database.parent.parent / "repo"
         self.check_ok = check_ok
@@ -57,7 +70,10 @@ class Host:
         out = ""
         if command[:1] == ["up"] and (self.repo / "002.sql").exists():
             # The new API applies its migrations when it starts.
-            self.database.write_text("migrated")
+            set_marker(self.database, "migrated")
+            if self.lose_rows:
+                with sqlite3.connect(self.database) as c:
+                    c.execute("DELETE FROM users WHERE name='viewer'")
         if command[:1] == ["ps"]:
             out = "\n".join(
                 json.dumps({"Service": s, "State": "running"})
@@ -94,7 +110,12 @@ def install(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
     database = state / "stratum.db"
-    database.write_text("original")
+    with sqlite3.connect(database) as c:
+        c.execute("CREATE TABLE version(v TEXT)")
+        c.execute("INSERT INTO version VALUES('original')")
+        c.execute("CREATE TABLE users(name TEXT)")
+        c.execute("INSERT INTO users VALUES('admin'),('viewer')")
+        c.execute("CREATE TABLE samples(stamp INT)")
     (state / "key").write_text("fixture-key")
     settings = updater.Settings(
         state=state,
@@ -159,10 +180,13 @@ def test_update_backs_up_then_keeps_the_healthy_version(install):
         "up",
     ]
     (backup,) = (install["state"] / "backups").iterdir()
-    assert (backup / "stratum.db").read_text() == "original"
+    assert marker(backup / "stratum.db") == "original"
     assert (backup / "key").read_text() == "fixture-key"
-    assert install["database"].read_text() == "migrated"
-    assert [s["state"] for s in run["steps"]] == ["passed"] * 7
+    assert marker(install["database"]) == "migrated"
+    assert [s["state"] for s in run["steps"]] == ["passed"] * 8
+    assert run["steps"][2]["detail"].endswith("2 rows in 1 table")
+    assert run["steps"][-1] == {**run["steps"][-1], "name": "Verify data kept"}
+    assert json.loads((backup / "manifest.json").read_text())["rows"] == {"users": 2}
     assert (
         service.status["available"] is None and service.status["reason"] == "up to date"
     )
@@ -179,7 +203,7 @@ def test_failed_health_checks_restore_backup_and_code(install):
     assert run["state"] == "rollback failed"
     assert "missing 011.sql" in run["error"]
     assert git(install["repo"], "rev-parse", "HEAD") == install["first"]
-    assert install["database"].read_text() == "original"
+    assert marker(install["database"]) == "original"
     names = [s["name"] for s in run["steps"]]
     assert names[-5:] == [
         "Restore database and key",
@@ -202,7 +226,7 @@ def test_rollback_reports_success_when_previous_version_is_healthy(install):
         if argv[0] != "git" and "exec" in argv:
             calls.append(argv)
             # Only the check after the database restore passes.
-            if install["database"].read_text() == "original":
+            if marker(install["database"]) == "original":
                 return subprocess.CompletedProcess(argv, 0, '{"ok": true}', "")
         return result
 
@@ -211,7 +235,46 @@ def test_rollback_reports_success_when_previous_version_is_healthy(install):
     assert service.status["run"]["state"] == "rolled back"
     assert service.status["run"]["steps"][-1]["state"] == "passed"
     assert len(calls) == 2
-    assert install["database"].read_text() == "original"
+    assert marker(install["database"]) == "original"
+
+
+def test_an_update_that_loses_rows_is_rolled_back(install):
+    host = Host(install["database"], lose_rows=True)
+    service = build(install, host)
+    request(install["second"], service.folder)
+    service.handle()
+    run = service.status["run"]
+    assert run["state"] == "rolled back", run
+    assert "Rows are missing after the update: users" in run["error"]
+    assert git(install["repo"], "rev-parse", "HEAD") == install["first"]
+    with sqlite3.connect(install["database"]) as c:
+        assert c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 2
+
+
+def test_a_damaged_database_stops_the_update_before_any_change(install):
+    install["database"].write_bytes(b"not a database")
+    host = Host(install["database"])
+    service = build(install, host)
+    request(install["second"], service.folder)
+    service.handle()
+    run = service.status["run"]
+    assert run["state"] == "failed"
+    assert git(install["repo"], "rev-parse", "HEAD") == install["first"]
+    # The stopped services are started again.
+    assert [c[0] for c in host.calls if c[0] in ("stop", "up")] == ["stop", "up"]
+
+
+def test_preferences_from_the_settings_page_override_defaults(install):
+    service = build(install, Host(install["database"]))
+    service.load_preferences()
+    assert service.status["preferences"] == {"check_hours": 0, "keep": 5}
+    (service.folder / "settings.json").write_text('{"check_hours": 24, "keep": 3}')
+    service.load_preferences()
+    assert service.s.check_hours == 24 and service.s.keep == 3
+    # Anything outside the offered choices falls back to the defaults.
+    (service.folder / "settings.json").write_text('{"check_hours": 1, "keep": 99}')
+    service.load_preferences()
+    assert service.status["preferences"] == {"check_hours": 0, "keep": 5}
 
 
 def test_local_changes_block_the_update_before_anything_stops(install):
@@ -265,7 +328,7 @@ def test_api_queues_requests_for_platform_admins(client):
     import db
 
     login(client)
-    assert client.get("/system/update").json() == {"enabled": False}
+    assert client.get("/system/update").json()["enabled"] is False
     assert client.post("/system/update/check").status_code == 409
     folder = db.root / "update"
     folder.mkdir()
@@ -291,7 +354,24 @@ def test_api_queues_requests_for_platform_admins(client):
     )
     assert client.post("/system/update/check").status_code == 409
     assert "request update" in client.get("/audit").text
+    database = client.get("/system/update").json()["database"]
+    assert (
+        database["engine"] in ("sqlite", "postgresql") and database["migrations"] >= 12
+    )
+    assert "password" not in json.dumps(database).lower()
+    saved = client.post("/system/update/settings", json={"check_hours": 24, "keep": 3})
+    assert saved.json() == {"check_hours": 24, "keep": 3}
+    assert json.loads((folder / "settings.json").read_text()) == saved.json()
+    for bad in ({"check_hours": 1, "keep": 3}, {"check_hours": 6, "keep": 0}):
+        assert client.post("/system/update/settings", json=bad).status_code == 422
+    assert "change update settings" in client.get("/audit").text
     login(client, "viewer")
+    assert (
+        client.post(
+            "/system/update/settings", json={"check_hours": 0, "keep": 1}
+        ).status_code
+        == 403
+    )
     assert client.get("/system/update").status_code == 403
     assert client.post("/system/update/check").status_code == 403
 
@@ -331,6 +411,11 @@ def test_postgres_backup_restores_schema_and_rows(tmp_path, monkeypatch):
                 c.execute(text("SELECT to_regclass('public.added')")).scalar() is None
             )
         assert "PGPASSWORD" not in (backup / "database.sql").read_text()
+        assert service.count_rows() == {"devices": 1}
+        with engine.begin() as c:
+            c.execute(text("CREATE TABLE users(name TEXT)"))
+            c.execute(text("INSERT INTO users VALUES('a'),('b')"))
+        assert service.count_rows() == {"users": 2, "devices": 1}
         engine.dispose()
     finally:
         server.cleanup()

@@ -89,6 +89,11 @@ def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
 
 
+@app.get("/settings.js", include_in_schema=False)
+def settings_script():
+    return FileResponse(ASSETS / "settings.js", media_type="application/javascript")
+
+
 @app.get("/switch.js", include_in_schema=False)
 def switch_script():
     return FileResponse(ASSETS / "switch.js", media_type="application/javascript")
@@ -816,6 +821,11 @@ def update_check(user: ScopedUser):
 @app.post("/system/update/apply")
 def update_apply(data: updates.Apply, user: ScopedUser):
     return updates.queue(user, "apply", data.commit)
+
+
+@app.post("/system/update/settings")
+def update_settings(data: updates.Preferences, user: ScopedUser):
+    return updates.save_preferences(user, data)
 
 
 @app.exception_handler(RequestValidationError)
