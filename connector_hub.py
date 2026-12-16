@@ -7,6 +7,7 @@ import logging
 import os
 import secrets
 import ssl
+from pathlib import Path
 
 from fastapi import HTTPException
 from websockets.asyncio.server import serve
@@ -260,14 +261,33 @@ def listener(host, port, folder):
     )
 
 
+def record_certificate(folder):
+    """Store the hub's own server certificate expiry so the console can warn."""
+    from cryptography import x509
+
+    leaf = x509.load_pem_x509_certificate((Path(folder) / "cert.pem").read_bytes())
+    expires = int(leaf.not_valid_after_utc.timestamp())
+    with db.engine.begin() as c:
+        run(c, "DELETE FROM hub_status WHERE name='hub'")
+        run(
+            c,
+            "INSERT INTO hub_status(name,certificate_expires,updated) VALUES('hub',:x,:t)",
+            x=expires,
+            t=now(),
+        )
+    return expires
+
+
 async def main():
     db.init()
+    folder = os.getenv("CONNECTOR_TLS", "connector-secrets/hub")
+    record_certificate(folder)
     if connector_release.enabled():
         connector_release.signing_key()  # create or load it before sites connect
     async with listener(
         os.getenv("HUB_BIND", "0.0.0.0"),
         int(os.getenv("HUB_PORT", "8443")),
-        os.getenv("CONNECTOR_TLS", "connector-secrets/hub"),
+        folder,
     ) as hub:
         await hub.serve_forever()
 

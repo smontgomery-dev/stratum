@@ -145,8 +145,17 @@ def status(user, site):
             redundancy = "single"
         else:
             redundancy = "redundant" if up >= 2 else "degraded"
+        hub = run(
+            c, "SELECT certificate_expires FROM hub_status WHERE name='hub'"
+        ).first()
+        hub_expires = hub.certificate_expires if hub else None
         return {
             "remote": found.failover is not None,
+            # The hub's own server certificate, as read when the hub last started.
+            "hub": {
+                "certificate_expires": hub_expires,
+                "certificate": certificate_state(hub_expires, t),
+            },
             "failover": mode,
             "redundancy": redundancy,
             "updates": found.updates or "auto",

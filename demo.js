@@ -371,7 +371,7 @@ window.demoTerminal=function(term,d) {
       const up = list.filter(c=>c[1]==='connected').length;
       // Simulated redundancy: East DC runs active/standby with its preferred host down.
       const failover = site==='East DC' ? 'standby' : 'shared';
-      return {remote:list.length>0,failover,updates:'auto',
+      return {remote:list.length>0,failover,updates:'auto',hub:{certificate_expires:end+200*86400,certificate:'valid'},
         release:{version:'5f1c0d9e2a7b'.padEnd(64,'0'),label:'5f1c0d9e2a7b',key:'SIMULATED-RELEASE-KEY',enabled:true},
         redundancy:!list.length?'none':!up?'down':list.length===1?'single':up>1?'redundant':'degraded',
         connectors:list.map(([name,state,age,days=290],i)=>({

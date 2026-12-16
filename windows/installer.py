@@ -133,11 +133,10 @@ def package(payload, destination):
     m.add_data(
         db, "AdminUISequence", [row for row in sequence.AdminUISequence if row[2] > 0]
     )
-    # Deferred, elevated and non-fatal: prepare the service SID and a saved
-    # site after InstallServices (5800) and before StartServices (5900).
-    # 18 runs an installed file, 0x40 ignores its exit code, 0x400 defers it
-    # into the script and 0x800 runs it as LocalSystem.
-    execute.append(("ResumeSite", "NOT REMOVE", 5850))
+    # Windows Installer 5 sets the unrestricted service SID itself on install
+    # and repair, between InstallServices (5800) and StartServices (5900). A
+    # major upgrade re-registers the service, so the menu cannot keep it.
+    execute.append(("MsiConfigureServices", None, 5850))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,
@@ -262,10 +261,16 @@ def package(payload, destination):
     # install without waiting: a paired site resumes after an upgrade, and with
     # no saved profile the service stops again at once. The menu starts it after
     # provisioning. Later boots use automatic startup.
+    db.OpenView(
+        "CREATE TABLE `MsiServiceConfig` (`MsiServiceConfig` CHAR(72) NOT NULL, "
+        "`Name` CHAR(255) NOT NULL LOCALIZABLE, `Event` SHORT NOT NULL, "
+        "`ConfigType` LONG NOT NULL, `Argument` CHAR(0) LOCALIZABLE, "
+        "`Component_` CHAR(72) NOT NULL PRIMARY KEY `MsiServiceConfig`)"
+    ).Execute(None)
+    # Event 3 is install and reinstall. ConfigType 5 is
+    # SERVICE_CONFIG_SERVICE_SID_INFO and 1 is SERVICE_SID_TYPE_UNRESTRICTED.
     m.add_data(
-        db,
-        "CustomAction",
-        [("ResumeSite", 18 | 0x40 | 0x400 | 0x800, "F" + key(Path(EXE)), "--resume")],
+        db, "MsiServiceConfig", [("AgentSid", SERVICE, 3, 5, "1", "ServiceHost")]
     )
     m.add_data(
         db,

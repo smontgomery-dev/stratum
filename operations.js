@@ -123,7 +123,16 @@ function healthPage() {
   const failing = failures > 0 || isOffline();
   // Interrupted sites first, then failed polls, missing reports and partial data.
   const rank = i => i.tone==='error' ? (i.device ? 1 : 0) : i.tone==='stale' ? 2 : 3;
-  const issues = reports.flatMap(r=>r.issues).sort((a,b)=>rank(a)-rank(b));
+  // The hub certificate is one per install: report it once, from any site's status.
+  const hub = sites.map(s=>connectorDetail.get(s.name)?.data?.hub).find(h=>h?.certificate);
+  const hubIssues = [];
+  if (hub?.certificate === 'expired')
+    hubIssues.push({tone:'error',text:`The connector hub’s server certificate expired ${day(hub.certificate_expires)}. No site connector can connect until the hub has a renewed certificate and is restarted.`});
+  else if (hub?.certificate === 'expiring') {
+    const days = Math.max(0,Math.ceil((hub.certificate_expires*1000 - Date.now())/86400000));
+    hubIssues.push({tone:'stale',text:`The connector hub’s server certificate expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Install a renewed certificate and restart the hub before then.`});
+  }
+  const issues = [...hubIssues,...reports.flatMap(r=>r.issues)].sort((a,b)=>rank(a)-rank(b));
   if (failing) issues.unshift({tone:'stale',text:isOffline() ? 'This browser is offline. Health reflects the last update.' :
     'The console cannot refresh from the Stratum server. Health reflects data from '+new Date(lastSync).toLocaleTimeString()+'.'});
   const overall = reports.some(r=>r.tone==='error') ? 'error' :

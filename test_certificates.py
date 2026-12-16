@@ -53,3 +53,27 @@ def test_recorded_listed_and_alerted(client):
         row = db.run(c, "SELECT * FROM site_connectors").first()._mapping
     assert not any("BEGIN" in str(v) for v in row.values())
     assert json.dumps(client.get(STATUS).json())
+
+
+def test_hub_certificate(client, tmp_path):
+    import connector_hub
+    from connector_lab import generate
+
+    prepare(client)
+    assert client.get(STATUS).json()["hub"] == {
+        "certificate_expires": None,
+        "certificate": None,
+    }
+    generate(tmp_path / "pki", "hub.example.net")
+    expires = connector_hub.record_certificate(tmp_path / "pki" / "hub")
+    # Restarting the hub replaces the single row.
+    assert connector_hub.record_certificate(tmp_path / "pki" / "hub") == expires
+    hub = client.get(STATUS).json()["hub"]
+    assert hub["certificate_expires"] == expires and hub["certificate"] in (
+        "valid",
+        "expiring",
+    )
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE hub_status SET certificate_expires=:x", x=now() - 1)
+        assert db.run(c, "SELECT COUNT(*) FROM hub_status").scalar() == 1
+    assert client.get(STATUS).json()["hub"]["certificate"] == "expired"

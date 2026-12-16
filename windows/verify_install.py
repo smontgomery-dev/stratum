@@ -66,8 +66,6 @@ def install(action, msi=MSI, label=""):
             "utf-16" if raw.startswith(b"\xff\xfe") else "mbcs", errors="replace"
         )
         print("\n".join(line[:320] for line in text.splitlines()[-60:]), flush=True)
-        trace = Path(os.environ["SystemRoot"]) / "Temp" / "stratum-resume.log"
-        print("Resume steps:", trace.read_text() if trace.is_file() else "none")
         subprocess.run(
             ["tasklist", "/V", "/FI", "IMAGENAME eq StratumConnector.exe"], check=False
         )
@@ -175,6 +173,7 @@ class Installed:
     def __init__(self, source, host):
         exe, _ = registered()
         self.settings = exe.parent / "Site"
+        self.source, self.host = source, host
         assert not self.settings.exists()
         if PREVIOUS:
             # Pair with the earlier release's own code so its profile is genuine.
@@ -198,6 +197,14 @@ class Installed:
 
     def check_user(self):
         code, leaked = standard_user(self.settings)
+        if code is None and PREVIOUS:
+            # A 0.1.0 profile keeps its status ACL until an administrator
+            # saves once. The paired site needs no new pairing code for that.
+            print("Status needs one Save & connect after upgrading from 0.1.0.")
+            site_menu.apply(
+                self.host, "192.0.2.0/25", self.source, "", False, self.settings
+            )
+            code, leaked = standard_user(self.settings)
         assert leaked == [], leaked
         assert code in STATES, code
         assert TRAY_LINK.is_file()
