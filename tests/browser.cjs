@@ -691,14 +691,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.site-pick').count(),3);
     await page.click('nav [data-page=settings]');
     await page.waitForSelector('#settings-view .update-steps');
-    assert.match(await page.locator('#settings-view .view-note').textContent(),/Simulated update status/);
+    assert.match(await page.locator('#settings-view > .view-note').textContent(),/Simulated update status/);
     assert.equal(await page.locator('#settings-view > section.panel').nth(1).locator('tbody tr').count(),3);
     assert.equal(await page.locator('.update-steps li.error').count(),1);
     assert.ok(await page.locator('#update-apply').isDisabled());
     assert.ok(await page.locator('#update-preferences select[name=keep]').isDisabled());
     assert.equal(await page.locator('.settings-safety li').count(),4);
+    // Rollback lists earlier versions with what each does to the database.
+    assert.equal(await page.locator('#rollback-panel tbody tr').count(),3);
+    assert.match(await page.locator('#rollback-panel tbody tr').nth(1).textContent(),/Restores a backup/);
+    assert.match(await page.locator('#rollback-panel tbody tr').nth(2).textContent(),/Not possible/);
+    assert.equal(await page.locator('#rollback-panel [data-rollback]:disabled').count(),3);
+    await page.click('#update-rollback');
     await fit();
     await shot('settings');
+    await page.locator('#rollback-panel').scrollIntoViewIfNeeded();
+    await shot('settings-rollback');
     await page.click('[data-settings-tab=backups]');
     assert.equal(await page.locator('#settings-view tbody tr').count(),1);
     await page.click('[data-settings-tab=database]');

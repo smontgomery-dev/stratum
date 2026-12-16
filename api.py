@@ -1545,6 +1545,11 @@ def update_apply(data: updates.Apply, user: ScopedUser):
     return updates.queue(user, "apply", data.commit)
 
 
+@app.post("/system/update/rollback")
+def update_rollback(data: updates.Rollback, user: ScopedUser):
+    return updates.queue(user, "rollback", data.commit, data.restore)
+
+
 @app.post("/system/update/settings")
 def update_settings(data: updates.Preferences, user: ScopedUser):
     return updates.save_preferences(user, data)
