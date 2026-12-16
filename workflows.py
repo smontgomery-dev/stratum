@@ -170,6 +170,17 @@ def build_preview(c, user, x):
                 )
             except ValueError:
                 raise HTTPException(422, "Use IPv4/prefix") from None
+        if k == "setup":
+            # Syslog and SNMP stay on the site network. The hub opens no extra ports.
+            check(
+                run(
+                    c,
+                    "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s",
+                    t=user["tenant"],
+                    s=x.site,
+                ).first(),
+                "Switch setup points syslog and SNMP at this site's connector. Pair a connector here first.",
+            )
         speeds: set[str] = set()
         shared = {
             "vxlan": lambda: reference.vxlan_intent(f, len(targets)),

@@ -881,7 +881,7 @@ def management(platform, m):
 
 
 def setup_intent(fields):
-    collector = address(fields.get("collector", ""), "connector address")
+    collector = address(fields.get("collector", ""), "site connector address")
     ntp = management_intent({"ntp": fields["ntp"]})["ntp"] if fields.get("ntp") else []
     require(
         fields.get("protocols") in ("LLDP and CDP", "LLDP only"),
@@ -985,6 +985,9 @@ def setup(platform, s):
         "Clients come from the MAC and ARP tables Stratum already reads, matched to ports through LLDP. DHCP snooping is left off because a wrong trusted port stops DHCP."
     )
     notes.append(
+        f"Syslog and SNMP go only to the site connector at {s['collector']}. Allow UDP 514, UDP 161 and UDP 162 between the switch and the connector, never to the Stratum hub. The connector reaches the hub over its outbound TLS link."
+    )
+    notes.append(
         "Use a read-only account for Stratum and save the configuration once the dashboard shows the switch online."
     )
     return out, notes
@@ -997,15 +1000,20 @@ def _snmp(platform, collector, vrf, notes):
             f" permit host {collector}",
             "snmp-server group STRATUM v3 priv access STRATUM-SNMP",
             f"snmp-server user stratum STRATUM v3 auth sha {AUTH} priv aes 128 {PRIV}",
+            "snmp-server enable traps snmp linkdown linkup coldstart warmstart",
+            f"snmp-server host {collector}{' vrf ' + vrf if vrf else ''} version 3 priv stratum",
         ]
     if platform == "nxos":
         return [
-            f"snmp-server user stratum network-operator auth sha {AUTH} priv aes-128 {PRIV}"
-        ]
+            f"snmp-server user stratum network-operator auth sha {AUTH} priv aes-128 {PRIV}",
+            f"snmp-server host {collector} traps version 3 priv stratum",
+        ] + ([f"snmp-server host {collector} use-vrf {vrf}"] if vrf else [])
     if platform == "eos":
         return [
             "snmp-server group STRATUM v3 priv",
             f"snmp-server user stratum STRATUM v3 auth sha {AUTH} priv aes {PRIV}",
+            f"snmp-server host {collector}{' vrf ' + vrf if vrf else ''} version 3 priv stratum",
+            "snmp-server enable traps",
         ] + ([f"snmp-server vrf {vrf}"] if vrf else [])
     if platform == "junos":
         u = "set snmp v3 usm local-engine user stratum"
@@ -1015,13 +1023,23 @@ def _snmp(platform, collector, vrf, notes):
             "set snmp v3 vacm security-to-group security-model usm security-name stratum group STRATUM",
             "set snmp v3 vacm access group STRATUM default-context-prefix security-model usm security-level privacy read-view all",
             "set snmp view all oid .1 include",
+            f"set snmp v3 target-address STRATUM address {collector}",
+            "set snmp v3 target-address STRATUM tag-list stratum",
+            "set snmp v3 target-address STRATUM target-parameters STRATUM",
+            "set snmp v3 target-parameters STRATUM parameters message-processing-model v3 security-model usm security-level privacy security-name stratum",
+            "set snmp v3 notify STRATUM type trap tag stratum",
         ]
     if platform == "os10":
         return [
             "snmp-server view ALL 1.3.6.1 included",
             "snmp-server group STRATUM 3 priv read ALL",
             f"snmp-server user stratum STRATUM 3 auth sha {AUTH} priv aes {PRIV}",
+            f"snmp-server host {collector} traps version 3 priv stratum",
         ]
+    if platform in ("aoscx", "aoss", "sonic"):
+        notes.append(
+            f"This plan adds SNMP polling for the connector only. Add an SNMPv3 trap host for {collector} on UDP 162 from the switch's own guide."
+        )
     if platform == "aoscx":
         return [
             f"snmp-server vrf {vrf or 'mgmt'}",

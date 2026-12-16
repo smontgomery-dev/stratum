@@ -171,8 +171,8 @@ const startWorkflow=(()=>{
           `<div class="guard-fields">${input('l3vlan','L3 VNI VLAN',null,'',true)}${input('gateway','Anycast gateway IPv4 / prefix',null,'',true)}</div>`,
         edge:input('guard','Protection',['BPDU guard and edge port','Edge port only']),
         static:`<div class="guard-fields">${input('prefix','Destination · e.g. 10.40.0.0/16')}${input('nexthop','Next hop IPv4')}</div>`+input('vrf','VRF · optional',null,'',true)+input('label','Route name · optional',null,'',true),
-        setup:'<p>Point everything at the site connector, or at the Stratum host for a site without one.</p>'+
-          input('collector','Connector IPv4 · syslog and SNMP target')+
+        setup:'<p>Syslog and SNMP go to this site\'s connector on the local network, never to the Stratum hub, so the hub needs no extra open ports. The site needs a paired connector.</p>'+
+          input('collector','Site connector LAN IPv4 · syslog and SNMP target')+
           input('protocols','Neighbor discovery',['LLDP and CDP','LLDP only'])+
           input('snmp','SNMP',['SNMPv3 read-only','Skip SNMP'])+
           input('ntp','NTP servers · optional, comma separated',null,'',true)+

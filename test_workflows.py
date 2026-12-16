@@ -218,6 +218,10 @@ def test_switch_setup(client):
         "fields": fields,
         "members": {a: [], b: []},
     }
+    # Without a connector at the site there is nowhere local to send syslog and SNMP.
+    assert client.post("/change-plans", json=request).status_code == 422
+    with db.engine.begin() as c:
+        db.run(c, "INSERT INTO remote_sites(tenant,site) VALUES('default','sandbox')")
     plan = client.post("/change-plans", json=request).json()
     lab, other = plan["devices"]
     assert lab["lines"] == [] and other["lines"] == []
@@ -230,6 +234,7 @@ def test_switch_setup(client):
     ]
     assert "logging host 192.0.2.10" in lab["reference"]
     assert " permit host 192.0.2.10" in lab["reference"]
+    assert "snmp-server host 192.0.2.10 version 3 priv stratum" in lab["reference"]
     assert other["reference"][:3] == ["feature nxapi", "feature lldp", "cdp enable"]
     assert not any("ntp" in line for line in other["reference"])
     assert "<AUTH-SECRET>" in "\n".join(other["reference"])

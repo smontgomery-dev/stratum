@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–028. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Keep Switch setup's syslog and SNMP on the site connector
+
+- Branch `claude/vxlan-evpn-wizards` · base `d1a9986` · tip is the commit adding this entry.
+- API and data — `setup` plans now return 422 unless the site has a `remote_sites` row (a connector site), so syslog, SNMP polling and traps always target the site connector's LAN address and the hub needs no extra open ports. SNMPv3 is authPriv with SHA-1 auth and AES-128 privacy on every vendor (user `stratum`, group `STRATUM`, IOS ACL `STRATUM-SNMP`). Trap host lines to the connector on UDP 162 are added for IOS/IOS XE (link, cold and warm start traps), NX-OS, EOS, Junos (target-address/notify) and OS10; AOS-CX, AOS-S and SONiC get a note instead. Agreed with the syslog thread (`claude/syslog-logging`), which adds SNMPv3 trap reception on the connector.
+- Migrations — None.
+- Checks — Ruff; `test_workflows.py` 4 passed (connector-less site rejected, trap host line). Browser suite: the Switch setup block now asserts the connector requirement on Test lab (no connector) and passes; the suite ends at the same pre-existing failed-request assertion.
+- Next — Prefill the connector LAN address once the hub records it. SNMPv3 traps (not informs) need the switch's engine ID on the receiver; the syslog thread owns that.
+- Watch — The connector address is typed by the operator; nothing yet checks that it belongs to the site's connector.
+
 ## 2026-12-16 · Claude · Replace the LLDP wizard with Switch setup for Stratum
 
 - Branch `claude/vxlan-evpn-wizards` · base `a982b86` · tip is the commit adding this entry.

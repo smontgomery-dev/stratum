@@ -368,14 +368,8 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#guide .primary');
     await page.fill('#guide [name=collector]','192.0.2.10');
     await page.click('#guide .primary');
-    await page.getByText('Validation passed',{exact:true}).waitFor();
-    await page.click('#guide .primary');
-    await page.getByText('Approve rehearsal',{exact:true}).waitFor();
-    assert.match(await page.innerText('#guide'),/feature nxapi[\s\S]*logging server 192\.0\.2\.10 6/);
-    await shot('wizard-setup');
-    await page.check('#guide input[type=checkbox]');
-    await page.click('#guide .primary');
-    await page.getByText('Rehearsal saved',{exact:true}).waitFor();
+    // Test lab has no connector, and syslog and SNMP never go to the hub. Plan output is covered in test_workflows.
+    await page.getByText(/Pair a connector here first/).waitFor();
     await page.click('#guide [data-close]');
     // VXLAN / EVPN plans per-vendor configuration to copy. ChangeGuard is never offered.
     await page.click('[data-workflow=vxlan]');
