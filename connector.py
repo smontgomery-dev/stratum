@@ -233,6 +233,12 @@ async def channel(
                     )
                     if work:
                         message["guard_ticket"] = guard.ticket
+            # The LAN address lets Switch setup aim syslog and SNMP here, never at the hub.
+            # A container on a bridge network sets CONNECTOR_LAN_ADDRESS to its host's address.
+            local = getattr(ws, "local_address", None)
+            lan = os.getenv("CONNECTOR_LAN_ADDRESS") or (local[0] if local else None)
+            if isinstance(lan, str) and ":" not in lan:
+                message["lan"] = lan
             if runtime is not None:
                 # Lets the hub keep every connector on the central version.
                 message["version"] = runtime.describe()

@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–028. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Automate Switch setup's SNMPv3 user and connector address
+
+- Branch `claude/vxlan-evpn-wizards` · base `aa3fc2e` · tip is the commit adding this entry. Depends on `claude/syslog-logging` (migration 031, `syslog_intake`) for credential storage and delivery; works without it but leaves placeholders.
+- API and data — The connector heartbeat adds `lan` (local IPv4 of its socket to the hub, or `CONNECTOR_LAN_ADDRESS`, new optional variable in compose.connector.yaml for bridge networking). New `connector_address.record` keeps it in `site_connectors.lan_address` only when it falls inside the site's networks. Switch setup drops the typed `collector` field; it uses the preferred connector's reported address (standbys listed in a note) and refuses with 422 until one is reported. With SNMP chosen, preview calls `syslog_intake.ensure_snmp(c, tenant, site)` (guarded import) so the syslog intake creates the site's SHA/AES-128 user `stratum` and delivers it at the connector's next check-in over `jobs["snmp"]` (that thread's contract: in memory only on the connector). Plans and history keep `<AUTH-SECRET>`/`<PRIV-SECRET>`; new admin-only `GET /sites/{site}/snmp` returns the credential and connector addresses for the review step to fill in, and audits each read as "SNMP credential viewed". Dockerfile copies `connector_address.py`.
+- Migrations — 032 adds `site_connectors.lan_address` (030 issues dashboard, 031 syslog intake). Next free 033.
+- Checks — Ruff. SQLite full suite 141 passed / 2 skipped; `test_switch_setup` covers no connector, a typed target, paired without an address, an address outside the site networks, credential issue through a stub intake, no secrets in the plan, the admin read and audit, and viewer 403. Browser suite unchanged apart from the removed field; same pre-existing end assertion. PostgreSQL not run (one ALTER TABLE ADD COLUMN TEXT). `docker compose -f compose.connector.yaml config` passes.
+- Next — After merging `claude/syslog-logging`, run test_switch_setup without the stub and check the review fills real secrets. Offer a rotate button (`syslog_intake.rotate_snmp`) in Switch setup.
+- Watch — A connector behind NAT or on a Docker bridge reports an address outside the site networks and is ignored until `CONNECTOR_LAN_ADDRESS` is set. Viewing the secrets is admin-only and audited; the plan digest never includes them.
+
 ## 2026-12-16 · Claude · Keep Switch setup's syslog and SNMP on the site connector
 
 - Branch `claude/vxlan-evpn-wizards` · base `d1a9986` · tip is the commit adding this entry.

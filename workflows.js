@@ -76,6 +76,20 @@ const startWorkflow=(()=>{
     try{await navigator.clipboard.writeText(pre.textContent);button.lastChild.textContent='Copied'}
     catch{getSelection().selectAllChildren(pre);button.lastChild.textContent='Press Ctrl+C'}
   });
+  // Plans and history hold placeholders. An administrator's review fills in the site's generated
+  // SNMPv3 secrets from the syslog intake, which also delivers them to the connector.
+  async function fillSecrets(root,site){
+    const status=document.createElement('p');
+    status.className='guard-note';
+    root.querySelector('.vpc-risk').after(status);
+    try{
+      const cred=await api('sites/'+encodeURIComponent(site)+'/snmp');
+      if(!root.isConnected)return;
+      for(const pre of root.querySelectorAll('.cmd-code pre'))
+        pre.textContent=pre.textContent.replaceAll('<AUTH-SECRET>',cred.auth_password).replaceAll('<PRIV-SECRET>',cred.priv_password);
+      status.textContent=`SNMPv3 user ${cred.username} · SHA / AES-128 · created by Stratum and sent to the connector at ${cred.connectors.join(', ')} on its next check-in.`;
+    }catch(error){status.textContent='SNMP secrets unavailable: '+error.message}
+  }
   function diff(plan){
     return `<div class="vpc-risk">${esc(plan.risk)}</div>`+plan.devices.map(d=>{
       let commands='';
@@ -171,8 +185,7 @@ const startWorkflow=(()=>{
           `<div class="guard-fields">${input('l3vlan','L3 VNI VLAN',null,'',true)}${input('gateway','Anycast gateway IPv4 / prefix',null,'',true)}</div>`,
         edge:input('guard','Protection',['BPDU guard and edge port','Edge port only']),
         static:`<div class="guard-fields">${input('prefix','Destination · e.g. 10.40.0.0/16')}${input('nexthop','Next hop IPv4')}</div>`+input('vrf','VRF · optional',null,'',true)+input('label','Route name · optional',null,'',true),
-        setup:'<p>Syslog and SNMP go to this site\'s connector on the local network, never to the Stratum hub, so the hub needs no extra open ports. The site needs a paired connector.</p>'+
-          input('collector','Site connector LAN IPv4 · syslog and SNMP target')+
+        setup:'<p>Syslog and SNMP go to this site\'s connector on the local network, never to the Stratum hub, so the hub needs no extra open ports. Stratum uses the address the connector reports and creates the SNMPv3 user for you.</p>'+
           input('protocols','Neighbor discovery',['LLDP and CDP','LLDP only'])+
           input('snmp','SNMP',['SNMPv3 read-only','Skip SNMP'])+
           input('ntp','NTP servers · optional, comma separated',null,'',true)+
@@ -222,7 +235,7 @@ const startWorkflow=(()=>{
       rehearse();
       function rehearse(){
       const label=bootstrap?'Create site':'Approve rehearsal';
-      panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      const shown=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         await api('change-plans',{...x,approve:plan.digest});
         await sync();
@@ -234,7 +247,9 @@ const startWorkflow=(()=>{
           $('guide').close();$('site').value=x.site;navigate('discovered');discovery.newScan()
         });
         form.querySelector('#guide-pair').onclick=()=>manageConnectors(locations.find(s=>s.name===x.site))
-      }).querySelector('[data-back]').onclick=details
+      });
+      shown.querySelector('[data-back]').onclick=details;
+      if(kind==='setup'&&admin&&plan.intent.fields.snmp==='SNMPv3 read-only')fillSecrets(shown,plan.intent.site);
       }
     }
     scope()

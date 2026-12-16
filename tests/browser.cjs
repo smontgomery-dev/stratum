@@ -366,7 +366,6 @@ with tempfile.TemporaryDirectory() as folder:
     await page.selectOption('#guide [name=site]',{label:'Test lab'});
     await page.check('#guide [data-id="lab-nexus-1"] input');
     await page.click('#guide .primary');
-    await page.fill('#guide [name=collector]','192.0.2.10');
     await page.click('#guide .primary');
     // Test lab has no connector, and syslog and SNMP never go to the hub. Plan output is covered in test_workflows.
     await page.getByText(/Pair a connector here first/).waitFor();

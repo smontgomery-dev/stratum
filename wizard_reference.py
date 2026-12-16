@@ -880,8 +880,10 @@ def management(platform, m):
 # Switch setup for Stratum ----------------------------------------------------------------
 
 
-def setup_intent(fields):
-    collector = address(fields.get("collector", ""), "site connector address")
+def setup_intent(fields, collectors):
+    """collectors are the LAN addresses the site's connectors reported, preferred first."""
+    require(collectors, "No connector address is known for this site.")
+    collector = address(collectors[0], "site connector address")
     ntp = management_intent({"ntp": fields["ntp"]})["ntp"] if fields.get("ntp") else []
     require(
         fields.get("protocols") in ("LLDP and CDP", "LLDP only"),
@@ -894,6 +896,9 @@ def setup_intent(fields):
     vrf = token(fields["vrf"]) if fields.get("vrf") else ""
     return {
         "collector": collector,
+        "standby": [
+            str(address(a, "standby connector address")) for a in collectors[1:]
+        ],
         "ntp": ntp,
         "vrf": vrf,
         "cdp": fields["protocols"] == "LLDP and CDP",
@@ -901,7 +906,8 @@ def setup_intent(fields):
     }
 
 
-# The secrets stay on the switch. Stratum never stores or shows real values.
+# Plans keep placeholders so approvals and history never hold secrets. An administrator's
+# review fills them from GET /sites/{site}/snmp.
 AUTH, PRIV = "<AUTH-SECRET>", "<PRIV-SECRET>"
 
 
@@ -977,13 +983,19 @@ def setup(platform, s):
     if s["snmp"]:
         out += _snmp(platform, s["collector"], vrf, notes)
         notes.append(
-            f"Replace {AUTH} and {PRIV} with secrets of 8 or more characters before pasting. Stratum does not keep them."
+            "Stratum created this site's SNMPv3 user and delivers it to the connector at its next check-in. Administrators see the secrets in place of the placeholders."
         )
     if platform == "sonic":
         out.append("sudo config save -y")
     notes.append(
         "Clients come from the MAC and ARP tables Stratum already reads, matched to ports through LLDP. DHCP snooping is left off because a wrong trusted port stops DHCP."
     )
+    if s["standby"]:
+        notes.append(
+            "The standby connector at "
+            + ", ".join(s["standby"])
+            + " also holds the SNMP user. Add it as a second syslog and trap host if you want logs during failover."
+        )
     notes.append(
         f"Syslog and SNMP go only to the site connector at {s['collector']}. Allow UDP 514, UDP 161 and UDP 162 between the switch and the connector, never to the Stratum hub. The connector reaches the hub over its outbound TLS link."
     )

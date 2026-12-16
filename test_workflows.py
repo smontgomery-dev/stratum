@@ -199,14 +199,16 @@ def test_reference_wizards(client):
         assert reference.management(platform, reference.management_intent(mgmt))[0]
 
 
-def test_switch_setup(client):
+def test_switch_setup(client, monkeypatch):
+    from types import SimpleNamespace
+
+    import connector_address
     import wizard_reference as reference
 
     login(client)
     a = enroll(client)
     b = enroll(client, "nxos", name="other", address="192.0.2.21")
     fields = {
-        "collector": "192.0.2.10",
         "protocols": "LLDP and CDP",
         "snmp": "SNMPv3 read-only",
         "ntp": "",
@@ -220,9 +222,43 @@ def test_switch_setup(client):
     }
     # Without a connector at the site there is nowhere local to send syslog and SNMP.
     assert client.post("/change-plans", json=request).status_code == 422
+    # The form cannot name a target. The address comes from the connector.
+    typed = dict(request, fields=dict(fields, collector="203.0.113.9"))
+    assert client.post("/change-plans", json=typed).status_code == 422
     with db.engine.begin() as c:
         db.run(c, "INSERT INTO remote_sites(tenant,site) VALUES('default','sandbox')")
+        db.run(
+            c,
+            """INSERT INTO site_connectors(id,tenant,site,name,expires,session_id,priority)
+            VALUES('k1','default','sandbox','east',0,'live',100)""",
+        )
+    # Paired but not yet reporting an address: still refused.
+    assert client.post("/change-plans", json=request).status_code == 422
+    with db.engine.begin() as c:
+        site = {"id": "k1", "networks": "192.0.2.0/24"}
+        connector_address.record(c, site, {"lan": "198.51.100.4"})
+        assert connector_address.collectors(c, "default", "sandbox") == []
+        connector_address.record(c, site, {"lan": "192.0.2.10"})
+        assert connector_address.collectors(c, "default", "sandbox") == ["192.0.2.10"]
+
+    issued = []
+    intake = SimpleNamespace(
+        ensure_snmp=lambda c, t, s: (
+            issued.append((t, s))
+            or {
+                "username": "stratum",
+                "auth": "sha",
+                "priv": "aes",
+                "auth_password": "A" * 24,
+                "priv_password": "P" * 24,
+            }
+        )
+    )
+    monkeypatch.setattr(connector_address, "syslog_intake", None)
+    assert client.get("/sites/sandbox/snmp").status_code == 404
+    monkeypatch.setattr(connector_address, "syslog_intake", intake)
     plan = client.post("/change-plans", json=request).json()
+    assert issued == [("default", "sandbox")]
     lab, other = plan["devices"]
     assert lab["lines"] == [] and other["lines"] == []
     assert lab["reference"][:5] == [
@@ -237,13 +273,24 @@ def test_switch_setup(client):
     assert "snmp-server host 192.0.2.10 version 3 priv stratum" in lab["reference"]
     assert other["reference"][:3] == ["feature nxapi", "feature lldp", "cdp enable"]
     assert not any("ntp" in line for line in other["reference"])
+    # Plans and history keep placeholders. Only an administrator's read returns secrets.
     assert "<AUTH-SECRET>" in "\n".join(other["reference"])
-    bad = dict(request, fields=dict(fields, collector="10.0.0"))
-    assert client.post("/change-plans", json=bad).status_code == 422
+    assert "A" * 24 not in str(plan)
+    cred = client.get("/sites/sandbox/snmp").json()
+    assert cred["auth_password"] == "A" * 24 and cred["connectors"] == ["192.0.2.10"]
     approved = client.post("/change-plans", json=dict(request, approve=plan["digest"]))
     assert approved.json()["state"] == "rehearsed"
+    with db.engine.begin() as c:
+        assert db.run(
+            c, "SELECT 1 FROM audit WHERE action='SNMP credential viewed'"
+        ).first()
+    login(client, "viewer")
+    assert client.get("/sites/sandbox/snmp").status_code == 403
 
-    s = reference.setup_intent(dict(fields, ntp="192.0.2.123", vrf="mgmt"))
+    s = reference.setup_intent(
+        dict(fields, ntp="192.0.2.123", vrf="mgmt"), ["192.0.2.10", "192.0.2.11"]
+    )
+    assert s["standby"] == ["192.0.2.11"]
     for platform in (
         "iosxe",
         "ios",
@@ -260,5 +307,5 @@ def test_switch_setup(client):
         assert "192.0.2.10" in text and "192.0.2.123" in text, platform
         assert "lldp" in text.lower(), platform
         assert "<PRIV-SECRET>" in text, platform
-        assert notes, platform
+        assert any("192.0.2.11" in n for n in notes), platform
     assert reference.setup("unifi-device", s)[0] == []

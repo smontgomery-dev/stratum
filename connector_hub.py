@@ -15,6 +15,7 @@ from websockets.exceptions import ConnectionClosed
 
 import backups
 import connection_checks as checks
+import connector_address
 import connector_release
 import connector_updates
 import connectors
@@ -195,6 +196,8 @@ def exchange(identity, message):
             job = None if standby else claim(c, remote)
             if job:
                 jobs[kind] = job
+        # Switch setup aims syslog and SNMP at this address on the site network.
+        connector_address.record(c, remote, message)
         if remote["role"] != "shared":
             # Older site services ignore this key and keep working.
             jobs["role"] = remote["role"]

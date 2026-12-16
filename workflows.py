@@ -10,6 +10,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
+import connector_address
 import db
 import wizard_commands as commands
 import wizard_reference as reference
@@ -72,7 +73,7 @@ def build_preview(c, user, x):
         "edge": "guard",
         "static": "prefix nexthop vrf label",
         "management": "ntp syslog vrf",
-        "setup": "collector ntp vrf protocols snmp",
+        "setup": "ntp vrf protocols snmp",
     }[k].split()
     check(
         all(
@@ -170,6 +171,7 @@ def build_preview(c, user, x):
                 )
             except ValueError:
                 raise HTTPException(422, "Use IPv4/prefix") from None
+        collectors = []
         if k == "setup":
             # Syslog and SNMP stay on the site network. The hub opens no extra ports.
             check(
@@ -181,12 +183,21 @@ def build_preview(c, user, x):
                 ).first(),
                 "Switch setup points syslog and SNMP at this site's connector. Pair a connector here first.",
             )
+            # The address comes from the connector itself, never from the form.
+            collectors = connector_address.collectors(c, user["tenant"], x.site)
+            check(
+                collectors,
+                "No connector at this site has reported its LAN address yet. Update it to this release and let it reconnect.",
+            )
+            if f.get("snmp") == "SNMPv3 read-only":
+                # Created once per site; the syslog intake delivers it to the connectors.
+                connector_address.snmp(c, user["tenant"], x.site)
         speeds: set[str] = set()
         shared = {
             "vxlan": lambda: reference.vxlan_intent(f, len(targets)),
             "static": lambda: reference.route_intent(f),
             "management": lambda: reference.management_intent(f),
-            "setup": lambda: reference.setup_intent(f),
+            "setup": lambda: reference.setup_intent(f, collectors),
         }.get(k, dict)()
         for index, (uid, r) in enumerate(targets.items()):
             d = json.loads(r.latest or "{}")
