@@ -107,6 +107,8 @@ if __name__ == "__main__":
             with Image.open(folder / (name + ".ico")) as resource:
                 assert resource.ico.sizes() == {(n, n) for n in site_icons.SIZES}
     verify_menu()
+    # The guided setup imports the site modules from the repository root.
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
     import site_setup
 
     assert site_setup.PAGES[0] == "Welcome" and site_setup.PAGES[-1] == "Finish"
