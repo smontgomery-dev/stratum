@@ -12,6 +12,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       CONNECTOR_HOST: ${CONNECTOR_HOST:?Set the hub DNS name}
+      # Host LAN address that switches reach for syslog and SNMP. Optional on host networking.
+      CONNECTOR_LAN_ADDRESS: ${CONNECTOR_LAN_ADDRESS:-}
       CONNECTOR_TLS: /site-tls
       # tunnel when the hub is behind Cloudflare Tunnel (written by install.sh).
       CONNECTOR_TRANSPORT: ${CONNECTOR_TRANSPORT:-tls}

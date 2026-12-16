@@ -2,7 +2,7 @@ FROM python:3.12-slim
 WORKDIR /srv
 COPY requirements.txt requirements-connector.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state && chown stratum /state
-COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py ./
+COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
 COPY compliance.py firmware.py alerts.py backups.py config_reader.py unifi_members.py ./
 COPY workflows.js workflows.css workflows.py commands.js ./
 COPY events.py syslog_intake.py syslog.js site_receiver.py snmp_trap.py ./

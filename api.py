@@ -21,6 +21,7 @@ import backups
 import changeguard
 import compliance
 import connection_checks
+import connector_address
 import connector_updates
 import connectors
 import discovery_scans
@@ -38,7 +39,7 @@ import updates
 import vpc
 import workflows
 from db import digest, engine, init, now, run, vault
-from tenancy import Member, Organization, Site, audit, log, scope
+from tenancy import Member, Organization, Site, audit, log, require_admin, scope
 
 
 def prepare_tunnel():
@@ -1569,6 +1570,29 @@ def guard_plan(data: workflows.Intent, user: ScopedUser):
 @app.get("/change-plans")
 def past_plans(user: ScopedUser):
     return workflows.history(user)
+
+
+@app.get("/sites/{site}/snmp")
+def snmp_credential(site: str, user: ScopedUser):
+    # Administrators read the generated SNMPv3 secrets to paste into Switch setup. Each read is audited.
+    require_admin(user)
+    if user["scope"] and user["scope"] != site:
+        raise HTTPException(404, "Site unavailable")
+    with engine.begin() as c:
+        if not run(
+            c,
+            "SELECT 1 FROM remote_sites WHERE tenant=:t AND site=:s",
+            t=user["tenant"],
+            s=site,
+        ).first():
+            raise HTTPException(404, "Site has no connector")
+        cred = connector_address.snmp(c, user["tenant"], site)
+        if not cred:
+            raise HTTPException(404, "SNMP delivery needs the syslog intake release")
+        audit(c, user, "SNMP credential viewed", cred["username"], site)
+        return dict(
+            cred, connectors=connector_address.collectors(c, user["tenant"], site)
+        )
 
 
 @app.get("/devices/{uid}/backups")

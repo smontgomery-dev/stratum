@@ -45,24 +45,56 @@ const startWorkflow=(()=>{
     vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
     wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers or UniFi consoles.'],
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
-    neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.'],
+    setup:['switch','Switch setup for Stratum','Turn on the API, LLDP, syslog, NTP and optional SNMP so every dashboard view fills in. All vendors.'],
+    // Replaced by Switch setup. Kept so earlier approvals keep their title.
+    neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.',true],
     lacp:['switch','Port-channel / LACP','Check member links and plan both ends of a bundle.'],
     firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
     restart:['power','Restart device','Plan a restart and the checks that confirm recovery.'],
     poe:['plug','PoE power-cycle','Power-cycle PoE ports to reboot access points, cameras or phones.'],
-    bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.']
+    bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.'],
+    vxlan:['topology','VXLAN / EVPN','Stretch a VLAN over a routed fabric with a VNI, EVPN and an optional anycast gateway.'],
+    edge:['shield','Edge port protection','Mark access ports as edge ports and add BPDU guard against loops.'],
+    static:['routing','Static route','Add one route on several switches, in the global table or a VRF.'],
+    management:['sync','NTP and syslog','Point switches at the same time and log servers.']
   };
-  for(const [kind,[glyph,title,summary]] of Object.entries(catalog)){
+  // These wizards plan and explain. The operator applies the configuration by hand.
+  const referenceKinds=['vxlan','edge','static','management','setup'];
+  for(const [kind,[glyph,title,summary,retired]] of Object.entries(catalog)){
+    if(retired)continue;
     const b=document.createElement('button');
     b.innerHTML=icon(glyph)+'<b>'+title+'</b><span>'+summary+'</span>';
     b.dataset.workflow=kind;
     b.onclick=()=>start(kind);
     $('wizard-grid').append(b);
   }
+  // Copy a reference plan's configuration from the wizard or from Recent approvals.
+  for(const zone of [$('guide-form'),$('plan-history')])zone.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-copy-plan]');
+    if(!button)return;
+    const pre=button.parentElement.querySelector('pre');
+    try{await navigator.clipboard.writeText(pre.textContent);button.lastChild.textContent='Copied'}
+    catch{getSelection().selectAllChildren(pre);button.lastChild.textContent='Press Ctrl+C'}
+  });
+  // Plans and history hold placeholders. An administrator's review fills in the site's generated
+  // SNMPv3 secrets from the syslog intake, which also delivers them to the connector.
+  async function fillSecrets(root,site){
+    const status=document.createElement('p');
+    status.className='guard-note';
+    root.querySelector('.vpc-risk').after(status);
+    try{
+      const cred=await api('sites/'+encodeURIComponent(site)+'/snmp');
+      if(!root.isConnected)return;
+      for(const pre of root.querySelectorAll('.cmd-code pre'))
+        pre.textContent=pre.textContent.replaceAll('<AUTH-SECRET>',cred.auth_password).replaceAll('<PRIV-SECRET>',cred.priv_password);
+      status.textContent=`SNMPv3 user ${cred.username} · SHA / AES-128 · created by Stratum and sent to the connector at ${cred.connectors.join(', ')} on its next check-in.`;
+    }catch(error){status.textContent='SNMP secrets unavailable: '+error.message}
+  }
   function diff(plan){
     return `<div class="vpc-risk">${esc(plan.risk)}</div>`+plan.devices.map(d=>{
       let commands='';
       const bgp=d.bgp;
+      if(d.reference)return `<article><b>${esc(d.name)} · ${esc(platforms[d.platform]||d.platform)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${d.reference.length?`<details open><summary>Configuration to apply by hand</summary><div class="cmd-code"><pre>${esc(d.reference.join('\n'))}</pre><button type="button" class="cmd-copy" data-copy-plan="${esc(d.id)}">${icon('copy')}Copy</button></div></details>`:''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}<span>Rollback · ${esc(d.rollback)}</span></article>`;
       if(d.lines?.length)commands=d.lines.join('\n');
       else if(plan.intent.kind==='neighbors'){
         const ports=plan.intent.members[d.id];
@@ -109,7 +141,7 @@ const startWorkflow=(()=>{
         const rows=devices.filter(d=>d.site===form.elements.site.value&&(kind==='firmware'||kind==='restart'||isController(d)===(kind==='wireless'))&&(!preset.platform||d.platform===preset.platform));
         $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
           `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
-          ${['profile','lacp','neighbors','vlan','poe'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='poe'?'PoE ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
+          ${['profile','lacp','neighbors','vlan','poe','edge'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='poe'?'PoE ports':kind==='edge'?'Access ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
       }
       if(kind==='routing'){
         const help=()=>{
@@ -141,7 +173,24 @@ const startWorkflow=(()=>{
         firmware:input('version','Target version')+input('batch','Devices per wave',null,'1'),
         bootstrap:input('location','Location',null,'',true)+input('networks','Site subnets · comma separated'),
         restart:input('reason','Reason'),
-        poe:input('reason','Reason')
+        poe:input('reason','Reason'),
+        vxlan:`<p>Select the leaf switches that act as VTEPs. Spines and route reflectors keep their own configuration. Switches take VTEP addresses in the order listed: ${names.join(', ')}.</p>`+
+          input('stage','Fabric',['Add segment','New fabric'])+
+          `<div class="guard-fields">${input('vlan','VLAN ID · 1–4094')}${input('vni','VNI · e.g. 10100')}</div>`+
+          input('name','VLAN name · optional',null,'',true)+
+          `<div class="guard-fields">${input('asn','Overlay AS number')}${input('loopbacks','VTEP loopback range · e.g. 10.255.0.0/24')}</div>`+
+          input('peers','Overlay peers · route reflector loopbacks, comma separated · new fabric only',null,'',true)+
+          '<p>Routing between segments · optional</p>'+
+          `<div class="guard-fields">${input('vrf','Tenant VRF',null,'',true)}${input('l3vni','L3 VNI',null,'',true)}</div>`+
+          `<div class="guard-fields">${input('l3vlan','L3 VNI VLAN',null,'',true)}${input('gateway','Anycast gateway IPv4 / prefix',null,'',true)}</div>`,
+        edge:input('guard','Protection',['BPDU guard and edge port','Edge port only']),
+        static:`<div class="guard-fields">${input('prefix','Destination · e.g. 10.40.0.0/16')}${input('nexthop','Next hop IPv4')}</div>`+input('vrf','VRF · optional',null,'',true)+input('label','Route name · optional',null,'',true),
+        setup:'<p>Syslog and SNMP go to this site\'s connector on the local network, never to the Stratum hub, so the hub needs no extra open ports. Stratum uses the address the connector reports and creates the SNMPv3 user for you.</p>'+
+          input('protocols','Neighbor discovery',['LLDP and CDP','LLDP only'])+
+          input('snmp','SNMP',['SNMPv3 read-only','Skip SNMP'])+
+          input('ntp','NTP servers · optional, comma separated',null,'',true)+
+          input('vrf','Management VRF · optional',null,'',true),
+        management:input('ntp','NTP servers · up to three, comma separated')+input('syslog','Syslog server · optional',null,'',true)+input('vrf','Management VRF · optional',null,'',true)
       };
       panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{
         x.fields=kind==='routing'?{...values,mode}:values;
@@ -165,7 +214,8 @@ const startWorkflow=(()=>{
         <pre>${esc(data)}</pre></details>`;
     }
     function review(plan){
-      if(!bootstrap&&admin&&!plan.apply_blocked){
+      const manual=referenceKinds.includes(kind);
+      if(!bootstrap&&admin&&!plan.apply_blocked&&!manual){
         const nx=plan.devices.some(d=>d.platform==='nxos');
         const f=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+
           `<div class="guard-peer"><b>60-second automatic rollback</b>
@@ -185,7 +235,7 @@ const startWorkflow=(()=>{
       rehearse();
       function rehearse(){
       const label=bootstrap?'Create site':'Approve rehearsal';
-      panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      const shown=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         await api('change-plans',{...x,approve:plan.digest});
         await sync();
@@ -197,7 +247,9 @@ const startWorkflow=(()=>{
           $('guide').close();$('site').value=x.site;navigate('discovered');discovery.newScan()
         });
         form.querySelector('#guide-pair').onclick=()=>manageConnectors(locations.find(s=>s.name===x.site))
-      }).querySelector('[data-back]').onclick=details
+      });
+      shown.querySelector('[data-back]').onclick=details;
+      if(kind==='setup'&&admin&&plan.intent.fields.snmp==='SNMPv3 read-only')fillSecrets(shown,plan.intent.site);
       }
     }
     scope()

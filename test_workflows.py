@@ -92,3 +92,225 @@ def test_wireless_and_site_onboarding(client):
     )
     assert any(s["name"] == "Branch" for s in client.get("/inventory").json()["sites"])
     assert client.post("/change-plans", json=site).status_code == 422
+
+
+def test_reference_wizards(client):
+    import wizard_reference as reference
+
+    login(client)
+    a = enroll(client)
+    b = enroll(client, "nxos", name="other", address="192.0.2.21")
+
+    def send(k, fields, members, **kw):
+        return client.post(
+            "/change-plans",
+            json=dict(site="sandbox", kind=k, fields=fields, members=members, **kw),
+        )
+
+    fabric = {
+        "stage": "New fabric",
+        "vlan": "100",
+        "vni": "10100",
+        "name": "users",
+        "asn": "65000",
+        "loopbacks": "10.255.0.0/24",
+        "peers": "10.255.255.1, 10.255.255.2",
+        "vrf": "TENANT",
+        "l3vni": "50000",
+        "l3vlan": "3000",
+        "gateway": "10.1.100.1/24",
+    }
+    plan = send("vxlan", fabric, {a: [], b: []}).json()
+    lab, other = plan["devices"]
+    # Reference plans never carry ChangeGuard lines.
+    assert lab["lines"] == [] and other["lines"] == []
+    assert "VTEP 10.255.0.1" in lab["after"] and "VTEP 10.255.0.2" in other["after"]
+    assert " member vni 10100 ingress-replication" in lab["reference"]
+    assert "fabric forwarding anycast-gateway-mac 0200.0000.0101" in other["reference"]
+    assert " member vni 50000 associate-vrf" in other["reference"]
+    assert any("Underlay first" in n for n in lab["notes"])
+    assert (
+        send("vxlan", fabric, {a: [], b: []}, approve=plan["digest"]).json()["state"]
+        == "rehearsed"
+    )
+    for bad in (
+        dict(fabric, vrf="", l3vni="", l3vlan=""),  # gateway without a VRF
+        dict(fabric, stage="Add segment"),  # peers only on a new fabric
+        dict(fabric, peers="10.255.0.2"),  # a VTEP cannot be its own overlay peer
+        dict(fabric, l3vni="10100"),
+        dict(fabric, asn="4200000000", vni="70000"),
+        dict(fabric, loopbacks="10.255.0.0/32"),
+    ):
+        assert send("vxlan", bad, {a: [], b: []}).status_code == 422
+    segment = dict(fabric, stage="Add segment", peers="")
+    seg = send("vxlan", segment, {a: []}).json()["devices"][0]
+    assert "interface Loopback1" not in seg["reference"]
+
+    assert send("edge", {"guard": "Edge port only"}, {a: ["Gi2"]}).status_code == 422
+    edge = send("edge", {"guard": "BPDU guard and edge port"}, {a: ["Gi1"]}).json()
+    assert edge["devices"][0]["reference"] == [
+        "interface Gi1",
+        " spanning-tree portfast",
+        " spanning-tree bpduguard enable",
+    ]
+
+    route = {
+        "prefix": "10.40.0.0/16",
+        "nexthop": "192.0.2.254",
+        "vrf": "",
+        "label": "branch",
+    }
+    plan = send("static", route, {a: [], b: []}).json()
+    assert plan["devices"][0]["reference"] == [
+        "ip route 10.40.0.0 255.255.0.0 192.0.2.254 name branch"
+    ]
+    assert plan["devices"][1]["reference"] == [
+        "ip route 10.40.0.0/16 192.0.2.254 name branch"
+    ]
+    assert send("static", dict(route, nexthop="10.40.1.1"), {a: []}).status_code == 422
+
+    mgmt = {
+        "ntp": "192.0.2.123,192.0.2.124",
+        "syslog": "192.0.2.50",
+        "vrf": "management",
+    }
+    plan = send("management", mgmt, {b: []}).json()
+    assert plan["devices"][0]["reference"] == [
+        "ntp server 192.0.2.123 use-vrf management",
+        "ntp server 192.0.2.124 use-vrf management",
+        "logging server 192.0.2.50 6 use-vrf management",
+        "logging origin-id hostname",
+    ]
+    assert send("management", dict(mgmt, ntp=""), {b: []}).status_code == 422
+
+    # Every platform answers: configuration where it runs EVPN, a reason where it does not.
+    p = reference.vxlan_intent(fabric, 1)
+    for platform in ("nxos", "eos", "iosxe", "junos", "os10", "aoscx", "sonic"):
+        lines, _notes = reference.vxlan(platform, p, 0)
+        assert lines and all(line.isprintable() for line in lines), platform
+        assert "10100" in "\n".join(lines), platform
+    for platform in ("ios", "aoss", "unifi-device"):
+        assert reference.vxlan(platform, p, 0)[0] == []
+    for platform in ("iosxe", "ios", "nxos", "eos", "os10", "aoscx", "aoss", "junos"):
+        assert reference.edge(platform, ["1/1/1"], "BPDU guard and edge port")[0]
+        assert reference.static(platform, reference.route_intent(dict(route, vrf="")))[
+            0
+        ]
+        assert reference.management(platform, reference.management_intent(mgmt))[0]
+
+
+def test_switch_setup(client, monkeypatch):
+    from types import SimpleNamespace
+
+    import connector_address
+    import wizard_reference as reference
+
+    login(client)
+    a = enroll(client)
+    b = enroll(client, "nxos", name="other", address="192.0.2.21")
+    fields = {
+        "protocols": "LLDP and CDP",
+        "snmp": "SNMPv3 read-only",
+        "ntp": "",
+        "vrf": "",
+    }
+    request = {
+        "site": "sandbox",
+        "kind": "setup",
+        "fields": fields,
+        "members": {a: [], b: []},
+    }
+    # Without a connector at the site there is nowhere local to send syslog and SNMP.
+    assert client.post("/change-plans", json=request).status_code == 422
+    # The form cannot name a target. The address comes from the connector.
+    typed = dict(request, fields=dict(fields, collector="203.0.113.9"))
+    assert client.post("/change-plans", json=typed).status_code == 422
+    with db.engine.begin() as c:
+        db.run(c, "INSERT INTO remote_sites(tenant,site) VALUES('default','sandbox')")
+        db.run(
+            c,
+            """INSERT INTO site_connectors(id,tenant,site,name,expires,session_id,priority)
+            VALUES('k1','default','sandbox','east',0,'live',100)""",
+        )
+    # Paired but not yet reporting an address: still refused.
+    assert client.post("/change-plans", json=request).status_code == 422
+    with db.engine.begin() as c:
+        site = {"id": "k1", "networks": "192.0.2.0/24"}
+        connector_address.record(c, site, {"lan": "198.51.100.4"})
+        assert connector_address.collectors(c, "default", "sandbox") == []
+        connector_address.record(c, site, {"lan": "192.0.2.10"})
+        assert connector_address.collectors(c, "default", "sandbox") == ["192.0.2.10"]
+
+    issued = []
+    intake = SimpleNamespace(
+        ensure_snmp=lambda c, t, s: (
+            issued.append((t, s))
+            or {
+                "username": "stratum",
+                "auth": "sha",
+                "priv": "aes",
+                "auth_password": "A" * 24,
+                "priv_password": "P" * 24,
+            }
+        )
+    )
+    monkeypatch.setattr(connector_address, "syslog_intake", None)
+    assert client.get("/sites/sandbox/snmp").status_code == 404
+    monkeypatch.setattr(connector_address, "syslog_intake", intake)
+    plan = client.post("/change-plans", json=request).json()
+    assert issued == [("default", "sandbox")]
+    lab, other = plan["devices"]
+    assert lab["lines"] == [] and other["lines"] == []
+    assert lab["reference"][:5] == [
+        "ip http secure-server",
+        "ip http authentication local",
+        "restconf",
+        "lldp run",
+        "cdp run",
+    ]
+    assert "logging host 192.0.2.10" in lab["reference"]
+    assert " permit host 192.0.2.10" in lab["reference"]
+    assert "snmp-server host 192.0.2.10 version 3 priv stratum" in lab["reference"]
+    assert other["reference"][:3] == ["feature nxapi", "feature lldp", "cdp enable"]
+    assert not any("ntp" in line for line in other["reference"])
+    # Plans and history keep placeholders. Only an administrator's read returns secrets.
+    assert "<AUTH-SECRET>" in "\n".join(other["reference"])
+    assert "A" * 24 not in str(plan)
+    cred = client.get("/sites/sandbox/snmp").json()
+    assert cred["auth_password"] == "A" * 24 and cred["connectors"] == ["192.0.2.10"]
+    approved = client.post("/change-plans", json=dict(request, approve=plan["digest"]))
+    assert approved.json()["state"] == "rehearsed"
+    with db.engine.begin() as c:
+        assert db.run(
+            c, "SELECT 1 FROM audit WHERE action='SNMP credential viewed'"
+        ).first()
+    custom = SimpleNamespace(
+        ensure_snmp=lambda c, t, s: dict(intake.ensure_snmp(c, t, s), auth="sha256")
+    )
+    monkeypatch.setattr(connector_address, "syslog_intake", custom)
+    assert client.post("/change-plans", json=request).status_code == 422
+    login(client, "viewer")
+    assert client.get("/sites/sandbox/snmp").status_code == 403
+
+    s = reference.setup_intent(
+        dict(fields, ntp="192.0.2.123", vrf="mgmt"), ["192.0.2.10", "192.0.2.11"]
+    )
+    assert s["standby"] == ["192.0.2.11"]
+    for platform in (
+        "iosxe",
+        "ios",
+        "nxos",
+        "eos",
+        "junos",
+        "os10",
+        "aoscx",
+        "aoss",
+        "sonic",
+    ):
+        lines, notes = reference.setup(platform, s)
+        text = "\n".join(lines)
+        assert "192.0.2.10" in text and "192.0.2.123" in text, platform
+        assert "lldp" in text.lower(), platform
+        assert "<PRIV-SECRET>" in text, platform
+        assert any("192.0.2.11" in n for n in notes), platform
+    assert reference.setup("unifi-device", s)[0] == []

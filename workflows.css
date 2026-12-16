@@ -108,3 +108,5 @@
   .cmd-search{max-width:none;flex-basis:100%}
   .cmd-grid{grid-template-columns:1fr}
 }
+.guard-note{color:#b9c2cf;font-size:12px;line-height:1.6;margin:8px 0;padding-left:10px;border-left:2px solid #3a4350}
+#guide .cmd-code pre{padding-right:82px;white-space:pre-wrap;overflow-wrap:anywhere}
