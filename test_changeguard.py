@@ -1,0 +1,328 @@
+"""No device network I/O. A fake terminal owns its own 60-second rollback clock."""
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import pytest
+
+import changeguard as guard
+import db
+import guard_worker as worker
+from test_app import login
+from test_workflows import enroll
+
+
+class Switch:
+    baseline = "version 17.12\nhostname fixture\narchive\n path flash:rollback\ninterface Vlan12\n ip address 192.0.2.1 255.255.255.252\nroute-map FROM_FW permit 10\nroute-map TO_FW permit 10\n"
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.running = self.baseline
+        self.end = 0
+        self.commands = []
+        self.stdin = self.stdout = self
+        self.established = True
+
+    @asynccontextmanager
+    async def connect(self, address, **kwargs):
+        assert address == "192.0.2.20" and kwargs["known_hosts"]
+        yield self
+
+    @asynccontextmanager
+    async def create_process(self, **kwargs):
+        self.out = "fixture#"
+        yield self
+
+    async def read(self, n):
+        return self.out
+
+    async def drain(self):
+        pass
+
+    def write(self, line):
+        cmd = line.strip()
+        self.commands.append(cmd)
+        self.out = "fixture(config)#"
+        if cmd == worker.XE_START:
+            self.end = self.clock[0] + 60
+        elif cmd == "end":
+            self.out = "fixture#"
+        elif cmd != "exit":
+            assert self.end > self.clock[0]
+            self.running += cmd + "\n"
+
+    async def run(self, cmd, **kwargs):
+        self.commands.append(cmd)
+        if self.end and self.clock[0] >= self.end:
+            self.running = self.baseline
+            self.end = 0
+        if cmd == worker.RUN:
+            output = self.running
+        elif cmd == worker.XE_TIMER:
+            output = (
+                "Timer type: absolute timer\nTimer value: 1 min\nUser: lab"
+                if self.end
+                else "No Rollback Confirmed Change pending"
+            )
+        elif cmd == worker.XE_COMMIT:
+            assert self.end > self.clock[0]
+            self.end = 0
+            output = ""
+        elif cmd == "show ip bgp summary":
+            output = "192.0.2.2 4 65002 3 5 2 0 0 00:00:30 " + (
+                "0" if self.established else "Idle"
+            )
+        else:
+            raise AssertionError(cmd)
+        return SimpleNamespace(stdout=output, stderr="")
+
+
+def request(ids):
+    return {
+        "kind": "routing",
+        "site": "sandbox",
+        "members": {i: [] for i in ids},
+        "fields": {
+            "mode": "External peer",
+            "label": "Palo Alto",
+            "local": "192.0.2.1/30",
+            "asn": "65001",
+            "peer": "192.0.2.2",
+            "remote_as": "65002",
+            "import": "FROM_FW",
+            "export": "TO_FW",
+        },
+    }
+
+
+@pytest.fixture
+def lab(client, monkeypatch, tmp_path):
+    login(client)
+    clock = [db.now()]
+    monkeypatch.setattr(worker, "now", lambda: clock[0])
+    monkeypatch.setattr(guard, "now", lambda: clock[0])
+    monkeypatch.setenv("STRATUM_CHANGEGUARD", "1")
+    i = enroll(client)
+    with db.engine.begin() as c:
+        config = json.loads(db.run(c, "SELECT latest FROM devices").scalar())
+        config["serial"] = "SIM-1"
+        db.run(c, "UPDATE devices SET latest=:l", l=json.dumps(config))
+    pin = tmp_path / "known_hosts"
+    pin.write_text("fixture")
+    grants = {
+        i: {
+            "actor": "admin",
+            "site": "sandbox",
+            "tenant": "default",
+            "platform": "iosxe",
+            "address": "192.0.2.20",
+            "username": "lab",
+            "password": "unused",
+            "known_hosts": str(pin),
+            "from": clock[0] - 10,
+            "until": clock[0] + 300,
+            "workflows": ["routing"],
+            "serial": "SIM-1",
+            "release": "17.12",
+        }
+    }
+    return i, clock, grants, Switch(clock)
+
+
+def queue(client, uid):
+    x = request([uid])
+    plan = client.post("/change-plans", json=x).json()
+    assert not plan["apply_blocked"] and "Palo Alto" in plan["devices"][0]["after"]
+    result = client.post("/changeguard", json=dict(x, approve=plan["digest"]))
+    assert result.is_success, result.text
+    return "/changeguard/" + result.json()["id"]
+
+
+def process(grants, sw):
+    job = worker.reserve()
+    assert job
+    asyncio.run(worker.operate(job, grants, sw.connect))
+
+
+@pytest.mark.parametrize("action", ["confirm", "timeout", "rollback", "idle", "lost"])
+def test_lifecycle(lab, client, action):
+    uid, clock, grants, sw = lab
+    path = queue(client, uid)
+    process(grants, sw)
+    job = client.get(path).json()
+    assert job["state"] == "pending" and job["deadline"] == clock[0] + 60
+    assert sw.commands.index(worker.XE_START) < sw.commands.index("router bgp 65001")
+    assert "neighbor 192.0.2.2 peer-group ST192_0_2_2" in sw.running
+    assert (
+        client.post(f"/devices/{uid}/site", json={"name": "other"}).status_code == 409
+    )
+    if action in ("confirm", "idle"):
+        sw.established = action == "confirm"
+        assert client.post(path + "/confirm", json={}).is_success
+        process(grants, sw)
+        if action == "confirm":
+            assert client.get(path).json()["state"] == "confirmed"
+            assert sw.end == 0 and worker.XE_COMMIT in sw.commands
+            return
+    if action == "rollback":
+        assert client.post(path + "/rollback", json={}).is_success
+    clock[0] += 61
+    assert client.post(path + "/confirm", json={}).status_code == 409
+    assert client.get(path).json()["state"] == "reverting"
+    clock[0] += 32
+    if action == "lost":
+        sw.baseline = "version 17.12\nunknown change"
+    process(grants, sw)
+    assert worker.XE_COMMIT not in sw.commands
+    assert client.get(path).json()["state"] == (
+        "uncertain" if action == "lost" else "rolled_back"
+    )
+    with db.engine.connect() as c:
+        assert bool(db.run(c, "SELECT 1 FROM guard_locks").first()) == (
+            action == "lost"
+        )
+
+
+def test_pair_and_scope(client, lab, monkeypatch):
+    uid, _clock, _grants, sw = lab
+    second = enroll(client, name="second", address="192.0.2.21")
+    x = request([uid, second])
+    x["fields"].update(mode="Two switches", second_import="IN", second_export="OUT")
+    plan = client.post("/change-plans", json=x).json()
+    a, b = plan["devices"]
+    assert (
+        a["bgp"]["source"] == b["bgp"]["neighbor"]
+        and a["bgp"]["asn"] == b["bgp"]["remote_as"]
+    )
+    for k, v in [
+        ("peer", "192.0.2.1"),
+        ("asn", "0"),
+        ("export", "OK;end"),
+        ("peer", "198.51.100.1"),
+    ]:
+        assert (
+            client.post(
+                "/change-plans", json=dict(x, fields={**x["fields"], k: v})
+            ).status_code
+            == 422
+        )
+    approved = dict(x, approve=plan["digest"])
+    monkeypatch.delenv("STRATUM_CHANGEGUARD")
+    assert client.post("/changeguard", json=approved).status_code == 403
+    monkeypatch.setenv("STRATUM_CHANGEGUARD", "1")
+    assert (
+        client.post("/changeguard", json=dict(approved, approve="fake")).status_code
+        == 409
+    )
+    path = queue(client, uid)
+    assert client.post("/changeguard", json=approved).status_code == 409
+    login(client, "viewer")
+    assert client.get(path).status_code == 403
+    assert client.post(path + "/confirm", json={}).status_code == 403
+    login(client)
+    process({}, sw)
+    assert client.get(path).json()["state"] == "rejected" and not sw.commands
+
+
+def test_nexus_candidate_and_recovery(client, lab):
+    uid, clock, grants, sw = lab
+    before = "version 10.3(4)\nhostname switch\n"
+    candidate = before + "feature lldp\n"
+    with db.engine.begin() as c:
+        sample = json.loads(db.run(c, "SELECT latest FROM devices").scalar())
+        sample.update(model="N9K-C93180YC-EX", release="10.3(4)")
+        db.run(c, "UPDATE devices SET platform='nxos',latest=:p", p=json.dumps(sample))
+    grants[uid].update(
+        platform="nxos",
+        release="10.3(4)",
+        workflows=["neighbors"],
+        candidate=worker.fingerprint(candidate),
+        baseline=worker.fingerprint(before),
+    )
+    sw.running = before
+
+    async def run(cmd, **kw):
+        sw.commands.append(cmd)
+        if cmd == worker.NX_FILE:
+            out = candidate
+        elif cmd == worker.RUN:
+            out = sw.running
+        elif cmd == worker.NX_START:
+            sw.running = candidate
+            out = "Success"
+        elif cmd == worker.NX_TIMER:
+            out = (
+                "File: stratum-guard.cfg\nStatus: Success\nCommit timer status: active"
+                if sw.running == candidate
+                else "Commit timer status: inactive"
+            )
+        else:
+            raise AssertionError(cmd)
+        return SimpleNamespace(stdout=out, stderr="")
+
+    sw.run = run
+    req = {
+        "kind": "neighbors",
+        "members": {uid: []},
+        "fields": {"protocols": "LLDP"},
+        "site": "sandbox",
+    }
+    req["approve"] = client.post("/change-plans", json=req).json()["digest"]
+    path = "/changeguard/" + client.post("/changeguard", json=req).json()["id"]
+    process(grants, sw)
+    assert (
+        worker.NX_START in sw.commands and client.get(path).json()["state"] == "pending"
+    )
+    clock[0] += 93
+    sw.running = before
+    process(grants, sw)
+    assert client.get(path).json()["state"] == "rolled_back"
+    assert worker.NX_COMMIT not in sw.commands
+
+
+def test_stale_or_duplicate_approval(client, lab):
+    uid, clock, _grants, _sw = lab
+    req = request([uid])
+    plan = client.post("/change-plans", json=req).json()
+    req["approve"] = plan["digest"]
+    assert client.post("/changeguard", json=req).is_success
+    assert client.post("/changeguard", json=req).status_code == 409
+    clock[0] += 31
+    assert worker.reserve() is None
+    assert client.post("/changeguard", json=req).status_code == 409
+    with db.engine.begin() as c:
+        assert db.run(c, "SELECT count(*) FROM guard_locks").scalar() == 0
+        db.run(c, "UPDATE devices SET address='192.0.2.75'")
+    assert client.post("/changeguard", json=req).status_code == 409
+
+
+def test_pair_blocks_every_write_if_second_map_is_missing(client, lab):
+    uid, clock, grants, first = lab
+    second = Switch(clock)
+    other = enroll(client, name="second", address="192.0.2.21")
+    with db.engine.begin() as c:
+        config = json.loads(
+            db.run(c, "SELECT latest FROM devices WHERE id=:i", i=other).scalar()
+        )
+        config["serial"] = "SIM-2"
+        db.run(
+            c, "UPDATE devices SET latest=:l WHERE id=:i", l=json.dumps(config), i=other
+        )
+    grants[other] = {**grants[uid], "serial": "SIM-2", "address": "192.0.2.21"}
+    second.running = second.running.replace("192.0.2.1 ", "192.0.2.2 ")
+    req = request([uid, other])
+    req["fields"].update(
+        mode="Two switches", second_import="MISSING", second_export="TO_FW"
+    )
+    req["approve"] = client.post("/change-plans", json=req).json()["digest"]
+    path = "/changeguard/" + client.post("/changeguard", json=req).json()["id"]
+
+    @asynccontextmanager
+    async def connect(address, **kwargs):
+        yield first if address == "192.0.2.20" else second
+
+    asyncio.run(worker.operate(worker.reserve(), grants, connect))
+    assert client.get(path).json()["state"] == "rejected"
+    assert worker.XE_START not in first.commands + second.commands

@@ -7,6 +7,7 @@ __pycache__/
 .venv/
 trust/
 console-secrets/
+guard-secrets/
 connector-secrets/
 dist/stratum-site-connector.zip
 dist/Stratum-Site-Connector-x64.msi

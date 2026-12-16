@@ -7,6 +7,8 @@ Development preview with monitoring-only defaults for switches and Cisco Catalys
 
 ## Operations
 
+[ChangeGuard and routing](docs/changeguard.md) covers the optional deployment worker, 60-second rollback, supported Cisco platforms and BGP peering with a switch or upstream firewall. See migration 025. Run `python handoff.py` after fetching to review the newest agent notes and migration numbers.
+
 See [Wizards, backup history, alert delivery and discovery profiles](docs/operations.md) for the workflows, credential handling and supported reads in migrations 015–020. Upgrade workers and remote connectors together. Admins can compare backups, manage firmware targets and check site templates. Device writes remain disabled by default.
 
 ## Preview the console

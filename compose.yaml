@@ -12,6 +12,7 @@ services:
     ports: ["${STRATUM_LISTEN:-127.0.0.1}:${STRATUM_PORT:-8000}:8000"]
     environment:
       <<: *common
+      STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_CONSOLE_ORIGIN: ${STRATUM_CONSOLE_ORIGIN:-}
       STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
     volumes: ["data:/state", "./console-secrets:/console-secrets:ro"]
@@ -25,6 +26,19 @@ services:
       db:
         condition: service_healthy
         required: false
+  changeguard:
+    profiles: ["changeguard"]
+    build: .
+    restart: unless-stopped
+    command: ["python","guard_worker.py"]
+    environment:
+      <<: *common
+      STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
+      STRATUM_GUARD_GRANTS: /guard/grants.json
+    volumes: ["data:/state", "./guard-secrets:/guard:ro"]
+    depends_on:
+      api:
+        condition: service_healthy
   worker:
     build: .
     restart: unless-stopped

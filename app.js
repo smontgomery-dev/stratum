@@ -193,7 +193,7 @@ function showConsole(result) {
   $('role').textContent = platformAdmin ? 'Platform admin' : admin ? currentUser.scope ? 'Site admin' : 'Org admin' : 'Viewer';
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
   setDevices(result.devices);
-  window.reloadVpc?.();
+  window.reloadVpc?.(); window.refreshChanges?.();
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
   applyRoute();
 }
@@ -664,7 +664,7 @@ async function sync() {
     enrollmentEnabled = result.enrollment_enabled;
     clearConnectionWarning();
     setDevices(result.devices);
-    window.reloadVpc?.();
+    window.reloadVpc?.(); window.refreshChanges?.();
     render();
     if ($('detail').open) inspect(selected);
     if ($('ap-panel').open) refreshAccessPoint();

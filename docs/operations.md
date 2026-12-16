@@ -1,6 +1,6 @@
 # Operations in Stratum
 
-Use Wizards to review intent against a fresh poll. Approval records a rehearsal under ChangeGuard. No new switch or firmware write transport is installed. The existing vPC lab mode retains its separate opt-in. Site bootstrap creates the inventory record and hands off to connector pairing and explicit adoption.
+Use Wizards to review intent against a fresh poll. Device changes default to rehearsals. See [ChangeGuard and BGP peering](changeguard.md) for supported switch workflows, the optional write worker and 60-second automatic rollback. The existing vPC lab mode retains its separate opt-in. Site bootstrap creates the inventory record and hands off to connector pairing and explicit adoption.
 
 ## Configuration history
 

@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 import alerts
 import backups
+import changeguard
 import compliance
 import connection_checks
 import connectors
@@ -893,7 +894,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         if not run(
             c,
             """UPDATE devices SET site=:s WHERE id=:id AND tenant=:t AND until_at<=:now
-               AND NOT EXISTS(SELECT device FROM vpc_locks WHERE device=:id)
+               AND NOT EXISTS(SELECT device FROM reserved_devices WHERE device=:id)
                AND NOT EXISTS(SELECT device FROM console_sessions WHERE device=:id AND expires>:now)""",
             now=now(),
             s=data.name,
@@ -961,7 +962,11 @@ async def invalid(request, exc):
 
 @app.post("/change-plans")
 def guard_plan(data: workflows.Intent, user: ScopedUser):
-    return workflows.guard(user, data)
+    plan = workflows.guard(user, data)
+    if not data.approve:
+        with engine.connect() as c:
+            plan["apply_blocked"] = changeguard.eligibility(c, user, plan)
+    return plan
 
 
 @app.get("/change-plans")
@@ -1017,3 +1022,25 @@ def config_compliance(user: ScopedUser):
 @app.post("/compliance")
 def update_compliance(data: compliance.Policy, user: ScopedUser):
     return compliance.save(user, data)
+
+
+@app.post("/changeguard")
+def deploy_plan(data: workflows.Intent, user: ScopedUser):
+    return changeguard.enqueue(user, data)
+
+
+@app.get("/changeguard")
+def active_deployments(user: ScopedUser):
+    return changeguard.active(user)
+
+
+@app.get("/changeguard/{uid}")
+def deployment(uid: str, user: ScopedUser):
+    return changeguard.status(user, uid)
+
+
+@app.post("/changeguard/{uid}/{action}")
+def decide_deployment(
+    uid: str, action: Literal["confirm", "rollback", "verify"], user: ScopedUser
+):
+    return changeguard.status(user, uid, action)

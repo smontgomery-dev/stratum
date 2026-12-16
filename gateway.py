@@ -92,7 +92,7 @@ def issue(user, uid, cookie, purpose):
         db.run(c, "DELETE FROM console_sessions WHERE expires<=:now", now=db.now())
         if db.run(
             c,
-            """SELECT device FROM vpc_locks WHERE device=:id
+            """SELECT device FROM reserved_devices WHERE device=:id
                   UNION ALL SELECT device FROM console_sessions WHERE device=:id""",
             id=uid,
         ).first():
@@ -144,7 +144,7 @@ def authorize(uid, key, cookie, opening=False):
             or target["site"] != row["site"]
             or digest(json.dumps(entry, sort_keys=True)) != row["grant_hash"]
             or db.run(
-                c, "SELECT device FROM vpc_locks WHERE device=:id", id=uid
+                c, "SELECT device FROM reserved_devices WHERE device=:id", id=uid
             ).first()
         ):
             raise PermissionError()

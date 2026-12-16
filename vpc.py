@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+import changeguard
 import db
 from tenancy import audit, log, require_admin, scope
 
@@ -251,6 +252,7 @@ def expire(c):
 def sweep():
     with db.engine.begin() as c:
         expire(c)
+        changeguard.expire(c)
 
 
 @asynccontextmanager
@@ -311,13 +313,15 @@ def stage(user, request):
             expire(c)
             if db.run(
                 c,
-                """SELECT device FROM console_sessions WHERE device IN (:a,:b)
+                """SELECT device FROM guard_locks WHERE device IN (:a,:b) UNION ALL SELECT device FROM console_sessions WHERE device IN (:a,:b)
                 AND expires>:t""",
                 a=request.setup.primary,
                 b=request.setup.secondary,
                 t=db.now(),
             ).first():
-                raise HTTPException(409, "Close the active console before staging vPC.")
+                raise HTTPException(
+                    409, "A console or ChangeGuard deployment is active."
+                )
             plan = validate(c, user, request.setup)
             if plan["digest"] != request.digest:
                 raise HTTPException(409, "The plan changed. Review both peers again.")

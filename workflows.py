@@ -1,4 +1,4 @@
-"""ChangeGuard intent plans. Only the site record is mutable in this adapter."""
+"""Shared immutable previews for rehearsals and ChangeGuard deployments."""
 
 import hashlib
 import json
@@ -11,13 +11,21 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 import db
+import wizard_commands as commands
 from db import now, run, vault
 from tenancy import Site, audit, require_admin, save_site, scope
 
 
 class Intent(BaseModel, extra="forbid"):
     kind: Literal[
-        "vlan", "wireless", "profile", "neighbors", "lacp", "firmware", "bootstrap"
+        "vlan",
+        "wireless",
+        "profile",
+        "neighbors",
+        "lacp",
+        "firmware",
+        "bootstrap",
+        "routing",
     ]
     site: str = Field(min_length=1, max_length=80)
     members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
@@ -35,6 +43,7 @@ def preview(c, user, x):
     if user["scope"] and user["scope"] != x.site:
         raise HTTPException(404, "Site unavailable")
     allowed = {
+        "routing": "mode label local asn peer remote_as import export second_import second_export",
         "vlan": "vlan name gateway svi",
         "wireless": "ssid vlan group",
         "profile": "vlan mode description fast",
@@ -62,6 +71,7 @@ def preview(c, user, x):
         return int(v)
 
     risks = {
+        "routing": "Use existing directly connected interfaces and reviewed import and export route maps. Route exchange may change forwarding. Confirm only after the session is established.",
         "vlan": "Trunk changes can extend a broadcast domain. Check both ends and the allowed list.",
         "wireless": "Check RF coverage, security policy and the upstream VLAN before advertising.",
         "profile": "Users may disconnect. PortFast is for endpoint ports only.",
@@ -99,7 +109,7 @@ def preview(c, user, x):
     else:
         rows = run(
             c,
-            "SELECT id,name,platform,latest FROM devices WHERE tenant=:t AND site=:s ORDER BY name",
+            "SELECT id,name,platform,latest,address,collector FROM devices WHERE tenant=:t AND site=:s ORDER BY name",
             t=user["tenant"],
             s=x.site,
         )
@@ -162,10 +172,17 @@ def preview(c, user, x):
             undo = "Restore the pre-change configuration and verify link state."
             if k in ("vlan", "wireless", "profile"):
                 vlan = number("vlan", 4094)
-            if k == "vlan":
+            peer = {}
+            if k == "routing":
+                peer = commands.bgp(f, targets, index)
+                before = f"{d.get('model')} · {d.get('release')} · new peer only"
+                after = commands.routing_text(peer)
+                undo = "Return to the original BGP configuration and verify the previous routing table."
+            elif k == "vlan":
                 trunk = [
                     p for p in ports.values() if uplink(p) or p["port"] in selected
                 ]
+                selected = [p["port"] for p in trunk]
                 before = "\n".join(map(describe, trunk)) or "No confirmed trunks"
                 after = f"Ensure VLAN {vlan} {f.get('name', '')}\nAllow on " + (
                     ", ".join(p["port"] for p in trunk)
@@ -222,9 +239,29 @@ def preview(c, user, x):
                 before = f"{d['model']} · {d['release']}"
                 after = f"Wave {index // number('batch', 100) + 1} · {need('version')} · validate reachability and neighbors before continuing"
                 undo = f"Stop the rollout and boot the verified {d['release']} image."
+            release = d.get("release") or ""
+            model = d.get("model") or ""
+            lines = (
+                commands.compile_lines(
+                    k,
+                    r.platform,
+                    f,
+                    selected,
+                    peer or (f.get("gateway") == uid and f.get("svi")),
+                )
+                if commands.supported(r.platform, release, model)
+                else []
+            )
             plans.append(
                 {
                     "id": uid,
+                    "address": r.address,
+                    "collector": r.collector,
+                    "model": model,
+                    "release": release,
+                    "serial": d.get("serial"),
+                    "lines": lines,
+                    "bgp": peer,
                     "name": r.name,
                     "platform": r.platform,
                     "stamp": d["stamp"],

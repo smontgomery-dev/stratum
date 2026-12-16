@@ -34,3 +34,11 @@
 .op-diff :is(.replace,.delete) td:first-child{background:#46262d;color:#ffbbb2}
 .op-diff :is(.replace,.insert) td:last-child{background:#143b32;color:#90e7ca}
 .only-changes .equal{display:none}
+
+.guard-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
+#guide-form article>label,.guard-fields{margin-top:14px}
+.guard-peer{padding:16px;border-left:3px solid #ff8329;background:#201b18;margin:14px 0;overflow-wrap:anywhere}
+#guard-progress h3{text-transform:capitalize;font-size:21px;margin:8px 0;display:flex;justify-content:space-between}
+#guard-progress strong{color:#ff902f;font-variant-numeric:tabular-nums}
+#guard-active article{border-color:#8d502c}
+#guard-active button{margin-left:auto}

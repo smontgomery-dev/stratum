@@ -161,7 +161,7 @@ def issue(user, data):
             if run(
                 c,
                 """SELECT 1 FROM devices WHERE tenant=:t AND site=:s AND (
-                    until_at>:now OR id IN (SELECT device FROM vpc_locks)
+                    until_at>:now OR id IN (SELECT device FROM reserved_devices)
                     OR id IN (SELECT device FROM console_sessions WHERE expires>:now))
                     UNION ALL SELECT 1 FROM connection_checks WHERE tenant=:t AND site=:s AND expires>:now""",
                 now=t,

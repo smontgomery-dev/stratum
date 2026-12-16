@@ -41,6 +41,7 @@ const opUI=(()=>{
 const startWorkflow=(()=>{
   const {esc,field,action,panel}=opUI;
   const catalog={
+    routing:['routing','Routing · BGP','Peer two switches or connect to an upstream firewall or router.'],
     vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
     wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers.'],
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
@@ -59,18 +60,22 @@ const startWorkflow=(()=>{
   function diff(plan){
     return `<div class="vpc-risk">${esc(plan.risk)}</div>`+plan.devices.map(d=>{
       let commands='';
-      if(plan.intent.kind==='neighbors'){
+      const bgp=d.bgp;
+      if(d.lines?.length)commands=d.lines.join('\n');
+      else if(plan.intent.kind==='neighbors'){
         const ports=plan.intent.members[d.id];
         commands=(ports.length?ports:['']).map(scope=>{
           if(scope && !/^[A-Za-z][\w./:-]+$/.test(scope))return 'Verify interface name';
           return buildPlan(d.platform==='nxos','Neighbor discovery','',{...plan.intent.fields,scope}).join('\n');
         }).join('\n');
       }
-      return `<article><b>${esc(d.name)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${commands?'<pre>'+esc(commands)+'</pre>':''}<span>Rollback · ${esc(d.rollback)}</span></article>`
+      return `<article><b>${esc(d.name)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${commands?'<details><summary>Switch configuration</summary><pre>'+esc(commands)+'</pre></details>':''}
+        ${bgp?.external?`<div class="guard-peer"><b>${esc(bgp.label)} · configure separately</b><p>Local IP ${esc(bgp.neighbor)} · local AS ${bgp.remote_as}<br>Neighbor ${esc(bgp.source)} · remote AS ${bgp.asn}</p>Enable IPv4 unicast and verify inbound and outbound policy before applying the switch plan.</div>`:''}<span>Rollback · ${esc(d.rollback)}</span></article>`
     }).join('');
   }
   operationsPages.wizards=async(root,current)=>{
     $('wizard-grid').querySelector('[data-workflow=bootstrap]').hidden=!!currentUser.scope||!admin;
+    window.refreshChanges();
     const history=preview()?[]:await api('change-plans');
     if(!current())return;
     const rows=history.filter(r=>!$('site').value||r.site===$('site').value);
@@ -79,18 +84,21 @@ const startWorkflow=(()=>{
   };
   function start(kind,preset={}){
     const title=catalog[kind][1],all=kind==='vlan',bootstrap=kind==='bootstrap';
+    let mode='Two switches';
     const x={kind,site:preset.site||$('site').value,members:{},fields:preset.fields||{}};
     const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
     const back='<button type="button" data-back>Back</button>';
     const controls=text=>'<footer>'+back+action(text,true)+'</footer>';
     function scope(){
       const form=panel(title,heading(1,'Choose scope')+(bootstrap?field('site','New site name',null,x.site):field('site','Site',locations.map(s=>s.name),x.site))+
+        (kind==='routing'?field('mode','Connection',['Two switches','External peer'],mode)+'<p id="peer-help"></p>':'')+
         '<div id="guide-devices"></div><footer>'+action('Continue',true)+'</footer>',({site})=>{
         x.site=site;
         x.members={};
         for(const box of form.querySelectorAll('article')){
           if(box.querySelector('input').checked)x.members[box.dataset.id]=Array.from(box.querySelector('select')?.selectedOptions||[],o=>o.value)
         }
+        if(kind==='routing'&&Object.keys(x.members).length!==(mode==='Two switches'?2:1))throw Error(mode==='Two switches'?'Select two switches.':'Select one local switch.');
         if(!bootstrap&&!Object.keys(x.members).length)throw Error('Choose a device.');
         details()
       });
@@ -101,12 +109,28 @@ const startWorkflow=(()=>{
           `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
           ${['profile','lacp','neighbors','vlan'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
       }
+      if(kind==='routing'){
+        const help=()=>{
+          mode=form.elements.mode.value;
+          $('peer-help').textContent=mode==='Two switches'?'Choose both directly connected switches. Each will get a reciprocal BGP neighbor.':'Select the switch facing the upstream peer. The firewall remains under your control.';
+        };
+        form.elements.mode.onchange=()=>{x.members={};x.fields={};help();list()};help()
+      }
       form.elements.site.onchange=list;list()
     }
     function details(){
       const input=(key,label,items=null,def='',optional=false)=>field(key,label,items,x.fields[key]??def,optional);
       const vlan=input('vlan','VLAN ID · 1–4094');
+      const names=devices.filter(d=>Object.hasOwn(x.members,d.id)).map(d=>esc(d.name));
+      const pair=mode==='Two switches';
       const fields={
+        routing:`<p>Use the existing routed link addresses and exact names of preconfigured route maps. Equal AS numbers use iBGP.</p>
+          <article><b>${names[0]}</b>
+          ${input('local','Local IPv4 / prefix · e.g. 192.0.2.1/30')}${input('asn','Local AS number')}
+          <div class="guard-fields">${input('import','Import route map')}${input('export','Export route map')}</div></article>
+          <article><b>${pair?names[1]:'Upstream peer'}</b>${pair?'':input('label','Peer name',null,'Palo Alto firewall')}
+          ${input('peer','Peer IPv4 address')}${input('remote_as','Peer AS number')}
+          ${pair?`<div class="guard-fields">${input('second_import','Import route map')}${input('second_export','Export route map')}</div>`:'<p>Only the local switch is managed by this plan.</p>'}</article>`,
         vlan:vlan+input('name','VLAN name · optional',null,'',true)+input('svi','SVI IPv4 / prefix · optional',null,'',true)+input('gateway','Gateway switch',[['','None'],...devices.filter(d=>x.members[d.id]).map(d=>[d.id,d.name])],'',true),
         profile:input('mode','Mode',['Access','Voice'])+vlan+input('description','Description · optional',null,'',true)+input('fast','PortFast',['Leave unchanged','Enable']),
         lacp:input('channel','Port-channel ID',null,'10'),
@@ -116,7 +140,7 @@ const startWorkflow=(()=>{
         bootstrap:input('location','Location',null,'',true)+input('networks','Site subnets · comma separated')
       };
       panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{
-        x.fields=values;
+        x.fields=kind==='routing'?{...values,mode}:values;
         if(preview())throw Error('Sign in to validate against a current poll.');
         const plan=await api('change-plans',x);
         if(!$('guide').open)return;
@@ -124,8 +148,26 @@ const startWorkflow=(()=>{
       }).querySelector('[data-back]').onclick=scope
     }
     function review(plan){
+      if(!bootstrap&&admin&&!plan.apply_blocked){
+        const nx=plan.devices.some(d=>d.platform==='nxos');
+        const f=panel(title,heading(4,'ChangeGuard review')+diff(plan)+
+          `<div class="guard-peer"><b>60-second automatic rollback</b>
+          <p>Applying starts a timer on each device. Confirm before the cutoff or the switches revert. Keep recovery access available. A connection loss during confirmation can leave a partial change.</p>
+          ${nx?'<p>Nexus requires independently approved full configuration files on bootflash.</p>':''}
+          <label class="inline"><input type="checkbox" name="consent" required>I reviewed the plan and approve applying it to ${plan.devices.length} switch(es).</label></div>
+          <footer>${back}<button type="button" data-rehearse>Rehearse only</button>${action('Apply with ChangeGuard',true)}</footer>`,async()=>{
+            const job=await api('changeguard',{...x,approve:plan.digest});
+            window.refreshChanges();
+            if($('guide').open)observeChange(job.id)
+          });
+        f.querySelector('[data-back]').onclick=details;
+        f.querySelector('[data-rehearse]').onclick=()=>rehearse();
+        return
+      }
+      rehearse();
+      function rehearse(){
       const label=bootstrap?'Create site':'Approve rehearsal';
-      panel(title,heading(4,'ChangeGuard review')+diff(plan)+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      panel(title,heading(4,'ChangeGuard review')+diff(plan)+(!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         await api('change-plans',{...x,approve:plan.digest});
         await sync();
@@ -138,6 +180,7 @@ const startWorkflow=(()=>{
         });
         form.querySelector('#guide-pair').onclick=()=>manageConnectors(locations.find(s=>s.name===x.site))
       }).querySelector('[data-back]').onclick=details
+      }
     }
     scope()
   }
@@ -196,6 +239,72 @@ operationsPages.backups=async(root,current)=>{
     }catch(e){root.querySelector('[role=status]').textContent=e.message}
   }
 };
+
+// Restore active jobs after reload, independent of the wizard and browser countdown.
+window.refreshChanges=async()=>{
+  if(!admin||preview())return;
+  const scope=tenant;
+  try{
+    const jobs=await api('changeguard');
+    if(tenant!==scope||!jobs)return;
+    $('guard-count').hidden=!jobs.length;
+    $('guard-count').textContent=jobs.length;
+    const zone=$('guard-active');
+    zone.innerHTML=jobs.map(j=>`<article class="op-row"><b>${escapeText(j.site)} · ${escapeText(j.kind)}</b><span>${escapeText(j.state)}</span><button data-job="${escapeText(j.id)}">Review change</button></article>`).join('');
+    for(const b of zone.querySelectorAll('[data-job]'))b.onclick=()=>observeChange(b.dataset.job);
+  }catch{if(page==='wizards')$('guard-active').textContent='ChangeGuard status unavailable. Device timers continue independently.'}
+};
+function observeChange(id){
+  const {panel,esc}=opUI;
+  const form=panel('ChangeGuard','<div id="guard-progress" role="status">Checking devices…</div><footer id="guard-controls"></footer>');
+  const zone=$('guard-progress'),controls=$('guard-controls'),path='changeguard/'+id;
+  const valid=()=>zone.isConnected&&$('guide').open;
+  let busy=false,job,stamp;
+  const messages={
+    queued:'Waiting for the deployment worker.',preflight:'Checking device identity, policies and rollback support.',
+    applying:'Arming native timers and applying the approved configuration.',
+    pending:'Check connectivity before confirming. Confirmation closes five seconds early for verification.',
+    confirming:'Confirmation requested. Verifying the running configuration and routing health.',
+    committing:'Confirming on the switches. Keep recovery access available.',
+    confirmed:'Running configuration confirmed on all targets. Startup configuration was not saved.',
+    reverting:'Waiting for switch timers to expire. ChangeGuard will verify each baseline.',
+    verifying:'Checking the original configuration on every switch.',
+    rolled_back:'Original configuration verified on all switches.',
+    uncertain:'Recovery could not be verified. Check each switch before retrying verification.',
+    rejected:'The change was rejected before deployment.',cancelled:'Cancelled before deployment.'
+  };
+  function display(){
+    if(!valid()||!job)return;
+    const sec=Math.max(0,Math.ceil(job.deadline-job.server_time-(performance.now()-stamp)/1000));
+    const timer=['applying','pending','confirming','committing'].includes(job.state);
+    zone.innerHTML=`<small>${esc(job.site)} · ${esc(job.kind)} · ${esc(job.actor)}</small>
+      <h3>${esc(job.state)} ${timer?`<strong>${sec}s</strong>`:''}</h3>
+      <p>${esc(messages[job.state])}</p>${job.reason?`<p class="vpc-risk">${esc(job.reason)}</p>`:''}`;
+    const buttons=(job.state==='uncertain'?'<button type="button" data-act="verify">Verify rollback</button>':'')+
+      (['queued','preflight','applying','pending','confirming'].includes(job.state)?'<button type="button" data-act="rollback">Cancel / let revert</button>':'')+
+      (job.state==='pending'&&sec>5?'<button type="button" class="primary" data-act="confirm">Confirm change</button>':'');
+    if(controls.innerHTML!==buttons)controls.innerHTML=buttons;
+  }
+  async function refresh(act){
+    if(busy||!valid())return;
+    busy=true;
+    try{
+      const started=performance.now();
+      job=await api(path+(act?'/'+act:''),act?{}:undefined);
+      if(!valid())return;
+      stamp=started;display();form.querySelector('[role=alert]').textContent='';
+      if(!job.active||job.state==='uncertain'){window.refreshChanges();if(page==='wizards')showOperation()}
+    }catch(e){
+      if(valid()){form.querySelector('[role=alert]').textContent=e.message+' No success assumed.';controls.replaceChildren()}
+    }finally{busy=false}
+  }
+  controls.onclick=e=>{if(e.target.dataset.act)refresh(e.target.dataset.act)};
+  const poll=setInterval(()=>{
+    if(!valid()||job&&!job.active){clearInterval(poll);return}
+    if(job?.state!=='uncertain')refresh()
+  },1000);
+  refresh()
+}
 
 operationsPages.compliance=async(root,current)=>{
   const {esc,panel,action}=opUI;

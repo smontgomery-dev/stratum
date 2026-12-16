@@ -47,6 +47,8 @@ with tempfile.TemporaryDirectory() as folder:
     os.environ.pop('STRATUM_CONSOLE_GRANTS',None)
     os.environ.pop('STRATUM_CONSOLE_ORIGIN',None)
     os.environ['COLLECTOR']='local'
+    # Exercise queue and cancellation on the mock inventory. No write worker is started.
+    os.environ['STRATUM_CHANGEGUARD']='1'
     app.mount("/console", api.app)
     sock = socket.socket()
     sock.bind(("127.0.0.1",0))
@@ -298,6 +300,34 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-page=compliance]');
     await page.waitForSelector('[data-controls]');
     await page.click('[data-page=wizards]');
+    for (const mode of ['Two switches','External peer']) {
+      await page.click('[data-workflow=routing]');
+      await page.selectOption('#guide [name=site]',{label:'Test lab'});
+      await page.selectOption('#guide [name=mode]',{label:mode});
+      await page.check('#guide [data-id="lab-nexus-1"] input');
+      if(mode==='Two switches')await page.check('#guide [data-id="lab-nexus-2"] input');
+      await page.click('#guide .primary');
+      for (const [key,val] of Object.entries({local:'192.0.2.1/30',asn:'65001',peer:'192.0.2.2',remote_as:'65002',import:'IN_A',export:'OUT_A',second_import:'IN_B',second_export:'OUT_B'})){
+        const input=page.locator('#guide [name="'+key+'"]');
+        if(await input.count())await input.fill(val);
+      }
+      await page.click('#guide .primary');
+      await page.getByText('Validation passed',{exact:true}).waitFor();
+      await page.click('#guide .primary');
+      await page.getByText('Apply with ChangeGuard',{exact:true}).waitFor();
+      assert.equal(await page.locator('#guide article').count(),mode==='Two switches'?2:1);
+      assert.match(await page.innerText('#guide'),mode==='Two switches'?/IN_B/:/Palo Alto firewall/);
+      if (mode==='External peer') {
+        await page.check('#guide input[name=consent]');
+        await page.click('#guide .primary');
+        await page.waitForSelector('#guard-controls [data-act=rollback]');
+        await page.click('#guide [data-close]');
+        await page.click('#guard-active [data-job]');
+        await page.click('#guard-controls [data-act=rollback]');
+        await page.getByText('Cancelled before deployment.',{exact:true}).waitFor();
+      }
+      await page.click('#guide [data-close]');
+    }
     await page.click('[data-workflow=neighbors]');
     await page.selectOption('#guide [name=site]',{label:'Test lab'});
     await page.check('#guide [data-id="lab-nexus-1"] input');
@@ -305,7 +335,8 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#guide .primary');
     await page.getByText('Validation passed',{exact:true}).waitFor();
     await page.click('#guide .primary');
-    await page.getByText('Approve rehearsal',{exact:true}).waitFor();
+    await page.click('#guide [data-rehearse]');
+        await page.getByText('Approve rehearsal',{exact:true}).waitFor();
     await page.check('#guide input[type=checkbox]');
     await page.click('#guide .primary');
     await page.getByText('Rehearsal saved',{exact:true}).waitFor();

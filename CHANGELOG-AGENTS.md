@@ -2,6 +2,8 @@
 
 This is the shared change log for every agent working on Stratum (Claude threads and Codex). It is meant to be read without manual hand-offs.
 
+**Quick handoff**  Fetch first, then run `python handoff.py`. To see changes since your last review, add `--since <commit>`. The tool uses local refs and never contacts devices. The newest entry carries the handoff. Older entries are for targeted lookup.
+
 **Rules**
 - Read this file before starting work, together with AGENTS.md, REQUIREMENTS.md, ROADMAP.md and FEATURE_STATUS.md.
 - Append an entry with every commit, in the same commit or the one right after it. **Newest entries go on top.**
@@ -10,9 +12,18 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - API, data or contract changes;
   - migrations claimed;
   - tests run, and what was not run;
-  - open questions for the other agent.
+  - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–020. Check every branch before claiming the next one.
+- Migration numbers in use: 001–025. Check every branch before claiming the next one.
+
+## 2026-12-16 · Codex · Add BGP peering and native timed ChangeGuard deployments with shared handoff
+
+- Branch `codex/features-next` · base `af71f2a` · tip is the commit adding this entry (see `git log -1 -S "Add BGP peering and native timed ChangeGuard deployments with shared handoff" -- CHANGELOG-AGENTS.md`).
+- API and data — POST /changeguard queues an approved switch plan. GET /changeguard and /{id} resume jobs. POST /{id}/confirm, rollback or verify controls the 60-second native timer workflow. BGP pairs or upstream peers. Worker is opt-in.
+- Migrations — 025 guard_runs, guard_locks and reserved_devices. 021–024 reserved for Claude.
+- Checks — SQLite 98 passed and 2 PG-only skips. 35 PostgreSQL checks. Nine isolated guard tests plus handoff, Edge, Compose, Helm, loopback connector. No hardware, Docker image or MSI tests.
+- Next — Both agents run `python handoff.py` after fetching. Merge Claude 7b8a380 before release.
+- Watch — Never send device writes from connector updates. Upstream firewall policy is managed separately.
 
 ## 2026-12-16 · Codex · Extend wired discovery across five switch platforms and isolate site history
 

@@ -1,7 +1,8 @@
 # Feature status
 |Scope|Evidence|
 |---|---|
-|[Operations](docs/operations.md), migrations 015–020|Wizards with scoped previews, encrypted backup history and comparison, alert delivery rules, firmware targets and configuration templates. New device actions are rehearsals. Bootstrap can create a site. Real delivery channels and device compatibility still need validation.|
+|[ChangeGuard and routing](docs/changeguard.md), migration 025|Opt-in Catalyst 9300 IOS XE 17.12 and Nexus 9000 NX-OS 10.3 switch deployment with native rollback and scoped approvals. Direct IPv4 BGP peers, switch pairs and external peers. Tested with isolated SSH fixtures. Hardware and image smoke tests pending.|
+|[Operations](docs/operations.md), migrations 015–020|Wizards with scoped previews, encrypted backup history and comparison, alert delivery rules, firmware targets and configuration templates. Device actions default to rehearsals. Bootstrap can create a site. Real delivery channels and device compatibility still need validation.|
 |[Multivendor discovery](docs/operations.md#multivendor-wired-discovery)|NX-OS, EOS, Junos, SONiC and OS10 adapters use normalized LLDP, MAC and ARP observations. Nexus also uses CDP. Simulated devices only.|
 |Accounts, roles, sessions, audit, inventory, migrations, polling activity query|Exercised with isolated SQLite and PostgreSQL databases|
 |NX-API CLI, show version, show interface status, poll history and leases|Tested with simulated devices only|
