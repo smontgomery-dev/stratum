@@ -139,7 +139,8 @@ def package(payload, destination):
     # Windows Installer 5 sets the unrestricted service SID itself on install
     # and repair, between InstallServices (5800) and StartServices (5900). A
     # major upgrade re-registers the service, so the menu cannot keep it.
-    execute.append(("MsiConfigureServices", None, 5850))
+    # It also runs on removal, where the service is already gone, so skip it then.
+    execute.append(("MsiConfigureServices", "NOT REMOVE", 5850))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,

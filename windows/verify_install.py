@@ -43,6 +43,33 @@ def absent():
     raise RuntimeError("Unexpected existing connector service.")
 
 
+def startup_message(exe):
+    """Run the installed executable in this session and read any startup dialog."""
+    import time
+
+    import win32gui
+    import win32process
+
+    process = subprocess.Popen([str(exe), "--diagnose"])
+    texts = []
+    try:
+        time.sleep(8)
+
+        def child(hwnd, _):
+            if text := win32gui.GetWindowText(hwnd):
+                texts.append(text)
+
+        def top(hwnd, _):
+            if win32process.GetWindowThreadProcessId(hwnd)[1] == process.pid:
+                texts.append("[" + win32gui.GetWindowText(hwnd) + "]")
+                win32gui.EnumChildWindows(hwnd, child, None)
+
+        win32gui.EnumWindows(top, None)
+    finally:
+        process.kill()
+    return " | ".join(texts) or ("exited " + str(process.poll()))
+
+
 def install(action, msi=MSI, label=""):
     log = ROOT / ("msi-" + action + label + ".log")
     try:
@@ -73,6 +100,7 @@ def install(action, msi=MSI, label=""):
         print(len(kept), "files kept from the earlier install:", *kept[:5], sep="\n")
         target = Path(os.environ["ProgramFiles"]) / "Stratum Site Connector"
         print("Installed files:", sum(1 for f in target.rglob("*") if f.is_file()))
+        print("Startup message:", startup_message(target / "StratumConnector.exe"))
         subprocess.run(["tasklist", "/FI", "IMAGENAME eq msiexec.exe"], check=False)
         raise
     raw = log.read_bytes()
