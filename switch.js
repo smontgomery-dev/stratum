@@ -1,5 +1,5 @@
 // This editor prepares a reviewable plan. It has no device write endpoint.
-const editKinds=['Interface','Access VLAN','Trunk','VLAN','Routed port','SVI',...routingProtocols];
+const editKinds=['Interface','Access VLAN','Trunk','VLAN','Routed port','SVI','Neighbor discovery',...routingProtocols];
 function portList(d) {
   return (d.latest.ports||[]).map(p=>p.port).filter(name=>
     /^(?:Eth(?:ernet)?|Gi(?:gabitEthernet)?|Te(?:nGigabitEthernet)?|Fa(?:stEthernet)?|Fo(?:rtyGigabitEthernet)?|Hu(?:ndredGigE)?|Twe(?:ntyFiveGigE)?|Po(?:rt-channel)?|Vlan|Lo(?:opback)?)\d+(?:[/.]\d+){0,4}$/i.test(name));
@@ -36,6 +36,9 @@ function configureSwitch(d,selectedPort,kind='Interface') {
       select('state','Administrative state',['Keep current','Enable','Disable']);
     } else if (k==='VLAN') {
       vlan();field('name','VLAN name','Servers');
+    } else if (k==='Neighbor discovery') {
+      select('protocols','Protocols',['LLDP','LLDP and CDP']);
+      controls.push(`<label>Apply to<select name="scope"><option value="">Whole switch</option>${ports.map(v=>`<option value="${escapeText(v)}">Interface ${escapeText(v)}</option>`).join('')}</select></label>`);
     } else if (k==='Access VLAN') vlan();
     else if (k==='Trunk') field('vlans','Add allowed VLANs','100,105,120');
     else if (k==='Routed port' || k==='SVI') {
@@ -72,7 +75,8 @@ function configureSwitch(d,selectedPort,kind='Interface') {
       'BGP':'IPv4 unicast session. Confirm the existing router ID, authentication requirements and route policies before peering.',
       'PIM':'Sparse mode on a routed interface. Confirm unicast reachability, multicast policy and RP mapping first.',
       'Static':'Use a directly reachable, same-family next hop in the default VRF.',
-      'RIP':'Use on a trusted segment only. Verify route filters and passive interfaces.'
+      'RIP':'Use on a trusted segment only. Verify route filters and passive interfaces.',
+      'Neighbor discovery':'Lets this switch advertise its name, port, platform and management address to directly connected devices and read theirs, so Stratum can map links and find unmanaged switches. Leave it off on ports facing the internet, customers or other untrusted networks. Add CDP only where Cisco phones or older Cisco devices need it.'
     };
     $('config-help').textContent=!supported?'Guided commands are unavailable for this release. You can configure the switch directly through an authorized SSH session.':
       viaPort&&!ports.length?'No usable interfaces were reported. Request a fresh poll or use the remote console.':
@@ -102,6 +106,7 @@ function configureSwitch(d,selectedPort,kind='Interface') {
       const params=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
       const port=$('config-port').value;
       if (!$('config-port-label').hidden && !ports.includes(port)) throw Error('Select a reported interface.');
+      if (params.scope && !ports.includes(params.scope)) throw Error('Select a reported interface.');
       plan=buildPlan(nx,$('config-kind').value,port,params);
       $('config-risk').textContent='Manual SSH changes take effect immediately. ChangeGuard cannot roll them back. Confirm your recovery path and check each command against the running configuration.';
       $('config-lines').textContent=plan.join('\n');
@@ -216,6 +221,17 @@ function buildPlan(nx,k,port,p) {
       put('router rip',' version 2',' no auto-summary',' network '+p.major);
     }
   } else if (k==='PIM') put(nx?'feature pim':'ip multicast-routing',iface,' ip pim sparse-mode');
+  else if (k==='Neighbor discovery') {
+    // Fixed commands for NX-OS 10.3 and IOS XE 17.12 only. Once LLDP is on it sends and
+    // receives on every interface by default, so a whole-switch plan only turns it on.
+    const cdp=p.protocols==='LLDP and CDP';
+    put(nx?'feature lldp':'lldp run');
+    if (cdp) put(nx?'cdp enable':'cdp run');
+    if (p.scope) {
+      put('interface '+p.scope,' lldp transmit',' lldp receive');
+      if (cdp) put(' cdp enable');
+    }
+  }
   else throw Error('Select a supported configuration.');
   return [...out,'end'];
 }

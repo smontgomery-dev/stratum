@@ -136,6 +136,7 @@ const discovery = (() => {
         ${infra.length ? table(head,infra.map(c=>row(c,showSite))) : empty('topology','No unmanaged network devices',
           reporting.length ? 'Every advertised switch or router in this view is already enrolled.' : 'Neighbor reports appear after switches with LLDP or CDP collection are polled.')}
       </section>
+      ${readinessPanel(switches)}
       ${others.length ? `<details class="panel discovered-other"><summary><b>Phones, access points and endpoints</b><span>${formatCount(others.length)}</span></summary>
         <p class="view-note"><span>These advertise themselves to a switch port. They are listed for context and are not candidates for switch monitoring.</span></p>
         ${table(head.slice(0,-1),others.map(c=>row(c,showSite).slice(0,-1)))}</details>` : ''}`;
@@ -144,6 +145,39 @@ const discovery = (() => {
     if (open) view.querySelector('details')?.setAttribute('open','');
   }
   let open = false;
+  // Why a switch adds nothing to discovery, and whether Stratum can prepare the settings.
+  // Only Catalyst IOS XE reports neighbor tables today. Enabling LLDP on any switch
+  // still lets its IOS XE neighbors see it.
+  const prepared = d => (d.platform==='nxos' && /^10\.3\(/.test(d.latest.release)) ||
+    (d.platform==='iosxe' && /^17\.12(?:\.|$)/.test(d.latest.release));
+  function readiness(d) {
+    if (!fresh(d)) return ['stale','No current report','Neighbor data returns after the next successful poll.'];
+    if (d.latest.neighbors?.length) return null;
+    if (d.platform!=='iosxe') return ['pending','Not collected yet',`Stratum does not read neighbor tables from ${platforms[d.platform]} yet. Enabling LLDP still lets IOS XE neighbors report it.`];
+    if (d.latest.neighbors==null) return ['error','Neighbor tables unavailable','LLDP and CDP may be off, or the monitoring account cannot read their tables.'];
+    if (!d.latest.neighbors.length) return ['partial','No neighbors reported','LLDP and CDP may be off on this switch or on the ports facing its neighbors.'];
+    return null;
+  }
+  function readinessPanel(switches) {
+    const rows = switches.map(d=>[d,readiness(d)]).filter(([,r])=>r);
+    if (!rows.length) return '';
+    const can = admin || preview();
+    return `<section class="panel discovered readiness">
+      <div class="panel-title"><h2>Discovery readiness</h2><span class="discovered-counts"><span class="badge partial">${formatCount(rows.length)} not contributing</span></span></div>
+      <p class="view-note">${icon('shield')}<span>Discovery reads LLDP and CDP from your switches. Nothing is changed by Stratum. <b>Prepare settings</b> builds a reviewed plan that an administrator with a configure grant types into the switch console.</span></p>
+      ${table(['Switch','Platform','Status','What it means',...(can?['']:[])],rows.map(([d,[tone,text,why]])=>[
+        `<button class="ap-link" data-device="${esc(d.id)}"><span>${esc(d.name)}</span></button>`,
+        esc([platforms[d.platform],d.latest.release].filter(Boolean).join(' ')),`<span class="badge ${tone}">${esc(text)}</span>`,
+        `<small class="observation-why">${esc(why)}</small>`,
+        ...(can?[tone==='stale' ? '' : prepared(d) ? `<button class="ap-link" data-prepare="${esc(d.id)}">Prepare settings${icon('right')}</button>` :
+          '<small class="observation-why">Configure on the switch. Guided plans cover NX-OS 10.3 and IOS XE 17.12.</small>']:[])
+      ]))}
+    </section>`;
+  }
+  document.addEventListener('click',e=>{
+    const id = e.target.closest('[data-prepare]')?.dataset.prepare;
+    if (id) configureSwitch(devices.find(d=>d.id===id),undefined,'Neighbor discovery');
+  });
   function tabs(current) {
     const count = scopeCandidates().filter(c=>c.kind==='infrastructure' && c.state!=='expired').length;
     return `<div class="view-tabs" role="group" aria-label="Device inventory">

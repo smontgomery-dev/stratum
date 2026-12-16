@@ -1635,3 +1635,5 @@ button.tap:hover {border-color:#ff790099;background:#20252d}
   #directory .access-levels {grid-template-columns:minmax(0,1fr)}
   .people .panel-title .filter {flex-basis:100%;margin-left:0}
 }
+.discovered.readiness {margin-top:16px}
+.discovered.readiness td:last-child {white-space:nowrap}

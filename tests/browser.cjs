@@ -710,14 +710,15 @@ with tempfile.TemporaryDirectory() as folder:
         BGP:{local:'64512',remote:'64513',peer:'192.0.2.2',id:'192.0.2.1'},
         OSPF:{process:'10',id:'192.0.2.1',area:'0.0.0.0'},OSPFv3:{process:'1',id:'192.0.2.1',area:'0'},
         'IS-IS':{tag:'CORE',net:'49.0001.0000.0000.0001.00'},
-        EIGRP:{as:'100',network:'192.0.2.0/24'},RIP:{tag:'EDGE',major:'10.0.0.0'},PIM:{}
+        EIGRP:{as:'100',network:'192.0.2.0/24'},RIP:{tag:'EDGE',major:'10.0.0.0'},PIM:{},
+        'Neighbor discovery':{protocols:'LLDP',scope:''}
       };
       const plans=[true,false].flatMap(nx=>editKinds.map(k=>buildPlan(nx,k,nx?'Ethernet1/1':'Gi1/0/1',config[k])));
       try {
         buildPlan(false,'Interface','Gi1/0/1',{description:'bad;shutdown'});
         return false;
       } catch {
-        return plans.length===28 && plans.every(lines=>lines[0]==='configure terminal' &&
+        return plans.length===30 && plans.every(lines=>lines[0]==='configure terminal' &&
           lines.at(-1)==='end' && !lines.join(' ').includes('undefined'));
       }
     });
@@ -881,6 +882,14 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#clients-view [data-station]').first().click();
     await page.waitForSelector('#signal-chart svg');
     await page.click('#client-panel [data-close]');
+    // Discovery settings are a reviewed plan only. Nothing is sent to the switch.
+    await page.evaluate(()=>configureSwitch(devices.find(d=>d.name==='dc2-core-01'),undefined,'Neighbor discovery'));
+    await page.selectOption('#config-form [name=protocols]','LLDP and CDP');
+    await page.selectOption('#config-form [name=scope]','Gi1/0/40');
+    await page.click('#config-preview');
+    assert.equal(await page.innerText('#config-lines'),
+      'configure terminal\nlldp run\ncdp run\ninterface Gi1/0/40\n lldp transmit\n lldp receive\n cdp enable\nend');
+    await page.click('#config-panel [data-close]');
     await page.keyboard.press('Control+k');
     await page.fill('#query','dashboard');
     await page.keyboard.press('Enter');
