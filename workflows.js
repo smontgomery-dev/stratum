@@ -150,7 +150,8 @@ const startWorkflow=(()=>{
 
 operationsPages.backups=async(root,current)=>{
   const {field,esc,panel,action}=opUI;
-  const choices=scoped().map(d=>[d.id,d.name]);
+  // A UniFi switch's settings are captured in its console's snapshot.
+  const choices=scoped().filter(d=>d.platform!=='unifi-device').map(d=>[d.id,d.name]);
   if(!choices.length){root.textContent='No devices in this scope.';return}
   const id=root.querySelector('[name=device]')?.value||choices[0][0];
   const base='devices/'+encodeURIComponent(id)+'/backups';

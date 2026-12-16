@@ -158,6 +158,20 @@ CLIENTS = [
 ]
 
 
+NETWORKS = [{"id": "n1", "name": "Cameras", "vlanId": 30, "enabled": True}]
+BROADCASTS = [
+    {
+        "id": "w1",
+        "name": "Lake",
+        "enabled": True,
+        "securityConfiguration": {
+            "type": "WPA2_PERSONAL",
+            "passphrase": "fixture-wifi-secret",
+        },
+    }
+]
+
+
 def transport(seen, *, clients=200, sites=None):
     def respond(request: httpx.Request):
         seen.append(request)
@@ -177,6 +191,10 @@ def transport(seen, *, clients=200, sites=None):
             return httpx.Response(200, json=paged(DEVICES))
         if path == root + "/clients":
             return httpx.Response(clients, json=paged(CLIENTS))
+        if path == root + "/networks":
+            return httpx.Response(200, json=paged(NETWORKS))
+        if path == root + "/wifi/broadcasts":
+            return httpx.Response(200, json=paged(BROADCASTS))
         for uid in (GW, SW, AP, AP2):
             if path == f"{root}/devices/{uid}":
                 return httpx.Response(200, json=DETAILS.get(uid, {"id": uid}))
@@ -426,3 +444,27 @@ def test_unifi_wizards_plan_without_device_writes(client, monkeypatch):
     assert saved["state"] == "rehearsed"
     # A rehearsal never contacts the console.
     assert {r.method for r in seen} == {"GET"}
+
+
+def test_settings_snapshot_redacts_secrets(monkeypatch):
+    import config_reader
+
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    result = {"status": "partial"}
+    asyncio.run(
+        config_reader.capture("unifi", CONSOLE, ["default", KEY], result, transport([]))
+    )
+    text = result["_config"]
+    assert "/Default/networks[0]/vlanId = 30" in text
+    assert '/Default/wifi/broadcasts[0]/name = "Lake"' in text
+    assert '/Default/devices[1]/firmwareVersion = "7.0.50"' in text
+    assert "fixture-wifi-secret" not in text and KEY not in text
+    assert "[redacted]" in text
+    # A rejected key leaves no snapshot and no diagnostic.
+    failed = {"status": "partial"}
+    asyncio.run(
+        config_reader.capture(
+            "unifi", CONSOLE, ["default", "wrong"], failed, transport([])
+        )
+    )
+    assert failed["_config"] is None
