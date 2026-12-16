@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 import connection_checks
 import connectors
+import discovery_scans
 import gateway
 import routing
 import tenancy as access
@@ -805,6 +806,26 @@ def prefer_connector(uid: str, user: ScopedUser):
 @app.post("/connectors/failover")
 def connector_failover(data: connectors.Failover, user: ScopedUser):
     return connectors.failover(user, data)
+
+
+@app.get("/discovery/scans")
+def list_scans(user: ScopedUser, site: str = ""):
+    return discovery_scans.listing(user, site)
+
+
+@app.post("/discovery/scans", status_code=201)
+def start_scan(data: discovery_scans.Scan, user: ScopedUser):
+    return discovery_scans.create(user, data)
+
+
+@app.post("/discovery/scans/{uid}/adopt")
+def adopt_found(uid: str, data: discovery_scans.Adopt, user: ScopedUser):
+    return discovery_scans.adopt(user, uid, data)
+
+
+@app.post("/discovery/scans/{uid}/discard")
+def discard_scan(uid: str, user: ScopedUser):
+    return discovery_scans.discard(user, uid)
 
 
 @app.post("/connectors/local")

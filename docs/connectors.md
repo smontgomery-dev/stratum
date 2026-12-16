@@ -84,6 +84,16 @@ Install two connectors at the same site on **separate machines**, for example tw
 
 A device read already leased to a failed connector finishes or times out after 60 seconds before another connector can lease that device. Other devices move immediately. Revoking a connector hands its work to the other. For certificate rotation with no monitoring gap, pair the replacement, confirm it is connected, then revoke the old registration.
 
+## Find and adopt switches with a scan
+
+A connector can look for switches on its site and hand them to you to adopt. Open **Devices → Discovered**, choose **New scan**, pick the connector site, the ranges (up to 1024 addresses inside the site's management networks), a dedicated read-only monitoring account and the platforms to try. Migration 014 stores scans and their results.
+
+- The connector checks each address for the management port of the chosen platforms (HTTPS 443, Junos 3443, SSH 22 for classic IOS), 32 at a time, and runs the same fixed identity read as **Test connection**. It tries at most three platforms per address and stops at the first rejected login, to avoid account lockouts.
+- **The account is only sent to devices the site already trusts.** HTTPS reads verify the device certificate against `devices.pem` (`DEVICE_CA`) and SSH reads verify the host key against `known_hosts` before authenticating. Switches with untrusted certificates show **Not identified** with a trust reason. Add their CA or host keys to the site's trust files and scan again.
+- Results list address, hostname, platform, model, serial and release, and mark addresses that are already managed. Tick the switches and choose **Adopt selected**. Adoption enrolls them at that site with the scan's account through the same site, organization and `MANAGEMENT_CIDRS` checks as the wizard. They are polled through the site's connectors from then on.
+- The encrypted account and results are deleted after 24 hours, or at once with **Discard**. The API never returns the account. A scan whose connector disappears is retried once on another connector, then marked failed. Only an active connector runs scans; a standby does not.
+- Scans need administrator rights for the site and a paired connector. Sites polled by the central worker cannot be scanned yet.
+
 ## Operation and limits
 
 - The hub derives the tenant, site and collector from the authenticated registration. It sends the read-only credentials for one assigned poll or identity test over mutual TLS. The site host is trusted with those credentials in memory. Isolate it, limit outbound device access with firewall rules, and use dedicated low-privilege accounts. A compromised site host can misreport its own observations.

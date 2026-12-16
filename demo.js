@@ -291,6 +291,17 @@ window.demoTerminal=function(term,d) {
               .map(name=>({name,state:'passed'}))]},
         backups:[{name:'simulated-backup-1',stamp:end-86400,commit:sha('4c1d'),size:18874368}]};
     }
+    if (route === 'discovery/scans') {
+      // A simulated, finished connector scan. Adopting needs the Stratum server.
+      if (tenant!=='demo') return [];
+      const base = {model:null,serial:null,release:null,hostname:null,reason:null,adopted:false,managed:false};
+      return [{id:'sim-scan',site:'East DC',actor:'demo',networks:'10.20.0.0/24',platforms:['nxos','iosxe','eos'],
+        created:end-900,expires:end+85500,finished:end-840,state:'complete',scanned:254,found:[
+          {...base,address:'10.20.0.31',platform:'iosxe',status:'online',hostname:'east-idf-31',model:'C9300-48P',serial:'SIM-EAST31',release:'17.12.4'},
+          {...base,address:'10.20.0.32',platform:'nxos',status:'partial',hostname:'east-leaf-32',model:'N9K-C93108TC-EX',release:'10.3(4)'},
+          {...base,address:'10.20.0.40',platform:null,status:'error',reason:'Connection failed. Check reachability and the collector\u2019s trust settings.'}
+        ]}];
+    }
     if (route === 'connectors') {
       const site = new URLSearchParams(query).get('site');
       const list = tenant==='demo' && connectors[site] || [];

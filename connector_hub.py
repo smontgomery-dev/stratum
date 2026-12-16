@@ -15,6 +15,7 @@ from websockets.exceptions import ConnectionClosed
 import connection_checks as checks
 import connectors
 import db
+import discovery_scans
 import poll
 import remote_results
 from connector_link import MAX_RESULT, PATH, WIRE_LOG, tls
@@ -100,7 +101,14 @@ def claim_check(c, remote):
     }
 
 
+def claim_scan(c, remote):
+    return discovery_scans.claim(c, remote)
+
+
 def accept(c, remote, kind, report):
+    if kind == "scan":
+        discovery_scans.accept(c, remote, report, allowed)
+        return
     token = report["id"]
     if not isinstance(token, str) or len(token) > 64:
         raise ValueError()
@@ -149,8 +157,13 @@ def exchange(identity, message):
         # nothing new until the preferred connector is gone.
         standby = remote["role"] == "standby"
         jobs = {}
-        for kind, claim in (("check", claim_check), ("poll", claim_poll)):
-            slot = message[kind]
+        for kind, claim in (
+            ("check", claim_check),
+            ("poll", claim_poll),
+            ("scan", claim_scan),
+        ):
+            # Site services older than discovery scans send no scan slot.
+            slot = message[kind] if kind != "scan" else message.get(kind, "busy")
             if slot == "busy":
                 continue
             if slot is not None:

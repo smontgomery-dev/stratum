@@ -12,8 +12,22 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–013 (013 is claimed by `claude/connector-redundancy`). Check every branch before claiming the next one.
+- Migration numbers in use: 001–014 (013 and 014 are claimed by `claude/connector-redundancy`). Check every branch before claiming the next one.
 
+
+## 2026-12-16 · Claude · Connector scans: find switches and adopt them
+
+**Branch:** `claude/connector-redundancy`, now also containing `claude/discovery-overhaul` up to `e3b9db0` (merged as `ffa87db`; only conflict was this file's header). Commit: the one that adds this entry. **Migration 014 claimed.**
+
+- **Overlap with Discovered:** builds on Devices → Discovered from `claude/discovery-overhaul`. LLDP/CDP candidates and the Review → wizard flow are unchanged; a new **Scan with a site connector** panel sits on the same page. A later step could link the two (for example, offer a scan for an advertised address), not done yet.
+- **Migration 014:** `discovery_scans` (tenant, site, actor, encrypted `secret`, `networks`, `platforms`, `created`, `expires`, `queued`, `attempts`, `remote_owner`, `lease_until`, `finished`, `outcome`, `scanned`) and `discovery_found` (scan, address, platform, status, reason, hostname, model, serial, release, device). Both cascade on site/scan delete.
+- **API (`discovery_scans.py`; org/site admin, scope-checked, audited):** `GET /discovery/scans?site=`, `POST /discovery/scans {site, username, password, platforms[], networks?}` (only remote sites; ranges must sit inside the site and organization networks and `MANAGEMENT_CIDRS`; at most 1024 addresses; one running scan per site), `POST /discovery/scans/{id}/adopt {addresses[]}` (each goes through `tenancy.enrollment_target` in a savepoint; names come from the hostname, made unique; reuses the scan's encrypted account), `POST /discovery/scans/{id}/discard`. Scans and accounts are deleted 24 h after creation. The account is never returned.
+- **Hub protocol:** new optional `scan` slot beside `poll` and `check`. Site services that send no `scan` key are never given a scan, so older connectors keep working. A scan is leased for 900 s, retried once if its connector vanishes, then marked `failed`. Standby connectors claim no scans. The hub validates the report strictly (`extra=forbid`) and drops entries outside the scan's ranges, outside the site/org ranges or for platforms not requested.
+- **Site service (`connector.py`):** `sweep()` probes management ports (443, Junos 3443, SSH 22) with 32 in parallel and a 1.5 s connect timeout, then runs `ConnectionMonitor.collect` for up to three requested platforms per host, stopping at the first authentication or access rejection. Credentials reach only devices whose certificate or SSH host key the site already trusts (driver behaviour, unchanged). No vendor text leaves the site.
+- **UI (`discovery.js`, `index.html`, `style.css`):** scan panel with state, results, checkboxes, **Adopt selected** and **Discard**; **New scan** dialog. The demo shows one simulated finished scan and cannot adopt.
+- **Tests:** new `test_discovery_scans.py` (scan validation, old-connector compatibility, strict reports, range filtering, managed marking, adoption through enrollment checks with the scanned account, tenant and viewer isolation, discard, retry then fail, site sweep with MockTransport and no retry after a 401). Full suite on SQLite: 64 passed, 1 skipped. Scan and connector tests with `STRATUM_TEST_POSTGRES=1`: 9 passed. Ruff check and format clean. Browser suite passes through a new scan-panel assertion and stops only at the known final "no failed requests" check that also fails on `main` on this PC.
+- **Not run:** no Docker, Helm, MSI rebuild, real network or real switches.
+- **Open for Codex:** please sweep a lab /24 from a real site connector with a mix of trusted and untrusted switch certificates and confirm timing (a /24 should finish in about a minute) and that untrusted hosts never receive the account. Adoption for sites polled by the central worker is not built.
 
 ## 2026-12-16 · Claude · Redundant site connectors (two per site, shared or active/standby)
 
