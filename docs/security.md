@@ -37,7 +37,7 @@ This page records the December 2026 review done before publishing Stratum on the
 - **The updater container mounts the Docker socket** (root on the host). Keep the `updater` profile off on internet-facing hosts unless you need it.
 - **Helm and `k8s.yaml`** do not yet set the new variables or a read-only root file system; set `STRATUM_PUBLIC_URL`, `STRATUM_TRUSTED_PROXIES` and `STRATUM_REQUIRE_MFA` yourself there.
 - **Rate limits are per API replica's database**, so they hold across restarts and replicas; the per-minute pacing is per process.
-- **No SSO/OIDC.** Put Cloudflare Access in front for identity-provider sign-in and device posture.
+- **No built-in SSO/OIDC.** Use Cloudflare Access (for example with Duo) in front; `./stratumctl set-sso TEAM AUD` makes Stratum verify the Access token so the console cannot be reached around it. Stratum accounts still exist behind it.
 - **Connector client certificates** still have no renewal (825 days); pair again before expiry (Health warns 30 days ahead).
 
 ## Protocols in use

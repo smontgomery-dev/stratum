@@ -182,7 +182,6 @@
             Set-Setting 'CONNECTOR_HOST' $tunnel
             Set-Setting 'CONNECTOR_TUNNEL' '1'
             Set-Setting 'CONNECTOR_BIND' '127.0.0.1'
-            if (-not (Select-String -Path .env -Pattern '^STRATUM_REQUIRE_MFA=.' -Quiet)) { Set-Setting 'STRATUM_REQUIRE_MFA' 'all' }
             $current = (Select-String -Path .env -Pattern '^COMPOSE_PROFILES=(.*)$' | Select-Object -Last 1).Matches[0].Groups[1].Value.Trim("'")
             $names = @($current.Split(',') | Where-Object { $_ -and $_ -ne 'tunnel' }) + 'tunnel'
             Set-Setting 'COMPOSE_PROFILES' ($names -join ',')

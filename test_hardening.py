@@ -203,3 +203,78 @@ def test_mfa_policy_defaults(monkeypatch, value, expected):
     monkeypatch.setenv("STRATUM_REQUIRE_MFA", "")
     assert security.mfa_policy() == "all"
     assert security.secure_cookies()
+
+
+def test_cloudflare_access_gate(client, monkeypatch):
+    """Behind Duo SSO through Cloudflare Access: console needs the Access token,
+    site connectors and local health checks do not."""
+    import base64
+    import json
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    import security
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    numbers = key.public_key().public_numbers()
+
+    def b64(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+    def num(value):
+        return b64(value.to_bytes((value.bit_length() + 7) // 8))
+
+    issuer = "https://acme.cloudflareaccess.com"
+    monkeypatch.setattr(
+        security,
+        "_fetch_keys",
+        lambda url: {
+            "keys": [
+                {"kty": "RSA", "kid": "k1", "n": num(numbers.n), "e": num(numbers.e)}
+            ]
+        },
+    )
+    security._jwks.clear()
+
+    def token(**claims):
+        head = b64(json.dumps({"alg": "RS256", "kid": "k1"}).encode())
+        body = b64(
+            json.dumps(
+                {"aud": ["aud-tag"], "iss": issuer, "exp": time.time() + 300, **claims}
+            ).encode()
+        )
+        signature = key.sign(
+            f"{head}.{body}".encode(), padding.PKCS1v15(), hashes.SHA256()
+        )
+        return f"{head}.{body}.{b64(signature)}"
+
+    monkeypatch.setenv("STRATUM_ACCESS_TEAM", "acme")
+    monkeypatch.setenv("STRATUM_ACCESS_AUD", "aud-tag")
+    monkeypatch.setenv("STRATUM_PUBLIC_URL", "https://stratum.example.net")
+    monkeypatch.delenv("STRATUM_REQUIRE_MFA", raising=False)
+    # SSO in front: built-in two-step sign-in defaults off (can still be forced).
+    assert security.mfa_policy() == "off"
+    # Requests arriving through the tunnel.
+    monkeypatch.setattr(security, "trusted", lambda address: True)
+    assert client.get("/").status_code == 403
+    assert (
+        client.get("/", headers={"cf-access-jwt-assertion": "x.y.z"}).status_code == 403
+    )
+    for bad in (
+        token(aud=["other"]),
+        token(iss="https://evil.cloudflareaccess.com"),
+        token(exp=time.time() - 3600),
+    ):
+        assert (
+            client.get("/", headers={"cf-access-jwt-assertion": bad}).status_code == 403
+        )
+    good = {"cf-access-jwt-assertion": token()}
+    assert client.get("/", headers=good).status_code == 200
+    assert sign_in(client, **good).is_success
+    # Connectors and health checks are not Access users.
+    assert client.get("/health").status_code == 200
+    assert client.get("/stratum/site/install.sh").status_code == 404  # tunnel off here
+    # Direct local requests (health checks, the updater) are not gated.
+    monkeypatch.setattr(security, "trusted", lambda address: False)
+    assert client.get("/").status_code == 200

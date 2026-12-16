@@ -42,6 +42,10 @@ Usage: ./stratumctl COMMAND
                          Remote sites then connect to the same hostname.
   tunnel off             Stop publishing through Cloudflare Tunnel
   reset-mfa NAME         Turn off two-step sign-in for an account that lost its device
+  set-mfa all|admins|off Who must use Stratum's own two-step sign-in
+  set-sso TEAM AUD       Require Cloudflare Access (for example Duo SSO) for the console.
+                         TEAM is the Zero Trust team name, AUD the application's AUD tag.
+                         Site connectors are not affected. "set-sso off" removes it
   help                   Show this help
 EOF
 }
@@ -121,7 +125,6 @@ set_tunnel() {
     env_set CONNECTOR_TUNNEL 1
     # The direct hub listener is not needed. Keep it off the network if it runs.
     env_set CONNECTOR_BIND 127.0.0.1
-    [ -n "$(env_get STRATUM_REQUIRE_MFA)" ] || env_set STRATUM_REQUIRE_MFA all
     profiles=$(env_get COMPOSE_PROFILES)
     case ",$profiles," in *,tunnel,*) ;; *) env_set COMPOSE_PROFILES "${profiles:+$profiles,}tunnel" ;; esac
     if [ -n "$start" ]; then
@@ -143,6 +146,33 @@ reset_mfa() {
     name=${1:-}
     case $name in *[!A-Za-z0-9._@-]*|'') fail "Give the account name" ;; esac
     docker compose exec -T api python db.py --reset-mfa "$name"
+}
+
+set_mfa() {
+    case ${1:-} in all|admins|off) ;; *) fail "Use: ./stratumctl set-mfa all|admins|off" ;; esac
+    env_set STRATUM_REQUIRE_MFA "$1"
+    docker compose up -d --wait --wait-timeout 300 api
+    say "Two-step sign-in required for: $1"
+}
+
+set_sso() {
+    if [ "${1:-}" = off ]; then
+        env_set STRATUM_ACCESS_TEAM ""
+        env_set STRATUM_ACCESS_AUD ""
+        env_set STRATUM_REQUIRE_MFA ""
+        say "Cloudflare Access is no longer required. Two-step sign-in is back on for public installs."
+    else
+        team=${1:-}; aud=${2:-}
+        case $team in ''|*[!A-Za-z0-9.-]*) fail "Give the Zero Trust team name, such as acme" ;; esac
+        case $aud in ''|*[!A-Za-z0-9]*) fail "Give the Access application's AUD tag (letters and digits)" ;; esac
+        env_set STRATUM_ACCESS_TEAM "$team"
+        env_set STRATUM_ACCESS_AUD "$aud"
+        # Duo already asks for a second factor. "./stratumctl set-mfa all" adds Stratum's own too.
+        env_set STRATUM_REQUIRE_MFA ""
+        say "The console now needs Cloudflare Access. Keep the Bypass (or Service Auth) policy"
+        say "for the /stratum/ path so site connectors keep working (docs/cloudflare-tunnel.md)."
+    fi
+    docker compose up -d --wait --wait-timeout 300 api
 }
 
 move_database() {
@@ -212,6 +242,8 @@ case ${1:-help} in
     set-tunnel) shift; set_tunnel "$@" ;;
     tunnel) [ "${2:-}" = off ] || fail "Use: ./stratumctl tunnel off"; tunnel_off ;;
     reset-mfa) shift; reset_mfa "$@" ;;
+    set-mfa) shift; set_mfa "$@" ;;
+    set-sso) shift; set_sso "$@" ;;
     help|-h|--help) usage ;;
     *) usage; exit 1 ;;
 esac

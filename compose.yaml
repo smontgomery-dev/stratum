@@ -36,6 +36,9 @@ services:
       # all, admins or off. Default: all when STRATUM_PUBLIC_URL is https.
       STRATUM_REQUIRE_MFA: ${STRATUM_REQUIRE_MFA:-}
       STRATUM_SESSION_IDLE: ${STRATUM_SESSION_IDLE:-1800}
+      # Cloudflare Access in front (for example Duo SSO): team name and the app's AUD tag.
+      STRATUM_ACCESS_TEAM: ${STRATUM_ACCESS_TEAM:-}
+      STRATUM_ACCESS_AUD: ${STRATUM_ACCESS_AUD:-}
     volumes: ["data:/state", "./console-secrets:/console-secrets:ro"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

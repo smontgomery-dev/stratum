@@ -12,6 +12,11 @@ STRATUM_TRUSTED_PROXIES  Comma-separated CIDRs or host names (for example
 STRATUM_REQUIRE_MFA      all, admins or off. Default all with an https public
                          URL, otherwise off.
 STRATUM_SESSION_IDLE     Seconds without a request before a session ends (1800).
+STRATUM_ACCESS_TEAM      Cloudflare Access team name (acme, or acme.cloudflareaccess.com)
+STRATUM_ACCESS_AUD       and the application's AUD tag. Then every console request that
+                         arrives through the tunnel must carry a valid Access token
+                         (for example after Duo SSO). /stratum/ (site connectors) and
+                         /health are exempt. Built-in two-step sign-in then defaults off.
 """
 
 import base64
@@ -74,6 +79,10 @@ def mfa_policy() -> str:
     if value in ("1", "true", "yes", "on"):
         return "all"
     if value in ("0", "false", "no"):
+        return "off"
+    # Behind verified SSO (Cloudflare Access with Duo, for example) the identity
+    # provider already asks for a second factor.
+    if access_settings():
         return "off"
     return "all" if public_https() else "off"
 
@@ -369,3 +378,108 @@ def use_recovery(stored: list, code: str):
         if hmac.compare_digest(item, digest_value):
             return [x for x in stored if x != item]
     return None
+
+
+# ------------------------------------------------------ Cloudflare Access
+
+ACCESS_EXEMPT = ("/stratum/", "/health")
+_jwks: dict[str, tuple[float, dict]] = {}
+
+
+def access_settings():
+    """(issuer URL, audience) when Cloudflare Access verification is on, else None."""
+    team = os.getenv("STRATUM_ACCESS_TEAM", "").strip().lower()
+    audience = os.getenv("STRATUM_ACCESS_AUD", "").strip()
+    if not team or not audience:
+        return None
+    team = team.removeprefix("https://").rstrip("/")
+    if "." not in team:
+        team += ".cloudflareaccess.com"
+    return "https://" + team, audience
+
+
+def access_required(request) -> bool:
+    """Only requests that came through the tunnel. Local health checks and the
+    updater talk to the API directly and are not Access users."""
+    if not access_settings() or request.url.path.startswith(ACCESS_EXEMPT):
+        return False
+    client = getattr(request, "client", None)
+    return trusted(_parse(client.host) if client and client.host else None)
+
+
+def _fetch_keys(issuer):
+    import json
+    import urllib.request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(issuer + "/cdn-cgi/access/certs", timeout=5) as response:
+        return json.loads(response.read(1_000_000))
+
+
+def _keys(issuer, refresh=False):
+    cached = _jwks.get(issuer)
+    if cached and cached[0] > time.monotonic() and not refresh:
+        return cached[1]
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
+
+    def number(value):
+        return int.from_bytes(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+
+    keys = {}
+    for item in _fetch_keys(issuer).get("keys", []):
+        if item.get("kty") == "RSA" and item.get("kid"):
+            keys[item["kid"]] = RSAPublicNumbers(
+                number(item["e"]), number(item["n"])
+            ).public_key()
+    _jwks[issuer] = (time.monotonic() + 600, keys)
+    return keys
+
+
+def access_identity(token: str):
+    """The verified Access token's claims, or None. RS256 only."""
+    import json
+
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    settings = access_settings()
+    if not settings or not token or token.count(".") != 2 or len(token) > 16384:
+        return None
+    issuer, audience = settings
+
+    def part(value):
+        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+    try:
+        head, body, signature = token.split(".")
+        header = json.loads(part(head))
+        claims = json.loads(part(body))
+        if header.get("alg") != "RS256":
+            return None
+        keys = _keys(issuer)
+        key = keys.get(header.get("kid")) or _keys(issuer, refresh=True).get(
+            header.get("kid")
+        )
+        if key is None:
+            return None
+        key.verify(
+            part(signature),
+            f"{head}.{body}".encode(),
+            padding.PKCS1v15(),
+            hashes.SHA256(),
+        )
+    except (ValueError, InvalidSignature, OSError, KeyError, TypeError):
+        return None
+    t = time.time()
+    audiences = claims.get("aud")
+    audiences = [audiences] if isinstance(audiences, str) else audiences or []
+    if (
+        audience not in audiences
+        or claims.get("iss") != issuer
+        or not isinstance(claims.get("exp"), int | float)
+        or claims["exp"] < t - 60
+        or (isinstance(claims.get("nbf"), int | float) and claims["nbf"] > t + 60)
+    ):
+        return None
+    return claims

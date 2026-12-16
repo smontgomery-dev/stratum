@@ -44,7 +44,7 @@ A browser session cannot use the connector channel, and a connector key cannot s
 | `CONNECTOR_HOST` | `stratum.example.net` | The name in the hub certificate and in site install commands |
 | `CONNECTOR_TUNNEL` | `1` | The API serves the connector channel and the install files |
 | `CONNECTOR_BIND` | `127.0.0.1` | The direct hub listener (if the `connectors` profile runs) stays off the network |
-| `STRATUM_REQUIRE_MFA` | `all` | Every account sets up two-step sign-in at its next sign-in |
+| *(default)* | | With an https public URL every account sets up two-step sign-in at its next sign-in, unless Cloudflare Access is verified (`set-sso`). Override with `./stratumctl set-mfa all\|admins\|off` |
 
 `STRATUM_TRUSTED_PROXIES` defaults to `cloudflared` (the Compose service name), so `CF-Connecting-IP` and `X-Forwarded-For` are believed only from that container. Sign-in limits and the audit log then use each visitor's real address. Nothing else can set those headers.
 
@@ -54,8 +54,21 @@ Turn it off with `./stratumctl tunnel off`.
 
 - **SSL/TLS:** the edge serves HTTPS. Use **Always Use HTTPS** and a minimum TLS version of 1.2.
 - **Bot Fight Mode / Super Bot Fight Mode** can challenge the site connector and `curl`. Leave it off for this hostname, or add a WAF skip rule for the path prefix `/stratum/`.
-- **Cloudflare Access (recommended for the console):** add an Access application for the hostname so people pass your identity provider before reaching Stratum's own sign-in. For the connector path, either add a **Bypass** policy for `stratum.example.net/stratum/*` (the channel authenticates itself, see below), or create a **service token** and give it to sites: `sudo CF_ACCESS_CLIENT_ID=… CF_ACCESS_CLIENT_SECRET=… sh stratum-site.sh …`. The site keeps them in its `.env` and sends them on every connection.
+- **Cloudflare Access (recommended for the console):** see [Single sign-on with Duo](#single-sign-on-with-duo-cloudflare-access) below.
 - **WAF rate limiting** on `POST /login` (for example 20 requests per minute per IP) adds an edge limit in front of Stratum's own.
+
+## Single sign-on with Duo (Cloudflare Access)
+
+Put the console behind your identity provider without touching the connectors. The idea: one Access application protects the whole hostname with Duo, and a second, more specific application for the `/stratum/` path lets connectors through. Cloudflare applies the most specific path, so the connector path does not inherit the Duo rule.
+
+1. **Duo as the identity provider.** In Zero Trust, **Settings → Authentication → Login methods → Add new**, choose SAML (or OIDC) and enter the values from Duo's Cloudflare/Generic SAML application (Duo Admin Panel → Applications → Protect an application → Cloudflare or Generic SAML Service Provider). Test it from the Cloudflare page.
+2. **The console.** **Access → Applications → Add → Self-hosted**, domain `stratum.example.net` (no path), login method Duo, and an **Allow** policy for your people (for example emails ending in your domain, or a Duo group). Copy the application's **AUD tag** from its overview.
+3. **The connector path.** Add a second self-hosted application for `stratum.example.net` with path `stratum/` and one policy:
+   - **Bypass, Everyone** (simplest). Safe here: every connector proves its own key inside an encrypted channel, unpaired keys are refused, and install files need a one-time pairing code or a paired key. Or:
+   - **Service Auth** with a service token (stricter: only holders of the token reach the path). Give it to each site at install time: `sudo CF_ACCESS_CLIENT_ID=… CF_ACCESS_CLIENT_SECRET=… sh stratum-site.sh …` (Windows: set `$env:CF_ACCESS_CLIENT_ID` and `$env:CF_ACCESS_CLIENT_SECRET` first). The site keeps them in its `.env` and sends them on every connection and download.
+4. **Tell Stratum to insist on it:** `./stratumctl set-sso TEAM AUD` (TEAM is your Zero Trust team name, as in `TEAM.cloudflareaccess.com`). Stratum then verifies the signed `Cf-Access-Jwt-Assertion` token (RS256, issuer, audience, expiry, keys from your team's certificate endpoint) on every console request that arrives through the tunnel, so a misconfigured Access rule cannot expose the console. `/stratum/` and `/health` are exempt, and so are local requests that do not come through the tunnel (health checks, the updater).
+
+Stratum's own sign-in still applies after Duo. With `set-sso`, its built-in two-step sign-in defaults to off because Duo already asks for a second factor. Turn it back on with `./stratumctl set-mfa all` (or `admins`) if you want both. If you add SSO later, nothing changes for paired sites as long as step 3 is in place before step 2 is switched on.
 
 ## Remote sites through the tunnel
 
@@ -85,7 +98,7 @@ Pairing works the same way: the hub proves its key before the site sends the one
 | Hub authentication | pinned key in TLS | the same key, proven by signature inside the channel, plus Cloudflare's public certificate |
 | Forward secrecy | TLS 1.2+/1.3 | X25519 per connection |
 | Extra limits | none | Cloudflare WebSocket idle timeout (100 s; the connector talks every 1.5 s), Bot Fight Mode must allow it |
-| Hardened by | firewall source allow-lists | optional Access service token or bypass rule, WAF |
+| Hardened by | firewall source allow-lists | Access Service Auth token or Bypass on `/stratum/`, WAF |
 
 What is not covered: the console itself, like any site behind Cloudflare, is decrypted at Cloudflare's edge. Device credentials, configurations and observations sent to sites stay inside the encrypted connector channel; device credentials typed into the console travel through Cloudflare inside the HTTPS session. If that is not acceptable, keep the console on a private network and publish only the connector path, or use the direct hub.
 

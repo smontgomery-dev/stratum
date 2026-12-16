@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -82,6 +83,18 @@ async def protect(request: Request, call_next):
         request.headers.get("x-stratum") != "1" or security.cross_site(request)
     ):
         return Response(status_code=403)
+    # With Cloudflare Access (for example Duo SSO), the console only answers
+    # requests Access let through. Site connectors (/stratum/) authenticate
+    # themselves and are exempt.
+    if security.access_required(request) and not await asyncio.to_thread(
+        security.access_identity,
+        request.headers.get("cf-access-jwt-assertion", ""),
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Sign in through your organization's single sign-on."},
+            headers=security.headers(request),
+        )
     response = await call_next(request)
     response.headers.update(security.headers(request))
     return response
