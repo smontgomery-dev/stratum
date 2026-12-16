@@ -18,6 +18,7 @@
   <script defer src="./network.js"></script>
   <script defer src="./switch.js"></script>
   <script defer src="./operations.js"></script>
+  <script defer src="./issues.js"></script>
   <script defer src="./monitor.js"></script>
   <script defer src="./discovery.js"></script>
   <script defer src="./clients.js"></script>
@@ -99,6 +100,7 @@
         </div>
         <div class="nav-group" data-tone="monitor">
           <h3>Monitor</h3>
+          <button data-page="monitoring" title="Monitoring"><i data-icon="bell"></i><span>Monitoring</span></button>
           <button data-page="dashboard" title="Dashboard"><i data-icon="dashboard"></i><span>Dashboard</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-icon="activity"></i><span>NOC dashboard</span></button>
           <button data-page="health" title="Health"><i data-icon="pulse"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
@@ -190,6 +192,7 @@
           </div>
         </section>
         <section id="directory" hidden></section>
+        <section id="monitoring-view" hidden></section>
         <section id="health-view" hidden></section>
         <section id="diagram-view" hidden></section>
         <section id="wired-view" hidden></section>

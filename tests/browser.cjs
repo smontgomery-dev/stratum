@@ -517,6 +517,20 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('img').first().evaluate(img=>img.naturalWidth > 0));
     await shot('file');
     await page.click('#demo');
+    // Sign-in lands on Monitoring once devices exist: switch issues and top talkers.
+    await page.waitForSelector('#monitoring-view:not([hidden]) .issue-list');
+    assert.match(await page.innerText('#monitoring-view .health-state strong'),/critical issue/);
+    assert(await page.locator('#monitoring-view .issue-list > li').count() >= 5);
+    assert(await page.locator('#monitoring-view .talker-list > li').count() >= 5);
+    await page.click('#monitoring-view [data-group=hardware]');
+    assert.equal(await page.locator('#monitoring-view .issue-list > li').count(),2);
+    await page.click('#monitoring-view [data-group=""]');
+    await page.click('#monitoring-view [data-changes]');
+    await page.waitForSelector('#monitoring-view .issue-changes li time');
+    await page.click('#monitoring-view [data-talkers="24"]');
+    await page.waitForSelector('#monitoring-view [data-talkers="24"][aria-pressed=true]');
+    await shot('monitoring');
+    await page.click('nav [data-page=dashboard]');
     await page.waitForSelector('.bars button');
     assert(await page.isHidden('#add'));
     assert.match(await page.locator('[data-filter=connected] small').innerText(),/458/);

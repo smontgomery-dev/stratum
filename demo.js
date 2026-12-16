@@ -300,6 +300,59 @@ window.demoTerminal=function(term,d) {
         return [d.id,{stamp:d.latest.stamp,entries}];
       }));
     }
+    // Simulated issues and traffic for the Monitoring page.
+    if (route==='issues' || route==='talkers' || route.startsWith('issues/')) {
+      const params=new URLSearchParams(query);
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>!params.get('site')||params.get('site')===d.site);
+      const byName=Object.fromEntries(rows.map(d=>[d.name,d]));
+      if (route==='issues' || route.startsWith('issues/')) {
+        const raised=[
+          ['dc1-spine-02','link_down','Ethernet1/2','critical','Uplink to dc1-leaf-02','poll',2400,60,null,1],
+          ['dc2-edge-01','device_down','','critical','Timeout','poll',5400,30,null,0],
+          ['dc1-leaf-03','port_flap','Ethernet12','warning','6 changes in 30 minutes','syslog',1500,240,null,6],
+          ['dc1-spine-01','neighbor_down','BGP 192.0.2.5','critical','Adjacency down','syslog',3300,3300,null,1],
+          ['dc1-leaf-01','hardware','Power supply 2','critical','PLATFORM-2-PS_FAIL','syslog',7200,7200,null,0],
+          ['dc1-leaf-04','hardware','Temperature','warning','ENVMON-3-TEMP_HIGH','syslog',900,300,null,0],
+          ['dc2-edge-02','err_disabled','Gi1/0/14','critical','bpduguard','syslog',4100,4100,null,0],
+          ['dc2-core-02','port_flap','Gi1/0/7','warning','4 changes in 30 minutes','poll',14400,12600,10800,4],
+          ['dc1-leaf-04','route_flap','OSPF 192.0.2.4','critical','5 changes in 30 minutes','syslog',30000,28800,27000,5],
+          ['north-sw-01','mac_flap','VLAN 120: Gi1/0/9 and Gi1/0/10','warning','MAC ••:••:••:3c:91:0e','syslog',700,120,null,0],
+          ['north-cx-01','link_down','1/1/49','critical',null,'poll',1200,1200,null,1]
+        ].filter(([name])=>byName[name]).map(([name,kind,subject,severity,detail,source,opened,seen,closed,changes],i)=>({
+          id:'issue-'+i,device:byName[name].id,device_name:name,site:byName[name].site,platform:byName[name].platform,kind,subject,severity,
+          detail,source,opened:end-opened,seen:end-seen,closed:closed==null?null:end-closed,changes}));
+        if (route.startsWith('issues/')) {
+          const issue=raised.find(i=>i.id===route.split('/')[1]);
+          if (!issue) throw Error('Issue unavailable');
+          return {changes:Array.from({length:Math.max(issue.changes,1)},(_,k)=>({state:k%2?'up':'down',stamp:issue.seen-k*240,source:issue.source}))};
+        }
+        const hours=Number(params.get('hours'))||24;
+        const listed=raised.filter(i=>i.closed==null||i.closed>=end-hours*3600);
+        const active=listed.filter(i=>i.closed==null);
+        const kinds=['device_down','link_down','port_flap','err_disabled','neighbor_down','route_flap','hardware','mac_flap'];
+        return {issues:listed,hours,window:1800,changes:4,syslog_seen:end-45,summary:{active:active.length,
+          critical:active.filter(i=>i.severity==='critical').length,warning:active.filter(i=>i.severity==='warning').length,
+          devices:new Set(active.map(i=>i.device)).size,kinds:Object.fromEntries(kinds.map(k=>[k,active.filter(i=>i.kind===k).length]))}};
+      }
+      const hours=Number(params.get('hours'))||1;
+      const wired=Object.entries(window.previewData('wired'+(params.get('site')?'?site='+encodeURIComponent(params.get('site')):''),tenant))
+        .filter(([id])=>rows.find(d=>d.id===id)?.platform==='iosxe')
+        .flatMap(([id,r])=>r.entries.filter(e=>e.name&&e.ip).map(e=>({...e,device:id})));
+      let wireless=[];
+      try { wireless=window.previewData('wireless/clients'+(params.get('site')?'?site='+encodeURIComponent(params.get('site')):''),tenant).clients.filter(c=>c.hostname) } catch {}
+      const mask=mac=>'••:••:••:'+mac.slice(-8);
+      const clients=[
+        ...wired.slice(0,14).map((e,i)=>({id:'w'+i,kind:'wired',mac:mask(e.mac),ip:null,name:e.name,port:e.port,vlan:e.vlan,device:e.device,seed:i*3+1})),
+        ...wireless.slice(0,10).map((c,i)=>({id:'a'+i,kind:'wireless',mac:c.mac.startsWith('••')?c.mac:mask(c.mac),ip:null,name:c.hostname,ap:c.ap_name,ssid:c.ssid,device:c.controller,seed:i*3+2}))
+      ].map(c=>{
+        const d=rows.find(x=>x.id===String(c.device));
+        const scale=hours===24?18:1, weight=1/(c.seed**0.9);
+        const tx=Math.round(5.2e9*scale*weight), rx=Math.round(tx*(c.kind==='wireless'?0.18:0.35));
+        return {...c,device_name:d?.name,site:d?.site,rx,tx,last:end-30,rx_bps:Math.round(rx*8/3600/scale*1.4),tx_bps:Math.round(tx*8/3600/scale*1.4)};
+      }).filter(c=>c.device_name).sort((a,b)=>b.rx+b.tx-a.rx-a.tx);
+      const total=clients.reduce((t,c)=>({rx:t.rx+c.rx,tx:t.tx+c.tx}),{rx:0,tx:0});
+      return {hours,clients:clients.slice(0,25),total,client_count:clients.length,reporting_devices:new Set(clients.map(c=>c.device)).size};
+    }
     // Simulated accounts. The demo user is a viewer, so this list shows only in screenshots and tests.
     if (route === 'members') return tenant==='north' ? [{username:'north-noc',role:'viewer',site:null}] : [
       {username:'avery.ops',role:'admin',site:null},{username:'central-noc-wall',role:'viewer',site:'Central DC'},

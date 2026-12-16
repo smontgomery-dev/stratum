@@ -18,6 +18,7 @@
 !clients.js
 !settings.js
 !commands.js
+!issues.js
 !Dockerfile.connector
 !compose.connector.yaml
 !install-site.sh

@@ -96,6 +96,9 @@ class Station(Record):
     hostname: str | None
     ip: str | None
     mobility: list[Event] | None
+    # Catalyst 9800 byte counters for top talkers. Older connectors send neither.
+    bytes_rx: int | None = Field(default=None, ge=0, le=10**18)
+    bytes_tx: int | None = Field(default=None, ge=0, le=10**18)
 
 
 class Radio(Record):
