@@ -1841,118 +1841,152 @@ class UniFi:
             )
         return reports
 
+    def pick(self, sites, username):
+        """Choose UniFi sites by name or internal reference. "all" or "*" reads every site."""
+        wanted = (username or "").strip().lower()
+        if wanted in ("all", "*"):
+            return [s for s in sites if isinstance(s.get("id"), str)][:10]
+        site = next(
+            (
+                s
+                for s in sites
+                if wanted
+                and wanted
+                in (
+                    str(s.get("name", "")).lower(),
+                    str(s.get("internalReference", "")).lower(),
+                )
+            ),
+            sites[0] if len(sites) == 1 or wanted in ("", "-", "default") else None,
+        )
+        if site is None or not isinstance(site.get("id"), str):
+            raise ValueError("UniFi site not found")
+        return [site]
+
     async def collect(self, address: str, username: str, password: str) -> dict:
         deadline = asyncio.get_running_loop().time() + 22
+        reads = []
+        details: dict = {}
+        stats: dict = {}
+        budget = self.DETAILED
+        skipped = 0
+        clients_failed = False
         async with self.client(address, password) as client:
             sites = await self.page(client, "/v1/sites")
             if not sites:
                 raise ValueError("No UniFi sites")
-            wanted = (username or "").strip().lower()
-            site = next(
-                (
-                    s
-                    for s in sites
-                    if wanted
-                    and wanted
-                    in (
-                        str(s.get("name", "")).lower(),
-                        str(s.get("internalReference", "")).lower(),
+            chosen = self.pick(sites, username)
+            for site in chosen:
+                root = f"/v1/sites/{site['id']}"
+                overview = await self.page(client, root + "/devices")
+                if overview is None:
+                    raise ValueError("No supported UniFi responses")
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        for row in overview:
+                            uid = row.get("id")
+                            if not isinstance(uid, str):
+                                continue
+                            if budget <= 0:
+                                skipped += 1
+                                continue
+                            budget -= 1
+                            details[uid] = await self.optional(
+                                client, f"{root}/devices/{uid}"
+                            )
+                            stats[uid] = await self.optional(
+                                client, f"{root}/devices/{uid}/statistics/latest"
+                            )
+                except (TimeoutError, httpx.TransportError):
+                    skipped += sum(
+                        isinstance(r.get("id"), str) and r.get("id") not in stats
+                        for r in overview
                     )
-                ),
-                sites[0] if len(sites) == 1 or wanted in ("", "-", "default") else None,
-            )
-            if site is None or not isinstance(site.get("id"), str):
-                raise ValueError("UniFi site not found")
-            root = f"/v1/sites/{site['id']}"
-            overview = await self.page(client, root + "/devices")
-            if overview is None:
-                raise ValueError("No supported UniFi responses")
-            details: dict = {}
-            stats: dict = {}
-            skipped = max(0, len(overview) - self.DETAILED)
-            try:
-                async with asyncio.timeout_at(deadline):
-                    for row in overview[: self.DETAILED]:
-                        uid = row.get("id")
-                        if not isinstance(uid, str):
-                            continue
-                        details[uid] = await self.optional(
-                            client, f"{root}/devices/{uid}"
-                        )
-                        stats[uid] = await self.optional(
-                            client, f"{root}/devices/{uid}/statistics/latest"
-                        )
-            except (TimeoutError, httpx.TransportError):
-                skipped = len(overview) - len(stats)
-            try:
-                clients = await self.page(client, root + "/clients")
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in (401, 403, 429):
-                    raise
-                clients = None
+                    budget = 0
+                try:
+                    clients = await self.page(client, root + "/clients")
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code in (401, 403, 429):
+                        raise
+                    clients = None
+                if clients is None:
+                    clients_failed = True
+                reads.append((site, overview, clients))
 
-        per_device: dict = {}
+        all_rows: list = []
+        devices: list = []
+        all_clients: list | None = [] if not clients_failed else None
         wired = wireless_count_ = 0
-        for c in clients or []:
-            kind = c.get("type")
-            if kind == "WIRED":
-                wired += 1
-            elif kind == "WIRELESS":
-                wireless_count_ += 1
-            uplink = c.get("uplinkDeviceId")
-            if kind in ("WIRED", "WIRELESS") and isinstance(uplink, str):
-                per_device[uplink] = per_device.get(uplink, 0) + 1
-
-        devices = []
-        for row in overview[:500]:
-            uid = row.get("id") if isinstance(row.get("id"), str) else None
-            detail, latest = details.get(uid), stats.get(uid)
-            uplink = (latest or {}).get("uplink") or {}
-            devices.append(
-                {
-                    "id": uid,
-                    "name": self.text(row.get("name")) or self.text(row.get("model")),
-                    "model": self.text(row.get("model"), 40),
-                    "address": self.text(row.get("ipAddress"), 45),
-                    "role": self.role(row.get("features")),
-                    "state": self.STATES.get(row.get("state"), "other"),
-                    "firmware": self.text(row.get("firmwareVersion"), 40),
-                    "updatable": row.get("firmwareUpdatable")
-                    if isinstance(row.get("firmwareUpdatable"), bool)
-                    else None,
-                    "uplink": self.text(
-                        ((detail or {}).get("uplink") or {}).get("deviceId"), 40
-                    ),
-                    "uptime": self.number((latest or {}).get("uptimeSec")),
-                    "cpu_pct": self.number(
-                        (latest or {}).get("cpuUtilizationPct"), 0, 100
-                    ),
-                    "memory_pct": self.number(
-                        (latest or {}).get("memoryUtilizationPct"), 0, 100
-                    ),
-                    "rx_bps": self.number(uplink.get("rxRateBps")),
-                    "tx_bps": self.number(uplink.get("txRateBps")),
-                    "ports": self.ports(detail),
-                    "radios": self.radios(detail, latest),
-                    "clients": per_device.get(uid, 0) if clients is not None else None,
-                }
-            )
+        for site, overview, clients in reads:
+            per_device: dict = {}
+            for c in clients or []:
+                kind = c.get("type")
+                if kind == "WIRED":
+                    wired += 1
+                elif kind == "WIRELESS":
+                    wireless_count_ += 1
+                uplink = c.get("uplinkDeviceId")
+                if kind in ("WIRED", "WIRELESS") and isinstance(uplink, str):
+                    per_device[uplink] = per_device.get(uplink, 0) + 1
+            if all_clients is not None:
+                all_clients.extend(clients or [])
+            for row in overview[:500]:
+                uid = row.get("id") if isinstance(row.get("id"), str) else None
+                detail, latest = details.get(uid), stats.get(uid)
+                uplink = (latest or {}).get("uplink") or {}
+                all_rows.append(row)
+                devices.append(
+                    {
+                        "id": uid,
+                        "site": self.text(site.get("name")),
+                        "name": self.text(row.get("name"))
+                        or self.text(row.get("model")),
+                        "model": self.text(row.get("model"), 40),
+                        "address": self.text(row.get("ipAddress"), 45),
+                        "role": self.role(row.get("features")),
+                        "state": self.STATES.get(row.get("state"), "other"),
+                        "firmware": self.text(row.get("firmwareVersion"), 40),
+                        "updatable": row.get("firmwareUpdatable")
+                        if isinstance(row.get("firmwareUpdatable"), bool)
+                        else None,
+                        "uplink": self.text(
+                            ((detail or {}).get("uplink") or {}).get("deviceId"), 40
+                        ),
+                        "uptime": self.number((latest or {}).get("uptimeSec")),
+                        "cpu_pct": self.number(
+                            (latest or {}).get("cpuUtilizationPct"), 0, 100
+                        ),
+                        "memory_pct": self.number(
+                            (latest or {}).get("memoryUtilizationPct"), 0, 100
+                        ),
+                        "rx_bps": self.number(uplink.get("rxRateBps")),
+                        "tx_bps": self.number(uplink.get("txRateBps")),
+                        "ports": self.ports(detail),
+                        "radios": self.radios(detail, latest),
+                        "clients": per_device.get(uid, 0)
+                        if clients is not None
+                        else None,
+                    }
+                )
         aps = [d for d in devices if d["role"] == "ap"]
-        reports = self.reports(overview, devices, clients)
+        reports = self.reports(all_rows, devices, all_clients)
         missing = []
         if skipped:
             missing.append(f"details for {skipped} devices")
-        if clients is None:
+        if clients_failed:
             missing.append("client list")
         if any(uid not in stats or stats[uid] is None for uid in details):
             missing.append("some device statistics")
+        names = [self.text(s.get("name")) for s, _, _ in reads]
+        label = names[0] if len(names) == 1 else "All sites"
+        known = not clients_failed
         sample = {
-            "hostname": self.text(site.get("name")),
+            "hostname": label,
             "model": "UniFi Network",
             "release": None,
             "ports": None,
             "joined_aps": sum(d["state"] == "online" for d in aps),
-            "clients": wireless_count_ if clients is not None else None,
+            "clients": wireless_count_ if known else None,
             "access_points": [
                 {
                     "id": wireless.ap_id(row.get("macAddress")),
@@ -1960,21 +1994,32 @@ class UniFi:
                     "address": d["address"],
                     "joined": d["state"] == "online",
                 }
-                for row, d in zip(overview, devices, strict=False)
+                for row, d in zip(all_rows, devices, strict=False)
                 if d["role"] == "ap"
             ],
             "_ap_reports": reports,
             "unifi": {
-                "site": self.text(site.get("name")),
+                "site": label,
+                "sites": [n for n in names if n][:10],
                 "devices": devices,
-                "wired_clients": wired if clients is not None else None,
-                "wireless_clients": wireless_count_ if clients is not None else None,
+                "wired_clients": wired if known else None,
+                "wireless_clients": wireless_count_ if known else None,
             },
             "status": "partial" if missing else "online",
         }
         if missing:
             sample["reason"] = "Unavailable: " + ", ".join(missing)
         return sample
+
+
+class UniFiMember:
+    """A UniFi switch or gateway. Its console's poll writes its samples."""
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        raise ValueError("Polled through its UniFi console")
 
 
 DRIVERS: dict[str, type[Monitor]] = {
@@ -1987,6 +2032,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "junos": Junos,
     "os10": DellOS10,
     "unifi": UniFi,
+    "unifi-device": UniFiMember,
 }
 
 

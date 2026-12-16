@@ -276,7 +276,9 @@ function topoLayout(local,links,start) {
     const pool = group.filter(id=>!isController(byId.get(id)));
     const candidates = pool.length ? pool : group;
     const top = Math.max(...candidates.map(id=>adj.get(id).size));
-    const bfs = candidates.filter(id=>adj.get(id).size===top);
+    // A linked UniFi console is also the site's gateway (UDM, UCG, UX), so it heads its tree.
+    const gateway = group.find(id=>byId.get(id).platform==='unifi');
+    const bfs = gateway ? [gateway] : candidates.filter(id=>adj.get(id).size===top);
     bfs.forEach(id=>depth.set(id,0));
     while (bfs.length) {
       const id = bfs.shift();

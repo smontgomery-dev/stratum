@@ -1,0 +1,269 @@
+"""UniFi switches and gateways as Stratum devices, kept in step with their console.
+
+A UniFi console is enrolled once, with its API key. Each console poll creates or
+updates one child device for every UniFi switch and gateway it reports, so they
+appear in Devices, Interfaces, Health, Firmware and the diagram like any switch.
+Children carry no credentials and are never polled on their own: the console's
+poll writes their samples. A gateway on the console's own address is the console
+itself and gets no separate entry.
+"""
+
+import ipaddress
+import json
+import re
+import secrets
+
+from db import run
+from drivers import permitted
+
+PLATFORM = "unifi-device"
+NEVER = 2**62  # The poller never claims a child. Its console writes its samples.
+ROLES = ("gateway", "switch")
+
+
+def speed(mbps):
+    if not isinstance(mbps, (int, float)) or mbps <= 0:
+        return None
+    return f"{mbps / 1000:g}G" if mbps >= 1000 else f"{mbps:g}M"
+
+
+def ports(rows):
+    if rows is None:
+        return None
+    out = []
+    for p in rows:
+        poe = p.get("poe")
+        out.append(
+            {
+                "port": p["port"],
+                "state": {"up": "connected", "down": "notconnect"}.get(
+                    p["state"], "unknown"
+                ),
+                "speed": speed(p.get("speed_mbps")),
+                "vlan": None,
+                "description": None,
+                "rx_bps": None,
+                "tx_bps": None,
+                "connector": p.get("connector"),
+                "max_speed": speed(p.get("max_mbps")),
+                "poe": poe if poe and poe.get("enabled") else None,
+            }
+        )
+    return out
+
+
+def sample(member, names, addresses):
+    """A switch-shaped sample for one UniFi switch or gateway."""
+    state = member["state"]
+    status, reason = {
+        "online": ("online", None),
+        "updating": ("partial", "Updating firmware"),
+        "offline": ("error", "Offline in UniFi"),
+    }.get(state, ("partial", "State unknown in UniFi"))
+    if status == "online" and member.get("ports") is None:
+        status, reason = "partial", "Unavailable: port details"
+    result = {
+        "status": status,
+        "model": member.get("model"),
+        "hostname": member.get("name"),
+        "serial": None,
+        "release": member.get("firmware"),
+        "ports": ports(member.get("ports")) if status != "error" else None,
+        "neighbors": None,
+        "unifi_member": {
+            k: member.get(k)
+            for k in (
+                "role",
+                "updatable",
+                "uptime",
+                "cpu_pct",
+                "memory_pct",
+                "rx_bps",
+                "tx_bps",
+                "clients",
+                "site",
+            )
+        },
+    }
+    uplink = member.get("uplink")
+    if uplink and uplink in names:
+        # The Integration API names the upstream device but not the ports on either end.
+        result["neighbors"] = [
+            {
+                "port": "Uplink",
+                "remote_name": names[uplink],
+                "remote_address": addresses.get(uplink),
+                "remote_port": None,
+                "protocol": None,
+                "platform": "UniFi",
+                "capabilities": ["bridge"],
+            }
+        ]
+    if reason:
+        result["reason"] = reason
+    return result
+
+
+def usable(c, console, address):
+    """A child address must pass the same range checks as an enrolled device."""
+    try:
+        ipaddress.IPv4Address(address)
+    except (ValueError, TypeError):
+        return False
+    if not permitted(address):
+        return False
+    org = run(
+        c, "SELECT networks FROM organizations WHERE id=:t", t=console["tenant"]
+    ).scalar()
+    site = run(
+        c,
+        "SELECT networks FROM sites WHERE tenant=:t AND name=:s",
+        t=console["tenant"],
+        s=console["site"],
+    ).scalar()
+    return (not org or permitted(address, org)) and (
+        not site or permitted(address, site)
+    )
+
+
+def device_name(c, tenant, wanted, member, current=None):
+    base = re.sub(r"[^\w.-]+", "-", wanted or "unifi").strip("-")[:56] or "unifi"
+    for name in (base, f"{base}-{member[:6]}"):
+        owner = run(
+            c, "SELECT id FROM devices WHERE tenant=:t AND name=:n", t=tenant, n=name
+        ).scalar()
+        if owner is None or owner == current:
+            return name
+    return None
+
+
+def sync(c, console_id, result, stamp):
+    """Bring the console's children in line with its latest poll. Return notes."""
+    console = (
+        run(
+            c,
+            "SELECT id,tenant,site,collector,address FROM devices WHERE id=:i",
+            i=console_id,
+        )
+        .mappings()
+        .first()
+    )
+    if not console:
+        return []
+    existing = {
+        r.member: r
+        for r in run(
+            c,
+            "SELECT id,member,name,address,site FROM devices WHERE parent=:p",
+            p=console_id,
+        )
+    }
+    unifi = result.get("unifi") if result.get("status") != "error" else None
+    if not isinstance(unifi, dict):
+        # The console could not be read. Children keep their last state but go stale.
+        return []
+    members = [
+        m
+        for m in unifi.get("devices") or []
+        if m.get("role") in ROLES and isinstance(m.get("id"), str)
+    ]
+    names = {m["id"]: m.get("name") for m in unifi.get("devices") or []}
+    addresses = {m["id"]: m.get("address") for m in unifi.get("devices") or []}
+    sites = {
+        r[0]
+        for r in run(c, "SELECT name FROM sites WHERE tenant=:t", t=console["tenant"])
+    }
+    notes = []
+    seen = set()
+    for m in members:
+        key = m["id"]
+        seen.add(key)
+        address = m.get("address")
+        if address == console["address"]:
+            # The gateway is the console itself (UDM, UCG, UX). Point links at the console.
+            continue
+        site = m.get("site") if m.get("site") in sites else console["site"]
+        row = existing.get(key)
+        payload = sample(m, names, addresses)
+        payload["stamp"] = stamp
+        if row is None:
+            if not address or not usable(c, console, address):
+                notes.append(f"{m.get('name') or 'device'} has no permitted address")
+                continue
+            if run(
+                c,
+                "SELECT 1 FROM devices WHERE collector=:p AND address=:a",
+                p=console["collector"],
+                a=address,
+            ).first():
+                notes.append(f"{m.get('name') or 'device'} address already registered")
+                continue
+            name = device_name(c, console["tenant"], m.get("name"), key)
+            if not name:
+                notes.append(f"{m.get('name') or 'device'} name already in use")
+                continue
+            uid = secrets.token_hex(12)
+            run(
+                c,
+                """INSERT INTO devices(id,name,address,site,secret,tenant,platform,collector,
+                due,parent,member,latest) VALUES(:i,:n,:a,:s,'-',:t,:pl,:p,:due,:parent,:m,:l)""",
+                i=uid,
+                n=name,
+                a=address,
+                s=site,
+                t=console["tenant"],
+                pl=PLATFORM,
+                p=console["collector"],
+                due=NEVER,
+                parent=console_id,
+                m=key,
+                l=json.dumps(payload),
+            )
+        else:
+            uid = row.id
+            moved = (
+                address
+                and address != row.address
+                and usable(c, console, address)
+                and not run(
+                    c,
+                    "SELECT 1 FROM devices WHERE collector=:p AND address=:a",
+                    p=console["collector"],
+                    a=address,
+                ).first()
+            )
+            run(
+                c,
+                "UPDATE devices SET latest=:l,site=:s,address=:a WHERE id=:i",
+                l=json.dumps(payload),
+                s=site,
+                a=address if moved else row.address,
+                i=uid,
+            )
+        run(
+            c,
+            "INSERT INTO samples VALUES(:i,:t,:p)",
+            i=uid,
+            t=stamp,
+            p=json.dumps(payload),
+        )
+        run(
+            c,
+            "DELETE FROM samples WHERE device=:i AND stamp<:cut",
+            i=uid,
+            cut=stamp - 604800,
+        )
+    gone = {
+        "status": "error",
+        "reason": "No longer reported by the UniFi console",
+        "stamp": stamp,
+    }
+    for key, row in existing.items():
+        if key not in seen:
+            run(
+                c,
+                "UPDATE devices SET latest=:l WHERE id=:i",
+                l=json.dumps(gone),
+                i=row.id,
+            )
+    return notes

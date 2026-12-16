@@ -107,7 +107,7 @@ def preview(c, user, x):
             r.id: r
             for r in rows
             # UniFi consoles are read-only here: no guided change plans target them.
-            if r.platform != "unifi"
+            if not r.platform.startswith("unifi")
             and (k == "firmware" or (r.platform == "c9800") == (k == "wireless"))
         }
         if k != "vlan":

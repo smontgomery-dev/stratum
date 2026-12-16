@@ -2,7 +2,7 @@ FROM python:3.12-slim
 WORKDIR /srv
 COPY requirements.txt requirements-connector.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state && chown stratum /state
-COPY compliance.py firmware.py alerts.py backups.py config_reader.py ./
+COPY compliance.py firmware.py alerts.py backups.py config_reader.py unifi_members.py ./
 COPY workflows.js workflows.css workflows.py ./
 COPY api.py db.py poll.py drivers.py wireless.py tenancy.py *.sql index.html style.css app.js stratum.png fabric.svg ./
 COPY vendor/ ./vendor/

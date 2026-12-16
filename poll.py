@@ -13,6 +13,7 @@ import alerts
 import backups
 import config_reader
 import connection_checks
+import unifi_members
 from db import engine, init, installation_key, now, run, vault
 from drivers import DRIVERS as DRIVERS  # noqa: PLC0414 - public registry shared with the site monitor
 from drivers import Monitor, observe
@@ -129,6 +130,17 @@ def record(d, result, *, connection=None):
                         t=t,
                         expires=due + 60,
                         data=vault().encrypt(json.dumps(learned).encode()).decode(),
+                    )
+            if d["platform"] == "unifi":
+                notes = unifi_members.sync(c, d["id"], result, t)
+                if notes:
+                    reason = "; ".join(filter(None, [result.get("reason"), *notes[:5]]))
+                    payload = json.dumps(dict(result, reason=reason[:500]))
+                    run(
+                        c,
+                        "UPDATE devices SET latest=:p WHERE id=:i",
+                        p=payload,
+                        i=d["id"],
                     )
             if d["platform"] in ("c9800", "unifi"):
                 # Replace the private snapshot inside the same lease-fenced transaction.

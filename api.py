@@ -326,7 +326,7 @@ def inventory(user: ScopedUser):
         ).scalar_one()
         rows = run(
             c,
-            """SELECT id,name,address,site,platform,latest,due,until_at FROM devices
+            """SELECT id,name,address,site,platform,parent,latest,due,until_at FROM devices
              WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY name""",
             **scope(user),
         ).mappings()
@@ -540,7 +540,7 @@ def refresh(uid: str, user: ScopedUser):
     with engine.begin() as c:
         site = run(
             c,
-            """UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t
+            """UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t AND parent IS NULL
           AND tenant=:tenant AND (:scope='' OR site=:scope) RETURNING site""",
             i=uid,
             t=now(),
@@ -880,12 +880,12 @@ def relocate(uid: str, data: Site, user: ScopedUser):
     with engine.begin() as c:
         address = run(
             c,
-            "SELECT address FROM devices WHERE tenant=:t AND id=:i",
+            "SELECT address FROM devices WHERE tenant=:t AND id=:i AND parent IS NULL",
             t=user["tenant"],
             i=uid,
         ).scalar()
         if address is None:
-            raise HTTPException(404, "Unknown device")
+            raise HTTPException(404, "Unknown device or managed by its UniFi console")
         previous_site = run(
             c, "SELECT site FROM devices WHERE id=:i", i=uid
         ).scalar_one()

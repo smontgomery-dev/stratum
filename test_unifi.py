@@ -5,6 +5,7 @@ No DNS or console traffic. Field names follow the published v1 schema.
 
 import asyncio
 import json
+import sys
 
 import httpx
 import pytest
@@ -310,3 +311,58 @@ def test_rejected_key_is_reported_without_detail(monkeypatch):
         )
     )
     assert result == {"status": "error", "reason": "HTTP 401"}
+
+
+def test_console_poll_creates_member_devices(client, monkeypatch):
+    import poll
+    from test_app import login
+
+    login(client)
+    console = {
+        "name": "lake-house",
+        "address": CONSOLE,
+        "site": "Lake house",
+        "platform": "unifi",
+        "username": "default",
+        "password": KEY,
+    }
+    uid = client.post("/devices", json=console).json()["id"]
+    implementation = poll.DRIVERS["unifi"]
+    monkeypatch.setitem(poll.DRIVERS, "unifi", lambda: implementation(transport([])))
+    assert asyncio.run(poll.once())
+    devices = {d["name"]: d for d in client.get("/inventory").json()["devices"]}
+    # The gateway shares the console's address, so the console stands for it.
+    assert set(devices) == {"lake-house", "garage-switch"}
+    switch = devices["garage-switch"]
+    assert switch["platform"] == "unifi-device" and switch["parent"] == uid
+    assert switch["address"] == "192.0.2.2" and switch["site"] == "Lake house"
+    latest = switch["latest"]
+    assert latest["status"] == "online" and latest["release"] == "7.0.50"
+    assert latest["model"] == "USW Lite 8 PoE"
+    assert latest["ports"][0]["state"] == "connected"
+    assert latest["ports"][0]["speed"] == "1G"
+    assert latest["ports"][0]["poe"]["state"] == "up"
+    assert latest["neighbors"][0]["remote_name"] == "home-gateway"
+    assert latest["neighbors"][0]["remote_address"] == CONSOLE
+    assert (
+        client.get(f"/devices/{switch['id']}/history").json()[0]["status"] == "online"
+    )
+    # Children are managed by the console: never polled, refreshed or moved alone.
+    assert client.post(f"/devices/{switch['id']}/refresh").status_code == 409
+    assert (
+        client.post(
+            f"/devices/{switch['id']}/site", json={"name": "Elsewhere"}
+        ).status_code
+        == 404
+    )
+    assert not asyncio.run(poll.once())
+    # A second poll updates the same child, and a device that disappears goes stale.
+    import db
+
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=0 WHERE id=:i", i=uid)
+    gone = [d for d in DEVICES if d["id"] != SW]
+    monkeypatch.setattr(sys.modules[__name__], "DEVICES", gone)
+    assert asyncio.run(poll.once())
+    devices = {d["name"]: d for d in client.get("/inventory").json()["devices"]}
+    assert devices["garage-switch"]["latest"]["status"] == "error"

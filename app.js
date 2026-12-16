@@ -57,8 +57,8 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
 const titles = {compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
-const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800',unifi:'Ubiquiti UniFi'};
-const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API'};
+const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
+const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -946,9 +946,14 @@ async function inspect(id,requested) {
   $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
   $('move').onclick = () => moveDevice(d);
-  $('schedule').textContent = d.address + ' · ' + d.site + ' · ' +
-    (d.until_at > now() ? 'Polling now' : !d.due ? 'Poll queued' : 'Next poll ' + date(d.due));
-  $('poll').disabled = d.until_at > now() || !d.due;
+  // A UniFi switch or gateway is read through its console, so polls and moves go there.
+  const unifiConsole = d.parent ? devices.find(x=>x.id===d.parent) : null;
+  const timing = unifiConsole || d;
+  if (d.parent) $('move').hidden = $('switch-config').hidden = true;
+  $('poll').dataset.target = timing.id;
+  $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +
+    (timing.until_at > now() ? 'Polling now' : !timing.due ? 'Poll queued' : 'Next poll ' + date(timing.due));
+  $('poll').disabled = timing.until_at > now() || !timing.due;
   try {
     const [history,wired] = await Promise.all([api('devices/'+id+'/history'),monitor.forDevice(d)]);
     if (request !== detailId || !history) return;
@@ -983,7 +988,7 @@ let lastInspection = '';
 $('detail').onclose = () => {closeTerminal();faceSize?.disconnect();selected='';detailId++;lastInspection='';writeRoute()};
 $('poll').onclick = async () => {
   $('poll').disabled = true;
-  try { await api('devices/'+selected+'/refresh',{}); await sync() }
+  try { await api('devices/'+($('poll').dataset.target||selected)+'/refresh',{}); await sync() }
   catch (e) {message('detail-error',e.message);$('poll').disabled=false}
 };
 document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => button.closest('dialog').close());

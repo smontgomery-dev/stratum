@@ -325,7 +325,7 @@ const monitor = (() => {
     return Number((n/1000**i).toPrecision(3))+' '+['bps','Kbps','Mbps','Gbps','Tbps'][i];
   }
   function pair(p) { return rate(p[rx])+' / '+rate(p[tx]) }
-  const physical=s=>(s?.ports||[]).filter(p=>/^(?:Gi|Te|Twe|Fo|Hu|Eth|Fa|FastEthernet|TwoGigabitEthernet|FiveGigabitEthernet|(?:ge|xe|et)-)\d+(?:\/\d+)*$/i.test(shortPort(p.port)) && !/^Gi0\/0$/i.test(shortPort(p.port)));
+  const physical=s=>(s?.ports||[]).filter(p=>(/^(?:Gi|Te|Twe|Fo|Hu|Eth|Fa|FastEthernet|TwoGigabitEthernet|FiveGigabitEthernet|(?:ge|xe|et)-)\d+(?:\/\d+)*$/i.test(shortPort(p.port)) || /^Port \d+$/.test(p.port)) && !/^Gi0\/0$/i.test(shortPort(p.port)));
   const measured=p=>Number.isFinite(p[rx]) || Number.isFinite(p[tx]);
   const traffic=p=>(p[rx]||0)+(p[tx]||0);
   const busiest=s=>physical(s).filter(measured).sort((a,b)=>traffic(b)-traffic(a));

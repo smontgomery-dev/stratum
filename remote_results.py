@@ -144,6 +144,7 @@ class UniFiRadio(Record):
 
 class UniFiDevice(Record):
     id: str | None
+    site: str | None = None
     name: str | None
     model: str | None
     address: str | None
@@ -164,6 +165,7 @@ class UniFiDevice(Record):
 
 class UniFiSite(Record):
     site: str | None
+    sites: list[str] = Field(default_factory=list, max_length=10)
     devices: list[UniFiDevice] = Field(max_length=500)
     wired_clients: int | None
     wireless_clients: int | None

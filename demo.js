@@ -103,7 +103,7 @@ window.demoTerminal=function(term,d) {
     ['north-sw-01','North campus','C9300-48P','online','iosxe'],
     ['north-sw-02','North campus','DCS-7050','online','eos'],
     // A simulated UniFi console read through its local Network API by the site connector.
-    ['lake-house','Lake house','UniFi Network','partial','unifi','192.168.40.1','homes']
+    ['lake-house','Lake house','UniFi Network','partial','unifi','192.168.1.1','homes']
   ];
   // Simulated LLDP neighbor reports for the network diagram. [device, port, peer, peer port, down]
   const cabling = [
@@ -185,17 +185,17 @@ window.demoTerminal=function(term,d) {
   // Simulated UniFi Network site: a gateway, two switches and three APs, one offline.
   function unifiSample(stamp,status) {
     const t=stamp/120, wave=p=>Math.abs(Math.sin(t*.31+p)*.5+.7);
-    const port=(idx,up,speed,poe)=>({port:'Port '+idx,state:up?'up':'down',connector:idx>8?'SFP':'RJ45',speed_mbps:up?speed:null,
-      max_mbps:idx>8?10000:2500,poe:poe===undefined?null:{enabled:true,state:poe,standard:'802.3at'}});
+    const port=(idx,up,speed,poe,sfp)=>({port:'Port '+idx,state:up?'up':'down',connector:sfp?'SFP+':'RJ45',speed_mbps:up?speed:null,
+      max_mbps:sfp?10000:2500,poe:poe===undefined?null:{enabled:true,state:poe,standard:'802.3at'}});
     const radios=(retries)=>[{band_ghz:2.4,channel:6,width_mhz:20,standard:'802.11ax',retries_pct:retries+3.1},
       {band_ghz:5,channel:36,width_mhz:80,standard:'802.11be',retries_pct:retries},{band_ghz:6,channel:37,width_mhz:160,standard:'802.11be',retries_pct:retries/2}];
     const devices=[
       {id:'u-gw',name:'lake-gateway',model:'UDM Pro Max',address:'192.168.1.1',role:'gateway',state:'online',firmware:'4.1.13',updatable:false,
         uplink:null,uptime:1209600+stamp%86400,cpu_pct:11+Math.round(wave(1)*6),memory_pct:46,rx_bps:Math.round(310e6*wave(2)),tx_bps:Math.round(42e6*wave(3)),
-        ports:[port(1,true,2500),port(2,true,1000),port(3,false),port(4,true,1000),port(9,true,10000)],radios:null,clients:4},
+        ports:[port(1,true,2500),port(2,true,1000),port(3,false),port(4,true,1000),port(9,true,10000,undefined,true)],radios:null,clients:4},
       {id:'u-sw1',name:'office-switch',model:'USW Pro 24 PoE',address:'192.168.1.10',role:'switch',state:'online',firmware:'7.1.26',updatable:true,
         uplink:'u-gw',uptime:604800,cpu_pct:7,memory_pct:38,rx_bps:Math.round(88e6*wave(4)),tx_bps:Math.round(210e6*wave(5)),
-        ports:Array.from({length:24},(_,j)=>port(j+1,j%5!==3,j<4?2500:1000,j<6?(j===2?'limited':'up'):undefined)).concat([port(25,true,10000),port(26,false)]),radios:null,clients:14},
+        ports:Array.from({length:24},(_,j)=>port(j+1,j%5!==3,j<4?2500:1000,j<6?(j===2?'limited':'up'):undefined)).concat([port(25,true,10000,undefined,true),port(26,false,null,undefined,true)]),radios:null,clients:14},
       {id:'u-sw2',name:'garage-switch',model:'USW Lite 8 PoE',address:'192.168.1.11',role:'switch',state:'online',firmware:'7.0.50',updatable:true,
         uplink:'u-sw1',uptime:432000,cpu_pct:5,memory_pct:31,rx_bps:Math.round(12e6*wave(6)),tx_bps:Math.round(30e6*wave(7)),
         ports:Array.from({length:8},(_,j)=>port(j+1,j<5,1000,j<4?'up':undefined)),radios:null,clients:3},
@@ -211,6 +211,24 @@ window.demoTerminal=function(term,d) {
       joined_aps:aps.filter(d=>d.state==='online').length,clients:26,reason:'Unavailable: some device statistics',
       access_points:aps.map(d=>({id:d.id,name:d.name,address:d.address,joined:d.state==='online'})),
       unifi:{site:'Lake house',devices,wired_clients:21,wireless_clients:26}};
+  }
+  function unifiMembers(console) {
+    const all = console.latest.unifi?.devices || [];
+    const byId = new Map(all.map(m=>[m.id,m]));
+    const speed = n=>n ? (n>=1000 ? n/1000+'G' : n+'M') : null;
+    return all.filter(m=>(m.role==='switch'||m.role==='gateway') && m.address!==console.address).map(m=>{
+      const up = byId.get(m.uplink);
+      return {id:console.id+'-'+m.id,parent:console.id,platform:'unifi-device',address:m.address,name:m.name,site:console.site,
+        due:console.due,until_at:0,latest:{stamp:console.latest.stamp,status:m.state==='online'?'online':'error',
+          reason:m.state==='online'?undefined:'Offline in UniFi',model:m.model,hostname:m.name,serial:null,release:m.firmware,
+          ports:(m.ports||[]).map(p=>({port:p.port,state:p.state==='up'?'connected':'notconnect',speed:speed(p.speed_mbps),
+            vlan:null,description:null,rx_bps:null,tx_bps:null,connector:p.connector,max_speed:speed(p.max_mbps),
+            poe:p.poe?.enabled?p.poe:null})),
+          neighbors:up ? [{port:'Uplink',remote_name:up.name,remote_address:up.address,remote_port:null,protocol:null,
+            platform:'UniFi',capabilities:['bridge']}] : null,
+          unifi_member:{role:m.role,updatable:m.updatable,uptime:m.uptime,cpu_pct:m.cpu_pct,memory_pct:m.memory_pct,
+            rx_bps:m.rx_bps,tx_bps:m.tx_bps,clients:m.clients,site:console.site}}};
+    });
   }
   function history(index, end, count) {
     const state = fixtures[index][3];
@@ -305,9 +323,11 @@ window.demoTerminal=function(term,d) {
         }
         return {id:String(i),platform,address:fixtures[i][5]||'192.0.2.'+(i+1),name,site,latest,due:latest.stamp+120,until_at:0};
       }).filter((_,i)=>visible(i));
+      // UniFi switches appear as their own devices, read through their console.
+      for (const d of devices.filter(x=>x.platform==='unifi')) devices.push(...unifiMembers(d));
       return {user:{role:'viewer',name:'Demo viewer',tenant,organizations},devices,
         sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',remote:false,connected:0}]:
-          tenant==='homes'?[{name:'Lake house',location:'Residential · UniFi',remote:true,connected:1}]:locations),...addedSites[tenant]]};
+          tenant==='homes'?[{name:'Lake house',location:'Residential · UniFi',remote:false,connected:0}]:locations),...addedSites[tenant]]};
     }
     if (route === 'system/update') {
       // A simulated history: the last update failed its checks and was rolled back.
@@ -371,6 +391,11 @@ window.demoTerminal=function(term,d) {
         return bucket;
       });
       return {buckets};
+    }
+    if (route.startsWith('devices/') && route.split('/')[1].includes('-')) {
+      const member = window.previewData('inventory',tenant).devices.find(d=>d.id===route.split('/')[1]);
+      if (!member) throw Error('Device unavailable.');
+      return route.endsWith('/history') ? [member.latest] : [];
     }
     if (route.startsWith('devices/')) {
       const idx = Number(route.split('/')[1]);
