@@ -69,6 +69,10 @@ def install(action, msi=MSI, label=""):
         subprocess.run(
             ["tasklist", "/V", "/FI", "IMAGENAME eq StratumConnector.exe"], check=False
         )
+        kept = [line for line in text.splitlines() if "won't overwrite" in line.lower()]
+        print(len(kept), "files kept from the earlier install:", *kept[:5], sep="\n")
+        target = Path(os.environ["ProgramFiles"]) / "Stratum Site Connector"
+        print("Installed files:", sum(1 for f in target.rglob("*") if f.is_file()))
         subprocess.run(["tasklist", "/FI", "IMAGENAME eq msiexec.exe"], check=False)
         raise
     raw = log.read_bytes()
@@ -96,6 +100,13 @@ def install(action, msi=MSI, label=""):
             )
         ):
             print(line[:320])
+    if process.returncode:
+        lines = text.splitlines()
+        first = next(
+            (i for i, line in enumerate(lines) if "return value 3" in line.lower()),
+            len(lines),
+        )
+        print("\n".join(line[:320] for line in lines[max(0, first - 40) : first + 1]))
     sys.stdout.flush()
     process.check_returncode()
 

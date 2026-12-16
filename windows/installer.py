@@ -116,11 +116,14 @@ def package(payload, destination):
             )
         ],
     )
+    # Remove the earlier release in its own transaction before this one is
+    # costed and installed. Component GUIDs are stable per path, so removing it
+    # inside this script could take files this install had already counted.
     execute = [
         (
             name,
             condition,
-            {"RemoveExistingProducts": 1510, "LaunchConditions": 300}.get(name, seq),
+            {"RemoveExistingProducts": 1401, "LaunchConditions": 300}.get(name, seq),
         )
         for name, condition, seq in sequence.InstallExecuteSequence
     ]
