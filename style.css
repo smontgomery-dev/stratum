@@ -1274,6 +1274,7 @@ nav button:has(.nav-health) {position:relative}
 .health-connectors td small,#health-view td small {font-size:11.5px;margin-left:6px}
 button.link {padding:0;border:0;min-height:0;background:none;color:var(--accent);font-size:12px}
 button.link:hover:not(:disabled) {background:none;text-decoration:underline}
+button.link:disabled {color:var(--muted,#7b8592);cursor:not-allowed;opacity:.6}
 .site-pick {display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:12px;padding:18px 20px;text-align:left;justify-items:stretch;white-space:normal;font-weight:400;min-height:0;cursor:pointer}
 .site-pick:hover:not(:disabled) {background:var(--raised);border-color:#ff790055}
 .site-pick-head {display:flex;align-items:center;gap:10px}

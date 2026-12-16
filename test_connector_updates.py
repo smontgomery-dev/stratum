@@ -7,7 +7,9 @@ import asyncio
 import base64
 import json
 import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 import httpx
 import pytest
@@ -505,3 +507,38 @@ def test_patch_site_and_retry_from_health(client, tmp_path, modules):
     assert client.post("/connectors/patch", json={"site": SITE}).status_code == 403
     with db.engine.connect() as c:
         assert db.run(c, "SELECT COUNT(*) FROM site_connectors").scalar() == 2
+
+
+def test_connectors_follow_central_after_a_rollback(client):
+    """The updater's follow-up asks every connector behind central to switch,
+    even at a manual site, and leaves connectors already on it alone."""
+    import connector_hub as hub
+    import connector_release
+    import connectors
+    import updater
+
+    first = prepare(client)
+    second = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()
+    a = connectors.authenticate("cert-a", first["code"])
+    b = connectors.authenticate("cert-b", second["code"])
+    central = connector_release.version()
+    assert client.post(
+        "/connectors/updates", json={"site": SITE, "mode": "manual"}
+    ).is_success
+    # A runs newer code than central now runs; B already runs central's code.
+    hub.exchange(a, said(report()))
+    hub.exchange(b, said(report(code=central)))
+    assert "update" not in hub.exchange(a, said(report()))
+    # The same command the updater runs inside the API container.
+    done = subprocess.run(
+        [sys.executable, "-c", updater.FOLLOW],
+        cwd=Path(updater.__file__).parent,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    assert result == {"version": central, "requested": 1}
+    offer = hub.exchange(a, said(report()))["update"]
+    assert offer["manifest"]["version"] == central
+    assert "update" not in hub.exchange(b, said(report(code=central)))

@@ -404,6 +404,13 @@ window.demoTerminal=function(term,d) {
             ...['Stop new version','Restore database and key','Restore previous code','Rebuild previous version','Start previous version','Health checks after rollback']
               .map(name=>({name,state:'passed'}))]},
         backups:[{name:'simulated-backup-1',stamp:end-86400,commit:sha('4c1d'),size:18874368}],
+        // Earlier versions offered for rollback, one of each database outcome.
+        versions:[
+          {commit:sha('3b0e'),author:'Simulated author',stamp:end-86400*5,subject:'Tune poll intervals for large sites',schema:'012',undo:[],backup:null,allowed:true,note:'The database stays as it is.'},
+          {commit:sha('2f61'),author:'Simulated author',stamp:end-86400*9,subject:'Add firmware inventory',schema:'011',undo:['012'],backup:'simulated-backup-1',backup_stamp:end-86400,allowed:true,
+            note:'Undoes database changes 012 by restoring the backup simulated-backup-1. Changes made since that backup are lost.'},
+          {commit:sha('1a2c'),author:'Simulated author',stamp:end-86400*30,subject:'Add site connectors',schema:'009',undo:['010','011','012'],backup:null,allowed:false,
+            note:'Database changes 010, 011, 012 came after this version and no backup from before them is kept. It cannot be rolled back safely.'}],
         preferences:{check_hours:6,keep:5},
         database:{engine:'postgresql',bundled:true,location:'db:5432/stratum',key:'environment',migrations:12,schema:'012'}};
     }

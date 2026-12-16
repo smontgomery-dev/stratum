@@ -1,12 +1,16 @@
-// Settings for platform administrators: in-app updates, backups and the database.
+// Settings for platform administrators: in-app updates and rollbacks, backups and the database.
 // The API only reads status and queues requests. The opt-in updater service does the work.
 const updateStates = {queued:['pending','Queued'],running:['partial','Running'],'rolling back':['stale','Rolling back'],
   succeeded:['online','Updated'],'rolled back':['stale','Rolled back'],'rollback failed':['error','Rollback failed'],
   failed:['error','Not started'],interrupted:['error','Interrupted']};
+// A rollback run reuses the update states, but its own outcome reads differently:
+// "rolled back" there means the earlier version failed and the current one came back.
+const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale','Kept current version'],
+  'rollback failed':['error','Undo failed'],running:['partial','Rolling back']};
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
 const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging']];
-let settingsTab = 'updates', updateInfo = null, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
+let settingsTab = 'updates', updateInfo = null, allVersions = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
   const active = ['running','rolling back'].includes(updateInfo?.run?.state) || updateInfo?.pending;
@@ -36,6 +40,7 @@ function updatesTab(u, can, busy) {
     <div class="actions">
       <button id="update-check" ${can && !busy ? '' : 'disabled'}>${icon('sync')}Check now</button>
       <button id="update-apply" class="primary" ${can && !busy && u.available ? '' : 'disabled'}>${icon('arrow')}${busy ? 'Update in progress' : 'Update now'}</button>
+      <button id="update-rollback" ${(u.versions || []).length ? '' : 'disabled'}>${icon('history')}Roll back…</button>
     </div></section>`;
   const available = u.available ? `<section class="panel"><div class="panel-title"><h2>Available update</h2>
       <span class="count">${formatCount(u.commits?.length || 0)} changes</span></div>
@@ -43,12 +48,24 @@ function updatesTab(u, can, busy) {
         c.stamp ? date(c.stamp) : '—',shortCommit(c.commit)]))}</section>`
     : `<section class="panel">${empty('check','Stratum is up to date',u.reason && u.reason!=='up to date' ? u.reason :
       'The running version matches the update branch.')}</section>`;
+  const versions = u.versions || [];
+  const shown = allVersions ? versions : versions.slice(0,8);
+  const older = `<section class="panel" id="rollback-panel"><div class="panel-title"><h2>Roll back</h2>
+      <span class="count">${formatCount(versions.length)} earlier versions</span></div>
+      <p class="view-note">${icon('history')}<span>Go back to an earlier version of this branch. A backup of the current database is taken first. Versions that came before a database change restore the backup taken at that point, and changes made since are lost. Site connectors follow central to the same version. To go forward again, use <b>Update now</b>.</span></p>
+      ${versions.length ? table(['Version','Date','Commit','Database',''],shown.map(v=>[escapeText(v.subject),
+        v.stamp ? date(v.stamp) : '—',shortCommit(v.commit),
+        `<span class="badge ${!v.allowed ? 'error' : v.undo?.length ? 'stale' : 'online'}">${!v.allowed ? 'Not possible' : v.undo?.length ? 'Restores a backup' : 'Kept as is'}</span><small class="observation-why">${escapeText(v.note || '')}</small>`,
+        `<button class="link" data-rollback="${escapeText(v.commit)}" ${can && !busy && v.allowed ? '' : 'disabled'}>Roll back</button>`]))
+        : empty('history','No earlier versions','Earlier versions of this branch appear here once the updater has read the checkout.')}
+      ${versions.length > shown.length ? `<button class="link" id="rollback-more">Show all ${formatCount(versions.length)}</button>` : ''}</section>`;
   const steps = run ? `<ol class="update-steps">${run.steps.map(s=>{
       const tone = s.state==='passed' ? 'online' : s.state==='failed' ? 'error' : 'partial';
       return `<li class="${tone}"><span class="health-dot"></span><b>${escapeText(s.name)}</b><small>${escapeText(s.detail || '')}</small></li>`;
     }).join('')}</ol>` : '';
-  const [tone,label] = updateStates[run?.state] || ['pending','—'];
-  const last = run ? `<section class="panel"><div class="panel-title"><h2>Last update</h2><span class="badge ${tone}">${label}</span>
+  const back = run?.action==='rollback';
+  const [tone,label] = (back && rollbackStates[run?.state]) || updateStates[run?.state] || ['pending','—'];
+  const last = run ? `<section class="panel"><div class="panel-title"><h2>${back ? 'Last rollback' : 'Last update'}</h2><span class="badge ${tone}">${label}</span>
       <small class="topology-meta">${escapeText(run.actor || '')} · ${run.started ? date(run.started) : ''}</small></div>
       <p class="update-route">${shortCommit(run.from)} → ${shortCommit(run.to)}</p>
       ${run.error ? `<p class="alert">${escapeText(run.error)}</p>` : ''}${steps}</section>`
@@ -68,7 +85,7 @@ function updatesTab(u, can, busy) {
       <div class="actions"><button class="primary" ${can ? '' : 'disabled'}>Save</button><small role="status">${escapeText(settingsNote)}</small></div>
       <p>Updates are never installed automatically. A check only shows what is available.</p>
     </form></section>`;
-  return `${summary}${updateError ? `<p class="alert">${escapeText(updateError)}</p>` : ''}${available}
+  return `${summary}${updateError ? `<p class="alert">${escapeText(updateError)}</p>` : ''}${available}${older}
     <div class="update-grid">${last}<div class="settings-stack">${kept}${preferences}</div></div>`;
 }
 
@@ -196,6 +213,39 @@ $('settings-view').addEventListener('click',async e=>{
       status.textContent = result.ok ? 'Test passed. Save to use these settings.' : 'Test found a problem';
       box.innerHTML = logResultList(result);
     } catch(err) { status.textContent = err.message }
+    return;
+  }
+  if (e.target.closest('#update-rollback')) {
+    $('rollback-panel')?.scrollIntoView({behavior:'smooth',block:'start'});
+    return;
+  }
+  if (e.target.closest('#rollback-more')) {
+    allVersions = true;
+    settingsPage();
+    return;
+  }
+  const back = e.target.closest('[data-rollback]');
+  if (back && updateInfo) {
+    const v = (updateInfo.versions || []).find(x=>x.commit===back.dataset.rollback);
+    if (!v || !v.allowed) return;
+    const name = `${v.commit.slice(0,12)} (“${v.subject}”)`;
+    const restore = Boolean(v.undo?.length);
+    const question = restore
+      ? `Roll back to ${name}?\n\nThis version came before database changes ${v.undo.join(', ')}. To go back, Stratum restores the backup ${v.backup}${v.backup_stamp ? ' from '+date(v.backup_stamp) : ''}.\n\nEverything changed after that backup is lost: devices, sites, people, settings, audit entries and history added or changed since then.\n\nA backup of the current database is taken first and kept under Backups. Monitoring pauses for a few minutes and site connectors switch to the same version.`
+      : `Roll back to ${name}?\n\nMonitoring pauses while Stratum backs up the database, switches to that version, rebuilds and checks it. Your data stays as it is. Site connectors switch to the same version. If a check fails, the current version comes back.`;
+    if (!confirm(question)) return;
+    if (restore && !confirm(`Restore the backup and lose the changes made since ${v.backup_stamp ? date(v.backup_stamp) : 'it was taken'}? This is the last confirmation.`)) return;
+    updateBusy = true;
+    settingsPage();
+    try {
+      await api('system/update/rollback',{commit:v.commit,restore});
+      updateError = '';
+    } catch(err) {
+      updateError = err.message;
+    } finally {
+      updateBusy = false;
+      readUpdates(true);
+    }
     return;
   }
   const button = e.target.closest('#update-check,#update-apply');

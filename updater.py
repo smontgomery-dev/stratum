@@ -9,6 +9,12 @@ An update fast-forwards the checkout to the configured branch, stops the
 services, backs up the database and key, rebuilds and starts them, then runs a
 series of health checks. If any step after the backup fails, the database,
 key and code are restored and the previous version is started again.
+
+A rollback moves the checkout back to an earlier version on the same branch
+with the same safeguards. When the earlier version predates database
+migrations that are applied now, it restores a backup taken at that schema,
+and only after the administrator confirmed losing what changed since. Without
+such a backup it refuses before anything stops.
 """
 
 import hashlib
@@ -45,6 +51,29 @@ DURABLE = (
 # Choices an administrator can make on the Settings page.
 CHECK_CHOICES = (0, 6, 24, 168)
 KEEP_CHOICES = range(1, 21)
+MIGRATION = re.compile(r"^[0-9]{3}\.sql$")
+# Earlier versions offered for rollback, newest first.
+HISTORY = 25
+# Runs inside the rolled-back API container so connectors converge on the code
+# central runs now. Versions without automatic connector updates fail the
+# import and the step says so. Fixed text: nothing from a request is added.
+FOLLOW = """
+import json, db, connector_release
+if not connector_release.enabled():
+    print(json.dumps({"disabled": True}))
+    raise SystemExit
+version = connector_release.version()
+with db.engine.begin() as c:
+    count = db.run(
+        c,
+        "UPDATE site_connectors SET update_requested=:t WHERE revoked IS NULL "
+        "AND certificate IS NOT NULL AND runtime_kind IS NOT NULL "
+        "AND (code_version IS NULL OR code_version<>:v)",
+        t=db.now(),
+        v=version,
+    ).rowcount
+print(json.dumps({"version": version, "requested": count}))
+"""
 
 
 class StepFailed(Exception):
@@ -232,6 +261,8 @@ class Updater:
 
     def check(self):
         self.status["current"] = self.current()
+        # Earlier versions need no network, so they are listed even if fetch fails.
+        self.status["versions"] = self.history(self.status["current"]["commit"])
         remote_url = self.git("remote", "get-url", self.s.remote, check=False)
         self.status["source"] = redact(remote_url) + " · " + self.s.branch
         self.git("fetch", "--quiet", "--no-tags", self.s.remote, self.s.branch)
@@ -289,6 +320,118 @@ class Updater:
             ).returncode
             == 0
         )
+
+    # Earlier versions on the update branch, with what a rollback to each one
+    # would do to the database.
+    def tree(self, commit):
+        return self.git("ls-tree", "--name-only", commit, check=False).splitlines()
+
+    def migrations_at(self, commit):
+        return sorted(n for n in self.tree(commit) if MIGRATION.fullmatch(n))
+
+    def history(self, head):
+        log = self.git(
+            "log",
+            "--first-parent",
+            "--format=%H%x1f%an%x1f%ct%x1f%s",
+            "-n",
+            str(HISTORY),
+            f"{head}~1",
+            check=False,
+        )
+        applied = set(self.migrations_at(head))
+        cache: dict[str, list[str]] = {}
+        versions = []
+        for line in log.splitlines():
+            if line.count("\x1f") != 3:
+                continue
+            commit, author, stamp, subject = line.split("\x1f", 3)
+            if not COMMIT.fullmatch(commit):
+                continue
+            names = self.tree(commit)
+            files = sorted(n for n in names if MIGRATION.fullmatch(n))
+            cache[commit] = files
+            undo = sorted(applied - set(files))
+            # The health checks need update_check.py in the version they start.
+            supported = "update_check.py" in names
+            entry = {
+                "commit": commit,
+                "author": author[:80],
+                "stamp": int(stamp or 0),
+                "subject": subject[:200],
+                "schema": files[-1].removesuffix(".sql") if files else "",
+                "undo": [u.removesuffix(".sql") for u in undo],
+                "backup": None,
+                "allowed": False,
+            }
+            if not supported:
+                entry["note"] = (
+                    "This version predates in-app updates. Roll back to it by hand."
+                )
+            elif not undo:
+                entry["allowed"] = True
+                entry["note"] = "The database stays as it is."
+            else:
+                source = self.matching_backup(files, cache)
+                changes = ", ".join(entry["undo"])
+                if source is None:
+                    entry["note"] = (
+                        f"Database changes {changes} came after this version and no "
+                        "backup from before them is kept. It cannot be rolled back safely."
+                    )
+                else:
+                    entry["allowed"] = True
+                    entry["backup"] = source["name"]
+                    entry["backup_stamp"] = source["stamp"]
+                    entry["note"] = (
+                        f"Undoes database changes {changes} by restoring the backup "
+                        f"{source['name']}. Changes made since that backup are lost."
+                    )
+            versions.append(entry)
+        return versions
+
+    def backup_migrations(self, manifest, cache):
+        """The migrations a backup holds. Older backups only name their commit."""
+        if isinstance(manifest.get("migrations"), list):
+            return sorted(manifest["migrations"])
+        commit = str(manifest.get("commit") or "")
+        if not COMMIT.fullmatch(commit):
+            return None
+        if commit not in cache:
+            cache[commit] = self.migrations_at(commit)
+        return cache[commit] or None
+
+    def matching_backup(self, files, cache=None):
+        """The newest backup whose schema is exactly this list of migrations."""
+        cache = {} if cache is None else cache
+        engine = "sqlite" if self.sqlite_path() else "postgresql"
+        for item in self.list_backups():
+            try:
+                manifest = json.loads(
+                    (self.backups / item["name"] / "manifest.json").read_text()
+                )
+            except (OSError, ValueError):
+                continue
+            if manifest.get("database") != engine:
+                continue
+            if self.backup_migrations(manifest, cache) == sorted(files):
+                return item
+        return None
+
+    def applied(self):
+        """Migrations recorded in the database itself."""
+        database = self.sqlite_path()
+        if database:
+            try:
+                with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as c:
+                    return sorted(
+                        r[0] for r in c.execute("SELECT version FROM migrations")
+                    )
+            except sqlite3.Error as exc:
+                raise StepFailed(
+                    f"Could not read the applied migrations ({type(exc).__name__})"
+                )
+        return sorted(self.psql("SELECT version FROM migrations").split())
 
     # Preferences saved from the Settings page. Environment values are defaults.
     def load_preferences(self):
@@ -424,15 +567,35 @@ class Updater:
             "files": files,
             "database": "sqlite" if database else "postgresql",
             "rows": rows or {},
+            # The schema this backup holds, so a rollback can find it later.
+            "migrations": self.applied_or_none(),
         }
         (target / "manifest.json").write_text(json.dumps(manifest))
         return target
 
-    def restore(self, target):
-        manifest = json.loads((target / "manifest.json").read_text())
-        for name, expected in manifest["files"].items():
-            if digest(target / name) != expected:
+    def applied_or_none(self):
+        try:
+            return self.applied()
+        except StepFailed:
+            return None
+
+    def verify(self, target):
+        try:
+            manifest = json.loads((target / "manifest.json").read_text())
+            files = manifest["files"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise StepFailed(f"Backup {target.name} has no readable manifest")
+        for name, expected in files.items():
+            try:
+                ok = digest(target / name) == expected
+            except OSError:
+                ok = False
+            if not ok:
                 raise StepFailed(f"Backup file {name} failed its checksum")
+        return manifest
+
+    def restore(self, target):
+        manifest = self.verify(target)
         database = self.sqlite_path()
         if manifest["database"] == "sqlite":
             if not database:
@@ -600,16 +763,6 @@ class Updater:
                 run["from"] = previous
                 return f"{previous[:12]} → {target[:12]}"
 
-            def stop():
-                running = self.service_states()
-                services.extend(s for s in SERVICES if running.get(s) == "running")
-                if "api" not in services:
-                    services.insert(0, "api")
-                if "worker" not in services:
-                    services.insert(1, "worker")
-                self.compose("stop", *services, timeout=300)
-                return "Stopped " + ", ".join(services)
-
             def save_backup():
                 nonlocal backup
                 before.update(self.count_rows())
@@ -622,7 +775,7 @@ class Updater:
                 changed = True
 
             self.step("Check the update", preflight)
-            self.step("Stop services", stop)
+            self.step("Stop services", lambda: self.stop(services))
             self.step("Back up database and key", save_backup)
             self.step("Download the new version", code)
             self.step("Build", lambda: self.compose("build", *services) and None)
@@ -652,32 +805,209 @@ class Updater:
         if run["state"] == "succeeded":
             self.check()
 
+    def stop(self, services):
+        running = self.service_states()
+        services.extend(s for s in SERVICES if running.get(s) == "running")
+        if "api" not in services:
+            services.insert(0, "api")
+        if "worker" not in services:
+            services.insert(1, "worker")
+        self.compose("stop", *services, timeout=300)
+        return "Stopped " + ", ".join(services)
+
     def rollback(self, run, previous, backup, services, changed):
+        """Undo a failed run: restore its safety backup and the code it started from."""
         run["state"] = "rolling back"
         self.save()
+        # A failed rollback returns to the version it started from, the newer one.
+        older = run.get("action") == "rollback"
         try:
             self.step(
-                "Stop new version",
+                "Stop the earlier version" if older else "Stop new version",
                 lambda: self.compose("stop", *services, timeout=300) and None,
             )
             self.step("Restore database and key", lambda: self.restore(backup))
             if changed:
                 self.step(
-                    "Restore previous code",
+                    "Return to the version you ran"
+                    if older
+                    else "Restore previous code",
                     lambda: self.git("reset", "--keep", previous) and None,
                 )
                 self.step(
-                    "Rebuild previous version",
+                    "Rebuild it" if older else "Rebuild previous version",
                     lambda: self.compose("build", *services) and None,
                 )
             self.step(
-                "Start previous version",
+                "Start it" if older else "Start previous version",
                 lambda: self.compose("up", "-d", "--no-deps", *services) and None,
             )
-            self.step("Health checks after rollback", lambda: self.healthy(services))
+            self.step(
+                "Health checks after undoing"
+                if older
+                else "Health checks after rollback",
+                lambda: self.healthy(services),
+            )
             run["state"] = "rolled back"
         except StepFailed:
             run["state"] = "rollback failed"
+
+    def rollback_to(self, request):
+        """Go back to an earlier version on the update branch, keeping data safe.
+
+        A safety backup of the current database is always taken first, so the
+        newer version and its data can come back. If the earlier version
+        predates applied migrations, the newest backup with exactly its schema
+        is restored, but only when the request confirms it.
+        """
+        target = request.get("commit") or ""
+        run = {
+            "id": request["id"],
+            "action": "rollback",
+            "actor": str(request.get("actor"))[:100],
+            "state": "running",
+            "started": now(),
+            "steps": [],
+            "to": target,
+        }
+        self.status["run"] = run
+        self.save()
+        previous = None
+        backup = None
+        source = None
+        services: list[str] = []
+        before: dict[str, int] = {}
+        changed = False
+        try:
+
+            def preflight():
+                nonlocal previous, source
+                offered = {
+                    v.get("commit"): v for v in self.status.get("versions") or []
+                }
+                choice = offered.get(target) if COMMIT.fullmatch(target) else None
+                if not choice:
+                    raise StepFailed(
+                        "The requested version is not one of the earlier versions offered"
+                    )
+                if not choice.get("allowed"):
+                    raise StepFailed(
+                        choice.get("note") or "This version cannot be restored"
+                    )
+                if self.git("status", "--porcelain", "--untracked-files=no"):
+                    raise StepFailed(
+                        "The checkout has local changes. Commit or remove them first"
+                    )
+                previous = self.git("rev-parse", "HEAD")
+                if previous == target or not self.is_ancestor(target, previous):
+                    raise StepFailed(
+                        "The version is not an earlier version of the running one"
+                    )
+                run["from"] = previous
+                route = f"{previous[:12]} → {target[:12]}"
+                # The database itself, not the checkout, says what is applied.
+                files = self.migrations_at(target)
+                undo = [u for u in self.applied() if u not in files]
+                if not undo:
+                    return route + " · The database stays as it is"
+                changes = ", ".join(u.removesuffix(".sql") for u in undo)
+                if request.get("restore") is not True:
+                    raise StepFailed(
+                        f"This version predates database changes {changes}. "
+                        "Confirm restoring a backup to roll back to it"
+                    )
+                found = self.matching_backup(files)
+                if found is None:
+                    raise StepFailed(
+                        f"This version predates database changes {changes} and no "
+                        "backup from before them is kept. Nothing was changed"
+                    )
+                source = self.backups / found["name"]
+                self.verify(source)
+                return f"{route} · Undoes {changes} with backup {found['name']}"
+
+            def save_backup():
+                nonlocal backup
+                before.update(self.count_rows())
+                backup = self.backup(previous, before)
+                return f"Saved {backup.name} · {describe(before)}"
+
+            def restore_older():
+                manifest = self.verify(source)
+                self.restore(source)
+                # Data is compared with the restored backup, not the newer database.
+                before.clear()
+                before.update(manifest.get("rows") or {})
+                return f"Restored {source.name}" + (
+                    f" · {describe(before)}" if before else ""
+                )
+
+            def code():
+                nonlocal changed
+                self.git("reset", "--keep", target)
+                changed = True
+
+            self.step("Check the rollback", preflight)
+            self.step("Stop services", lambda: self.stop(services))
+            self.step("Back up database and key", save_backup)
+            if source is not None:
+                self.step("Restore the earlier database", restore_older)
+            self.step("Switch to the earlier version", code)
+            self.step("Build", lambda: self.compose("build", *services) and None)
+            self.step(
+                "Start services",
+                lambda: self.compose("up", "-d", "--no-deps", *services) and None,
+            )
+            self.step("Health checks", lambda: self.healthy(services))
+            self.step("Verify data kept", lambda: self.kept(before))
+            self.step("Bring site connectors to this version", self.follow_connectors)
+        except StepFailed as exc:
+            run["error"] = redact(exc)
+            if backup is None:
+                if services:
+                    self.compose("up", "-d", "--no-deps", *services, check=False)
+                run["state"] = "failed"
+            else:
+                self.rollback(run, previous, backup, services, changed)
+        else:
+            run["state"] = "succeeded"
+            self.prune()
+        run["finished"] = now()
+        self.status["current"] = self.current()
+        self.status["versions"] = self.history(self.status["current"]["commit"])
+        self.status["available"] = None
+        self.status["commits"] = []
+        self.save()
+        if run["state"] == "succeeded":
+            # The newer versions are offered again as an update.
+            self.check()
+
+    def follow_connectors(self):
+        """Ask every site connector to run the connector code of this version.
+
+        Never fails the rollback: central is already healthy at this point.
+        """
+        try:
+            out = self.compose(
+                "exec", "-T", "api", "python", "-c", FOLLOW, timeout=120, check=False
+            )
+            result = json.loads(out.strip().splitlines()[-1])
+        except (StepFailed, ValueError, IndexError):
+            result = {}
+        if not isinstance(result, dict):
+            result = {}
+        if result.get("disabled"):
+            return "Automatic connector updates are turned off on the hub. Update site connectors by hand"
+        count = result.get("requested")
+        if not isinstance(count, int):
+            return "This version has no automatic connector updates. Update site connectors by hand"
+        label = str(result.get("version") or "")[:12]
+        if not count:
+            return f"Every connector already runs connector version {label}"
+        return (
+            f"Asked {count} connector{'' if count == 1 else 's'} to switch to connector "
+            f"version {label}, one at a time per site"
+        )
 
     def handle(self):
         path = self.folder / "request.json"
@@ -698,6 +1028,11 @@ class Updater:
             elif request.get("action") == "apply":
                 self.check()
                 self.apply(request)
+            elif request.get("action") == "rollback":
+                # Rollback needs no network: refresh only the local history.
+                self.status["current"] = self.current()
+                self.status["versions"] = self.history(self.status["current"]["commit"])
+                self.rollback_to(request)
         except StepFailed as exc:
             self.status["reason"] = redact(exc)
             self.save()
@@ -706,6 +1041,7 @@ class Updater:
     def serve(self):
         try:
             self.status["current"] = self.current()
+            self.status["versions"] = self.history(self.status["current"]["commit"])
         except StepFailed as exc:
             self.status["reason"] = redact(exc)
         previous = self.load_previous_run()

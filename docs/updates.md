@@ -1,6 +1,6 @@
 # In-app updates
 
-Platform administrators can update a Docker Compose installation from **Settings → Updates** in the console. Stratum checks the database, backs it up with the key, pulls new code from its Git branch, rebuilds, runs health checks and confirms that your data is still there. If any check fails, it restores the backup and the previous version.
+Platform administrators can update a Docker Compose installation, or roll it back to an earlier version, from **Settings → Updates** in the console. Stratum checks the database, backs it up with the key, pulls new code from its Git branch, rebuilds, runs health checks and confirms that your data is still there. If any check fails, it restores the backup and the previous version.
 
 Settings has three tabs:
 
@@ -27,6 +27,26 @@ The API does not run Git, Docker or shell commands. It only reads a status file 
 If a step after the backup fails, the updater stops the new version, verifies the backup checksums, restores the database and key, resets the code to the previous commit, rebuilds, starts it and runs the same checks. **Settings → Updates** shows each step, and the final state: **Updated**, **Rolled back**, **Rollback failed** or **Not started**. A failure before the backup changes nothing and restarts the stopped services.
 
 Each check and update request is written to the audit log with the administrator's name. Step results stay in **Settings → Updates**. Preference changes are audited too. Commit messages and the remote URL are shown without credentials.
+
+## Roll back to an earlier version
+
+**Settings → Updates → Roll back** lists the last 25 versions of the update branch before the running one. Choose **Roll back** on a row to go back to it. Each row says what happens to the database:
+
+- **Kept as is.** The earlier version uses the same database schema. Your data stays exactly as it is.
+- **Restores a backup.** The earlier version came before one or more database migrations that are now applied. Older code cannot safely use a newer schema, so Stratum restores the newest backup taken at exactly that schema, usually the one taken just before the update that added the migrations. Everything changed after that backup is lost: devices, sites, people, settings, audit entries and history. The console asks twice before doing this.
+- **Not possible.** The earlier version came before a migration and no backup with its schema is kept, or the version predates in-app updates. Stratum refuses before anything stops. Keep more backups in Preferences if you expect to roll back further.
+
+A rollback runs these steps, with the same safeguards as an update:
+
+1. **Check the rollback.** The version must be one offered in the list, the checkout must be free of local edits, and the version must be an ancestor of the running one. The applied migrations are read from the database itself. If any are newer than the earlier version, the request must confirm the restore and a matching backup must pass its checksums.
+2. **Stop services**, then **back up database and key.** This safety backup of the current version is always taken, so you can return to it.
+3. **Restore the earlier database**, only when the schema differs.
+4. **Switch to the earlier version** with `git reset --keep`, then **build**, **start** and run the **health checks** and **verify data kept** (against the restored backup's row counts when one was restored).
+5. **Bring site connectors to this version.** Every paired connector that does not run central's connector code is asked to switch at its next check-in, one connector per site at a time, including sites set to manual updates. Connectors that predate automatic updates, or a rolled-back version without them, must be updated by hand. The step says which.
+
+If any step after the safety backup fails, the updater restores that backup and the version you were running, and the page shows **Kept current version**. A successful rollback shows **Rolled back**. To go forward again, the newer versions are offered as an update. Update installs them on the restored database, so data from the period after the backup is not brought back automatically. It stays in the safety backup under **Backups**.
+
+Each rollback request is written to the audit log as **request rollback**, with "with backup restore" when a backup was restored.
 
 ## Enable it
 
@@ -57,7 +77,7 @@ PostgreSQL backups need `pg_dump` at least as new as the server. The updater ima
 ## Limits
 
 - Only Docker Compose installations. Helm and Kubernetes installs should roll out a new image with `helm upgrade`. The Windows connector is updated with its MSI.
-- Updates are forward-only along one branch. Moving to an older commit or another branch is a manual task.
-- Rollback restores the database to the moment of the backup. Samples collected by the new version are discarded.
-- Remote site connectors are not updated. Upgrade them as described in [connectors](connectors.md).
+- Updates and rollbacks stay on one branch. Moving to another branch is a manual task.
+- Restoring a backup returns the database to the moment of the backup. Samples collected by the newer version are discarded.
+- Site connectors follow central's connector code automatically (see [connectors](connectors.md)). Connectors that predate automatic updates need a reinstall.
 - If the updater itself stops during a run, the page reports **Interrupted**. Check `docker compose ps` and restore from `/state/backups` by hand if needed.

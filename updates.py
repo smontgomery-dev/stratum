@@ -30,6 +30,13 @@ class Apply(BaseModel):
     commit: str = Field(pattern=COMMIT.pattern)
 
 
+class Rollback(BaseModel):
+    commit: str = Field(pattern=COMMIT.pattern)
+    # Must be true when the version predates applied migrations: a backup is
+    # restored and changes made since it are lost.
+    restore: bool = False
+
+
 class Preferences(BaseModel):
     # The same choices the updater accepts (updater.CHECK_CHOICES, KEEP_CHOICES).
     check_hours: Literal[0, 6, 24, 168]
@@ -103,7 +110,7 @@ def save_preferences(user, preferences: Preferences):
     return preferences.model_dump()
 
 
-def queue(user, action, commit=None):
+def queue(user, action, commit=None, restore=False):
     require_platform(user)
     current = read_status()
     if not current["enabled"]:
@@ -118,10 +125,29 @@ def queue(user, action, commit=None):
         raise HTTPException(
             409, "Check for updates again. The available version changed"
         )
+    if action == "rollback":
+        offered = {v.get("commit"): v for v in current.get("versions") or []}
+        choice = offered.get(commit)
+        if not choice:
+            raise HTTPException(
+                409,
+                "Choose a version from the list. The list of earlier versions changed",
+            )
+        if not choice.get("allowed"):
+            raise HTTPException(
+                409, choice.get("note") or "This version cannot be restored"
+            )
+        if choice.get("undo") and not restore:
+            raise HTTPException(
+                409,
+                "This version predates database changes. Confirm restoring the backup, "
+                "which loses changes made since it was taken",
+            )
     request = {
         "id": secrets.token_hex(8),
         "action": action,
         "commit": commit,
+        "restore": bool(restore),
         "actor": user["name"],
         "stamp": db.now(),
     }
@@ -136,7 +162,11 @@ def queue(user, action, commit=None):
         tenancy.log(
             c,
             user["name"],
-            "request update" if action == "apply" else "check for updates",
-            commit[:12] if commit else "",
+            {
+                "apply": "request update",
+                "rollback": "request rollback",
+            }.get(action, "check for updates"),
+            (commit[:12] if commit else "")
+            + (" with backup restore" if action == "rollback" and restore else ""),
         )
     return {"id": request["id"]}
