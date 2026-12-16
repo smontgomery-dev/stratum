@@ -29,7 +29,7 @@ const enroll = (() => {
   const platform=()=>$('platform').value;
   const profile=()=>profiles[platform()];
   const controller=()=>platform()==='c9800';
-  // A UniFi console is read with an API key and has no switch identity test.
+  // A UniFi console is read with an API key and a UniFi site name.
   const unifi=()=>platform()==='unifi';
   const portOf=(id,p)=>id==='ios'?22:p.port||443;
   const endpoint=()=>platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
@@ -69,7 +69,7 @@ const enroll = (() => {
     $('connection-test').scrollIntoView({block:'nearest'});
   }
   $('test-connection').onclick=async()=>{
-    if (busy || controller() || unifi() || step!==1) return;
+    if (busy || controller() || step!==1) return;
     if (testing) return clearTest();
     clearTest();
     message('enroll-error');
@@ -165,8 +165,8 @@ const enroll = (() => {
       (step===0?'Continue':'Review')+icon('right');
     if (step===1) updateSite();
     if (step!==2) $('enroll-summary').replaceChildren();
-    $('connection-test').hidden=controller()||unifi()||step===0||(step===2&&!tested);
-    $('test-connection').hidden=step!==1||unifi();
+    $('connection-test').hidden=controller()||step===0||(step===2&&!tested);
+    $('test-connection').hidden=step!==1;
     if (step===2) review();
     dialog.scrollTop=0;
     if (focus) {

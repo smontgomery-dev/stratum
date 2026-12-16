@@ -47,7 +47,7 @@ const startWorkflow=(()=>{
     neighbors:['routing','Enable LLDP / CDP','Prepare neighbor discovery on supported Cisco releases.'],
     lacp:['switch','Port-channel / LACP','Check member links and plan both ends of a bundle.'],
     firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
-    restart:['sync','Restart device','Plan a restart and the checks that confirm recovery.'],
+    restart:['power','Restart device','Plan a restart and the checks that confirm recovery.'],
     poe:['plug','PoE power-cycle','Power-cycle PoE ports to reboot access points, cameras or phones.'],
     bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.']
   };

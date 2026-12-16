@@ -75,6 +75,8 @@ const monitor = (() => {
     return find;
   }
   function explain(d,p,e) {
+    if (!p && e && e.port==null) return {kind:'switch',label:'Connected to this switch',rank:1,
+      reason:'UniFi reports the switch this client connects through, but not the port.'};
     if (!p) return {kind:'unknown',label:'Unmatched port',rank:7,
       reason:'This port is not in the switch’s latest interface list, so the sighting cannot be placed.'};
     const here=shortPort(p.port);

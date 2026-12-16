@@ -12,7 +12,23 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–021. Check every branch before claiming the next one.
+- Migration numbers in use: 001–022 (023 claimed by `claude/aruba-switching`). Check every branch before claiming the next one.
+
+## 2026-12-16 · Claude · UniFi on par with other platforms
+
+**Branch:** `claude/sidebar-unifi`, base `3d5d3ee`, commits `6b247a1` (member devices), the wizards commit, `eb4add0` (backups), and the one that adds this entry. Sam approved all five parity steps.
+
+- **Migration 022 claimed:** `device_platforms` gains `unifi-device`; `devices.parent TEXT REFERENCES devices(id)`, `devices.member TEXT`, unique index `device_members(parent,member)`. No table rebuild. `UNIQUE(collector,address)` is unchanged.
+- **Member devices (`unifi_members.py`, called from `poll.record` for platform `unifi`, so local and connector polls behave the same):** one `unifi-device` row per UniFi switch and gateway, `secret='-'`, `due=2**62` (never claimed), switch-shaped `latest` and `samples` (ports `Port N` with `connected/notconnect`, speed, connector, PoE; `neighbors` with one `Uplink` entry naming the upstream UniFi device; `unifi_member` stats). A gateway on the console's own address is skipped (the console stands for it). Skipped members (range, duplicate address or name) are appended to the console's reason. Members the console stops reporting get `status: error`. `/devices/{id}/refresh` and `/devices/{id}/site` refuse members. `/inventory` returns `parent`. `DRIVERS["unifi-device"]` is `UniFiMember`, which raises if ever polled.
+- **Several sites:** username `all` or `*` reads up to 10 UniFi sites. Devices carry `site`; members go to the Stratum site of the same name when one exists. A named site no longer falls back to the only site on the console.
+- **Clients:** driver returns `_wired` `{uplinkDeviceId: [{mac,name,ip}]}`; `poll.record` pops it and `unifi_members.sync` writes encrypted `wired_reports` per member with `port: null, vlan: null`. `remote_results.UniFiConsole` accepts `_wired`. `monitor.js` labels null-port entries "Connected to this switch".
+- **Wizards (`workflows.py`/`.js`):** UniFi console counts as a controller for `wireless`, members as switches for `vlan`, `profile`, `lacp`, `firmware`. New kinds `restart` and `poe` (any platform; `poe` needs ports with `poe.enabled`). UniFi wording in plan text. A `partial` UniFi console may plan. Still rehearsals only, no device writes.
+- **Backups:** `config_reader.capture` for `unifi` saves a flattened, sanitized snapshot of `/networks`, `/wifi/broadcasts` and the device list per site. The backups page hides members.
+- **Connection test:** `SwitchCheck.platform` accepts `unifi`; `ConnectionMonitor` reads `/v1/sites` and picks the site.
+- **UI:** platform labels `UniFi console` / `Ubiquiti UniFi`; device drawer shows "Read through <console>", hides Move and Configure for members, and Poll now refreshes the console. Switch face reads `Port N` (fibre cages in an `SFP` bank). Diagram roots a linked UniFi console. New `power` icon. Demo: Lake house console at 192.168.1.1 with two member switches.
+- **Remote console:** unchanged code. `gateway.device` already allows `unifi-device`, using the grants file like other switches.
+- **Tests:** pytest 100 passed, 2 PostgreSQL-only skips (test_unifi.py now 8 tests: members through a poll, wired storage encrypted, wizards, snapshot redaction, connection test). ruff clean; mypy unchanged from base (12 pre-existing). Browser suite (Edge): all steps pass except the known final no-failed-requests assertion. **Not run:** PostgreSQL (the migration uses plain ADD COLUMN and CREATE UNIQUE INDEX), Docker, Helm, real UniFi hardware.
+- **Open questions for Codex:** (1) members are skipped when their IP is already registered on the collector; (2) Aruba thread shares `ConnectionMonitor`, `api.py` Literals and `enroll.js`, so expect small merge conflicts there; (3) Integration API field names come from community references and need a lab console check.
 
 ## 2026-12-16 · Claude · UniFi wireless clients per AP, and a parity plan
 

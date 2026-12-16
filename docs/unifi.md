@@ -1,15 +1,15 @@
 # Ubiquiti UniFi
 
-Stratum monitors a UniFi Network site read-only through the console's own **UniFi Network Integration API v1**. One Stratum device stands for one UniFi site on one console. It reports that site's whole stack: the gateway, switches with their ports and PoE, access points with their radios, and client counts.
+Stratum supports UniFi hardware like its other platforms. You enroll the **UniFi console** once, with an API key. Each console poll then keeps one Stratum device for every UniFi **switch and gateway**. Those devices appear in Devices, Interfaces, the switch face, Health, NOC, Alerts, Firmware, Wired clients and the Network diagram, like any other switch. Access points and wireless clients stay under the console, the same way they sit under a Catalyst 9800.
 
-Nothing is ever changed on the UniFi side. Every request is a fixed `GET`. Wireless clients are kept per access point, encrypted, exactly as for the Catalyst 9800, and appear under **Wireless → Clients**. Wired clients are counted only.
+Every read is a fixed `GET` to the console's own **UniFi Network Integration API v1**. Nothing is changed on the UniFi side. Wizards produce reviewed rehearsals with no device writes, as for every other platform.
 
-**Status:** built and tested against sanitized fixtures that follow the published v1 schema only. It has not yet been run against a real console. See [Validation](#validation).
+**Status:** built and tested against sanitized fixtures that follow the published v1 schema. It has not yet been run against a real console. See [Validation](#validation).
 
 ## Requirements
 
-- A UniFi console (UniFi OS 5.0.3 or later, or a self-hosted UniFi Network application with the Integration API).
-- The console's management IPv4 address, inside `MANAGEMENT_CIDRS` and the site's networks, as for any other device.
+- A UniFi console (UniFi OS 5.0.3 or later, or a self-hosted UniFi Network application with the Integration API). Settings backups need UniFi Network 10.0 or later.
+- The console's management IPv4 address, inside `MANAGEMENT_CIDRS` and the site's networks, as for any other device. Switches and gateways must use addresses in the same ranges.
 - An API key. In UniFi Network, open **Settings → Control Plane → Integrations** and create a key. Store it only in Stratum.
 - HTTPS 443 from the polling worker, or from the **site connector** at that location, to the console. Consoles usually present a self-signed certificate. Add it, or the CA that signed it, to `DEVICE_CA` on the worker or connector.
 
@@ -17,10 +17,22 @@ Nothing is ever changed on the UniFi side. Every request is a fixed `GET`. Wirel
 
 1. Open **Devices → Add switch** and choose **Ubiquiti → UniFi Network**.
 2. Enter a console name, the console's **management IPv4** and the Stratum site.
-3. Under **UniFi site**, enter the UniFi site name or its internal reference. Use `default` for a console with one site. Stratum allows one device per management address, so a console with several UniFi sites can be monitored for one of them only for now.
-4. Paste the **API key** and save. There is no connection test step for UniFi yet. The first poll shows the result.
+3. Under **UniFi site**, enter the UniFi site name or its internal reference. Use `default` for a console with one site, or `all` to read every UniFi site on the console (up to 10).
+4. Paste the **API key**, choose **Test connection** to check the key and the UniFi site, and save.
 
-At a remote site, the site connector polls the console like any other device. Only the normalized result shown below crosses the connector link.
+At a remote site, the site connector polls the console like any other device. Only the normalized result crosses the connector link.
+
+## Switches and gateways as devices
+
+After each console poll, Stratum creates or updates one device per UniFi switch and gateway:
+
+- Platform **Ubiquiti UniFi**, with the device's own IP, model, firmware, port states, speeds and PoE.
+- The switch face shows UniFi ports by number, with fibre cages in their own bank.
+- **Read through \<console\>** appears on the device page. **Poll now** polls the console. A member device cannot be moved or polled on its own, and has no credentials.
+- When a console reads `all` UniFi sites, a member goes to the Stratum site with the same name as its UniFi site, if there is one. Otherwise it stays at the console's site.
+- A gateway on the console's own address (UDM, UCG, UX) is the console itself. It gets no separate device, and the diagram roots the site at the console.
+- A device whose address is outside the permitted ranges or already registered is skipped, and the console's poll says why.
+- A device that the console stops reporting is marked **No longer reported by the UniFi console**.
 
 ## What Stratum reads
 
@@ -32,43 +44,40 @@ All paths are relative to `https://<console>/proxy/network/integration`. Lists a
 | Devices | `GET /v1/sites/{siteId}/devices` | Name, model, IP, state, role (gateway, switch, access point), firmware and whether an update is available |
 | Device details | `GET /v1/sites/{siteId}/devices/{deviceId}` | Uplink device, switch ports (state, connector, speed, PoE) and AP radios (band, channel, width, standard) |
 | Latest statistics | `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest` | Uptime, CPU, memory, uplink receive and transmit rates, and per-radio TX retries |
-| Clients | `GET /v1/sites/{siteId}/clients` | Wired and wireless client counts per site and per device |
+| Clients | `GET /v1/sites/{siteId}/clients` | Wireless clients per AP, wired clients per switch, and counts |
+| Networks, Wi-Fi | `GET /v1/sites/{siteId}/networks`, `GET /v1/sites/{siteId}/wifi/broadcasts` | Settings backups only |
 
-Details and statistics are read for up to 30 devices per poll. That stays under the console's limit of about 100 requests a minute at the default 120-second poll interval. Larger sites report the rest as unavailable.
+Details and statistics are read for up to 30 devices per poll across all sites. That stays under the console's limit of about 100 requests a minute at the default 120-second poll interval. Larger sites report the rest as unavailable.
 
-## What you see
+## Clients
 
-Open the console from **Wireless** or **Devices**. The device page shows:
+- **Wireless clients** appear under **Wireless → Clients** with name, IP, MAC and access point, encrypted at rest like Catalyst 9800 clients. The Integration API does not report SSID, band or signal, so those show a dash.
+- **Wired clients** appear under **Wired clients** for the switch or gateway they connect through, encrypted at rest. The API names the switch but not the port, so they are marked **Connected to this switch** with no port.
 
-- **Internet ↓ / ↑**: the gateway's uplink receive and transmit rates;
-- devices online, wired clients and wireless clients;
-- **UniFi devices**: each device's role, model, status, firmware (with **Update available**), clients, CPU and memory, and its uplink;
-- **Switch ports**: one chip per port, coloured when up, with an orange underline when PoE is on;
-- **Radios**: band, channel, width, Wi-Fi standard and TX retries for each AP.
+## Wizards
 
-Access points also appear under the console on the **Network diagram** and in the Wireless pages' AP counts. A value the console did not report stays a dash and the poll is marked **Partial** with the reason.
+UniFi works in the same wizards as other platforms. They produce reviewed, approved rehearsals and never write to a device.
 
-## Not included yet
+- **Site-wide VLAN**: plans a UniFi network with its VLAN ID. Ports on the Allow All profile carry it.
+- **Wireless setup**: plans a UniFi Wi-Fi broadcast mapped to a network.
+- **Port profile**: plans a UniFi port profile with a native VLAN.
+- **Firmware upgrade**, **Restart device** and **PoE power-cycle**. PoE power-cycle only offers ports that deliver PoE.
 
-- SSID, band and signal for wireless clients. The Integration API's client list does not report them, so they show a dash.
-- Wired client lists. Only counts are kept until switches become their own devices (see the plan below).
-- WAN details such as ISP name, latency and packet loss. The Integration API v1 has no WAN health read. Ubiquiti's cloud Site Manager API has it and could be added later as an option.
-- Guided changes, backups, the remote console, routing tables and firmware plans. UniFi consoles are excluded from these on purpose.
-- Neighbor (LLDP) links from UniFi switches to other managed switches.
+## Backups and compliance
+
+The Integration API has no configuration export or restore. When a backup schedule is set on the console, Stratum saves a **settings snapshot**: UniFi networks, Wi-Fi broadcasts and the device list with firmware. Passphrases and keys are redacted. It is kept in the same encrypted version history as other backups and compared the same way. Member switches are covered by their console's snapshot.
+
+## Remote console
+
+UniFi switches and gateways can be opened in the remote console like other switches, through the same operator grant file (`STRATUM_CONSOLE_GRANTS`) with the site's **UniFi device SSH** login and a pinned host key. UniFi devices open a Linux shell, not a network CLI.
+
+## Not included
+
+- WAN health such as ISP name, latency and packet loss. The Integration API v1 has no WAN health read.
+- The port a wired client uses, and LLDP neighbors from UniFi switches to non-UniFi switches.
+- Applying wizard plans to devices. This matches every other platform.
 
 ## Validation
 
-- `test_unifi.py` covers the full stack read, the management range check, site selection, a missing client list, a rejected key and the connector result contract, all with `httpx.MockTransport`.
-- The field names follow the published Integration API v1 schema. Before relying on it, run it against a lab console and compare a sanitized response with the fixtures.
-
-## Plan to bring UniFi up to the other platforms
-
-Sam's goal is for UniFi hardware to be supported the same as every other platform. Today the console is one device, like a Catalyst 9800, and its switches and gateway only appear inside its page. This is the plan to close the gap. Steps 1 and 2 change the database and API, and step 3 adds changes to devices, so they wait for Sam's approval and Codex's review.
-
-1. **UniFi switches and gateways become their own devices.** The console stays the enrolled item that holds the API key, the APs and the wireless clients. Each poll creates or updates one child device per UniFi switch and gateway, with its own IP, model, firmware, ports, PoE and rates. Children then appear in Devices, Interfaces, the switch face, Health, NOC, Alerts, Firmware and the Network diagram like any other switch. They need no credentials of their own, and they are removed with the console. This needs migration 022 (a `parent` column on devices) and inventory and poll changes.
-2. **Multi-site consoles.** One console can serve several UniFi sites. Allow one console entry per UniFi site on the same address, or let one entry map each UniFi site to a Stratum site.
-3. **Guided changes, off by default as for other platforms.** The Integration API (Network 10.x) can create and edit networks (VLANs) and Wi-Fi broadcasts (SSIDs), restart a device and power-cycle a PoE port. Wizards would offer those, with the same review and approval steps. Per-port VLAN profiles are not in the API as of Network 10.6, so port configuration stays out.
-4. **Backups and compliance.** The API has no configuration export. Stratum would save a sanitized JSON snapshot of networks, Wi-Fi (passphrases removed) and device settings, keep it in the same encrypted history and compare it, like other backups. Restoring from Stratum is not possible through the API.
-5. **Topology and wired clients.** Device uplinks from the API become diagram links between UniFi devices. Wired clients are listed per switch, with the port where the API reports it.
-6. **Connection test.** Add UniFi to the connection test in the Add device wizard.
-7. **Remote console.** Once switches and gateways are their own devices, the existing SSH console (with its separate grant) can open them with the site's UniFi device SSH credentials, entered in Stratum. Note that UniFi devices open a Linux shell rather than a network CLI.
+- `test_unifi.py` covers the full stack read, several sites, member devices created through a poll, wired and wireless client storage, wizards, the settings snapshot, the connection test, the management range check, site selection, a rejected key and the connector result contract, all with `httpx.MockTransport`.
+- The field names follow the published Integration API v1 schema and community references. Before relying on it, run it against a lab console and compare a sanitized response with the fixtures.

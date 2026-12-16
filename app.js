@@ -40,6 +40,7 @@ const icons = {
   pulse: 'M3 12h4l2-4 3 8 2-4h7M12 21q-9-5-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3',
   topology: 'M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5',
   plug: 'M9 2v5m6-5v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5',
+  power: 'M12 3v8M7.1 6.3a8 8 0 1 0 9.8 0',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',
   wand: 'M4 20 15 9m2-6v3m0 6v3m-6-6h3m6 0h3M13.5 4.5l1.5 1.5m4 4 1.5 1.5m0-7L19 6',
   chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4',

@@ -274,8 +274,14 @@ def test_console_full_stack(monkeypatch):
         {"slot": 0, "band": "5 GHz", "channel": 36, "utilization": None}
     ]
     assert reports[result["access_points"][1]["id"]]["clients"] == []
+    # Wired clients travel only in the private _wired table, which is stored encrypted.
+    assert result["_wired"] == {
+        SW: [{"mac": "02:aa:00:00:00:01", "name": "nas", "ip": None}]
+    }
+    public = json.dumps({k: v for k, v in result.items() if not k.startswith("_")})
+    assert "02:aa:" not in public and "nas" not in public
     text = json.dumps(result)
-    assert "02:aa:00:00:00:01" not in text and "nas" not in text and KEY not in text
+    assert KEY not in text
     # The same result crosses the connector boundary unchanged, and nothing extra does.
     assert remote_results.normalize(result, "unifi") == result
     with pytest.raises(ValueError):
@@ -365,6 +371,21 @@ def test_console_poll_creates_member_devices(client, monkeypatch):
     assert (
         client.get(f"/devices/{switch['id']}/history").json()[0]["status"] == "online"
     )
+    wired = client.get("/wired").json()
+    assert wired[switch["id"]]["entries"] == [
+        {
+            "port": None,
+            "mac": "02:aa:00:00:00:01",
+            "vlan": None,
+            "ip": None,
+            "name": "nas",
+        }
+    ]
+    import db as database
+
+    with database.engine.connect() as c:
+        stored = database.run(c, "SELECT encrypted FROM wired_reports").scalar_one()
+    assert "02:aa:00:00:00:01" not in stored and "nas" not in stored
     # Children are managed by the console: never polled, refreshed or moved alone.
     assert client.post(f"/devices/{switch['id']}/refresh").status_code == 409
     assert (
@@ -468,3 +489,13 @@ def test_settings_snapshot_redacts_secrets(monkeypatch):
         )
     )
     assert failed["_config"] is None
+
+
+def test_connection_test_reads_sites(monkeypatch):
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    check = drivers.ConnectionMonitor("unifi", transport([]))
+    result = asyncio.run(check.collect(CONSOLE, "default", KEY))
+    assert result["status"] in ("online", "partial")
+    assert result["model"] == "UniFi Network" and result["hostname"] == "Default"
+    missing = asyncio.run(check.collect(CONSOLE, "Boathouse", KEY))
+    assert missing["status"] == "error" and KEY not in json.dumps(missing)

@@ -171,8 +171,17 @@ class UniFiSite(Record):
     wireless_clients: int | None
 
 
+class UniFiWired(Record):
+    mac: str = Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
+    name: str | None
+    ip: str | None
+
+
 class UniFiConsole(Controller):
     unifi: UniFiSite
+    wired: dict[str, list[UniFiWired]] | None = Field(
+        default=None, alias="_wired", max_length=500
+    )
 
 
 class Route(Record):

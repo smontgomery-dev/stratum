@@ -1091,7 +1091,19 @@ class ConnectionMonitor(HttpsMonitor):
             return {**empty, "status": "error", "reason": reason}
 
         try:
-            if self.platform == "ios":
+            if self.platform == "unifi":
+                # The API key reads the console's sites. The UniFi site must exist.
+                console = UniFi(self.transport)
+                async with console.client(address, password) as client:
+                    sites = await console.page(client, "/v1/sites") or []
+                    chosen = console.pick(sites, username)
+                result = {
+                    "model": "UniFi Network",
+                    "hostname": ", ".join(
+                        filter(None, (console.text(s.get("name")) for s in chosen))
+                    ),
+                }
+            elif self.platform == "ios":
                 result = await ClassicCatalyst().collect(
                     address, username, password, identity_only=True
                 )
@@ -1783,6 +1795,31 @@ class UniFi:
             if isinstance(r, dict)
         ]
 
+    def wired(self, devices, clients):
+        """Wired clients per UniFi switch or gateway. The API names the device, not the port."""
+        if clients is None:
+            return None
+        owners = {d["id"] for d in devices if d["role"] in ("switch", "gateway")}
+        out: dict = {}
+        seen = set()
+        for c in clients:
+            owner = c.get("uplinkDeviceId")
+            address = wireless.mac(c.get("macAddress"))
+            if c.get("type") != "WIRED" or owner not in owners or not address:
+                continue
+            if address in seen or len(out.get(owner, ())) >= 2000:
+                continue
+            seen.add(address)
+            ip = c.get("ipAddress")
+            try:
+                ip = str(ipaddress.ip_address(ip)) if isinstance(ip, str) else None
+            except ValueError:
+                ip = None
+            out.setdefault(owner, []).append(
+                {"mac": address, "name": self.text(c.get("name"), 64), "ip": ip}
+            )
+        return out
+
     def reports(self, overview, devices, clients):
         """Per-AP wireless clients and radios, in the shape the Catalyst 9800 uses.
 
@@ -1857,7 +1894,7 @@ class UniFi:
                     str(s.get("internalReference", "")).lower(),
                 )
             ),
-            sites[0] if len(sites) == 1 or wanted in ("", "-", "default") else None,
+            sites[0] if len(sites) == 1 and wanted in ("", "-", "default") else None,
         )
         if site is None or not isinstance(site.get("id"), str):
             raise ValueError("UniFi site not found")
@@ -1970,6 +2007,7 @@ class UniFi:
                 )
         aps = [d for d in devices if d["role"] == "ap"]
         reports = self.reports(all_rows, devices, all_clients)
+        wired_by_device = self.wired(devices, all_clients)
         missing = []
         if skipped:
             missing.append(f"details for {skipped} devices")
@@ -1998,6 +2036,7 @@ class UniFi:
                 if d["role"] == "ap"
             ],
             "_ap_reports": reports,
+            "_wired": wired_by_device,
             "unifi": {
                 "site": label,
                 "sites": [n for n in names if n][:10],

@@ -181,7 +181,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.innerText('#enroll-title'),'Add UniFi console');
     assert.equal(await page.innerText('#enroll-secret-label'),'API key');
     assert.equal(await page.inputValue('#enroll [name=username]'),'default');
-    assert.equal(await page.locator('#test-connection').isHidden(),true);
+    assert.equal(await page.locator('#test-connection').isVisible(),true);
     await page.click('#enroll-back');
     await page.click('[data-vendor=arista]');
     assert.equal(await page.inputValue('#platform'),'eos');
@@ -482,10 +482,17 @@ with tempfile.TemporaryDirectory() as folder:
     // A simulated UniFi site: one console reports its gateway, switches, ports and APs.
     await page.click('#scope-results [data-scope-id="homes"]');
     await page.waitForSelector('#scope-picker',{state:'hidden'});
-    assert.equal(await page.locator('#list tbody tr').count(),1);
-    await page.click('#list tbody tr');
+    // The console plus its two UniFi switches, each a device of its own.
+    assert.equal(await page.locator('#list tbody tr').count(),3);
+    await page.locator('#list tbody tr',{hasText:'office-switch'}).click();
+    await page.locator('#ports').waitFor();
+    assert.match(await page.innerText('#detail'),/Read through lake-house[\s\S]*Ubiquiti UniFi[\s\S]*USW Pro 24 PoE/);
+    assert.match(await page.innerText('#detail'),/Switch face\s*20 of 26 connected/);
+    await shot('unifi-switch');
+    await page.keyboard.press('Escape');
+    await page.locator('#list tbody tr',{hasText:'lake-house'}).click();
     await page.locator('#device-report .unifi-summary').waitFor();
-    assert.match(await page.innerText('#device-report'),/Ubiquiti UniFi[\s\S]*Devices online\s*5 of 6/);
+    assert.match(await page.innerText('#device-report'),/UniFi console[\s\S]*Devices online\s*5 of 6/);
     assert.equal(await page.locator('#device-report .uports').count(),3);
     assert.match(await page.innerText('#device-report'),/boathouse-ap[\s\S]*Offline/);
     await shot('unifi-console');

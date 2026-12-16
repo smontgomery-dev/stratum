@@ -72,6 +72,7 @@ def record(d, result, *, connection=None):
             for port in result.get("ports") or []
         ]
     details = result.pop("_ap_reports", {})
+    wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
     encrypted = []
     observations = []
@@ -132,7 +133,7 @@ def record(d, result, *, connection=None):
                         data=vault().encrypt(json.dumps(learned).encode()).decode(),
                     )
             if d["platform"] == "unifi":
-                notes = unifi_members.sync(c, d["id"], result, t)
+                notes = unifi_members.sync(c, d["id"], result, t, wired_clients, due)
                 if notes:
                     reason = "; ".join(filter(None, [result.get("reason"), *notes[:5]]))
                     payload = json.dumps(dict(result, reason=reason[:500]))

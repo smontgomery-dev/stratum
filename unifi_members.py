@@ -13,7 +13,7 @@ import json
 import re
 import secrets
 
-from db import run
+from db import run, vault
 from drivers import permitted
 
 PLATFORM = "unifi-device"
@@ -137,7 +137,7 @@ def device_name(c, tenant, wanted, member, current=None):
     return None
 
 
-def sync(c, console_id, result, stamp):
+def sync(c, console_id, result, stamp, wired=None, due=None):
     """Bring the console's children in line with its latest poll. Return notes."""
     console = (
         run(
@@ -239,6 +239,27 @@ def sync(c, console_id, result, stamp):
                 s=site,
                 a=address if moved else row.address,
                 i=uid,
+            )
+        run(c, "DELETE FROM wired_reports WHERE device=:d", d=uid)
+        if wired is not None:
+            # Encrypted like other wired reports. The API names the switch, not the port.
+            entries = [
+                {
+                    "port": None,
+                    "mac": w["mac"],
+                    "vlan": None,
+                    "ip": w["ip"],
+                    "name": w["name"],
+                }
+                for w in wired.get(key, [])
+            ]
+            run(
+                c,
+                "INSERT INTO wired_reports(device,stamp,expires,encrypted) VALUES(:d,:t,:e,:x)",
+                d=uid,
+                t=stamp,
+                e=(due or stamp) + 60,
+                x=vault().encrypt(json.dumps(entries).encode()).decode(),
             )
         run(
             c,
