@@ -179,6 +179,7 @@ def test_reference_wizards(client):
         "ntp server 192.0.2.123 use-vrf management",
         "ntp server 192.0.2.124 use-vrf management",
         "logging server 192.0.2.50 6 use-vrf management",
+        "logging origin-id hostname",
     ]
     assert send("management", dict(mgmt, ntp=""), {b: []}).status_code == 422
 

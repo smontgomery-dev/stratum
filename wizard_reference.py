@@ -807,19 +807,30 @@ def management_intent(fields):
 def management(platform, m):
     servers, log, vrf = m["ntp"], m["syslog"], m["vrf"]
     out, notes = [], []
+    if log:
+        notes.append(
+            "Syslog goes to UDP 514 at severity informational, so link and adjacency changes are included. TLS on 6514 needs a device certificate and trustpoint first."
+        )
     if platform in ("iosxe", "ios"):
         out += [f"ntp server{' vrf ' + vrf if vrf else ''} {s}" for s in servers]
         if log:
-            out.append(f"logging host {log}{' vrf ' + vrf if vrf else ''}")
+            out += [
+                f"logging host {log}{' vrf ' + vrf if vrf else ''}",
+                "logging trap informational",
+                "service timestamps log datetime msec localtime show-timezone",
+            ]
     elif platform == "nxos":
         use = f" use-vrf {vrf}" if vrf else ""
         out += [f"ntp server {s}{use}" for s in servers]
         if log:
-            out.append(f"logging server {log} 6{use}")
+            out += [f"logging server {log} 6{use}", "logging origin-id hostname"]
     elif platform == "eos":
         out += [f"ntp server{' vrf ' + vrf if vrf else ''} {s}" for s in servers]
         if log:
-            out.append(f"logging{' vrf ' + vrf if vrf else ''} host {log}")
+            out += [
+                f"logging{' vrf ' + vrf if vrf else ''} host {log}",
+                "logging trap informational",
+            ]
     elif platform == "os10":
         out += [f"ntp server {s}" for s in servers]
         if log:
@@ -845,7 +856,7 @@ def management(platform, m):
     elif platform == "junos":
         out += [f"set system ntp server {s}" for s in servers]
         if log:
-            out.append(f"set system syslog host {log} any notice")
+            out.append(f"set system syslog host {log} any info")
         if vrf:
             notes.append(
                 "To source these from the management instance, add routing-instance mgmt_junos where your release supports it."
