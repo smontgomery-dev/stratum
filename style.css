@@ -1846,3 +1846,28 @@ button.talker-where span {max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .ops .ai-report h3 {margin:18px 0 6px;font-size:15px}
 .ops .ai-report p,.ops .ai-report li {line-height:1.6}
 .ops textarea {background:#0f1217;color:var(--text);border:1px solid #343a45;border-radius:8px;padding:10px;font:inherit;resize:vertical}
+/* Offboard, replace and archives (offboard.js). Wider than editors for config listings. */
+dialog.offboard {width:min(760px,96vw)}
+dialog.offboard p {margin:7px 0 14px}
+.offboard-steps {display:flex;gap:8px;list-style:none;padding:0;margin:0 0 16px;counter-reset:step;flex-wrap:wrap}
+.offboard-steps li {counter-increment:step;font-size:12px;color:var(--muted,#9aa3b2);padding:5px 10px;border:1px solid #2b3039;border-radius:20px}
+.offboard-steps li::before {content:counter(step) " · "}
+.offboard-steps li.active {color:var(--text);border-color:#ff8733}
+.offboard-steps li.done {color:var(--text)}
+.offboard-code {position:relative;margin:10px 0}
+.offboard-code pre {max-height:300px;overflow:auto;background:#0e1014;border:1px solid #2b3039;border-radius:10px;padding:14px 16px;margin:0;font-size:12.5px;line-height:1.55}
+.offboard-code button {position:absolute;top:8px;right:8px}
+.offboard-notes {font-size:13px;line-height:1.55;padding-left:18px;margin:8px 0 14px}
+.offboard-notes li {margin:4px 0}
+.offboard-form fieldset {border:1px solid #2b3039;border-radius:10px;padding:6px 14px 12px;margin:14px 0}
+.offboard-form legend {font-size:12px;padding:0 6px;color:var(--muted,#9aa3b2)}
+.offboard-form label.inline {display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;margin-top:10px}
+.offboard-form label.inline input {display:inline-block;margin:3px 0 0;width:auto;flex:none}
+.offboard-pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#replace-test-state {font-size:13px;margin-left:10px}
+dialog.offboard dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+dialog.offboard dt {font-size:11.5px;color:var(--muted,#9aa3b2)}
+button.danger {border-color:#e5484d;color:#ff8f8f}
+button.danger.primary {background:#b4232a;color:#fff}
+.uninstall-note {font-size:12.5px;margin:8px 0 4px}
+#connector-list details code {display:block;white-space:pre-wrap;word-break:break-all;font-size:12px;margin:6px 0}

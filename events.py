@@ -133,6 +133,10 @@ CATALOG: dict[str, Event] = {
     "connector.tunnel.unavailable": Event(
         1610, "connector", W, "Connector tunnel unavailable"
     ),
+    "connector.uninstall": Event(
+        1611, "connector", I, "Site connector uninstall requested"
+    ),
+    "connector.uninstalled": Event(1612, "connector", W, "Site connector uninstalled"),
     # Syslog and SNMP trap intake
     "syslog.listener.started": Event(1700, "syslog", I, "Syslog listener started"),
     "syslog.listener.failed": Event(

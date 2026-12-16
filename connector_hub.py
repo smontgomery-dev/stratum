@@ -18,8 +18,8 @@ from websockets.http11 import Response
 
 import backups
 import connection_checks as checks
-import connector_pki
 import connector_address
+import connector_pki
 import connector_release
 import connector_updates
 import connectors
@@ -180,6 +180,11 @@ def exchange(identity, message):
     # Each response acknowledges only after commit. Replayed leases cannot write twice.
     with db.engine.begin() as c:
         remote = connectors.heartbeat(c, identity)
+        leaving = remote.get("uninstall_requested")
+        if leaving and message.get("uninstall") == "done":
+            # The connector finished its work and stopped. Its certificate ends here.
+            connectors.uninstalled(c, remote)
+            return {"uninstalled": True}
         info = connector_updates.record(c, remote, message.get("version"))
         remote["session"] = identity["session"]
         guarded = guard_remote.heartbeat(c, remote, message, info)
@@ -187,7 +192,12 @@ def exchange(identity, message):
         # A standby still delivers results for leases it already holds, but claims
         # nothing new until the preferred connector is gone. A connector that is
         # about to restart on an update also claims nothing new.
-        standby = remote["role"] == "standby" or bool(update) or message.get("hold")
+        standby = (
+            remote["role"] == "standby"
+            or bool(update)
+            or message.get("hold")
+            or bool(leaving)
+        )
         jobs = {}
         if guarded:
             job = guard_remote.dispatch(c, remote, message, info)
@@ -218,6 +228,9 @@ def exchange(identity, message):
             jobs["role"] = remote["role"]
         if update:
             jobs["update"] = update
+        if leaving:
+            # Older connectors ignore this key; the console then offers Forget.
+            jobs["uninstall"] = True
         # Syslog and SNMP traps received at the site (site_receiver.py).
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
         return jobs

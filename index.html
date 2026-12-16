@@ -28,6 +28,7 @@
   <script defer src="./commands.js"></script>
   <script defer src="./syslog.js"></script>
   <script defer src="./recommendations.js"></script>
+  <script defer src="./offboard.js"></script>
 </head>
 <body>
   <div id="access">
@@ -132,6 +133,7 @@
             <button class="admin" data-page="alerts" title="Alerts"><i data-icon="bell"></i><span>Alerts</span></button>
             <button class="admin" data-page="compliance" title="Compliance"><i data-icon="shield"></i><span>Compliance</span></button>
             <button class="admin" data-page="audit" title="Audit log"><i data-icon="list"></i><span>Audit log</span></button>
+            <button class="admin" data-page="offboarded" title="Offboarded switches"><i data-icon="archive"></i><span>Offboarded switches</span></button>
             <button class="platform" hidden data-page="events" title="System log"><i data-icon="activity"></i><span>System log</span></button>
           </details>
         </div>
@@ -424,6 +426,11 @@
     <div id="account-body"></div>
     <div class="alert" role="alert" id="account-error" hidden></div>
   </dialog>
+  <dialog id="offboard-dialog" class="offboard" aria-labelledby="offboard-title">
+    <div class="dialog-head"><h2 id="offboard-title"></h2><button type="button" class="icon" aria-label="Close" data-close><i data-icon="close"></i></button></div>
+    <div id="offboard-body"></div>
+    <div class="alert" role="alert" id="offboard-error" hidden></div>
+  </dialog>
   <dialog id="manage" aria-labelledby="manage-title">
     <form id="editor" method="post">
       <div class="dialog-head"><h2 id="manage-title"></h2><button type="button" class="icon" aria-label="Close editor" data-close><i data-icon="close"></i></button></div>
@@ -466,6 +473,8 @@
     <div class="dialog-head">
       <h2 id="device-title"></h2>
       <button id="move" hidden>Move site</button>
+      <button id="replace-hardware" hidden title="Swap in new hardware and keep this switch's name, site and backups">Replace</button>
+      <button id="offboard" hidden title="Remove this switch from Stratum">Offboard</button>
       <button class="admin" id="poll"><i data-icon="sync"></i>Poll now</button>
       <button class="icon" aria-label="Close device" data-close><i data-icon="close"></i></button>
     </div>

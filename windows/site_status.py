@@ -39,6 +39,16 @@ STATES = {
         "Updating",
         "Installing a signed connector update from the hub.",
     ),
+    "uninstalling": (
+        "waiting",
+        "Uninstalling",
+        "Stratum asked this connector to uninstall. Finishing current work.",
+    ),
+    "uninstalled": (
+        "attention",
+        "Removed from Stratum",
+        "This connector was uninstalled from Stratum. Remove Stratum Site Connector in Settings > Apps.",
+    ),
     "retrying": (
         "waiting",
         "Reconnecting",
@@ -102,14 +112,19 @@ def service_state():
 
 
 def status(current, root=SETTINGS):
-    if current == win32service.SERVICE_STOPPED:
-        return "stopped"
-    if current != win32service.SERVICE_RUNNING:
-        return "changing"
     try:
         with (root / "status").open("r", encoding="ascii") as stream:
             code = stream.read(32).strip()
     except (OSError, UnicodeError):
+        code = ""
+    # The service stops itself after a remote uninstall and keeps saying so.
+    if code == "uninstalled":
+        return code
+    if current == win32service.SERVICE_STOPPED:
+        return "stopped"
+    if current != win32service.SERVICE_RUNNING:
+        return "changing"
+    if not code:
         return "running"
     return code if code in STATES and code not in ("stopped", "changing") else "running"
 

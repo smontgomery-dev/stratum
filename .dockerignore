@@ -21,6 +21,7 @@
 !syslog.js
 !issues.js
 !recommendations.js
+!offboard.js
 !Dockerfile.connector
 !compose.connector.yaml
 !install-site.sh

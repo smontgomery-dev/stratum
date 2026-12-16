@@ -30,6 +30,9 @@ def verify_status(root):
         site_service.state(root, code)
         assert site_status.status(running, root) == code
         assert site_status.status(win32service.SERVICE_STOPPED, root) == "stopped"
+    # A remote uninstall stops the service and stays visible.
+    site_service.state(root, "uninstalled")
+    assert site_status.status(win32service.SERVICE_STOPPED, root) == "uninstalled"
     site_service.state(root, "unrecognized fixture text")
     assert (root / "status").read_text() == "running"
     # Parse the real Windows ACL without applying it to the host.

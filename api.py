@@ -31,6 +31,7 @@ import firmware
 import gateway
 import issues
 import log_destinations
+import offboard
 import recommendations
 import routing
 import security
@@ -237,6 +238,11 @@ def workflow_script():
 @app.get("/syslog.js", include_in_schema=False)
 def syslog_script():
     return FileResponse(ASSETS / "syslog.js", media_type="application/javascript")
+
+
+@app.get("/offboard.js", include_in_schema=False)
+def offboard_script():
+    return FileResponse(ASSETS / "offboard.js", media_type="application/javascript")
 
 
 @app.get("/commands.js", include_in_schema=False)
@@ -1468,6 +1474,16 @@ def revoke_connector(uid: str, user: ScopedUser):
     return connectors.revoke(user, uid)
 
 
+@app.post("/connectors/{uid}/uninstall")
+def uninstall_connector(uid: str, user: ScopedUser):
+    return connectors.uninstall(user, uid)
+
+
+@app.post("/connectors/{uid}/forget")
+def forget_connector(uid: str, user: ScopedUser):
+    return connectors.forget(user, uid)
+
+
 @app.post("/connectors/{uid}/prefer")
 def prefer_connector(uid: str, user: ScopedUser):
     return connectors.prefer(user, uid)
@@ -1576,6 +1592,41 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         audit(c, user, "move device", uid, data.name)
         return True
+
+
+@app.get("/devices/{uid}/offboard")
+def offboard_plan(uid: str, user: ScopedUser, vrf: str = "", api: str = ""):
+    return offboard.plan(user, uid, vrf=vrf, api_off=api == "off")
+
+
+@app.post("/devices/{uid}/offboard")
+def offboard_device(uid: str, data: offboard.Offboard, user: ScopedUser):
+    return offboard.offboard(user, uid, data)
+
+
+@app.post("/devices/{uid}/replace")
+def replace_device(uid: str, data: offboard.Replace, user: ScopedUser):
+    return offboard.replace(user, uid, data)
+
+
+@app.get("/archives")
+def device_archives(user: ScopedUser, site: str = ""):
+    return offboard.archives(user, site)
+
+
+@app.get("/archives/{aid}")
+def device_archive(aid: str, user: ScopedUser):
+    return offboard.archive(user, aid)
+
+
+@app.get("/archives/{aid}/versions/{vid}")
+def archived_version(aid: str, vid: str, user: ScopedUser):
+    return {"config": offboard.archived_config(user, aid, vid)}
+
+
+@app.post("/archives/{aid}/delete")
+def delete_device_archive(aid: str, user: ScopedUser):
+    return offboard.delete_archive(user, aid)
 
 
 @app.get("/members")
