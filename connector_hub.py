@@ -24,10 +24,12 @@ import connector_updates
 import connectors
 import db
 import discovery_scans
+import events
 import guard_remote
 import poll
 import remote_results
 import site_install
+import syslog_intake
 from connector_link import (
     MAX_RESULT,
     PATH,
@@ -213,7 +215,16 @@ def exchange(identity, message):
             jobs["role"] = remote["role"]
         if update:
             jobs["update"] = update
+        # Syslog and SNMP traps received at the site (site_receiver.py).
+        jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
         return jobs
+
+
+def intake_allowed(remote, address):
+    try:
+        return allowed(remote, address)
+    except ValueError:  # not an IPv4 address
+        return False
 
 
 async def enroll(ws):
@@ -302,6 +313,10 @@ async def converse(ws, certificate: bytes, expires: int):
             int(expires),
         )
         await ws.send("paired")
+        events.emit(
+            "connector.connected",
+            connector=identity.get("uid"),
+        )
         while now() < expires:
             data = await asyncio.wait_for(ws.recv(), 12)
             jobs = await asyncio.to_thread(exchange, identity, json.loads(data))
@@ -311,20 +326,31 @@ async def converse(ws, certificate: bytes, expires: int):
     finally:
         if identity:
             await asyncio.to_thread(connectors.disconnect, identity)
+            events.emit(
+                "connector.disconnected",
+                connector=identity.get("uid"),
+            )
 
 
 async def guarded(ws, work):
     try:
         await work
-    except (PermissionError, ValueError, TypeError, KeyError, IndexError):
+    except (PermissionError, ValueError, TypeError, KeyError, IndexError) as exc:
+        events.emit("connector.rejected", reason=type(exc).__name__)
         with suppress(Exception):
             await ws.close(1008, "Registration or report rejected")
     except (ConnectionClosed, Closed, TimeoutError):
         pass
-    except Exception:  # noqa: BLE001 - never log frame contents, database parameters or vendor errors
-        logging.getLogger(__name__).warning(
-            "Connector exchange failed. Check the hub and database."
+    except Exception as exc:
+        # Never log frame contents or vendor errors. The type is enough at the
+        # default level; the traceback (no database parameters, see db.py) only
+        # at STRATUM_LOG_LEVEL=debug.
+        events.emit(
+            "connector.exchange.failed",
+            "Connector exchange failed. Check the hub and database.",
+            error=type(exc).__name__,
         )
+        logging.getLogger(__name__).debug("Exchange failure detail", exc_info=True)
         with suppress(Exception):
             await ws.close(1011, "Hub unavailable")
 
@@ -452,7 +478,9 @@ def record_certificate(folder):
 
 
 async def main():
+    events.setup("hub")
     db.init()
+    events.emit("system.started", transport="tunnel" if tunnel_enabled() else "mtls")
     folder = os.getenv("CONNECTOR_TLS", "connector-secrets/hub")
     enrollment = connector_pki.automatic(folder)
     marker = connector_pki.root() / "enrollment"

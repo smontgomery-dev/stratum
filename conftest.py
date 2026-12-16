@@ -31,6 +31,8 @@ def client(monkeypatch, request):
                 server.get_uri().replace("postgresql://", "postgresql+psycopg://", 1),
             )
         monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+        # The System log sink writes from a thread; test_events turns it on itself.
+        monkeypatch.setenv("STRATUM_EVENT_STORE", "0")
         monkeypatch.setenv("COLLECTOR", "local")
         monkeypatch.delenv("DEVICE_CA", raising=False)
         monkeypatch.delenv("NX_CA", raising=False)

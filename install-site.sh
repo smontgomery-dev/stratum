@@ -148,12 +148,31 @@ if ! grep -qx "CONNECTOR_TRANSPORT=$TRANSPORT" .env; then
     umask "$old"
 fi
 
+# Syslog (UDP 514, TLS 6514) and SNMPv3 traps (UDP 162) from this site's devices.
+# The connector forwards them to Stratum inside its encrypted hub link, so the
+# main install opens no ports for them. A port already in use stays unpublished.
+if ! grep -q '^INTAKE_UDP_PUBLISH=' .env; then
+    old=$(umask); umask 077
+    for item in "INTAKE_UDP_PUBLISH 514 u" "INTAKE_TLS_PUBLISH 6514 t" "INTAKE_SNMP_PUBLISH 162 u"; do
+        # shellcheck disable=SC2086 # three words by design
+        set -- $item
+        if command -v ss >/dev/null 2>&1 && [ -n "$(ss -Hl"$3"n "sport = :$2" 2>/dev/null)" ]; then
+            say "Port $2 is in use on this host. Free it, then set $1=0.0.0.0:$2 in $DIR/.env"
+            say "$1=127.0.0.1:" >> .env
+        else
+            say "$1=0.0.0.0:$2" >> .env
+        fi
+    done
+    umask "$old"
+fi
+
 step "Starting the connector"
 compose up -d --force-recreate
 sleep 5
 if compose ps --status running --services 2>/dev/null | grep -qx connector; then
     say ""
     say "The site connector is running and dials $HUB on TCP 443."
+    say "Point device syslog (UDP 514 or TLS 6514) and SNMPv3 traps (UDP 162) at this host."
     say "In Stratum, Sites > Connectors shows it as Connected within a minute."
     say "Folder: $DIR    Logs: cd $DIR && docker compose -f compose.connector.yaml logs connector"
 else

@@ -125,6 +125,18 @@ try {
     # Follow the hub's transport when it changes (for example after moving behind a tunnel).
     $envFile = Join-Path $Dir '.env'
     $lines = @(Get-Content $envFile | Where-Object { $_ -notmatch '^CONNECTOR_TRANSPORT=' }) + "CONNECTOR_TRANSPORT=$Transport"
+    # Syslog and SNMP traps from this site's devices, forwarded to Stratum inside the hub link.
+    if (-not ($lines -match '^INTAKE_UDP_PUBLISH=')) {
+        foreach ($item in @(@('INTAKE_UDP_PUBLISH', 514, 'udp'), @('INTAKE_TLS_PUBLISH', 6514, 'tcp'), @('INTAKE_SNMP_PUBLISH', 162, 'udp'))) {
+            $busy = if ($item[2] -eq 'udp') { Get-NetUDPEndpoint -LocalPort $item[1] -ErrorAction SilentlyContinue } else { Get-NetTCPConnection -State Listen -LocalPort $item[1] -ErrorAction SilentlyContinue }
+            if ($busy) {
+                Write-Host "Port $($item[1])/$($item[2]) is in use on this host. Free it, then set $($item[0])=0.0.0.0:$($item[1]) in $envFile"
+                $lines += "$($item[0])=127.0.0.1:"
+            } else {
+                $lines += "$($item[0])=0.0.0.0:$($item[1])"
+            }
+        }
+    }
     [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 
     Step 'Starting the connector'

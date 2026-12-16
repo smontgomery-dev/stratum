@@ -20,7 +20,10 @@ def enable_foreign_keys(connection, _):
 root = Path(os.getenv("STATE", "state"))
 root.mkdir(exist_ok=True)
 engine = create_engine(
-    os.getenv("DATABASE_URL", f"sqlite:///{root}/stratum.db"), pool_pre_ping=True
+    os.getenv("DATABASE_URL", f"sqlite:///{root}/stratum.db"),
+    pool_pre_ping=True,
+    # Error messages and logs never carry bound values (secrets, device data).
+    hide_parameters=True,
 )
 
 

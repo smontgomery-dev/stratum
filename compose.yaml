@@ -8,6 +8,16 @@ x-common: &common
   CONNECTOR_HOST: ${CONNECTOR_HOST:-}
   # 1 when sites reach Stratum through Cloudflare Tunnel at CONNECTOR_HOST.
   CONNECTOR_TUNNEL: ${CONNECTOR_TUNNEL:-0}
+  # Structured logs (events.py): json or text, and the level. Warnings, errors and
+  # key events also go to the System log page for STRATUM_EVENT_DAYS days.
+  STRATUM_LOG_FORMAT: ${STRATUM_LOG_FORMAT:-json}
+  STRATUM_LOG_LEVEL: ${STRATUM_LOG_LEVEL:-info}
+  STRATUM_EVENT_DAYS: ${STRATUM_EVENT_DAYS:-30}
+  STRATUM_SYSLOG_DAYS: ${STRATUM_SYSLOG_DAYS:-30}
+  # Optional: ship Stratum's own logs to a SIEM, e.g. tls://siem.example.net:6514
+  # (RFC 5425). STRATUM_LOG_FORWARD_CA is a CA file inside the container.
+  STRATUM_LOG_FORWARD: ${STRATUM_LOG_FORWARD:-}
+  STRATUM_LOG_FORWARD_CA: ${STRATUM_LOG_FORWARD_CA:-}
 # No extra privileges for Stratum's own containers. Writes go to /state only.
 x-hardened: &hardened
   read_only: true

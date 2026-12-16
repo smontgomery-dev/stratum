@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
 from ipaddress import IPv4Address
 from pathlib import Path
@@ -23,11 +24,13 @@ import connection_checks
 import connector_updates
 import connectors
 import discovery_scans
+import events
 import firmware
 import gateway
 import routing
 import security
 import site_install
+import syslog_intake
 import tenancy as access
 import updates
 import vpc
@@ -49,15 +52,18 @@ def prepare_tunnel():
         if connector_release.enabled():
             connector_release.signing_key()
     except Exception as exc:  # noqa: BLE001 - the console still runs; sites wait
-        logging.getLogger("stratum").warning(
-            "Connector tunnel unavailable (%s). Set CONNECTOR_HOST to the public name.",
-            type(exc).__name__,
+        events.emit(
+            "connector.tunnel.unavailable",
+            "Connector tunnel unavailable. Set CONNECTOR_HOST to the public name.",
+            error=type(exc).__name__,
         )
 
 
 @asynccontextmanager
 async def lifespan(app):
+    events.setup("api")
     init()
+    events.emit("system.started", public_url=security.public_url() or None)
     prepare_tunnel()
     async with vpc.guard():
         yield
@@ -98,6 +104,66 @@ async def protect(request: Request, call_next):
     response = await call_next(request)
     response.headers.update(security.headers(request))
     return response
+
+
+SLOW_SECONDS = 2.0
+
+
+@app.middleware("http")
+async def observe(request: Request, call_next):
+    """One http.request event per request, with a request id the console shows on errors."""
+    rid = events.new_request_id()
+    token = events.request_id.set(rid)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:  # noqa: BLE001 - logged with its traceback, answered with the request id
+        events.LOG.exception(
+            "Unhandled error in %s %s",
+            request.method,
+            _route(request),
+            extra={
+                "event": "http.error",
+                "fields": {"path": _route(request), "request_id": rid},
+            },
+        )
+        response = JSONResponse(
+            status_code=500,
+            content={"detail": f"Stratum hit an internal error. Reference {rid}."},
+        )
+    finally:
+        events.request_id.reset(token)
+    elapsed = time.perf_counter() - started
+    status = response.status_code
+    fields = {
+        "request_id": rid,
+        "method": request.method,
+        "path": _route(request),
+        "status": status,
+        "ms": round(elapsed * 1000, 1),
+        "ip": security.client_ip(request),
+    }
+    if status == 403 and not request.scope.get("route"):
+        events.emit("http.rejected", **fields)
+    if elapsed > SLOW_SECONDS:
+        events.emit("http.slow", **fields)
+    # Reads at debug, changes and refusals at info, server errors at warning.
+    level = (
+        logging.WARNING
+        if status >= 500
+        else logging.INFO
+        if status >= 400 or request.method not in SAFE_METHODS
+        else logging.DEBUG
+    )
+    events.emit("http.request", level=level, **fields)
+    response.headers["X-Request-ID"] = rid
+    return response
+
+
+def _route(request) -> str:
+    """The route template (/devices/{uid}), never ids or query strings."""
+    route = request.scope.get("route")
+    return getattr(route, "path", None) or request.url.path[:80]
 
 
 @app.get("/", include_in_schema=False)
@@ -148,6 +214,11 @@ def operations_script():
 @app.get("/workflows.js", include_in_schema=False)
 def workflow_script():
     return FileResponse(ASSETS / "workflows.js", media_type="application/javascript")
+
+
+@app.get("/syslog.js", include_in_schema=False)
+def syslog_script():
+    return FileResponse(ASSETS / "syslog.js", media_type="application/javascript")
 
 
 @app.get("/commands.js", include_in_schema=False)
@@ -1533,3 +1604,63 @@ def decide_deployment(
     uid: str, action: Literal["confirm", "rollback", "verify"], user: ScopedUser
 ):
     return changeguard.status(user, uid, action)
+
+
+# ------------------------------------------------------------ syslog, traps and events
+
+
+@app.get("/syslog/messages")
+def syslog_messages(
+    user: ScopedUser,
+    site: str = "",
+    device: str = "",
+    severity: int = 7,
+    kind: str = "",
+    q: str = "",
+    hours: int = 24,
+    before: int = 0,
+    limit: int = 200,
+):
+    return syslog_intake.messages(
+        user,
+        site=site,
+        device=device,
+        severity=severity,
+        kind=kind,
+        search=q,
+        hours=hours,
+        before=before,
+        limit=limit,
+    )
+
+
+@app.get("/syslog/summary")
+def syslog_summary(user: ScopedUser, site: str = "", hours: int = 24):
+    return syslog_intake.summary(user, site=site, hours=hours)
+
+
+@app.get("/syslog/status")
+def syslog_status(user: ScopedUser):
+    return syslog_intake.status(user)
+
+
+@app.post("/syslog/snmp")
+def syslog_snmp(data: syslog_intake.SnmpSettings, user: ScopedUser):
+    return syslog_intake.save_snmp(user, data)
+
+
+@app.get("/events")
+def application_events(
+    user: ScopedUser,
+    level: str = "",
+    category: str = "",
+    q: str = "",
+    hours: int = 24,
+):
+    """Stratum's own log (System log page). Platform administrators only."""
+    access.require_admin(user, platform=True)
+    since = (time.time() - max(1, min(hours, 24 * 30)) * 3600) * 1000
+    with engine.connect() as c:
+        return events.query(
+            c, user, level=level, category=category, search=q, since_ms=since
+        )

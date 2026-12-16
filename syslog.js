@@ -1,0 +1,206 @@
+'use strict';
+
+// Syslog and SNMP trap analysis, and Stratum's own System log. Devices send to
+// the connector at their site; the connector forwards inside its encrypted hub
+// link. Nothing here contacts a device.
+const syslogView = (() => {
+  const esc = escapeText;
+  const kindNames = {
+    port_flap:'Port flapping', route_flap:'Routing neighbor flapping', link_down:'Link down', link_up:'Link up',
+    neighbor_down:'Routing neighbor down', neighbor_up:'Routing neighbor up', err_disabled:'Port err-disabled',
+    mac_flap:'MAC address flapping', duplex_mismatch:'Duplex mismatch', hardware:'Hardware or environment',
+    stp_change:'Spanning tree change', auth_failure:'Failed sign-ins on device', config_change:'Configuration changed',
+    resource:'CPU or memory pressure', duplicate_address:'Duplicate IP address', redundancy:'Redundancy state change',
+    device_restart:'Device restarted', log_spike:'Unusual log volume', other_error:'Other error', info:'Informational'};
+  const toneClass = {critical:'error', warning:'partial', info:'stale'};
+  const sevNames = ['Emergency','Alert','Critical','Error','Warning','Notice','Info','Debug'];
+  const sevTone = s => s <= 3 ? 'error' : s === 4 ? 'partial' : 'stale';
+  const title = kind => kindNames[kind] || kind.replaceAll('_',' ');
+  const state = {hours:'24', severity:'7', kind:'', device:'', q:'', older:[]};
+  const options = (list, value) => list.map(([k,v]) => `<option value="${esc(k)}" ${String(value)===String(k)?'selected':''}>${esc(v)}</option>`).join('');
+  const query = extra => {
+    const p = new URLSearchParams({hours:state.hours, ...extra});
+    if ($('site').value) p.set('site',$('site').value);
+    return p.toString();
+  };
+
+  function tiles(s) {
+    const errors = ['emergency','alert','critical','error'].reduce((n,k)=>n+(s.severity[k]||0),0);
+    const tile = (label,value,tone='') => `<article class="op-box"><small>${label}</small><b class="${tone}" style="font-size:26px;display:block">${value.toLocaleString()}</b></article>`;
+    return `<div class="op-grid">${tile('Messages',s.total)}${tile('Errors and worse',errors,errors?'error':'')}
+      ${tile('Warnings',s.severity.warning||0,s.severity.warning?'partial':'')}${tile('Findings',s.findings.length,s.findings.some(f=>f.tone==='critical')?'error':'')}</div>`;
+  }
+
+  function finding(f, i) {
+    const where = [f.name || 'Unknown device', f.subject].filter(Boolean).join(' · ');
+    const when = f.count > 1 ? `${f.count} times · ${date(f.first)} to ${date(f.last)}` : date(f.last);
+    return `<article><div class="op-row"><span class="badge ${toneClass[f.tone]}">${f.tone==='critical'?'Act now':f.tone==='warning'?'Check':'Info'}</span>
+      <b>${esc(title(f.kind))}</b><span>${esc(where)}${f.site ? ' · '+esc(f.site) : ''}</span></div>
+      <p><small>${esc(when)}</small></p><p>${esc(f.hint)}</p>
+      ${f.example ? `<p><code>${esc(f.example)}</code></p>` : ''}
+      ${f.device ? `<button data-finding="${i}">Show messages</button>` : ''}</article>`;
+  }
+
+  function messageRows(list) {
+    return list.map(m => `<tr><td>${date(m.stamp)}</td><td>${esc(m.device_name || m.source)}</td>
+      <td><span class="badge ${sevTone(m.severity)}">${sevNames[m.severity]}</span></td><td>${esc(title(m.kind))}${m.subject ? ' · '+esc(m.subject) : ''}</td>
+      <td><code>${esc(m.message)}</code>${m.tag ? `<br><small>${esc(m.tag)} · ${esc(m.transport)}</small>` : ''}</td></tr>`).join('');
+  }
+
+  async function messages(root, current, append=false) {
+    const extra = {severity:state.severity, kind:state.kind, device:state.device, q:state.q};
+    if (append && state.older.length) extra.before = state.older.at(-1).stamp;
+    const data = await api('syslog/messages?' + query(extra));
+    if (!current()) return;
+    state.older = append ? state.older.concat(data.messages) : data.messages;
+    const box = root.querySelector('#syslog-messages');
+    box.innerHTML = state.older.length ? `<div class="table-scroll"><table><thead><tr><th>Received</th><th>Device</th><th>Severity</th><th>Event</th><th>Message</th></tr></thead>
+      <tbody>${messageRows(state.older)}</tbody></table></div>${data.messages.length >= 200 ? '<button id="syslog-older">Load older</button>' : ''}`
+      : '<p>No messages match these filters.</p>';
+    const older = box.querySelector('#syslog-older');
+    if (older) older.onclick = () => messages(root, current, true);
+  }
+
+  function setup(status) {
+    if (!admin) return '';
+    const receivers = status.receivers.map(r => {
+      const s = r.status || {};
+      const ports = Object.entries(s.listening || {}).map(([k]) => ({udp:'Syslog UDP 514',tls:'Syslog TLS 6514',tcp:'Syslog TCP',snmp:'SNMPv3 traps UDP 162'}[k] || k));
+      const failed = Object.entries(s.failed || {}).map(([k,v]) => `${k}: ${v}`);
+      const refused = Object.entries(s.refused || {}).map(([k,v]) => `${k} ${v}`);
+      const fresh = now() - r.updated < 300;
+      const cert = s.certificate ? `<button data-cert="${esc(r.name)}">Download TLS certificate</button>` : '';
+      return `<article><div class="op-row"><b>${esc(r.connector || r.name)}</b><span>${esc(r.site)}</span>
+        <span class="badge ${fresh ? 'online' : 'stale'}">${fresh ? 'Reporting' : 'Last report '+date(r.updated)}</span></div>
+        <p>${ports.length ? 'Listening: '+esc(ports.join(', ')) : 'No listeners. Reinstall the connector from Sites to add syslog and trap intake.'}</p>
+        ${failed.length ? `<p class="error">Could not start: ${esc(failed.join('; '))}</p>` : ''}
+        <p><small>Buffered ${s.buffered || 0} · received ${esc(Object.entries(s.received || {}).map(([k,v])=>k+' '+v).join(', ') || 'nothing yet')}
+        ${s.snmp ? ' · SNMPv3 user loaded' : ''}${s.mutual_tls ? ' · device certificates required' : ''}</small></p>
+        ${refused.length ? `<p><small>Refused: ${esc(refused.join(', '))}</small></p>` : ''}${cert}</article>`;
+    }).join('') || '<p>No connector has reported yet. Syslog and traps are received by the site connector, so each site that sends logs needs one.</p>';
+    const unknown = status.unknown.length ? `<h2>Unknown senders</h2><p>These addresses sent syslog but are not enrolled devices at the connector's site. Their messages were not kept. Enroll the device, or set the device's logging source interface to its management address.</p>
+      <div class="table-scroll"><table><thead><tr><th>Address</th><th>Host name</th><th>Site</th><th>Messages</th><th>Last seen</th></tr></thead><tbody>
+      ${status.unknown.map(u => `<tr><td>${esc(u.source)}</td><td>${esc(u.host)}</td><td>${esc(u.site)}</td><td>${u.count}</td><td>${date(u.last_seen)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    const sites = locations.filter(s => !$('site').value || s.name === $('site').value);
+    const snmp = sites.map(s => {
+      const set = status.snmp[s.name];
+      return `<article class="op-row"><b>${esc(s.name)}</b><span>${set ? `User ${esc(set.username)} · ${esc(set.auth.toUpperCase())} / AES-128 · set ${date(set.updated)}` : 'No SNMPv3 trap user'}</span>
+        <button data-snmp="${esc(s.name)}">${set ? 'Change' : 'Set up'}</button></article>`;
+    }).join('');
+    return `<h2>Receivers</h2><p>Point devices at their site connector's address: syslog over TLS on TCP 6514 where supported, otherwise UDP 514, and SNMPv3 traps on UDP 162.
+      The connector forwards everything inside its encrypted link, so the main Stratum server opens no syslog or SNMP ports. Messages are kept ${status.retention_days} days.</p>${receivers}
+      ${unknown}<h2>SNMPv3 traps</h2><p>Only SNMPv3 with authentication and encryption (authPriv) is accepted. Enter the same user and secrets you set on the switches; the switch setup wizard can create them for you.</p>${snmp}
+      <details><summary>Example device configuration</summary>${examples()}</details>`;
+  }
+
+  function examples() {
+    const ip = '&lt;connector-ip&gt;';
+    const blocks = {
+      'Cisco IOS XE': `logging host ${ip}\nlogging trap informational\nlogging source-interface &lt;mgmt-interface&gt;\nservice timestamps log datetime msec localtime show-timezone\nsnmp-server group STRATUM v3 priv\nsnmp-server user stratum STRATUM v3 auth sha &lt;AUTH-SECRET&gt; priv aes 128 &lt;PRIV-SECRET&gt;\nsnmp-server enable traps snmp linkdown linkup coldstart warmstart\nsnmp-server host ${ip} version 3 priv stratum`,
+      'Cisco NX-OS': `logging server ${ip} 6 use-vrf management\nsnmp-server user stratum network-operator auth sha &lt;AUTH-SECRET&gt; priv aes-128 &lt;PRIV-SECRET&gt;\nsnmp-server host ${ip} traps version 3 priv stratum\nsnmp-server host ${ip} use-vrf management`,
+      'Arista EOS': `logging host ${ip}\nlogging trap informational\nsnmp-server group STRATUM v3 priv\nsnmp-server user stratum STRATUM v3 auth sha &lt;AUTH-SECRET&gt; priv aes &lt;PRIV-SECRET&gt;\nsnmp-server host ${ip} version 3 priv stratum\nsnmp-server enable traps`,
+      'Juniper Junos': `set system syslog host ${ip} any info\nset snmp v3 usm local-engine user stratum authentication-sha authentication-password &lt;AUTH-SECRET&gt;\nset snmp v3 usm local-engine user stratum privacy-aes128 privacy-password &lt;PRIV-SECRET&gt;\nset snmp v3 target-address STRATUM address ${ip}\nset snmp v3 target-address STRATUM tag-list stratum\nset snmp v3 target-address STRATUM target-parameters STRATUM\nset snmp v3 target-parameters STRATUM parameters message-processing-model v3 security-model usm security-level privacy security-name stratum\nset snmp v3 notify STRATUM type trap tag stratum`,
+    };
+    return Object.entries(blocks).map(([name, text]) => `<h3>${name}</h3><pre><code>${text}</code></pre>`).join('') +
+      '<p>Check each line against your release. Syslog over TLS needs the connector certificate in a device trust store first.</p>';
+  }
+
+  function snmpForm(site, current) {
+    const {panel, field, action} = opUI;
+    const form = panel('SNMPv3 trap user · ' + site,
+      field('username','User name',null,current?.username || 'stratum') +
+      field('auth','Authentication',[['sha','SHA-1 (HMAC-SHA-96)'],['sha224','SHA-224'],['sha256','SHA-256'],['sha384','SHA-384'],['sha512','SHA-512']],current?.auth || 'sha') +
+      field('priv','Privacy',[['aes','AES-128']],'aes') +
+      `<label>Authentication secret<input type="password" name="auth_password" minlength="8" maxlength="128" required autocomplete="off"></label>
+       <label>Privacy secret<input type="password" name="priv_password" minlength="8" maxlength="128" required autocomplete="off"></label>
+       <p>Stored encrypted. The site connector receives them over its encrypted link and keeps them in memory only.</p>` +
+      `<footer>${current ? '<button type="button" data-remove>Remove</button>' : ''}${action('Save',true)}</footer>`,
+      async values => {
+        await api('syslog/snmp', {site, ...values});
+        $('guide').close(); showOperation();
+      });
+    const remove = form.querySelector('[data-remove]');
+    if (remove) remove.onclick = async () => { await api('syslog/snmp', {site, enabled:false}); $('guide').close(); showOperation() };
+  }
+
+  function download(name, text) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], {type:'application/x-pem-file'}));
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  async function page(root, current) {
+    if (preview()) { root.innerHTML = '<h2>Syslog and traps</h2><p>Syslog analysis needs the Stratum server and a site connector.</p>'; return }
+    const [summary, status] = await Promise.all([api('syslog/summary?' + query({})), admin ? api('syslog/status') : null]);
+    if (!current()) return;
+    const key = JSON.stringify([summary, status, state.hours]);
+    if (root.key === key && root.children.length) return;
+    root.key = key;
+    const devices = [...new Map(summary.devices.filter(d=>d.device).map(d => [d.device, d.name || d.device])).entries()];
+    root.innerHTML = `<div class="op-row" style="justify-content:flex-end">
+        <label>Window <select id="syslog-hours">${options([['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days']], state.hours)}</select></label></div>
+      ${tiles(summary)}
+      <h2>Findings</h2>${summary.findings.length ? summary.findings.map(finding).join('') : '<p>No problems found in this window.</p>'}
+      ${summary.devices.length ? `<h2>Busiest devices</h2><div class="table-scroll"><table><thead><tr><th>Device</th><th>Site</th><th>Errors</th><th>Warnings</th><th>All</th><th>Last</th></tr></thead><tbody>
+        ${summary.devices.map(d => `<tr><td><button class="link" data-device="${esc(d.device)}">${esc(d.name || d.device)}</button></td><td>${esc(d.site)}</td><td>${d.errors}</td><td>${d.warnings}</td><td>${d.total}</td><td>${date(d.last)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      <h2>Messages</h2><form id="syslog-filter" class="op-row">
+        <label>Severity <select name="severity">${options(sevNames.map((n,i)=>[String(i), i===7 ? 'All' : n+' and worse']).reverse(), state.severity)}</select></label>
+        <label>Event <select name="kind">${options([['','All events'], ...Object.keys(kindNames).filter(k=>!['port_flap','route_flap','log_spike'].includes(k)).map(k=>[k,title(k)])], state.kind)}</select></label>
+        <label>Device <select name="device">${options([['','All devices'], ...devices], state.device)}</select></label>
+        <label>Search <input name="q" maxlength="120" value="${esc(state.q === '' ? '' : state.q)}"></label><button class="primary">Apply</button></form>
+      <div id="syslog-messages"></div>${setup(status || {receivers:[],unknown:[],snmp:{}})}`;
+    root.querySelector('#syslog-hours').onchange = e => { state.hours = e.target.value; root.key = null; showOperation() };
+    const filter = root.querySelector('#syslog-filter');
+    filter.onsubmit = e => { e.preventDefault(); Object.assign(state, Object.fromEntries(new FormData(filter))); messages(root, current) };
+    const show = (device, kind='') => { Object.assign(state, {device, kind, severity:'7', q:''});
+      for (const [k,v] of Object.entries({device, kind, severity:'7', q:''})) filter.elements[k].value = v;
+      messages(root, current).then(() => root.querySelector('#syslog-messages').scrollIntoView({behavior:'smooth'})) };
+    for (const b of root.querySelectorAll('[data-finding]')) b.onclick = () => {
+      const f = summary.findings[b.dataset.finding];
+      show(f.device, {port_flap:'link_down', route_flap:'neighbor_down', log_spike:''}[f.kind] ?? f.kind);
+    };
+    for (const b of root.querySelectorAll('[data-device]')) b.onclick = () => show(b.dataset.device);
+    for (const b of root.querySelectorAll('[data-snmp]')) b.onclick = () => snmpForm(b.dataset.snmp, status.snmp[b.dataset.snmp]);
+    for (const b of root.querySelectorAll('[data-cert]')) b.onclick = () => {
+      const r = status.receivers.find(x => x.name === b.dataset.cert);
+      download('stratum-syslog-' + (r.site || 'site').replace(/[^\w.-]+/g,'-') + '.pem', r.status.certificate);
+    };
+    await messages(root, current);
+  }
+
+  // ---------------------------------------------------------------- System log
+  const ev = {level:'', category:'', q:'', hours:'24'};
+  const levelTone = {critical:'error', error:'error', warning:'partial', info:'online', debug:'stale'};
+  async function events(root, current) {
+    const data = await api('events?' + new URLSearchParams(ev));
+    if (!current()) return;
+    const key = JSON.stringify([data.events, ev]);
+    if (root.key === key && root.children.length) return;
+    root.key = key;
+    const counts = data.last_day;
+    const groups = {};
+    for (const [name, e] of Object.entries(data.catalog)) (groups[e.category] ||= []).push([name, e]);
+    root.innerHTML = `<p>Stratum's own events from every service: sign-ins, polling, connectors, alerts, syslog intake and internal errors.
+        Warnings, errors and key events are kept here; everything is also written to the container logs as JSON lines. When the console shows an error reference, search for it here.</p>
+      <div class="op-grid">${['error','warning','info'].map(l => `<article class="op-box"><small>${{error:'Errors',warning:'Warnings',info:'Info events'}[l]} in 24 hours</small><b class="${counts[l] && l!=='info' ? levelTone[l] : ''}" style="font-size:26px;display:block">${(counts[l]||0) + (l==='error' ? (counts.critical||0) : 0)}</b></article>`).join('')}</div>
+      <form id="events-filter" class="op-row">
+        <label>Level <select name="level">${options([['','All'],['warning','Warnings and worse'],['error','Errors and worse']], ev.level)}</select></label>
+        <label>Category <select name="category">${options([['','All'], ...data.categories.map(c=>[c,c])], ev.category)}</select></label>
+        <label>Window <select name="hours">${options([['1','Last hour'],['24','24 hours'],['168','7 days'],['720','30 days']], ev.hours)}</select></label>
+        <label>Search <input name="q" maxlength="120" value="${esc(ev.q || '')}" placeholder="Text, user or reference"></label><button class="primary">Apply</button></form>
+      ${data.events.length ? data.events.map(e => `<details><summary><span class="badge ${levelTone[e.level]}">${esc(e.level)}</span>
+        ${new Date(e.stamp).toLocaleString()} · <b>${esc(e.message)}</b> · ${esc(e.service)} · <code>${esc(e.event)}</code>${e.actor ? ' · '+esc(e.actor) : ''}</summary>
+        ${e.request_id ? `<p>Reference <code>${esc(e.request_id)}</code></p>` : ''}
+        ${e.detail.fields ? `<pre><code>${esc(JSON.stringify(e.detail.fields, null, 2))}</code></pre>` : ''}
+        ${e.detail.error ? `<pre><code>${esc(e.detail.error)}</code></pre>` : ''}</details>`).join('') : '<p>No events match these filters.</p>'}
+      <details><summary>Event types</summary>${Object.entries(groups).sort().map(([cat, list]) => `<h3>${esc(cat)}</h3>${list.map(([n,e]) =>
+        `<p><code>${esc(n)}</code> · ${esc(e.level)} · ${esc(e.summary)}</p>`).join('')}`).join('')}</details>`;
+    const form = root.querySelector('#events-filter');
+    form.onsubmit = e => { e.preventDefault(); Object.assign(ev, Object.fromEntries(new FormData(form))); showOperation() };
+  }
+  return {page, events};
+})();
+operationsPages.syslog = syslogView.page;
+operationsPages.events = syslogView.events;

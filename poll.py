@@ -13,6 +13,7 @@ import alerts
 import backups
 import config_reader
 import connection_checks
+import events
 import unifi_members
 from db import engine, init, installation_key, now, run, vault
 from drivers import DRIVERS as DRIVERS  # noqa: PLC0414 - public registry shared with the site monitor
@@ -54,6 +55,27 @@ def claim():
             )
             return None
         return dict(row, backup=backups.due(c, row["id"])) if row else None
+
+
+def transition(c, d, result):
+    """Log a device's poll state only when it changes (failed or recovered)."""
+    row = run(
+        c, "SELECT latest,tenant,site,name FROM devices WHERE id=:i", i=d["id"]
+    ).first()
+    if not row:
+        return None
+    try:
+        before = json.loads(row[0] or "{}").get("status")
+    except ValueError:
+        before = None
+    after = result.get("status")
+    fields = {"device": row[3], "device_id": d["id"], "site": row[2], "tenant": row[1]}
+    if after == "error" and before != "error":
+        reason = str(result.get("reason") or "")[:200]
+        return "poll.failed", dict(fields, reason=reason, platform=d.get("platform"))
+    if after in ("online", "partial") and before == "error":
+        return "poll.recovered", fields
+    return None
 
 
 def record(d, result, *, connection=None):
@@ -111,6 +133,7 @@ def record(d, result, *, connection=None):
             )
     payload = json.dumps(result)
     with nullcontext(connection) if connection is not None else engine.begin() as c:
+        change = transition(c, d, result)
         if run(
             c,
             "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
@@ -119,6 +142,8 @@ def record(d, result, *, connection=None):
             i=d["id"],
             k=d["lease"],
         ).rowcount:
+            if change:
+                events.emit(change[0], **change[1])
             if d.get("backup"):
                 backups.record(c, d["id"], result.get("release"), config, t)
             if d["platform"] not in ("c9800", "unifi"):
@@ -227,15 +252,18 @@ async def worker():
         try:
             if await once():
                 continue
-        except Exception:  # noqa: BLE001 - isolate failed jobs and retry after the lease
-            logging.getLogger(__name__).error(
-                "Polling failed. Check database and worker configuration."
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Polling failed. Check database and worker configuration.",
+                extra={"event": "poll.worker.failed"},
             )
         await asyncio.sleep(3)
 
 
 async def main():
+    events.setup("worker")
     init()
+    events.emit("system.started")
     await asyncio.gather(
         alerts.worker(), connection_checks.worker(), *(worker() for _ in range(4))
     )

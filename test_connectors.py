@@ -129,6 +129,22 @@ def test_loopback(client, monkeypatch, tmp_path):
     code = site / "pairing-code"
     code.write_text(pairing["code"])
     monkeypatch.setattr(connector, "PERIOD", 0.08)
+    # Syslog intake at the site: a real UDP listener on a free port. Messages are
+    # injected with the device's address (a test cannot send from 192.0.2.x).
+    import site_receiver
+
+    boxes = []
+
+    class Box(site_receiver.Intake):
+        def __init__(self):
+            super().__init__(tmp_path / "intake", accept=lambda address: True)
+            boxes.append(self)
+
+        async def start(self, kinds=None, host="0.0.0.0", ports=None):
+            return await super().start({"udp"}, "127.0.0.1", {"udp": 0})
+
+    monkeypatch.setattr(site_receiver, "Intake", Box)
+    monkeypatch.setenv("CONNECTOR_INTAKE", "udp")
     calls = []
     version = {
         "chassis_id": "Lab-N9K",
@@ -226,6 +242,22 @@ def test_loopback(client, monkeypatch, tmp_path):
 
                 await wait_for(saved)
                 assert len(calls) == 6
+                # Syslog from a site device reaches the hub inside the channel.
+                boxes[0].syslog(
+                    b"<187>%LINK-3-UPDOWN: Interface Ethernet1/1, changed state to down",
+                    device["address"],
+                    "udp",
+                )
+
+                def logged():
+                    with db.engine.connect() as c:
+                        return db.run(
+                            c, "SELECT kind,subject,via FROM syslog_messages"
+                        ).first()
+
+                await wait_for(logged)
+                assert tuple(logged()) == ("link_down", "Eth1/1", pairing["id"])
+                assert not boxes[0].buffer and boxes[0].status()["listening"]["udp"]
                 report = next(iter(client.get("/wired").json().values()))
                 assert report["entries"][0]["ip"] == "192.0.2.99"
                 assert "02:00:00:00:00:ab" not in client.get("/inventory").text

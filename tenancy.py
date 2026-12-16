@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
+import events
 from db import digest, now, run
 from drivers import permitted
 
@@ -48,6 +49,7 @@ def ranges(csv):
 
 
 def log(c, actor, action, subject="", tenant=None, site=None):
+    events.audited(actor, action, subject, tenant, site)
     run(
         c,
         """INSERT INTO audit(stamp,actor,action,subject,tenant,site)

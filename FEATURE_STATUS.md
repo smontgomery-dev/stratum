@@ -41,7 +41,9 @@
 |Routing and migration 007|Optional release-specific monitors, two normalized snapshots, protocol views, peer details, route lookup and troubleshooting. Sanitized fixtures only. [Coverage and limits](docs/routing.md)|
 |Switch configuration and remote console|Reviewable Nexus and Catalyst plans and grant-gated interactive SSH in the switch detail panel. Browser checks cover terminal resizing and refresh continuity. Browser and mock SSH checks include selected ports, ticket reuse, denied access and revocation. Manual changes have no automated rollback. Physical validation pending.|
 |General configuration management, vPC adoption, downstream vPCs and EVPN/VXLAN orchestration|Planned|
-|Automatic protocol fallback, DME, SNMP, XML, unattended general configuration, untrusted remote collectors|Unsupported in this build|
+|Syslog and SNMPv3 traps|Received at site connectors only (syslog UDP 514 and TLS 6514, SNMPv3 authPriv traps UDP 162) and forwarded inside the encrypted hub link. Parsing for IOS/IOS XE, NX-OS, EOS, Junos, OS10 and Aruba formats, findings and a searchable message view. Checked with net-snmp traps and a live connector session; no physical switch yet. See [syslog](docs/syslog.md).|
+|Structured logging|Defined event types, JSON or text output, System log page, request references on errors, optional RFC 5425 forwarding. See [logging](docs/logging.md).|
+|Automatic protocol fallback, DME, SNMP polling, XML, unattended general configuration, untrusted remote collectors|Unsupported in this build|
 
 ## Physical validation matrix
 No physical device has been validated. All collection profiles are monitoring only. The following matrix covers Nexus switches. For Catalyst 9800, confirm the installed models, read permissions, counts, AP join records, station bindings, RSSI and mobility events on a lab controller before deployment.

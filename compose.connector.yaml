@@ -21,9 +21,25 @@ services:
       DEVICE_CA: ${DEVICE_CA:-}
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
       STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      # Syslog and SNMPv3 traps from this site's devices (site_receiver.py).
+      CONNECTOR_INTAKE: ${CONNECTOR_INTAKE:-udp,tls,snmp}
+      CONNECTOR_SYSLOG_NAME: ${CONNECTOR_SYSLOG_NAME:-}
+      CONNECTOR_SYSLOG_ADDRESSES: ${CONNECTOR_SYSLOG_ADDRESSES:-}
+      CONNECTOR_SYSLOG_TLS: /syslog-tls
+      STRATUM_LOG_LEVEL: ${STRATUM_LOG_LEVEL:-info}
+      STRATUM_LOG_FORMAT: ${STRATUM_LOG_FORMAT:-json}
+    # install.sh publishes these on the host (514/udp, 6514/tcp, 162/udp) when the
+    # ports are free. The default binds nothing reachable from the network.
+    ports:
+      - "${INTAKE_UDP_PUBLISH:-127.0.0.1:}:5514/udp"
+      - "${INTAKE_TLS_PUBLISH:-127.0.0.1:}:6514/tcp"
+      - "${INTAKE_SNMP_PUBLISH:-127.0.0.1:}:5162/udp"
     volumes:
       - ./connector-secrets/site:/site-tls:ro
       - ./trust:/trust:ro
+      # Optional operator certificate for syslog over TLS (cert.pem, key.pem) and
+      # client-ca.pem to require device certificates (mutual TLS).
+      - ./syslog-tls:/syslog-tls:ro
       # Signed connector updates from the hub and the pinned release key.
       - updates:/state
 

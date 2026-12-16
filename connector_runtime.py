@@ -409,9 +409,14 @@ def default_state():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.WARNING)
-    logging.getLogger("connector").setLevel(logging.INFO)
-    LOG.setLevel(logging.INFO)
+    try:  # structured logs (events.py ships with installs from 2026-12-16 on)
+        import events
+
+        events.setup("connector", database=False)
+    except ImportError:
+        logging.basicConfig(level=logging.WARNING)
+        logging.getLogger("connector").setLevel(logging.INFO)
+        LOG.setLevel(logging.INFO)
     folder = Path(os.getenv("CONNECTOR_TLS", "connector-secrets/site"))
     runtime = Runtime(
         default_state(),

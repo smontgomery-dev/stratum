@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 import os
 import smtplib
 import ssl
@@ -16,6 +15,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 import db
+import events
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
 from tenancy import audit, require_admin, scope
@@ -302,8 +302,27 @@ async def dispatch(transport=None):
                     await response.aclose()
                     if not response.is_success:
                         raise ValueError()
-    except Exception:  # noqa: BLE001 - never log URLs, tokens or SMTP diagnostics
+    except Exception as exc:  # noqa: BLE001 - never log URLs, tokens or SMTP diagnostics
         outcome = "failed" if row.attempts >= 5 else "queued"
+        events.emit(
+            "alert.failed",
+            "Alert delivery failed"
+            + (", giving up" if outcome == "failed" else ", will retry"),
+            channel=row.channel,
+            kind=row.kind,
+            site=row.site,
+            tenant=row.tenant,
+            attempt=row.attempts,
+            error=type(exc).__name__,
+        )
+    else:
+        events.emit(
+            "alert.delivered",
+            channel=row.channel,
+            kind=row.kind,
+            site=row.site,
+            tenant=row.tenant,
+        )
     with db.engine.begin() as c:
         run(
             c,
@@ -322,6 +341,10 @@ async def worker():
             await asyncio.to_thread(evaluate)
             if await dispatch():
                 continue
-        except Exception:  # noqa: BLE001
-            logging.getLogger(__name__).error("Alert evaluation unavailable")
+        except Exception as exc:  # noqa: BLE001
+            events.emit(
+                "alert.evaluation.failed",
+                "Alert evaluation unavailable",
+                error=type(exc).__name__,
+            )
         await asyncio.sleep(5)

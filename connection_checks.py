@@ -237,7 +237,9 @@ async def worker():
             if await once():
                 continue
         except Exception:  # noqa: BLE001 - keep the worker alive after transient database failures
-            logging.getLogger(__name__).error("Connection test worker unavailable.")
+            logging.getLogger(__name__).error(
+                "Connection test worker unavailable.", extra={"event": "check.failed"}
+            )
         await asyncio.sleep(0.5)
 
 

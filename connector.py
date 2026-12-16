@@ -19,6 +19,14 @@ from websockets.exceptions import ConnectionClosed, WebSocketException
 import config_reader
 
 try:
+    import events
+except ImportError:  # older installs keep plain logging
+    events = None  # type: ignore[assignment]
+try:
+    import site_receiver
+except ImportError:  # installs from before syslog intake; the hub copes without it
+    site_receiver = None  # type: ignore[assignment]
+try:
     import site_guard
 except ImportError:  # older installed runtimes can still receive monitoring updates
     site_guard = None  # type: ignore[assignment]
@@ -215,8 +223,12 @@ async def probe(host, folder):
 ROLES = {"active": "connected", "standby": "standby"}
 
 
+# How often (exchanges) the site reports its syslog/SNMP listener status.
+INTAKE_STATUS_EVERY = 40
+
+
 async def channel(
-    host, port, context, folder, pending, connected, notify, runtime=None
+    host, port, context, folder, pending, connected, notify, runtime=None, intake=None
 ):
     async with outbound(host, port, context, folder) as ws:
         path = folder / "pairing-code"
@@ -225,9 +237,11 @@ async def channel(
         del code
         if await asyncio.wait_for(ws.recv(), 8) != "paired":
             raise PermissionError()
-        logging.getLogger(__name__).info(
-            "Connected to the Stratum hub using %s.",
-            "the encrypted tunnel channel" if tunnel_mode() else "mutual TLS",
+        note(
+            "connector.connected",
+            "Connected to the Stratum hub.",
+            level=logging.INFO,
+            transport="tunnel" if tunnel_mode() else "mutual TLS",
         )
         connected.set()
         notify("connected")
@@ -263,8 +277,21 @@ async def channel(
                 message["version"] = runtime.describe()
                 if hold:
                     message["hold"] = True
+            batch = []
+            if intake is not None:
+                # Syslog and SNMP traps from this site's devices, inside the channel.
+                batch = intake.peek()
+                if batch:
+                    message["syslog"] = batch
+                if exchanges % INTAKE_STATUS_EVERY == 0:
+                    message["intake"] = intake.status()
+                    message["snmp_digest"] = intake.snmp_digest
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if intake is not None:
+                intake.delivered(len(batch))
+                intake.configure_snmp(jobs.pop("snmp", None))
+            del batch
             if guard:
                 guard.pulse(jobs.pop("guard_lease", None))
                 if "guard" in message and message["guard"] != "busy":
@@ -305,6 +332,14 @@ async def channel(
             await asyncio.sleep(PERIOD)
 
 
+def note(event, text, level=logging.WARNING, **fields):
+    """A catalogued event when events.py is installed, else a plain log line."""
+    if events is not None:
+        events.emit(event, text, **fields)
+    else:
+        logging.getLogger(__name__).log(level, text)
+
+
 def validate(host, cidrs):
     if len(host) > 253 or any(
         not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
@@ -324,29 +359,47 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
     context = context_for(folder)
     pending: dict[str, asyncio.Task] = {}
     delay = 1
+    intake = None
+    if site_receiver is not None and site_receiver.enabled():
+        intake = await site_receiver.Intake().start()
     try:
         while True:
             connected = asyncio.Event()
             try:
                 await channel(
-                    host, port, context, folder, pending, connected, notify, runtime
+                    host,
+                    port,
+                    context,
+                    folder,
+                    pending,
+                    connected,
+                    notify,
+                    runtime,
+                    intake,
                 )
             except ConnectionClosed as error:
                 notify(
                     "rejected" if error.rcvd and error.rcvd.code == 1008 else "retrying"
                 )
-                logging.getLogger(__name__).warning(
-                    "Hub closed the connection. Check the pairing and service status."
+                note(
+                    "connector.link.down",
+                    "Hub closed the connection. Check the pairing and service status.",
+                    code=error.rcvd.code if error.rcvd else None,
                 )
             except (ssl.SSLCertVerificationError, TunnelRefused):
                 notify("certificate")
-                logging.getLogger(__name__).warning(
-                    "Hub certificate verification failed. Check DNS, clock and CA."
+                note(
+                    "connector.link.certificate",
+                    "Hub certificate verification failed. Check DNS, clock and CA.",
+                    level=logging.ERROR,
                 )
-            except (OSError, WebSocketException, ValueError, TimeoutError):
+            except (OSError, WebSocketException, ValueError, TimeoutError) as exc:
                 notify("retrying")
-                logging.getLogger(__name__).warning(
-                    "Link unavailable. Check TCP 443, certificates and pairing. Retrying."
+                note(
+                    "connector.link.down",
+                    "Link unavailable. Check TCP 443, certificates and pairing. Retrying.",
+                    error=type(exc).__name__,
+                    retry_seconds=delay,
                 )
             finally:
                 if task := pending.pop("guard", None):
@@ -357,14 +410,21 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             await asyncio.sleep(delay + random.random())
             delay = min(30, delay * 2)
     finally:
+        if intake is not None:
+            intake.close()
         for task in pending.values():
             task.cancel()
         await asyncio.gather(*pending.values(), return_exceptions=True)
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.WARNING)
-    logging.getLogger(__name__).setLevel(logging.INFO)
+    try:
+        import events
+
+        events.setup("connector", database=False)
+    except ImportError:
+        logging.basicConfig(level=logging.WARNING)
+        logging.getLogger(__name__).setLevel(logging.INFO)
     asyncio.run(
         run(
             os.getenv("CONNECTOR_HOST", ""),
