@@ -17,6 +17,10 @@ const enroll = (() => {
       requirement:'Enable the Junos REST API over HTTPS on port 3443 with a trusted certificate. Use a read-only login class.'},
     os10:{vendor:'dell',name:'Dell PowerSwitch',os:'SmartFabric OS10',protocol:'RESTCONF',example:'dc1-leaf-dell-01',
       requirement:'Enable RESTCONF with rest api restconf and a trusted HTTPS certificate. Use a sysadmin or netoperator account.'},
+    aoscx:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-CX',protocol:'REST API',example:'campus-cx-01',
+      requirement:'Enable the REST API on the management VRF with https-server vrf mgmt. Keep the default read-only access mode and use an operator account.'},
+    aoss:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-S (ProCurve)',protocol:'REST API',example:'access-ps-01',
+      requirement:'Enable web-management ssl and rest-interface. An operator account reads status, ports, LLDP and MACs. ARP and config backups need a manager account.'},
     unifi:{vendor:'ubiquiti',name:'Ubiquiti UniFi',os:'UniFi Network',protocol:'Network API',example:'lake-house',
       requirement:'Use the UniFi console\'s management IP. Create an API key in UniFi Network under Settings, Control Plane, Integrations. '+
         'Stratum only reads. Enter the UniFi site name, or default for a single-site console.'},

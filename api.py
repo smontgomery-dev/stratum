@@ -230,7 +230,17 @@ class Device(Credentials):
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
     platform: Literal[
-        "nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10", "c9800", "unifi"
+        "nxos",
+        "eos",
+        "iosxe",
+        "sonic",
+        "ios",
+        "junos",
+        "os10",
+        "aoscx",
+        "aoss",
+        "c9800",
+        "unifi",
     ] = "nxos"
 
 
@@ -489,7 +499,18 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
 class SwitchCheck(Credentials):
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal["nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10", "unifi"]
+    platform: Literal[
+        "nxos",
+        "eos",
+        "iosxe",
+        "sonic",
+        "ios",
+        "junos",
+        "os10",
+        "aoscx",
+        "aoss",
+        "unifi",
+    ]
 
 
 @app.post("/devices/test-connection")

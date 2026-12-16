@@ -29,6 +29,9 @@ const discovery = (() => {
     if (/WS-C|Catalyst [23]\d{3}/i.test(t)) return 'ios';
     if (/Juniper|\bEX\d|\bQFX/i.test(t)) return 'junos';
     if (/Dell|PowerSwitch|OS10|S5[0-9]{3}F/i.test(t)) return 'os10';
+    // Aruba advertises the release train: AOS-CX FL.10.13.1050, AOS-S WC.16.11.0018.
+    if (/AOS-CX|ArubaOS-CX|\b[A-Z]{2}\.10\.\d{2}\.\d{4}\b/i.test(t)) return 'aoscx';
+    if (/ProCurve|ArubaOS|Aruba\s*(?:2530|2540|2920|2930|3810|5400R)|HP J\d{4}|\b[A-Z]{2}\.16\.\d/i.test(t)) return 'aoss';
     if (/SONiC/i.test(t)) return 'sonic';
     return '';
   }
@@ -156,6 +159,7 @@ const discovery = (() => {
     if (d.latest.neighbors?.length) return null;
     if (d.platform==='ios') return ['pending','Not collected yet','Classic IOS neighbor collection is unavailable.'];
     if (['os10','sonic'].includes(d.platform) && d.latest.neighbors==null) return ['pending','SSH tables unavailable','Verify DEVICE_KNOWN_HOSTS and the read-only SSH account on the site collector.'];
+    if (['aoscx','aoss'].includes(d.platform) && d.latest.neighbors==null) return ['pending','Aruba tables unavailable','Stratum reads LLDP and MAC tables on AOS-CX 10.08 to 10.16 and AOS-S 16.08 to 16.11. Check the release and the REST account.'];
     if (d.latest.neighbors==null) return ['error','Neighbor tables unavailable','LLDP and CDP may be off, or the monitoring account cannot read their tables.'];
     if (!d.latest.neighbors.length) return ['partial','No neighbors reported','LLDP and CDP may be off on this switch or on the ports facing its neighbors.'];
     return null;

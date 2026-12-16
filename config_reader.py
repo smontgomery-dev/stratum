@@ -8,7 +8,7 @@ import re
 import asyncssh
 import httpx
 
-from drivers import HttpsMonitor, Junos, UniFi, permitted
+from drivers import ArubaCX, ArubaOS, HttpsMonitor, Junos, UniFi, permitted
 
 RELEASES = {
     "nxos": r"10\.3\b",
@@ -19,6 +19,8 @@ RELEASES = {
     "junos": r"(?:2[1-4])\.[1-4]",
     "sonic": r"(?:SONiC[.-])?202405",
     "os10": r"10\.5\.",
+    "aoscx": ArubaCX.RELEASE.pattern,
+    "aoss": ArubaOS.RELEASE.pattern,
 }
 LIMIT = 512 * 1024
 SENSITIVE = re.compile(
@@ -85,6 +87,11 @@ async def read(platform, addr, account, transport):
                 "show running-config", check=True, timeout=8, encoding="utf-8"
             )
             return output.stdout
+    if platform in ("aoscx", "aoss"):
+        # Each Aruba read holds one REST session and logs out when done.
+        aruba = (ArubaCX if platform == "aoscx" else ArubaOS)(transport)
+        async with aruba.client(addr, username, password) as client:
+            return await aruba.configuration(client)
     driver = Junos(transport) if platform == "junos" else HttpsMonitor(transport)
     async with driver.client(addr, username, password) as client:
         if platform == "nxos":
@@ -194,7 +201,7 @@ async def capture(platform, addr, account, result, transport=None):
         return
     try:
         text = await asyncio.wait_for(read(platform, addr, account, transport), 10)
-        if platform in ("nxos", "eos", "ios") and not re.search(
+        if platform in ("nxos", "eos", "ios", "aoscx", "aoss") and not re.search(
             r"(?m)^(?:hostname|version|interface) ", text
         ):
             return

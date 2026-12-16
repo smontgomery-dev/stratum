@@ -102,6 +102,9 @@ window.demoTerminal=function(term,d) {
     ['lab-wlc-01','Lab','C9800-CL-K9','online','c9800'],
     ['north-sw-01','North campus','C9300-48P','online','iosxe'],
     ['north-sw-02','North campus','DCS-7050','online','eos'],
+    // Simulated HPE Aruba access layer: an AOS-CX 6300M and an AOS-S 2930F.
+    ['north-cx-01','North campus','6300M 48G CL4 PoE 4SFP56 Switch','online','aoscx'],
+    ['north-ps-01','North campus','Aruba 2930F-48G-PoE+-4SFP+ Switch','online','aoss'],
     // A simulated UniFi console read through its local Network API by the site connector.
     ['lake-house','Lake house','UniFi Network','partial','unifi','192.168.1.1','homes']
   ];
@@ -115,7 +118,8 @@ window.demoTerminal=function(term,d) {
     ['dc2-core-01','Te1/1/3','dc2-core-02','Te1/1/3'],['dc2-core-01','Te1/1/1','dc2-edge-01','Ethernet1/49'],
     ['dc2-core-02','Te1/1/1','dc2-edge-01','Ethernet1/50'],['dc2-core-01','Te1/1/2','dc2-edge-02','Gi1/0/47'],
     ['dc2-core-02','Te1/1/2','dc2-edge-02','Gi1/0/48'],['lab-sw-02','Ethernet0','lab-sw-01','Ethernet1/49'],
-    ['lab-sw-01','Ethernet1/48','lab-wlc-01','Gi1']
+    ['lab-sw-01','Ethernet1/48','lab-wlc-01','Gi1'],
+    ['north-sw-01','Te1/1/1','north-cx-01','1/1/49'],['north-cx-01','1/1/50','north-ps-01','49']
   ];
   const cables = host => cabling.flatMap(([a,pa,b,pb,down])=>a===host ? [[pa,b,pb,down]] : b===host ? [[pb,a,pa,down]] : []);
   function sample(index, stamp, status) {
@@ -143,21 +147,22 @@ window.demoTerminal=function(term,d) {
       return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),
         ports:null,joined_aps:count,clients:lab ? 0 : 120+Math.floor(stamp/120)%9,neighbors};
     }
-    const juniper = platform==='junos', dell = platform==='os10';
-    const campus = platform.startsWith('ios') || juniper;
+    const juniper = platform==='junos', dell = platform==='os10', cx = platform==='aoscx', procurve = platform==='aoss';
+    const campus = platform.startsWith('ios') || juniper || cx || procurve;
     if (status === 'error') return {stamp,status,reason:'Timeout'};
-    const optical = platform==='nxos' ? 6 : platform==='iosxe' || juniper || dell ? 4 : 0;
+    const optical = platform==='nxos' ? 6 : platform==='iosxe' || juniper || dell || cx || procurve ? 4 : 0;
     const ports = status !== 'online' ? null : Array.from({length:48+optical},(_,j) => {
       if (j>=48) {
         const used = j<50 || j===52;
-        const uplink = juniper ? 'xe-0/2/'+(j-48) : dell ? 'ethernet1/1/'+(j+1) : campus ? 'Te1/1/'+(j-47) : 'Ethernet1/'+(j+1);
-        const speed = campus ? '10G' : model.endsWith('PQ') ? '40G' : '100G';
+        const uplink = juniper ? 'xe-0/2/'+(j-48) : dell ? 'ethernet1/1/'+(j+1) : cx ? '1/1/'+(j+1) : procurve ? String(j+1) :
+          campus ? 'Te1/1/'+(j-47) : 'Ethernet1/'+(j+1);
+        const speed = cx ? '25G' : campus ? '10G' : model.endsWith('PQ') ? '40G' : '100G';
         return {port:uplink,speed:used?speed:null,state:used?'connected':'notconnect',
           vlan:'trunk',description:used?'Distribution '+(j-47):''};
       }
       const connected = (j + index*2) % 7 > 1;
       return {
-        port:juniper ? 'ge-0/0/'+j : dell ? 'ethernet1/1/'+(j+1) : campus ? 'Gi1/0/'+(j+1) : platform==='sonic' ? 'Ethernet'+(j*4) :
+        port:juniper ? 'ge-0/0/'+j : dell ? 'ethernet1/1/'+(j+1) : cx ? '1/1/'+(j+1) : procurve ? String(j+1) : campus ? 'Gi1/0/'+(j+1) : platform==='sonic' ? 'Ethernet'+(j*4) :
           platform==='eos' ? 'Ethernet'+(j+1) : 'Ethernet1/'+(j+1),
         speed:(index===0 || campus) && j===10 ? '100M' : campus ? '1G' : dell ? '25G' : '10G', vlan:platform==='sonic' ? null : String(100+Math.floor(j/8)),
         state:(index===0 || campus) && j===21 ? 'disabled' :
@@ -177,7 +182,7 @@ window.demoTerminal=function(term,d) {
       p.tx_bps=active?Math.round(base*wave(index+j+.74)*.35):0;
       p.mac_count=active?(uplink?4:(j%8===3?2:1)):0;
     }
-    const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',sonic:model?'SONiC.202405':null,
+    const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',aoscx:'FL.10.13.1050',aoss:'WC.16.11.0018',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
     return {stamp,status,model,hostname,serial:platform==='sonic'&&!model||dell?null:'SIM-'+(index+1),
       release:versions[platform],ports,neighbors,learned_count:ports?.reduce((s,p)=>s+p.mac_count,0)};
@@ -256,11 +261,12 @@ window.demoTerminal=function(term,d) {
   };
   const organizations=[{id:'demo',name:'Demo network'},{id:'north',name:'North campus'},{id:'homes',name:'Residential'}];
   const addedSites={demo:[],north:[],homes:[]};
-  const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:'SONiC-LAB-48',junos:'EX4300-48P',os10:'S5248F-ON',unifi:'UniFi Network'};
+  const models={nxos:'N9K-C93108TC-EX',eos:'DCS-7050',iosxe:'C9300-48P',ios:'WS-C2960',sonic:'SONiC-LAB-48',junos:'EX4300-48P',os10:'S5248F-ON',
+    aoscx:'6300M 48G CL4 PoE 4SFP56 Switch',aoss:'Aruba 2930F-48G-PoE+-4SFP+ Switch',unifi:'UniFi Network'};
   // OS10's version reply has no service tag, so a Dell test is partial, as on a real switch.
   window.demoTest=platform=>({
     status:platform==='os10'?'partial':'online',model:models[platform],serial:platform==='os10'?null:'SIM-'+(fixtures.length+1),
-    release:{nxos:'10.3(4)',eos:'4.30',iosxe:'17.12',ios:'15.2(7)E',sonic:'SONiC.202405',junos:'23.4R2-S3',os10:'10.5.6.2'}[platform]
+    release:{nxos:'10.3(4)',eos:'4.30',iosxe:'17.12',ios:'15.2(7)E',sonic:'SONiC.202405',junos:'23.4R2-S3',os10:'10.5.6.2',aoscx:'FL.10.13.1050',aoss:'WC.16.11.0018'}[platform]
   });
   window.demoEnroll = ({name,site,address,platform},tenant) => {
     const inventory=window.previewData('inventory',tenant);

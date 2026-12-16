@@ -29,6 +29,8 @@ SCAN_PORTS = {
     "iosxe": 443,
     "sonic": 443,
     "os10": 443,
+    "aoscx": 443,
+    "aoss": 443,
     "junos": 3443,
     "ios": 22,
 }

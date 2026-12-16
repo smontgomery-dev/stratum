@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import contextlib
 import ipaddress
 import json
 import logging
@@ -7,6 +9,7 @@ import re
 import ssl
 from pathlib import Path
 from typing import ClassVar, Protocol
+from urllib.parse import unquote
 
 import asyncssh
 import httpx
@@ -967,6 +970,496 @@ class DellOS10(StructuredMonitor):
         return ports
 
 
+def aruba_text(value, limit=255):
+    if isinstance(value, (str, int)) and not isinstance(value, bool):
+        value = str(value).strip()
+        if value and len(value) <= limit and value.isprintable():
+            return value
+    return None
+
+
+def aruba_ref(value):
+    """AOS-CX references are URIs (or {key: URI}); the last segment names the row."""
+    if isinstance(value, dict) and len(value) == 1:
+        # {name: URI}: the key is already the row name.
+        return aruba_text(unquote(str(next(iter(value)))))
+    if not isinstance(value, str) or not value:
+        return None
+    return aruba_text(unquote(value.rstrip("/").rsplit("/", 1)[-1]))
+
+
+def aruba_capabilities(value):
+    names = {
+        "bridge": "bridge",
+        "router": "router",
+        "wlan": "access-point",
+        "wlanaccesspoint": "access-point",
+        "accesspoint": "access-point",
+        "telephone": "telephone",
+        "station": "station",
+        "stationonly": "station",
+        "repeater": "repeater",
+        "docsis": "docsis",
+        "docsiscabledevice": "docsis",
+    }
+    if isinstance(value, dict):
+        items = [k for k, v in value.items() if v is True]
+    elif isinstance(value, list):
+        items = value
+    else:
+        items = re.split(r"[,|]", str(value or ""))
+    found = []
+    for item in items:
+        key = re.sub(r"[^a-z]", "", str(item).lower().removeprefix("cap_"))
+        if key in names and names[key] not in found:
+            found.append(names[key])
+    return found
+
+
+def aruba_vlan(value):
+    hit = re.fullmatch(r"(?:vlan)?\s*(\d{1,4})", str(value).strip(), re.IGNORECASE)
+    return int(hit[1]) if hit and 1 <= int(hit[1]) <= 4094 else None
+
+
+def aruba_tables(ports, lldp, macs, arps):
+    """Normalize Aruba LLDP, MAC and ARP rows into the shared wired contract.
+
+    lldp: [(local, name, remote_port, address, chassis, description, caps)]
+    macs: [(local, mac, vlan)] dynamic entries only
+    arps: [(mac, ip, vlan or None)]
+    A table that could not be read is None and stays unknown.
+    """
+    known = {p["port"] for p in ports or []}
+    neighbors: dict = {}
+    names: dict = {}
+    for local, name, remote, address, chassis, description, caps in lldp or []:
+        label, ip = xe_label(name), xe_ip(address)
+        if local not in known or not (label or ip):
+            continue
+        neighbors[local, label, xe_label(remote)] = {
+            "port": local,
+            "remote_name": label,
+            "remote_port": xe_label(remote),
+            "remote_address": ip,
+            "protocol": "LLDP",
+            "platform": xe_label(description),
+            "capabilities": caps,
+        }
+        mac = xe_mac(chassis)
+        if label and mac:
+            names.setdefault((local, mac), set()).add(label)
+    by_vlan: dict = {}
+    by_mac: dict = {}
+    for mac, ip, vlan in arps or []:
+        mac, ip = xe_mac(mac), xe_ip(ip)
+        if mac and ip:
+            by_mac.setdefault(mac, set()).add(ip)
+            if vlan:
+                by_vlan.setdefault((mac, vlan), set()).add(ip)
+    learned: dict = {}
+    for local, raw, vlan in macs or []:
+        mac, vid = xe_mac(raw), aruba_vlan(vlan)
+        if local in known and mac and vid:
+            ips = by_vlan.get((mac, vid)) or by_mac.get(mac, set())
+            labels = names.get((local, mac), set())
+            learned[local, mac, vid] = {
+                "port": local,
+                "mac": mac,
+                "vlan": vid,
+                "name": next(iter(labels)) if len(labels) == 1 else None,
+                "ip": next(iter(ips)) if len(ips) == 1 else None,
+            }
+    return {
+        "neighbors": list(neighbors.values()) if lldp is not None else None,
+        "_learned": list(learned.values())
+        if macs is not None and len(learned) <= 30000
+        else None,
+    }
+
+
+class ArubaSession(StructuredMonitor):
+    """Shared session handling. Aruba switches cap concurrent REST sessions per user,
+    so every read logs in once and always logs out."""
+
+    API = ""
+    RELEASE = re.compile(r"$^")
+
+    async def login(self, client, username, password):
+        raise NotImplementedError
+
+    async def logout(self, client):
+        raise NotImplementedError
+
+    @contextlib.asynccontextmanager
+    async def client(self, address, username, password):
+        async with super().client(address, username, password) as session:
+            session.auth = None
+            await self.login(session, username, password)
+            try:
+                yield session
+            finally:
+                with contextlib.suppress(httpx.HTTPError, OSError):
+                    await self.logout(session)
+
+    async def _read(self, client, method, path, **options):
+        data = bytearray()
+        async with client.stream(method, self.API + path, **options) as response:
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes(chunk_size=65536):
+                if len(data) + len(chunk) > 8 * 1024 * 1024:
+                    raise ValueError("Reply too large")
+                data.extend(chunk)
+        return bytes(data)
+
+    async def _get(self, client, path, **params):
+        return json.loads(
+            await self._read(
+                client,
+                "GET",
+                path,
+                params=params,
+                headers={"Accept": "application/json"},
+            )
+        )
+
+    async def _optional(self, client, path, **params):
+        try:
+            return await self._get(client, path, **params)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+        except (ValueError, TypeError):
+            pass
+        return None
+
+    async def tables(self, client, result, deadline) -> dict:
+        raise NotImplementedError
+
+    async def supplement(self, client, result, deadline):
+        if not self.RELEASE.match(str(result.get("release"))):
+            result.update(neighbors=None, _learned=None)
+            return
+        try:
+            result.update(await self.tables(client, result, deadline))
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            result.update(neighbors=None, _learned=None)
+
+
+class ArubaCX(ArubaSession):
+    """HPE Aruba Networking AOS-CX REST API v10.08 on HTTPS 443.
+
+    The REST API is read-only by default (`https-server rest access-mode read-only`).
+    Releases 10.08 and later serve v10.08. Each user may hold six sessions.
+    """
+
+    API = "/rest/v10.08"
+    RELEASE = re.compile(r"^(?:[A-Z]{2}\.)?10\.(?:0[89]|1[0-6])\.")
+    # Front-panel ports (member/slot/port, breakouts 1/1/49:1) and LAGs.
+    PHYSICAL = re.compile(r"^(?:\d+/\d+/\d+(?::\d+)?|lag\d+)$")
+
+    async def login(self, client, username, password):
+        # Form body, never the query string, so the password stays out of URLs and logs.
+        response = await client.post(
+            self.API + "/login", data={"username": username, "password": password}
+        )
+        response.raise_for_status()
+
+    async def logout(self, client):
+        await client.post(self.API + "/logout")
+
+    async def identity(self, client):
+        system = await self._get(
+            client, "/system", attributes="hostname,platform_name,software_version"
+        )
+        if not isinstance(system, dict):
+            raise TypeError("System unavailable")
+        chassis = await self._optional(
+            client, "/system/subsystems/chassis,1", attributes="product_info"
+        )
+        info = chassis.get("product_info") if isinstance(chassis, dict) else None
+        info = info if isinstance(info, dict) else {}
+        return {
+            "hostname": aruba_text(system.get("hostname")),
+            "release": aruba_text(system.get("software_version")),
+            "model": aruba_text(info.get("product_name"))
+            or aruba_text(system.get("platform_name")),
+            "serial": aruba_text(info.get("serial_number")),
+        }
+
+    @staticmethod
+    def rows(data, keys, parent=None, depth=0):
+        """Yield (row, parent key) for dicts holding all `keys`, at any nesting."""
+        if depth > 6 or not isinstance(data, dict):
+            return
+        if keys <= data.keys():
+            yield data, parent
+            return
+        for key, value in data.items():
+            yield from ArubaCX.rows(value, keys, unquote(str(key)), depth + 1)
+
+    @staticmethod
+    def vlan(row):
+        mode = str(row.get("vlan_mode") or "")
+        if mode == "trunk" or mode.startswith("native"):
+            return "trunk"
+        tag = row.get("vlan_tag")
+        if isinstance(tag, dict) and isinstance(tag.get("id"), int):
+            return str(tag["id"])
+        vid = aruba_vlan(aruba_ref(tag) or "")
+        return str(vid) if vid else None
+
+    async def interfaces(self, client):
+        reply = await self._get(
+            client,
+            "/system/interfaces",
+            depth="2",
+            attributes="name,description,admin_state,link_state,link_speed,vlan_mode,vlan_tag",
+        )
+        listed = reply.values() if isinstance(reply, dict) else reply
+        ports = []
+        for row in listed:
+            if not isinstance(row, dict):
+                continue
+            name = aruba_text(row.get("name"))
+            if not name or not self.PHYSICAL.match(name):
+                continue
+            up = str(row.get("link_state")).lower() == "up"
+            ports.append(
+                port(
+                    name,
+                    "disabled"
+                    if str(row.get("admin_state")).lower() == "down"
+                    else str(row.get("link_state") or "unknown"),
+                    row.get("link_speed") if up else None,
+                    aruba_text(row.get("description")),
+                    self.vlan(row),
+                )
+            )
+        if not ports:
+            raise ValueError("No physical interfaces reported")
+        return ports
+
+    async def tables(self, client, result, deadline):
+        loop = asyncio.get_running_loop()
+        found: dict = {"lldp": None, "mac": None, "arp": None}
+        reads = {
+            "lldp": ("/system/interfaces/*/lldp_neighbors", "2"),
+            "mac": ("/system/vlans/*/macs", "2"),
+            "arp": ("/system/vrfs/*/neighbors", "2"),
+        }
+        for key, (path, depth) in reads.items():
+            if loop.time() > deadline:
+                break
+            reply = await self._optional(client, path, depth=depth)
+            if not isinstance(reply, dict):
+                continue
+            if key == "lldp":
+                found[key] = [
+                    (
+                        aruba_ref(row.get("interface")) or parent,
+                        info.get("chassis_name"),
+                        info.get("port_description") or row.get("port_id"),
+                        next(iter(info.get("mgmt_ip_list") or []), None)
+                        if isinstance(info.get("mgmt_ip_list"), list)
+                        else str(info.get("mgmt_ip_list") or "").split(",")[0],
+                        row.get("chassis_id") or info.get("chassis_id"),
+                        info.get("chassis_description"),
+                        aruba_capabilities(info.get("chassis_capability_enabled")),
+                    )
+                    for row, parent in self.rows(reply, {"neighbor_info"})
+                    for info in [row["neighbor_info"]]
+                    if isinstance(info, dict)
+                ]
+            elif key == "mac":
+                found[key] = [
+                    (
+                        aruba_ref(row.get("port")),
+                        row["mac_addr"],
+                        aruba_ref(row.get("vlan")) or parent,
+                    )
+                    for row, parent in self.rows(reply, {"mac_addr", "from"})
+                    if row["from"] == "dynamic"
+                ]
+            else:
+                found[key] = [
+                    (
+                        row["mac"],
+                        row["ip_address"],
+                        aruba_vlan(aruba_ref(row.get("port")) or ""),
+                    )
+                    for row, _ in self.rows(reply, {"mac", "ip_address"})
+                    if str(row.get("state", "")).lower() not in ("failed", "incomplete")
+                ]
+        return aruba_tables(result["ports"], found["lldp"], found["mac"], found["arp"])
+
+    async def configuration(self, client):
+        raw = await self._read(
+            client,
+            "GET",
+            "/configs/running-config",
+            headers={"Accept": "text/plain"},
+        )
+        return raw.decode("utf-8")
+
+
+class ArubaOS(ArubaSession):
+    """HPE Aruba Networking AOS-S (ProVision / ProCurve) REST API v7 on HTTPS 443.
+
+    Enable with `web-management ssl` and `rest-interface`. An operator account reads
+    status, ports, LLDP and MAC tables. `show arp` and `show running-config` go through
+    the fixed /cli resource and need a manager account; without it they stay unknown.
+    """
+
+    API = "/rest/v7"
+    RELEASE = re.compile(r"^[A-Z]{2}\.16\.(?:0[89]|1[01])\.")
+    # Ports 1-52, module ports A1, stack members 2/A1, trunks Trk1.
+    PHYSICAL = re.compile(r"^(?:(?:\d+/)?[A-Z]?\d+|Trk\d+)$")
+    ARP = re.compile(
+        r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{6}-[0-9a-fA-F]{6})\s+(\w+)\s+(\S+)"
+    )
+
+    async def login(self, client, username, password):
+        response = await client.post(
+            self.API + "/login-sessions",
+            json={"userName": username, "password": password},
+        )
+        response.raise_for_status()
+        cookie = str(response.json().get("cookie") or "")
+        if not re.fullmatch(r"sessionId=[\w-]{8,200}", cookie):
+            raise ValueError("No session")
+        client.headers["Cookie"] = cookie
+
+    async def logout(self, client):
+        await client.delete(self.API + "/login-sessions")
+
+    async def cli(self, client, command):
+        # Only the fixed commands in this class reach this resource.
+        raw = await self._read(
+            client,
+            "POST",
+            "/cli",
+            json={"cmd": command},
+            headers={"Accept": "application/json"},
+        )
+        reply = json.loads(raw)
+        if reply.get("status") != "CCS_SUCCESS":
+            raise ValueError("Command unavailable")
+        return base64.b64decode(reply["result_base64_encoded"]).decode("utf-8")
+
+    async def identity(self, client):
+        status = await self._get(client, "/system/status")
+        if not isinstance(status, dict):
+            raise TypeError("System status unavailable")
+        return {
+            "hostname": aruba_text(status.get("name")),
+            "release": aruba_text(status.get("firmware_version")),
+            "model": aruba_text(status.get("product_model")),
+            "serial": aruba_text(status.get("serial_number")),
+        }
+
+    async def interfaces(self, client):
+        rows = (await self._get(client, "/ports"))["port_element"]
+        stats = await self._optional(client, "/port-statistics") or {}
+        speeds = {
+            str(s.get("id")): s.get("port_speed_mbps")
+            for s in stats.get("port_statistics_element") or []
+            if isinstance(s, dict)
+        }
+        members = await self._optional(client, "/vlans-ports") or {}
+        vlans: dict = {}
+        for m in members.get("vlan_port_element") or []:
+            if isinstance(m, dict) and aruba_vlan(m.get("vlan_id")):
+                vlans.setdefault(str(m.get("port_id")), []).append(m)
+        ports = []
+        for row in rows:
+            name = aruba_text(row.get("id"))
+            if not name or not self.PHYSICAL.match(name):
+                continue
+            up = row.get("is_port_up") is True
+            listed = vlans.get(name, [])
+            tagged = any(
+                "TAGGED" in str(m.get("port_mode"))
+                and "UNTAGGED" not in str(m.get("port_mode"))
+                for m in listed
+            )
+            untagged = [
+                m["vlan_id"] for m in listed if m.get("port_mode") == "POM_UNTAGGED"
+            ]
+            rate = speeds.get(name)
+            ports.append(
+                port(
+                    name,
+                    "disabled"
+                    if row.get("is_port_enabled") is False
+                    else "up"
+                    if up
+                    else "down",
+                    rate * 10**6 if up and isinstance(rate, int) and rate > 0 else None,
+                    aruba_text(row.get("name")),
+                    "trunk"
+                    if tagged
+                    else str(untagged[0])
+                    if len(untagged) == 1
+                    else None,
+                )
+            )
+        if not ports:
+            raise ValueError("No physical interfaces reported")
+        return ports
+
+    async def tables(self, client, result, deadline):
+        loop = asyncio.get_running_loop()
+        lldp = macs = arps = None
+        reply = await self._optional(client, "/lldp/remote-device")
+        if isinstance(reply, dict) and "lldp_remote_device_element" in reply:
+            lldp = []
+            for r in reply["lldp_remote_device_element"] or []:
+                if not isinstance(r, dict):
+                    continue
+                addresses = [
+                    a.get("address")
+                    for a in r.get("remote_management_address") or []
+                    if isinstance(a, dict) and str(a.get("type")).endswith("IP4")
+                ]
+                lldp.append(
+                    (
+                        str(r.get("local_port")),
+                        r.get("system_name"),
+                        r.get("port_description") or r.get("port_id"),
+                        addresses[0] if addresses else None,
+                        r.get("chassis_id"),
+                        r.get("system_description"),
+                        aruba_capabilities(r.get("capabilities_enabled")),
+                    )
+                )
+        if loop.time() < deadline:
+            reply = await self._optional(client, "/mac-table")
+            if isinstance(reply, dict) and "mac_table_entry_element" in reply:
+                macs = [
+                    (str(r.get("port_id")), r.get("mac_address"), r.get("vlan_id"))
+                    for r in reply["mac_table_entry_element"] or []
+                    if isinstance(r, dict)
+                ]
+        if macs and loop.time() < deadline:
+            try:
+                text = await self.cli(client, "show arp")
+                arps = [
+                    (hit[2], hit[1], None)
+                    for line in text.splitlines()
+                    if (hit := self.ARP.match(line)) and hit[3].lower() == "dynamic"
+                ]
+            except httpx.HTTPStatusError as exc:
+                # Operator accounts are refused here. Only a rate limit ends the poll.
+                if exc.response.status_code == 429:
+                    raise
+            except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+                pass
+        return aruba_tables(result["ports"], lldp, macs, arps)
+
+    async def configuration(self, client):
+        return await self.cli(client, "show running-config")
+
+
 class ClassicCatalyst:
     """IOS SSH exec only. Do not open an interactive terminal or enter enable mode."""
 
@@ -1117,6 +1610,8 @@ class ConnectionMonitor(HttpsMonitor):
                     "sonic": Sonic,
                     "junos": Junos,
                     "os10": DellOS10,
+                    "aoscx": ArubaCX,
+                    "aoss": ArubaOS,
                 }[self.platform](self.transport)
                 async with driver.client(address, username, password) as client:
                     result = await driver.identity(client)
@@ -2070,6 +2565,8 @@ DRIVERS: dict[str, type[Monitor]] = {
     "c9800": Catalyst9800,
     "junos": Junos,
     "os10": DellOS10,
+    "aoscx": ArubaCX,
+    "aoss": ArubaOS,
     "unifi": UniFi,
     "unifi-device": UniFiMember,
 }

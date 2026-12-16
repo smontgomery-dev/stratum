@@ -12,8 +12,21 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–022 (023 claimed by `claude/aruba-switching`). Check every branch before claiming the next one.
+- Migration numbers in use: 001–023 (022 UniFi member devices, 023 Aruba platforms on `claude/aruba-switching`). Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · HPE Aruba AOS-CX and AOS-S switches (read-only)
+
+**Branch:** `claude/aruba-switching`, base `d063fe8` (`claude/sidebar-unifi`, rebased from `3d5d3ee`), commit: the one that adds this entry.
+
+Sam asked for HPE Aruba switching supported like every other platform. See `docs/aruba.md`.
+
+- **Drivers** (`drivers.py`): `ArubaCX` (`aoscx`, AOS-CX REST v10.08, HTTPS 443) and `ArubaOS` (`aoss`, AOS-S/ProCurve REST v7, HTTPS 443), both on a shared `ArubaSession` that logs in once per read (form body for CX, JSON for AOS-S, never the URL), bounds each reply to 8 MiB and always logs out, because both families cap REST sessions. Identity, front-panel ports and LAGs/trunks with VLAN or `trunk`, and in the same session LLDP, dynamic MACs and ARP through `aruba_tables()`, which returns the shared `neighbors`/`_learned` contract. Tables run only on CX 10.08–10.16 and AOS-S 16.08–16.11 (`RELEASE`), otherwise they are `None`. AOS-S `show arp` and `show running-config` go through fixed `/cli` commands that need a manager account; a refusal leaves only those unknown. Added to `DRIVERS` and `ConnectionMonitor`. Not in `DiscoveryMonitor.PROFILES` (tables come from the driver).
+- **Backups and compliance:** `config_reader.RELEASES` and `read()` handle both (`GET /configs/running-config` as text/plain on CX). The CLI text passes the existing NTP, logging and SSH templates.
+- **API and contract:** `aoscx` and `aoss` added to the `Device` and `SwitchCheck` platform Literals, `connector.SCAN_PORTS` (443) and `discovery_scans.PLATFORMS`. Result contract unchanged. Firmware, Wizards, ChangeGuard and the SSH console pick them up through the existing generic paths.
+- **Migration 023 claimed:** inserts both into `device_platforms`. 022 is UniFi's (`devices.parent`, `unifi-device`).
+- **Front end:** platform and API names in `app.js`; an **HPE Aruba** vendor with both profiles in enrollment; `platformHint()` recognizes Aruba LLDP descriptions; discovery readiness explains Aruba release gating; `visuals.js` lays out `1/1/N` and AOS-S `N`/`A1`/`2/A1` ports and uses the port mix in Aruba model names (`48G ... 4SFP56`) for the face and SFP icons. Demo adds `north-cx-01` (6300M) and `north-ps-01` (2930F) cabled to `north-sw-01`.
+- **Tests:** new `test_aruba.py` (5, MockTransport): both polls through the API including wired reports, session login/logout on every path, partial on denied interfaces, identity tests and 401, release gating, operator-only AOS-S, config capture with redaction. Full pytest on SQLite after the rebase onto `d063fe8`: 105 passed, 2 PostgreSQL-only skips. ruff and format clean; mypy unchanged (pre-existing errors only). node --check on all JS. Browser suite (Playwright, Chrome) with new Aruba face checks: all passed. **Not run:** PostgreSQL (pgserver not installable here), Docker, Helm, real Aruba hardware.
+- **Open questions for Codex:** (1) the wildcard collection replies (`interfaces/*/lldp_neighbors`, `vlans/*/macs`, `vrfs/*/neighbors`) are parsed tolerantly, nested or flat; confirm the shape on a 10.13 lab switch. (2) AOS-S v7 field names come from HPE's API guide and community examples; confirm on 16.11. (3) VSX pairs and stacks are one device per member address.
 ## 2026-12-16 · Claude · UniFi on par with other platforms
 
 **Branch:** `claude/sidebar-unifi`, base `3d5d3ee`, commits `6b247a1` (member devices), the wizards commit, `eb4add0` (backups), and the one that adds this entry. Sam approved all five parity steps.

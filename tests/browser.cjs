@@ -682,7 +682,21 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#ap-radios .no-reading').waitFor();
     await page.keyboard.press('Escape');
     await chooseScope('tenant','north');
-    assert.equal(await page.locator('#list tbody tr').count(),2);
+    assert.equal(await page.locator('#list tbody tr').count(),4);
+    // Simulated HPE Aruba switches: the model's port mix fills the face, uplinks are SFP.
+    await page.click('#list tbody tr:has-text("north-cx-01")');
+    await page.waitForSelector('#detail[open] #face-window');
+    assert.match(await page.innerText('#detail'),/HPE Aruba AOS-CX|6300M/);
+    assert.equal(await page.locator('#face-window .jack').count(),52);
+    assert.match(await page.locator('#face-window .face-label').first().innerText(),/1\/1\/.*49–52 SFP56/);
+    await shot('aruba-cx-face');
+    await page.keyboard.press('Escape');
+    await page.click('#list tbody tr:has-text("north-ps-01")');
+    await page.waitForSelector('#detail[open] #face-window');
+    assert.equal(await page.locator('#face-window .jack').count(),52);
+    assert.match(await page.locator('#face-window .face-label').first().innerText(),/49–52 SFP\+/);
+    await shot('aruba-aoss-face');
+    await page.keyboard.press('Escape');
     await chooseScope('tenant','demo');
     await page.click('[data-page=locations]');
     await shot('sites');
