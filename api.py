@@ -112,6 +112,11 @@ def workflow_script():
     return FileResponse(ASSETS / "workflows.js", media_type="application/javascript")
 
 
+@app.get("/commands.js", include_in_schema=False)
+def commands_script():
+    return FileResponse(ASSETS / "commands.js", media_type="application/javascript")
+
+
 @app.get("/workflows.css", include_in_schema=False)
 def workflow_styles():
     return FileResponse(ASSETS / "workflows.css", media_type="text/css")

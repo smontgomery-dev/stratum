@@ -2,6 +2,12 @@
 
 Use Wizards to review intent against a fresh poll. Device changes default to rehearsals. See [ChangeGuard and BGP peering](changeguard.md) for supported switch workflows, the optional write worker and 60-second automatic rollback. The existing vPC lab mode retains its separate opt-in. Site bootstrap creates the inventory record and hands off to connector pairing and explicit adoption.
 
+## Command helper
+
+**Operations → Command helper** lists 29 common switching tasks (show VLANs, interfaces, MAC, ARP, LLDP, trunks, port-channels and spanning tree, configure access and trunk ports, add a VLAN, SVIs, save, logs, optics, PoE and firmware) with the exact commands for Catalyst IOS XE, Catalyst IOS, NX-OS, Arista EOS, Junos, Dell OS10, SONiC, AOS-CX and AOS-S. UniFi entries give the UniFi Network steps, because the controller overwrites CLI changes. The page opens on the most common platform in scope, and `#/commands?platform=junos` links to one platform. Fill-in values (interface, VLAN, IP and so on) update every command and stay in the browser tab. Unfilled slots stay as `<placeholders>` when copied.
+
+The device panel's **Commands** button opens the guide for that switch. In the SSH terminal, **Commands** shows the same tasks beside the session. **Type** pastes one line without pressing Enter. Configuration lines need a configure grant. Stratum never runs these commands itself. The library is browser-only in `commands.js`, with no API or database changes. Commands were checked against vendor references (Cisco command references, Arista EOS manual, Junos ELS guides, Dell OS10 knowledge base, the SONiC Command-Reference, AOS-CX CLI bank), not against hardware.
+
 ## Configuration history
 
 Admins choose a device under Config backups. Capture now uses the next poll, including when the site is remote. Upgrade the site bundle with the server. An old connector cannot provide a snapshot. Off is the default. A failed capture leaves history intact. Keep the vault key with your recovery materials. Only scoped administrators can read decrypted versions. Limit access as configuration may contain private data even after best-effort redaction.

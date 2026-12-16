@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–028. Check every branch before claiming the next one.
 
+## 2026-12-16 · Claude · Add a vendor-specific command helper for common switching tasks
+
+- Branch `claude/command-helper` · base `48732d3` (`claude/codex-continue`) · tip is the commit adding this entry.
+- API and data — New browser-only `commands.js` (served by a new `GET /commands.js` route, copied in the Dockerfile, listed in test_app's asset set). Operations → **Command helper** (`#/commands`, new `platform` route key) shows 29 tasks for IOS XE, IOS, NX-OS, EOS, Junos, OS10, SONiC, AOS-CX and AOS-S, plus UniFi Network UI steps. Fill-in values live in sessionStorage. Device panel gains **Commands**; the terminal gains a **Commands** drawer whose Type button pastes one line without Enter and refuses configuration lines without a configure grant. Nothing is sent by Stratum. New `copy` and `guide` icons. No database, wire protocol or device command changes.
+- Migrations — None. Next free 029.
+- Checks — node --check, Ruff on api.py, pytest test_app.py (13 passed). Browser suite in headless Chrome: new command-helper block passes; the suite then stops at the existing Health assertion `.health-issues li` count 4 (got 5), which fails identically on `48732d3` without these changes (the expiring Lab connector certificate adds an issue). With that one assertion skipped the whole suite passed. Commands checked against vendor references (SONiC Command-Reference.md, Arista environment commands, AOS-CX CLI bank, Dell OS10 KBs, Cisco references); not run on hardware.
+- Next — Update the Health issue count in tests/browser.cjs to 5 (or exclude the certificate issue) on `claude/codex-continue`. Hardware spot checks of the OS10, AOS-S and AOS-CX entries.
+- Watch — Commands are reference text in commands.js; keep the vendor notes there in step with release changes. EOS log filtering uses `| include` because a line-count option was not confirmed in Arista docs.
+
 ## 2026-12-16 · Claude · Fix MSI upgrades that left the site service unable to start, and warn on hub certificate expiry
 
 - Branch `claude/codex-continue` · base `d754361` · covers `440ec7f`, `3cd04cb`, `92c19bf`, `4292d5c`, `78cb21a`, `28bb5b3` and the commit adding this entry. Windows workflow run on `28bb5b3`: `verify` and `upgrade` both passed.

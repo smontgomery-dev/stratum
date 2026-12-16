@@ -524,6 +524,19 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#metrics svg').count(),0);
     assert.equal(await page.locator('#metrics .metric').count(),4);
     await shot('overview');
+    // The command helper opens on the most common platform in scope and fills values into every command.
+    await page.click('nav [data-page=commands]');
+    await page.waitForSelector('.cmd-page');
+    assert.equal(await page.inputValue('#cmd-platform'),'nxos');
+    await page.fill('[data-slot=interface]','Ethernet1/7');
+    await page.fill('#cmd-search','trunk');
+    assert.match(await page.innerText('[data-task=trunkadd]'),/interface Ethernet1\/7\s+switchport trunk allowed vlan add <vlan id>/);
+    await page.selectOption('#cmd-platform','junos');
+    assert.match(await page.evaluate(()=>location.hash),/#\/commands\?.*platform=junos/);
+    assert.match(await page.innerText('[data-task=trunkadd]'),/set interfaces Ethernet1\/7 unit 0 family ethernet-switching vlan members <vlan id>/);
+    await page.fill('#cmd-search','');
+    await shot('commands');
+    await page.click('nav [data-page=dashboard]');
     await page.click('#choose-org');
     assert.equal(await page.locator('#scope-results button').count(),3);
     assert(await page.isHidden('#scope-directory'));

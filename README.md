@@ -130,6 +130,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     ruff check .
     mypy --ignore-missing-imports --check-untyped-defs api.py db.py drivers.py poll.py tenancy.py wireless.py vpc.py vpc_worker.py routing.py gateway.py connection_checks.py connectors.py connector_link.py connector_hub.py connector.py connector_lab.py remote_results.py migrate_database.py
     node --check workflows.js
+    node --check commands.js
     node --check enroll.js
     node --check network.js
     node --check switch.js

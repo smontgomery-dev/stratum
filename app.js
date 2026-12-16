@@ -46,7 +46,9 @@ const icons = {
   chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4',
   archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
-  list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01'
+  list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  guide: 'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zm0 15a2 2 0 0 0 2 2h13v-4M8 7l2 2-2 2m4 0h3'
 };
 function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
@@ -58,14 +60,14 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
+const titles = {commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Sites',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'People and access'};
 const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',aoscx:'HPE Aruba AOS-CX',aoss:'HPE Aruba AOS-S',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
 const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
 const directoryPages = ['organizations','locations','members'];
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
 // return to the same view. The hash leaves relative asset and API paths intact behind a proxy prefix.
-const routeKeys = ['org','site','q','state','sort','dir','device','port','wall'];
+const routeKeys = ['org','site','q','state','sort','dir','device','port','wall','platform'];
 function readRoute() {
   const [path,query=''] = location.hash.replace(/^#\/?/,'').split('?');
   const params = new URLSearchParams(query);
@@ -583,7 +585,8 @@ function routeHash() {
   const open = $('detail').open && selected;
   const values = {wall:page==='noc' && $('shell').classList.contains('wall')?'1':'',org:tenant,site:$('site').disabled ? '' : $('site').value,q:$('search').value.trim(),
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
-    device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : ''};
+    device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
+    platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
   if (Object.hasOwn(operationsPages,page) || ['routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
@@ -942,6 +945,9 @@ async function inspect(id,requested) {
   $('switch-actions').hidden=isController(d);
   $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
+  // Everyone who can see a switch can read its command guide. It changes nothing.
+  $('switch-commands').hidden=!commandHelper.supports(d.platform);
+  $('switch-commands').onclick=()=>commandHelper.open(d.platform);
   $('switch-config').onclick=()=>configureSwitch(d,$('ports')?.dataset.selected);
   $('terminal-dock').hidden=isController(d) || $('switch-console').hidden;
   $('terminal-host').textContent=d.address+' · SSH';

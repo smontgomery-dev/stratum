@@ -307,6 +307,8 @@ async function openConsole(d,plan=[]) {
     term.dispose();
     $('terminal').replaceChildren();
     $('terminal-commands').textContent='';
+    helper(false);
+    $('terminal-help').onclick=null;
     $('terminal-step').onclick=$('terminal-size').onclick=$('terminal-copy').onclick=$('terminal-clear').onclick=button.onclick=$('terminal-close').onclick=null;
   };
   const reveal=lines=>{
@@ -325,6 +327,23 @@ async function openConsole(d,plan=[]) {
     if (ready) term.focus();
     else if (!button.disabled) button.focus({preventScroll:true});
   };
+  // The command helper types one line at a time and never sends Enter, so the user reads it on the prompt first.
+  const helper=open=>{
+    $('terminal-helper').hidden=!open;
+    $('terminal-help').setAttribute('aria-expanded',String(open));
+    if (!open) return $('terminal-helper').replaceChildren();
+    commandHelper.terminal($('terminal-helper'),d.platform,{
+      type:(line,changes)=>{
+        if (!ready) return note('Connect before typing a command.');
+        if (changes && access!=='configure') return note('This session is for observation. A configure grant is required for configuration commands.');
+        term.paste(line);
+        term.focus();
+      }
+    });
+    resize();
+  };
+  $('terminal-help').hidden=!commandHelper.supports(d.platform);
+  $('terminal-help').onclick=()=>{helper($('terminal-helper').hidden);resize()};
   activeTerminal={dispose,reveal};
   $('terminal-close').onclick=()=>{
     dispose();

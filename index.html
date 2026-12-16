@@ -24,6 +24,7 @@
   <script defer src="./settings.js"></script>
   <link rel="stylesheet" href="./workflows.css">
   <script defer src="./workflows.js"></script>
+  <script defer src="./commands.js"></script>
 </head>
 <body>
   <div id="access">
@@ -111,6 +112,7 @@
           <h3>Operations</h3>
           <button data-page="wizards" title="Wizards"><i data-icon="wand"></i><span>Wizards</span><small id="guard-count" hidden></small></button>
           <button data-page="firmware" title="Firmware"><i data-icon="chip"></i><span>Firmware</span></button>
+          <button data-page="commands" title="Command helper"><i data-icon="guide"></i><span>Command helper</span></button>
           <details class="nav-more" data-more="ops">
             <summary title="More operations pages"><i data-icon="dots"></i><span>More</span><i data-icon="down"></i></summary>
             <button class="admin" data-page="backups" title="Config backups"><i data-icon="archive"></i><span>Config backups</span></button>
@@ -438,6 +440,7 @@
       <p id="schedule"></p>
       <div id="switch-actions" hidden>
         <button id="switch-routes"><i data-icon="routing"></i>Routing</button>
+        <button id="switch-commands" title="Common commands for this platform"><i data-icon="guide"></i>Commands</button>
         <button id="switch-config"><i data-icon="configure"></i>Configure</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
@@ -459,7 +462,9 @@
           <div id="terminal-notice" role="status"></div>
           <details id="terminal-plan" hidden><summary>Reviewed configuration</summary><pre id="terminal-commands"></pre></details>
           <div id="terminal"></div>
+          <section id="terminal-helper" class="cmd-terminal" aria-label="Command helper" hidden></section>
           <div class="actions">
+            <button id="terminal-help" aria-controls="terminal-helper" aria-expanded="false" title="Common commands for this platform"><i data-icon="guide"></i>Commands</button>
             <button id="terminal-step" title="Type one command without pressing Enter">Type next line</button>
             <button id="terminal-clear">Clear</button>
             <button id="terminal-copy">Copy selection</button>
