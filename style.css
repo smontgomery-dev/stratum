@@ -1838,3 +1838,11 @@ button.talker-where span {max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #log-settings .settings-form p {grid-column:1/-1;margin:0;color:var(--muted);font-size:12.5px}
 #log-settings label.inline {display:flex;flex-direction:row;align-items:center;gap:10px;grid-column:1/-1;color:var(--text)}
 #log-settings label.inline input {width:auto;margin:0}
+/* Recommendations (recommendations.js) */
+#rec-filter {margin:18px 0 12px}
+.ops details[data-finding] {margin-bottom:10px}
+.ops details[data-finding] .settings-facts {margin:12px 0}
+.ops .ai-site {padding:12px 0;border-top:1px solid var(--line)}
+.ops .ai-report h3 {margin:18px 0 6px;font-size:15px}
+.ops .ai-report p,.ops .ai-report li {line-height:1.6}
+.ops textarea {background:#0f1217;color:var(--text);border:1px solid #343a45;border-radius:8px;padding:10px;font:inherit;resize:vertical}

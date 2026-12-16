@@ -300,6 +300,38 @@ window.demoTerminal=function(term,d) {
         return [d.id,{stamp:d.latest.stamp,entries}];
       }));
     }
+    // Simulated findings for the Recommendations page (rules from recommendations.py).
+    if (route==='recommendations') {
+      const params=new URLSearchParams(query);
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>!params.get('site')||params.get('site')===d.site);
+      const sites=[...new Set(rows.map(d=>d.site))];
+      const pick=(name)=>rows.find(d=>d.name===name)||rows[0];
+      const make=(rule,category,severity,title,criterion,d,subject,evidence,action,page)=>({id:rule+'-'+(d?.id||'')+subject,rule,category,severity,title,criterion,
+        site:d?.site||'',device:d?.id||null,device_name:d?.name||null,platform:d?.platform||null,subject,evidence:evidence.map(([label,value])=>({label,value})),action,page});
+      const all=rows.length ? [
+        make('link_down_open','availability','critical','Infrastructure link down','An open link-down issue on a switch-to-switch, router or AP link.',pick('dc1-spine-02'),'Ethernet1/2',[['Port','Ethernet1/2'],['Down for (minutes)',40]],'Restore the link: check optics, cabling and the far end. Until then the path has no redundancy.','monitoring'),
+        make('lifecycle_security_ended','lifecycle','high','Release has no security support','The running release train is past the vendor\'s end of security support.',rows.find(d=>d.platform==='nxos'&&d.latest.release==='9.3(8)')||rows[0],'',[['Release','9.3(8)'],['Train','9.3'],['End of maintenance','2024-01-10'],['End of security support','2025-04-10'],['Source','https://www.cisco.com/c/en/us/products/collateral/switches/nexus-9000-series-switches/nexus-3000-9000-releases-9-3x-eol.html']],'Move to a supported recommended release for the model and set it as the organization\'s firmware target.','firmware'),
+        make('single_uplink','redundancy','high','Single uplink','A switch with exactly one connected infrastructure link that is not an aggregate.',rows.find(d=>d.platform==='iosxe')||rows[0],'Te1/1/1',[['Uplink','Te1/1/1'],['Neighbor','dist-1'],['Speed','10G']],'Add a second uplink, ideally to a second upstream switch, and bundle the links (LACP or MLAG/vPC).','wizards'),
+        make('port_flapping','stability','high','Recurring port flaps','A port flap open now, or two or more flap episodes on one port in 7 days.',rows[1]||rows[0],'Gi1/0/7',[['Subject','Gi1/0/7'],['Episodes (7 days)',3],['State changes',14],['Active now','no']],'Replace the cable or optic, check the far-end NIC, and look for power-saving features on the host.','monitoring'),
+        make('err_disabled','stability','medium','Ports error-disabled','One or more ports error-disabled now.',rows[0],'',[['Ports',1],['Examples','Ethernet1/36']],'Find the cause (BPDU guard, port security, storm control), fix it, then bounce the port.','interfaces'),
+        make('firmware_mixed','lifecycle','low','Mixed releases on the same model','Devices of the same platform and model run different releases.',null,'nxos/N9K-C93180YC-FX',[['Model','N9K-C93180YC-FX'],['Releases','10.3(4) (3), 9.3(8) (1)']],'Standardize on one release per model and set it as the firmware target.','firmware'),
+        make('no_syslog','visibility','low','Device not sending syslog','The site has a syslog receiver but the device sent nothing in 7 days.',rows[2]||rows[0],'',[['Messages (7 days)',0]],'Run the switch setup wizard to point syslog and SNMPv3 traps at the site connector.','wizards')
+      ] : [];
+      const weight={critical:20,high:8,medium:3,low:1};
+      const score=list=>{const v=Math.max(0,100-list.reduce((n,x)=>n+weight[x.severity],0));return {score:v,grade:v>=90?'A':v>=75?'B':v>=50?'C':'D'}};
+      const counts=list=>Object.fromEntries(['critical','high','medium','low'].map(k=>[k,list.filter(x=>x.severity===k).length]));
+      return {generated:Math.floor(Date.now()/1000),criteria_version:'1',lifecycle_reviewed:'2026-12-16',window_days:7,site:params.get('site')||'',
+        overall:{...score(all),devices:rows.length,counts:counts(all)},
+        sites:Object.fromEntries(sites.map(s=>{const mine=all.filter(x=>x.site===s);return [s,{...score(mine),devices:rows.filter(d=>d.site===s).length,counts:counts(mine)}]})),
+        categories:{availability:'Availability',redundancy:'Redundancy',stability:'Stability',capacity:'Capacity',lifecycle:'Software lifecycle',security:'Security posture',configuration:'Configuration and drift',visibility:'Monitoring coverage',wireless:'Wireless'},
+        findings:all};
+    }
+    if (route==='recommendations/ai') {
+      const sites=[...new Set(window.previewData('inventory',tenant).devices.map(d=>d.site))];
+      return {connection:{url:'http://10.20.0.5:3000',api:'openwebui',model:'llama3.1:70b',has_key:true,has_ca:false,timeout:300,updated:0,actor:'admin'},
+        can_connect:true,sites:sites.map((s,i)=>({site:s,enabled:i===0,schedule:i===0?'weekly':'off',hour:6,weekday:0,configs:false,due:i===0?Math.floor(Date.now()/1000)+86400*3:null}))};
+    }
+    if (route==='recommendations/ai/reviews') return {reports:[]};
     // Simulated issues and traffic for the Monitoring page.
     if (route==='issues' || route==='talkers' || route.startsWith('issues/')) {
       const params=new URLSearchParams(query);

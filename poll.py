@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from cryptography.fernet import InvalidToken
 from sqlalchemy import text
 
+import ai_review
 import alerts
 import backups
 import config_reader
@@ -18,7 +19,9 @@ import issues
 import talkers
 import unifi_members
 from db import engine, init, installation_key, now, run, vault
-from drivers import DRIVERS as DRIVERS  # noqa: PLC0414 - public registry shared with the site monitor
+from drivers import (
+    DRIVERS as DRIVERS,  # noqa: PLC0414 - public registry shared with the site monitor
+)
 from drivers import Monitor, observe
 
 
@@ -314,12 +317,25 @@ async def worker():
         await asyncio.sleep(3)
 
 
+async def ai_worker():
+    """Scheduled AI reviews (ai_review.py). Off unless a site enabled a schedule."""
+    while True:
+        try:
+            await asyncio.to_thread(ai_review.run_due)
+        except Exception:
+            logging.getLogger(__name__).exception("Scheduled AI review failed.")
+        await asyncio.sleep(60)
+
+
 async def main():
     events.setup("worker")
     init()
     events.emit("system.started")
     await asyncio.gather(
-        alerts.worker(), connection_checks.worker(), *(worker() for _ in range(4))
+        alerts.worker(),
+        connection_checks.worker(),
+        ai_worker(),
+        *(worker() for _ in range(4)),
     )
 
 
