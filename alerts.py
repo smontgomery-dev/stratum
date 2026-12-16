@@ -1,0 +1,298 @@
+"""Tenant and site scoped transition alerts with an at-least-once outbox."""
+
+import asyncio
+import json
+import logging
+import os
+import smtplib
+import ssl
+import uuid
+from email.message import EmailMessage
+from typing import Literal
+
+import httpx
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+import db
+from connectors import OFFLINE_SECONDS
+from db import now, run
+from tenancy import audit, require_admin, scope
+
+
+class Rule(BaseModel):
+    site: str
+    kind: Literal["device", "port", "connector", "config"]
+    channels: set[Literal["email", "webhook", "teams"]] = Field(max_length=3)
+
+
+def save(user, data):
+    require_admin(user)
+    with db.engine.begin() as c:
+        if not run(
+            c,
+            "SELECT 1 FROM sites WHERE tenant=:tenant AND name=:s AND (:scope='' OR name=:scope)",
+            s=data.site,
+            **scope(user),
+        ).first():
+            raise HTTPException(404, "Site unavailable")
+        key = {"t": user["tenant"], "s": data.site, "k": data.kind}
+        run(
+            c,
+            """INSERT INTO alert_rules VALUES(:t,:s,:k,:channels,'{}',0)
+        ON CONFLICT(tenant,site,kind) DO UPDATE SET channels=:channels,due=0""",
+            channels=json.dumps(sorted(data.channels)),
+            **key,
+        )
+        for channel in {"email", "webhook", "teams"} - data.channels:
+            run(
+                c,
+                "UPDATE alert_events SET outcome='cancelled' WHERE tenant=:t AND site=:s AND kind=:k AND channel=:ch AND outcome='queued'",
+                ch=channel,
+                **key,
+            )
+        audit(c, user, "Alert rule", data.kind, data.site)
+    return {"saved": True}
+
+
+def dashboard(user):
+    require_admin(user)
+    with db.engine.connect() as c:
+        rules = run(
+            c,
+            "SELECT site,kind,channels FROM alert_rules WHERE tenant=:tenant AND (:scope='' OR site=:scope)",
+            **scope(user),
+        )
+        events = run(
+            c,
+            "SELECT site,kind,stamp,message,channel,outcome,attempts FROM alert_events WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY stamp DESC LIMIT 100",
+            **scope(user),
+        )
+        return {
+            "rules": [dict(r._mapping, channels=json.loads(r.channels)) for r in rules],
+            "events": [dict(e._mapping) for e in events],
+        }
+
+
+def emit(c, t, s, k, channels, message):
+    for channel in channels:
+        run(
+            c,
+            "INSERT INTO alert_events VALUES(:i,:t,:s,:k,:n,:m,:ch,'queued',0,0)",
+            i=uuid.uuid4().hex,
+            t=t,
+            s=s,
+            k=k,
+            n=now(),
+            m=message,
+            ch=channel,
+        )
+
+
+def config_changed(c, device):
+    row = run(
+        c,
+        """SELECT r.tenant,r.site,r.channels,d.name FROM devices d JOIN alert_rules r
+    ON d.tenant=r.tenant AND d.site=r.site WHERE d.id=:i AND r.kind='config'""",
+        i=device,
+    ).first()
+    if row:
+        emit(
+            c,
+            row.tenant,
+            row.site,
+            "config",
+            json.loads(row.channels),
+            row.name + " · configuration changed",
+        )
+
+
+def evaluate():
+    with db.engine.begin() as c:
+        stamp = now()
+        due = run(
+            c,
+            """UPDATE alert_rules SET due=:n WHERE due<=:t AND kind<>'config' AND channels<>'[]'
+        RETURNING tenant,site,kind,channels,snapshot""",
+            t=stamp,
+            n=stamp + 15,
+        ).all()
+        for t, s, k, channels, snapshot in due:
+            old = json.loads(snapshot)
+            state = {}
+
+            def visit(
+                key,
+                label,
+                down,
+                *,
+                kind=k,
+                tenant=t,
+                site=s,
+                previous=old,
+                current=state,
+                destinations=channels,
+            ):
+                current[key] = down
+                if previous.get(key, False) != down and (
+                    key in previous or kind != "port"
+                ):
+                    emit(
+                        c,
+                        tenant,
+                        site,
+                        kind,
+                        json.loads(destinations),
+                        label + (" · down" if down else " · recovered"),
+                    )
+
+            if k == "connector":
+                for r in run(
+                    c,
+                    "SELECT id,name,last_seen,session_id FROM site_connectors WHERE tenant=:t AND site=:s AND revoked IS NULL AND last_seen IS NOT NULL",
+                    t=t,
+                    s=s,
+                ):
+                    visit(
+                        r.id,
+                        r.name,
+                        not r.session_id or r.last_seen <= stamp - OFFLINE_SECONDS,
+                    )
+            else:
+                for r in run(
+                    c,
+                    "SELECT id,name,due,latest FROM devices WHERE tenant=:t AND site=:s",
+                    t=t,
+                    s=s,
+                ):
+                    d = json.loads(r.latest or "{}")
+                    if not d:
+                        continue
+                    down = d.get("status") == "error" or bool(
+                        r.due and stamp > r.due + 60
+                    )
+                    if k == "device":
+                        visit(r.id, r.name, down)
+                    elif down or not d.get("ports"):
+                        state.update(
+                            {
+                                key: v
+                                for key, v in old.items()
+                                if key.startswith(r.id + "/")
+                            }
+                        )
+                    else:
+                        for p in d["ports"]:
+                            if p.get("state") in (
+                                "up",
+                                "connected",
+                                "notconnect",
+                                "notconnected",
+                                "down",
+                                "err-disabled",
+                                "error",
+                            ):
+                                visit(
+                                    r.id + "/" + p["port"],
+                                    r.name + " · " + p["port"],
+                                    p["state"] not in ("up", "connected"),
+                                )
+            run(
+                c,
+                "UPDATE alert_rules SET snapshot=:v WHERE tenant=:t AND site=:s AND kind=:k",
+                v=json.dumps(state),
+                t=t,
+                s=s,
+                k=k,
+            )
+
+
+def mail(settings, message):
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = (
+        settings["from"],
+        settings["to"],
+        "Stratum network alert",
+    )
+    msg.set_content(message)
+    with smtplib.SMTP(
+        settings["host"], int(settings.get("port", 587)), timeout=8
+    ) as smtp:
+        smtp.starttls(context=ssl.create_default_context())
+        if settings.get("user"):
+            smtp.login(settings["user"], settings["password"])
+        smtp.send_message(msg)
+
+
+async def dispatch(transport=None):
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """UPDATE alert_events SET attempts=attempts+1,due=:lease WHERE id=(
+        SELECT id FROM alert_events WHERE outcome='queued' AND due<=:n ORDER BY stamp LIMIT 1)
+        AND outcome='queued' AND due<=:n RETURNING *""",
+            n=now(),
+            lease=now() + 90,
+        ).first()
+    if not row:
+        return False
+    outcome = "sent"
+    try:
+        destination = json.loads(os.getenv("STRATUM_ALERT_ROUTES", "{}"))[row.tenant][
+            row.site
+        ][row.channel]
+        message = f"Stratum · {row.site} · {row.kind} · {row.message}"
+        if row.channel == "email":
+            await asyncio.to_thread(mail, destination, message)
+        else:
+            url = httpx.URL(destination)
+            if url.scheme != "https" or not url.host or url.userinfo:
+                raise ValueError()
+            payload = {"id": row.id, "text": message, "stamp": row.stamp}
+            if row.channel == "teams":
+                payload = {
+                    "type": "message",
+                    "attachments": [
+                        {
+                            "contentType": "application/vnd.microsoft.card.adaptive",
+                            "content": {
+                                "type": "AdaptiveCard",
+                                "version": "1.2",
+                                "body": [
+                                    {"type": "TextBlock", "text": message, "wrap": True}
+                                ],
+                            },
+                        }
+                    ],
+                }
+            # Avoid the client's INFO request log, which contains the webhook URL.
+            async with transport or httpx.AsyncHTTPTransport(trust_env=False) as sender:
+                request = httpx.Request("POST", url, json=payload)
+                async with asyncio.timeout(10):
+                    response = await sender.handle_async_request(request)
+                    await response.aclose()
+                    if not response.is_success:
+                        raise ValueError()
+    except Exception:  # noqa: BLE001 - never log URLs, tokens or SMTP diagnostics
+        outcome = "failed" if row.attempts >= 5 else "queued"
+    with db.engine.begin() as c:
+        run(
+            c,
+            "UPDATE alert_events SET outcome=:o,due=:n WHERE id=:i AND attempts=:a AND outcome='queued'",
+            o=outcome,
+            n=now() + 30 * 2 ** min(row.attempts, 6),
+            i=row.id,
+            a=row.attempts,
+        )
+    return True
+
+
+async def worker():
+    while True:
+        try:
+            await asyncio.to_thread(evaluate)
+            if await dispatch():
+                continue
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).error("Alert evaluation unavailable")
+        await asyncio.sleep(5)

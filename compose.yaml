@@ -32,6 +32,7 @@ services:
     environment:
       <<: *common
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
+      STRATUM_ALERT_ROUTES: ${STRATUM_ALERT_ROUTES:-}
       STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
       DEVICE_CA: ${DEVICE_CA:-}
     volumes: ["data:/state", "./trust:/trust:ro"]

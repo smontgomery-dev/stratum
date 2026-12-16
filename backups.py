@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+import alerts
 import db
 from config_reader import sanitize
 from db import now, run, vault
@@ -94,6 +95,8 @@ def record(c, uid, release, text, t):
                 r=release,
             )
             outcome = "changed" if previous else "baseline"
+            if previous:
+                alerts.config_changed(c, uid)
     run(
         c,
         "UPDATE backup_jobs SET checked=:t,outcome=:o,due=:n WHERE device=:i",

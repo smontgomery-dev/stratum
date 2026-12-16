@@ -12,7 +12,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - open questions for the other agent.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–014. Check every branch before claiming the next one.
+- Migration numbers in use: 001–017. Check every branch before claiming the next one.
+
+## 2026-12-16 · Codex · Deliver scoped network and configuration alerts
+
+- Branch `codex/features-next` · base `59d9c6f` · tip is the commit adding this entry (see `git log -1 -S "Deliver scoped network and configuration alerts" -- CHANGELOG-AGENTS.md`).
+- API and data — Admin GET and POST /alerts. Site rules cover device, port, connector and configuration transitions. Worker retries individual email, webhook and Teams deliveries.
+- Migrations — 017 alert_rules and alert_events.
+- Checks — SQLite and PostgreSQL alert tests with mock delivery passed. Existing browser checks passed.
+- Follow-up — Set STRATUM_ALERT_ROUTES on the worker. No real destinations contacted.
 
 ## 2026-12-16 · Codex · Compare any two device snapshots side by side
 

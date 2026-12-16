@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
+import alerts
 import backups
 import connection_checks
 import connectors
@@ -977,3 +978,13 @@ def read_version(uid: str, vid: str, user: ScopedUser):
 @app.get("/devices/{uid}/comparison")
 def compare_versions(uid: str, left: str, right: str, user: ScopedUser):
     return backups.compare(user, uid, left, right)
+
+
+@app.get("/alerts")
+def alert_dashboard(user: ScopedUser):
+    return alerts.dashboard(user)
+
+
+@app.post("/alerts")
+def change_alerts(data: alerts.Rule, user: ScopedUser):
+    return alerts.save(user, data)

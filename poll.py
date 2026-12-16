@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from cryptography.fernet import InvalidToken
 from sqlalchemy import text
 
+import alerts
 import backups
 import config_reader
 import connection_checks
@@ -222,7 +223,9 @@ async def worker():
 
 async def main():
     init()
-    await asyncio.gather(connection_checks.worker(), *(worker() for _ in range(4)))
+    await asyncio.gather(
+        alerts.worker(), connection_checks.worker(), *(worker() for _ in range(4))
+    )
 
 
 if __name__ == "__main__":

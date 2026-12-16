@@ -17,3 +17,13 @@ Versions contain normalized configuration lines or sorted model paths. They are 
 - [OS10 RESTCONF](https://dl.dell.com/topicspdf/dell-emc-smartfabric-os10_Users-Guide16_en-us.pdf#page=576) 10.5 and [SONiC management framework](https://github.com/sonic-net/SONiC/blob/master/doc/mgmt/Management%20Framework.md?plain=1) 202405 use the [RESTCONF config filter](https://tools.ietf.org/html/rfc8040#section-4.8.1). Coverage depends on the models exposed by the image and the account.
 
 These are fixture targets. Vendor references describe the underlying reads, not validation of every build or model. Verify model coverage on a disposable lab image before enabling a schedule. No raw HTTP responses are persisted.
+
+## Alert routes
+
+Set STRATUM_ALERT_ROUTES on the polling worker via a secret. The JSON keys are organization ID and exact site name. Update routes after site renames. Example with reserved addresses
+
+```json
+{"default":{"Test lab":{"webhook":"https://hooks.example.invalid/events","teams":"https://teams.example.invalid/flow","email":{"host":"smtp.example.invalid","port":587,"from":"ops@example.invalid","to":"noc@example.invalid"}}}}
+```
+
+Email requires STARTTLS. Add user and password to the email object for authenticated SMTP. Teams uses an Adaptive Card workflow. Keep HTTP client debug logging disabled. Only enable channels provisioned for that site. Missing destinations retry up to five attempts. Webhooks can deduplicate by event ID. Disabling a channel cancels queued deliveries. A port must first be observed up for a down transition. Config changes require scheduled backups.
