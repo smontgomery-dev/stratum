@@ -92,3 +92,107 @@ def test_wireless_and_site_onboarding(client):
     )
     assert any(s["name"] == "Branch" for s in client.get("/inventory").json()["sites"])
     assert client.post("/change-plans", json=site).status_code == 422
+
+
+def test_reference_wizards(client):
+    import wizard_reference as reference
+
+    login(client)
+    a = enroll(client)
+    b = enroll(client, "nxos", name="other", address="192.0.2.21")
+
+    def send(k, fields, members, **kw):
+        return client.post(
+            "/change-plans",
+            json=dict(site="sandbox", kind=k, fields=fields, members=members, **kw),
+        )
+
+    fabric = {
+        "stage": "New fabric",
+        "vlan": "100",
+        "vni": "10100",
+        "name": "users",
+        "asn": "65000",
+        "loopbacks": "10.255.0.0/24",
+        "peers": "10.255.255.1, 10.255.255.2",
+        "vrf": "TENANT",
+        "l3vni": "50000",
+        "l3vlan": "3000",
+        "gateway": "10.1.100.1/24",
+    }
+    plan = send("vxlan", fabric, {a: [], b: []}).json()
+    lab, other = plan["devices"]
+    # Reference plans never carry ChangeGuard lines.
+    assert lab["lines"] == [] and other["lines"] == []
+    assert "VTEP 10.255.0.1" in lab["after"] and "VTEP 10.255.0.2" in other["after"]
+    assert " member vni 10100 ingress-replication" in lab["reference"]
+    assert "fabric forwarding anycast-gateway-mac 0200.0000.0101" in other["reference"]
+    assert " member vni 50000 associate-vrf" in other["reference"]
+    assert any("Underlay first" in n for n in lab["notes"])
+    assert (
+        send("vxlan", fabric, {a: [], b: []}, approve=plan["digest"]).json()["state"]
+        == "rehearsed"
+    )
+    for bad in (
+        dict(fabric, vrf="", l3vni="", l3vlan=""),  # gateway without a VRF
+        dict(fabric, stage="Add segment"),  # peers only on a new fabric
+        dict(fabric, peers="10.255.0.2"),  # a VTEP cannot be its own overlay peer
+        dict(fabric, l3vni="10100"),
+        dict(fabric, asn="4200000000", vni="70000"),
+        dict(fabric, loopbacks="10.255.0.0/32"),
+    ):
+        assert send("vxlan", bad, {a: [], b: []}).status_code == 422
+    segment = dict(fabric, stage="Add segment", peers="")
+    seg = send("vxlan", segment, {a: []}).json()["devices"][0]
+    assert "interface Loopback1" not in seg["reference"]
+
+    assert send("edge", {"guard": "Edge port only"}, {a: ["Gi2"]}).status_code == 422
+    edge = send("edge", {"guard": "BPDU guard and edge port"}, {a: ["Gi1"]}).json()
+    assert edge["devices"][0]["reference"] == [
+        "interface Gi1",
+        " spanning-tree portfast",
+        " spanning-tree bpduguard enable",
+    ]
+
+    route = {
+        "prefix": "10.40.0.0/16",
+        "nexthop": "192.0.2.254",
+        "vrf": "",
+        "label": "branch",
+    }
+    plan = send("static", route, {a: [], b: []}).json()
+    assert plan["devices"][0]["reference"] == [
+        "ip route 10.40.0.0 255.255.0.0 192.0.2.254 name branch"
+    ]
+    assert plan["devices"][1]["reference"] == [
+        "ip route 10.40.0.0/16 192.0.2.254 name branch"
+    ]
+    assert send("static", dict(route, nexthop="10.40.1.1"), {a: []}).status_code == 422
+
+    mgmt = {
+        "ntp": "192.0.2.123,192.0.2.124",
+        "syslog": "192.0.2.50",
+        "vrf": "management",
+    }
+    plan = send("management", mgmt, {b: []}).json()
+    assert plan["devices"][0]["reference"] == [
+        "ntp server 192.0.2.123 use-vrf management",
+        "ntp server 192.0.2.124 use-vrf management",
+        "logging server 192.0.2.50 6 use-vrf management",
+    ]
+    assert send("management", dict(mgmt, ntp=""), {b: []}).status_code == 422
+
+    # Every platform answers: configuration where it runs EVPN, a reason where it does not.
+    p = reference.vxlan_intent(fabric, 1)
+    for platform in ("nxos", "eos", "iosxe", "junos", "os10", "aoscx", "sonic"):
+        lines, _notes = reference.vxlan(platform, p, 0)
+        assert lines and all(line.isprintable() for line in lines), platform
+        assert "10100" in "\n".join(lines), platform
+    for platform in ("ios", "aoss", "unifi-device"):
+        assert reference.vxlan(platform, p, 0)[0] == []
+    for platform in ("iosxe", "ios", "nxos", "eos", "os10", "aoscx", "aoss", "junos"):
+        assert reference.edge(platform, ["1/1/1"], "BPDU guard and edge port")[0]
+        assert reference.static(platform, reference.route_intent(dict(route, vrf="")))[
+            0
+        ]
+        assert reference.management(platform, reference.management_intent(mgmt))[0]

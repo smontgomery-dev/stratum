@@ -56,6 +56,7 @@ const commandHelper=(()=>{
     {id:'arp',cat:'layer3',title:'ARP table',words:'arp ip to mac neighbor'},
     {id:'routes',cat:'layer3',title:'Routing table',words:'route rib fib gateway default'},
     {id:'svi',cat:'layer3',title:'Add a VLAN interface (SVI)',words:'svi irb vlan interface gateway ip address routed',change:true},
+    {id:'evpn',cat:'layer3',title:'VXLAN and EVPN status',words:'vxlan evpn vni vtep nve overlay fabric l2vpn bgp remote peers'},
     {id:'ping',cat:'layer3',title:'Ping and traceroute',words:'ping traceroute reachability test path'},
     {id:'save',cat:'system',title:'Save the configuration',words:'save write memory copy run start commit persist',save:true},
     {id:'firmware',cat:'system',title:'Images and boot settings',words:'firmware image boot upgrade flash storage'}
@@ -98,7 +99,7 @@ const commandHelper=(()=>{
       examples:{interface:'GigabitEthernet1/0/10',member1:'TenGigabitEthernet1/1/1',member2:'TenGigabitEthernet1/1/2',mac:'0050.56ab.cdef',lag:'10'},
       mode:'Configuration commands start in privileged EXEC (#). configure terminal enters configuration mode and end leaves it.',
       docs:['Catalyst 9300 command references','https://www.cisco.com/c/en/us/support/switches/catalyst-9300-series-switches/products-command-reference-list.html'],
-      tasks:ciscoBase
+      tasks:{...ciscoBase,evpn:{lines:['show nve peers','show nve vni','show l2vpn evpn evi detail','show bgp l2vpn evpn summary'],note:'Catalyst 9000 switches run BGP EVPN VXLAN on Network Advantage licensing.'}}
     },
     ios:{
       examples:{interface:'GigabitEthernet1/0/10',member1:'GigabitEthernet1/0/47',member2:'GigabitEthernet1/0/48',mac:'0050.56ab.cdef',lag:'10'},
@@ -107,7 +108,8 @@ const commandHelper=(()=>{
       tasks:{...ciscoBase,
         environment:{lines:['show environment all'],note:'Some older models only accept show env all or show environment.'},
         interface:{lines:['show interfaces {interface}','show interfaces {interface} counters errors']},
-        firmware:{lines:['show version','show boot','dir flash:'],note:'Classic IOS boots a .bin image named in show boot.'}}
+        firmware:{lines:['show version','show boot','dir flash:'],note:'Classic IOS boots a .bin image named in show boot.'},
+        evpn:{none:'Classic IOS does not run VXLAN EVPN.'}}
     },
     nxos:{
       examples:{interface:'Ethernet1/10',member1:'Ethernet1/47',member2:'Ethernet1/48',mac:'0050.56ab.cdef',lag:'10'},
@@ -141,6 +143,7 @@ const commandHelper=(()=>{
         routes:{lines:['show ip route vrf all','show ip route {target}']},
         svi:{lines:['configure terminal','feature interface-vlan','interface Vlan{vlan}',' ip address {ip}/{prefix}',' no shutdown','end']},
         ping:{lines:['ping {target}','traceroute {target}'],note:'Add vrf management to test from the management port.'},
+        evpn:{lines:['show nve peers','show nve vni','show bgp l2vpn evpn summary','show l2route evpn mac all'],note:'A VNI in state Down usually means the VLAN or nve member is missing on this switch.'},
         save:{lines:['copy running-config startup-config']},
         firmware:{lines:['show version','show boot','dir bootflash:'],note:'Plan upgrades from the Firmware page so they run as reviewed rehearsals.'}
       }
@@ -177,6 +180,7 @@ const commandHelper=(()=>{
         routes:{lines:['show ip route','show ip route {target}']},
         svi:{lines:['configure','interface Vlan{vlan}','   ip address {ip}/{prefix}','   no shutdown','end'],note:'Routing between VLANs also needs ip routing in global configuration.'},
         ping:{lines:['ping {target}','traceroute {target}'],note:'Add vrf MGMT, or the VRF your management port uses, to test from that VRF.'},
+        evpn:{lines:['show vxlan vtep','show vxlan vni','show bgp evpn summary','show vxlan address-table']},
         save:{lines:['copy running-config startup-config'],note:'write memory does the same.'},
         firmware:{lines:['show version','show boot-config','dir flash:']}
       }
@@ -213,6 +217,7 @@ const commandHelper=(()=>{
         routes:{lines:['show route','show route {target}']},
         svi:{lines:['configure','set interfaces irb unit {vlan} family inet address {ip}/{prefix}','set vlans {name} l3-interface irb.{vlan}','commit check','commit'],note:'Using the VLAN ID as the irb unit number keeps them easy to match.'},
         ping:{lines:['ping {target} count 5','traceroute {target}'],note:'Add routing-instance mgmt_junos to test from the management port.'},
+        evpn:{lines:['show ethernet-switching vxlan-tunnel-end-point remote','show evpn database','show bgp summary'],note:'Remote VTEPs appear once EVPN routes arrive from the overlay peers.'},
         save:{lines:['commit check','commit confirmed 5','commit','rollback 1'],note:'commit saves and applies. commit confirmed rolls back after 5 minutes unless confirmed. rollback 1 loads the previous commit and needs another commit to apply it.'},
         firmware:{lines:['show version','show system storage','show system snapshot media internal'],note:'Plan upgrades from the Firmware page so they run as reviewed rehearsals.'}
       }
@@ -249,6 +254,7 @@ const commandHelper=(()=>{
         routes:{lines:['show ip route','show ip route {target}']},
         svi:{lines:['configure terminal','interface vlan {vlan}',' ip address {ip}/{prefix}',' no shutdown','end']},
         ping:{lines:['ping {target}','traceroute {target}'],note:'Prefix with ip vrf management for the management port, for example ip vrf management ping {target}.'},
+        evpn:{lines:['show nve vxlan-vni','show nve remote-vtep','show evpn evi','show ip bgp l2vpn evpn summary']},
         save:{lines:['write memory'],note:'copy running-configuration startup-configuration does the same.'},
         firmware:{lines:['show version','show boot detail','show image status']}
       }
@@ -285,6 +291,7 @@ const commandHelper=(()=>{
         routes:{lines:['show ip route','show ip route {target}']},
         svi:{lines:['sudo config interface ip add Vlan{vlan} {ip}/{prefix}']},
         ping:{lines:['ping -c 5 {target}','traceroute {target}']},
+        evpn:{lines:['show vxlan tunnel','show vxlan vlanvnimap','show vxlan remotevtep','vtysh -c "show bgp l2vpn evpn summary"'],note:'The BGP view comes from FRR through vtysh.'},
         save:{lines:['sudo config save -y'],note:'Without it, changes are lost at the next reboot or config reload.'},
         firmware:{lines:['show version','sudo sonic-installer list']}
       }
@@ -321,6 +328,7 @@ const commandHelper=(()=>{
         routes:{lines:['show ip route','show ip route {target}']},
         svi:{lines:['configure terminal','interface vlan {vlan}',' ip address {ip}/{prefix}',' no shutdown','end']},
         ping:{lines:['ping {target}','traceroute {target}'],note:'Add vrf mgmt to test from the management port.'},
+        evpn:{lines:['show interface vxlan 1','show evpn evi','show bgp l2vpn evpn summary']},
         save:{lines:['write memory'],note:'copy running-config startup-config does the same.'},
         firmware:{lines:['show version','show images','show boot-history']}
       }
@@ -357,6 +365,7 @@ const commandHelper=(()=>{
         routes:{lines:['show ip route']},
         svi:{lines:['configure','vlan {vlan} ip address {ip}/{prefix}','exit'],note:'Routing between VLANs also needs ip routing.'},
         ping:{lines:['ping {target}','traceroute {target}']},
+        evpn:{none:'AOS-S does not run VXLAN EVPN. Carry the VLAN to it on a trunk from a VTEP.'},
         save:{lines:['write memory']},
         firmware:{lines:['show version','show flash']}
       }
@@ -393,6 +402,7 @@ const commandHelper=(()=>{
         routes:{ui:['Routing is on the UniFi gateway. Settings, Routing lists static routes.']},
         svi:{ui:['A Layer 3 UniFi switch: Settings, Networks, select the network, set Router to the switch and enter the gateway IP.']},
         ping:{ui:['UniFi Devices, select the device, Settings, Debug or Tools offers a ping test from that device.']},
+        evpn:{none:'UniFi switches do not run VXLAN EVPN.'},
         save:{ui:['Changes save and provision automatically when you Apply Changes.']},
         firmware:{ui:['UniFi Devices, select the switch. An Update badge shows when new firmware is available.']}
       }

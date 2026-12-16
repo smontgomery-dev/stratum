@@ -50,8 +50,14 @@ const startWorkflow=(()=>{
     firmware:['sync','Firmware upgrade','Sequence reboots and health checks by wave.'],
     restart:['power','Restart device','Plan a restart and the checks that confirm recovery.'],
     poe:['plug','PoE power-cycle','Power-cycle PoE ports to reboot access points, cameras or phones.'],
-    bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.']
+    bootstrap:['pin','New site','Create a site, pair a connector and review devices for adoption.'],
+    vxlan:['topology','VXLAN / EVPN','Stretch a VLAN over a routed fabric with a VNI, EVPN and an optional anycast gateway.'],
+    edge:['shield','Edge port protection','Mark access ports as edge ports and add BPDU guard against loops.'],
+    static:['routing','Static route','Add one route on several switches, in the global table or a VRF.'],
+    management:['sync','NTP and syslog','Point switches at the same time and log servers.']
   };
+  // These wizards plan and explain. The operator applies the configuration by hand.
+  const referenceKinds=['vxlan','edge','static','management'];
   for(const [kind,[glyph,title,summary]] of Object.entries(catalog)){
     const b=document.createElement('button');
     b.innerHTML=icon(glyph)+'<b>'+title+'</b><span>'+summary+'</span>';
@@ -59,10 +65,19 @@ const startWorkflow=(()=>{
     b.onclick=()=>start(kind);
     $('wizard-grid').append(b);
   }
+  // Copy a reference plan's configuration from the wizard or from Recent approvals.
+  for(const zone of [$('guide-form'),$('plan-history')])zone.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-copy-plan]');
+    if(!button)return;
+    const pre=button.parentElement.querySelector('pre');
+    try{await navigator.clipboard.writeText(pre.textContent);button.lastChild.textContent='Copied'}
+    catch{getSelection().selectAllChildren(pre);button.lastChild.textContent='Press Ctrl+C'}
+  });
   function diff(plan){
     return `<div class="vpc-risk">${esc(plan.risk)}</div>`+plan.devices.map(d=>{
       let commands='';
       const bgp=d.bgp;
+      if(d.reference)return `<article><b>${esc(d.name)} · ${esc(platforms[d.platform]||d.platform)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${d.reference.length?`<details open><summary>Configuration to apply by hand</summary><div class="cmd-code"><pre>${esc(d.reference.join('\n'))}</pre><button type="button" class="cmd-copy" data-copy-plan="${esc(d.id)}">${icon('copy')}Copy</button></div></details>`:''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}<span>Rollback · ${esc(d.rollback)}</span></article>`;
       if(d.lines?.length)commands=d.lines.join('\n');
       else if(plan.intent.kind==='neighbors'){
         const ports=plan.intent.members[d.id];
@@ -109,7 +124,7 @@ const startWorkflow=(()=>{
         const rows=devices.filter(d=>d.site===form.elements.site.value&&(kind==='firmware'||kind==='restart'||isController(d)===(kind==='wireless'))&&(!preset.platform||d.platform===preset.platform));
         $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
           `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
-          ${['profile','lacp','neighbors','vlan','poe'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='poe'?'PoE ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
+          ${['profile','lacp','neighbors','vlan','poe','edge'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='poe'?'PoE ports':kind==='edge'?'Access ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
       }
       if(kind==='routing'){
         const help=()=>{
@@ -141,7 +156,19 @@ const startWorkflow=(()=>{
         firmware:input('version','Target version')+input('batch','Devices per wave',null,'1'),
         bootstrap:input('location','Location',null,'',true)+input('networks','Site subnets · comma separated'),
         restart:input('reason','Reason'),
-        poe:input('reason','Reason')
+        poe:input('reason','Reason'),
+        vxlan:`<p>Select the leaf switches that act as VTEPs. Spines and route reflectors keep their own configuration. Switches take VTEP addresses in the order listed: ${names.join(', ')}.</p>`+
+          input('stage','Fabric',['Add segment','New fabric'])+
+          `<div class="guard-fields">${input('vlan','VLAN ID · 1–4094')}${input('vni','VNI · e.g. 10100')}</div>`+
+          input('name','VLAN name · optional',null,'',true)+
+          `<div class="guard-fields">${input('asn','Overlay AS number')}${input('loopbacks','VTEP loopback range · e.g. 10.255.0.0/24')}</div>`+
+          input('peers','Overlay peers · route reflector loopbacks, comma separated · new fabric only',null,'',true)+
+          '<p>Routing between segments · optional</p>'+
+          `<div class="guard-fields">${input('vrf','Tenant VRF',null,'',true)}${input('l3vni','L3 VNI',null,'',true)}</div>`+
+          `<div class="guard-fields">${input('l3vlan','L3 VNI VLAN',null,'',true)}${input('gateway','Anycast gateway IPv4 / prefix',null,'',true)}</div>`,
+        edge:input('guard','Protection',['BPDU guard and edge port','Edge port only']),
+        static:`<div class="guard-fields">${input('prefix','Destination · e.g. 10.40.0.0/16')}${input('nexthop','Next hop IPv4')}</div>`+input('vrf','VRF · optional',null,'',true)+input('label','Route name · optional',null,'',true),
+        management:input('ntp','NTP servers · up to three, comma separated')+input('syslog','Syslog server · optional',null,'',true)+input('vrf','Management VRF · optional',null,'',true)
       };
       panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{
         x.fields=kind==='routing'?{...values,mode}:values;
@@ -165,7 +192,8 @@ const startWorkflow=(()=>{
         <pre>${esc(data)}</pre></details>`;
     }
     function review(plan){
-      if(!bootstrap&&admin&&!plan.apply_blocked){
+      const manual=referenceKinds.includes(kind);
+      if(!bootstrap&&admin&&!plan.apply_blocked&&!manual){
         const nx=plan.devices.some(d=>d.platform==='nxos');
         const f=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+
           `<div class="guard-peer"><b>60-second automatic rollback</b>
@@ -185,7 +213,7 @@ const startWorkflow=(()=>{
       rehearse();
       function rehearse(){
       const label=bootstrap?'Create site':'Approve rehearsal';
-      panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         await api('change-plans',{...x,approve:plan.digest});
         await sync();

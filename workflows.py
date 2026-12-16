@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 import db
 import wizard_commands as commands
+import wizard_reference as reference
 from db import now, run, vault
 from tenancy import Site, audit, require_admin, save_site, scope
 
@@ -28,10 +29,14 @@ class Intent(BaseModel, extra="forbid"):
         "routing",
         "restart",
         "poe",
+        "vxlan",
+        "edge",
+        "static",
+        "management",
     ]
     site: str = Field(min_length=1, max_length=80)
     members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
-    fields: dict[str, str] = Field(max_length=10)
+    fields: dict[str, str] = Field(max_length=12)
     approve: str = ""
 
 
@@ -62,6 +67,10 @@ def build_preview(c, user, x):
         "bootstrap": "location networks",
         "restart": "reason",
         "poe": "reason",
+        "vxlan": "stage vlan vni name vrf l3vni l3vlan gateway asn loopbacks peers",
+        "edge": "guard",
+        "static": "prefix nexthop vrf label",
+        "management": "ntp syslog vrf",
     }[k].split()
     check(
         all(
@@ -92,6 +101,10 @@ def build_preview(c, user, x):
         "bootstrap": "Creates a site in this organization. Pairing, discovery and adoption require separate operator actions.",
         "restart": "A restart interrupts forwarding and every client behind the device. Schedule it and check recovery access.",
         "poe": "Powered devices on these ports lose power and reboot, such as access points, cameras and phones.",
+        "vxlan": "A wrong VNI, route target or VTEP address can bridge or leak tenants. Build the underlay first and add one VTEP at a time.",
+        "edge": "A port with BPDU guard shuts down if it hears a switch. Apply only to ports facing end hosts.",
+        "static": "A static route overrides learned paths for its prefix. Check for a more specific route and a reachable next hop.",
+        "management": "Clock changes can shift log and certificate times. Check that the servers are reachable from each switch.",
     }
     plans = []
     if k == "bootstrap":
@@ -155,6 +168,11 @@ def build_preview(c, user, x):
             except ValueError:
                 raise HTTPException(422, "Use IPv4/prefix") from None
         speeds: set[str] = set()
+        shared = {
+            "vxlan": lambda: reference.vxlan_intent(f, len(targets)),
+            "static": lambda: reference.route_intent(f),
+            "management": lambda: reference.management_intent(f),
+        }.get(k, dict)()
         for index, (uid, r) in enumerate(targets.items()):
             d = json.loads(r.latest or "{}")
             check(
@@ -193,7 +211,40 @@ def build_preview(c, user, x):
             if k in ("vlan", "wireless", "profile"):
                 vlan = number("vlan", 4094)
             peer = {}
-            if k == "routing":
+            notes: list[str] = []
+            if k in reference.KINDS:
+                if k == "edge":
+                    check(
+                        selected and all(not uplink(ports[n]) for n in selected),
+                        "Choose non-trunk ports on every switch",
+                    )
+                    text, notes = reference.edge(r.platform, selected, need("guard"))
+                    after = f"{', '.join(selected)} · {f['guard']}"
+                    undo = "Remove the edge and BPDU guard statements from these ports."
+                elif k == "vxlan":
+                    text, notes = reference.vxlan(r.platform, shared, index)
+                    before = f"{d.get('model')} · {d.get('release')} · current overlay not read"
+                    after = reference.vxlan_summary(shared, index)
+                    undo = "Remove the VNI mapping, EVPN instance and gateway in reverse order. Keep the underlay."
+                elif k == "static":
+                    text, notes = reference.static(r.platform, shared)
+                    before = f"{d.get('model')} · current routes not read"
+                    after = f"Route {shared['prefix']} via {shared['hop']}" + (
+                        f" · VRF {shared['vrf']}" if shared["vrf"] else ""
+                    )
+                    undo = "Remove the static route and confirm the previous path in the routing table."
+                else:
+                    text, notes = reference.management(r.platform, shared)
+                    before = f"{d.get('model')} · current NTP and syslog not read"
+                    after = (
+                        "NTP "
+                        + ", ".join(map(str, shared["ntp"]))
+                        + (f" · syslog {shared['syslog']}" if shared["syslog"] else "")
+                    )
+                    undo = "Remove the added servers. Leave existing servers in place."
+                if not text:
+                    after += "\nNo configuration generated for this platform"
+            elif k == "routing":
                 peer = commands.bgp(f, targets, index)
                 before = f"{d.get('model')} · {d.get('release')} · new peer only"
                 after = commands.routing_text(peer)
@@ -297,8 +348,11 @@ def build_preview(c, user, x):
                 undo = f"Stop the rollout and boot the verified {d['release']} image."
             release = d.get("release") or ""
             model = d.get("model") or ""
+            # Reference kinds are applied by hand. Empty lines keep ChangeGuard from deploying them.
             lines = (
-                commands.compile_lines(
+                []
+                if k in reference.KINDS
+                else commands.compile_lines(
                     k,
                     r.platform,
                     f,
@@ -325,6 +379,11 @@ def build_preview(c, user, x):
                     "before": before,
                     "after": after,
                     "rollback": undo,
+                    **(
+                        {"reference": text, "notes": notes}
+                        if k in reference.KINDS
+                        else {}
+                    ),
                 }
             )
     data = {

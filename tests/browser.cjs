@@ -373,6 +373,25 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#guide .primary');
     await page.getByText('Rehearsal saved',{exact:true}).waitFor();
     await page.click('#guide [data-close]');
+    // VXLAN / EVPN plans per-vendor configuration to copy. ChangeGuard is never offered.
+    await page.click('[data-workflow=vxlan]');
+    await page.selectOption('#guide [name=site]',{label:'Test lab'});
+    await page.check('#guide [data-id="lab-nexus-1"] input');
+    await page.check('#guide [data-id="lab-nexus-2"] input');
+    await page.click('#guide .primary');
+    await page.selectOption('#guide [name=stage]',{label:'New fabric'});
+    for (const [key,val] of Object.entries({vlan:'100',vni:'10100',asn:'65000',loopbacks:'10.255.0.0/24',peers:'10.255.255.1',vrf:'TENANT',l3vni:'50000',l3vlan:'3000',gateway:'10.1.100.1/24'}))
+      await page.fill('#guide [name="'+key+'"]',val);
+    await page.click('#guide .primary');
+    await page.getByText('Validation passed',{exact:true}).waitFor();
+    await page.click('#guide .primary');
+    await page.getByText('Approve rehearsal',{exact:true}).waitFor();
+    assert.equal(await page.locator('#guide [data-rehearse]').count(),0);
+    assert.equal(await page.locator('#guide [data-copy-plan]').count(),2);
+    assert.match(await page.innerText('#guide'),/member vni 10100[\s\S]*VTEP 10\.255\.0\.2/);
+    assert.match(await page.innerText('#guide'),/does not push this configuration/);
+    await shot('wizard-vxlan');
+    await page.click('#guide [data-close]');
     await page.click('#vpc-open');
     await page.click('#vpc-next');
     for(const [i,el] of (await page.locator('#vpc-interfaces select').all()).entries())
