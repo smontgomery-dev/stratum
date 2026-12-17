@@ -666,7 +666,6 @@ def overview(c, user, offline_seconds):
     they have Full or Read-only organization access; site-only access is left
     out, as it covers no organization-wide view.
     """
-    import json
 
     visible = [o for o in user["organizations"] if o["access"] != "none"]
     ids = [o["id"] for o in visible]
@@ -703,15 +702,23 @@ def overview(c, user, offline_seconds):
             for tag in (labels or "").split():
                 if tag not in rows[tenant]["tags"]:
                     rows[tenant]["tags"].append(tag)
-    for tenant, platform, latest, due in run(
-        c, "SELECT tenant,platform,latest,due FROM devices WHERE parent IS NULL"
-    ):
+    # Read three fields of each snapshot in the database (one parse per row on
+    # PostgreSQL) instead of decoding every port list in the API process.
+    if c.dialect.name == "postgresql":
+        fields = """SELECT d.tenant,d.platform,d.due,j.stamp,j.status,j.release
+        FROM devices d, json_to_record(CAST(COALESCE(d.latest,'{}') AS json))
+        AS j(stamp text, status text, release text) WHERE d.parent IS NULL"""
+    else:
+        fields = """SELECT tenant,platform,due,json_extract(latest,'$.stamp'),
+        json_extract(latest,'$.status'),json_extract(latest,'$.release')
+        FROM devices WHERE parent IS NULL"""
+    for tenant, platform, due, reported, state, release in run(c, fields):
         if tenant not in rows:
             continue
         row = rows[tenant]
-        data = json.loads(latest or "{}")
+        data = {"stamp": reported, "status": state, "release": release}
         row["devices"] += 1
-        if not data.get("stamp"):
+        if not data.get("stamp") or str(data["stamp"]) == "0":
             row["pending"] += 1
         elif due and stamp > due + 60:
             row["offline"] += 1

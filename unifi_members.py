@@ -274,19 +274,9 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
                 e=(due or stamp) + 60,
                 x=vault().encrypt(json.dumps(entries).encode()).decode(),
             )
-        run(
-            c,
-            "INSERT INTO samples VALUES(:i,:t,:p)",
-            i=uid,
-            t=stamp,
-            p=json.dumps(payload),
-        )
-        run(
-            c,
-            "DELETE FROM samples WHERE device=:i AND stamp<:cut",
-            i=uid,
-            cut=stamp - 604800,
-        )
+        import poll  # poll imports this module; resolve at call time.
+
+        poll.store_sample(c, uid, stamp, json.dumps(payload), payload.get("status"))
     gone = {
         "status": "error",
         "reason": "No longer reported by the UniFi console",

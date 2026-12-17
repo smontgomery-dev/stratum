@@ -77,6 +77,24 @@ def test_fleet_burst(client, monkeypatch):
     runpy.run_path("tests/fleet_load.py")["exercise"]()
 
 
+@pytest.mark.skipif(
+    os.getenv("STRATUM_FLEET_SUSTAINED") != "1"
+    or os.getenv("STRATUM_TEST_POSTGRES") != "1",
+    reason="explicit isolated PostgreSQL sustained run",
+)
+def test_fleet_sustained(client, monkeypatch):
+    """Sweeps of 4,000 synthetic 48-port switches while dashboards refresh."""
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.0.0/16")
+    monkeypatch.setenv("STRATUM_SITE_POLLS", "3")
+    monkeypatch.setenv("CONNECTOR_UPDATES", "0")
+    monkeypatch.setenv("INTERVAL", "1800")
+    sweeps = int(os.getenv("STRATUM_FLEET_SWEEPS") or 3)
+    rates, timings = runpy.run_path("tests/fleet_load.py")["sustained"](
+        client, sweeps=sweeps
+    )
+    assert len(rates) == sweeps and all(timings.values())
+
+
 def test_fleet_secrets_survive_restart(tmp_path):
     import fleet_init
 

@@ -227,7 +227,7 @@ def test_activity(client, monkeypatch):
         ]:
             db.run(
                 c,
-                "INSERT INTO samples VALUES(:id, :t, :payload)",
+                "INSERT INTO samples(device,stamp,payload) VALUES(:id, :t, :payload)",
                 id=uid,
                 t=end - age,
                 payload=json.dumps({"status": status}),

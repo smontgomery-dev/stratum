@@ -71,6 +71,64 @@ def claim():
         return dict(row, backup=backups.due(c, row["id"])) if row else None
 
 
+SAMPLE_DAYS = 7
+PRUNE_STEP = (
+    600  # Seconds of history removed per batch, about 15,000 rows at 3,000 devices.
+)
+
+
+def sample_retention():
+    """Seconds of poll history to keep: STRATUM_SAMPLE_DAYS, 1 to 400 days, default 7."""
+    try:
+        days = float(os.getenv("STRATUM_SAMPLE_DAYS") or SAMPLE_DAYS)
+    except ValueError:
+        days = SAMPLE_DAYS
+    return int(min(400, max(1, days)) * 86400)
+
+
+def store_sample(c, device, stamp, payload, status):
+    run(
+        c,
+        "INSERT INTO samples(device,stamp,payload,status) VALUES(:i,:t,:p,:s)",
+        i=device,
+        t=stamp,
+        p=payload,
+        # NULL marks rows written before migration 044 (see label_samples).
+        s=status if isinstance(status, str) else "",
+    )
+    # Trim only this device's most recently expired hour inside the poll. Older
+    # rows (a shortened retention, devices no longer polled) go in prune_samples.
+    cut = stamp - sample_retention()
+    run(
+        c,
+        "DELETE FROM samples WHERE device=:i AND stamp<:cut AND stamp>=:floor",
+        i=device,
+        cut=cut,
+        floor=cut - 3600,
+    )
+
+
+def prune_samples(batches=200, step=PRUNE_STEP):
+    """Delete expired history oldest first in short, separately committed batches.
+
+    Each batch reads the oldest stamp from the samples_recent index and removes at
+    most `step` seconds of rows, so no statement scans or locks the whole table.
+    """
+    cut = now() - sample_retention()
+    removed = 0
+    for _ in range(batches):
+        with engine.begin() as c:
+            oldest = run(c, "SELECT MIN(stamp) FROM samples").scalar()
+            if oldest is None or oldest >= cut:
+                break
+            removed += run(
+                c,
+                "DELETE FROM samples WHERE stamp<:upper",
+                upper=min(cut, oldest + step),
+            ).rowcount
+    return removed
+
+
 def transition(c, d, result):
     """Log a device's poll state only when it changes (failed or recovered)."""
     row = run(
@@ -251,13 +309,7 @@ def record(d, result, *, connection=None):
                 payload = json.dumps(
                     {k: v for k, v in result.items() if k != "access_points"}
                 )
-            run(c, "INSERT INTO samples VALUES(:i,:t,:p)", i=d["id"], t=t, p=payload)
-            run(
-                c,
-                "DELETE FROM samples WHERE device=:i AND stamp<:cut",
-                i=d["id"],
-                cut=t - 604800,
-            )
+            store_sample(c, d["id"], t, payload, result.get("status"))
 
 
 def monitor(c, d, prior, result, t, learned, details, routing_report):
@@ -359,6 +411,50 @@ async def ai_worker():
         await asyncio.sleep(60)
 
 
+def label_samples(batches=200, step=PRUNE_STEP):
+    """Copy each older sample's status into its own column, newest first.
+
+    Rows from before migration 044 have no status column value, so the activity
+    chart would parse their whole payload. The partial samples_unlabelled index
+    holds only those rows and empties as this runs; it never grows again.
+    """
+    if engine.dialect.name == "postgresql":
+        value = "COALESCE(CAST(payload AS json)->>'status','')"
+    else:
+        value = "COALESCE(json_extract(payload,'$.status'),'')"
+    labelled = 0
+    for _ in range(batches):
+        with engine.begin() as c:
+            newest = run(
+                c, "SELECT MAX(stamp) FROM samples WHERE status IS NULL"
+            ).scalar()
+            if newest is None:
+                break
+            labelled += run(
+                c,
+                f"""UPDATE samples SET status={value}
+                WHERE status IS NULL AND stamp>:low AND stamp<=:high""",
+                low=newest - step,
+                high=newest,
+            ).rowcount
+    return labelled
+
+
+async def history_worker():
+    """Remove poll history past STRATUM_SAMPLE_DAYS every five minutes."""
+    while True:
+        try:
+            removed = await asyncio.to_thread(prune_samples)
+            labelled = await asyncio.to_thread(label_samples)
+            if removed or labelled:
+                logging.getLogger(__name__).info(
+                    "Pruned %d expired samples, labelled %d", removed, labelled
+                )
+        except Exception:
+            logging.getLogger(__name__).exception("Poll history pruning failed.")
+        await asyncio.sleep(300)
+
+
 async def heartbeat():
     if os.getenv("STRATUM_HA_TOKEN"):
         from pathlib import Path
@@ -380,6 +476,7 @@ async def main():
         alerts.worker(),
         connection_checks.worker(),
         ai_worker(),
+        history_worker(),
         unifi_actions.worker(),
         *(worker() for _ in range(concurrency())),
     )
