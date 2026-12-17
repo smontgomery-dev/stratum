@@ -10,7 +10,10 @@ from pathlib import Path
 
 
 def private_ip(value):
-    ip = ipaddress.IPv4Address(value)
+    try:
+        ip = ipaddress.IPv4Address(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not an IPv4 address")
     if not any(
         ip in ipaddress.ip_network(net)
         for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -22,9 +25,22 @@ def private_ip(value):
 def generate(folder, edge, a, b, host, networks):
     if len({edge, a, b}) != 3:
         raise ValueError("Use three distinct private addresses")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host):
-        raise ValueError("Use a connector DNS name without scheme or port")
-    ranges = [ipaddress.IPv4Network(c.strip()) for c in networks.split(",")]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host) or "." not in host:
+        raise ValueError("Use a full connector DNS name without scheme or port")
+    try:
+        ipaddress.IPv4Address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("Use a connector DNS name, not an address")
+    ranges = []
+    for text in networks.split(","):
+        try:
+            ranges.append(ipaddress.IPv4Network(text.strip()))
+        except ValueError:
+            raise ValueError(
+                f"{text.strip()!r} is not a valid IPv4 network such as 10.40.0.0/16"
+            )
     if any(not net.prefixlen for net in ranges):
         raise ValueError("Set explicit management networks")
     folder.mkdir(mode=0o700, exist_ok=False)

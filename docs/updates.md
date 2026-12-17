@@ -48,6 +48,8 @@ If any step after the safety backup fails, the updater restores that backup and 
 
 Each rollback request is written to the audit log as **request rollback**, with "with backup restore" when a backup was restored.
 
+From a shell, `./stratumctl upgrade` runs the same safeguards without the updater service: prerequisite checks, a verified backup in ./backups, the update, the post-update health check and an automatic rollback to the backup and the previous images. See [Upgrade, back up and restore](../README.md#upgrade-back-up-and-restore). Backups made by the updater stay in the state volume; backups made by stratumctl go to ./backups.
+
 ## Enable it
 
 The updater is off by default because it controls Docker on the host through the Docker socket. Anyone who can change the updater container or the checkout can run code on the host. Enable it only on a host dedicated to Stratum.

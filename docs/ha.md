@@ -10,11 +10,13 @@ The included **edge** preset runs PostgreSQL and HAProxy together on a third ind
 
 ## Fresh installation
 
-Use the same private checkout on all hosts, Docker Compose v2.40 or later and no previous .env. Pick two private application addresses and one independent edge address. On one trusted machine run this once with Python 3 and your own values.
+Use the same private checkout on all hosts, Docker Compose v2.40 or later and no previous .env. Pick two private application addresses and one independent edge address. On one trusted machine run this once with your own values, or without options to be asked for each.
 
 ```sh
-python3 ha_setup.py --edge 10.80.0.10 --node-a 10.80.0.11 --node-b 10.80.0.12 --host stratum.mydomain.com --networks 10.40.0.0/16
+./stratumctl ha-setup --edge 10.80.0.10 --node-a 10.80.0.11 --node-b 10.80.0.12 --host stratum.mydomain.com --networks 10.40.0.0/16
 ```
+
+It checks that the three addresses are private and distinct, the host is a DNS name and the networks are valid CIDRs, calls `ha_setup.py` (with Python 3, or in a container when Python is missing) and prints the copy, DNS, firewall and start steps for each host. It never prints keys or passwords. Run `./stratumctl doctor` on each host after copying its file: on a node it also checks STRATUM_HA_NODE, that DATABASE_URL is the shared PostgreSQL and reachable, that STRATUM_KEY is set and that HA_BIND is an address of that host.
 
 Protect and back up the generated ha-secrets directory. Securely copy **only** each machine's file (edge.env, node-a.env or node-b.env) into its checkout as `.env` with mode 0600. Never commit or paste these files into chat. The edge receives no vault key. Keep the same credentials for upgrades. The generator refuses to overwrite existing files.
 
@@ -47,7 +49,11 @@ Each node exposes `/live` and `/ready` on private port 8090. Both should answer 
 
 PostgreSQL time governs the 15-second lease. The supervisor checks it every two seconds. It drains or stops the local API, worker and hub on failure. A promotion changes the transaction token, waits for old database transactions to drain and restores the encrypted connector CA, server certificate and signing key to memory-backed storage. The worker and hub are ready only after startup probes. Expect a short interruption for lease expiry, service startup and connector retries. A returning host stays on standby while the new leader is healthy. A demoted process waits 20 seconds before campaigning again to avoid repeated takeover by a failing host. The lease does not guarantee exactly-once delivery of external notifications.
 
-Exercise failover on a staging pair by stopping the active node with `docker compose stop node`. Check /ready on the other node, sign in through the edge, confirm inventory and connector recovery, then restart the stopped node with `docker compose up -d --wait`. Test recovery before onboarding sites. Take both hosts offline for schema upgrades unless compatibility is verified. Apply one release to both nodes. Keep the fleet's polling settings in sync and check storage and backlog as described in [fleet sizing](fleet.md).
+Back up from node A with `./stratumctl backup schedule on` and check the result with `./stratumctl backup verify`. The backup holds the shared database, which includes the encrypted connector identity, and the key. Restore only with both nodes stopped, on node A with `./stratumctl restore NAME`, then start node B.
+
+To upgrade, stop the node on node B (`docker compose stop node`), run `./stratumctl upgrade` on node A, then run it on node B. Node A backs up first and rolls back the database, code and images if the new release fails. Node B sees that the shared database already has the new migrations and rolls back only its own code and images if needed.
+
+Exercise failover on a staging pair by stopping the active node with `docker compose stop node`. Check /ready on the other node, sign in through the edge, confirm inventory and connector recovery, then restart the stopped node with `docker compose up -d --wait`. Test recovery before onboarding sites. Take both hosts offline for schema upgrades unless compatibility is verified, as described above. Apply one release to both nodes. Keep the fleet's polling settings in sync and check storage and backlog as described in [fleet sizing](fleet.md).
 
 ## Lab evidence
 

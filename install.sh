@@ -23,6 +23,8 @@
 #   --no-admin          Do not prompt for the first administrator
 #
 # Running it again keeps the existing settings and data and restarts Stratum.
+# From an existing checkout: ./stratumctl install [OPTIONS]. To update an
+# installation, use ./stratumctl upgrade (backup, migrations, health, rollback).
 set -eu
 
 REPO_URL=${STRATUM_REPO_URL:-https://github.com/smontgomery-dev/stratum.git}
@@ -232,6 +234,9 @@ if [ -n "$TUNNEL" ]; then
     ./stratumctl set-tunnel "$TUNNEL" --no-start
 fi
 
+step "Checking prerequisites"
+./stratumctl doctor || fail "Fix the failed checks above, then run the installer again. Settings in .env are kept"
+
 step "Building and starting Stratum (the first build takes a few minutes)"
 docker compose up -d --build --wait --wait-timeout 300 ||
     fail "Stratum did not become healthy. See: cd $DIR && docker compose logs api"
@@ -276,4 +281,5 @@ if grep -q '^CONNECTOR_HOST=.' .env && ! grep -q '^CONNECTOR_TUNNEL=1' .env; the
     say "Remote sites: allow TCP 443 to this server, then copy the install command from Sites > Connectors."
 fi
 grep -q '^MANAGEMENT_CIDRS=.' .env || say "Set MANAGEMENT_CIDRS in $DIR/.env before adding switches, then run: docker compose up -d"
+say "Backups: ./stratumctl backup schedule on    Upgrades: ./stratumctl upgrade"
 say "Folder: $DIR    Help: ./stratumctl help"
