@@ -177,7 +177,11 @@ def transport(seen, *, clients=200, sites=None):
         seen.append(request)
         assert request.method == "GET"
         assert request.headers["X-API-Key"] == KEY
+        if request.url.path.startswith("/proxy/network/api/"):
+            return httpx.Response(401, json={"meta": {"rc": "error"}, "data": []})
         path = request.url.path.split("/integration", 1)[1]
+        if path == "/v1/info":
+            return httpx.Response(200, json={"applicationVersion": "10.1.84"})
         if path == "/v1/sites":
             return httpx.Response(
                 200,
@@ -220,7 +224,12 @@ def test_console_full_stack(monkeypatch):
     ]
     assert "fixture-wifi-secret" not in str(result)
     assert {r.url.host for r in seen} == {CONSOLE}
-    assert all(r.url.path.startswith("/proxy/network/integration/v1/") for r in seen)
+    assert all(
+        r.url.path.startswith(
+            ("/proxy/network/integration/v1/", "/proxy/network/api/s/default/stat/")
+        )
+        for r in seen
+    )
     assert (
         result["status"] == "partial" and "some device statistics" in result["reason"]
     )
@@ -280,7 +289,15 @@ def test_console_full_stack(monkeypatch):
     assert reports[result["access_points"][1]["id"]]["clients"] == []
     # Wired clients travel only in the private _wired table, which is stored encrypted.
     assert result["_wired"] == {
-        SW: [{"mac": "02:aa:00:00:00:01", "name": "nas", "ip": None}]
+        SW: [
+            {
+                "mac": "02:aa:00:00:00:01",
+                "name": "nas",
+                "ip": None,
+                "port": None,
+                "vlan": None,
+            }
+        ]
     }
     public = json.dumps({k: v for k, v in result.items() if not k.startswith("_")})
     assert "02:aa:" not in public and "nas" not in public
@@ -338,7 +355,8 @@ def test_rejected_key_is_reported_without_detail(monkeypatch):
             drivers.UniFi(httpx.MockTransport(deny)),
         )
     )
-    assert result == {"status": "error", "reason": "HTTP 401"}
+    assert result["status"] == "error"
+    assert result["reason"].startswith("UniFi rejected the API key")
 
 
 def test_console_poll_creates_member_devices(client, monkeypatch):

@@ -31,6 +31,7 @@ import poll
 import remote_results
 import site_install
 import syslog_intake
+import unifi_actions
 from connector_link import (
     MAX_RESULT,
     PATH,
@@ -128,6 +129,9 @@ def claim_scan(c, remote):
 
 
 def accept(c, remote, kind, report):
+    if kind == "action":
+        unifi_actions.accept_remote(c, remote, report)
+        return
     if kind == "scan":
         discovery_scans.accept(c, remote, report, allowed)
         return
@@ -142,7 +146,7 @@ def accept(c, remote, kind, report):
         "now": now(),
     }
     if kind == "check":
-        identity = remote_results.Identity.model_validate(report["result"])
+        identity = remote_results.Check.model_validate(report["result"])
         run(
             c,
             """UPDATE connection_checks SET result=:r WHERE id=:token AND remote_owner=:owner
@@ -211,9 +215,14 @@ def exchange(identity, message):
             ("check", claim_check),
             ("poll", claim_poll),
             ("scan", claim_scan),
+            ("action", unifi_actions.claim_remote),
         ):
-            # Site services older than discovery scans send no scan slot.
-            slot = message[kind] if kind != "scan" else message.get(kind, "busy")
+            # Site services older than discovery scans (or UniFi actions) send no slot.
+            slot = (
+                message[kind]
+                if kind in ("check", "poll")
+                else message.get(kind, "busy")
+            )
             if slot == "busy":
                 continue
             if slot is not None:

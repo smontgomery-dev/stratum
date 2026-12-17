@@ -349,6 +349,10 @@
             </div>
           </div>
         </div>
+        <div id="enroll-unifi" class="pair" hidden>
+          <label>Console HTTPS port<input id="unifi-port" type="number" min="1" max="65535" value="443" inputmode="numeric"><small>443 for UniFi consoles. 11443 for UniFi OS Server.</small></label>
+          <label>Console certificate<input id="unifi-pin" readonly placeholder="Confirmed by Test connection" spellcheck="false"><small>SHA-256 fingerprint. Stratum sends the API key only to this certificate.</small></label>
+        </div>
         <div id="enroll-guidance"><i data-icon="shield"></i><span id="protocol"></span></div>
       </section>
       <section id="enroll-review" hidden>

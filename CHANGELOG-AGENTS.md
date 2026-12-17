@@ -14,7 +14,21 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs). Next free 039. Check every branch before claiming the next one.
+- Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions). Next free 040. Check every branch before claiming the next one.
+
+## 2026-12-17 · Claude · Make UniFi management work through the console API
+
+- Branch `claude/unifi-api` · base `de8e7ad` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Make UniFi management work through the console API" -- CHANGELOG-AGENTS.md`).
+- API and data — UniFi driver checked against the official Network API 9.0–11.1 definitions: version-aware reads (wifi/broadcasts and wans from 10.0), numeric or string radio bands, gateway detection by model, paging to 200 with budgeted detail reads, 429 keeps partial data, clear 401/403/404 text and standalone-app detection. Optional legacy stat/health and stat/sta reads add WAN health, client switch port, VLAN, SSID and signal. Console certificate pinning (SHA-256, checked before any request) lives in drivers.py; the account field carries `site;pin=…;port=…` (username limit 180). Check results may include `fingerprint`; UniFi sites may include `version`, `wan`, `legacy`; wired clients may include `port`, `vlan` (all optional, older connectors unaffected). New connector job slot `action` (older connectors default to busy). POST/GET /change-plans/{id}/unifi run approved Restart and PoE power-cycle plans through the console API for admins only when STRATUM_CHANGEGUARD=1; VLAN and SSID plans stay review-only. unifi_lab.py simulates consoles for tests.
+- Feature — Add UniFi consoles with an API key, confirm the console certificate once, and use port 11443 for UniFi OS Server.
+- Feature — See UniFi WAN links, ISP, latency and speed test results on the console report.
+- Feature — Administrators can send approved UniFi restart and PoE power-cycle plans to the console when device changes are enabled.
+- Fix — UniFi clients now show their switch port and VLAN, and gateways are recognized on every console model.
+- Fix — Clearer messages when a UniFi key is rejected, the console is too old, or the app is a standalone install without API keys.
+- Migrations — 039 `unifi_actions`. Next free 040.
+- Checks — Full SQLite pytest (336 passed, 4 skipped) before final formatting; UniFi, connector, app and workflow tests (60) after it. Browser suite, JS syntax and Ruff passed. test_e2e_setup SNMPv3 test was flaky on the base too (buffer read before the connector cleared it); it now waits. Real UniFi Network Application 10.0.162 in Docker confirmed standalone behaviour, legacy errors and pin capture. Not run: PostgreSQL, Compose, Helm, image builds, a UniFi OS console, a real restart or PoE cycle.
+- Next — One validation pass on a real UniFi OS console (API key, pinning, a restart and a PoE cycle on a lab port). ACL branch may read acl-rules (10.0+) and firewall/policies (10.1+): gate by /v1/info version. Connector images need rebuilding for the action slot.
+- Watch — drivers.py UniFi section, connector_hub.py claim loop, remote_results.py, enroll.js, workflows.js and docs/unifi.md. Connector updates must keep the exact module set, so pinning stays in drivers.py.
 
 ## 2026-12-17 · Claude · Test switches and wireless controllers across OS releases
 

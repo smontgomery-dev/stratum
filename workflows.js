@@ -277,10 +277,13 @@ const startWorkflow=(()=>{
       rehearse();
       function rehearse(){
       const label=bootstrap?'Create site':'Approve rehearsal';
-      const shown=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+(manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      const unifiRun=typeof plan.unifi_run==='string';
+      const unifiNote=unifiRun?'<p class="guard-note">'+(plan.unifi_run?esc(plan.unifi_run):'After approval you can send this '+(kind==='poe'?'PoE power-cycle':'restart')+' through the UniFi console\'s API. Nothing else is sent.')+'</p>':'';
+      const shown=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
-        await api('change-plans',{...x,approve:plan.digest});
+        const saved=await api('change-plans',{...x,approve:plan.digest});
         await sync();
+        if(unifiRun&&!plan.unifi_run&&saved?.id)return unifiSend(saved.id);
         if(!bootstrap)return panel(title,'<h3>Rehearsal saved</h3><p>Devices are unchanged. Review the plan and rollback instructions under Recent approvals.</p>');
         const form=panel(title,'<h3>Site created</h3><p>Pair the connector, then open discovery to scan and adopt approved devices.</p><button type="button" id="guide-pair">1 · Pair connector</button>'+action('2 · Scan and adopt',true),async()=>{
           await sync();
@@ -293,6 +296,24 @@ const startWorkflow=(()=>{
       shown.querySelector('[data-back]').onclick=details;
       if(kind==='setup'&&admin&&plan.intent.fields.snmp==='SNMPv3 read-only')fillSecrets(shown,plan.intent.site);
       }
+    }
+    // Approved UniFi restarts and PoE power-cycles go to the console's API on request.
+    function unifiSend(id){
+      const what=kind==='poe'?'power-cycle':'restart';
+      panel(title,`<h3>Rehearsal saved</h3><p>Nothing has been sent. Send the approved ${what} to the UniFi console now?</p>`+
+        `<label class="inline"><input type="checkbox" required>Send the ${what} through the UniFi API.</label>`+controls('Send to UniFi'),async()=>{
+        let status=await api('change-plans/'+id+'/unifi',{});
+        const show=s=>panel(title,'<h3>'+({applying:'Sending to UniFi…',confirmed:'Sent',failed:'Not completed'}[s.state]||esc(s.state))+'</h3>'+
+          '<ul>'+s.actions.map(a=>`<li>${esc(a.name)}${a.port?' · '+esc(a.port):''} · ${esc(a.state)}${a.reason?' · '+esc(a.reason):''}</li>`).join('')+'</ul>'+
+          (s.state==='confirmed'?'<p>The console accepted every action. Check that devices return online.</p>':''));
+        show(status);
+        for(let i=0;i<30&&status.state==='applying'&&$('guide').open;i++){
+          await new Promise(r=>setTimeout(r,2000));
+          status=await api('change-plans/'+id+'/unifi');
+          show(status);
+        }
+        window.refreshChanges?.();
+      });
     }
     if(preset.reviewed){Object.assign(x,preset.reviewed.intent);review(preset.reviewed)}
     else if(kind==='description')editDescription();

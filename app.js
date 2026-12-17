@@ -1179,7 +1179,16 @@ function unifiReport(v) {
   const radios = all.filter(d=>Array.isArray(d.radios) && d.radios.length).flatMap(d=>d.radios.map(r=>[
     escapeText(d.name),Number.isFinite(r.band_ghz) ? r.band_ghz+' GHz' : '—',formatCount(r.channel),
     Number.isFinite(r.width_mhz) ? r.width_mhz+' MHz' : '—',escapeText(r.standard),pct(r.retries_pct)]));
-  return cards +
+  const wanState = w => w.status==='up' ? '<span class="badge online">Up</span>' : w.status==='down' ? '<span class="badge error">Down</span>' :
+    w.status==='degraded' ? '<span class="badge partial">Degraded</span>' : '<span class="badge pending">Unknown</span>';
+  const wans = (Array.isArray(u.wan) ? u.wan : []).map(w=>[
+    escapeText(w.site ? w.site+' · '+w.name : w.name),wanState(w),escapeText(w.isp||'—'),escapeText(w.ip||'—'),
+    Number.isFinite(w.latency_ms) ? Math.round(w.latency_ms)+' ms' : '—',
+    Number.isFinite(w.availability_pct) ? w.availability_pct+'%' : '—',
+    Number.isFinite(w.down_mbps) ? Math.round(w.down_mbps)+' / '+Math.round(w.up_mbps)+' Mbps' : '—']);
+  const source = u.legacy===false ? 'WAN health, client ports, SSIDs and signal are unavailable: this console does not accept the API key for those reads.' : '';
+  return cards + (source ? `<p class="report-note">${source}</p>` : '') +
+    (wans.length ? '<h3>WAN</h3>'+table(['Link','Status','ISP','Public IP','Latency','Availability','Speed test ↓ / ↑'],wans) : '') +
     '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
     (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+'</div><p class="uports-legend"><span class="uport up">1</span>Up<span class="uport down">2</span>Down<span class="uport up poe">3</span>Up with PoE</p>' : '') +
     (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
