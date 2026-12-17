@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.3",
+    "date": "2026-12-17",
+    "id": "1a4665b69585",
+    "features": [
+      "Filter Interfaces by switch and port state, inspect learned MAC counts and open configuration directly from a port.",
+      "Set an untagged access VLAN or a native trunk VLAN and add tagged VLANs separately.",
+      "Map a port VLAN to a VXLAN segment on an existing Nexus EVPN fabric."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.2",
     "date": "2026-12-17",
     "id": "26d0ee8092af",

@@ -1,8 +1,26 @@
-// This editor prepares a reviewable plan. It has no device write endpoint.
+// VLAN and VXLAN intents go through ChangeGuard. Other plans remain manual.
 const editKinds=['Interface','Access VLAN','Trunk','VLAN','Routed port','SVI','Neighbor discovery',...routingProtocols];
 function portList(d) {
   return (d.latest.ports||[]).map(p=>p.port).filter(name=>
     /^(?:Eth(?:ernet)?|Gi(?:gabitEthernet)?|Te(?:nGigabitEthernet)?|Fa(?:stEthernet)?|Fo(?:rtyGigabitEthernet)?|Hu(?:ndredGigE)?|Twe(?:ntyFiveGigE)?|Po(?:rt-channel)?|Vlan|Lo(?:opback)?)\d+(?:[/.]\d+){0,4}$/i.test(name));
+}
+function portPolicy(kind,p) {
+  const id=(value,max=4094)=>{
+    if(!/^[1-9]\d*$/.test(value)||+value>max)throw Error('Enter an ID between 1 and '+max+'.');
+    return value;
+  };
+  if(kind==='Access VLAN')return {mode:'access',vlan:id(p.vlan)};
+  if(kind==='VXLAN'){
+    if(p.vlan==='1')throw Error('Choose a non-default VLAN for VXLAN.');
+    return {mode:p.attachment==='Tagged trunk'?'trunk':'access',vlan:id(p.vlan),vni:id(p.vni,16777215)};
+  }
+  const native=p.native?id(p.native):'', tagged=p.vlans?p.vlans.split(',').map(v=>id(v.trim())):[];
+  const create=p.trunk==='New trunk';
+  if(!native&&create)throw Error('Choose a native VLAN for the new trunk.');
+  if(!native&&!tagged.length)throw Error('Set a native VLAN or add tagged VLANs.');
+  if(tagged.includes(native))throw Error('Remove the native VLAN from the tagged list.');
+  if(tagged.length>24||new Set(tagged).size!==tagged.length)throw Error('Enter up to 24 distinct tagged VLANs.');
+  return {mode:create?'new-trunk':'trunk',native,tagged:tagged.join(',')};
 }
 function configureSwitch(d,selectedPort,kind='Interface') {
   if (!d || isController(d) || !(admin||routingDemo)) return;
@@ -12,17 +30,33 @@ function configureSwitch(d,selectedPort,kind='Interface') {
   const panel=$('config-panel'),ports=portList(d);
   $('config-title').textContent='Configure '+d.name;
   $('config-context').textContent=`${platforms[d.platform]} ${d.latest.release||''} · ${d.address} · ${d.site}`;
-  routeOptions('config-kind',editKinds.map(k=>[k,k==='Static'?'Static route':k]),kind);
+  routeOptions('config-kind',[...editKinds,...(nx?['VXLAN']:[])].map(k=>[k,k==='Static'?'Static route':k]),kind);
   routeOptions('config-port',ports.map(k=>[k,k]),selectedPort);
   const form=$('config-form');
   let plan=[];
   function fields() {
     message('config-error');
     const k=$('config-kind').value;
-    const viaPort=['Interface','Access VLAN','Trunk','Routed port','OSPF','OSPFv3','IS-IS','PIM'].includes(k) || nx&&['EIGRP','RIP'].includes(k);
+    const current=d.latest.ports?.find(p=>p.port===$('config-port').value);
+    const main=['Interface','Access VLAN','Trunk',...(nx?['VXLAN']:[]),'Routed port'];
+    const labels=['General','Access','Trunk',...(nx?['VXLAN']:[]),'Routed','More'];
+    const advanced=!main.includes(k);
+    $('port-modes').hidden=!supported;
+    $('port-modes').innerHTML=[...main,'VLAN'].map((key,i)=>
+      '<button type="button" data-kind="'+key+'" aria-pressed="'+(i===main.length?advanced:k===key)+'">'+labels[i]+'</button>').join('');
+    $('advanced-config').hidden=!advanced;
+    $('fabric-start').hidden=k!=='VXLAN';
+    $('fabric-start').onclick=()=>{
+      const values=Object.fromEntries(new FormData(form));
+      panel.close();
+      startWorkflow('vxlan',{site:d.site,ids:[d.id],fields:{vlan:values.vlan,vni:values.vni}});
+    };
+    const viaPort=['Interface','VXLAN','Access VLAN','Trunk','Routed port','OSPF','OSPFv3','IS-IS','PIM'].includes(k) || nx&&['EIGRP','RIP'].includes(k);
     $('config-selectors').hidden=!supported;
     $('config-port-label').hidden=!viaPort;
     $('config-preview').disabled=supported && viaPort && !ports.length;
+    $('port-snapshot').hidden=!supported||!viaPort||!current;
+    $('port-snapshot').textContent=current?[linkName(current.state),current.speed,portMode(current),current.description].filter(Boolean).join(' · '):'';
     const controls=[];
     const field=(id,label,hint='',optional=false)=>{
       controls.push(`<label>${label}<input name="${id}" autocomplete="off" maxlength="64" placeholder="${hint}" ${optional?'':'required'}></label>`);
@@ -39,8 +73,18 @@ function configureSwitch(d,selectedPort,kind='Interface') {
     } else if (k==='Neighbor discovery') {
       select('protocols','Protocols',['LLDP','LLDP and CDP']);
       controls.push(`<label>Apply to<select name="scope"><option value="">Whole switch</option>${ports.map(v=>`<option value="${escapeText(v)}">Interface ${escapeText(v)}</option>`).join('')}</select></label>`);
-    } else if (k==='Access VLAN') vlan();
-    else if (k==='Trunk') field('vlans','Add allowed VLANs','100,105,120');
+    } else if (k==='Access VLAN') {
+      field('vlan','Untagged VLAN','1–4094');
+    } else if (k==='Trunk') {
+      const create=!!current?.vlan && /^\d+$/.test(current.vlan) && portMode(current)!=='Trunk';
+      const choices=['Existing trunk','New trunk'];
+      select('trunk','Port mode',create?choices.reverse():choices);
+      field('native','Native VLAN · untagged','Keep current',true);
+      field('vlans','Tagged VLANs','100,105,120',true);
+    } else if (k==='VXLAN') {
+      select('attachment','Carry traffic as',portMode(current)==='Trunk'?['Tagged trunk','Untagged access']:['Untagged access','Tagged trunk']);
+      vlan();field('vni','Layer 2 VNI','10100');
+    }
     else if (k==='Routed port' || k==='SVI') {
       if (k==='SVI') vlan();
       field('address','Interface IP and prefix','192.0.2.5/30');
@@ -66,11 +110,27 @@ function configureSwitch(d,selectedPort,kind='Interface') {
       else field('major','Major network address','10.0.0.0');
     }
     $('config-fields').innerHTML=supported?controls.join(''):'';
-    $('config-preview').textContent=supported?'Review configuration':'Open remote console';
+    const attachment=['Trunk','Access VLAN','VXLAN'].includes(k);
+    $('config-preview').textContent=!supported?'Open remote console':attachment&&!preview()?'Review in ChangeGuard':'Review configuration';
+    if(attachment&&supported){
+      if(form.elements.vlan && current?.vlan && /^\d+$/.test(current.vlan))form.elements.vlan.value=current.vlan;
+      for(const field of ['vlan','native','vni'])if(form.elements[field])form.elements[field].inputMode='numeric';
+      if(k==='Trunk'){
+        const update=()=>{
+          const create=form.elements.trunk.value==='New trunk';
+          form.elements.native.required=create;
+          form.elements.native.placeholder=create?'1–4094':'Keep current';
+          $('config-help').textContent=create?'New trunk · Only these VLANs will be allowed. Set the same native VLAN on both ends.':'Existing trunk · Leave native blank to keep it. Tagged VLANs are added to the current list. Match the native VLAN at both ends.';
+        };
+        form.elements.trunk.onchange=update;
+        update();
+        return;
+      }
+    }
     const hints={
       'Routed port':'Converting a switchport removes Layer 2 service. Verify out-of-band access first.',
       'Access VLAN':'The port will become an access port. Verify the VLAN exists and this is not an uplink.',
-      'Trunk':'Adds VLANs to the allowed list. Check the native VLAN and the existing list on both ends.',
+      'VXLAN':'Attach to an existing Nexus EVPN leaf. The VLAN mapping applies across the switch. The L2 VNI must already be a member of nve1. Use Fabric wizard for a new fabric.',
       'SVI':'Verify the VLAN exists and the subnet does not overlap an existing interface.',
       'BGP':'IPv4 unicast session. Confirm the existing router ID, authentication requirements and route policies before peering.',
       'PIM':'Sparse mode on a routed interface. Confirm unicast reachability, multicast policy and RP mapping first.',
@@ -81,10 +141,7 @@ function configureSwitch(d,selectedPort,kind='Interface') {
     $('config-help').textContent=!supported?'Guided commands are unavailable for this release. You can configure the switch directly through an authorized SSH session.':
       viaPort&&!ports.length?'No usable interfaces were reported. Request a fresh poll or use the remote console.':
       hints[k] || (routingProtocols.includes(k)?'Default VRF only. Verify Layer 3 addressing, license, process identifiers and routing policy before applying.':'Review current settings and check that your management path will remain available.');
-    if (k==='Interface'&&supported) {
-      const current=d.latest.ports?.find(p=>p.port===$('config-port').value);
-      if (current) $('config-help').textContent=`Last poll · ${current.state||'Unknown link'} · VLAN ${current.vlan||'—'} · ${current.description||'No description'}`;
-    }
+    if(k==='Interface'&&supported)$('config-help').textContent='Choose Access for one untagged VLAN or Trunk to carry multiple VLANs.';
   }
   function edit() {
     form.hidden=false;
@@ -93,28 +150,66 @@ function configureSwitch(d,selectedPort,kind='Interface') {
     panel.scrollTop=0;
   }
   $('config-kind').onchange=fields;
-  $('config-port').onchange=()=>{if ($('config-kind').value==='Interface') fields()};
+  $('port-modes').onclick=e=>{
+    const button=e.target.closest('[data-kind]');
+    if(!button)return;
+    $('config-kind').value=button.dataset.kind;
+    fields();
+  };
+  $('config-port').onchange=fields;
   $('config-back').onclick=edit;
   function handoff() {
     panel.close();
     openConsole(d,plan);
   }
-  form.onsubmit=event=>{
+  form.onsubmit=async function submit(event){
     event.preventDefault();
     if (!supported) return handoff();
+    $('config-preview').disabled=true;
+    $('config-demo').hidden=true;
     try {
       const params=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
       const port=$('config-port').value;
       if (!$('config-port-label').hidden && !ports.includes(port)) throw Error('Select a reported interface.');
       if (params.scope && !ports.includes(params.scope)) throw Error('Select a reported interface.');
-      plan=buildPlan(nx,$('config-kind').value,port,params);
+      const task=$('config-kind').value;
+      const attachment=['Trunk','Access VLAN','VXLAN'].includes(task);
+      if(attachment){
+        const fields=portPolicy(task,params);
+        const workflow=task==='VXLAN'?'port_vxlan':'port_vlan';
+        const p=d.latest.ports.find(p=>p.port===port);
+        if(p.security_locked)throw Error('Resolve the port security lock before changing VLANs.');
+        if(fields.mode!=='trunk' && (portMode(p)==='Trunk'||p.uplink))throw Error('Use the existing trunk option for this uplink.');
+        if(fields.mode==='trunk' && portMode(p)!=='Trunk' && /^\d+$/.test(p.vlan))throw Error('This port reports an access VLAN. Choose New trunk to convert it.');
+        if(!preview()){
+          const intent={kind:workflow,site:d.site,members:{[d.id]:[port]},fields};
+          const reviewed=await api('change-plans',intent);
+          if(!panel.open||form.onsubmit!==submit||$('config-port').value!==port||$('config-kind').value!==task)return;
+          panel.close();
+          startWorkflow(workflow,{reviewed,back:()=>panel.showModal()});
+          return;
+        }
+        $('config-demo').hidden=false;
+        $('config-demo').onclick=async()=>{
+          window.previewPortPolicy(d.id,port,fields);
+          panel.close();
+          await sync();
+        };
+      }
+      plan=buildPlan(nx,task,port,params);
       $('config-risk').textContent='Manual SSH changes take effect immediately. ChangeGuard cannot roll them back. Confirm your recovery path and check each command against the running configuration.';
       $('config-lines').textContent=plan.join('\n');
       $('config-note').textContent='Nothing has been sent. A configure grant is required to enter these commands on the switch.';
+      if(attachment){
+        $('config-risk').textContent='Simulation only · Check the VLAN and peer settings. No switch commands are sent.';
+        $('config-note').textContent='Demo changes last until the page reloads.';
+      }
+      $('config-open').hidden=attachment;
       $('config-review').hidden=false;
       form.hidden=true;
       panel.scrollTop=0;
     } catch(error) {message('config-error',error.message)}
+    finally {if(form.onsubmit===submit)$('config-preview').disabled=false}
   };
   $('config-open').onclick=handoff;
   $('config-copy').onclick=async()=>{
@@ -165,10 +260,20 @@ function buildPlan(nx,k,port,p) {
   } else if (k==='VLAN') {
     requireValue(/^[A-Za-z0-9_-]{1,32}$/.test(p.name),'Use a VLAN name of up to 32 letters, digits, dashes or underscores.');
     put('vlan '+p.vlan,' name '+p.name);
-  } else if (k==='Access VLAN') put(iface,' switchport',' switchport mode access',' switchport access vlan '+p.vlan);
-  else if (k==='Trunk') {
-    const vlans=p.vlans.split(',').map(v=>number(v.trim(),'VLAN ID',4094));
-    put(iface,' switchport',' switchport mode trunk',' switchport trunk allowed vlan add '+vlans.join(','));
+  } else if (['Access VLAN','Trunk','VXLAN'].includes(k)) {
+    const f=portPolicy(k,p);
+    if(k==='VXLAN'){
+      requireValue(nx,'VXLAN attachments require a Nexus leaf.');
+      put('vlan '+f.vlan,' vn-segment '+f.vni);
+    }
+    put(iface);
+    if(f.mode==='access')put(' switchport mode access',' switchport access vlan '+f.vlan);
+    else{
+      const list=[f.native,f.tagged||f.vlan].filter(Boolean).join(',');
+      put(' switchport trunk allowed vlan '+(f.mode==='trunk'?'add ':'')+list);
+      if(f.native)put(' switchport trunk native vlan '+f.native);
+      if(f.mode==='new-trunk')put(' switchport mode trunk');
+    }
   } else if (k==='Routed port'||k==='SVI') {
     const addr=cidr(p.address,false);
     if (k==='SVI'&&nx) put('feature interface-vlan');

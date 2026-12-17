@@ -44,6 +44,8 @@ const startWorkflow=(()=>{
     routing:['routing','Routing · BGP','Peer two switches or connect to an upstream firewall or router.'],
     vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
     wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers or UniFi consoles.'],
+    port_vlan:['ports','Port VLANs','',true],
+    port_vxlan:['topology','VXLAN attachment','',true],
     description:['configure','Port description','',true], // Launched from a selected interface.
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
     setup:['switch','Switch setup for Stratum','Turn on the API, LLDP, syslog, NTP and optional SNMP so every dashboard view fills in. All vendors.'],
@@ -180,6 +182,7 @@ const startWorkflow=(()=>{
       form.elements.site.onchange=list;list()
     }
     function details(){
+      if(preset.reviewed){$('guide').close();return preset.back()}
       if(kind==='description')return editDescription();
       const input=(key,label,items=null,def='',optional=false)=>field(key,label,items,x.fields[key]??def,optional);
       const vlan=input('vlan','VLAN ID · 1–4094');
@@ -280,7 +283,8 @@ const startWorkflow=(()=>{
       if(kind==='setup'&&admin&&plan.intent.fields.snmp==='SNMPv3 read-only')fillSecrets(shown,plan.intent.site);
       }
     }
-    if(kind==='description')editDescription();
+    if(preset.reviewed){Object.assign(x,preset.reviewed.intent);review(preset.reviewed)}
+    else if(kind==='description')editDescription();
     else scope()
   }
   return start;

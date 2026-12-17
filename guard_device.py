@@ -8,7 +8,7 @@ import re
 from contextlib import AsyncExitStack
 from pathlib import Path
 
-from drivers import permitted
+from drivers import permitted, xe_port
 
 RUN = "show running-config"
 XE_TIMER = "show archive config rollback timer"
@@ -58,6 +58,124 @@ def fingerprint(config):
         if not line.startswith("! Last configuration change")
     )
     return hashlib.sha256(text.rstrip().encode()).hexdigest()
+
+
+def interface_lines(config, name):
+    sections = re.findall(
+        r"(?m)^interface (\S+)[ \t]*\r?\n((?:[ \t]+[^\n]*\n?)*)", config
+    )
+    found = [section for key, section in sections if xe_port(key) == xe_port(name)]
+    check(len(found) == 1)
+    return {line.strip() for line in found[0].splitlines()}
+
+
+def vlan_set(spec):
+    if spec == "all":
+        return set(range(1, 4095))
+    if spec == "none":
+        return set()
+    values = set()
+    for item in spec.split(","):
+        parts = item.split("-")
+        check(1 <= len(parts) <= 2 and all(p.isdecimal() for p in parts))
+        lo, hi = int(parts[0]), int(parts[-1])
+        check(1 <= lo <= hi <= 4094)
+        values.update(range(lo, hi + 1))
+    return values
+
+
+def allowed_vlans(lines):
+    specs = [s for s in lines if s.startswith("switchport trunk allowed vlan ")]
+    check(len(specs) <= 1)
+    return vlan_set(
+        specs[0].removeprefix("switchport trunk allowed vlan ") if specs else "all"
+    )
+
+
+def check_attachment(device, config, candidate=False, baseline=None):
+    lines = [line.strip() for line in device["lines"]]
+    names = [line.split()[1] for line in lines if line.startswith("interface ")]
+    check(len(names) == 1)
+    current = interface_lines(config, names[0])
+    check(
+        "no switchport" not in current
+        and not any(
+            s.startswith(("channel-group ", "ip address ", "vrf member "))
+            for s in current
+        )
+    )
+    access = "switchport mode access" in lines
+    new = "switchport mode trunk" in lines
+    if not candidate:
+        check(("switchport mode trunk" in current) == (not access and not new))
+    else:
+        check(
+            ("switchport mode access" if access else "switchport mode trunk") in current
+        )
+    if not access:
+        check(
+            not re.search(
+                r"(?m)^[ \t]*(?:vlan dot1q tag native|switchport trunk native vlan tag)\b",
+                config,
+            )
+        )
+        native = next(
+            (
+                s.split()[-1]
+                for s in current
+                if s.startswith("switchport trunk native vlan ")
+            ),
+            "1",
+        )
+        target = next(
+            (
+                s.split()[-1]
+                for s in lines
+                if s.startswith("switchport trunk native vlan ")
+            ),
+            None,
+        )
+        allowed = next(
+            s for s in lines if s.startswith("switchport trunk allowed vlan ")
+        )
+        ids = vlan_set(allowed.split()[-1])
+        if not target:
+            check(int(native) not in ids)
+        if candidate:
+            check(not target or target == native)
+            actual = allowed_vlans(current)
+            if new:
+                check(ids == actual)
+            else:
+                check(baseline is not None)
+                before = interface_lines(baseline, names[0])
+                check(actual == allowed_vlans(before) | ids)
+                if not target:
+                    check(
+                        native
+                        == next(
+                            (
+                                s.split()[-1]
+                                for s in before
+                                if s.startswith("switchport trunk native vlan ")
+                            ),
+                            "1",
+                        )
+                    )
+    if lines[0].startswith("vlan "):
+        vlan = lines[0]
+        vni = lines[1].split()[1]
+        check(
+            "feature nv overlay" in config.splitlines()
+            and "feature vn-segment-vlan-based" in config.splitlines()
+        )
+        check("member vni " + vni in interface_lines(config, "nve1"))
+        section = ""
+        for line in config.splitlines():
+            if line and not line[0].isspace():
+                section = line.strip()
+            if line.strip().startswith("vn-segment "):
+                check((line.strip() == lines[1]) == (section == vlan))
 
 
 def validate_running(device, config):
@@ -286,6 +404,8 @@ async def phase(row, devices, grants, evidence, connect, authorize, now, advance
             if row["state"] in ("preflight", "applying"):
                 check(a["until"] > now() + 90)
                 validate_running(d, config)
+                if row["kind"] in ("port_vlan", "port_vxlan"):
+                    check_attachment(d, config)
                 if d["platform"] == "nxos":
                     check(
                         not re.search(
@@ -298,7 +418,23 @@ async def phase(row, devices, grants, evidence, connect, authorize, now, advance
                         fingerprint(candidate) == a["candidate"] != checksum
                         and a["baseline"] == checksum
                     )
-                    matches_delta(candidate, d)
+                    if row["kind"] in ("port_vlan", "port_vxlan"):
+                        check_attachment(d, candidate, True, config)
+                        # Running configs serialize allowed lists as ranges instead of 'add'.
+                        matches_delta(
+                            candidate,
+                            {
+                                "lines": [
+                                    line
+                                    for line in d["lines"]
+                                    if not line.startswith(
+                                        " switchport trunk allowed vlan "
+                                    )
+                                ]
+                            },
+                        )
+                    else:
+                        matches_delta(candidate, d)
                 else:
                     check(
                         re.search(r"(?m)^archive\s*$", config)

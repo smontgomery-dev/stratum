@@ -550,6 +550,47 @@ async function loadNetworks() {
   wlanLoading=false;
   drawTable();
 }
+function portMode(p) {
+  if (p.mode==='trunk'||String(p.vlan).toLowerCase()==='trunk') return 'Trunk';
+  if (p.mode==='routed'||String(p.vlan).toLowerCase()==='routed') return 'Routed';
+  if (p.mode==='access') return 'Access';
+  return p.vlan ? 'VLAN '+p.vlan : 'Unknown';
+}
+function portInventory(state) {
+  const list=scoped().filter(d=>!isController(d)&&d.latest.ports?.length);
+  const picker=$('port-switch'), prior=picker.value;
+  const signature=JSON.stringify(list.map(d=>[d.id,d.name]));
+  if (picker.dataset.signature!==signature) {
+    picker.dataset.signature=signature;
+    picker.replaceChildren(new Option('All switches',''),...list.map(d=>new Option(d.name,d.id)));
+    picker.value=list.some(d=>d.id===prior)?prior:'';
+  }
+  const all=ports(list.filter(d=>!picker.value||d.id===picker.value));
+  const match=(p,key)=>!key || (key==='trunk'?portMode(p)==='Trunk':key==='down'?!connected(p):monitor.includesPort(p,null,key));
+  for (const b of $('port-scopes').querySelectorAll('button')) {
+    const key=b.dataset.state;
+    b.setAttribute('aria-pressed',String(key===state));
+    b.querySelector('b').textContent=formatCount(all.filter(({p})=>match(p,key)).length);
+  }
+  return all.filter(({p})=>match(p,state));
+}
+function portCells({p,d}) {
+  const detail=v=>v!=null&&v!==''?'<small class="port-sub">'+escapeText(v)+'</small>':'';
+  const mode=portMode(p), native=p.native_vlan??p.native;
+  const network=detail([mode==='Access'&&p.vlan?'VLAN '+p.vlan:'',mode==='Trunk'&&native?'Native '+native:'',p.vni?'VNI '+p.vni:'',p.tagged?.length?'Tagged '+p.tagged.join(', '):''].filter(Boolean).join(' · '));
+  const editable=(admin||preview())&&!d.parent && ['nxos','iosxe'].includes(d.platform);
+  const action=editable?'<button class="port-action" data-configure="'+escapeText(d.id)+'" data-port="'+escapeText(p.port)+'" aria-label="Configure '+escapeText(d.name+' '+p.port)+'">'+icon('configure')+'Configure</button>':
+    '<button class="port-action" data-device="'+escapeText(d.id)+'" data-interface="'+escapeText(p.port)+'">Details</button>';
+  return [portLink(p,d)+detail(p.description),deviceLink(d)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),
+    escapeText(mode)+network,formatCount(p.mac_count)+detail(p.security_locked?'Locked':p.secure_count?'Secured':null),lastPoll(d),action];
+}
+$('port-switch').onchange=()=>{offset=0;drawTable()};
+$('port-scopes').onclick=e=>{
+  const b=e.target.closest('button[data-state]');
+  if(!b)return;
+  $('state').value=b.dataset.state;
+  $('state').onchange();
+};
 function drawTable() {
   const q = $('search').value.trim().toLowerCase();
   const state = $('state').value;
@@ -573,11 +614,10 @@ function drawTable() {
     values = ({p,d})=>[p.name,joinLabels[apState(p)],p.address,d.name,d.site,d.latest.stamp];
     cells = ({p,d})=>[apLink(d,p),apBadge(p),escapeText(p.address),deviceLink(d),escapeText(d.site),lastPoll(d)];
   } else if (page === 'interfaces') {
-    headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
-    rows = ports(scoped()).filter(({p})=>monitor.includesPort(p,null,state));
-    values = ({p,d}) => [p.port,d.name,p.state,p.vlan,p.speed,p.description,d.latest.stamp,d.address,d.site,linkName(p.state),p.security_locked?"locked":""];
-    cells = ({p,d}) => [portLink(p,d),deviceLink(d),linkBadge(p,d.latest.model),escapeText(p.vlan),
-      escapeText(p.speed),escapeText(p.description || null),lastPoll(d)];
+    headers = ['Interface','Switch','Link','Network','MACs','Last poll','Action'];
+    rows = portInventory(state);
+    values = ({p,d}) => [p.port,d.name,p.state,portMode(p),p.mac_count,d.latest.stamp,p.port,p.speed,p.description,d.address,d.site,linkName(p.state),p.security_locked?"locked":"",p.vlan,p.vni,p.native_vlan];
+    cells = portCells;
   } else {
     rows = scoped().filter(d=>!state || status(d)===state ||
       (state==='attention' && ['error','partial','stale'].includes(status(d))));
@@ -629,7 +669,7 @@ function drawTable() {
   } else if (page==='ssids') {
     $('list').innerHTML=empty('wifi','No configured SSIDs to show','Select a site with a reporting wireless controller.');
   } else if (page === 'aps') {
-    $('list').innerHTML = empty('wifi','No current AP records' ,'Check the controller status and the selected site.');
+    $('list').innerHTML = empty('wifi','No current AP records','Check the controller status and the selected site.');
   } else if (page === 'interfaces') {
     $('list').innerHTML = empty('ports','No interface data','Interfaces appear after a switch reports port status.');
   } else if (page === 'audit') {
@@ -657,6 +697,7 @@ function welcome() {
       : 'Ask your administrator to assign management networks to your organization and site.';
 }
 function render() {
+  $('port-tools').hidden=page!=='interfaces';
   ++wlanRequest;
   $('ssid-note').hidden=page!=='ssids';
   document.querySelector('#wireless-tabs [data-page=ssids]').hidden=!!currentUser.monitor_only;
@@ -732,6 +773,7 @@ function render() {
 function navigate(next,filter='',view={}) {
   if (!accessible(next)) return;
   if (next!=='noc') monitor.wall(false);
+  if(next!==page)$('port-switch').value='';
   page = next;
   offset = 0;
   sort = Number.isInteger(view.sort) ? view.sort : -1;
@@ -756,13 +798,13 @@ function navigate(next,filter='',view={}) {
   revealPage();
   // The title text keeps the section on wireless tabs, such as Wireless clients.
   if (page==='clients') $('title').textContent = titles.clients;
-  const tableNames = {dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
+  const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
   const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};
-  $('search').placeholder = 'Filter '+(nouns[page] || 'devices');
+  $('search').placeholder = page==='interfaces'?'Find a port or VLAN':'Filter '+(nouns[page] || 'devices');
   $('search').setAttribute('aria-label',$('search').placeholder);
   $('state').hidden = page === 'audit';
-  const opts = page==='ssids' ? wlanStates : page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',locked:'Security locked',secured:'Has secure MACs',other:'Other states'} : {...labels,attention:'Needs attention'};
+  const opts = page==='ssids' ? wlanStates : page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',down:'Inactive',trunk:'Trunks',locked:'Security locked',secured:'Has secure MACs',other:'Other states'} : {...labels,attention:'Needs attention'};
   $('state').replaceChildren(new Option('All states',''),...Object.entries(opts).map(([k,v])=>new Option(v,k)));
   $('state').value = filter;
   if ($('state').selectedIndex < 0) $('state').value = '';
@@ -956,6 +998,7 @@ function portHistory(port,history,model,report,d) {
     (d.platform==='nxos' && /^10\.3\(/.test(d.latest.release) && /^N9K-/.test(model))
   ));
   return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port,model)}<span>${escapeText(values.join(' · '))}</span>
+    ${d && edit&&!d.parent&&['nxos','iosxe'].includes(d.platform)?'<button id="edit-vlan">VLAN settings</button>':''}
     ${d && edit?'<button id="edit-description">'+icon('configure')+'Edit description</button>':''}</div>
     ${d && report ? portSecurity(port,report,d) : ''}
     <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
@@ -1007,6 +1050,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     group.dataset.selected = name;
     const p = list[selectedIndex], d = devices.find(row=>row.id===selected);
     info.innerHTML = portHistory(p,history,model,wired,d)+monitor.port(p,wired,d);
+    if($('edit-vlan'))$('edit-vlan').onclick=()=>configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Access VLAN');
     const edit=$('edit-description');
     if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
     if (scroll) info.querySelector('.port-current').scrollIntoView({block:'nearest'});
@@ -1316,6 +1360,12 @@ $('shell').addEventListener('click',e => {
   const data = button.dataset;
   if (data.page) navigate(data.page);
   if (data.filter !== undefined) navigate(['connected','locked'].includes(data.filter) ? 'interfaces' : 'devices',data.filter);
+  if(data.configure) {
+    const d=scoped().find(d=>d.id===data.configure);
+    const p=d?.latest.ports?.find(p=>p.port===data.port);
+    if(p)configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Interface');
+    return;
+  }
   if (data.device) inspect(data.device,data.interface);
   if (data.sort !== undefined) {
     const next = Number(data.sort);

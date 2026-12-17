@@ -324,3 +324,34 @@ def test_nexus_description_check():
     guard_device.matches_delta(
         "interface Ethernet1/1\n  description Phone", {"lines": lines}
     )
+
+
+def test_remote_native_vlan(client, branch):
+    uid, clock, sw, pair, folder = branch
+    sw.running = sw.baseline = (
+        sw.baseline + "interface GigabitEthernet2\n switchport mode trunk\n"
+    )
+    path = folder / "guard-grants.json"
+    grant = json.loads(path.read_text())
+    grant[uid]["workflows"] = ["port_vlan"]
+    path.write_text(json.dumps(grant))
+    first = connectors.authenticate("one", pair["code"])
+    assert not exchange(first, uid)
+    session = site_guard.Session(folder)
+    intent = {
+        "kind": "port_vlan",
+        "site": "sandbox",
+        "members": {uid: ["Gi2"]},
+        "fields": {"mode": "trunk", "native": "45", "tagged": ""},
+    }
+    plan = client.post("/change-plans", json=intent).json()
+    assert not sw.commands
+    job = client.post("/changeguard", json=dict(intent, approve=plan["digest"])).json()
+    route = "/changeguard/" + job["id"]
+    preflight = exchange(first, uid)
+    apply = exchange(first, uid, execute(session, preflight))
+    assert not exchange(first, uid, execute(session, apply))
+    assert sw.end == clock[0] + 60 and "switchport trunk native vlan 45" in sw.running
+    assert client.post(route + "/confirm", json={}).is_success
+    assert not exchange(first, uid, execute(session, exchange(first, uid)))
+    assert client.get(route).json()["state"] == "confirmed"

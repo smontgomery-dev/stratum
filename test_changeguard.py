@@ -286,6 +286,145 @@ def test_nexus_candidate_and_recovery(client, lab):
     assert guard_device.NX_COMMIT not in sw.commands
 
 
+def test_native_vlan_rollback(lab, client):
+    uid, clock, grants, sw = lab
+    sw.baseline = sw.running = (
+        sw.baseline + "interface GigabitEthernet2\n switchport mode trunk\n"
+    )
+    grants[uid]["workflows"] = ["port_vlan"]
+    intent = {
+        "kind": "port_vlan",
+        "site": "sandbox",
+        "members": {uid: ["Gi2"]},
+        "fields": {"mode": "trunk", "native": "20", "tagged": "30,40"},
+    }
+    for native, tagged in [
+        ("", ""),
+        ("20", "20"),
+        ("0", ""),
+        ("4095", "30"),
+        ("20", "30,30"),
+        ("12", "12;end"),
+        ("3", "010"),
+        ("1,2", ""),
+    ]:
+        assert (
+            client.post(
+                "/change-plans",
+                json=dict(
+                    intent, fields={"mode": "trunk", "native": native, "tagged": tagged}
+                ),
+            ).status_code
+            == 422
+        )
+    plan = client.post("/change-plans", json=intent).json()
+    assert plan["devices"][0]["lines"] == [
+        "interface Gi2",
+        " switchport trunk allowed vlan add 20,30,40",
+        " switchport trunk native vlan 20",
+    ]
+    path = (
+        "/changeguard/"
+        + client.post("/changeguard", json=dict(intent, approve=plan["digest"])).json()[
+            "id"
+        ]
+    )
+    process(grants, sw)
+    assert client.get(path).json()["state"] == "pending"
+    assert "switchport trunk native vlan 20" in sw.running
+    clock[0] += 93
+    process(grants, sw)
+    assert (
+        client.get(path).json()["state"] == "rolled_back" and sw.running == sw.baseline
+    )
+
+
+def test_vxlan_plan_and_isolation(lab, client):
+    uid, *_ = lab
+    intent = {
+        "kind": "port_vxlan",
+        "site": "sandbox",
+        "members": {uid: ["Ethernet1/2"]},
+        "fields": {"mode": "access", "vlan": "20", "vni": "10020"},
+    }
+    with db.engine.begin() as c:
+        latest = {
+            "model": "N9K-C93180YC-EX",
+            "release": "10.3(4)",
+            "status": "online",
+            "stamp": db.now(),
+            "serial": "SIM-1",
+            "ports": [{"port": "Ethernet1/2", "vlan": "10"}],
+        }
+        db.run(
+            c,
+            "UPDATE devices SET platform='nxos',latest=:l WHERE id=:i",
+            i=uid,
+            l=json.dumps(latest),
+        )
+    for bad in ["0", "16777216", "1,2", "10;end", "01"]:
+        assert (
+            client.post(
+                "/change-plans",
+                json=dict(intent, fields=dict(intent["fields"], vni=bad)),
+            ).status_code
+            == 422
+        )
+    plan = client.post("/change-plans", json=intent).json()["devices"][0]
+    assert plan["lines"] == [
+        "vlan 20",
+        " vn-segment 10020",
+        "interface Ethernet1/2",
+        " switchport mode access",
+        " switchport access vlan 20",
+    ]
+    config = "feature nv overlay\nfeature vn-segment-vlan-based\ninterface nve1\n  member vni 10020\ninterface Ethernet1/2\n  switchport mode access\n"
+    guard_device.check_attachment(plan, config)
+    candidate = config + "  switchport access vlan 20\nvlan 20\n  vn-segment 10020\n"
+    guard_device.check_attachment(plan, candidate, True)
+    guard_device.matches_delta(candidate, plan)
+    for bad in [
+        config.replace("10020", "10025"),
+        config + "vlan 99\n vn-segment 10020\n",
+        config + "vlan 20\n vn-segment 11111\n",
+        config + " channel-group 1 mode active\n",
+    ]:
+        with pytest.raises(ValueError):
+            guard_device.check_attachment(plan, bad)
+
+
+def test_vlan_preflight():
+    from wizard_commands import compile_lines
+
+    fields = {"mode": "new-trunk", "native": "10", "tagged": "11,12"}
+    plan = {"lines": compile_lines("port_vlan", "nxos", fields, ["Eth1/1"], {})}
+    base = "interface Ethernet1/1\n  switchport mode access\n"
+    guard_device.check_attachment(plan, base)
+    trunk = "interface Ethernet1/1\n switchport mode trunk\n switchport trunk native vlan 10\n switchport trunk allowed vlan 10-12\n"
+    guard_device.check_attachment(plan, trunk, True)
+    update = {
+        "lines": compile_lines(
+            "port_vlan",
+            "nxos",
+            dict(fields, mode="trunk", native="", tagged="13"),
+            ["Eth1/1"],
+            {},
+        )
+    }
+    guard_device.check_attachment(update, trunk)
+    guard_device.check_attachment(update, trunk.replace("10-12", "10-13"), True, trunk)
+    for spec in ["11-13", "10-14", "13", "all"]:
+        with pytest.raises(ValueError):
+            guard_device.check_attachment(
+                update, trunk.replace("10-12", spec), True, trunk
+            )
+    for bad in [trunk, base + "vlan dot1q tag native\n", base + " no switchport\n"]:
+        with pytest.raises(ValueError):
+            guard_device.check_attachment(plan, bad)
+    with pytest.raises(ValueError):
+        guard_device.check_attachment(plan, trunk.replace("10-12", "10-13"), True)
+
+
 def test_stale_or_duplicate_approval(client, lab):
     uid, clock, _grants, _sw = lab
     req = request([uid])

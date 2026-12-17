@@ -110,6 +110,83 @@ def supported(platform, release, model):
     )
 
 
+def port_numbers(value, limit=4094):
+    require(
+        isinstance(value, str) and len(value) <= 128, "Use a short list of VLAN IDs."
+    )
+    values = value.split(",") if value else []
+    require(
+        len(values) <= 24
+        and len(set(values)) == len(values)
+        and all(
+            re.fullmatch(r"[1-9][0-9]{0,7}", v) and int(v) <= limit for v in values
+        ),
+        f"Use distinct IDs between 1 and {limit}.",
+    )
+    return values
+
+
+def port_policy(kind, platform, fields, ports):
+    require(
+        len(ports) == 1 and platform in ("nxos", "iosxe"),
+        "Choose one supported switch port.",
+    )
+    mode = fields.get("mode")
+    require(mode in ("access", "trunk", "new-trunk"), "Choose the port mode.")
+    overlay = kind == "port_vxlan"
+    if overlay:
+        require(
+            platform == "nxos"
+            and set(fields) == {"mode", "vlan", "vni"}
+            and mode != "new-trunk",
+            "Choose an existing Nexus VXLAN leaf and attachment type.",
+        )
+        require(
+            len(port_numbers(fields["vni"], 16777215)) == 1, "Enter one layer 2 VNI."
+        )
+    elif mode == "access":
+        require(set(fields) == {"mode", "vlan"}, "Use one untagged VLAN.")
+    else:
+        require(set(fields) == {"mode", "native", "tagged"}, "Check the trunk fields.")
+    if overlay or mode == "access":
+        require(len(port_numbers(fields["vlan"])) == 1, "Enter one VLAN.")
+    if overlay:
+        require(fields["vlan"] != "1", "Use a non-default VLAN for VXLAN.")
+    name = ports[0]
+    if platform == "nxos":
+        name = re.sub(r"^Eth(?=\d)", "Ethernet", name, flags=re.IGNORECASE)
+        name = re.sub(r"^Po(?=\d)", "port-channel", name, flags=re.IGNORECASE)
+    lines = (
+        [f"vlan {fields['vlan']}", f" vn-segment {fields['vni']}"] if overlay else []
+    )
+    lines.append("interface " + name)
+    if mode == "access":
+        return [
+            *lines,
+            " switchport mode access",
+            f" switchport access vlan {fields['vlan']}",
+        ]
+    native = port_numbers(fields.get("native", ""))
+    tagged = port_numbers(fields["vlan"] if overlay else fields["tagged"])
+    require(
+        len(native) <= 1 and (native or tagged) and set(native).isdisjoint(tagged),
+        "Use a single native VLAN, separate from the tagged VLANs.",
+    )
+    new = mode == "new-trunk"
+    require(not new or native, "Choose the native VLAN for the new trunk.")
+    # Allow native traffic as well. Keep an existing trunk's other permissions.
+    lines.append(
+        " switchport trunk allowed vlan "
+        + ("" if new else "add ")
+        + ",".join(native + tagged)
+    )
+    if native:
+        lines.append(" switchport trunk native vlan " + native[0])
+    if new:
+        lines.append(" switchport mode trunk")
+    return lines
+
+
 def compile_lines(k, platform, f, ports, p):
     nx = platform == "nxos"
     lines = []
@@ -125,6 +202,10 @@ def compile_lines(k, platform, f, ports, p):
         )
         return "interface " + name
 
+    if k in ("port_vlan", "port_vxlan"):
+        lines = port_policy(k, platform, f, ports)
+        one(ports[0])
+        return lines
     if k == "routing":
         peer = p["neighbor"]
         group = "ST" + peer.replace(".", "_")

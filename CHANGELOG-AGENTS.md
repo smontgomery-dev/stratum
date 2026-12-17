@@ -16,6 +16,17 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs). Next free 039. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Redesign Interfaces and configure native VLANs and VXLAN attachments
+
+- Branch `codex/features-next` · base `9044b04` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Redesign Interfaces and configure native VLANs and VXLAN attachments" -- CHANGELOG-AGENTS.md`).
+- API and data — New port_vlan and port_vxlan intents in /change-plans, /changeguard and connector jobs. Native/additive tagged VLANs, explicit new trunks and existing Nexus EVPN VNI attachments. Existing per-workflow grants, candidate verification, approval and 60-second rollback still required.
+- Feature — Filter Interfaces by switch and port state, inspect learned MAC counts and open configuration directly from a port.
+- Feature — Set an untagged access VLAN or a native trunk VLAN and add tagged VLANs separately.
+- Feature — Map a port VLAN to a VXLAN segment on an existing Nexus EVPN fabric.
+- Migrations — None. Next free 039.
+- Checks — 34 SQLite and 3 PostgreSQL ChangeGuard and workflow tests passed. Ruff clean. Edge browser suite, additional trunk preservation check, Compose, Helm lint/templates and outbound loopback connector lab passed. Docker image smoke unavailable (no engine). Full pytest and mypy not repeated. Simulated data only.
+- Next — Deploy matching workers and site connectors. VXLAN requires an existing nve1 L2 VNI on Nexus 10.3. The separate fabric wizard stays manual. Watch switch.js, workflows.py, wizard_commands.py and site_guard.py.
+
 ## 2026-12-16 · Codex · Poll configured SSIDs across wireless controllers
 
 - Branch `codex/features-next` · base `eae663a` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Poll configured SSIDs across wireless controllers" -- CHANGELOG-AGENTS.md`).

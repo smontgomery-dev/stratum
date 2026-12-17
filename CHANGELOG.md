@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.3 · 2026-12-17 · `1a4665b69585`
+
+### Features and improvements
+
+- Filter Interfaces by switch and port state, inspect learned MAC counts and open configuration directly from a port.
+- Set an untagged access VLAN or a native trunk VLAN and add tagged VLANs separately.
+- Map a port VLAN to a VXLAN segment on an existing Nexus EVPN fabric.
+
 ## 2026.12.17.2 · 2026-12-17 · `26d0ee8092af`
 
 ### Features and improvements

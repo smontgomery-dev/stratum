@@ -86,6 +86,14 @@ window.demoTerminal=function(term,d) {
 (() => {
   if (location.protocol !== 'file:') return;
   const descriptions=new Map();
+  const portEdits=new Map();
+  window.previewPortPolicy=(id,port,f)=>{
+    const key=id+'|'+port;
+    const old=portEdits.get(key)||{};
+    portEdits.set(key,{...old,mode:f.mode==='access'?'access':'trunk',vlan:f.mode==='access'?f.vlan:'trunk',
+      native_vlan:f.mode==='access'?null:f.native||old.native_vlan,vni:f.vni||null,
+      tagged:[...new Set([...(f.mode==='trunk'?old.tagged||[]:[]),...(f.tagged||'').split(',').filter(Boolean),...(f.vni&&f.mode==='trunk'?[f.vlan]:[])])].filter(v=>v!==f.native)});
+  };
   window.previewDescription=(id,port,value)=>descriptions.set(id+'|'+port,value);
   function secureAddresses(index,j,p) {
     if(index===0 && j===35)return [
@@ -189,6 +197,7 @@ window.demoTerminal=function(term,d) {
     }
     for (const [j,p] of (ports||[]).entries()) {
       const active=p.state==='connected', uplink=cables(hostname).some(c=>c[0]===p.port);
+      if(uplink && j>0 && ['nxos','iosxe'].includes(platform))Object.assign(p,{mode:'trunk',vlan:'trunk',native_vlan:'1'});
       const base=(uplink?420:18+(index*9+j*7)%62)*1000000;
       const t=stamp/120, wave=phase=>Math.abs(Math.sin(t*.29+phase)*.4+Math.cos(t*.79+phase*2)*.25+Math.sin(t*.08+phase)*.16+.8);
       p.rx_bps=active?Math.round(base*wave(index+j)*.63):0;
@@ -448,6 +457,7 @@ window.demoTerminal=function(term,d) {
       const devices = fixtures.map(([name,site,,,platform='nxos'],i) => {
         const latest = history(i,end,1)[0];
         for(const p of latest.ports||[])p.description=descriptions.get(i+'|'+p.port)??p.description;
+        for(const p of latest.ports||[])Object.assign(p,portEdits.get(i+'|'+p.port));
         if (platform==='c9800') {
           const lab = site==='Lab';
           const names = lab ? ['lab-ap-01'] : ['lobby','atrium','north-hall','south-hall','office-01','office-02','cafe','mezzanine'];

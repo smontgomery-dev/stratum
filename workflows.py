@@ -24,6 +24,8 @@ class Intent(BaseModel, extra="forbid"):
         "wireless",
         "profile",
         "description",
+        "port_vlan",
+        "port_vxlan",
         "neighbors",
         "lacp",
         "firmware",
@@ -65,6 +67,8 @@ def build_preview(c, user, x):
         "wireless": "ssid vlan group",
         "profile": "vlan mode description fast",
         "description": "description",
+        "port_vlan": "mode vlan native tagged",
+        "port_vxlan": "mode vlan vni",
         "neighbors": "protocols",
         "lacp": "channel",
         "firmware": "version batch",
@@ -99,6 +103,8 @@ def build_preview(c, user, x):
         "routing": "Use existing directly connected interfaces and reviewed import and export route maps. Route exchange may change forwarding. Confirm only after the session is established.",
         "vlan": "Trunk changes can extend a broadcast domain. Check both ends and the allowed list.",
         "wireless": "Check RF coverage, security policy and the upstream VLAN before advertising.",
+        "port_vlan": "Confirm the peer uses the same native VLAN. Changing untagged traffic can disconnect management. New trunks allow only the selected VLANs.",
+        "port_vxlan": "The VLAN to VNI mapping affects the entire leaf. Verify the tenant, existing L2 VNI, NVE membership and EVPN fabric before approval.",
         "description": "Changes only the interface description. Check for automation that uses interface labels.",
         "profile": "Users may disconnect. PortFast is for endpoint ports only.",
         "neighbors": "Global discovery can advertise management details on untrusted links.",
@@ -339,6 +345,52 @@ def build_preview(c, user, x):
                 if unifi:
                     after = f"UniFi Wi-Fi broadcast {f['ssid']} → network VLAN {vlan} · AP group {f['group']}"
                     undo = "Disable or delete the new Wi-Fi broadcast."
+            elif k in ("port_vlan", "port_vxlan"):
+                check(
+                    len(targets) == 1 and len(selected) == 1,
+                    "Select one switch and one port.",
+                )
+                check(
+                    commands.supported(
+                        r.platform, d.get("release") or "", d.get("model") or ""
+                    ),
+                    "Unsupported model or release.",
+                )
+                commands.compile_lines(k, r.platform, f, selected, {})
+                port = ports[selected[0]]
+                check(
+                    not port.get("security_locked"),
+                    "Resolve port security before changing VLANs.",
+                )
+                mode = f["mode"]
+                check(
+                    mode == "trunk" or not uplink(port),
+                    "Use the existing trunk option for this uplink.",
+                )
+                check(
+                    mode != "trunk" or not str(port.get("vlan") or "").isdecimal(),
+                    "This port reports an access VLAN. Choose New trunk to convert it.",
+                )
+                overlay = k == "port_vxlan"
+                if mode == "access":
+                    after = "Untagged access VLAN " + f["vlan"]
+                elif overlay:
+                    after = "Add tagged VLAN " + f["vlan"]
+                else:
+                    after = (
+                        ("New trunk" if mode == "new-trunk" else "Existing trunk")
+                        + " · native "
+                        + (f["native"] or "unchanged")
+                        + " · tagged "
+                        + (
+                            f["tagged"]
+                            or ("none" if mode == "new-trunk" else "unchanged")
+                        )
+                    )
+                if overlay:
+                    after += " · L2 VNI " + f["vni"]
+                after = selected[0] + " · " + after
+                undo = "Restore the verified baseline, then check native VLAN, allowed list and peer reachability."
             elif k == "description":
                 check(
                     len(targets) == 1 and len(selected) == 1,

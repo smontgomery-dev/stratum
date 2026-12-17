@@ -13,6 +13,16 @@ Development preview with monitoring-only defaults for switches and Cisco Catalys
 
 See [Wizards, backup history, alert delivery and discovery profiles](docs/operations.md) for the workflows, credential handling and supported reads in migrations 015–020. Upgrade workers and remote connectors together. Admins can compare backups, manage firmware targets and check site templates. Device writes remain disabled by default.
 
+## Interface configuration
+
+Open **Interfaces**, choose a switch and select **Configure** on a port. From **Devices**, select a socket and choose **VLAN settings**. The switch face and link history stay available. Where polling omits native VLAN, tagging or VNI information, verify the current running configuration before approval.
+
+- **Access** sets the untagged VLAN. Use **Trunk** for a native (untagged) VLAN and a separate comma-separated list of tagged VLANs. Existing trunks add allowances and keep other VLANs. Blank native leaves the native VLAN unchanged. New trunks allow only the submitted VLANs. Check VLAN existence, management reachability, matching native VLANs and the peer configuration first.
+- **VXLAN** attaches an access port or trunk to a VLAN mapped to an existing Layer 2 VNI on a Nexus EVPN leaf. The mapping affects the entire switch. The preflight expects enabled NV overlay, VLAN-based VN segments and an explicit individual member VNI on nve1. Use **Fabric wizard** for the separate manual build plan. Verify tenant and EVPN policy independently.
+- **Review in ChangeGuard** uses workflow grants `port_vlan` (C9300 IOS XE 17.12 or N9K NX-OS 10.3) and `port_vxlan` (N9K NX-OS 10.3). Update the API, worker and remote connectors together. Writes remain off by default. Apply requires approval and [ChangeGuard setup](docs/changeguard.md), including an independently approved full candidate on Nexus. Confirm within 60 seconds or the device timer reverts. Manual console changes have no timer. Demo edits are temporary.
+
+Command references include [Catalyst VLAN trunks](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/vlan/b_1712_vlan_9300_cg.pdf), [Nexus interfaces](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-103x/b-cisco-nexus-9000-nx-os-interfaces-configuration-guide-93x_chapter_0100.html) and [Nexus VXLAN EVPN](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/vxlan/cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-release-103x/m_configuring_vxlan_bgp_evpn.html).
+
 ## Port security and descriptions
 
 Open a port from **Interfaces** or **Devices**. See [secure MACs and lockouts](docs/port-security.md) for supported releases, permissions and the description-only ChangeGuard workflow.

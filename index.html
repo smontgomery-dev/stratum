@@ -257,6 +257,16 @@
           </div>
         </section>
         <section id="records" class="panel records">
+          <div id="port-tools" hidden>
+            <select id="port-switch" aria-label="Filter by switch"></select>
+            <div id="port-scopes" role="group" aria-label="Port filters">
+              <button data-state="">All ports <b></b></button>
+              <button data-state="connected">Connected <b></b></button>
+              <button data-state="down">Inactive <b></b></button>
+              <button data-state="trunk">Trunks <b></b></button>
+              <button data-state="locked">Locked <b></b></button>
+            </div>
+          </div>
           <div class="panel-title">
             <div id="wireless-tabs" role="group" aria-label="Wireless inventory" hidden>
               <button data-page="wireless" aria-pressed="true">Controllers <small id="controllers-count"></small></button>
@@ -589,20 +599,23 @@
     <div class="dialog-head"><i data-icon="configure"></i><h2 id="config-title"></h2><button class="icon" data-close aria-label="Close configuration"><i data-icon="close"></i></button></div>
     <p id="config-context"></p>
     <form id="config-form">
+      <div id="port-modes" role="group" aria-label="Port configuration"></div>
       <div id="config-selectors" class="vpc-grid">
-        <label>Configuration<select id="config-kind"></select></label>
+        <label id="advanced-config">More settings<select id="config-kind"></select></label>
         <label id="config-port-label">Interface<select id="config-port"></select></label>
       </div>
+      <div id="port-snapshot"></div>
       <div id="config-fields" class="vpc-grid"></div>
       <p id="config-help"></p>
       <div id="config-error" role="alert" class="alert" hidden></div>
-      <div class="actions"><button id="config-preview" class="primary">Review configuration</button></div>
+      <div class="actions"><button type="button" id="fabric-start" hidden>Fabric wizard</button><button id="config-preview" class="primary">Review configuration</button></div>
     </form>
     <div id="config-review" hidden>
       <div class="vpc-risk" id="config-risk"></div>
       <pre id="config-lines"></pre>
       <p id="config-note"></p>
       <div class="actions"><button id="config-back">Edit</button><button id="config-copy">Copy plan</button>
+        <button id="config-demo" class="primary" hidden>Update demo</button>
         <button id="config-open" class="primary">Open remote console</button></div>
     </div>
   </dialog>

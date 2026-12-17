@@ -288,3 +288,38 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #release-content {padding:0 16px 16px}
   #release-notes footer {padding:10px 16px}
 }
+/* Interface inventory and per-port configuration */
+#port-tools,#port-scopes,#port-modes {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#port-tools {padding:14px 18px;border-bottom:1px solid var(--line);justify-content:space-between;gap:12px}
+#port-switch {font-size:13px;padding:7px 10px;width:min(220px,100%);min-height:35px;background:var(--input)}
+#port-scopes button,#port-modes button {font-size:12px;background:transparent;border:1px solid transparent;color:var(--secondary);min-height:33px;padding:5px 10px;gap:8px}
+#port-scopes b {font-weight:600;font-variant-numeric:tabular-nums;color:var(--muted)}
+#port-scopes button:hover,#port-modes button:hover {background:var(--hover)}
+#port-scopes button[aria-pressed=true],#port-modes button[aria-pressed=true] {background:var(--tint);border-color:color-mix(in srgb,var(--accent) 32%,transparent);color:var(--accent)}
+#port-scopes [aria-pressed=true] b {color:inherit}
+#port-scopes button[data-state=locked] b {color:var(--red)}
+#list .port-sub {display:block;max-width:185px;overflow:hidden;text-overflow:ellipsis;font:11px/1.4 Inter,sans-serif;color:var(--muted);margin-top:3px}
+#list .port-action,#edit-vlan {display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);padding:6px 9px;border-radius:6px;font-size:12px;color:var(--secondary);background:var(--panel)}
+#list .port-action:hover,#edit-vlan:hover {color:var(--accent);background:var(--tint)}
+#list .port-action svg {width:14px;height:14px}
+#list[data-view=interfaces] td[data-column=Action]::before {display:none}
+#port-modes {margin:14px 0 20px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#port-modes button {flex:1}
+#port-snapshot {font-size:12px;color:var(--secondary);padding:0 0 18px;overflow-wrap:anywhere}
+#config-selectors:has(#advanced-config[hidden]),#config-selectors:has(#config-port-label[hidden]) {grid-template-columns:1fr}
+#config-fields label:last-child:nth-child(odd) {grid-column:1/-1}
+#config-help {min-height:38px}
+#controller-type-field {margin-bottom:14px}
+@media(max-width:850px){
+  #port-tools {padding:12px}
+  #port-switch {width:100%}
+  #port-scopes {gap:4px}
+  #port-scopes button {font-size:11px;gap:5px;padding-inline:7px}
+  #list[data-view=interfaces] td[data-column=Action] {grid-column:1/-1}
+  #list .port-action {justify-content:center;width:100%}
+  #list .port-sub {white-space:normal;overflow-wrap:anywhere;max-width:100%}
+}
+@media(max-width:570px){
+  #port-modes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #port-modes button {padding-inline:2px}
+}
