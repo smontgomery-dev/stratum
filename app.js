@@ -200,11 +200,23 @@ async function connect() {
     if (result) showConsole(result);
     connection('ready','Server connected');
     $('credentials').disabled = false;
+    signInOptions();
   } catch (e) {
     connection('offline','Server unavailable');
     message('login-error',e.message);
     setTimeout(() => {message('login-error');connect()}, 10000);
   }
+}
+// Single sign-on buttons (Settings → Authentication). The password form stays as
+// the break-glass path for local accounts.
+async function signInOptions() {
+  let options;
+  try { options = await api('auth/providers') } catch { return }
+  const list = options?.providers || [];
+  const box = $('sso-options');
+  box.hidden = !list.length;
+  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${icon(p.id==='entra' ? 'building' : 'shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
+    + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
 $('reveal').onclick = () => {
   const show = $('password').type === 'password';
@@ -2214,6 +2226,12 @@ function bindAccount(forms) {
 function renderAccount(info) {
   const forms = [];
   const password = (label='Current password') => field(label,'password','','type="password" autocomplete="current-password" required maxlength="512"');
+  if (info.sso) {
+    // Passwords, two-step sign-in and access come from the identity provider.
+    $('account-body').innerHTML = `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
+      <p>You signed in with ${info.sso==='entra' ? 'Microsoft Entra ID' : 'Duo'}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
+    return;
+  }
   let html = `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;
   if (info.mfa) {
     html += `<p><span class="badge online">On</span> A code from your authenticator app is needed at every sign-in.

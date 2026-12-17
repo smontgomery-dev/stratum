@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.8 · 2026-12-17 · `e39887323e4d`
+
+### Features and improvements
+
+- Sign in with Duo (SAML) or Microsoft Entra ID, set up by platform administrators on Settings → Authentication.
+- Map Duo groups, Entra groups or Entra app roles to platform, organization, site or site tag access with Full, Read-only or Monitor-only privileges. Access follows the groups at every sign-in.
+- Local accounts stay available as a break-glass sign-in, optionally limited to platform administrators, and single sign-on can be turned off from the host.
+
 ## 2026.12.17.7 · 2026-12-17 · `50fdd0ac82ad`
 
 ### Features and improvements

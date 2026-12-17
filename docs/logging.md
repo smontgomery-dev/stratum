@@ -81,6 +81,7 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1205 | `auth.mfa.changed` | auth | info | Two-step sign-in changed |
 | 1206 | `auth.password.changed` | auth | info | Password changed |
 | 1207 | `auth.sessions.revoked` | auth | info | Sessions revoked |
+| 1208 | `auth.sso.failed` | auth | warning | Single sign-on refused |
 | 1300 | `audit.change` | audit | info | Configuration change in Stratum |
 | 1400 | `poll.failed` | poll | warning | Device poll failed |
 | 1401 | `poll.recovered` | poll | info | Device poll recovered |

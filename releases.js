@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.8",
+    "date": "2026-12-17",
+    "id": "e39887323e4d",
+    "features": [
+      "Sign in with Duo (SAML) or Microsoft Entra ID, set up by platform administrators on Settings → Authentication.",
+      "Map Duo groups, Entra groups or Entra app roles to platform, organization, site or site tag access with Full, Read-only or Monitor-only privileges. Access follows the groups at every sign-in.",
+      "Local accounts stay available as a break-glass sign-in, optionally limited to platform administrators, and single sign-on can be turned off from the host."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.7",
     "date": "2026-12-17",
     "id": "50fdd0ac82ad",
