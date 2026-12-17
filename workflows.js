@@ -66,7 +66,7 @@ const startWorkflow=(()=>{
   for(const [kind,[glyph,title,summary,retired]] of Object.entries(catalog)){
     if(retired)continue;
     const b=document.createElement('button');
-    b.innerHTML=icon(glyph)+'<b>'+title+'</b><span>'+summary+'</span>';
+    b.innerHTML=(wizardArt(kind)||icon(glyph))+'<b>'+title+'</b><span>'+summary+'</span>';
     b.dataset.workflow=kind;
     b.onclick=()=>start(kind);
     $('wizard-grid').append(b);

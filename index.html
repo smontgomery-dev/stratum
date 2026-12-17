@@ -91,10 +91,10 @@
       <div class="brand"><img src="./stratum.png" alt=""><span>STRATUM</span></div>
       <div id="scope-bar" role="group" aria-label="Organizations and sites">
         <button id="choose-org" aria-haspopup="dialog" aria-controls="scope-picker" aria-expanded="false">
-          <i data-icon="building"></i><span>Organization<b id="org-name"></b></span><i data-icon="right"></i>
+          <i data-nav-icon="organizations"></i><span>Organization<b id="org-name"></b></span><i data-icon="right"></i>
         </button>
         <button id="choose-site" aria-haspopup="dialog" aria-controls="scope-picker" aria-expanded="false">
-          <i data-icon="pin"></i><span>Site<b id="site-name"></b></span><i data-icon="right"></i>
+          <i data-nav-icon="locations"></i><span>Site<b id="site-name"></b></span><i data-icon="right"></i>
         </button>
       </div>
       <nav aria-label="Console">
@@ -160,8 +160,8 @@
     <main>
       <header>
         <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><i data-icon="menu"></i></button>
-        <label class="site tenant-select"><i data-icon="building"></i><select id="tenant" aria-label="Organization"></select><i data-icon="down"></i></label>
-        <label class="site"><i data-icon="pin"></i><select id="site" aria-label="Filter by site"></select><i data-icon="down"></i></label>
+        <label class="site tenant-select"><i data-nav-icon="organizations"></i><select id="tenant" aria-label="Organization"></select><i data-icon="down"></i></label>
+        <label class="site"><i data-nav-icon="locations"></i><select id="site" aria-label="Filter by site"></select><i data-icon="down"></i></label>
         <button id="find" title="Search console (Ctrl+K)" aria-label="Search console"><i data-icon="search"></i><span>Search console</span><kbd>Ctrl K</kbd></button>
         <div id="simulation" title="Simulated devices and polls" hidden>
           <span><i data-icon="flask"></i>Simulation</span>
@@ -220,7 +220,7 @@
         <section id="wizards-view" class="ops" hidden>
           <div id="guard-active"></div><h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>
           <div class="op-grid" id="wizard-grid">
-            <button id="vpc-open" hidden><i data-icon="vpc"></i><b>vPC setup</b><span>Pair two Nexus switches with a 60-second rollback timer.</span><small id="vpc-active" hidden></small></button>
+            <button id="vpc-open" hidden><i class="wizard-art" style="background-position:0% 0%" aria-hidden="true"></i><b>vPC setup</b><span>Pair two Nexus switches with a 60-second rollback timer.</span><small id="vpc-active" hidden></small></button>
           </div><div id="plan-history"></div>
         </section>
         <section id="operations-view" class="ops" hidden></section>
@@ -372,8 +372,8 @@
   </dialog>
   <dialog id="scope-picker" aria-label="Organizations and sites">
     <div class="scope-tabs" role="tablist" aria-label="Switch scope">
-      <button role="tab" id="org-tab" aria-controls="scope-panel"><i data-icon="building"></i>Organizations</button>
-      <button role="tab" id="site-tab" aria-controls="scope-panel"><i data-icon="pin"></i>Sites</button>
+      <button role="tab" id="org-tab" aria-controls="scope-panel"><i data-nav-icon="organizations"></i>Organizations</button>
+      <button role="tab" id="site-tab" aria-controls="scope-panel"><i data-nav-icon="locations"></i>Sites</button>
     </div>
     <div id="scope-panel" role="tabpanel">
       <label class="field"><i data-icon="search"></i><input type="search" id="scope-query" autocomplete="off" maxlength="120"></label>

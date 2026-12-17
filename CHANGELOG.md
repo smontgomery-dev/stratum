@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.6 · 2026-12-17 · `b38660f94154`
+
+### Features and improvements
+
+- The switch face now looks like a rack-mounted switch and lays out every vendor's ports from its model, including stacks, line cards, fabric extenders and breakout cables.
+- Step through ports with the previous and next buttons beside the port search.
+- Port states use the same socket picture on every page.
+- New organization, site, alert and wizard artwork.
+
 ## 2026.12.17.5 · 2026-12-17 · `a5a7f335b6bc`
 
 ### Features and improvements

@@ -379,7 +379,7 @@ function overview() {
   const locked = links.filter(({d,p})=>p.security_locked && ['online','partial'].includes(status(d)));
   const alerts = $('port-lockouts');
   alerts.hidden = !locked.length;
-  const warning = locked.length ? `${icon('shield')}<strong>Port security · ${locked.length} ${locked.length===1?'port':'ports'} locked</strong>
+  const warning = locked.length ? `${alertArt('lock')}<strong>Port security · ${locked.length} ${locked.length===1?'port':'ports'} locked</strong>
     ${locked.slice(0,3).map(({d,p})=>`<button data-device="${escapeText(d.id)}" data-interface="${escapeText(p.port)}">
       ${escapeText(d.name)} · ${escapeText(p.port)}${icon('right')}</button>`).join('')}
     <button data-page="security">Port security</button>` : '';
@@ -470,9 +470,9 @@ function linkName(value) {
 }
 function linkBadge(p,model) {
   const tone = switchFace.state(p);
-  if(p.security_locked)return `<span class="port-status security-lock">${switchFace.symbol('fault',switchFace.optical(model,p.port))}Locked</span>`;
+  if(p.security_locked)return `<span class="port-status security-lock">${switchFace.glyph('fault',switchFace.optical(model,p.port))}Locked</span>`;
   const reduced = tone==='slow' ? ' · 10/100' : '';
-  return `<span class="port-status">${switchFace.symbol(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
+  return `<span class="port-status">${switchFace.glyph(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
 }
 function deviceLink(d) {
   return `<button data-device="${escapeText(d.id)}">${objectIcon(isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span></button>`;
@@ -880,7 +880,10 @@ function connectionWarning(text) {
   retry.textContent = 'Retry now';
   retry.disabled = isOffline();
   retry.onclick = () => sync();
-  box.replaceChildren(note,retry);
+  const art = document.createElement('span');
+  art.className = 'alert-mark';
+  art.innerHTML = alertArt('warning');
+  box.replaceChildren(art,note,retry);
   box.classList.add('connection');
   box.hidden = false;
 }
@@ -1001,22 +1004,24 @@ function showPorts(list,history,saved,requested,model,wired) {
   const jacks = new Map(Array.from(group.querySelectorAll('button[data-port]'),b=>[Number(b.dataset.port),b]));
   const viewport = $('face-window');
   const backward = $('face-back'), forward = $('face-next');
-  if (viewport) {
-    const buttons = $('face-nav');
-    function update() {
-      buttons.hidden = viewport.scrollWidth<=viewport.clientWidth+1;
-      backward.disabled = viewport.scrollLeft<1;
-      forward.disabled = viewport.scrollLeft+viewport.clientWidth>=viewport.scrollWidth-1;
-    }
-    backward.onclick = () => viewport.scrollBy({left:-viewport.clientWidth*.8});
-    forward.onclick = () => viewport.scrollBy({left:viewport.clientWidth*.8});
-    viewport.onscroll = update;
-    faceSize?.disconnect();
-    faceSize = new ResizeObserver(update);
-    faceSize.observe(viewport);
-    viewport.scrollLeft = saved.left || 0;
-    update();
+  if (viewport) viewport.scrollLeft = saved.left || 0;
+  // Previous and next step through the ports that match the search and filter,
+  // in front-panel order across every stack member, line card or FEX.
+  const order = Array.from(group.querySelectorAll('button[data-port]'));
+  function steps() {
+    const open = order.filter(b=>!b.disabled);
+    const at = open.findIndex(b=>b.getAttribute('aria-pressed')==='true');
+    backward.disabled = at<=0;
+    forward.disabled = !open.length || at===open.length-1;
+    return {open,at};
   }
+  function step(offset) {
+    const {open,at} = steps();
+    const next = open[at<0 ? (offset>0 ? 0 : open.length-1) : at+offset];
+    if (next) select(list[next.dataset.port].port,true);
+  }
+  backward.onclick = () => step(-1);
+  forward.onclick = () => step(1);
   function reveal(btn) {
     if (!viewport || !btn) return;
     const frame = viewport.getBoundingClientRect(), rect = btn.getBoundingClientRect();
@@ -1030,6 +1035,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     if (selectedIndex<0 || btn?.disabled) {
       delete group.dataset.selected;
       info.textContent = 'Select a port to see discovered devices and link history.';
+      steps();
       writeRoute();
       return;
     }
@@ -1042,6 +1048,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     const edit=$('edit-description');
     if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
     if (scroll) info.querySelector('.port-current').scrollIntoView({block:'nearest'});
+    steps();
     writeRoute();
   }
   function filter() {
@@ -1058,6 +1065,7 @@ function showPorts(list,history,saved,requested,model,wired) {
       else select(group.dataset.selected,false);
     }
     if (q && filtered.length===1) reveal(jacks.get(list.indexOf(filtered[0])));
+    steps();
     $('port-total').textContent = q || state.value ? filtered.length+' of '+list.length+' matching' :
       list.filter(connected).length+' of '+list.length+' connected';
     inventory.innerHTML = filtered.length ? table(['Interface','Description','Link','Discovered device','VLAN','Speed','MACs','RX / TX'],filtered.map(p=>[
@@ -1102,8 +1110,8 @@ function switchReport(d,history) {
       <div class="face-summary"><strong>Switch face</strong><span id="port-total"></span></div>
       <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Port, device, MAC or IP" title="Search ports and discovered devices" aria-label="Search ports and discovered devices"></div>
       <select id="port-state" aria-label="Filter ports by link or discovery"><option value="">All ports</option><option value="connected">Connected</option><option value="other">Other states</option><optgroup label="Port security"><option value="locked">Locked</option><option value="secured">Has secure MACs</option></optgroup><optgroup label="Discovery"><option value="peers">Neighbor ports</option><option value="learned">Learned MACs</option><option value="multi">Multiple MACs</option><option value="quiet">No MACs learned</option></optgroup></select>
-      <div id="face-nav" hidden><button id="face-back" aria-label="Earlier ports">${icon('left')}</button>
-        <button id="face-next" aria-label="Later ports">${icon('right')}</button></div>
+      <div id="face-nav"><button id="face-back" aria-label="Previous port" title="Previous port">${icon('left')}</button>
+        <button id="face-next" aria-label="Next port" title="Next port">${icon('right')}</button></div>
     </div>
     ${switchFace.render(d)}
     <div id="port-info" aria-live="polite">Select a port to see discovered devices and link history.</div></div>
@@ -1170,7 +1178,8 @@ function unifiReport(v) {
       const speed = Number.isFinite(p.speed_mbps) ? (p.speed_mbps>=1000 ? p.speed_mbps/1000+'G' : p.speed_mbps+'M') : '';
       const label = [p.port,p.state==='up' ? 'Up' : p.state==='down' ? 'Down' : 'Unknown',speed,
         p.poe?.enabled ? 'PoE '+p.poe.state : '',p.connector].filter(Boolean).join(' · ');
-      return `<span class="uport ${escapeText(p.state)}${p.poe?.enabled ? ' poe' : ''}" title="${escapeText(label)}">${escapeText(String(p.port).replace('Port ',''))}</span>`;
+      const tone = p.state==='up' ? 'live' : p.state==='down' ? 'down' : 'unknown';
+      return `<span class="uport ${escapeText(p.state)}${p.poe?.enabled ? ' poe' : ''}" title="${escapeText(label)}">${switchFace.glyph(tone,/sfp/i.test(p.connector||''))}<small>${escapeText(String(p.port).replace('Port ',''))}</small></span>`;
     }).join('');
     return `<div class="uports"><div class="uports-head"><b>${escapeText(d.name)}</b><small>${formatCount(up)} of ${formatCount(d.ports.length)} ports up</small></div><div class="uports-row">${chips}</div></div>`;
   }).join('');
@@ -1179,7 +1188,7 @@ function unifiReport(v) {
     Number.isFinite(r.width_mhz) ? r.width_mhz+' MHz' : '—',escapeText(r.standard),pct(r.retries_pct)]));
   return cards +
     '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
-    (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+'</div><p class="uports-legend"><span class="uport up">1</span>Up<span class="uport down">2</span>Down<span class="uport up poe">3</span>Up with PoE</p>' : '') +
+    (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+`</div><p class="uports-legend"><span class="uport up">${switchFace.glyph('live')}</span>Up<span class="uport down">${switchFace.glyph('down')}</span>Down<span class="uport up poe">${switchFace.glyph('live')}</span>Up with PoE</p>` : '') +
     (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
 }
 async function inspect(id,requested) {

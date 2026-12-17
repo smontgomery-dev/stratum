@@ -948,7 +948,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#detail[open] #face-window');
     assert.match(await page.innerText('#detail'),/HPE Aruba AOS-CX|6300M/);
     assert.equal(await page.locator('#face-window .jack').count(),52);
-    assert.match(await page.locator('#face-window .face-label').first().innerText(),/1\/1\/.*49–52 SFP56/);
+    assert.match(await page.locator('#face-window .face-label').first().innerText(),/1–48 1000BASE-T.*49–52 SFP56/);
     await shot('aruba-cx-face');
     await page.keyboard.press('Escape');
     await page.click('#list tbody tr:has-text("north-ps-01")');
@@ -991,6 +991,17 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#ports .tone-slow').count(),2);
     assert.equal(await page.locator('#ports .jack .tone-disabled').count(),1);
     assert.equal(await page.locator('#ports .jack .tone-fault').count(),1);
+    // The face follows the model's port map: a summary line, an always-complete legend,
+    // and previous/next stepping through the ports in front-panel order.
+    assert.equal(await page.locator('#face-window .face-label').first().innerText(),'1–48 10GBASE-T   ·   49–54 QSFP28');
+    assert.match(await page.innerText('.face-key'),/Connected[\s\S]*10 \/ 100 Mbps[\s\S]*Disconnected[\s\S]*Disabled[\s\S]*Error \/ security lock/);
+    assert(await page.locator('#face-back').isDisabled());
+    await page.click('#face-next');
+    assert.match(await page.locator('#ports [aria-pressed=true]').getAttribute('aria-label'),/^Ethernet1\/1 /);
+    await page.click('#face-next');
+    assert.match(await page.locator('#ports [aria-pressed=true]').getAttribute('aria-label'),/^Ethernet1\/2 /);
+    await page.click('#face-back');
+    assert.match(await page.locator('#ports [aria-pressed=true]').getAttribute('aria-label'),/^Ethernet1\/1 /);
     await page.click('#ports button');
     await page.locator('#detail').evaluate(el=>el.scrollTop=el.scrollHeight);
     assert(await page.locator('#detail [data-close]').evaluate(el=>el.getBoundingClientRect().top>=0));

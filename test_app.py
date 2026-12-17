@@ -148,6 +148,12 @@ def test_branding(client):
     assert "./navigation.png" in client.get("/appearance.css").text
     assert "!navigation.png" in Path(".dockerignore").read_text().splitlines()
     assert "navigation.png" in Path("Dockerfile").read_text().split()
+    wizards = client.get("/wizards.png")
+    assert wizards.headers["content-type"] == "image/png"
+    assert wizards.content == Path("wizards.png").read_bytes()
+    assert "./wizards.png" in client.get("/appearance.css").text
+    assert "!wizards.png" in Path(".dockerignore").read_text().splitlines()
+    assert "wizards.png" in Path("Dockerfile").read_text().split()
     assert logo.content.startswith(b"\x89PNG\r\n\x1a\n")
 
 
