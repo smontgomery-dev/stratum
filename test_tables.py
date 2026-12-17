@@ -23,6 +23,24 @@ def jun(**data):
             "10.3(4)",
             "Eth1/1",
             {
+                "secure": {
+                    "TABLE_eth_port_sec_mac_addrs": {
+                        "ROW_eth_port_sec_mac_addrs": {
+                            "if_index": "Ethernet1/1",
+                            "mac_addr": "0211.2233.4455",
+                            "vlan_id": "10",
+                            "type": "Static_Mac",
+                        }
+                    }
+                },
+                "disabled": {
+                    "TABLE_interface": {
+                        "ROW_interface": {
+                            "interface": "Ethernet1/1",
+                            "reason": "psecure-violation",
+                        }
+                    }
+                },
                 "lldp": {
                     "TABLE_nbor": {
                         "ROW_nbor": {
@@ -183,6 +201,10 @@ def test_discovery(monkeypatch, platform, release, port, tables):
         return httpx.Response(200, json=data)
 
     device = {"release": release, "ports": [{"port": port}]}
+    if platform == "nxos":
+        device["ports"][0].update(
+            state="err-disabled", description=None, vlan=10, speed="10G"
+        )
     driver = DiscoveryMonitor(platform, device, httpx.MockTransport(reply))
     assert driver.commands
     assert not DiscoveryMonitor(platform, dict(device, release="unknown")).commands
@@ -198,6 +220,10 @@ def test_discovery(monkeypatch, platform, release, port, tables):
     assert driver.normalize({}) == {"neighbors": None, "_learned": None}
     if platform == "nxos":
         assert result["neighbors"][0]["protocol"] == "LLDP + CDP"
+        assert result["ports"][0]["security_locked"]
+        assert result["_secure"] == [
+            {"port": port, "vlan": 10, "type": "static", "mac": "02:11:22:33:44:55"}
+        ]
 
 
 def test_wired_site_isolation(client):

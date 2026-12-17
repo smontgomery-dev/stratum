@@ -89,6 +89,18 @@ def record(d, result, *, connection=None):
     result = dict(result, stamp=t)
     config = result.pop("_config", None)
     learned = result.pop("_learned", None)
+    secure = result.pop("_secure", None)
+    private = learned
+    if secure is not None:
+        # Only counts and confirmed lockouts may enter inventory and poll history.
+        private = {"entries": learned or [], "secure": secure}
+        counts: dict = {}
+        for item in secure:
+            counts.setdefault(item["port"], set()).add(item["mac"])
+        result["ports"] = [
+            dict(p, secure_count=len(counts.get(p["port"], ())))
+            for p in result.get("ports") or []
+        ]
     if learned is not None:
         result["learned_count"] = len({item["mac"] for item in learned})
         by_port: dict = {}
@@ -160,14 +172,14 @@ def record(d, result, *, connection=None):
                 monitor(c, d, prior, result, t, learned, details, routing_report)
             if d["platform"] not in ("c9800", "unifi"):
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
-                if learned is not None:
+                if private is not None:
                     run(
                         c,
                         "INSERT INTO wired_reports(device,stamp,expires,encrypted) VALUES(:d,:t,:expires,:data)",
                         d=d["id"],
                         t=t,
                         expires=due + 60,
-                        data=vault().encrypt(json.dumps(learned).encode()).decode(),
+                        data=vault().encrypt(json.dumps(private).encode()).decode(),
                     )
             if d["platform"] == "unifi":
                 notes = unifi_members.sync(c, d["id"], result, t, wired_clients, due)

@@ -163,6 +163,17 @@ def test_loopback(client, monkeypatch, tmp_path):
             if command == "show version"
             else {"TABLE_interface": {"ROW_interface": port}}
         )
+        if command == "show port-security address":
+            body = {
+                "TABLE_eth_port_sec_mac_addrs": {
+                    "ROW_eth_port_sec_mac_addrs": {
+                        "if_index": "Ethernet1/1",
+                        "mac_addr": "0200.0000.00cd",
+                        "vlan_id": "10",
+                        "type": "Sticky_Mac",
+                    }
+                }
+            }
         if command == "show mac address-table":
             body = {
                 "TABLE_mac_address": {
@@ -220,7 +231,7 @@ def test_loopback(client, monkeypatch, tmp_path):
             assert not calls
             agent = asyncio.create_task(connector.run(host, site, port=bound))
             try:
-                await wait_for(lambda: len(calls) >= 6 or agent.done())
+                await wait_for(lambda: len(calls) >= 8 or agent.done())
                 if agent.done():
                     agent.result()
                 assert calls == [
@@ -230,6 +241,8 @@ def test_loopback(client, monkeypatch, tmp_path):
                     (device["address"], "show cdp neighbors detail"),
                     (device["address"], "show mac address-table"),
                     (device["address"], "show ip arp"),
+                    (device["address"], "show port-security address"),
+                    (device["address"], "show interface status err-disabled"),
                 ]
                 code.unlink()
                 # Lose the link before the first sample is acknowledged.
@@ -241,7 +254,7 @@ def test_loopback(client, monkeypatch, tmp_path):
                         return db.run(c, "SELECT COUNT(*) FROM samples").scalar() == 1
 
                 await wait_for(saved)
-                assert len(calls) == 6
+                assert len(calls) == 8
                 # Syslog from a site device reaches the hub inside the channel.
                 boxes[0].syslog(
                     b"<187>%LINK-3-UPDOWN: Interface Ethernet1/1, changed state to down",
@@ -290,6 +303,12 @@ def test_loopback(client, monkeypatch, tmp_path):
                 assert (
                     inventory.json()["devices"][0]["latest"]["ports"][0]["state"]
                     == "connected"
+                )
+                assert "02:00:00:00:00:cd" not in inventory.text
+                uid = inventory.json()["devices"][0]["id"]
+                assert (
+                    client.get(f"/wired?device={uid}").json()[uid]["secure"][0]["mac"]
+                    == "02:00:00:00:00:cd"
                 )
                 assert poll.claim()["address"] == "192.0.2.160"
                 assert not poll.claim()

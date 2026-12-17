@@ -1,0 +1,28 @@
+# Stratum release notes
+
+Generated from public release entries. Newest first.
+
+## 2026.12.17.1 · 2026-12-17 · `2ac9c80b4d12`
+
+### Features and improvements
+
+- Select a port in Interfaces or Devices to see its secure MACs, VLANs and address types on supported Cisco switches. Address details require administrator access.
+- Open a locked port from the dashboard. The affected socket pulses red, or stays red when reduced motion is on.
+- Edit an interface description without changing its VLAN or link settings. ChangeGuard reverts unconfirmed changes after 60 seconds.
+- Review features and fixes after an update. Open What's new in the sidebar to browse previous versions.
+
+### Bug fixes
+
+- Catalyst interfaces disabled by a port-security violation now show as locked instead of an ordinary down link.
+- The site connector ZIP now includes the event, site receiver and SNMP trap modules required to build its container.
+
+## 2026.12.16.1 · 2026-12-16 · `a9f43f61b4d7`
+
+### Features and improvements
+
+- Choose from seven themes or follow your system appearance.
+- Switch organizations and sites from the header and collapse sidebar sections.
+
+### Bug fixes
+
+- Organization and site names no longer overflow the compact sidebar.

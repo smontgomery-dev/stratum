@@ -294,6 +294,52 @@ function showConsole(result) {
   window.reloadVpc?.(); window.refreshChanges?.();
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
   applyRoute();
+  showRelease(result.release_seen);
+}
+
+// The installed bundle supplies public notes without contacting an update service.
+let announcedRelease = false;
+function showRelease(seen) {
+  const button=$('release-open');
+  if(typeof stratumReleases==='undefined'||!stratumReleases.length){button.hidden=true;return}
+  const current=stratumReleases[0], dialog=$('release-notes'), select=$('release-version');
+  button.querySelector('small').textContent=current.version;
+  button.title='What’s new · Stratum '+current.version;
+  function open(automatic){
+    const previous=stratumReleases.findIndex(r=>r.id===seen);
+    const missed=automatic && previous>1 ? stratumReleases.slice(0,previous) : [];
+    select.replaceChildren(...stratumReleases.map((r,i)=>new Option('Version '+r.version,String(i))));
+    if(missed.length)select.prepend(new Option('Since your last sign-in','all',true,true));
+    $('release-installed').textContent='Installed · '+current.version;
+    select.onchange=()=>{
+      const versions=select.value==='all'?missed:[stratumReleases[Number(select.value)]];
+      $('release-date').textContent=new Date(versions[0].date+'T12:00:00Z').toLocaleDateString(undefined,
+        {year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
+      const section=(name,title,key)=>{
+        const items=versions.flatMap(r=>r[key]);
+        if(!items.length)return '';
+        return `<section><h3>${icon(name)}${title}</h3><ul>${items.map(line=>'<li>'+escapeText(line)+'</li>').join('')}</ul></section>`;
+      };
+      $('release-content').innerHTML=section('spark','Features and improvements','features')+section('check','Bug fixes','fixes');
+      $('release-content').scrollTop=0;
+    };
+    select.onchange();
+    dialog.showModal();
+    if(!preview() && seen!==current.id){
+      const previousId=seen||'';
+      dialog.addEventListener('close',async()=>{
+        try{
+          await api('account/release-seen',{release:current.id,previous:previousId});
+          seen=current.id;
+        }catch{message('warning','Could not save your release acknowledgement. You may see these notes again.')}
+      },{once:true});
+    }
+  }
+  button.onclick=()=>open(false);
+  if(!announcedRelease && !preview() && seen!==current.id && !$('shell').classList.contains('wall')){
+    announcedRelease=true;
+    open(true);
+  }
 }
 function roleName() {
   if (platformAdmin) return 'Platform admin';
@@ -346,6 +392,14 @@ function overview() {
   const rows = scoped();
   const states = Object.keys(labels).map(key => [key,rows.filter(d => status(d) === key).length]);
   const links = ports(rows);
+  const locked = links.filter(({d,p})=>p.security_locked && ['online','partial'].includes(status(d)));
+  const alerts = $('port-lockouts');
+  alerts.hidden = !locked.length;
+  const warning = locked.length ? `${icon('shield')}<strong>Port security · ${locked.length} ${locked.length===1?'port':'ports'} locked</strong>
+    ${locked.slice(0,3).map(({d,p})=>`<button data-device="${escapeText(d.id)}" data-interface="${escapeText(p.port)}">
+      ${escapeText(d.name)} · ${escapeText(p.port)}${icon('right')}</button>`).join('')}
+    ${locked.length>3?'<button data-filter="locked">View all locked ports</button>':''}` : '';
+  if(alerts.contentKey!==warning){alerts.innerHTML=warning;alerts.contentKey=warning}
   const count = Object.fromEntries(states);
   const reporting = rows.some(d=>status(d)!=='stale' && Array.isArray(d.latest.ports));
   $('metrics').innerHTML =
@@ -432,6 +486,7 @@ function linkName(value) {
 }
 function linkBadge(p,model) {
   const tone = switchFace.state(p);
+  if(p.security_locked)return `<span class="port-status security-lock">${switchFace.symbol('fault',switchFace.optical(model,p.port))}Locked</span>`;
   const reduced = tone==='slow' ? ' · 10/100' : '';
   return `<span class="port-status">${switchFace.symbol(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
 }
@@ -488,8 +543,8 @@ function drawTable() {
     cells = ({p,d})=>[apLink(d,p),apBadge(p),escapeText(p.address),deviceLink(d),escapeText(d.site),lastPoll(d)];
   } else if (page === 'interfaces') {
     headers = ['Interface','Switch','Link','VLAN','Speed','Description','Last poll'];
-    rows = ports(scoped()).filter(({p})=>!state || (state==='connected') === connected(p));
-    values = ({p,d}) => [p.port,d.name,p.state,p.vlan,p.speed,p.description,d.latest.stamp,d.address,d.site,linkName(p.state)];
+    rows = ports(scoped()).filter(({p})=>monitor.includesPort(p,null,state));
+    values = ({p,d}) => [p.port,d.name,p.state,p.vlan,p.speed,p.description,d.latest.stamp,d.address,d.site,linkName(p.state),p.security_locked?"locked":""];
     cells = ({p,d}) => [portLink(p,d),deviceLink(d),linkBadge(p,d.latest.model),escapeText(p.vlan),
       escapeText(p.speed),escapeText(p.description || null),lastPoll(d)];
   } else {
@@ -668,7 +723,7 @@ function navigate(next,filter='',view={}) {
   $('search').placeholder = 'Filter '+(nouns[page] || 'devices');
   $('search').setAttribute('aria-label',$('search').placeholder);
   $('state').hidden = page === 'audit';
-  const opts = page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',other:'Other states'} : {...labels,attention:'Needs attention'};
+  const opts = page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',locked:'Security locked',secured:'Has secure MACs',other:'Other states'} : {...labels,attention:'Needs attention'};
   $('state').replaceChildren(new Option('All states',''),...Object.entries(opts).map(([k,v])=>new Option(v,k)));
   $('state').value = filter;
   if ($('state').selectedIndex < 0) $('state').value = '';
@@ -816,7 +871,25 @@ function portLink(p,d) {
     <span>${escapeText(p.port)}</span>${icon('right')}</button>`;
 }
 
-function portHistory(port,history,model) {
+function portSecurity(p,report,d) {
+  const fresh = ['online','partial'].includes(status(d));
+  const entries = report.secure.get(p.port) || [];
+  const count = fresh ? p.secure_count : null;
+  const message = !fresh ? 'Waiting for a current poll.' :
+    count==null ? 'Secure MAC table unavailable.' :
+    count===0 ? 'No secure addresses reported.' :
+    !(admin || preview()) ? 'Administrator access required to view addresses.' :
+    !entries.length ? 'Address report unavailable. Waiting for the next poll.' : '';
+  const label = p.security_locked ? (fresh?'Security lockout':'Last reported locked') : 'Port security';
+  const rows = entries.map(e=>`<div><code>${escapeText(e.mac)}</code><span>VLAN ${escapeText(e.vlan)}</span><span>${escapeText(e.type)}</span></div>`).join('');
+  return `<section class="secure-panel${p.security_locked?' locked':''}">
+    <div class="secure-head">${icon('shield')}<b>${label}</b><span>Allowed MACs${count==null?'':' · '+formatCount(count)}</span></div>
+    ${p.security_locked?'<p>The switch disabled this port after a port-security violation.</p>':''}
+    ${message?`<p>${message}</p>`:`<div class="secure-entries">${rows}</div>`}
+  </section>`;
+}
+
+function portHistory(port,history,model,report,d) {
   // Responses are newest first. Missing samples break the comparison.
   const rows = history.map(h=>({stamp:h.stamp,p:h.ports?.find(p=>p.port===port.port)}));
   const changes = [];
@@ -838,7 +911,13 @@ function portHistory(port,history,model) {
     return `<i class="${state}" title="${date(stamp)} · ${escapeText(linkName(p?.state) ?? 'Unavailable')}"></i>`;
   }).join('');
   const empty = comparisons ? 'No changes between comparable polls.' : 'Waiting for consecutive readings.';
-  return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port,model)}<span>${escapeText(values.join(' · '))}</span></div>
+  const edit = preview() || (admin && d && !d.parent && status(d)==='online' && (
+    (d.platform==='iosxe' && /^17\.12(?:\.|$)/.test(d.latest.release) && /^C9300/.test(model)) ||
+    (d.platform==='nxos' && /^10\.3\(/.test(d.latest.release) && /^N9K-/.test(model))
+  ));
+  return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port,model)}<span>${escapeText(values.join(' · '))}</span>
+    ${d && edit?'<button id="edit-description">'+icon('configure')+'Edit description</button>':''}</div>
+    ${d && report ? portSecurity(port,report,d) : ''}
     <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
     <div class="link-ticks" aria-hidden="true">${ticks}</div>
     <ul>${changes.length?changes.join(''):'<li>'+empty+'</li>'}</ul>`;
@@ -886,8 +965,11 @@ function showPorts(list,history,saved,requested,model,wired) {
     btn?.setAttribute('aria-pressed','true');
     if (scroll) reveal(btn);
     group.dataset.selected = name;
-    info.innerHTML = portHistory(list[selectedIndex],history,model)+monitor.port(list[selectedIndex],wired,devices.find(d=>d.id===selected));
-    if (scroll) info.scrollIntoView({block:'nearest'});
+    const p = list[selectedIndex], d = devices.find(row=>row.id===selected);
+    info.innerHTML = portHistory(p,history,model,wired,d)+monitor.port(p,wired,d);
+    const edit=$('edit-description');
+    if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
+    if (scroll) info.querySelector('.port-current').scrollIntoView({block:'nearest'});
     writeRoute();
   }
   function filter() {
@@ -947,7 +1029,7 @@ function switchReport(d,history) {
     <div class="port-tools">
       <div class="face-summary"><strong>Switch face</strong><span id="port-total"></span></div>
       <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Port, device, MAC or IP" title="Search ports and discovered devices" aria-label="Search ports and discovered devices"></div>
-      <select id="port-state" aria-label="Filter ports by link or discovery"><option value="">All ports</option><option value="connected">Connected</option><option value="other">Other states</option><optgroup label="Discovery"><option value="peers">Neighbor ports</option><option value="learned">Learned MACs</option><option value="multi">Multiple MACs</option><option value="quiet">No MACs learned</option></optgroup></select>
+      <select id="port-state" aria-label="Filter ports by link or discovery"><option value="">All ports</option><option value="connected">Connected</option><option value="other">Other states</option><optgroup label="Port security"><option value="locked">Locked</option><option value="secured">Has secure MACs</option></optgroup><optgroup label="Discovery"><option value="peers">Neighbor ports</option><option value="learned">Learned MACs</option><option value="multi">Multiple MACs</option><option value="quiet">No MACs learned</option></optgroup></select>
       <div id="face-nav" hidden><button id="face-back" aria-label="Earlier ports">${icon('left')}</button>
         <button id="face-next" aria-label="Later ports">${icon('right')}</button></div>
     </div>
@@ -1189,7 +1271,7 @@ $('shell').addEventListener('click',e => {
   if (!button) return;
   const data = button.dataset;
   if (data.page) navigate(data.page);
-  if (data.filter !== undefined) navigate(data.filter==='connected' ? 'interfaces' : 'devices',data.filter);
+  if (data.filter !== undefined) navigate(['connected','locked'].includes(data.filter) ? 'interfaces' : 'devices',data.filter);
   if (data.device) inspect(data.device,data.interface);
   if (data.sort !== undefined) {
     const next = Number(data.sort);

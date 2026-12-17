@@ -203,8 +203,8 @@ const switchFace = (() => {
     const tone = state(p);
     const graphic = `<span>${number}</span>${symbol(tone,type.includes('SFP'))}`;
     if (!p) return `<span class="jack absent" title="${number} · Not reported">${graphic}</span>`;
-    const hint = [p.port,linkName(p.state),p.speed,p.vlan!=null?'VLAN '+p.vlan:null,p.description].filter(Boolean).join(' · ');
-    return `<button class="jack" data-port="${index}" aria-pressed="false"
+    const hint = [p.port,p.security_locked?"Port security locked":linkName(p.state),p.speed,p.vlan!=null?'VLAN '+p.vlan:null,p.description].filter(Boolean).join(' · ');
+    return `<button class="jack${p.security_locked?' security-lock':''}" data-port="${index}" aria-pressed="false"
       aria-label="${escapeText(hint)}" title="${escapeText(hint)}">${graphic}</button>`;
   }
 
@@ -233,8 +233,9 @@ const switchFace = (() => {
     const groups = layout(d);
     const slots = groups.flatMap(g=>g.banks.flatMap(b=>b.slots));
     const tones = new Set(slots.map(s=>state(s.p)));
+    const faultLabel=slots.some(s=>s.p?.security_locked)?'Error / security lock':'Error';
     const legend = Object.keys(labels).filter(t=>tones.has(t)).map(t=>
-      `<span>${symbol(t)}${labels[t]}</span>`).join('');
+      `<span>${symbol(t)}${t==='fault'?faultLabel:labels[t]}</span>`).join('');
     return `<div id="ports">${groups.length?`<div id="face-window">${groups.map(chassis).join('')}</div>
       <div class="face-key">${legend}</div>`:''}</div>`;
   }

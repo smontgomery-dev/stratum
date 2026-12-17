@@ -21,6 +21,8 @@ const monitor = (() => {
   const lookupPort=(d,name)=>name && d.latest.ports?.find(p=>shortPort(p.port).toLowerCase()===shortPort(name).toLowerCase());
   function includesPort(p,report,filter) {
     switch (filter) {
+      case 'locked': return p.security_locked===true;
+      case 'secured': return p.secure_count>0;
       case 'connected': return connected(p);
       case 'other': return !connected(p);
       case 'peers': return report.peers.has(p.port);
@@ -40,7 +42,7 @@ const monitor = (() => {
     return `<span class="learned-name" title="${esc(title)}">${esc(title)}</span>`;
   }
   async function forDevice(d) {
-    const result={state:'unavailable',current:available(d),search:new Map(),rows:new Map(),peers:new Map()};
+    const result={state:'unavailable',current:available(d),search:new Map(),rows:new Map(),peers:new Map(),secure:new Map()};
     const add=(map,k,v,text)=>{
       if (!map.has(k)) map.set(k,[]);
       map.get(k).push(v);
@@ -49,12 +51,14 @@ const monitor = (() => {
     if (fresh(d)) for (const n of d.latest.neighbors||[]) {
       add(result.peers,n.port,n,[n.remote_name,n.remote_address,n.remote_port,n.protocol,n.platform,roles(n)].join(' '));
     }
-    if (!mayRead() || !result.current) return result;
+    const security=fresh(d) && d.latest.ports?.some(p=>p.secure_count>0);
+    if (!mayRead() || (!result.current && !security)) return result;
     try {
       const r=(await api('wired?device='+encodeURIComponent(d.id)))?.[d.id];
-      if (valid(d,r)) {
+      if (r && (preview() || r.stamp===d.latest.stamp)) {
         result.state=r.stamp;
-        for (const e of r.entries) add(result.rows,e.port,e,index(e));
+        if (result.current) for (const e of r.entries) add(result.rows,e.port,e,index(e));
+        if (security) for (const e of r.secure||[]) add(result.secure,e.port,e,index(e));
       }
     } catch { result.state='failed' }
     return result;

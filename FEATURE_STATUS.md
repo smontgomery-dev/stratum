@@ -1,6 +1,8 @@
 # Feature status
 |Scope|Evidence|
 |---|---|
+|[Port security and descriptions](docs/port-security.md)|Secure MAC and lockout monitoring on Catalyst IOS XE 17.12 and Nexus NX-OS 10.3. Single-port description edits on the existing ChangeGuard profiles. Simulated switches and a loopback connector only.|
+|[What’s new](CHANGELOG.md), migration 037|Per-account release acknowledgement, version history and generated public changelog. SQLite, PostgreSQL and Edge tested.|
 |[Console appearance](docs/navy-gold.png)|Seven themes plus automatic light and dark mode, an organization and site picker in the desktop header, collapsible navigation and compact icons. Theme preference is browser-local. Tested with simulated inventory in Edge.|
 |[Remote ChangeGuard](docs/changeguard.md#remote-sites), migration 026|Opt-in deployments via the outbound site session. Local grants, preflight hashes, timer expiry and recovery via an alternate connector exercised with simulated switches. Service and hardware validation pending.|
 |[ChangeGuard and routing](docs/changeguard.md), migration 025|Opt-in Catalyst 9300 IOS XE 17.12 and Nexus 9000 NX-OS 10.3 switch deployment with native rollback and scoped approvals. Direct IPv4 BGP peers, switch pairs and external peers. Tested with isolated SSH fixtures. Hardware and image smoke tests pending.|

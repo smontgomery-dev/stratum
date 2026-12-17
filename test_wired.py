@@ -246,3 +246,78 @@ def test_shared_port_identity_and_capabilities():
     )
     cdp.append(dict(neighbor, **{"device-id": "different-name"}))
     assert Catalyst.normalize(tables, [{"port": port}])["_learned"][0]["name"] is None
+
+
+def test_port_security(client):
+    import db
+    import poll
+    from drivers import Catalyst, secure_entries
+    from remote_results import normalize
+
+    login(client)
+    uid = client.post("/devices", json=dict(device, platform="iosxe")).json()["id"]
+    data = rest_fixtures()
+    path = "Cisco-IOS-XE-interfaces-oper:interfaces"
+    port = data[path][path]["interface"][0]
+    port["oper-status"] = "if-oper-state-no-pass"
+    ext = {
+        "error-type": "port-error-disable",
+        "port-error-reason": "port-err-psecure-violation",
+    }
+    port["intf-ext-state"] = ext
+    mac = "02:20:30:40:50:60"
+    rows = [
+        {
+            "if-name": "Gi1/0/1",
+            "psecure-entry": [
+                {"vlan": 10, "mac": mac, "type": "psecure-sticky"},
+                {"vlan": 11, "mac": mac, "type": "psecure-configured"},
+                {"vlan": 12, "mac": "02:20:30:40:50:61", "type": "psecure-dynamic"},
+            ],
+        }
+    ]
+    data[Catalyst.SECURE] = {Catalyst.SECURE: {"psecure-state": rows}}
+
+    def reply(request):
+        assert request.method == "GET"
+        key = request.url.path.removeprefix("/restconf/data/")
+        return (
+            httpx.Response(200, json=data[key]) if key in data else httpx.Response(404)
+        )
+
+    driver = Catalyst(httpx.MockTransport(reply))
+    result = asyncio.run(driver.collect(device["address"], "lab", "fixture-secret"))
+    assert result["_learned"] is None and normalize(result, "iosxe") == result
+    assert secure_entries({"psecure-state": [None]}, result["ports"]) is None
+    for bad in ({"raw": "bad"}, {"vlan": 0}, {"port": "other"}, {"type": "learned"}):
+        record = dict(result["_secure"][0], **bad)
+        with pytest.raises(ValueError):
+            normalize(dict(result, _secure=[record]), "iosxe")
+    poll.record(poll.claim(), result)
+    latest = client.get("/inventory").json()["devices"][0]["latest"]
+    p = latest["ports"][0]
+    assert (
+        p["security_locked"] and p["state"] == "err-disabled" and p["secure_count"] == 2
+    )
+    with db.engine.connect() as c:
+        sealed = db.run(c, "SELECT encrypted FROM wired_reports").scalar_one()
+    assert (
+        mac
+        not in sealed + json.dumps(latest) + client.get(f"/devices/{uid}/history").text
+    )
+    assert mac not in client.get("/wired").text
+    url = "/wired?device=" + uid
+    assert client.get(url).json()[uid]["secure"] == result["_secure"]
+    assert client.get(url + "&site=elsewhere").json() == {}
+    login(client, "viewer")
+    assert client.get(url).status_code == 403
+    login(client)
+    ext["port-error-reason"] = (
+        "port-err-security-violation"  # 802.1X, not switchport security
+    )
+    del data[Catalyst.SECURE]
+    client.post(f"/devices/{uid}/refresh")
+    assert asyncio.run(poll.once(driver))
+    latest = client.get("/inventory").json()["devices"][0]["latest"]
+    assert not latest["ports"][0]["security_locked"]
+    assert client.get(url).json() == {}

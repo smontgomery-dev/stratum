@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN release_seen TEXT NOT NULL DEFAULT '';

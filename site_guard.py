@@ -26,12 +26,14 @@ def compile_devices(job):
     devices = job["devices"]
     check(
         0 < len(devices) <= 16
-        and kind in ("vlan", "neighbors", "routing", "profile", "lacp")
+        and kind in ("vlan", "neighbors", "routing", "profile", "lacp", "description")
     )
     targets = {d["id"]: SimpleNamespace(name=d["name"]) for d in devices}
     check(len(targets) == len(devices))
     if kind in ("vlan", "profile"):
         check(0 < int(fields["vlan"]) <= 4094)
+    if kind == "description":
+        check(len(devices) == 1)
     if kind == "lacp":
         check(len(devices) == 2 and 0 < int(fields["channel"]) <= 4096)
     output = []

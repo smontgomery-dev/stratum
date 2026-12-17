@@ -1840,3 +1840,45 @@ button.danger.primary {background:var(--red);color:var(--text)}
 }
 .tags {flex-wrap:nowrap}
 .tag.current {color:var(--accent);border-color:var(--accent-line);background:var(--tint);margin-left:6px}
+
+/* Security state and the private secure-address table share the selected port. */
+#port-lockouts {
+  display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;
+  border:1px solid color-mix(in srgb,var(--red) 36%,var(--line));border-radius:10px;
+  background:var(--error-bg);color:var(--red);font-size:13px
+}
+#port-lockouts button {
+  background:var(--panel);border-color:color-mix(in srgb,var(--red) 24%,var(--line));
+  color:var(--text);font-size:12px;min-height:30px;padding:4px 9px;gap:5px;white-space:normal
+}
+#port-lockouts button:hover {border-color:var(--red)}
+#port-lockouts button svg {width:14px;height:14px}
+.port-status.security-lock {color:var(--red);font-weight:600}
+#ports .jack.security-lock span {color:#ff9393}
+@keyframes security-blink {
+  0%,100% {color:#ff5c61;box-shadow:0 0 7px #ff354eaa}
+  50% {color:#af293a;box-shadow:0 0 0 transparent}
+}
+@media(prefers-reduced-motion:no-preference) {
+  #ports .jack.security-lock:enabled .socket {animation:security-blink 1.3s ease-in-out infinite}
+}
+#port-info .port-current {margin-bottom:12px}
+#edit-description {margin-left:auto;font-size:12px;min-height:30px;padding:5px 10px}
+#edit-description svg {width:14px;height:14px}
+.secure-panel {margin:0 0 16px;padding:11px 13px;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
+.secure-head {display:flex;align-items:center;gap:5px 8px;flex-wrap:wrap;color:var(--text)}
+.secure-head span {margin-left:auto;color:var(--secondary);font-variant-numeric:tabular-nums}
+.secure-head svg {width:16px;height:16px;color:var(--accent)}
+.secure-panel.locked {background:var(--error-bg);border-color:color-mix(in srgb,var(--red) 32%,var(--line))}
+#port-info .locked .secure-head :is(b,svg) {color:var(--red)}
+.secure-panel p {margin:5px 0 0;font-size:12px;color:var(--secondary)}
+.secure-entries {max-height:150px;overflow:auto;margin-top:8px}
+.secure-entries>div {display:grid;grid-template-columns:minmax(130px,1fr) minmax(66px,1fr) auto;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.secure-entries code {font:12px var(--mono);color:var(--text)}
+.secure-entries span:last-child {text-transform:capitalize}
+@media(max-width:480px) {
+  .secure-entries>div {grid-template-columns:1fr auto}
+  .secure-entries code {grid-column:1/-1}
+  .secure-head span {margin-left:0}
+  #edit-description {margin-left:0}
+}

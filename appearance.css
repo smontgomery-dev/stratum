@@ -250,3 +250,41 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #shell header #menu {margin:0}
   #sidebar .mode {margin:8px 10px}
 }
+
+/* Installed version and account-scoped release notes */
+#release-open {
+  flex:none;justify-content:flex-start;gap:7px;background:none;border:0;padding:7px 10px;
+  color:var(--secondary);font-size:12px;border-top:1px solid var(--line);border-radius:0
+}
+#release-open svg {width:16px;color:var(--accent)}
+#release-open small {margin-left:auto;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+#release-open:hover {background:var(--hover);color:var(--text)}
+#release-notes {width:min(550px,94vw);padding:0;border-radius:16px;background:var(--panel);overflow:hidden}
+#release-notes[open] {display:flex;flex-direction:column;max-height:90dvh}
+.release-heading,.release-tools,#release-notes footer {display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.release-heading {padding:22px 24px 16px;border-top:3px solid var(--orange)}
+.release-heading img {margin-left:-6px}
+.release-heading small {display:block;margin:0 0 4px;font-size:10px;font-weight:700;letter-spacing:2px;color:var(--muted)}
+.release-heading h2 {margin:0;font-size:23px;letter-spacing:-.7px}
+.release-heading button {margin-left:auto}
+.release-tools {margin:0 24px 6px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.release-tools time,#release-installed {font-size:12px;color:var(--muted)}
+#release-version {width:auto;max-width:100%;background-color:var(--raised);font-size:13px;font-weight:600}
+#release-content {overflow:auto;overscroll-behavior:contain;padding:0 24px 24px}
+#release-content h3 {text-transform:none;display:flex;align-items:center;gap:9px;font-size:14px;letter-spacing:-.15px;color:var(--text);margin:18px 0 10px}
+#release-content h3 svg {color:var(--accent)}
+#release-content section+section h3 svg {color:var(--green)}
+#release-content ul {padding-left:26px;margin:0;color:var(--secondary);font-size:13px;line-height:1.55}
+#release-content li {padding-left:3px;overflow-wrap:anywhere}
+#release-content li::marker {color:var(--muted)}
+#release-content li+li {margin-top:8px}
+#release-notes footer {background:var(--raised);border-top:1px solid var(--line);padding:14px 24px}
+@media(min-width:901px) {
+  #shell.compact #release-open {justify-content:center}
+}
+@media(max-width:420px) {
+  .release-heading {padding:14px 16px}
+  .release-tools {margin:0 16px;padding-bottom:10px}
+  #release-content {padding:0 16px 16px}
+  #release-notes footer {padding:10px 16px}
+}

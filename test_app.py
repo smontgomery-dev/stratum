@@ -135,7 +135,7 @@ def test_web(client):
 
 def test_branding(client):
     page = client.get("/").text
-    assert page.count('src="./stratum.png"') == 2
+    assert page.count('src="./stratum.png"') == 3
     assert 'rel="icon" type="image/png" href="./stratum.png"' in page
     logo = client.get("/stratum.png")
     assert logo.status_code == 200
@@ -158,6 +158,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./stratum.png",
         "./style.css",
         "./appearance.js",
+        "./releases.js",
         "./appearance.css",
         "./app.js",
         "./ap.js",
@@ -263,3 +264,18 @@ def test_enrollment_setting(client, monkeypatch):
     monkeypatch.setenv("MANAGEMENT_CIDRS", "")
     assert not client.get("/inventory").json()["enrollment_enabled"]
     assert client.post("/devices", json=device).status_code == 422
+
+
+def test_release_receipt_is_personal(client):
+    url = "/account/release-seen"
+    receipt = {"previous": "", "release": "abcd01234567"}
+    assert client.post(url, json=receipt).status_code == 401
+    login(client, "viewer")
+    assert client.get("/inventory").json()["release_seen"] == ""
+    assert client.post(url, json=dict(receipt, release="unexpected")).status_code == 422
+    assert client.post(url, json=dict(receipt, name="admin")).status_code == 422
+    assert client.post(url, json=receipt).is_success
+    assert client.post(url, json=dict(receipt, release="000000000001")).is_success
+    assert client.get("/inventory").json()["release_seen"] == receipt["release"]
+    login(client)
+    assert client.get("/inventory").json()["release_seen"] == ""

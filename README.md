@@ -13,6 +13,14 @@ Development preview with monitoring-only defaults for switches and Cisco Catalys
 
 See [Wizards, backup history, alert delivery and discovery profiles](docs/operations.md) for the workflows, credential handling and supported reads in migrations 015–020. Upgrade workers and remote connectors together. Admins can compare backups, manage firmware targets and check site templates. Device writes remain disabled by default.
 
+## Port security and descriptions
+
+Open a port from **Interfaces** or **Devices**. See [secure MACs and lockouts](docs/port-security.md) for supported releases, permissions and the description-only ChangeGuard workflow.
+
+## What’s new
+
+After sign-in, the [What's new dialog](docs/whats-new.png) shows the [release notes](CHANGELOG.md) for the installed build. Closing the dialog saves the acknowledgement on your account across browsers. If you skipped versions, it combines changes since your last acknowledgement. Choose **What’s new** in the sidebar to browse earlier versions. Wall displays and the offline demo skip the automatic dialog.
+
 ## Preview the console
 
 Open `index.html` directly from a complete checkout and choose **Explore demo**. This mode runs offline, displays a **Simulation** badge and never contacts a device or the API. The sample data lives in `demo.js`, excluded from the container. For real monitoring, open the server URL using the instructions below.
@@ -144,6 +152,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check switch.js
     node --check vpc.js
     node --check appearance.js
+    node --check releases.js
     node --check app.js
     node --check operations.js
     node --check monitor.js
@@ -159,3 +168,11 @@ To exercise PostgreSQL instead of SQLite, optionally install pgserver 0.1.4 and 
 GET /activity accepts hours (1, 24 or 168) and an optional site. Signed-in viewers and administrators receive 24 buckets with start time in Unix seconds and separate counts for online, partial and error outcomes.
 
 Use GET /openapi.json for the API specification. Send X-Stratum with value 1 on every POST. POST /login with username and password, preserve the session cookie, then GET /inventory and GET /devices/{uid}/history. Admins may POST /devices with name, address, site, username and password, POST /devices/{uid}/refresh and GET /audit. POST /logout revokes the session. Health and schema endpoints are public. The console loads all assets locally.
+
+### Publishing an update
+
+Enable the release generator once per developer checkout with `git config --local core.hooksPath .githooks`. If this checkout already has custom hooks, chain the tracked pre-commit and pre-merge-commit scripts from those hooks. Use Python 3.12 and run commands in the repository root.
+
+Keep the newest [agent handoff](CHANGELOG-AGENTS.md) up to date as work progresses. Add one line per user-visible change using `- Feature — Select a port to view secure MACs.` or `- Fix — A recovered port no longer shows a lockout.` Only these explicitly public lines enter the console. Without them, the generator labels the affected areas as a maintenance update. Internal notes and commit messages stay private.
+
+Stage the handoff with the code. The hook generates and stages `CHANGELOG.md` and `releases.js` in that same commit. Versions use the UTC date and a daily sequence, e.g. `2026.12.17.1`. A fingerprint of the parent and staged files distinguishes separate builds. After committing, run `python release_notes.py --check` to verify both generated files against HEAD. Hooks are local and can be bypassed by web merges or other clones. If a release was missed, add a handoff entry listing the missing public changes, stage it, run `python release_notes.py`, commit and verify before deploying. Deploy API assets and SQL migration 037 together.

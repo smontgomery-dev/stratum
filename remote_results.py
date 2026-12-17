@@ -26,7 +26,15 @@ class Identity(Record):
     release: str | None = None
 
 
+class SecureAddress(Record):
+    port: str
+    mac: str = Field(pattern=r"^[0-9a-f][02468ace](?::[0-9a-f]{2}){5}$")
+    vlan: int = Field(ge=1, le=4094)
+    type: Literal["static", "sticky", "dynamic"]
+
+
 class Port(Record):
+    security_locked: bool = False
     port: str
     state: str
     speed: str | int | None
@@ -65,6 +73,9 @@ class Neighbor(Record):
 
 
 class Switch(Identity):
+    secure: list[SecureAddress] | None = Field(
+        default=None, alias="_secure", max_length=30000
+    )
     ports: list[Port] | None = None
     neighbors: list[Neighbor] | None = None
     learned: list[Learned] | None = Field(
@@ -225,6 +236,16 @@ def normalize(payload, platform, *, routing_enabled=False):
     sample = dict(payload)
     tables = sample.pop("_routing", None)
     result = Switch.model_validate(sample).model_dump(exclude_unset=True, by_alias=True)
+    ports = {p["port"]: p for p in result.get("ports") or []}
+    for p in ports.values():
+        if p.get("security_locked") and p["state"].lower() not in (
+            "err-disabled",
+            "err-disable",
+        ):
+            raise ValueError()
+    for entry in result.get("_secure") or []:
+        if entry["port"] not in ports or entry["mac"] == "00:00:00:00:00:00":
+            raise ValueError()
     if tables:
         if (
             not routing_enabled

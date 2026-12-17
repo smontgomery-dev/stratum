@@ -282,3 +282,45 @@ def test_remote_loopback(client, branch, monkeypatch):
                 await asyncio.gather(agent, return_exceptions=True)
 
     asyncio.run(exercise())
+
+
+def test_remote_description_requires_approval(client, branch):
+    uid, clock, sw, pair, folder = branch
+    path = folder / "guard-grants.json"
+    grant = json.loads(path.read_text())
+    grant[uid]["workflows"] = ["description"]
+    path.write_text(json.dumps(grant))
+    first = connectors.authenticate("one", pair["code"])
+    assert not exchange(first, uid)
+    session = site_guard.Session(folder)
+    intent = {
+        "kind": "description",
+        "site": "sandbox",
+        "members": {uid: ["Gi1"]},
+        "fields": {"description": "Reception"},
+    }
+    plan = client.post("/change-plans", json=intent).json()
+    assert plan["devices"][0]["lines"] == ["interface Gi1", " description Reception"]
+    assert not exchange(first, uid) and not sw.commands
+    job = client.post("/changeguard", json=dict(intent, approve=plan["digest"])).json()
+    route = "/changeguard/" + job["id"]
+    preflight = exchange(first, uid)
+    apply = exchange(first, uid, execute(session, preflight))
+    assert not exchange(first, uid, execute(session, apply))
+    assert sw.end == clock[0] + 60 and "description Reception" in sw.running
+    assert client.post(route + "/confirm", json={}).is_success
+    confirm = exchange(first, uid)
+    assert not exchange(first, uid, execute(session, confirm))
+    assert client.get(route).json()["state"] == "confirmed"
+
+
+def test_nexus_description_check():
+    from wizard_commands import compile_lines
+
+    lines = compile_lines(
+        "description", "nxos", {"description": "Phone"}, ["Eth1/1"], {}
+    )
+    assert lines == ["interface Ethernet1/1", " description Phone"]
+    guard_device.matches_delta(
+        "interface Ethernet1/1\n  description Phone", {"lines": lines}
+    )

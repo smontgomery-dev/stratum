@@ -207,7 +207,7 @@ def test_driver(client, monkeypatch, platform, rate):
     assert (
         p["speed"] == rate and p["description"] == "Lab" and p["state"] == "connected"
     )
-    assert len(calls) == {"eos": 2, "iosxe": 8, "sonic": 4}[platform]
+    assert len(calls) == {"eos": 2, "iosxe": 9, "sonic": 4}[platform]
     assert (
         d["latest"]["model"]
         == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": "LAB-48"}[platform]

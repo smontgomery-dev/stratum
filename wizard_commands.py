@@ -183,6 +183,21 @@ def compile_lines(k, platform, f, ports, p):
                     " no shutdown",
                 ]
             )
+    elif k == "description":
+        value = f.get("description", "")
+        require(
+            len(ports) == 1
+            and set(f) == {"description"}
+            and value == value.strip()
+            and re.fullmatch(r"[A-Za-z0-9_. :/()-]{1,64}", value),
+            "Use one reported port and a plain description of 1–64 characters.",
+        )
+        name = ports[0]
+        if nx:
+            # Match Nexus configuration sections, even if the interface poll used short names.
+            name = re.sub(r"^Eth(?=\d)", "Ethernet", name, flags=re.IGNORECASE)
+            name = re.sub(r"^Po(?=\d)", "port-channel", name, flags=re.IGNORECASE)
+        return [one(name), " description " + value]
     elif k == "profile":
         require(f["mode"] in ("Access", "Voice"), "Unknown port mode.")
         if nx and f["mode"] == "Voice":

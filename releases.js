@@ -1,0 +1,29 @@
+const stratumReleases = [
+  {
+    "version": "2026.12.17.1",
+    "date": "2026-12-17",
+    "id": "2ac9c80b4d12",
+    "features": [
+      "Select a port in Interfaces or Devices to see its secure MACs, VLANs and address types on supported Cisco switches. Address details require administrator access.",
+      "Open a locked port from the dashboard. The affected socket pulses red, or stays red when reduced motion is on.",
+      "Edit an interface description without changing its VLAN or link settings. ChangeGuard reverts unconfirmed changes after 60 seconds.",
+      "Review features and fixes after an update. Open What's new in the sidebar to browse previous versions."
+    ],
+    "fixes": [
+      "Catalyst interfaces disabled by a port-security violation now show as locked instead of an ordinary down link.",
+      "The site connector ZIP now includes the event, site receiver and SNMP trap modules required to build its container."
+    ]
+  },
+  {
+    "version": "2026.12.16.1",
+    "date": "2026-12-16",
+    "id": "a9f43f61b4d7",
+    "features": [
+      "Choose from seven themes or follow your system appearance.",
+      "Switch organizations and sites from the header and collapse sidebar sections."
+    ],
+    "fixes": [
+      "Organization and site names no longer overflow the compact sidebar."
+    ]
+  }
+];

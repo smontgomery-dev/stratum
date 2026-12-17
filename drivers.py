@@ -383,9 +383,86 @@ def xe_ip(value):
         return None
 
 
+def secure_entries(table, ports, *, nexus=False):
+    """Only the switch's secure-address table establishes membership, never the FDB."""
+    if not isinstance(table, dict):
+        return None
+    names = {xe_port(p["port"]).replace("ethernet", "eth"): p["port"] for p in ports}
+    records: dict = {}
+
+    def add(name, entry, address, vlan, kind):
+        port_name = names.get(xe_port(name).replace("ethernet", "eth"))
+        mac = xe_mac(entry.get(address))
+        vid = entry.get(vlan)
+        if not port_name:
+            return
+        if (
+            not mac
+            or not re.fullmatch(r"[0-9]{1,4}", str(vid))
+            or not 1 <= int(vid) <= 4094
+        ):
+            raise ValueError()
+        source = {
+            "configured": "static",
+            "static": "static",
+            "sticky": "sticky",
+            "dynamic": "dynamic",
+        }.get(kind)
+        if not source:
+            raise ValueError()
+        records[port_name, mac, int(vid)] = {
+            "port": port_name,
+            "mac": mac,
+            "vlan": int(vid),
+            "type": source,
+        }
+        if len(records) > 30000:
+            raise ValueError()
+
+    try:
+        if nexus:
+            rows = table["TABLE_eth_port_sec_mac_addrs"]["ROW_eth_port_sec_mac_addrs"]
+            if isinstance(rows, dict):
+                rows = [rows]
+            for row in rows:
+                add(
+                    row["if_index"],
+                    row,
+                    "mac_addr",
+                    "vlan_id",
+                    row["type"].lower().removesuffix("_mac"),
+                )
+        else:
+            for group in table["psecure-state"]:
+                for entry in group.get("psecure-entry", group.get("psecure-param", [])):
+                    add(
+                        group["if-name"],
+                        entry,
+                        "mac",
+                        "vlan",
+                        entry["type"].removeprefix("psecure-"),
+                    )
+        return list(records.values())
+    except (KeyError, TypeError, AttributeError, ValueError):
+        return None
+
+
+def xe_security_error(row):
+    ext = row.get("intf-ext-state")
+    if not isinstance(ext, dict) or ext.get("error-type") != "port-error-disable":
+        return {}
+    if row.get("oper-status") == "if-oper-state-ready":
+        return {}
+    return {
+        "state": "err-disabled",
+        "security_locked": ext.get("port-error-reason") == "port-err-psecure-violation",
+    }
+
+
 class Catalyst(StructuredMonitor):
     """17.12.1 operational YANG. Optional tables never replace a good port poll."""
 
+    SECURE = "Cisco-IOS-XE-psecure-oper:psecure-oper-data"
     MAC = "Cisco-IOS-XE-matm-oper:matm-oper-data"
     LLDP = "Cisco-IOS-XE-lldp-oper:lldp-entries"
     CDP = "Cisco-IOS-XE-cdp-oper:cdp-neighbor-details"
@@ -578,6 +655,7 @@ class Catalyst(StructuredMonitor):
             ("lldp", self.LLDP),
             ("cdp", self.CDP),
             ("arp", self.ARP),
+            ("secure", self.SECURE),
         ):
             try:
                 async with asyncio.timeout_at(
@@ -590,6 +668,7 @@ class Catalyst(StructuredMonitor):
             except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
                 continue
         result.update(self.normalize(tables, result["ports"]))
+        result["_secure"] = secure_entries(tables.get("secure"), result["ports"])
 
     async def identity(self, client):
         return await ios_xe_identity(client)
@@ -602,6 +681,7 @@ class Catalyst(StructuredMonitor):
                 **port(
                     r["name"], r["oper-status"], r.get("speed"), r.get("description")
                 ),
+                **xe_security_error(r),
                 "rx_bps": xe_rate(stats.get("rx-kbps")),
                 "tx_bps": xe_rate(stats.get("tx-kbps")),
             }
@@ -1841,6 +1921,8 @@ class DiscoveryMonitor(HttpsMonitor):
                 "cdp": "show cdp neighbors detail",
                 "mac": "show mac address-table",
                 "arp": "show ip arp",
+                "secure": "show port-security address",
+                "disabled": "show interface status err-disabled",
             },
         ),
         "eos": (
@@ -1876,6 +1958,7 @@ class DiscoveryMonitor(HttpsMonitor):
     def __init__(self, platform, result, transport=None):
         super().__init__(transport)
         self.platform = platform
+        self.ports = result.get("ports") or []
         pattern, commands = self.PROFILES[platform]
         self.commands = (
             commands if re.match(pattern, str(result.get("release"))) else {}
@@ -1957,7 +2040,31 @@ class DiscoveryMonitor(HttpsMonitor):
                                 continue
         except (TimeoutError, asyncssh.Error, OSError, httpx.HTTPError, ValueError):
             pass
-        return self.normalize(tables)
+        result = self.normalize(tables)
+        if self.platform == "nxos":
+            result["_secure"] = secure_entries(
+                tables.get("secure"), self.ports, nexus=True
+            )
+            # Require both an error-disabled link and an explicit security cause.
+            locks = set()
+            for row in self.rows(tables.get("disabled"), {"ROW_interface", "ROW_intf"}):
+                reason = row.get("reason") or row.get("eth_reason")
+                if re.sub("[ _-]", "", str(reason).lower()) in {
+                    "psecureviolation",
+                    "portsecurityviolation",
+                    "portsecviolation",
+                    "portsecurity",
+                }:
+                    locks.add(self.alias(row.get("interface") or row.get("intf-name")))
+            if locks:
+                result["ports"] = [
+                    dict(p, security_locked=True)
+                    if self.alias(p["port"]) in locks
+                    and str(p.get("state")).lower() in {"err-disabled", "err-disable"}
+                    else p
+                    for p in self.ports
+                ]
+        return result
 
     @staticmethod
     def rows(data, keys, depth=0):
@@ -2078,6 +2185,8 @@ class DiscoveryMonitor(HttpsMonitor):
                     mac_entry(cols[3], cols[1], cols[0], cols[2])
 
         for key, body in tables.items():
+            if key in ("secure", "disabled"):
+                continue
             if self.platform in ("os10", "sonic"):
                 parse_cli(key, body)
                 continue

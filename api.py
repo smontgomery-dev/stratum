@@ -184,6 +184,11 @@ def index():
     return home()
 
 
+@app.get("/releases.js", include_in_schema=False)
+def releases_script():
+    return FileResponse(ASSETS / "releases.js", media_type="application/javascript")
+
+
 @app.get("/appearance.js", include_in_schema=False)
 def appearance_script():
     return FileResponse(ASSETS / "appearance.js", media_type="application/javascript")
@@ -826,6 +831,25 @@ def end_other_sessions(user: CurrentUser, request: Request):
     return {"ended": ended}
 
 
+class ReleaseSeen(BaseModel, extra="forbid"):
+    release: str = Field(pattern=r"^[0-9a-f]{12}$")
+    previous: str = Field(pattern=r"^(?:[0-9a-f]{12})?$")
+
+
+@app.post("/account/release-seen")
+def release_seen(data: ReleaseSeen, user: CurrentUser):
+    # A delayed dismissal in an older tab cannot overwrite a newer acknowledgement.
+    with engine.begin() as c:
+        run(
+            c,
+            "UPDATE users SET release_seen=:release WHERE name=:name AND release_seen=:previous",
+            name=user["name"],
+            release=data.release,
+            previous=data.previous,
+        )
+    return {"ok": True}
+
+
 @app.get("/inventory")
 def inventory(user: ScopedUser):
     with engine.connect() as c:
@@ -847,9 +871,13 @@ def inventory(user: ScopedUser):
         if user["sites"] is not None:
             sites = [s for s in sites if s.name in user["sites"]]
         current = [s for s in sites if not user["scope"] or s.name == user["scope"]]
-        org_nets = run(
-            c, "SELECT networks FROM organizations WHERE id=:t", t=user["tenant"]
-        ).scalar_one()
+        org_nets, seen = run(
+            c,
+            """SELECT networks, (SELECT release_seen FROM users WHERE name=:owner)
+            FROM organizations WHERE id=:t""",
+            t=user["tenant"],
+            owner=user["name"],
+        ).one()
         rows = run(
             c,
             """SELECT id,name,address,site,platform,parent,latest,due,until_at FROM devices
@@ -858,6 +886,7 @@ def inventory(user: ScopedUser):
         ).mappings()
         return {
             "user": user,
+            "release_seen": seen or "",
             "sites": [
                 dict(s)
                 if user["role"] == "admin" and s in current
@@ -1420,13 +1449,17 @@ def wired(user: ScopedUser, site: str = "", device: str = ""):
             t=now(),
         )
         cipher = vault()
-        return {
-            r.id: {
-                "stamp": r.stamp,
-                "entries": json.loads(cipher.decrypt(r.encrypted.encode())),
-            }
-            for r in rows
-        }
+        result = {}
+        for r in rows:
+            report = json.loads(cipher.decrypt(r.encrypted.encode()))
+            # Legacy and forwarding-only snapshots store an array.
+            if isinstance(report, list):
+                report = {"entries": report}
+            row = {"stamp": r.stamp, "entries": report["entries"]}
+            if device and "secure" in report:
+                row["secure"] = report["secure"]
+            result[r.id] = row
+        return result
 
 
 @app.get("/devices/{uid}/history")

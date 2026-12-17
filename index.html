@@ -12,6 +12,7 @@
   <script defer src="./vendor/xterm.js"></script>
   <script defer src="./vendor/addon-fit.js"></script>
   <script defer src="./visuals.js"></script>
+  <script defer src="./releases.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./enroll.js"></script>
   <script defer src="./ap.js"></script>
@@ -140,6 +141,9 @@
           <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-nav-icon="settings"></i><span>Settings</span></button>
         </details>
       </nav>
+      <button id="release-open" title="What’s new" aria-label="What’s new" aria-haspopup="dialog" aria-controls="release-notes">
+        <i data-icon="spark"></i><span>What’s new</span><small></small>
+      </button>
       <div class="mode" title="Console access requires a separate grant"><i data-icon="shield"></i><span>Read-only polling</span></div>
       <div class="account">
         <div id="avatar"></div>
@@ -237,6 +241,7 @@
         </section>
         <section id="overview">
           <div class="panel" id="metrics" role="group" aria-label="Network summary"></div>
+          <div id="port-lockouts" role="alert" hidden></div>
           <div class="charts">
             <section class="panel">
               <div class="panel-title"><h2>Polling activity</h2>
@@ -641,6 +646,19 @@
   <dialog id="palette" aria-label="Search console">
     <div class="field"><i data-icon="search"></i><input type="search" id="query" autocomplete="off" aria-label="Search devices or commands" placeholder="Search devices or commands" autofocus><kbd>Esc</kbd></div>
     <div id="matches"></div>
+  </dialog>
+  <dialog id="release-notes" aria-labelledby="release-title">
+    <div class="release-heading">
+      <img src="./stratum.png" alt="" width="46">
+      <div><small>STRATUM</small><h2 id="release-title">What’s new</h2></div>
+      <button type="button" class="icon" data-close aria-label="Close release notes"><i data-icon="close"></i></button>
+    </div>
+    <div class="release-tools">
+      <select id="release-version" aria-label="Release version"></select>
+      <time id="release-date"></time>
+    </div>
+    <div id="release-content" aria-live="polite"></div>
+    <footer><small id="release-installed"></small><button type="button" class="primary" data-close>Got it</button></footer>
   </dialog>
   <dialog id="appearance" aria-labelledby="appearance-label">
     <div class="appearance-title">

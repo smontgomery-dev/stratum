@@ -171,6 +171,8 @@ def test_snapshot(client, monkeypatch):
         "show cdp neighbors detail",
         "show mac address-table",
         "show ip arp",
+        "show port-security address",
+        "show interface status err-disabled",
     ]
     assert commands == inventory
     assert client.get(path).json()["stamp"] is None

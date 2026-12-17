@@ -330,3 +330,40 @@ def test_pair_blocks_every_write_if_second_map_is_missing(client, lab):
     asyncio.run(worker.operate(worker.reserve(), grants, connect))
     assert client.get(path).json()["state"] == "rejected"
     assert guard_device.XE_START not in first.commands + second.commands
+
+
+def test_port_description_changeguard(lab, client):
+    uid, clock, grants, sw = lab
+    grants[uid]["workflows"] = ["description"]
+    intent = {
+        "kind": "description",
+        "site": "sandbox",
+        "members": {uid: ["Gi2"]},
+        "fields": {"description": "Floor 3: Clinic uplink"},
+    }
+    for invalid in ("", "   ", "bad; end", "a\nshutdown", "x" * 65):
+        bad = dict(intent, fields={"description": invalid})
+        assert client.post("/change-plans", json=bad).status_code == 422
+    for ports in ([], ["Gi1", "Gi2"], ["Gi9"]):
+        bad = dict(intent, members={uid: ports})
+        assert client.post("/change-plans", json=bad).status_code == 422
+    plan = client.post("/change-plans", json=intent).json()
+    assert plan["devices"][0]["lines"] == [
+        "interface Gi2",
+        " description Floor 3: Clinic uplink",
+    ]
+    assert not plan["apply_blocked"]
+    signed = dict(intent, approve=plan["digest"])
+    changed = dict(signed, fields={"description": "Other"})
+    assert client.post("/changeguard", json=changed).status_code == 409
+    path = "/changeguard/" + client.post("/changeguard", json=signed).json()["id"]
+    process(grants, sw)
+    job = client.get(path).json()
+    assert job["state"] == "pending" and job["deadline"] == clock[0] + 60
+    assert "description Floor 3: Clinic uplink" in sw.running
+    assert not any("switchport" in line for line in sw.commands)
+    clock[0] += 61
+    assert client.post(path + "/confirm", json={}).status_code == 409
+    clock[0] += 32
+    process(grants, sw)
+    assert client.get(path).json()["state"] == "rolled_back"

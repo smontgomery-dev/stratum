@@ -85,6 +85,19 @@ window.demoTerminal=function(term,d) {
 
 (() => {
   if (location.protocol !== 'file:') return;
+  const descriptions=new Map();
+  window.previewDescription=(id,port,value)=>descriptions.set(id+'|'+port,value);
+  function secureAddresses(index,j,p) {
+    if(index===0 && j===35)return [
+      {port:p.port,mac:'02:42:16:ab:00:36',type:'sticky',vlan:104},
+      {port:p.port,mac:'02:42:16:cd:00:36',type:'static',vlan:204}
+    ];
+    if(p.vlan==='trunk'||j%4!==3||!p.mac_count)return [];
+    return Array.from({length:p.mac_count},(_,k)=>({
+      port:p.port,mac:[2,42,16,index,j+1,k+1].map(n=>n.toString(16).padStart(2,'0')).join(':'),
+      type:k?'dynamic':'sticky',vlan:Number(p.vlan)
+    }));
+  }
   const fixtures = [
     ['dc1-spine-01','Central DC','N9K-C93108TC-EX','online'],
     ['dc1-spine-02','Central DC','N9K-C93180YC-EX','online'],
@@ -181,6 +194,8 @@ window.demoTerminal=function(term,d) {
       p.rx_bps=active?Math.round(base*wave(index+j)*.63):0;
       p.tx_bps=active?Math.round(base*wave(index+j+.74)*.35):0;
       p.mac_count=active?(uplink?4:(j%8===3?2:1)):0;
+      if(index===0 && j===35)p.security_locked=true;
+      if(index<2 || platform==='iosxe')p.secure_count=secureAddresses(index,j,p).length;
     }
     const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',aoscx:'FL.10.13.1050',aoss:'WC.16.11.0018',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
@@ -297,7 +312,8 @@ window.demoTerminal=function(term,d) {
         }
         if (d.id==='7') Object.assign(entries.find(e=>e.port==='Te1/1/3'),
           {mac:'02:2a:10:06:0c:02',vlan:101,ip:'198.51.100.112',name:null});
-        return [d.id,{stamp:d.latest.stamp,entries}];
+        const secure=d.latest.ports.flatMap((p,j)=>p.secure_count?secureAddresses(Number(d.id),j,p):[]);
+        return [d.id,{stamp:d.latest.stamp,entries,secure}];
       }));
     }
     // Simulated findings for the Recommendations page (rules from recommendations.py).
@@ -420,6 +436,7 @@ window.demoTerminal=function(term,d) {
     if (route === 'inventory') {
       const devices = fixtures.map(([name,site,,,platform='nxos'],i) => {
         const latest = history(i,end,1)[0];
+        for(const p of latest.ports||[])p.description=descriptions.get(i+'|'+p.port)??p.description;
         if (platform==='c9800') {
           const lab = site==='Lab';
           const names = lab ? ['lab-ap-01'] : ['lobby','atrium','north-hall','south-hall','office-01','office-02','cafe','mezzanine'];

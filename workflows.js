@@ -44,6 +44,7 @@ const startWorkflow=(()=>{
     routing:['routing','Routing · BGP','Peer two switches or connect to an upstream firewall or router.'],
     vlan:['topology','Site-wide VLAN','Extend a VLAN across switches and trunks. Optionally add one gateway.'],
     wireless:['wifi','Wireless setup','Map an SSID and AP group on Catalyst 9800 controllers or UniFi consoles.'],
+    description:['configure','Port description','',true], // Launched from a selected interface.
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
     setup:['switch','Switch setup for Stratum','Turn on the API, LLDP, syslog, NTP and optional SNMP so every dashboard view fills in. All vendors.'],
     // Replaced by Switch setup. Kept so earlier approvals keep their title.
@@ -123,6 +124,32 @@ const startWorkflow=(()=>{
     const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
     const back='<button type="button" data-back>Back</button>';
     const controls=text=>'<footer>'+back+action(text,true)+'</footer>';
+    function editDescription(){
+      const d=preset.device,p=preset.port;
+      x.members={[d.id]:[p.port]};
+      const form=panel(title,`<div class="description-target">${icon('ports')}<div>
+        <strong>${esc(d.name)} · ${esc(p.port)}</strong><small>${esc(d.site)} · ${esc(d.address)}</small></div></div>
+        ${field('description','Description',null,x.fields.description??p.description??'')}
+        <p>Use up to 64 characters. ${preview()?'Demo edits last until you reload.':'Review the change in ChangeGuard. VLAN and security settings stay the same.'}</p>
+        <footer><button type="button" data-cancel>Cancel</button>${action(preview()?'Update demo':'Review change',true)}</footer>`,async values=>{
+        const description=values.description.trim();
+        if(!/^[A-Za-z0-9_. :/()-]{1,64}$/.test(description))throw Error('Use letters, numbers, spaces or . _ : / ( ) -');
+        if(description===(p.description||''))throw Error('Enter a different description.');
+        x.fields={description};
+        if(preview()){
+          window.previewDescription(d.id,p.port,description);
+          $('guide').close();
+          await sync();
+          return;
+        }
+        const plan=await api('change-plans',x);
+        if($('guide').open && form.contains(input))review(plan);
+      });
+      const input=form.elements.description;
+      input.maxLength=64;
+      input.select();
+      form.querySelector('[data-cancel]').onclick=()=>$('guide').close();
+    }
     function scope(){
       const form=panel(title,heading(1,'Choose scope')+(bootstrap?field('site','New site name',null,x.site):field('site','Site',locations.map(s=>s.name),x.site))+
         (kind==='routing'?field('mode','Connection',['Two switches','External peer'],mode)+'<p id="peer-help"></p>':'')+
@@ -153,6 +180,7 @@ const startWorkflow=(()=>{
       form.elements.site.onchange=list;list()
     }
     function details(){
+      if(kind==='description')return editDescription();
       const input=(key,label,items=null,def='',optional=false)=>field(key,label,items,x.fields[key]??def,optional);
       const vlan=input('vlan','VLAN ID · 1–4094');
       const names=devices.filter(d=>Object.hasOwn(x.members,d.id)).map(d=>esc(d.name));
@@ -252,7 +280,8 @@ const startWorkflow=(()=>{
       if(kind==='setup'&&admin&&plan.intent.fields.snmp==='SNMPv3 read-only')fillSecrets(shown,plan.intent.site);
       }
     }
-    scope()
+    if(kind==='description')editDescription();
+    else scope()
   }
   return start;
 })();

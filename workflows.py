@@ -23,6 +23,7 @@ class Intent(BaseModel, extra="forbid"):
         "vlan",
         "wireless",
         "profile",
+        "description",
         "neighbors",
         "lacp",
         "firmware",
@@ -63,6 +64,7 @@ def build_preview(c, user, x):
         "vlan": "vlan name gateway svi",
         "wireless": "ssid vlan group",
         "profile": "vlan mode description fast",
+        "description": "description",
         "neighbors": "protocols",
         "lacp": "channel",
         "firmware": "version batch",
@@ -97,6 +99,7 @@ def build_preview(c, user, x):
         "routing": "Use existing directly connected interfaces and reviewed import and export route maps. Route exchange may change forwarding. Confirm only after the session is established.",
         "vlan": "Trunk changes can extend a broadcast domain. Check both ends and the allowed list.",
         "wireless": "Check RF coverage, security policy and the upstream VLAN before advertising.",
+        "description": "Changes only the interface description. Check for automation that uses interface labels.",
         "profile": "Users may disconnect. PortFast is for endpoint ports only.",
         "neighbors": "Global discovery can advertise management details on untrusted links.",
         "lacp": "Wrong cabling or mismatched members can interrupt both switches.",
@@ -333,6 +336,23 @@ def build_preview(c, user, x):
                 if unifi:
                     after = f"UniFi Wi-Fi broadcast {f['ssid']} → network VLAN {vlan} · AP group {f['group']}"
                     undo = "Disable or delete the new Wi-Fi broadcast."
+            elif k == "description":
+                check(
+                    len(targets) == 1 and len(selected) == 1,
+                    "Choose one switch and one port",
+                )
+                check(
+                    commands.supported(
+                        r.platform, d.get("release") or "", d.get("model") or ""
+                    ),
+                    "Description changes require a supported ChangeGuard switch.",
+                )
+                value = need("description")
+                previous = ports[selected[0]].get("description") or ""
+                check(value != previous, "Enter a different description")
+                before = f"{selected[0]} · {previous or 'No description'}"
+                after = f"{selected[0]} · {value}"
+                undo = "Restore the previous interface description using the pre-change configuration."
             elif k in ("profile", "lacp"):
                 check(
                     selected and all(not uplink(ports[n]) for n in selected),

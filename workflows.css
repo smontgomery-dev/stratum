@@ -110,3 +110,15 @@
 }
 .guard-note{color:var(--secondary);font-size:12px;line-height:1.6;margin:8px 0;padding-left:10px;border-left:2px solid var(--border)}
 #guide .cmd-code pre{padding-right:82px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* A single-port edit retains the selected switch and interface as fixed context. */
+#guide:has(.description-target) {width:min(460px,94vw);padding:20px 22px;background:var(--panel)}
+#guide:has(.description-target) .dialog-head h2 {margin:0 auto 0 0;font-size:19px}
+#guide-form:has(.description-target) {padding:14px 0 0;gap:12px}
+.description-target {display:flex;align-items:center;gap:12px;background:var(--raised);border:1px solid var(--line);padding:12px;border-radius:8px;overflow-wrap:anywhere}
+.description-target svg {color:var(--accent)}
+.description-target small {display:block}
+#guide-form .description-target~label {margin-top:4px;gap:6px}
+#guide-form .description-target~label input {margin:0}
+#guide-form .description-target~p {margin:0;font-size:12px}
+#guide-form .description-target~[role=alert]:empty {display:none}
