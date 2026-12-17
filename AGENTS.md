@@ -1,9 +1,66 @@
-# Working on Stratum
-Read REQUIREMENTS.md, ROADMAP.md and FEATURE_STATUS.md first. Preserve monitoring-only defaults. Never test against production switches. Use isolated databases and httpx.MockTransport. Keep device commands fixed and verify each against Cisco documentation for the release. Add a Monitor implementation in drivers.py with normalized results, explicit unavailable fields and sanitized fixtures. Never log secrets or store raw command responses. Append numbered SQL migrations and exercise both database engines. Run README checks plus docker compose config, image smoke tests, helm lint, template validation and lab verification before marking a milestone complete.
+# Working on Stratum (start here)
 
-## Shared change log
-Fetch the project branches, then run `python handoff.py` (or `python handoff.py --since <last-reviewed-commit>`). This reads the newest CHANGELOG-AGENTS.md entry on each active branch, lists unmerged work and checks migration numbers. Read older sections only for files or unresolved work you touch. If Python is unavailable, read the top entry in Git on each active branch.
-With each commit, prepend one short dated entry to CHANGELOG-AGENTS.md. Record the agent, branch, base and tip, API/data changes, migrations, tests run and skipped. Use **Next** for the receiving agent's next action and **Watch** for overlaps, blockers or open questions. Keep historical entries intact. Push the log with the work.
+Stratum is a monitoring-first, multi-tenant network console (FastAPI + plain JS) with outbound site connectors. This file is the single entry point for every agent (Codex, ChatGPT, Claude). Read it fully, then read only what your task needs.
 
-## Release notes
-Keep CHANGELOG-AGENTS.md current while working. Record completed changes and checks before pausing, changing tasks or handing off. In the newest entry, use one `- Feature — …` or `- Fix — …` line per public item. Keep credentials, internal details, test results and open questions out of those lines. The release hook reads only those lines for the signed-in console and CHANGELOG.md. Enable the tracked hooks once per clone with `git config --local core.hooksPath .githooks` if no custom hooks exist, otherwise chain the project hook. After each commit run `python release_notes.py --check` before pushing. See README for the version format and recovery steps.
+## 1. Pick up in three steps
+
+```sh
+git fetch origin                                  # needs history: use --depth=300 or more in shallow clones
+git config --local core.hooksPath .githooks       # once per clone (release-note hook)
+python handoff.py --since <your-last-checkpoint>  # omit --since on first use
+```
+
+1. `handoff.py` prints the newest log entry on every unmerged branch, migration clashes and the next free migration number.
+2. Open [docs/agents/NEXT.md](docs/agents/NEXT.md): current branch, test status, the ordered work queue and files that need coordination. **This is where to pick up.**
+3. Read only the files and docs your task touches (use the map below and [docs/README.md](docs/README.md)).
+
+## 2. Reading budget
+
+| Read | When |
+|---|---|
+| This file, `docs/agents/NEXT.md` | Always |
+| Top entry of `CHANGELOG-AGENTS.md` | Always (handoff.py prints it) |
+| `FEATURE_STATUS.md` | Before claiming something is tested or done; search the row you need |
+| `ARCHITECTURE.md` | Before changing tenancy, polling, encryption, ChangeGuard or the connector boundary |
+| `ROADMAP.md` | When choosing new milestone work |
+| `REQUIREMENTS.md` (43 KB) | Never in full. `grep -n` for the requirement you are implementing |
+| `docs/agents/CHANGELOG-AGENTS-archive.md` (230 KB) | Never in full. `grep -n` for a file, migration or feature you touch |
+| `docs/agents/archive/` | Superseded handoffs. Only for history |
+
+## 3. Repository map
+
+Everything runs from the repository root, and the layout is flat **on purpose**: the Dockerfile `COPY` lists, `.dockerignore` allow-list, signed connector bundles (`connector_release.py`, `package_connector.py`), `test_deploy.py` image checks and plain `import x` statements all assume root-level files. **Do not move code or assets into folders.** Add new modules at the root and add them to the Dockerfile (test_deploy fails otherwise).
+
+| Area | Files |
+|---|---|
+| API and auth | `api.py` (all routes), `db.py` (engine, schema runner, admin CLI), `security.py`, `tenancy.py` (org/site scope), `sso.py` |
+| Polling and drivers | `poll.py` (worker), `drivers.py` (every vendor Monitor), `platforms.py` (registry; generates `platforms.js`), `config_reader.py`, `routing.py`, `wireless.py`, `remote_results.py` (connector result contract) |
+| Inventory views | `device_pages.py`, `issues.py`, `talkers.py`, `recommendations.py`, `ai_review.py`, `lifecycle.py`, `firmware.py`, `compliance.py`, `alerts.py`, `backups.py` |
+| Change workflows (writes are opt-in) | `workflows.py`, `wizard_commands.py`, `wizard_reference.py`, `changeguard.py`, `guard_worker.py`, `guard_device.py`, `guard_remote.py`, `site_guard.py`, `vpc.py`, `vpc_worker.py`, `acl.py`, `offboard.py`, `unifi_actions.py` |
+| UniFi | `drivers.py` (UniFi section), `unifi_members.py`, `unifi_actions.py`, `unifi_lab.py` (simulator, tests only) |
+| Site connectors | `connector.py`, `connector_runtime.py`, `connector_link.py`, `connector_hub.py`, `connectors.py`, `connector_enroll.py`, `connector_pki.py`, `connector_release.py`, `connector_updates.py`, `connector_address.py`, `site_install.py`, `site_receiver.py`, `snmp_trap.py`, `discovery_scans.py`, `connection_checks.py`, `gateway.py` (SSH) |
+| Logging | `events.py` (event catalog, see docs/logging.md), `log_destinations.py`, `syslog_intake.py`, `syslog_events.py` |
+| Deployment and HA | `Dockerfile*`, `compose*.yaml`, `chart/`, `k8s.yaml`, `install*.sh`, `install*.ps1`, `stratumctl`, `updater.py`, `updates.py`, `update_check.py`, `system_backup.py`, `migrate_database.py`, `ha.py`, `ha_setup.py`, `cluster.py`, `fleet_init.py`, `ha-proxy.cfg` |
+| Windows connector MSI | `windows/` (build, service, tray, verify scripts) |
+| Console (browser) | `index.html`, `app.js` (scope, navigation, device detail), `monitor.js`, `operations.js` (diagram), `switch.js`, `network.js`, `ap.js`, `vpc.js`, `clients.js`, `discovery.js`, `enroll.js`, `settings.js`, `issues.js`, `syslog.js`, `recommendations.js`, `offboard.js`, `workflows.js`, `commands.js`, `visuals.js`, `appearance.js`, `sso.js`; `style.css`, `appearance.css`, `workflows.css`; `vendor/` (xterm); `demo.js` (offline demo only, not in the image) |
+| Generated, do not edit by hand | `releases.js`, `CHANGELOG.md` (release hook), `platforms.js` (`python platforms.py --js`) |
+| Database | `001.sql`–`044.sql` numbered migrations, append only |
+| Tests | `conftest.py`, `test_*.py` (pytest); `tests/` (browser, switch face, image smoke, HA, fleet, connector labs; `tests/compat/`, `tests/fixtures/` sanitized device data) |
+| Agent tooling | `handoff.py`, `release_notes.py`, `.githooks/` |
+| Docs | `README.md` (install, dev checks), `docs/` (feature guides, see docs/README.md), `docs/agents/` (handoff and history) |
+
+## 4. Rules
+
+- Preserve monitoring-only defaults. Device writes stay off unless an operator enables them. Never test against production switches; use isolated databases, `httpx.MockTransport` and sanitized fixtures.
+- Keep device commands fixed and verify each against the vendor's documentation for the release. New platforms add a Monitor in `drivers.py` with normalized results, explicit unavailable fields and sanitized fixtures, plus a `platforms.py` record.
+- Never log secrets or store raw command responses. Never copy credentials, full configurations or raw device output into any log or doc.
+- Append numbered SQL migrations only. Check the next free number with `handoff.py` across all branches before claiming one, and exercise both SQLite and PostgreSQL.
+- Never push to `main`; Sam approves merges. Work on a `codex/*` or `claude/*` branch.
+- Before marking a milestone complete run the README development checks plus `docker compose config`, image smoke tests, `helm lint`, template validation and lab verification. Exact commands are in docs/agents/NEXT.md.
+
+## 5. Shared change log and release notes
+
+- `CHANGELOG-AGENTS.md` is the single shared record. With each commit, prepend one short dated entry: `## YYYY-MM-DD · <Codex|Claude> · <title>` with branch, base and tip, `API and data`, `Migrations`, `Checks` (run and skipped), `- Next —` for the receiving agent and `- Watch —` for overlaps, blockers or open questions. Keep it short; put detail in docs.
+- When the work queue changes, update `docs/agents/NEXT.md` in the same commit so the next agent has one place to look.
+- The live log holds entries for the current line of work. When it grows past roughly 25 KB, move older entries unchanged to the top of `docs/agents/CHANGELOG-AGENTS-archive.md`. Never rewrite historical entries.
+- Public release notes come only from `- Feature — …` and `- Fix — …` lines in the newest entry. Keep credentials, internal details, test results and open questions out of them. The pre-commit hook generates `CHANGELOG.md` and `releases.js`; after each commit run `python release_notes.py --check` before pushing. If custom hooks exist, chain the tracked ones instead of replacing them. See README "Publishing an update".
