@@ -1,6 +1,9 @@
 <img src="stratum.png" width="92" alt="">
 
 # Stratum
+
+For a fresh multi-site installation, see the [one-line Docker fleet deployment](docs/fleet.md) with bundled PostgreSQL, outbound connectors, polling controls and a 120-site load check.
+
 Development preview with monitoring-only defaults for switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).
 
 **Upgrading existing installations** — back up the database and matching key, then stop all old workers and API replicas before applying migrations. Migration 003 rebuilds device and sample tables to support wireless controllers. Allow space for a second copy of both tables. Migration 004 adds encrypted AP reports. Migration 005 adds 24 hours of wireless client observations. Migration 006 adds vPC change records and per-peer reservations. Migration 007 adds normalized routing snapshots and console session reservations. Migration 008 adds short-lived switch connection checks. Update both the API and the polling worker. New AP and client links appear after the first successful collection with the updated worker. If upgrading from 001, existing administrators become platform administrators with access to every customer. Read the [upgrade guide](docs/administration.md) before onboarding customers.

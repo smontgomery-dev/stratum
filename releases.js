@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.16",
+    "date": "2026-12-17",
+    "id": "b876cd0d6026",
+    "features": [
+      "Outbound connectors can monitor several devices concurrently while keeping the same outbound connection. A Docker Compose preset provisions PostgreSQL for larger deployments."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.15",
     "date": "2026-12-17",
     "id": "45a2b90c040e",

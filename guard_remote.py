@@ -70,12 +70,14 @@ def heartbeat(c, remote, message, info):
         or not all(isinstance(i, str) and len(i) <= 64 for i in recovery)
     ):
         raise ValueError()
-    run(
-        c,
-        "UPDATE site_connectors SET guard_targets=:t WHERE id=:i",
-        i=remote["id"],
-        t=json.dumps(targets) if targets else None,
-    )
+    encoded = json.dumps(targets) if targets else None
+    if "guard_targets" not in remote or remote["guard_targets"] != encoded:
+        run(
+            c,
+            "UPDATE site_connectors SET guard_targets=:t WHERE id=:i",
+            i=remote["id"],
+            t=encoded,
+        )
     if not targets and "guard" not in message:
         return False
     guard.expire(c)

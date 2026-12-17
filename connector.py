@@ -170,6 +170,19 @@ async def perform(kind, job):
     return {"id": job["id"], "result": result}
 
 
+POLL_SLOTS = ("poll", "poll2", "poll3", "poll4")
+
+
+def poll_message(pending):
+    """Deliver one completed result, oldest first, within the existing frame limit."""
+    for slot, task in pending.items():
+        if slot in POLL_SLOTS and task.done():
+            return slot, task.result()
+    if any(slot in pending for slot in POLL_SLOTS):
+        return None, "busy"
+    return None, None
+
+
 def expire(pending, kind, reference):
     # A prolonged outage must not retain site observations indefinitely.
     task = pending.get(kind)
@@ -254,9 +267,15 @@ async def channel(
         hold = False
         leaving = False
         while True:
-            # Two independent slots keep enrollment tests responsive during long polls.
-            message = {}
-            for kind in ("poll", "check", "scan", "action"):
+            # A hub that does not recognize poll_ready still sees the legacy
+            # poll field as busy and will not send concurrent work.
+            completed, report = poll_message(pending)
+            message = {
+                "poll": report,
+                "poll_ready": completed is not None
+                or any(k not in pending for k in POLL_SLOTS),
+            }
+            for kind in ("check", "scan", "action"):
                 task = pending.get(kind)
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"
@@ -341,18 +360,27 @@ async def channel(
                 shown = role
                 notify(role)
             for kind, value in message.items():
-                if kind in LIMITS and value != "busy":
-                    pending.pop(kind, None)
+                if kind in LIMITS:
+                    if kind == "poll":
+                        if completed is not None:
+                            pending.pop(completed, None)
+                    elif value == "busy":
+                        continue
+                    else:
+                        pending.pop(kind, None)
                     if kind in jobs:
-                        pending[kind] = asyncio.create_task(perform(kind, jobs[kind]))
+                        slot = kind
+                        if kind == "poll":
+                            slot = next(k for k in POLL_SLOTS if k not in pending)
+                        pending[slot] = asyncio.create_task(perform(kind, jobs[kind]))
                         asyncio.get_running_loop().call_later(
                             LIMITS[kind],
                             expire,
                             pending,
-                            kind,
-                            weakref.ref(pending[kind]),
+                            slot,
+                            weakref.ref(pending[slot]),
                         )
-            del jobs, message
+            del jobs, message, report
             await asyncio.sleep(PERIOD)
 
 

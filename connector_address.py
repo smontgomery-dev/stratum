@@ -29,6 +29,8 @@ def record(c, remote, message):
                 address = str(ip)
         except ValueError:
             pass
+    if "lan_address" in remote and remote["lan_address"] == address:
+        return
     run(
         c,
         "UPDATE site_connectors SET lan_address=:a WHERE id=:i",

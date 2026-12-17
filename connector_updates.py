@@ -50,6 +50,25 @@ def record(c, remote, raw):
         len(v) == 64 and set(v) <= set("0123456789abcdef") for v in info.rejected
     ):
         raise ValueError()
+    rejected = json.dumps(info.rejected)
+    if "code_version" in remote and (
+        remote["code_version"],
+        remote["code_mode"],
+        remote["runtime_kind"],
+        remote["runtime_api"],
+        remote["can_update"],
+        remote["update_problem"],
+        remote["rejected"],
+    ) == (
+        info.code,
+        info.mode,
+        info.kind,
+        info.api,
+        int(info.updates),
+        info.problem,
+        rejected,
+    ):
+        return info
     run(
         c,
         """UPDATE site_connectors SET code_version=:v,code_mode=:m,runtime_kind=:k,
@@ -60,7 +79,7 @@ def record(c, remote, raw):
         a=info.api,
         u=int(info.updates),
         p=info.problem,
-        r=json.dumps(info.rejected),
+        r=rejected,
         i=remote["id"],
     )
     return info

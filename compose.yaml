@@ -1,6 +1,8 @@
 x-common: &common
   MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:-}
   COLLECTOR: ${COLLECTOR:-local}
+  INTERVAL: ${INTERVAL:-120}
+  STRATUM_SITE_POLLS: ${STRATUM_SITE_POLLS:-1}
   LOCAL_HTTP: ${LOCAL_HTTP:-1}
   STRATUM_KEY: ${STRATUM_KEY:-}
   DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
@@ -83,6 +85,7 @@ services:
     command: ["python","poll.py"]
     environment:
       <<: *common
+      STRATUM_POLL_CONCURRENCY: ${STRATUM_POLL_CONCURRENCY:-4}
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
       STRATUM_ALERT_ROUTES: ${STRATUM_ALERT_ROUTES:-}
       STRATUM_ROUTING: ${STRATUM_ROUTING:-0}

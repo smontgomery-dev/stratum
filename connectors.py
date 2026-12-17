@@ -495,7 +495,8 @@ def heartbeat(c, identity):
         c,
         """UPDATE site_connectors SET last_seen=:now
         WHERE id=:uid AND session_id=:session AND revoked IS NULL
-        RETURNING id,tenant,site,uninstall_requested""",
+        RETURNING id,tenant,site,uninstall_requested,lan_address,guard_targets,
+        code_version,code_mode,runtime_kind,runtime_api,can_update,update_problem,rejected""",
         now=now(),
         **identity,
     ).first()

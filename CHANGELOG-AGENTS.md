@@ -14,7 +14,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–040 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on). Next free 041. Check every branch before claiming the next one.
+- Migration numbers in use: 001–041 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes). Next free 042. Check every branch before claiming the next one.
+
+## 2026-12-17 · Codex · Scale Docker polling for 120 outbound sites
+
+- Branch `codex/release-candidate` · base `0e7e725` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Scale Docker polling for 120 outbound sites" -- CHANGELOG-AGENTS.md`).
+- API and data — Bounded local polling, optional poll_ready on the connector channel, per-connector lease cap, PostgreSQL SKIP LOCKED and queue indexes. Legacy connectors keep one slot. See docs/fleet.md for the isolated fresh-install preset and poll.py --capacity. Design target 120 sites with 25 devices each over outbound connections. No device commands or additional write grants.
+- Feature — Outbound connectors can monitor several devices concurrently while keeping the same outbound connection. A Docker Compose preset provisions PostgreSQL for larger deployments.
+- Migrations — 041 adds site_poll_queue and active_connector_polls. Next free 042.
+- Checks — Ruff, mypy, Compose config, SQLite scheduling and isolated PostgreSQL 16 scheduling passed. Synthetic 120-site burst, 25 devices per site, 48 ports per device, 3,000 distinct reports in 11.87s, p95 exchange 72.9ms. This excludes device latency, WAN and TLS. GitHub workflow on push covers packaged startup, database fixture and persistent volumes. No live hardware.
+- Next — Confirm before main or tagging. On 0e7e725 the full GitHub release checks and Windows verify and upgrade passed (50054400683, 50054400573).
 
 ## 2026-12-17 · Codex · Resolve type checks across the combined release candidate
 

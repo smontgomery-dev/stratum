@@ -52,3 +52,32 @@ jobs:
         run: docker run --rm --network none stratum-connector python -c "import connector_runtime, connector, site_receiver"
       - if: matrix.name == 'updater'
         run: docker run --rm --network none stratum-updater sh -ec 'python -m py_compile updater.py && docker compose version && pg_dump --version'
+
+  fleet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CONNECTOR_HOST: hub.example.invalid
+      CONNECTOR_BIND: 127.0.0.1
+      MANAGEMENT_CIDRS: 192.0.2.0/24
+      COMPOSE_FILE: compose.fleet.yaml
+      COMPOSE_PROFILES: connectors
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Start the fleet on a clean host
+        run: docker compose up -d --build --wait --wait-timeout 240
+      - name: Exercise 120 sites in an isolated database
+        run: |
+          docker compose exec -T db createdb -U stratum fleet_fixture
+          docker compose exec -T -e STRATUM_FLEET_TEST=1 worker python - < tests/fleet_load.py
+      - name: Recreate containers with the same volumes
+        run: |
+          docker compose down
+          docker compose up -d --wait --wait-timeout 240
+          docker compose exec -T db psql -U stratum -d fleet_fixture -Atc 'SELECT count(DISTINCT device) FROM samples' | grep -x 3000
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --tail 15 bootstrap db api worker hub
+      - if: always()
+        run: docker compose down

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.16 · 2026-12-17 · `b876cd0d6026`
+
+### Features and improvements
+
+- Outbound connectors can monitor several devices concurrently while keeping the same outbound connection. A Docker Compose preset provisions PostgreSQL for larger deployments.
+
 ## 2026.12.17.15 · 2026-12-17 · `45a2b90c040e`
 
 ### Bug fixes

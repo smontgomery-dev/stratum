@@ -1,12 +1,12 @@
 FROM python:3.12-slim
 WORKDIR /srv
 COPY requirements.txt requirements-connector.txt ./
-RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state && chown stratum /state
+RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state /run/stratum-db && chown stratum /state /run/stratum-db
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
 COPY compliance.py firmware.py alerts.py backups.py config_reader.py unifi_members.py unifi_actions.py platforms.py acl.py ./
 COPY workflows.js workflows.css workflows.py commands.js ./
 COPY events.py log_destinations.py syslog_intake.py syslog.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
-COPY api.py db.py security.py sso.py sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
+COPY api.py db.py fleet_init.py security.py sso.py sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py ai_review.py recommendations.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./

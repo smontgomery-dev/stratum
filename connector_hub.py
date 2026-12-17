@@ -53,20 +53,23 @@ def allowed(remote, address):
     )
 
 
-def claim_poll(c, remote):
+def claim_poll(c, remote, capacity=1):
+    # heartbeat holds this connector's row lock for the entire exchange.
+    lock = " FOR UPDATE SKIP LOCKED" if c.dialect.name == "postgresql" else ""
     row = (
         run(
             c,
-            """UPDATE devices SET lease=:lease,until_at=:until,remote_owner=:owner
+            f"""UPDATE devices SET lease=:lease,until_at=:until,remote_owner=:owner
         WHERE id=(SELECT id FROM devices WHERE tenant=:t AND site=:s AND collector=:pool
-             AND due<=:now AND until_at<=:now ORDER BY due,id LIMIT 1)
+             AND due<=:now AND until_at<=:now ORDER BY due,id LIMIT 1{lock})
         AND tenant=:t AND site=:s AND collector=:pool AND until_at<=:now AND due<=:now
-        AND NOT EXISTS (SELECT 1 FROM devices WHERE remote_owner=:owner AND until_at>:now)
+        AND (SELECT count(*) FROM devices WHERE remote_owner=:owner AND until_at>:now)<:capacity
         RETURNING id,address,secret,lease,platform""",
             t=remote["tenant"],
             s=remote["site"],
             pool=remote["collector"],
             owner=remote["id"],
+            capacity=capacity,
             lease=secrets.token_hex(32),
             until=now() + 60,
             now=now(),
@@ -223,11 +226,20 @@ def exchange(identity, message):
                 if kind in ("check", "poll")
                 else message.get(kind, "busy")
             )
-            if slot == "busy":
+            # One result and at most one new job per heartbeat. An older client
+            # never advertises spare slots, so it retains its single lease.
+            parallel = kind == "poll" and message.get("poll_ready") is True
+            if slot == "busy" and not parallel:
                 continue
-            if slot is not None:
+            if slot is not None and slot != "busy":
                 accept(c, remote, kind, slot)
-            job = None if standby else claim(c, remote)
+            if standby:
+                continue
+            if parallel:
+                limit = min(4, max(1, int(os.getenv("STRATUM_SITE_POLLS") or 1)))
+                job = claim_poll(c, remote, limit)
+            else:
+                job = claim(c, remote)
             if job:
                 jobs[kind] = job
         # Switch setup aims syslog and SNMP at this address on the site network.

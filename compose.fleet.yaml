@@ -1,0 +1,60 @@
+# Fresh, single-host installation. Use the same -f flag for subsequent commands.
+name: stratum-fleet
+x-fleet: &fleet
+  STRATUM_FLEET: "1"
+  CONNECTOR_TUNNEL: "0"
+  DATABASE_URL: ""
+  STRATUM_KEY: ""
+  MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:?Set MANAGEMENT_CIDRS to the networks you manage}
+  CONNECTOR_HOST: ${CONNECTOR_HOST:?Set CONNECTOR_HOST to your hub DNS name}
+  STRATUM_SITE_POLLS: ${STRATUM_SITE_POLLS:-3}
+  STRATUM_POLL_CONCURRENCY: ${STRATUM_POLL_CONCURRENCY:-12}
+  INTERVAL: ${INTERVAL:-120}
+
+services:
+  bootstrap:
+    build: .
+    command: ["python", "fleet_init.py"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["data:/state", "credentials:/run/stratum-db"]
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stratum
+      POSTGRES_USER: stratum
+      POSTGRES_PASSWORD_FILE: /run/stratum-db/password
+    volumes: ["pgdata:/var/lib/postgresql/data", "credentials:/run/stratum-db:ro"]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "stratum", "-d", "stratum"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+  api:
+    extends: {file: compose.yaml, service: api}
+    environment: *fleet
+    depends_on:
+      db: {condition: service_healthy, required: true}
+    volumes: ["credentials:/run/stratum-db:ro"]
+  worker:
+    extends: {file: compose.yaml, service: worker}
+    environment: *fleet
+    volumes: ["credentials:/run/stratum-db:ro"]
+  hub:
+    extends: {file: compose.yaml, service: hub}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8443), 3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    environment: *fleet
+    volumes: ["credentials:/run/stratum-db:ro"]
+volumes:
+  credentials: {}
+  data: {}
+  pgdata: {}

@@ -26,17 +26,25 @@ from drivers import (
 from drivers import Monitor, observe
 
 
+def concurrency():
+    # Each slot can wait on device I/O without holding a database connection.
+    postgres = engine.dialect.name == "postgresql"
+    requested = int(os.getenv("STRATUM_POLL_CONCURRENCY") or (12 if postgres else 4))
+    return min(64 if postgres else 4, max(1, requested))
+
+
 def claim():
     with engine.begin() as c:
         t = now()
         token = secrets.token_hex()
+        lock = " FOR UPDATE SKIP LOCKED" if c.dialect.name == "postgresql" else ""
         row = (
             run(
                 c,
-                """UPDATE devices SET remote_owner=NULL,lease=:k,until_at=:u WHERE id=(
+                f"""UPDATE devices SET remote_owner=NULL,lease=:k,until_at=:u WHERE id=(
  SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t
  AND NOT EXISTS (SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site)
- ORDER BY due,id LIMIT 1)
+ ORDER BY due,id LIMIT 1{lock})
  AND collector=:pool AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease,platform""",
                 pool=os.getenv("COLLECTOR", "local"),
                 k=token,
@@ -362,9 +370,54 @@ async def main():
         connection_checks.worker(),
         ai_worker(),
         unifi_actions.worker(),
-        *(worker() for _ in range(4)),
+        *(worker() for _ in range(concurrency())),
     )
 
 
+def capacity():
+    """Host operator summary. No tenant, device, or connector identifiers."""
+    from connectors import OFFLINE_SECONDS
+
+    t = now()
+    with engine.connect() as c:
+        devices = (
+            run(
+                c,
+                """SELECT count(*) AS devices,
+            count(CASE WHEN until_at>:t THEN 1 END) AS in_flight,
+            count(CASE WHEN until_at<=:t AND due<=:t THEN 1 END) AS queued,
+            count(CASE WHEN until_at<=:t AND due=0 THEN 1 END) AS never_polled,
+            min(CASE WHEN until_at<=:t AND due>0 AND due<=:t THEN due END) AS oldest
+            FROM devices WHERE parent IS NULL""",
+                t=t,
+            )
+            .mappings()
+            .one()
+        )
+        sites = (
+            run(
+                c,
+                """SELECT count(*) AS remote_sites, count(CASE WHEN NOT EXISTS(
+                SELECT 1 FROM site_connectors sc WHERE sc.tenant=r.tenant AND sc.site=r.site
+                AND sc.revoked IS NULL AND sc.session_id IS NOT NULL AND sc.last_seen>:cut
+                AND sc.uninstall_requested IS NULL) THEN 1 END) AS disconnected_sites
+            FROM remote_sites r""",
+                cut=t - OFFLINE_SECONDS,
+            )
+            .mappings()
+            .one()
+        )
+    return {
+        **sites,
+        **{k: v for k, v in devices.items() if k != "oldest"},
+        "oldest_overdue_seconds": t - (devices["oldest"] or t),
+    }
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    import sys
+
+    if sys.argv[1:] == ["--capacity"]:
+        print(json.dumps(capacity(), indent=2))
+    else:
+        asyncio.run(main())
