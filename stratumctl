@@ -357,6 +357,10 @@ port_in_use() {
         ss -Hltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"
     elif command -v netstat >/dev/null 2>&1; then
         netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"
+    elif [ -r /proc/net/tcp ]; then
+        # Minimal Linux hosts: listening sockets (state 0A) by hex port.
+        for table in /proc/net/tcp /proc/net/tcp6; do [ -r "$table" ] && cat "$table"; done |
+            awk -v p=":$(printf '%04X' "$1")" '$4 == "0A" && substr($2, length($2) - 4) == p {f = 1} END {exit !f}'
     else
         return 2
     fi
@@ -564,11 +568,20 @@ ensure_db() {
         docker compose up -d --wait --wait-timeout 300 db >/dev/null
     fi
 }
+# Builds the backup tools from this checkout once per command, with the build
+# output on stderr so it never mixes into a captured backup name.
+BACKUP_IMAGE=
+backup_image() {
+    [ -z "$BACKUP_IMAGE" ] || return 0
+    docker compose build backup >&2 || return 1
+    BACKUP_IMAGE=1
+}
 # Runs system_backup.py in the backup service. Secrets travel in the
 # environment of the container, never in arguments or output.
+# Call backup_image first: inside $(...) a build would print into the result.
 sysbackup() {
     ensure_backup_dir
-    STRATUM_RELEASE=$(git rev-parse HEAD 2>/dev/null || true)
+    STRATUM_RELEASE=${RUNNING_RELEASE:-$(git rev-parse HEAD 2>/dev/null || true)}
     export STRATUM_RELEASE
     docker compose run --rm --no-deps -T -e STRATUM_RELEASE -e STRATUM_IMAGE -e STRATUM_VERIFY_URL \
         backup python system_backup.py "$@"
@@ -622,7 +635,11 @@ backup_verify() {
 
 backup_cmd() {
     case ${1:-now} in
-        now|create) name=$(backup_create manual) || fail "The backup failed. See above"
+        list|verify|prune) backup_image || fail "Could not prepare the backup tools" ;;
+    esac
+    case ${1:-now} in
+        now|create) backup_image || fail "Could not prepare the backup tools"
+            name=$(backup_create manual) || fail "The backup failed. See above"
             say "Backup saved in $(backup_dir)/$name. Copy it off this host as well." ;;
         list) sysbackup list ;;
         verify) shift; backup_verify "${1:-latest}" || fail "The backup did not pass verification" ;;
@@ -697,7 +714,7 @@ restore_cmd() {
     [ -n "$name" ] || fail "Use: ./stratumctl restore NAME (see ./stratumctl backup list)"
     name=$(backup_name "$name")
     # A previous installation can have a cached backup image with older checks.
-    docker compose build backup >&2 || fail "Could not prepare the restore checks"
+    backup_image || fail "Could not prepare the restore checks"
     if [ "$name" = latest ]; then
         # Resolve once, before the pre-restore safety copy changes the ordering.
         listing=$(sysbackup list) || fail "Could not list backups"
@@ -760,11 +777,53 @@ save_images() {
         docker inspect -f '{{.Config.Image}} {{.Image}}' "$id" 2>/dev/null || true
     done | sort -u
 }
+# Docker's containerd image store (the default on new Docker 29 hosts) deletes
+# an image as soon as a rebuild takes its tag. A second tag keeps each one.
+rollback_tag() { printf 'stratum-rollback:%s' "$(printf '%s' "$1" | sed 's/^sha256://' | cut -c1-20)"; }
+hold_images() {
+    while read -r image id; do
+        docker image tag "$id" "$(rollback_tag "$id")" || return 1
+    done < .upgrade-images
+}
+release_images() {
+    [ -s .upgrade-images ] || return 0
+    while read -r image id; do
+        docker image rm "$(rollback_tag "$id")" >/dev/null 2>&1 || true
+    done < .upgrade-images
+    rm -f .upgrade-images
+}
 restore_images() {
     [ -s .upgrade-images ] || return 1
     while read -r image id; do
         docker image tag "$id" "$image" || return 1
     done < .upgrade-images
+}
+
+# After "git pull" without an upgrade (or from a release before ./stratumctl
+# upgrade), the database still matches an earlier commit. Find it, so the
+# backup records it and a rollback returns the code there.
+RUNNING_RELEASE=
+legacy_release() {
+    is_ha_node && return 0
+    ensure_db
+    applied=$(sysbackup applied) || return 0
+    shipped=$(ls [0-9][0-9][0-9].sql)
+    [ -n "$applied" ] && [ "$applied" != "$shipped" ] || return 0
+    # Only a database behind this checkout; a newer one is refused later.
+    ! printf '%s\n' "$applied" | grep -qvxF "$shipped" || return 0
+    # The commit checked out before the pull first, then the newest match.
+    for commit in $(git reflog --format=%H -n 20 2>/dev/null) - $(git rev-list -n 5000 HEAD); do
+        if [ "$commit" = - ]; then checked=1; continue; fi
+        [ -n "${checked:-}" ] || git merge-base --is-ancestor "$commit" HEAD 2>/dev/null || continue
+        if [ "$(git ls-tree --name-only "$commit" | grep -E '^[0-9]{3}[.]sql$')" = "$applied" ]; then
+            RUNNING_RELEASE=$commit
+            break
+        fi
+    done
+    [ -n "$RUNNING_RELEASE" ] || return 0
+    previous=$RUNNING_RELEASE
+    say "The code was updated, but the database still matches $(git rev-parse --short "$previous")."
+    say "Upgrading from that release. A failure returns the code and data there."
 }
 
 upgrade() {
@@ -799,6 +858,9 @@ upgrade() {
         git merge-base --is-ancestor "$previous" "$target" ||
             fail "The checkout has commits that are not on $branch. Nothing was changed"
     fi
+    # The backup tools come from this checkout (for HA, its lease guard too).
+    backup_image || fail "Could not prepare the backup tools. Nothing was changed"
+    legacy_release
     if [ "$target" = "$previous" ]; then
         say "No new commits. Rebuilding and checking the current version"
     else
@@ -808,13 +870,13 @@ upgrade() {
         say "Failover pair. On the first host, stop the node on the other host before continuing"
         say "(docker compose stop node). On the second host, the upgraded node keeps running."
         confirm UPGRADE "Continue?"
-        # Use this checkout's lease guard even if backup is an inactive profile.
-        docker compose build backup >&2 || fail "Could not prepare HA recovery"
     fi
 
     step "Recording the running images for rollback"
     STRATUM_IMAGE=$(running_image); export STRATUM_IMAGE
+    release_images  # left over from an attempt that stopped early
     old=$(umask); umask 077; save_images > .upgrade-images; umask "$old"
+    hold_images || say "Could not keep the running images. A rollback would rebuild them"
     step "Stopping Stratum (the database stays up)"
     stop_app
     step "Backing up the database, key and connector identity"
@@ -824,7 +886,15 @@ upgrade() {
     fi
     # A rollback restores this backup onto the current code, so they must match.
     restore_db=1
-    set +e; sysbackup check-restore "$name" >/dev/null; rc=$?; set -e
+    set +e
+    if [ -n "$RUNNING_RELEASE" ]; then
+        # The backup is older than this checkout by design; restore accepts that.
+        sysbackup check-restore "$name" >/dev/null 2>&1; rc=$?
+        [ "$rc" != 3 ] || rc=0
+    else
+        sysbackup check-restore "$name" >/dev/null; rc=$?
+    fi
+    set -e
     case $rc in
         0) ;;
         4) if is_ha_node; then
@@ -847,7 +917,8 @@ upgrade() {
     fi
 
     changed=
-    if [ "$target" != "$previous" ]; then
+    [ -z "$RUNNING_RELEASE" ] || changed=1
+    if [ "$target" != "$(git rev-parse HEAD)" ]; then
         step "Updating the code"
         git merge --ff-only --quiet "$target" || {
             [ -z "$restore_db" ] || start_all || true
@@ -870,7 +941,7 @@ upgrade() {
     sysbackup kept "$name" || rollback_upgrade "rows are missing after the update"
     keep=$(setting STRATUM_BACKUP_KEEP)
     sysbackup prune --kind pre-upgrade --keep "${keep:-14}" || true
-    rm -f .upgrade-images
+    release_images
     say ""
     say "Upgraded to $(git rev-parse --short HEAD). The backup from before is $name."
 }
@@ -880,6 +951,13 @@ rollback_upgrade() {
     say "The upgrade failed: $1. Rolling back."
     step "Stopping the new version"
     stop_app
+    if [ -n "$RUNNING_RELEASE" ]; then
+        # The release that ran before has no backup tools: restore with this one first.
+        step "Restoring backup $name"
+        sysbackup restore --allow-older "$name" ||
+            fail "Could not restore $name. Stratum is stopped. See: ./stratumctl backup list"
+        restore_db=
+    fi
     if [ -n "$changed" ]; then
         step "Restoring the previous code"
         git reset --quiet --keep "$previous"
@@ -889,15 +967,15 @@ rollback_upgrade() {
         say "The previous images are gone. Rebuilding them"
         docker compose build || fail "Could not rebuild the previous version. Stratum is stopped. Then: ./stratumctl restore $name"
     fi
-    if [ -z "$restore_db" ]; then
+    if [ -z "$restore_db" ] && [ -z "$RUNNING_RELEASE" ]; then
         fail "This node is stopped. The peer database is newer than the old code. Retry the upgrade with the same release as the peer."
     fi
-    step "Restoring backup $name"
-    sysbackup restore "$name" ||
+    [ -n "$RUNNING_RELEASE" ] || step "Restoring backup $name"
+    [ -n "$RUNNING_RELEASE" ] || sysbackup restore "$name" ||
         fail "Could not restore $name. Stratum is stopped. For HA, check both nodes are stopped before recovery. See: ./stratumctl backup list"
     step "Starting the previous version"
     if start_all && health; then
-        rm -f .upgrade-images
+        release_images
         fail "The upgrade was rolled back to $(git rev-parse --short HEAD) with backup $name. See: docker compose logs"
     fi
     fail "The upgrade was rolled back, but the previous version is not healthy either. See: docker compose logs"

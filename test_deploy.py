@@ -215,6 +215,7 @@ def sandbox(tmp_path):
         case "$*" in
           "compose version --short") echo 2.29.1 ;;
           "compose exec -T api python -c"*) exit 1 ;;
+          "volume inspect "*) [ -n "${{FAKE_VOLUMES:-}}" ] && exit 0; exit 1 ;;
           *"system_backup.py probe"*) echo '{{"engine": "postgresql", "ok": true, "version": 170002}}' ;;
         esac
         exit 0
@@ -295,6 +296,30 @@ def test_install_writes_bundled_postgres_settings_once(sandbox):
     assert again.returncode == 0, again.stderr
     assert settings(target) == values
     assert "move-database" in again.stdout
+
+
+def test_install_refuses_volumes_from_an_earlier_installation(sandbox):
+    tmp_path, env, _ = sandbox
+    done = subprocess.run(
+        [
+            BASH,
+            (HERE / "install.sh").as_posix(),
+            "--dir",
+            (tmp_path / "stratum").as_posix(),
+            "--no-admin",
+            "--networks",
+            "10.0.0.0/8",
+        ],
+        env={**env, "FAKE_VOLUMES": "1"},
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode != 0 and "earlier Stratum installation" in done.stdout
+    assert "docker volume rm stratum_data stratum_pgdata" in done.stdout
+    assert not (tmp_path / "stratum" / ".env").exists()
 
 
 def test_install_with_sqlite_and_updater(sandbox):
@@ -378,6 +403,7 @@ def test_a_profile_that_cannot_start_is_left_off(sandbox):
         case "$*" in
           "compose version --short") echo 2.29.1 ;;
           "compose exec -T api python -c"*) exit 1 ;;
+          "volume inspect "*) exit 1 ;;
           "compose up"*) grep -q '^COMPOSE_PROFILES=.*updater' .env && exit 1 ;;
         esac
         exit 0
@@ -530,7 +556,9 @@ case "$*" in
   "inspect -f {{.Config.Image}} {{.Image}} cid1") echo "stratum-api sha256:old" ;;
   "inspect -f {{.Image}} cid1") echo sha256:old ;;
   *"system_backup.py probe"*) echo "${FAKE_PROBE:-}" ;;
-  *"system_backup.py create"*) echo 20261217-000000.000000001-pre ;;
+  *"system_backup.py create"*) echo "release $STRATUM_RELEASE" >> "$DOCKER_LOG"; echo 20261217-000000.000000001-pre ;;
+  *"system_backup.py applied"*) [ -n "${FAKE_APPLIED:-}" ] && printf '%s\n' $FAKE_APPLIED ;;
+  "compose build backup") echo "#1 building the backup tools" ;;
   *"system_backup.py list"*) echo "20261216-manual  manual  sqlite" ;;
   *"system_backup.py check-restore"*)
     [ -f 002.sql ] && [ -n "${FAKE_TARGET_CHECK:-}" ] && exit "$FAKE_TARGET_CHECK"
@@ -688,7 +716,11 @@ def test_doctor_passes_warns_and_fails(ctl):
 
 
 def docker_calls(ctl):
-    return ctl["log"].read_text().splitlines()
+    # "compose build" alone (every service) is told apart from "compose build backup".
+    return [
+        c + "\n" if c == "compose build" else c
+        for c in ctl["log"].read_text().splitlines()
+    ]
 
 
 def test_upgrade_backs_up_then_keeps_a_healthy_version(ctl):
@@ -697,15 +729,19 @@ def test_upgrade_backs_up_then_keeps_a_healthy_version(ctl):
     assert ctl["git"]("rev-parse", "HEAD") == ctl["second"]
     calls = docker_calls(ctl)
     order = [
-        next(i for i, c in enumerate(calls) if c.startswith(p))
+        next(i for i, c in enumerate(calls) if p in c)
         for p in (
+            "compose build backup",
             "compose stop api worker",
-            "compose run",
-            "compose build",
+            "system_backup.py create",
+            "compose build\n",
             "compose up -d --wait",
         )
     ]
     assert order == sorted(order)
+    # Build output never leaks into the captured backup name.
+    assert "#1 building" not in done.stdout.split("Upgraded to")[-1]
+    assert "The backup from before is 20261217-000000.000000001-pre." in done.stdout
     create = next(c for c in calls if "system_backup.py create" in c)
     assert "--kind pre-upgrade" in create
     assert any(
@@ -735,18 +771,58 @@ def test_failed_upgrade_restores_backup_and_previous_image(ctl):
     assert any(c.startswith("compose up -d --wait") for c in calls[restore[0] :])
 
 
+def test_upgrade_after_git_pull_starts_from_the_running_release(ctl):
+    # "git pull" without restarting: the database still matches the first commit.
+    ctl["git"]("pull", "-q", "--ff-only")
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["second"]
+    done = ctl["run"]("upgrade", FAKE_APPLIED="001.sql", FAKE_CHECK="3")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"database still matches {ctl['first'][:7]}" in done.stdout
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["second"]
+    calls = docker_calls(ctl)
+    assert f"release {ctl['first']}" in calls
+    assert any("system_backup.py kept" in c for c in calls)
+
+
+def test_failed_upgrade_after_git_pull_returns_to_the_running_release(ctl):
+    ctl["git"]("pull", "-q", "--ff-only")
+    done = ctl["run"](
+        "upgrade", FAKE_APPLIED="001.sql", FAKE_CHECK="3", FAKE_NEW_BROKEN="1"
+    )
+    assert done.returncode != 0 and "rolled back" in done.stderr
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
+    calls = docker_calls(ctl)
+    # The older backup is restored with this checkout's tools, before the code goes back.
+    restore = next(
+        i for i, c in enumerate(calls) if "system_backup.py restore --allow-older" in c
+    )
+    tag = calls.index("image tag sha256:old stratum-api")
+    assert restore < tag
+    assert any(c.startswith("compose up -d --wait") for c in calls[tag:])
+    # The previous images were held by a second tag and released again.
+    assert "image tag sha256:old stratum-rollback:old" in calls
+    assert "image rm stratum-rollback:old" in calls
+
+
 @pytest.mark.parametrize("target_check", ["0", "3"])
 def test_ha_peer_never_restarts_old_code_on_a_newer_schema(ctl, target_check):
     done = ctl["run"](
-        "upgrade", "--yes", "--skip-doctor", STRATUM_HA_NODE="node-b",
-        FAKE_CHECK="4", FAKE_TARGET_CHECK=target_check, FAKE_NEW_BROKEN="1",
+        "upgrade",
+        "--yes",
+        "--skip-doctor",
+        STRATUM_HA_NODE="node-b",
+        FAKE_CHECK="4",
+        FAKE_TARGET_CHECK=target_check,
+        FAKE_NEW_BROKEN="1",
     )
     assert done.returncode != 0 and "node is stopped" in done.stderr
     assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
     calls = docker_calls(ctl)
     assert sum("system_backup.py check-restore" in c for c in calls) == 2
     assert not any("system_backup.py restore" in c for c in calls)
-    assert sum(c.startswith("compose up -d --wait") for c in calls) == int(target_check == "0")
+    assert sum(c.startswith("compose up -d --wait") for c in calls) == int(
+        target_check == "0"
+    )
 
 
 def test_upgrade_stops_before_changes_when_checks_fail(ctl):
@@ -763,7 +839,7 @@ def test_upgrade_stops_before_changes_when_checks_fail(ctl):
     done = ctl["run"]("upgrade", FAKE_CHECK="3")
     assert done.returncode != 0 and "does not match the migrations" in done.stderr
     assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
-    assert not any(c.startswith("compose build") for c in docker_calls(ctl))
+    assert "compose build\n" not in docker_calls(ctl)
 
 
 def test_restore_latest_keeps_selection_across_safety_backup(ctl):

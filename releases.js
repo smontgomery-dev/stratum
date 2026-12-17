@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.33",
+    "date": "2026-12-17",
+    "id": "8487c4eec3bd",
+    "features": [],
+    "fixes": [
+      "`./stratumctl upgrade` works after a `git pull` and on installs from before it existed: it upgrades from the release the database runs and rolls back there.",
+      "A failed upgrade restores the previous images instead of rebuilding them on hosts with Docker's containerd image store.",
+      "The first backup on a new install reports its name correctly, and upgrades no longer stop on it.",
+      "The installer stops with clear steps when volumes from an earlier installation would reject its new password and key.",
+      "Doctor checks ports on minimal Linux hosts without ss or netstat."
+    ]
+  },
+  {
     "version": "2026.12.17.32",
     "date": "2026-12-17",
     "id": "eb4ee0b79c67",

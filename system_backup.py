@@ -156,7 +156,7 @@ def release_migrations(repo):
     return sorted(p.name for p in repo.glob("[0-9][0-9][0-9].sql"))
 
 
-def compatibility(up, target, manifest=None):
+def compatibility(up, target, manifest=None, allow_older=False):
     """Raise Refused unless this release can run on the backup's schema.
 
     Restoring a backup taken before migration N onto a release that ships N
@@ -180,6 +180,10 @@ def compatibility(up, target, manifest=None):
     commit = str(manifest.get("commit") or "unknown")
     extra = sorted(set(shipped) - set(held))
     if extra and set(held) <= set(shipped):
+        if allow_older:
+            # ./stratumctl upgrade rolling back a first upgrade: the code goes
+            # back to the backup's release right after this restore.
+            return manifest
         raise Refused(
             f"The backup was taken before migrations {', '.join(extra)}. This release "
             f"cannot run on its schema. Roll the code back to the backup's release "
@@ -217,16 +221,16 @@ def key_check(up, manifest, target=None):
         )
 
 
-def preflight(up, target):
+def preflight(up, target, allow_older=False):
     """Repeat these checks under the restore lock even after the CLI preflight."""
     manifest = up.verify(target)
     key_check(up, manifest, target)
-    return compatibility(up, target, manifest)
+    return compatibility(up, target, manifest, allow_older)
 
 
-def restore(up, target):
+def restore(up, target, allow_older=False):
     with locked(up.backups):
-        manifest = preflight(up, target)
+        manifest = preflight(up, target, allow_older)
         missing = up.restore(target) or []
     say(f"Restored {target.name}")
     if missing:
@@ -454,6 +458,9 @@ def main(argv=None):
     check.add_argument("--database", default=os.getenv("STRATUM_VERIFY_URL", ""))
     for name in ("check-restore", "restore", "kept"):
         commands.add_parser(name).add_argument("name")
+    restore_args = commands.choices["restore"]
+    restore_args.add_argument("--allow-older", action="store_true")
+    commands.add_parser("applied")
     trim = commands.add_parser("prune")
     trim.add_argument(
         "--keep", type=int, default=int(os.getenv("STRATUM_BACKUP_KEEP", "14"))
@@ -482,7 +489,9 @@ def main(argv=None):
             manifest = preflight(up, resolve(up, args.name))
             print(manifest.get("commit") or "")
         elif args.command == "restore":
-            restore(up, resolve(up, args.name))
+            restore(up, resolve(up, args.name), args.allow_older)
+        elif args.command == "applied":
+            print("\n".join(up.applied()))
         elif args.command == "kept":
             target = resolve(up, args.name)
             manifest = up.verify(target)

@@ -5,6 +5,20 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Verify a clean deployment end to end and fix the first upgrade
+
+- Branch `claude/deploy-verify` · base `e23b68e` (`codex/redundant-ha`, which stacks PR #1 → #2 → #3; no conflicts between Codex and Claude) · tip is the commit adding this entry.
+- API and data — `system_backup.py applied` and `restore --allow-older` (upgrade rollback only). stratumctl and install.sh only; no HTTP or schema change.
+- Fix — `./stratumctl upgrade` works after a `git pull` and on installs from before it existed: it upgrades from the release the database runs and rolls back there.
+- Fix — A failed upgrade restores the previous images instead of rebuilding them on hosts with Docker's containerd image store.
+- Fix — The first backup on a new install reports its name correctly, and upgrades no longer stop on it.
+- Fix — The installer stops with clear steps when volumes from an earlier installation would reject its new password and key.
+- Fix — Doctor checks ports on minimal Linux hosts without ss or netstat.
+- Migrations — None. Next free 045.
+- Checks — Docker 29.9 lab (containerd store, Compose 5.7): fresh `install.sh` (PostgreSQL+hub, SQLite), 44 migrations on first start, admin, site connector paired via the console's command, backup/verify/restore/`--with-code`, 29c6d93 → tip after `git pull` (success and injected rollback; data, key, sessions and connector kept; connector auto-updated), normal upgrade rollback, SQLite upgrade, API image smoke (95 routes), connector and updater images, `tests/ha_failover.py` passed. Full SQLite suite, Ruff, shellcheck. Not run here: routed/redundant labs (sandbox blocks Debian/Alpine mirrors; Alpine base swapped for an Ubuntu stand-in locally), PostgreSQL suite; CI covers both.
+- Next — Merge PR #1 → #2 → #3 in order, then this branch. Then NEXT.md item 2.
+- Watch — Upgrades from `main` (abff8ed, 009 migrations, no stratumctl) follow the same path but were not exercised. CI runners use the classic image store, so they would not have caught the rollback image loss.
+
 ## 2026-12-17 · Codex · Support routed failover with two servers and a small witness
 
 - Branch `codex/redundant-ha` · base `74da032` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Support routed failover with two servers and a small witness" -- CHANGELOG-AGENTS.md`).

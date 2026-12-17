@@ -879,6 +879,10 @@ def test_restore_is_refused_across_migrations_and_keys(system, monkeypatch, caps
     assert "999.sql" in str(refused.value) and "--with-code" in str(refused.value)
     assert system_backup.main(["check-restore", target.name]) == system_backup.OLDER
     assert capsys.readouterr().out.strip() == "c" * 40
+    # Only an upgrade rollback, which moves the code back next, accepts it.
+    assert system_backup.main(["applied"]) == 0
+    applied = capsys.readouterr().out.split()
+    assert "999.sql" not in applied and applied == sorted(applied) and applied
 
     # A backup with a migration this release lacks: move the code forward first.
     (system["repo"] / "999.sql").unlink()
@@ -900,6 +904,8 @@ def test_restore_is_refused_across_migrations_and_keys(system, monkeypatch, caps
 
     monkeypatch.setenv("STRATUM_KEY", system["key"])
     assert system_backup.main(["check-restore", target.name]) == 0
+    (system["repo"] / "999.sql").write_text("SELECT 1;")
+    assert system_backup.main(["restore", "--allow-older", target.name]) == 0
 
 
 def test_backup_retention_by_kind(system):

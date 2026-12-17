@@ -1,12 +1,13 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-17 by Codex.
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-17 by Claude.
 
 ## Where the code is
 
 | Branch | Tip | State |
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
+| `claude/deploy-verify` | see `git log -1` | **Newest combined tip.** Based on `codex/redundant-ha`; end-to-end deployment check and first-upgrade fixes (stratumctl, install.sh, system_backup.py). Merge after PR #3. |
 | `codex/redundant-ha` | see PR checks | PR #3, based on PR #2. Routed A/B and a small independent witness C are the default. |
 | `codex/production-polish` | see `git log -1` | Restore preflight, PostgreSQL writer selection, HA lease guard and Docker rollback labs. Based on `4e13ea4` in PR #1. |
 | `claude/agent-handoff-tidy` | see `git log -1` | Open PR into `codex/release-candidate`: deployment hardening plus the docs reorganization. Start here only while that PR is unmerged. |
@@ -29,12 +30,14 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
-1. **Merge up.** A pull request merges `claude/agent-handoff-tidy` (it contains `claude/deployment-hardening`) into `codex/release-candidate`; it fast-forwards today. After it merges, every new branch starts from `codex/release-candidate`. Run the full checks below on that tip and ask Sam before merging to `main` and tagging. If `codex/release-candidate` moved first, expect conflicts only in the generated `CHANGELOG.md` and `releases.js`; regenerate with the hook and run `python release_notes.py --check`.
+1. **Merge up.** PRs #1 → #2 → #3 are a linear stack with no conflicts, then `claude/deploy-verify` on top. Until they merge, branch new work from `claude/deploy-verify`.
+   PR #1 merges `claude/agent-handoff-tidy` (it contains `claude/deployment-hardening`) into `codex/release-candidate`; it fast-forwards today. After it merges, every new branch starts from `codex/release-candidate`. Run the full checks below on that tip and ask Sam before merging to `main` and tagging. If `codex/release-candidate` moved first, expect conflicts only in the generated `CHANGELOG.md` and `releases.js`; regenerate with the hook and run `python release_notes.py --check`.
 2. **Console on paged inventory.** Pages still load the full `/inventory` (about 1 s p50 at 4,000 devices). Move the device table to `GET /inventory/devices` (device_pages.py); it needs a server-side attention filter and numeric sorts first.
 3. **Rollups.** 168 h `/activity` (1.0 s) and 24 h `/talkers` (1.6 s) scale with table size. Add hourly rollup tables (new migration, both engines). Talker rows can reach about 90M on a full fleet.
 4. **Edge partition detection.** A partition between the active node and the load balancer, with the database still reachable, is not detected. Either the edge exposes a witness the node checks, or the standby probes the edge.
 5. **HA deployment.** Sam has routed networks only, two full hosts and one small independent VM. Use Settings > HA setup > Routed networks. Check the routed job on PR #3 and repeat it on staging with health-checked DNS. The separate floating-IP lab passed a full simulated host loss. Validate VRRP, backup recovery and loss of a complete host. Existing deployments need an explicit migration.
-6. **Recovery.** Both Docker labs restored the original image, schema, row and key after a failed migration health check. Still needed on staging: off-host restore, scheduled retention and a two-host upgrade. Unify console and CLI backup locations.
+6. **Recovery.** Exercise `./stratumctl upgrade` from a `main` install (abff8ed, migration 009, no stratumctl) after `git pull`; the release-candidate path passed in a Docker 29 lab.
+   Both Docker labs restored the original image, schema, row and key after a failed migration health check. Still needed on staging: off-host restore, scheduled retention and a two-host upgrade. Unify console and CLI backup locations.
 7. **Platform alert route.** Cluster events 1900–1905 reach the System log and log forwarding only. Add an email/Teams route if operators need failover paging.
 8. **Audit cursor.** `/audit?before=` pages by second and can skip same-second rows; switch to an id cursor.
 9. **External validation (needs Sam's lab, never production):** Duo SAML and Entra ID on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.

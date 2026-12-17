@@ -159,6 +159,19 @@ if [ -f .env ]; then
         ./stratumctl set-hub "$HUB"
     fi
 else
+    # A new .env has a new database password and key. Volumes left by an earlier
+    # installation would make the database refuse it, or hide data that the key
+    # can no longer decrypt.
+    left=
+    for volume in stratum_data stratum_pgdata; do
+        docker volume inspect "$volume" >/dev/null 2>&1 && left="$left $volume"
+    done
+    if [ -n "$left" ]; then
+        say "Docker volumes from an earlier Stratum installation exist:$left"
+        say "To keep that data, copy its .env (with STRATUM_KEY and the database password) into $DIR and run this again."
+        say "To start over and delete that data for good: docker volume rm$left"
+        fail "Stopped before writing any settings"
+    fi
     step "Writing settings and secrets to .env"
     url=
     if [ "$DATABASE" = external ]; then

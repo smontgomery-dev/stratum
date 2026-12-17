@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.33 · 2026-12-17 · `8487c4eec3bd`
+
+### Bug fixes
+
+- `./stratumctl upgrade` works after a `git pull` and on installs from before it existed: it upgrades from the release the database runs and rolls back there.
+- A failed upgrade restores the previous images instead of rebuilding them on hosts with Docker's containerd image store.
+- The first backup on a new install reports its name correctly, and upgrades no longer stop on it.
+- The installer stops with clear steps when volumes from an earlier installation would reject its new password and key.
+- Doctor checks ports on minimal Linux hosts without ss or netstat.
+
 ## 2026.12.17.32 · 2026-12-17 · `eb4ee0b79c67`
 
 ### Features and improvements
