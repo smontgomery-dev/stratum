@@ -297,3 +297,127 @@ def test_multi_host_database_url_reaches_the_writer(client):
         assert ha.renew("tok-multi", engine)
     finally:
         engine.dispose()
+
+
+def test_cluster_tab_escapes_every_reported_string(tmp_path):
+    """Node names, replica names, release, event detail and heartbeat numbers
+    are data written by other hosts: none of it may become markup."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs node")
+    here = Path(__file__).parent
+    bad = "<img src=x onerror=alert(1)>"
+    info = {
+        "checked": 1,
+        "ha": {"enabled": True, "active": bad, "expires_in": 5},
+        "nodes": [
+            {
+                "node": bad,
+                "role": bad,
+                "seen": 1,
+                "since": 1,
+                "release": bad,
+                "resources": {
+                    "load1": bad,
+                    "cpus": bad,
+                    "memory_total": bad,
+                    "memory_available": bad,
+                    "disk_total": bad,
+                    "disk_free": bad,
+                },
+            }
+        ],
+        "database": {
+            "engine": "postgresql",
+            "version": bad,
+            "writable": True,
+            "size": bad,
+            "connections": bad,
+            "max_connections": 10,
+            "longest_transaction": bad,
+            "replicas": [{"name": bad, "state": bad, "sync": bad, "lag": bad}],
+        },
+        "polling": {"devices": bad, "oldest_overdue_seconds": bad},
+        "interval": bad,
+        "resources": {},
+        "problems": [{"code": "x", "severity": bad, "message": bad}],
+        "events": [{"stamp": 1, "node": bad, "kind": bad, "detail": bad}],
+    }
+    script = tmp_path / "render.js"
+    script.write_text(
+        """
+const vm = require('vm'), fs = require('fs');
+const element = {addEventListener(){}, querySelector(){ return null }, hidden: false};
+const context = vm.createContext({
+  $: () => element, api: () => new Promise(()=>{}), page: 'settings', document: {hidden: false},
+  setInterval(){}, location: {protocol: 'http:'}, Date, Math, Number, String, JSON, Intl,
+});
+const app = fs.readFileSync(process.argv[2], 'utf8');
+const pick = name => app.split('\\n').find(l => l.startsWith(name));
+vm.runInContext([pick('const escapeText'), pick('const date ='), pick('const formatCount'),
+  "function icon(){ return '' }",
+  app.slice(app.indexOf('function empty('), app.indexOf('let stacked')),
+  "function table(h,rows){ return rows.map(r=>r.join('|')).join('\\\\n') }",
+  "const preview = () => false;"].join('\\n'), context);
+vm.runInContext(fs.readFileSync(process.argv[3], 'utf8'), context);
+vm.runInContext('clusterRead = Date.now(); clusterInfo = ' + process.argv[4], context);
+process.stdout.write(vm.runInContext('clusterTab()', context));
+"""
+    )
+    done = subprocess.run(
+        [
+            node,
+            str(script),
+            str(here / "app.js"),
+            str(here / "settings.js"),
+            json.dumps(info),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    html = done.stdout
+    assert "Application nodes" in html and "Role changes" in html
+    assert "<img" not in html and "&lt;img" in html
+
+
+def test_cluster_page_scope_and_no_tenant_names(client):
+    """Only the platform organization's platform administrators, and nothing
+    that names a tenant, site or device."""
+    from test_device_pages import setup
+    from test_organizations import SITE, TENANT, grant
+
+    login(client)
+    setup(client)
+    data = client.get("/system/cluster")
+    assert data.status_code == 200
+    text = data.text
+    for name in ("other", "north", "south", "default-", "192.0.2.", "sw0"):
+        assert name not in text, name
+    assert data.json()["polling"]["devices"] == 17
+    # A platform administrator looking at another organization is refused.
+    assert client.get("/system/cluster", headers={TENANT: "other"}).status_code == 403
+    client.headers[TENANT] = "other"
+    assert grant(client, "other-admin", access="full").is_success
+    del client.headers[TENANT]
+    assert grant(
+        client,
+        "north-admin",
+        access="none",
+        sites=[{"site": "north", "privilege": "full"}],
+    ).is_success
+    for name, headers in (
+        ("other-admin", {}),
+        ("other-admin", {TENANT: "default"}),
+        ("north-admin", {SITE: "north"}),
+        ("viewer", {}),
+    ):
+        login(client, name)
+        assert client.get("/system/cluster", headers=headers).status_code == 403, name

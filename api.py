@@ -1634,8 +1634,11 @@ def history(uid: str, user: ScopedUser):
 def audit_entries(user: ScopedUser, limit: int = 200, before: int = 0):
     """Newest entries first. Pass the last stamp as before for older entries."""
     access.require_admin(user)
-    if not 1 <= limit <= 1000 or before < 0:
+    if not 1 <= limit <= 1000:
         raise HTTPException(422, "Limit 1 to 1000")
+    # A stamp past 64 bits would fail in the database driver, not here.
+    if not 0 <= before < 2**62:
+        raise HTTPException(422, "Invalid before")
     with engine.connect() as c:
         return [
             dict(r)

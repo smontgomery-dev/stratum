@@ -693,7 +693,16 @@ class Updater:
         missing = []
         with tarfile.open(archive_path) as archive:
             members = archive.getmembers()
-            state = [m for m in members if m.name.startswith("state/")]
+            # Only the identity folders this code saves: never a path that
+            # would clear or write anything else in the state volume.
+            allowed = {name for scope, name in self.IDENTITY if scope == "state"}
+            state = [
+                m
+                for m in members
+                if m.name.startswith("state/")
+                and m.name.split("/")[1] in allowed
+                and ".." not in m.name.split("/")
+            ]
             for top in sorted({m.name.split("/")[1] for m in state}):
                 shutil.rmtree(self.s.state / top, ignore_errors=True)
             for member in state:

@@ -25,6 +25,10 @@ STATUSES = ("online", "partial", "error", "stale", "pending")
 LABELS = {"online", "partial", "stale", "error", "pending"}
 MAX_LIMIT = 500
 MAX_QUERY = 160
+# Far past any inventory; keeps the value inside a 64-bit database integer.
+MAX_OFFSET = 10_000_000
+# Three short keys encode well under this; larger input is never decoded.
+MAX_CURSOR = 2048
 
 
 def status_of(latest, due, t):
@@ -43,6 +47,8 @@ def encode_cursor(values):
 
 
 def decode_cursor(cursor, width):
+    if len(cursor) > MAX_CURSOR:
+        raise HTTPException(422, "Invalid cursor")
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         values = json.loads(raw)
@@ -137,7 +143,7 @@ def listing(
         raise HTTPException(422, "Unknown status")
     if not 1 <= limit <= MAX_LIMIT:
         raise HTTPException(422, f"Limit 1 to {MAX_LIMIT}")
-    if offset < 0 or (cursor and offset):
+    if not 0 <= offset <= MAX_OFFSET or (cursor and offset):
         raise HTTPException(422, "Use either a cursor or an offset")
     if len(q) > MAX_QUERY:
         raise HTTPException(422, "Search too long")

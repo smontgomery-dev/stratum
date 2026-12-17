@@ -123,6 +123,9 @@ function readCluster(force=false) {
 }
 const clusterBytes = n => n==null ? '—' : n >= 1073741824 ? (n/1073741824).toFixed(1) + ' GB' : megabytes(n);
 const percentFree = (free,total) => free==null || !total ? '—' : `${Math.round(100*free/total)}% free <span>of ${clusterBytes(total)}</span>`;
+// Heartbeats are written by each node: render numbers only, never their text.
+const clusterLoad = r => !r || !Number.isFinite(r.load1) ? '—'
+  : `${r.load1.toFixed(2)} <span>on ${Number.isInteger(r.cpus) ? r.cpus : '—'} CPUs</span>`;
 const roleBadge = role => {
   const [tone,label] = {active:['online','Active'],standby:['online','Standby'],starting:['partial','Starting'],
     unavailable:['error','Unavailable'],silent:['stale','No heartbeat']}[role] || ['pending',escapeText(role)];
@@ -144,9 +147,9 @@ function clusterTab() {
         <small class="topology-meta">Active: ${escapeText(c.ha.active || 'none')}${c.ha.active ? ` · lease ${formatCount(c.ha.expires_in)} s` : ''}</small></div>
       ${table(['Node','Role','In role since','Last heartbeat','Release','Load','Memory','Disk'],(c.nodes || []).map(n=>[
         `<span class="mono">${escapeText(n.node)}</span>`,roleBadge(n.role),n.since ? date(n.since) : '—',date(n.seen),
-        escapeText(n.release || '—'),n.resources?.load1==null ? '—' : `${n.resources.load1} <span>on ${n.resources.cpus} CPUs</span>`,
+        escapeText(n.release || '—'),clusterLoad(n.resources),
         percentFree(n.resources?.memory_available,n.resources?.memory_total),percentFree(n.resources?.disk_free,n.resources?.disk_total)]))}</section>`
-    : `<section class="panel">${facts([['Deployment','Single host'],['Load',r.load1==null ? '—' : `${r.load1} <span>on ${r.cpus} CPUs</span>`],
+    : `<section class="panel">${facts([['Deployment','Single host'],['Load',clusterLoad(r)],
         ['Memory',percentFree(r.memory_available,r.memory_total)],['Disk',percentFree(r.disk_free,r.disk_total)]])}</section>`;
   const replicas = d.replicas==null ? 'No permission to read replication status'
     : d.replicas.length ? d.replicas.map(x=>`${escapeText(x.name)} <span>${escapeText(x.state)} · ${escapeText(x.sync)} · ${formatCount(x.lag)} s behind</span>`).join('<br>')

@@ -1,6 +1,7 @@
 """One-line install (install.sh, stratumctl) and moving to another database."""
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -876,3 +877,124 @@ def test_api_image_contains_every_imported_module():
                 todo.append(node.module.split(".")[0])
             todo = [t for t in todo if t in local]
     assert sorted(m + ".py" for m in seen if m + ".py" not in copied) == []
+
+
+# Device writes stay off unless an operator turns them on ----------------------
+
+WRITE_FLAGS = ("STRATUM_CHANGEGUARD", "STRATUM_REMOTE_CHANGEGUARD")
+WRITE_SETTINGS = WRITE_FLAGS + ("STRATUM_VPC_LAB_PLAN", "STRATUM_VPC_LAB_MANIFEST")
+
+
+def test_shipped_defaults_keep_device_writes_off(tmp_path):
+    """Compose presets, the Helm chart, k8s.yaml, install.sh and ha_setup.py
+    must never turn on ChangeGuard, remote ChangeGuard or the vPC lab writer."""
+    import re
+
+    import yaml
+
+    import ha_setup
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def plain(loader, suffix, node):
+        # Compose merge tags (!reset, !override) keep their plain value.
+        if isinstance(node, yaml.SequenceNode):
+            return loader.construct_sequence(node)
+        if isinstance(node, yaml.MappingNode):
+            return loader.construct_mapping(node)
+        return loader.construct_scalar(node)
+
+    Loader.add_multi_constructor("!", plain)
+    for path in sorted(HERE.glob("compose*.yaml")):
+        spec = yaml.load(path.read_text(), Loader=Loader) or {}
+        for name, service in (spec.get("services") or {}).items():
+            env = service.get("environment") or {}
+            if isinstance(env, list):
+                env = dict(item.partition("=")[::2] for item in env)
+            for key, value in env.items():
+                if key in WRITE_FLAGS:
+                    # Only an operator's own .env may set these.
+                    assert re.fullmatch(rf"\$\{{{key}:-0\}}|0", str(value)), (
+                        path.name,
+                        name,
+                        key,
+                    )
+                else:
+                    assert key not in WRITE_SETTINGS, (path.name, name, key)
+    for path in [
+        HERE / "k8s.yaml",
+        HERE / "install.sh",
+        HERE / "ha_setup.py",
+        *sorted((HERE / "chart").rglob("*.y*ml")),
+        *sorted((HERE / "chart").rglob("*.tpl")),
+    ]:
+        if not path.exists():
+            continue
+        text = path.read_text()
+        for key in WRITE_SETTINGS:
+            assert not re.search(
+                rf"{key}\b\W+['\"]?(1|true|yes)", text, re.IGNORECASE
+            ), (
+                path.name,
+                key,
+            )
+    # The Helm runtime allow-list can never carry a write flag.
+    runtime = (HERE / "chart" / "templates" / "runtime.yaml").read_text()
+    assert not any(key in runtime for key in WRITE_SETTINGS)
+    # Generated failover settings leave writes off (ha.py forces them off too).
+    folder = tmp_path / "ha"
+    ha_setup.generate(
+        folder,
+        "10.80.0.10",
+        "10.80.0.11",
+        "10.80.0.12",
+        "stratum.example.net",
+        "10.40.0.0/16",
+    )
+    for path in folder.iterdir():
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert not any(key in path.read_text() for key in WRITE_SETTINGS)
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+
+
+def test_stratumctl_reads_settings_without_eval(tmp_path):
+    """Settings are read by name, never evaluated, and the printed failover
+    steps work from a folder whose path has spaces."""
+    if not BASH or not shutil.which("python3"):
+        pytest.skip("needs a POSIX shell and python3")
+    text = (HERE / "stratumctl").read_text()
+    assert not re.search(r"(?m)^[^#]*\beval\b", text)
+    folder = tmp_path / "my stratum"
+    folder.mkdir()
+    shutil.copy(HERE / "stratumctl", folder / "stratumctl")
+    shutil.copy(HERE / "ha_setup.py", folder / "ha_setup.py")
+    done = subprocess.run(
+        [
+            BASH,
+            (folder / "stratumctl").as_posix(),
+            "ha-setup",
+            "--edge",
+            "10.80.0.10",
+            "--node-a",
+            "10.80.0.11",
+            "--node-b",
+            "10.80.0.12",
+            "--host",
+            "stratum.example.net",
+            "--networks",
+            "10.40.0.0/16",
+        ],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": tmp_path.as_posix(),
+        },
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert f"cd '{folder}' &&" in done.stdout
+    assert f'"USER@10.80.0.11:{folder}/.env"' in done.stdout

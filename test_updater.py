@@ -974,3 +974,63 @@ def test_scheduled_backups_name_the_checkout_release(system):
     assert json.loads((target / "manifest.json").read_text())["commit"] == head
     subprocess.run(["git", "-C", str(repo), "pack-refs", "--all"], check=True)
     assert system_backup.checkout_commit(repo) == head
+
+
+def test_backup_folder_is_private_and_identity_restore_is_contained(system):
+    import io
+    import tarfile
+
+    import system_backup
+
+    up = system["up"]
+    assert not up.backups.exists()
+    target = system_backup.create(up, "manual", "e" * 40)
+    # The folder that lists backups is as private as the backups in it.
+    assert stat_mode(up.backups) == 0o700
+    output = target.parent.parent / "outside"
+    output.write_text("keep")
+    (system["state"] / "unrelated").write_text("keep")
+    # A tampered identity archive: an empty top folder, a traversal and a
+    # folder this code never saves. None of it may clear or write the volume.
+    with tarfile.open(target / "identity.tar", "w") as archive:
+        for name, kind in (
+            ("state", tarfile.DIRTYPE),
+            ("state/", tarfile.DIRTYPE),
+            ("state/../outside", tarfile.REGTYPE),
+            ("state/unrelated", tarfile.REGTYPE),
+            ("state/connector-pki/ca.key", tarfile.REGTYPE),
+        ):
+            info = tarfile.TarInfo(name)
+            info.type = kind
+            data = b"forged" if kind == tarfile.REGTYPE else b""
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data) if data else None)
+    manifest = json.loads((target / "manifest.json").read_text())
+    manifest["files"]["identity.tar"] = updater.digest(target / "identity.tar")
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    system_backup.restore(up, target)
+    assert (system["state"] / "stratum.db").exists()
+    assert (system["state"] / "unrelated").read_text() == "keep"
+    assert output.read_text() == "keep"
+    assert (system["state"] / "connector-pki" / "ca.key").read_text() == "forged"
+
+
+def test_restore_of_a_legacy_backup_checks_its_key_file(system, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    import system_backup
+
+    up = system["up"]
+    target = system_backup.create(up, "manual", "f" * 40)
+    # Format 1 backups (in-console updater) hold a key file but no fingerprint.
+    manifest = json.loads((target / "manifest.json").read_text())
+    for name in ("key_fingerprint", "key_source", "format"):
+        manifest.pop(name)
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    before = (system["state"] / "stratum.db").read_bytes()
+    monkeypatch.setenv("STRATUM_KEY", Fernet.generate_key().decode())
+    with pytest.raises(system_backup.Refused, match="differs"):
+        system_backup.restore(up, target)
+    assert (system["state"] / "stratum.db").read_bytes() == before
+    monkeypatch.setenv("STRATUM_KEY", system["key"])
+    system_backup.restore(up, target)

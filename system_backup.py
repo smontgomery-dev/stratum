@@ -76,7 +76,10 @@ def service(backups=None):
 @contextlib.contextmanager
 def locked(backups, wait=600):
     """One backup, verify or restore at a time, across containers."""
-    backups.mkdir(parents=True, exist_ok=True)
+    if not backups.exists():
+        # The folder lists backup names: keep it private like the backups in it.
+        backups.mkdir(mode=0o700, parents=True)
+        backups.chmod(0o700)
     with open(backups / ".lock", "a") as handle:
         deadline = time.monotonic() + wait
         while True:
@@ -192,9 +195,12 @@ def compatibility(up, target, manifest=None):
     )
 
 
-def key_check(up, manifest):
+def key_check(up, manifest, target=None):
     """The key Stratum will run with must be the one the backup was taken with."""
     expected = manifest.get("key_fingerprint")
+    if not expected and target is not None and "key" in manifest.get("files", {}):
+        # Backups from before format 2 hold the key file but no fingerprint.
+        expected = fingerprint((target / "key").read_bytes())
     if not expected:
         return
     current_env = os.getenv("STRATUM_KEY", "").strip().strip("'")
@@ -215,7 +221,7 @@ def restore(up, target):
     with locked(up.backups):
         manifest = up.verify(target)
         compatibility(up, target, manifest)
-        key_check(up, manifest)
+        key_check(up, manifest, target)
         missing = up.restore(target) or []
     say(f"Restored {target.name}")
     if missing:

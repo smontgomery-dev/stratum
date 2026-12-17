@@ -243,3 +243,60 @@ def test_audit_and_wired_pages(client):
     rest = client.get("/wired?limit=10&after=" + max(page)).json()
     assert sorted(page) + sorted(rest) == sorted(everything)
     assert client.get("/wired?limit=1001").status_code == 422
+
+
+def test_page_bounds_and_cross_scope(client):
+    login(client)
+    setup(client)
+    for path in (
+        "/audit?before=99999999999999999999",
+        "/audit?before=-1",
+        "/audit?limit=1001",
+        "/inventory/devices?offset=99999999999999999999",
+        "/inventory/devices?cursor=" + "A" * 4096,
+        "/wired?limit=-1",
+    ):
+        assert client.get(path).status_code == 422, path
+    # A cursor is data: SQL in it is compared, never executed.
+    from device_pages import encode_cursor
+
+    evil = encode_cursor(["x' OR 1=1 --", "z"])
+    body = client.get("/inventory/devices?cursor=" + evil).json()
+    assert all(r["id"].startswith("default-") for r in body["devices"])
+    assert client.get("/wired?after=x' OR '1'='1").json() == {}
+    # Another organization's administrator sees only its own audit entries,
+    # and cannot switch into this one.
+    client.headers[TENANT] = "other"
+    assert grant(client, "other-admin", access="full").is_success
+    del client.headers[TENANT]
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            """INSERT INTO audit(stamp,actor,action,subject,tenant)
+            VALUES(:t,'admin','platform','platform-only',NULL)""",
+            t=db.now(),
+        )
+    login(client, "other-admin")
+    entries = client.get("/audit?limit=1000").json()
+    assert entries and all(e["subject"] != "platform-only" for e in entries)
+    assert "default-" not in client.get("/audit?limit=1000").text
+    for path in ("/audit", "/inventory/devices", "/wired"):
+        assert client.get(path, headers={TENANT: "default"}).status_code == 403, path
+    # A site-limited reader never pages outside its site, cursor or not.
+    login(client)
+    assert grant(
+        client,
+        "south-reader",
+        access="none",
+        sites=[{"site": "south", "privilege": "read"}],
+    ).is_success
+    login(client, "south-reader")
+    first = client.get(
+        "/inventory/devices?limit=1&sort=site", headers={SITE: "south"}
+    ).json()
+    north = encode_cursor(["a", "a", "a"])
+    rest = client.get(
+        "/inventory/devices?limit=50&sort=site&cursor=" + north, headers={SITE: "south"}
+    ).json()
+    assert first["total"] == 6 and {r["site"] for r in rest["devices"]} == {"south"}
+    assert client.get("/audit", headers={SITE: "south"}).status_code == 403

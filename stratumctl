@@ -303,7 +303,8 @@ move_database() {
 
 # Shell environment first, then .env: fleet installs may pass settings inline.
 setting() {
-    eval "value=\${$1:-}"
+    case $1 in ''|[!A-Z_]*|*[!A-Z0-9_]*) fail "Bad setting name" ;; esac
+    value=$(printenv "$1" 2>/dev/null || true)
     [ -n "$value" ] || value=$(env_get "$1")
     printf '%s' "$value" | sed "s/^'\(.*\)'\$/\1/"
 }
@@ -917,7 +918,8 @@ ha_setup() {
         docker run --rm --network none -u "$(id -u):$(id -g)" -v "$(pwd):/work" -w /work python:3.12-alpine \
             python ha_setup.py --edge "$edge" --node-a "$node_a" --node-b "$node_b" --host "$host" --networks "$networks" >/dev/null
     fi
-    dir=$(pwd)
+    # Quoted for the remote shell, so a folder with spaces still works.
+    dir=$(pwd); qdir="'$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")'"
     cat <<NEXT
 Created ha-secrets with edge.env, node-a.env and node-b.env (mode 0600).
 
@@ -925,18 +927,18 @@ Next steps. Use the same Stratum release on all three hosts, in $dir.
 Copy each file over a secure channel such as scp. Never commit it or paste it into chat.
 
 1. Edge $edge (PostgreSQL and HAProxy)
-     scp ha-secrets/edge.env USER@$edge:$dir/.env
-     ssh USER@$edge 'cd $dir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --wait'
+     scp ha-secrets/edge.env "USER@$edge:$dir/.env"
+     ssh USER@$edge "cd $qdir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --wait"
    DNS: point $host at $edge. Firewall: sites may reach TCP 443; only $node_a and $node_b TCP 5432.
 
 2. Node A $node_a
-     scp ha-secrets/node-a.env USER@$node_a:$dir/.env
-     ssh USER@$node_a 'cd $dir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --build --wait'
+     scp ha-secrets/node-a.env "USER@$node_a:$dir/.env"
+     ssh USER@$node_a "cd $qdir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --build --wait"
    Once only, create the first administrator: docker compose exec node python db.py admin admin
 
 3. Node B $node_b
-     scp ha-secrets/node-b.env USER@$node_b:$dir/.env
-     ssh USER@$node_b 'cd $dir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --build --wait'
+     scp ha-secrets/node-b.env "USER@$node_b:$dir/.env"
+     ssh USER@$node_b "cd $qdir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --build --wait"
    Firewall: only $edge may reach TCP 8000, 8443 and 8090 on both nodes.
 
 4. Backups, on node A: ./stratumctl backup schedule on, then ./stratumctl backup verify
