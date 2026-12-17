@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.18",
+    "date": "2026-12-17",
+    "id": "f20f978a500f",
+    "features": [
+      "Large inventory refreshes use less bandwidth on connections that support compression."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.17",
     "date": "2026-12-17",
     "id": "c446a6373a96",

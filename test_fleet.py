@@ -262,3 +262,40 @@ def test_fleet_tls(client, tmp_path, monkeypatch):
                 await asyncio.gather(*agents, return_exceptions=True)
 
     asyncio.run(exercise())
+
+
+def test_large_inventory_compression_respects_scope(client):
+    from test_app import login
+    from test_organizations import grant
+
+    prepare(client)
+    assert grant(
+        client,
+        "regional",
+        access="none",
+        sites=[{"site": device["site"], "privilege": "read"}],
+    ).is_success
+    client.post("/logout")
+    login(client, "regional")
+    snapshot = sample()
+    snapshot["ports"] *= 4
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET latest=:snapshot", snapshot=json.dumps(snapshot))
+    scope = {"X-Stratum-Site": device["site"]}
+    plain = client.get("/inventory", headers={**scope, "Accept-Encoding": "identity"})
+    compressed = client.get(
+        "/inventory", headers={**scope, "Accept-Encoding": "br, gzip;q=0.8"}
+    )
+    refused = client.get(
+        "/inventory", headers={**scope, "Accept-Encoding": "gzip;q=0, identity"}
+    )
+    assert compressed.headers["content-encoding"] == "gzip"
+    assert "accept-encoding" in compressed.headers["vary"].lower()
+    assert int(compressed.headers["content-length"]) < len(plain.content)
+    assert (
+        "content-encoding" not in plain.headers
+        and "content-encoding" not in refused.headers
+    )
+    assert plain.json() == compressed.json() == refused.json()
+    assert [row["site"] for row in plain.json()["devices"]] == [device["site"]]
+    assert "fixture-secret" not in compressed.text

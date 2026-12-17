@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
@@ -12,6 +13,7 @@ from typing import Annotated, Literal
 from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, SecretStr
@@ -879,8 +881,25 @@ def release_seen(data: ReleaseSeen, user: CurrentUser):
     return {"ok": True}
 
 
+def _accepts_gzip(request: Request) -> bool:
+    for header in request.headers.getlist("accept-encoding"):
+        for value in header.lower().split(","):
+            coding, _, weight = value.partition(";")
+            if coding.strip() == "gzip":
+                if not weight:
+                    return True
+                try:
+                    return (
+                        weight.strip().startswith("q=")
+                        and 0 < float(weight.strip()[2:]) <= 1
+                    )
+                except ValueError:
+                    return False
+    return False
+
+
 @app.get("/inventory")
-def inventory(user: ScopedUser):
+def inventory(request: Request, user: ScopedUser):
     with engine.connect() as c:
         sites = (
             run(
@@ -907,33 +926,45 @@ def inventory(user: ScopedUser):
             t=user["tenant"],
             owner=user["name"],
         ).one()
-        rows = run(
-            c,
-            """SELECT id,name,address,site,platform,parent,latest,due,until_at FROM devices
+        rows = (
+            run(
+                c,
+                """SELECT id,name,address,site,platform,parent,latest,due,until_at FROM devices
              WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY name""",
-            **scope(user),
-        ).mappings()
-        return {
-            "user": user,
-            "release_seen": seen or "",
-            "sites": [
-                dict(s)
-                if user["role"] == "admin" and s in current
-                else {"name": s.name, "location": s.location, "tags": s.tags}
-                for s in sites
-            ],
-            "networks": org_nets
-            if user["role"] == "admin" and not user["scope"]
-            else "",
-            "enrollment_enabled": bool(
-                os.getenv("MANAGEMENT_CIDRS", "").strip()
-                and (
-                    user["platform_admin"]
-                    or (org_nets and (not user["scope"] or current[0].networks))
-                )
-            ),
-            "devices": [dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
-        }
+                **scope(user),
+            )
+            .mappings()
+            .all()
+        )
+    # Return the pooled connection before decoding switch snapshots. Keep
+    # serialization and compression in the sync worker, off the event loop.
+    payload = {
+        "user": jsonable_encoder(user),
+        "release_seen": seen or "",
+        "sites": [
+            dict(s)
+            if user["role"] == "admin" and s in current
+            else {"name": s.name, "location": s.location, "tags": s.tags}
+            for s in sites
+        ],
+        "networks": org_nets if user["role"] == "admin" and not user["scope"] else "",
+        "enrollment_enabled": bool(
+            os.getenv("MANAGEMENT_CIDRS", "").strip()
+            and (
+                user["platform_admin"]
+                or (org_nets and (not user["scope"] or current[0].networks))
+            )
+        ),
+        "devices": [dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
+    }
+    response = JSONResponse(payload, headers={"Vary": "Accept-Encoding"})
+    if len(response.body) >= 16384 and _accepts_gzip(request):
+        return Response(
+            gzip.compress(response.body, compresslevel=1, mtime=0),
+            media_type="application/json",
+            headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+        )
+    return response
 
 
 @app.get("/devices/{uid}/routing")

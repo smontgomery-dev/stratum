@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.18 · 2026-12-17 · `f20f978a500f`
+
+### Features and improvements
+
+- Large inventory refreshes use less bandwidth on connections that support compression.
+
 ## 2026.12.17.17 · 2026-12-17 · `c446a6373a96`
 
 ### Features and improvements

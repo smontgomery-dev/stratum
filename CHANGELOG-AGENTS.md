@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–041 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes). Next free 042. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Reduce large inventory refresh transfers
+
+- Branch `codex/release-candidate` · base `7ec4842` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Reduce large inventory refresh transfers" -- CHANGELOG-AGENTS.md`).
+- API and data — Inventory transfer optimization. Preserve the scoped response and use gzip only for large inventories when the client requests it. No device or database changes.
+- Feature — Large inventory refreshes use less bandwidth on connections that support compression.
+- Migrations — None. Next free 042.
+- Checks — A site-only user saw identical data for gzip, identity and gzip;q=0. Isolated SQLite inventory (3,000 devices, 48 repeated port records each) changed from 18,159,659 bytes and 1.16s to 312,094 wire bytes and 0.31s locally. Real payloads will differ. Ruff and README mypy passed. On 7ec4842 local PostgreSQL fleet, connector, tunnel and remote ChangeGuard fixtures passed (33 passed, 1 optional skip), loopback 443 lifecycle, 20 switch layouts, JS syntax, Helm and standard Compose checks passed. 197d7ba GitHub full suites passed.
+- Next — Confirm on representative production-size inventory with realistic descriptions. Use lab and fixtures only.
+
 ## 2026-12-17 · Codex · Exercise 120 concurrent outbound connector sessions
 
 - Branch `codex/release-candidate` · base `197d7ba` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Exercise 120 concurrent outbound connector sessions" -- CHANGELOG-AGENTS.md`).
