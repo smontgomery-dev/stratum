@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.5 · 2026-12-17 · `a5a7f335b6bc`
+
+### Features and improvements
+
+- Open Security to inspect port locks and secure MACs across switches at your site.
+- Review access lists from saved configurations in the ACLs tab.
+
 ## 2026.12.17.4 · 2026-12-17 · `06ddb1241f1e`
 
 ### Features and improvements

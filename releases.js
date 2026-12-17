@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.5",
+    "date": "2026-12-17",
+    "id": "a5a7f335b6bc",
+    "features": [
+      "Open Security to inspect port locks and secure MACs across switches at your site.",
+      "Review access lists from saved configurations in the ACLs tab."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.4",
     "date": "2026-12-17",
     "id": "06ddb1241f1e",

@@ -290,6 +290,93 @@ const startWorkflow=(()=>{
   return start;
 })();
 
+// Security uses the same scoped devices, snapshots and backup permissions as Devices.
+operationsPages.security=operationsPages.acls=async(root,current)=>{
+  const acl=page==='acls', {esc,options}=opUI;
+  const switches=scoped().filter(d=>!isController(d)&&!d.parent);
+  const signature=JSON.stringify([page,tenant,currentUser.name,admin,switches.map(d=>[d.id,d.name])]);
+  if(root.dataset.security!==signature||!root.querySelector('#security-view')){
+    root.dataset.security=signature;
+    root.innerHTML=`<section id="security-view" class="op-box">
+      <div class="security-tabs"><button data-page="security" aria-pressed="${!acl}">Port security</button>
+      ${admin||preview()?'<button data-page="acls" aria-pressed="'+acl+'">ACLs</button>':''}</div>
+      <div class="security-tools">
+        <select id="security-device" aria-label="Switch">${acl?'':'<option value="">All switches</option>'}${options(switches.map(d=>[d.id,d.name]),'')}</select>
+        ${acl?'<select id="security-version" aria-label="Backup version"></select><button id="read-acls">View ACLs</button>':
+          '<select id="security-state" aria-label="Port status"><option value="reported">Locked or secured</option><option value="locked">Locked only</option><option value="secured">Has secure MACs</option><option value="all">All ports</option></select>'}
+        <input id="security-search" type="search" aria-label="Search security" placeholder="${acl?'Find ACL or rule':'Find switch, port or VLAN'}">
+      </div>
+      <p id="security-source" role="status"></p><div id="security-results"></div>
+      <div id="security-pages"></div></section>`;
+  }
+  const picker=$('security-device'), query=$('security-search'), source=$('security-source'), out=$('security-results'), pager=$('security-pages');
+  if(!switches.length){source.textContent='No switches in the selected site.';return}
+  if(!acl){
+    const state=$('security-state');
+    const renderPorts=()=>{
+      const selected=switches.filter(d=>!picker.value||d.id===picker.value);
+      const rows=ports(selected.filter(d=>['online','partial'].includes(status(d))));
+      const locked=rows.filter(({p})=>p.security_locked).length;
+      const secured=rows.filter(({p})=>p.secure_count>0).length;
+      const covered=selected.filter(d=>['online','partial'].includes(status(d))&&d.latest.ports?.some(p=>p.secure_count!=null)).length;
+      source.textContent=locked+' locked · '+secured+' with secure MACs · '+covered+' of '+selected.length+' switches reporting secure addresses. Select a port for details.';
+      const q=query.value.trim().toLowerCase();
+      const matches=rows.filter(({d,p})=>
+        (state.value==='all'||(state.value!=='secured'&&p.security_locked)||(state.value!=='locked'&&p.secure_count>0))&&
+        [p.port,p.description,d.name,d.site,p.vlan].join(' ').toLowerCase().includes(q))
+        .sort((a,b)=>Number(!!b.p.security_locked)-Number(!!a.p.security_locked));
+      const start=Number(pager.dataset.start||0)<matches.length?Number(pager.dataset.start||0):0;
+      out.innerHTML=matches.length?table(['Interface','Switch','Link','Secure MACs','VLAN','Last poll'],matches.slice(start,start+40).map(({d,p})=>[
+        portLink(p,d),deviceLink(d),linkBadge(p,d.latest.model),formatCount(p.secure_count),esc(p.vlan),lastPoll(d)])):
+        '<p>No matching ports in the latest reports. Unavailable counts are shown as a dash.</p>';
+      pager.innerHTML=matches.length>40?'<button '+(!start?'disabled':'')+'>Previous</button><span>'+(start+1)+'–'+Math.min(matches.length,start+40)+' of '+matches.length+'</span><button '+(start+40>=matches.length?'disabled':'')+'>Next</button>':'';
+      pager.onclick=e=>{if(e.target.tagName==='BUTTON'){pager.dataset.start=start+(e.target===pager.firstElementChild?-40:40);renderPorts()}};
+    };
+    query.oninput=picker.onchange=state.onchange=()=>{pager.dataset.start=0;renderPorts()};
+    return renderPorts();
+  }
+  const versions=$('security-version'), read=$('read-acls');
+  const display=()=>{
+    const q=query.value.trim().toLowerCase();
+    const filtered=(out.lists||[]).filter(a=>[a.name,a.family,...a.rules].join(' ').toLowerCase().includes(q));
+    out.innerHTML=filtered.map(a=>'<details open><summary><strong>'+esc(a.name)+'</strong> · '+esc(a.family)+' · '+a.rules.length+' entries</summary><pre>'+esc(a.rules.join('\n')||'No recognized rules.')+'</pre></details>').join('')||
+      '<p>'+(q?'No matching ACLs.':'No recognized access lists in this backup. Other configuration formats may be unsupported.')+'</p>';
+  };
+  query.oninput=()=>{if(out.lists)display()};
+  const clear=()=>{out.lists=null;out.replaceChildren();query.value=''};
+  const choose=async()=>{
+    clear();
+    versions.replaceChildren();read.disabled=true;
+    const id=picker.value, base='devices/'+encodeURIComponent(id)+'/backups';
+    const valid=()=>page==='acls'&&picker.isConnected&&picker.value===id&&root.dataset.security===signature;
+    source.textContent='Checking backup history…';
+    try{
+      const data=preview()?{versions:[{id:'example',stamp:now()-3600}]}:await api(base);
+      if(!valid())return;
+      for(const v of data.versions)versions.add(new Option(date(v.stamp),v.id));
+      read.disabled=!versions.value;
+      source.textContent=read.disabled?'No saved configuration. Schedule a capture in Config backups.':
+        'Saved configuration · Select a version to review recognized ACL entries. Live policy may differ.';
+      versions.onchange=clear;
+      read.onclick=async()=>{
+        const vid=versions.value;
+        clear();read.disabled=true;
+        try{
+          const result=preview()?{lists:[
+            {name:'MGMT-IN',family:'IP extended',rules:['10 permit tcp 192.0.2.0 0.0.0.255 any eq 22','20 deny ip any any']},
+            {name:'GUEST-IN',family:'IP extended',rules:['10 deny ip any 10.0.0.0 0.255.255.255','20 permit ip any any']}
+          ]}:await api(base+'/'+encodeURIComponent(vid)+'/acls');
+          if(valid()&&versions.value===vid){out.lists=result.lists;display()}
+        }catch(e){if(valid())out.textContent=e.message}
+        finally{if(valid())read.disabled=false}
+      };
+      if(preview())read.click();
+    }catch(e){if(valid())source.textContent=e.message}
+  };
+  picker.onchange=choose;
+  if(versions.dataset.ready!=='yes'){versions.dataset.ready='yes';await choose()}
+};
+
 operationsPages.backups=async(root,current)=>{
   const {field,esc,panel,action}=opUI;
   // A UniFi switch's settings are captured in its console's snapshot.

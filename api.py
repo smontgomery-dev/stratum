@@ -317,6 +317,11 @@ def style():
     return FileResponse(ASSETS / "style.css", media_type="text/css")
 
 
+@app.get("/security.png", include_in_schema=False)
+def security_art():
+    return FileResponse(ASSETS / "security.png", media_type="image/png")
+
+
 @app.get("/navigation.png", include_in_schema=False)
 def navigation_art():
     return FileResponse(ASSETS / "navigation.png", media_type="image/png")
@@ -1835,6 +1840,11 @@ def versions(uid: str, user: ScopedUser):
 @app.post("/devices/{uid}/backups")
 def schedule_versions(uid: str, data: backups.Schedule, user: ScopedUser):
     return backups.schedule(user, uid, data)
+
+
+@app.get("/devices/{uid}/backups/{vid}/acls")
+def backup_acls(uid: str, vid: str, user: ScopedUser):
+    return backups.access_lists(user, uid, vid)
 
 
 @app.get("/devices/{uid}/backups/{vid}")

@@ -16,6 +16,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs). Next free 039. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Add Security with ACLs and port security
+
+- Branch `codex/features-next` · base `2a5b279` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Add Security with ACLs and port security" -- CHANGELOG-AGENTS.md`).
+- API and data — Security navigation with the supplied /security.png shield. GET /devices/{uid}/backups/{vid}/acls projects recognized CLI and IOS XE native ACL entries from an explicitly selected, authorized, audited backup. Port security uses live scoped counts and opens the existing protected detail. Dashboard and switch-face warnings remain. No device writes.
+- Feature — Open Security to inspect port locks and secure MACs across switches at your site.
+- Feature — Review access lists from saved configurations in the ACLs tab.
+- Migrations — None. Next free 039.
+- Checks — 10 SQLite tests and PostgreSQL ACL projection passed. Final Edge browser suite, both 360px views, JS syntax, Ruff, Compose, Helm lint/templates and isolated TCP 443 connector lab passed. No live hardware. Docker engine unavailable. Full pytest and mypy not repeated.
+- Next — ACLs are read-only from saved versions, not live hit counters or policy enforcement. Expand ACL format fixtures before adding vendor coverage. Keep backup access administrator-only. Watch backups.py, workflows.js and navigation assets.
+
 ## 2026-12-16 · Codex · Use the supplied Stratum navigation artwork
 
 - Branch `codex/features-next` · base `7234914` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Use the supplied Stratum navigation artwork" -- CHANGELOG-AGENTS.md`).

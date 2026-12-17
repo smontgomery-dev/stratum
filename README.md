@@ -23,6 +23,12 @@ Open **Interfaces**, choose a switch and select **Configure** on a port. From **
 
 Command references include [Catalyst VLAN trunks](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/vlan/b_1712_vlan_9300_cg.pdf), [Nexus interfaces](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-103x/b-cisco-nexus-9000-nx-os-interfaces-configuration-guide-93x_chapter_0100.html) and [Nexus VXLAN EVPN](https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/103x/configuration/vxlan/cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-release-103x/m_configuring_vxlan_bgp_evpn.html).
 
+## Security
+
+**Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Dashboard warnings and switch-face indicators remain visible.
+
+**Security → ACLs** lets administrators select a switch and backup version, then search recognized rules. The view reads the encrypted, redacted backup through the same permissions and audit trail as version history. It recognizes common named and numbered CLI access lists and selected IOS XE native ACL structures. It does not infer effective policy, show live hit counters or apply changes. If there are no versions, schedule a capture in **Config backups**. An empty result can also indicate an unsupported configuration format.
+
 ## Port security and descriptions
 
 Open a port from **Interfaces** or **Devices**. See [secure MACs and lockouts](docs/port-security.md) for supported releases, permissions and the description-only ChangeGuard workflow.

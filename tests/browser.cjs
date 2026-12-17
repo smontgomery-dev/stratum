@@ -594,7 +594,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('organizations-list');
     assert.equal(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollTop),0);
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
-      b.title && b.querySelector('.object-icon path,.illustrated'))));
+      b.title && b.querySelector('.object-icon path,.illustrated,.security-shield'))));
     assert.equal(await page.locator('#sidebar .illustrated').count(),23);
     assert(await page.locator('#sidebar .illustrated').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===23 &&
@@ -634,6 +634,17 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#metrics svg').count(),0);
     assert.equal(await page.locator('#metrics .metric').count(),4);
     await shot('overview');
+    await page.click('nav [data-page=security]');
+    await page.selectOption('#security-state','locked');
+    assert.equal(await page.locator('#security-results tbody tr').count(),1);
+    await page.click('#security-results [data-interface]');
+    await page.waitForSelector('.secure-entries code');
+    await page.keyboard.press('Escape');
+    await page.click('.security-tabs [data-page=acls]');
+    await page.fill('#security-search','MGMT-IN');
+    assert.equal(await page.locator('#security-results details').count(),1);
+    assert.match(await page.innerText('#security-results'),/permit tcp/);
+    await page.click('nav [data-page=dashboard]');
     await page.click('#port-lockouts button[data-interface="Ethernet1/36"]');
     await page.waitForSelector('#ports .security-lock[aria-pressed=true]');
     assert.equal(await page.locator('.secure-entries code').count(),2);

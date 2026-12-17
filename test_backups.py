@@ -18,6 +18,53 @@ def capture(client, uid, value):
     return client.get(base).json()["versions"]
 
 
+def test_acl_projection(client):
+    login(client)
+    uid = enroll(client)
+
+    def url(vid):
+        return f"/devices/{uid}/backups/{vid}/acls"
+
+    first = capture(
+        client,
+        uid,
+        "hostname unrelated\nip access-list EDGE\n 10 permit tcp any any eq 443\n 20 deny ip any any\ninterface Ethernet1/1\n description private\naccess-list 11 permit host 192.0.2.5",
+    )[0]["id"]
+    native = {
+        "native": {
+            "ip": {
+                "Cisco-IOS-XE-acl:access-list": {
+                    "extended": [
+                        {
+                            "name": "LAB",
+                            "access-list-seq-rule": [
+                                {"sequence": 15, "ace-rule": {"action": "deny"}}
+                            ],
+                        }
+                    ]
+                }
+            }
+        }
+    }
+    latest = capture(client, uid, "\n".join(config_reader.flatten(native)))[0]["id"]
+    result = client.get(url(first))
+    assert "private" not in result.text and "unrelated" not in result.text
+    assert result.json()["lists"] == [
+        {
+            "name": "EDGE",
+            "family": "IP",
+            "rules": ["10 permit tcp any any eq 443", "20 deny ip any any"],
+        },
+        {"name": "11", "family": "Numbered", "rules": ["permit host 192.0.2.5"]},
+    ]
+    assert (
+        "LAB" in client.get(url(latest)).text and "deny" in client.get(url(latest)).text
+    )
+    assert client.get(url("missing")).status_code == 404
+    login(client, "viewer")
+    assert client.get(url(first)).status_code == 403
+
+
 def test_backup(client):
     login(client)
     uid = enroll(client)

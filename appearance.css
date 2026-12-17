@@ -380,3 +380,30 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 @media(max-width:900px) {
   #sidebar nav button {min-height:40px}
 }
+
+#shell:has([data-more="security"] .active) #title::before {
+  content:"";display:inline-block;vertical-align:middle;width:34px;height:34px;margin:-4px 10px 0 0;
+  background:url("./security.png") center/contain no-repeat
+}
+#sidebar nav button .security-shield {
+  display:inline-block;flex:none;width:23px;height:23px;background:url("./security.png") center/contain no-repeat
+}
+#sidebar #security-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+#security-view {padding:0;overflow:hidden}
+.security-tabs,.security-tools,#security-pages {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px}
+.security-tabs {padding-block:0;border-bottom:1px solid var(--line);gap:24px}
+.security-tabs button {border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:15px 0;color:var(--secondary)}
+.security-tabs [aria-pressed=true] {border-color:var(--orange);color:var(--accent)}
+.security-tools :is(select,input) {width:auto;min-width:0;max-width:100%;font-size:13px;min-height:36px;margin:0}
+.security-tools input {margin-left:auto;width:230px}
+#security-view p {margin:0;padding:0 18px 15px;font-size:12px}
+#security-results details {margin:0 18px 10px;padding:12px 16px}
+#security-results pre {white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 var(--mono);color:var(--secondary)}
+#security-pages {justify-content:flex-end}
+#security-pages:empty {padding:0;height:6px}
+@media(max-width:640px){
+  .security-tools :is(select,input,button) {width:100%}
+  #security-results :is(th,td):nth-child(n+4) {display:none}
+  #security-results :is(th,td) {padding-inline:7px;font-size:11px}
+  #security-results td button {white-space:normal;overflow-wrap:anywhere}
+}
