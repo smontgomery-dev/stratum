@@ -26,6 +26,12 @@ class Identity(Record):
     release: str | None = None
 
 
+class Check(Identity):
+    """A connection test result. UniFi adds the console certificate fingerprint."""
+
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
 class SecureAddress(Record):
     port: str
     mac: str = Field(pattern=r"^[0-9a-f][02468ace](?::[0-9a-f]{2}){5}$")
@@ -185,18 +191,39 @@ class UniFiDevice(Record):
     clients: int | None
 
 
+class UniFiWan(Record):
+    name: str = Field(max_length=40)
+    status: Literal["up", "down", "degraded", "unknown"]
+    site: str | None = None
+    ip: str | None = None
+    isp: str | None = None
+    availability_pct: int | float | None = None
+    latency_ms: int | float | None = None
+    rx_bps: int | float | None = None
+    tx_bps: int | float | None = None
+    internet: Literal["up", "down", "unknown"] | None = None
+    down_mbps: int | float | None = None
+    up_mbps: int | float | None = None
+
+
 class UniFiSite(Record):
     site: str | None
     sites: list[str] = Field(default_factory=list, max_length=10)
     devices: list[UniFiDevice] = Field(max_length=500)
     wired_clients: int | None
     wireless_clients: int | None
+    # Newer connectors only.
+    version: str | None = Field(default=None, max_length=24)
+    wan: list[UniFiWan] | None = Field(default=None, max_length=16)
+    legacy: bool | None = None
 
 
 class UniFiWired(Record):
     mac: str = Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
     name: str | None
     ip: str | None
+    port: str | None = Field(default=None, pattern=r"^Port \d{1,3}$")
+    vlan: int | None = Field(default=None, ge=1, le=4094)
 
 
 class UniFiConsole(Controller):

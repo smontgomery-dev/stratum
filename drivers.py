@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import contextlib
+import hashlib
+import hmac
 import ipaddress
 import json
 import logging
@@ -12,6 +14,7 @@ from typing import ClassVar, Protocol
 from urllib.parse import unquote
 
 import asyncssh
+import httpcore
 import httpx
 
 import routing
@@ -1823,17 +1826,18 @@ class ConnectionMonitor(HttpsMonitor):
 
         try:
             if self.platform == "unifi":
-                # The API key reads the console's sites. The UniFi site must exist.
-                console = UniFi(self.transport)
-                async with console.client(address, password) as client:
-                    sites = await console.page(client, "/v1/sites") or []
-                    chosen = console.pick(sites, username)
-                result = {
-                    "model": "UniFi Network",
-                    "hostname": ", ".join(
-                        filter(None, (console.text(s.get("name")) for s in chosen))
-                    ),
-                }
+                # The API key, the UniFi site and the console certificate.
+                result = await UniFi(self.transport).identify(
+                    address, username, password
+                )
+                if result.get("status") == "error":
+                    pin = pin_normalize(result.get("fingerprint"))
+                    return {
+                        **empty,
+                        "status": "error",
+                        "reason": result["reason"],
+                        "fingerprint": pin,
+                    }
             elif self.platform == "ios":
                 result = await ClassicCatalyst().collect(
                     address, username, password, identity_only=True
@@ -1853,7 +1857,11 @@ class ConnectionMonitor(HttpsMonitor):
                 }[self.platform](self.transport)
                 async with driver.client(address, username, password) as client:
                     result = await driver.identity(client)
+        except UniFiProblem as exc:
+            return failure(exc.reason)
         except httpx.HTTPStatusError as exc:
+            if self.platform == "unifi":
+                return failure(UniFi.explain(exc.response.status_code))
             return failure(
                 {
                     401: "Authentication failed. Check the monitoring username and password.",
@@ -1905,6 +1913,10 @@ class ConnectionMonitor(HttpsMonitor):
                 "No readable device identity. Check the platform and account permissions."
             )
         complete = all(fields[k] for k in ("model", "serial", "release"))
+        if self.platform == "unifi":
+            # A console has no chassis serial. Its site, version and certificate pin identify it.
+            pin = pin_normalize(result.get("fingerprint"))
+            return {**fields, "fingerprint": pin, "status": "online"}
         return {**fields, "status": "online" if complete else "partial"}
 
 
@@ -2413,43 +2425,251 @@ class DiscoveryMonitor(HttpsMonitor):
         }
 
 
+# ---------------------------------------------------------------------------
+# Certificate pinning for devices with self-signed certificates (UniFi consoles).
+#
+# UniFi consoles present a self-signed certificate that names the console, not
+# its management IP, so a CA bundle with hostname checks cannot verify them. The
+# administrator confirms the console's SHA-256 fingerprint once in Test
+# connection. Every later connection compares the certificate the console
+# presents with that pin right after the TLS handshake, before a single HTTP
+# byte (and so before the API key) is written. A mismatch closes the connection.
+# Kept in this module: connector code updates replace a fixed set of files.
+PIN = re.compile(r"^[0-9a-f]{64}$")
+
+
+class PinMismatch(ssl.SSLError):
+    """The device presented a certificate other than the pinned one."""
+
+
+def pin_normalize(value):
+    """A pin as 64 lowercase hex digits. Accepts colons, spaces and upper case."""
+    text = re.sub(r"[\s:]", "", str(value or "")).lower()
+    text = text.removeprefix("sha256=")
+    return text if PIN.match(text) else None
+
+
+def pin_display(pin):
+    """The colon form browsers show for a SHA-256 certificate fingerprint."""
+    return ":".join(pin[i : i + 2] for i in range(0, 64, 2)).upper()
+
+
+def pin_context():
+    """No chain or hostname checks: the pin replaces both."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def pin_matches(der, pin):
+    return bool(der) and hmac.compare_digest(hashlib.sha256(der).hexdigest(), pin)
+
+
+class _PinnedStream(httpcore.AsyncNetworkStream):
+    def __init__(self, stream, pin):
+        self.stream = stream
+        self.pin = pin
+
+    async def read(self, max_bytes, timeout=None):
+        return await self.stream.read(max_bytes, timeout)
+
+    async def write(self, buffer, timeout=None):
+        await self.stream.write(buffer, timeout)
+
+    async def aclose(self):
+        await self.stream.aclose()
+
+    def get_extra_info(self, info):
+        return self.stream.get_extra_info(info)
+
+    async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+        tls = await self.stream.start_tls(ssl_context, server_hostname, timeout)
+        peer = tls.get_extra_info("ssl_object")
+        der = peer.getpeercert(binary_form=True) if peer else None
+        if not pin_matches(der, self.pin):
+            await tls.aclose()
+            raise PinMismatch("certificate fingerprint does not match the pin")
+        return _PinnedStream(tls, self.pin)
+
+
+class _PinnedBackend(httpcore.AsyncNetworkBackend):
+    def __init__(self, pin):
+        self.inner = httpcore.AnyIOBackend()
+        self.pin = pin
+
+    async def connect_tcp(
+        self, host, port, timeout=None, local_address=None, socket_options=None
+    ):
+        stream = await self.inner.connect_tcp(
+            host, port, timeout, local_address, socket_options
+        )
+        return _PinnedStream(stream, self.pin)
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        raise httpcore.ConnectError("Unix sockets are not used for devices")
+
+    async def sleep(self, seconds):
+        await self.inner.sleep(seconds)
+
+
+def pinned_transport(pin):
+    """An httpx transport that only talks to the device holding the pinned certificate."""
+    ctx = pin_context()
+    pinned = httpx.AsyncHTTPTransport(verify=ctx, trust_env=False)
+    # httpx builds its pool without a backend hook. Swap in one whose TLS step checks the pin.
+    pinned._pool = httpcore.AsyncConnectionPool(
+        ssl_context=ctx, network_backend=_PinnedBackend(pin)
+    )
+    return pinned
+
+
+async def certificate_fingerprint(address, port, timeout=5.0):
+    """Read the certificate a device presents. Sends nothing after the handshake."""
+    _, writer = await asyncio.wait_for(
+        asyncio.open_connection(address, port, ssl=pin_context(), server_hostname=None),
+        timeout,
+    )
+    try:
+        peer = writer.get_extra_info("ssl_object")
+        der = peer.getpeercert(binary_form=True) if peer else None
+    finally:
+        writer.close()
+        try:
+            await asyncio.wait_for(writer.wait_closed(), 2)
+        except (OSError, TimeoutError, ssl.SSLError):
+            pass
+    if not der:
+        raise ssl.SSLError("no certificate presented")
+    return hashlib.sha256(der).hexdigest()
+
+
+class UniFiProblem(ValueError):
+    """A UniFi failure with a fixed, safe explanation. It never carries console text."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class UniFiTarget:
+    """What the UniFi "site" field holds: the site, then optional settings.
+
+    ``default``, ``all`` or a site name, optionally followed by ``;pin=<sha256>``
+    (the console certificate fingerprint confirmed in Test connection) and
+    ``;port=<n>`` (11443 for UniFi OS Server). Existing entries hold a site only.
+    """
+
+    def __init__(self, text):
+        parts = str(text or "").split(";")
+        self.site = parts[0].strip()
+        self.pin = None
+        self.port = 443
+        for part in parts[1:]:
+            key, _, value = part.partition("=")
+            key, value = key.strip().lower(), value.strip()
+            if key == "pin" and pin_normalize(value):
+                self.pin = pin_normalize(value)
+            elif key == "port" and value.isdigit() and 0 < int(value) < 65536:
+                self.port = int(value)
+            elif key or value:
+                raise UniFiProblem(
+                    "UniFi site settings not recognized. Use site;pin=…;port=…"
+                )
+
+    def __str__(self):
+        text = self.site
+        if self.pin:
+            text += f";pin={self.pin}"
+        if self.port != 443:
+            text += f";port={self.port}"
+        return text
+
+
+def unifi_version(text):
+    """UniFi Network "10.1.84" as (10, 1, 84). Unknown versions sort last."""
+    found = re.match(r"^\s*(\d+)\.(\d+)(?:\.(\d+))?", str(text or ""))
+    return tuple(int(n or 0) for n in found.groups()) if found else None
+
+
+def untrusted(exc):
+    """httpx reports a failed certificate check as a ConnectError."""
+    seen = exc
+    for _ in range(4):
+        if isinstance(seen, ssl.SSLCertVerificationError):
+            return True
+        seen = seen.__cause__ or seen.__context__
+        if seen is None:
+            break
+    return "certificate verify failed" in str(exc).lower()
+
+
 class UniFi:
-    """Read one UniFi Network site through the console's local Integration API v1.
+    """Read UniFi Network sites through a UniFi OS console's local Network API.
 
     The address is the console's management IPv4 inside MANAGEMENT_CIDRS, polled
     centrally or by the site connector. The password is a UniFi API key sent as
-    X-API-Key. The username picks the UniFi site by name or internal reference;
-    "default" or "-" uses the only site. Every request is a fixed GET. Client MAC
-    addresses are counted, never stored.
+    X-API-KEY. The username picks the UniFi site (see UniFiTarget). Reads are
+    fixed GETs under /proxy/network/integration/v1, checked against Ubiquiti's
+    published Network API 9.0.120 through 11.1.61. Two read-only legacy reads,
+    stat/health and stat/sta, add WAN health and client ports, SSIDs and signal
+    where the console accepts the API key for them. Writes are limited to the
+    documented RESTART and POWER_CYCLE actions (see ``action``).
     """
 
     ROLES = (("gateway", "gateway"), ("switching", "switch"), ("accessPoint", "ap"))
+    # UniFi gateways when a console predates the "gateway" feature flag.
+    GATEWAYS = re.compile(
+        r"^(UDM|UDR|UCG|UXG|USG|UX|UDW|EFG|UDMA|UDMPRO|UDR7)", re.IGNORECASE
+    )
     STATES: ClassVar[dict[str, str]] = {
         "ONLINE": "online",
         "OFFLINE": "offline",
+        "CONNECTION_INTERRUPTED": "offline",
+        "ISOLATED": "offline",
         "UPDATING": "updating",
+        "GETTING_READY": "updating",
+        "ADOPTING": "updating",
+        "PROVISIONING": "updating",
     }
-    DETAILED = (
-        30  # Two reads per device stay under the 100 requests a minute per console.
-    )
+    # The local Network API publishes no request limit. Ubiquiti's cloud proxy allows
+    # 100 a minute per console, so stay below that whichever path a key takes.
+    DETAILED = 30
     PAGES = 10
+    BASE = "/proxy/network/integration"
+    BANDS: ClassVar[dict[str, float]] = {"ng": 2.4, "na": 5, "6e": 6, "ad": 60}
 
     def __init__(self, transport=None):
         self.transport = transport
 
-    def client(self, target, key):
+    def client(self, target, key, settings=None):
+        settings = settings or UniFiTarget("")
         if not permitted(target):
             raise PermissionError()
-        return httpx.AsyncClient(
-            base_url=f"https://{target}/proxy/network/integration",
-            headers={"X-API-Key": key, "Accept": "application/json"},
-            verify=ssl.create_default_context(
+        if self.transport is not None:
+            transport, verify = self.transport, True
+        elif settings.pin:
+            transport, verify = pinned_transport(settings.pin), pin_context()
+        else:
+            transport = None
+            verify = ssl.create_default_context(
                 cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
-            ),
+            )
+        port = "" if settings.port == 443 else f":{settings.port}"
+        return httpx.AsyncClient(
+            base_url=f"https://{target}{port}{self.BASE}",
+            headers={"X-API-KEY": key, "Accept": "application/json"},
+            verify=verify,
             trust_env=False,
             timeout=8,
-            transport=self.transport,
+            transport=transport,
+            follow_redirects=False,
         )
+
+    @staticmethod
+    def origin(client):
+        url = client.base_url
+        return f"{url.scheme}://{url.netloc.decode()}"
 
     @staticmethod
     def text(value, limit=80):
@@ -2467,15 +2687,50 @@ class UniFi:
             else None
         )
 
+    @classmethod
+    def band(cls, value):
+        """frequencyGHz is a string ("2.4") before Network 10.1 and a number after."""
+        if isinstance(value, str):
+            try:
+                value = float(value)
+            except ValueError:
+                return None
+        value = cls.number(value, 0, 100)
+        return int(value) if isinstance(value, float) and value.is_integer() else value
+
+    @staticmethod
+    def explain(status):
+        return {
+            401: "UniFi rejected the API key. Create a new key in UniFi Network under Settings, Control Plane, Integrations.",
+            403: "UniFi refused the API key. A standalone UniFi Network Application has no API keys: use a UniFi OS console or UniFi OS Server.",
+            404: "UniFi Network API not found. Update UniFi Network to 9.0 or later and check the port.",
+            429: "UniFi request limit reached. The next poll retries.",
+        }.get(status, f"UniFi Network API returned HTTP {status}")
+
+    async def get(self, client, path, **params):
+        try:
+            response = await client.get(path, params=params or None)
+        except PinMismatch as exc:
+            raise UniFiProblem(
+                "The console certificate changed. Confirm the new fingerprint in Test connection."
+            ) from exc
+        except httpx.ConnectError as exc:
+            if untrusted(exc):
+                raise UniFiProblem(
+                    "The console certificate is not trusted. Confirm its fingerprint in Test connection."
+                ) from exc
+            raise
+        response.raise_for_status()
+        try:
+            return response.json()
+        except ValueError:
+            return None
+
     async def page(self, client, path):
         """Read a paged list. Return None when the shape is not the documented envelope."""
         rows: list = []
-        for n in range(self.PAGES):
-            response = await client.get(
-                path, params={"offset": len(rows), "limit": 200}
-            )
-            response.raise_for_status()
-            data = response.json()
+        for _ in range(self.PAGES):
+            data = await self.get(client, path, offset=len(rows), limit=200)
             batch = data.get("data") if isinstance(data, dict) else None
             if not isinstance(batch, list) or not all(
                 isinstance(r, dict) for r in batch
@@ -2489,19 +2744,49 @@ class UniFi:
 
     async def optional(self, client, path):
         try:
-            response = await client.get(path)
-            response.raise_for_status()
-            data = response.json()
+            data = await self.get(client, path)
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code in (401, 403, 429):
+            if exc.response.status_code in (401, 429):
                 raise
-            return None
-        except ValueError:
             return None
         return data if isinstance(data, dict) else None
 
-    def role(self, features):
-        features = features if isinstance(features, list) else []
+    async def optional_page(self, client, path):
+        try:
+            return await self.page(client, path)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+            return None
+
+    async def legacy(self, client, reference, name):
+        """A read-only legacy Network API list, where the console takes the key for it.
+
+        UniFi OS accepts an API key on these paths on current releases. Older ones
+        answer 401 (api.err.LoginRequired); then the extras stay unavailable.
+        """
+        if not isinstance(reference, str) or not re.fullmatch(
+            r"[\w-]{1,64}", reference
+        ):
+            return None
+        try:
+            response = await client.get(
+                f"{self.origin(client)}/proxy/network/api/s/{reference}/stat/{name}"
+            )
+            data = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            return None
+        if not isinstance(data, dict) or (data.get("meta") or {}).get("rc") != "ok":
+            return None
+        rows = data.get("data")
+        if not isinstance(rows, list) or len(rows) > 20000:
+            return None
+        return [r for r in rows if isinstance(r, dict)]
+
+    def role(self, row):
+        features = row.get("features") if isinstance(row.get("features"), list) else []
+        if "gateway" in features or self.GATEWAYS.match(str(row.get("model") or "")):
+            return "gateway"
         return next((name for key, name in self.ROLES if key in features), "other")
 
     def ports(self, detail):
@@ -2542,23 +2827,99 @@ class UniFi:
         retries = {}
         for r in ((stats or {}).get("interfaces") or {}).get("radios") or []:
             if isinstance(r, dict):
-                retries[r.get("frequencyGHz")] = self.number(
+                retries[self.band(r.get("frequencyGHz"))] = self.number(
                     r.get("txRetriesPct"), 0, 100
                 )
-        return [
-            {
-                "band_ghz": self.number(r.get("frequencyGHz"), 0, 100),
-                "channel": self.number(r.get("channel"), 0, 500),
-                "width_mhz": self.number(r.get("channelWidthMHz"), 0, 1000),
-                "standard": self.text(r.get("wlanStandard"), 12),
-                "retries_pct": retries.get(r.get("frequencyGHz")),
-            }
-            for r in rows[:8]
-            if isinstance(r, dict)
-        ]
+        out = []
+        for r in rows[:8]:
+            if not isinstance(r, dict):
+                continue
+            band = self.band(r.get("frequencyGHz"))
+            out.append(
+                {
+                    "band_ghz": band,
+                    "channel": self.number(r.get("channel"), 0, 500),
+                    "width_mhz": self.number(r.get("channelWidthMHz"), 0, 1000),
+                    "standard": self.text(r.get("wlanStandard"), 12),
+                    "retries_pct": retries.get(band),
+                }
+            )
+        return out
 
-    def wired(self, devices, clients):
-        """Wired clients per UniFi switch or gateway. The API names the device, not the port."""
+    @staticmethod
+    def address(value):
+        try:
+            return str(ipaddress.ip_address(value)) if isinstance(value, str) else None
+        except ValueError:
+            return None
+
+    def stations(self, rows):
+        """Per-MAC extras from legacy stat/sta: switch port, VLAN, SSID, channel, signal."""
+        out: dict = {}
+        for r in rows or []:
+            address = wireless.mac(r.get("mac"))
+            if not address:
+                continue
+            port = self.number(r.get("sw_port"), 1, 512)
+            signal = r.get("signal")
+            out[address] = {
+                "switch": wireless.mac(r.get("sw_mac")),
+                "port": f"Port {port}" if isinstance(port, int) else None,
+                "vlan": wireless.number(r.get("vlan"), 1, 4094),
+                "ssid": wireless.ssid(r.get("essid")),
+                "channel": wireless.number(r.get("channel"), 1, 233),
+                "rssi": signal if type(signal) is int and -120 <= signal <= 0 else None,
+                "band": self.BANDS.get(r.get("radio")),
+            }
+        return out
+
+    def wan(self, wans, health):
+        """WAN names from the Network API (10.0+) and health from legacy stat/health."""
+        links = []
+        for row in health or []:
+            name = str(row.get("subsystem") or "")
+            if not re.fullmatch(r"wan\d?", name):
+                continue
+            uptime = (row.get("uptime_stats") or {}).get(name.upper()) or {}
+            links.append(
+                {
+                    "name": "WAN" if name == "wan" else f"WAN{name[3:]}",
+                    "status": {"ok": "up", "error": "down", "warning": "degraded"}.get(
+                        row.get("status"), "unknown"
+                    ),
+                    "ip": self.address(row.get("wan_ip")),
+                    "isp": self.text(
+                        row.get("isp_name") or row.get("isp_organization"), 64
+                    ),
+                    "availability_pct": self.number(uptime.get("availability"), 0, 100),
+                    "latency_ms": self.number(uptime.get("latency_average"), 0, 60000),
+                    "rx_bps": self.number(row.get("rx_bytes-r"), 0, 10**12) * 8
+                    if self.number(row.get("rx_bytes-r"), 0, 10**12) is not None
+                    else None,
+                    "tx_bps": self.number(row.get("tx_bytes-r"), 0, 10**12) * 8
+                    if self.number(row.get("tx_bytes-r"), 0, 10**12) is not None
+                    else None,
+                }
+            )
+        www = next((r for r in health or [] if r.get("subsystem") == "www"), None)
+        if links and www:
+            links[0]["internet"] = {"ok": "up", "error": "down"}.get(
+                www.get("status"), "unknown"
+            )
+            links[0]["down_mbps"] = self.number(www.get("xput_down"), 0, 100000)
+            links[0]["up_mbps"] = self.number(www.get("xput_up"), 0, 100000)
+            if links[0]["latency_ms"] is None:
+                links[0]["latency_ms"] = self.number(www.get("latency"), 0, 60000)
+        known = {link["name"] for link in links}
+        for row in wans or []:
+            label = self.text(row.get("name"), 40)
+            if label and label not in known and len(links) < 8:
+                known.add(label)
+                links.append({"name": label, "status": "unknown"})
+        return links[:8] or None
+
+    def wired(self, devices, clients, extras):
+        """Wired clients per UniFi switch or gateway, with the port when known."""
         if clients is None:
             return None
         owners = {d["id"] for d in devices if d["role"] in ("switch", "gateway")}
@@ -2572,29 +2933,35 @@ class UniFi:
             if address in seen or len(out.get(owner, ())) >= 2000:
                 continue
             seen.add(address)
-            ip = c.get("ipAddress")
-            try:
-                ip = str(ipaddress.ip_address(ip)) if isinstance(ip, str) else None
-            except ValueError:
-                ip = None
+            extra = extras.get(address) or {}
+            if extra.get("switch") not in (None, self.macs.get(owner)):
+                extra = {}
             out.setdefault(owner, []).append(
-                {"mac": address, "name": self.text(c.get("name"), 64), "ip": ip}
+                {
+                    "mac": address,
+                    "name": self.text(c.get("name"), 64),
+                    "ip": self.address(c.get("ipAddress")),
+                    "port": extra.get("port"),
+                    "vlan": extra.get("vlan"),
+                }
             )
         return out
 
-    def reports(self, overview, devices, clients):
+    def reports(self, overview, devices, clients, extras):
         """Per-AP wireless clients and radios, in the shape the Catalyst 9800 uses.
 
-        The Integration API reports a client's AP, name and address. SSID, radio
-        slot and signal are not in its client list, so they stay unavailable.
+        The Network API reports a client's AP, name and address. SSID, channel and
+        signal come from legacy stat/sta when the console allows it.
         """
         keys = {}
         reports: dict = {}
+        slots: dict = {}
         for row, d in zip(overview, devices, strict=False):
             key = wireless.ap_id(row.get("macAddress"))
             if d["role"] != "ap" or not key:
                 continue
             keys[d["id"]] = key
+            slots[key] = {r["band_ghz"]: i for i, r in enumerate(d["radios"] or [])}
             reports[key] = {
                 "clients": [] if clients is not None else None,
                 "radios": None
@@ -2621,28 +2988,27 @@ class UniFi:
             if address in seen:
                 continue
             seen.add(address)
-            ip = c.get("ipAddress")
-            try:
-                ip = str(ipaddress.ip_address(ip)) if isinstance(ip, str) else None
-            except ValueError:
-                ip = None
+            extra = extras.get(address) or {}
             reports[key]["clients"].append(
                 {
                     "mac": address,
-                    "ssid": None,
-                    "slot": None,
-                    "channel": None,
-                    "rssi": None,
+                    "ssid": extra.get("ssid"),
+                    "slot": slots[key].get(extra.get("band")),
+                    "channel": extra.get("channel"),
+                    "rssi": extra.get("rssi"),
                     "hostname": self.text(c.get("name"), 64),
-                    "ip": ip,
+                    "ip": self.address(c.get("ipAddress")),
                     "mobility": None,
                 }
             )
+        for report in reports.values():
+            names = sorted({c["ssid"] for c in report["clients"] or [] if c["ssid"]})
+            report["ssids"] = names[:64] or None
         return reports
 
     def pick(self, sites, username):
         """Choose UniFi sites by name or internal reference. "all" or "*" reads every site."""
-        wanted = (username or "").strip().lower()
+        wanted = UniFiTarget(username).site.lower()
         if wanted in ("all", "*"):
             return [s for s in sites if isinstance(s.get("id"), str)][:10]
         site = next(
@@ -2659,43 +3025,86 @@ class UniFi:
             sites[0] if len(sites) == 1 and wanted in ("", "-", "default") else None,
         )
         if site is None or not isinstance(site.get("id"), str):
-            raise ValueError("UniFi site not found")
+            raise UniFiProblem(
+                "UniFi site not found. Check the site name, or use default or all."
+            )
         return [site]
 
+    async def info(self, client):
+        """GET /v1/info. Also tells a standalone Network Application apart."""
+        try:
+            data = await self.get(client, "/v1/info")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise UniFiProblem(await self.standalone(client)) from exc
+            if exc.response.status_code in (401, 403, 429):
+                raise UniFiProblem(self.explain(exc.response.status_code)) from exc
+            raise
+        version = self.text((data or {}).get("applicationVersion"), 24)
+        return version if unifi_version(version) else None
+
+    async def standalone(self, client):
+        """A standalone UniFi Network Application serves /integration without UniFi OS."""
+        try:
+            response = await client.get(f"{self.origin(client)}/integration/v1/info")
+            code = (response.json() or {}).get("code")
+        except (httpx.HTTPError, ValueError, AttributeError):
+            code = None
+        if code == "api.forbidden":
+            return "This is a standalone UniFi Network Application, which has no API keys. Use a UniFi OS console or UniFi OS Server."
+        return self.explain(404)
+
     async def collect(self, address: str, username: str, password: str) -> dict:
-        deadline = asyncio.get_running_loop().time() + 22
+        try:
+            return await self.read(address, username, password)
+        except httpx.HTTPStatusError as exc:
+            raise UniFiProblem(self.explain(exc.response.status_code)) from exc
+
+    async def read(self, address, username, password):
+        settings = UniFiTarget(username)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 22
         reads = []
         details: dict = {}
         stats: dict = {}
         budget = self.DETAILED
         skipped = 0
+        limited = False
         broadcasts: list[dict] = []
         complete = True
         clients_failed = False
-        async with self.client(address, password) as client:
+        legacy_seen = False
+        self.macs: dict = {}
+        async with self.client(address, password, settings) as client:
+            version = await self.info(client)
+            modern = unifi_version(version) is None or unifi_version(version) >= (10, 0)
             sites = await self.page(client, "/v1/sites")
             if not sites:
-                raise ValueError("No UniFi sites")
+                raise UniFiProblem("The console reports no UniFi sites.")
             chosen = self.pick(sites, username)
             for site in chosen:
                 root = f"/v1/sites/{site['id']}"
                 overview = await self.page(client, root + "/devices")
-                networks = None
-                with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
-                    async with asyncio.timeout_at(
-                        min(deadline, asyncio.get_running_loop().time() + 4)
-                    ):
-                        networks = wlan_profiles(
-                            await self.page(client, root + "/wifi/broadcasts"),
-                            "unifi",
-                            site.get("name"),
-                        )
+                if overview is None:
+                    raise UniFiProblem(
+                        "The console's device list was not in the documented form."
+                    )
+                networks = wans = None
+                if modern:
+                    with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
+                        async with asyncio.timeout_at(min(deadline, loop.time() + 4)):
+                            networks = wlan_profiles(
+                                await self.page(client, root + "/wifi/broadcasts"),
+                                "unifi",
+                                site.get("name"),
+                            )
+                    with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
+                        async with asyncio.timeout_at(min(deadline, loop.time() + 3)):
+                            wans = await self.optional_page(client, root + "/wans")
                 if networks is None:
                     complete = False
                 else:
                     broadcasts.extend(networks)
-                if overview is None:
-                    raise ValueError("No supported UniFi responses")
                 try:
                     async with asyncio.timeout_at(deadline):
                         for row in overview:
@@ -2712,6 +3121,15 @@ class UniFi:
                             stats[uid] = await self.optional(
                                 client, f"{root}/devices/{uid}/statistics/latest"
                             )
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code != 429:
+                        raise
+                    limited = True
+                    skipped += sum(
+                        isinstance(r.get("id"), str) and r.get("id") not in stats
+                        for r in overview
+                    )
+                    budget = 0
                 except (TimeoutError, httpx.TransportError):
                     skipped += sum(
                         isinstance(r.get("id"), str) and r.get("id") not in stats
@@ -2721,18 +3139,38 @@ class UniFi:
                 try:
                     clients = await self.page(client, root + "/clients")
                 except httpx.HTTPStatusError as exc:
-                    if exc.response.status_code in (401, 403, 429):
+                    if exc.response.status_code == 401:
                         raise
+                    limited = limited or exc.response.status_code == 429
+                    clients = None
+                except UniFiProblem:
                     clients = None
                 if clients is None:
                     clients_failed = True
-                reads.append((site, overview, clients))
+                health = stations = None
+                if loop.time() < deadline - 3:
+                    # 9.0 lists no internalReference. A console's only site is "default".
+                    reference = site.get("internalReference") or (
+                        "default" if len(sites) == 1 else None
+                    )
+                    health = await self.legacy(client, reference, "health")
+                    if health is not None:
+                        stations = await self.legacy(client, reference, "sta")
+                legacy_seen = legacy_seen or health is not None
+                reads.append((site, overview, clients, wans, health, stations))
 
         all_rows: list = []
         devices: list = []
         all_clients: list | None = [] if not clients_failed else None
+        extras: dict = {}
+        links: list = []
         wired = wireless_count_ = 0
-        for site, overview, clients in reads:
+        for site, overview, clients, wans, health, stations in reads:
+            extras.update(self.stations(stations))
+            for link in self.wan(wans, health) or []:
+                if len(reads) > 1:
+                    link["site"] = self.text(site.get("name"))
+                links.append(link)
             per_device: dict = {}
             for c in clients or []:
                 kind = c.get("type")
@@ -2749,7 +3187,14 @@ class UniFi:
                 uid = row.get("id") if isinstance(row.get("id"), str) else None
                 detail, latest = details.get(uid), stats.get(uid)
                 uplink = (latest or {}).get("uplink") or {}
+                self.macs[uid] = wireless.mac(row.get("macAddress"))
                 all_rows.append(row)
+                firmware = row.get("firmwareVersion") or (detail or {}).get(
+                    "firmwareVersion"
+                )
+                updatable = row.get(
+                    "firmwareUpdatable", (detail or {}).get("firmwareUpdatable")
+                )
                 devices.append(
                     {
                         "id": uid,
@@ -2758,12 +3203,10 @@ class UniFi:
                         or self.text(row.get("model")),
                         "model": self.text(row.get("model"), 40),
                         "address": self.text(row.get("ipAddress"), 45),
-                        "role": self.role(row.get("features")),
+                        "role": self.role(row),
                         "state": self.STATES.get(row.get("state"), "other"),
-                        "firmware": self.text(row.get("firmwareVersion"), 40),
-                        "updatable": row.get("firmwareUpdatable")
-                        if isinstance(row.get("firmwareUpdatable"), bool)
-                        else None,
+                        "firmware": self.text(firmware, 40),
+                        "updatable": updatable if isinstance(updatable, bool) else None,
                         "uplink": self.text(
                             ((detail or {}).get("uplink") or {}).get("deviceId"), 40
                         ),
@@ -2784,8 +3227,8 @@ class UniFi:
                     }
                 )
         aps = [d for d in devices if d["role"] == "ap"]
-        reports = self.reports(all_rows, devices, all_clients)
-        wired_by_device = self.wired(devices, all_clients)
+        reports = self.reports(all_rows, devices, all_clients, extras)
+        wired_by_device = self.wired(devices, all_clients, extras)
         missing = []
         if skipped:
             missing.append(f"details for {skipped} devices")
@@ -2793,13 +3236,15 @@ class UniFi:
             missing.append("client list")
         if any(uid not in stats or stats[uid] is None for uid in details):
             missing.append("some device statistics")
-        names = [self.text(s.get("name")) for s, _, _ in reads]
+        if limited:
+            missing.append("console request limit reached")
+        names = [self.text(s.get("name")) for s, *_ in reads]
         label = names[0] if len(names) == 1 else "All sites"
         known = not clients_failed
         sample = {
             "hostname": label,
             "model": "UniFi Network",
-            "release": None,
+            "release": version,
             "ports": None,
             "joined_aps": sum(d["state"] == "online" for d in aps),
             "clients": wireless_count_ if known else None,
@@ -2822,12 +3267,123 @@ class UniFi:
                 "devices": devices,
                 "wired_clients": wired if known else None,
                 "wireless_clients": wireless_count_ if known else None,
+                "version": version,
+                "wan": links[:16] or None,
+                "legacy": legacy_seen,
             },
             "status": "partial" if missing else "online",
         }
         if missing:
             sample["reason"] = "Unavailable: " + ", ".join(missing)
         return sample
+
+    async def identify(self, address, username, password):
+        """Test connection: the key, the site and the console certificate.
+
+        Without a pin, a certificate the worker's CA bundle cannot verify is read
+        once, without sending the key, and its fingerprint is returned to confirm.
+        """
+        settings = UniFiTarget(username)
+        if not settings.pin and self.transport is None:
+            if not permitted(address):
+                raise PermissionError()
+            try:
+                async with self.client(address, password, settings) as client:
+                    response = await client.get("/v1/info")
+                    response.raise_for_status()
+            except httpx.ConnectError as exc:
+                if not untrusted(exc):
+                    raise
+                found = await certificate_fingerprint(address, settings.port)
+                return {
+                    "status": "error",
+                    "reason": "Confirm the console certificate before Stratum sends the API key.",
+                    "fingerprint": found,
+                }
+            except httpx.HTTPStatusError:
+                pass
+        async with self.client(address, password, settings) as client:
+            version = await self.info(client)
+            sites = await self.page(client, "/v1/sites") or []
+            chosen = self.pick(sites, username)
+        return {
+            "model": "UniFi Network",
+            "release": version,
+            "hostname": ", ".join(
+                filter(None, (self.text(s.get("name")) for s in chosen))
+            ),
+            "fingerprint": settings.pin,
+        }
+
+    ACTIONS: ClassVar[dict[str, str]] = {"restart": "RESTART", "poe": "POWER_CYCLE"}
+
+    async def action(self, address, username, password, device_id, kind, port=None):
+        """One documented write: restart a device, or power-cycle one PoE port.
+
+        POST /v1/sites/{siteId}/devices/{deviceId}/actions {"action":"RESTART"} or
+        .../interfaces/ports/{portIdx}/actions {"action":"POWER_CYCLE"}. Nothing else
+        is ever sent. The device's UniFi site is found with GETs first.
+        """
+        uuid = r"[0-9a-fA-F-]{36}"
+        if kind not in self.ACTIONS or not re.fullmatch(uuid, str(device_id)):
+            raise UniFiProblem("Unsupported UniFi action.")
+        if kind == "poe" and (not isinstance(port, int) or not 1 <= port <= 512):
+            raise UniFiProblem("Choose a PoE port to power-cycle.")
+        settings = UniFiTarget(username)
+        try:
+            async with self.client(address, password, settings) as client:
+                path = None
+                for site in self.pick(
+                    await self.page(client, "/v1/sites") or [], username
+                ):
+                    candidate = f"/v1/sites/{site['id']}/devices/{device_id}"
+                    if await self.optional(client, candidate):
+                        path = candidate
+                        break
+                if path is None:
+                    raise UniFiProblem("The console no longer reports this device.")
+                if kind == "poe":
+                    path += f"/interfaces/ports/{port}"
+                try:
+                    response = await client.post(
+                        path + "/actions", json={"action": self.ACTIONS[kind]}
+                    )
+                except PinMismatch as exc:
+                    raise UniFiProblem(
+                        "The console certificate changed. Confirm it in Test connection."
+                    ) from exc
+        except httpx.HTTPStatusError as exc:
+            raise UniFiProblem(self.explain(exc.response.status_code)) from exc
+        if response.status_code == 400 and kind == "poe":
+            raise UniFiProblem(
+                "The console refused the power-cycle. Check that the port delivers PoE."
+            )
+        if response.status_code >= 400:
+            raise UniFiProblem(self.explain(response.status_code))
+        return True
+
+
+async def run_unifi_action(job, transport=None):
+    """Send one approved UniFi action job. Returns {"ok", "reason"} with fixed text only."""
+    try:
+        await asyncio.wait_for(
+            UniFi(transport).action(
+                job["address"],
+                job["username"],
+                job["password"],
+                job["device"],
+                job["kind"],
+                job.get("port"),
+            ),
+            20,
+        )
+        return {"ok": True, "reason": None}
+    except UniFiProblem as exc:
+        return {"ok": False, "reason": exc.reason}
+    except PermissionError:
+        return {"ok": False, "reason": "Outside permitted ranges"}
+    except Exception:  # noqa: BLE001 - never return console text
+        return {"ok": False, "reason": "The console could not be reached."}
 
 
 class UniFiMember:
@@ -2865,6 +3421,8 @@ async def observe(
         if driver is None:
             driver = DRIVERS[platform]()
         result = await asyncio.wait_for(driver.collect(address, *credentials), 25)
+    except UniFiProblem as e:
+        result = {"status": "error", "reason": e.reason}
     except httpx.HTTPStatusError as e:
         result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
     except (TimeoutError, httpx.TimeoutException):

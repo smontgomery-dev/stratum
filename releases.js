@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.6",
+    "date": "2026-12-17",
+    "id": "ed9c06b76ef4",
+    "features": [
+      "Add UniFi consoles with an API key, confirm the console certificate once, and use port 11443 for UniFi OS Server.",
+      "See UniFi WAN links, ISP, latency and speed test results on the console report.",
+      "Administrators can send approved UniFi restart and PoE power-cycle plans to the console when device changes are enabled."
+    ],
+    "fixes": [
+      "UniFi clients now show their switch port and VLAN, and gateways are recognized on every console model.",
+      "Clearer messages when a UniFi key is rejected, the console is too old, or the app is a standalone install without API keys."
+    ]
+  },
+  {
     "version": "2026.12.17.5",
     "date": "2026-12-17",
     "id": "a5a7f335b6bc",

@@ -351,6 +351,8 @@ async def ai_worker():
 
 
 async def main():
+    import unifi_actions  # Approved UniFi restarts and PoE power-cycles.
+
     events.setup("worker")
     init()
     events.emit("system.started")
@@ -358,6 +360,7 @@ async def main():
         alerts.worker(),
         connection_checks.worker(),
         ai_worker(),
+        unifi_actions.worker(),
         *(worker() for _ in range(4)),
     )
 

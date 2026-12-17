@@ -22,8 +22,9 @@ const enroll = (() => {
     aoss:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-S (ProCurve)',protocol:'REST API',example:'access-ps-01',
       requirement:'Enable web-management ssl and rest-interface. An operator account reads status, ports, LLDP and MACs. ARP and config backups need a manager account.'},
     unifi:{vendor:'ubiquiti',name:'Ubiquiti UniFi',os:'UniFi Network',protocol:'Network API',example:'lake-house',
-      requirement:'Use the UniFi console\'s management IP. Create an API key in UniFi Network under Settings, Control Plane, Integrations. '+
-        'Stratum only reads. Enter the UniFi site name, or default for a single-site console.'},
+      requirement:'Use the UniFi OS console\'s management IP (UniFi Network 9.0 or later; 10.0 or later for SSIDs, WAN names and backups). '+
+        'Create an API key in UniFi Network under Settings, Control Plane, Integrations. Enter the UniFi site name, default for a single-site console, or all. '+
+        'Test connection shows the console certificate to confirm. Stratum reads, and only restarts or power-cycles PoE from approved plans when device writes are on.'},
     aos8:{name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
       requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
     c9800:{name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
@@ -44,6 +45,19 @@ const enroll = (() => {
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
   let step=0,busy=false,testing=null,tested=false;
+  // The UniFi site field carries the confirmed certificate pin and a non-default port.
+  const pinText=p=>p.match(/../g).join(':').toUpperCase();
+  function account(data) {
+    delete data.unifi_port;
+    if (!unifi()) return data;
+    const port=Number($('unifi-port').value)||443,pin=$('unifi-pin').dataset.pin;
+    data.username=data.username.split(';')[0].trim()+(pin?';pin='+pin:'')+(port!==443?';port='+port:'');
+    return data;
+  }
+  function showPin(pin) {
+    $('unifi-pin').dataset.pin=pin||'';
+    $('unifi-pin').value=pin?pinText(pin):'';
+  }
 
   function checkState(kind,label) {
     $('connection-test').dataset.state=kind;
@@ -63,13 +77,22 @@ const enroll = (() => {
     const box=$('test-result');
     tested=true;
     box.hidden=false;
-    if (result.status==='error') {
+    if (result.status==='error' && unifi() && result.fingerprint && !$('unifi-pin').dataset.pin) {
+      // First contact with a UniFi console: confirm its self-signed certificate. No API key was sent.
+      checkState('partial','Confirm the console certificate');
+      box.innerHTML=`<p>${e(result.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code>`+
+        `<p>Open https://${e(fields.address.value)}${Number($('unifi-port').value)===443?'':':'+e($('unifi-port').value)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`+
+        '<button type="button" class="primary" id="unifi-trust">Trust this certificate and test again</button>';
+      $('unifi-trust').onclick=()=>{showPin(result.fingerprint);$('test-connection').click()};
+    } else if (result.status==='error') {
       checkState('error','Connection not verified');
       box.textContent=result.reason;
     } else {
       const partial=result.status==='partial';
       checkState(result.status,demo?'Simulated identity':partial?'Connected · Partial identity':'Connection verified');
-      box.innerHTML='<dl>'+[['Model',result.model],['Serial number',result.serial],['Software version',result.release]]
+      if (unifi() && result.fingerprint) showPin(result.fingerprint);
+      box.innerHTML='<dl>'+(unifi()?[['Console',result.hostname],['UniFi Network',result.release],['Certificate',result.fingerprint&&pinText(result.fingerprint)]]:
+        [['Model',result.model],['Serial number',result.serial],['Software version',result.release]])
         .map(([k,v])=>`<div><dt>${k}</dt><dd>${e(v||'Unavailable')}</dd></div>`).join('')+'</dl>';
       if (partial && !demo) box.insertAdjacentHTML('beforeend','<p>The switch returned only part of its identity. Check inventory permissions and platform support.</p>');
     }
@@ -86,7 +109,7 @@ const enroll = (() => {
     testing=request;
     $('enroll-back').disabled=$('save').disabled=true;
     checkState('working',demo?'Loading sample…':'Checking credentials and identity…');
-    const {platform,address,site,username,password}=form('enroll');
+    const {platform,address,site,username,password}=account(form('enroll'));
     try {
       const result=demo?window.demoTest(platform):await api('devices/test-connection',
         {platform,address,site,username,password},AbortSignal.any([request.signal,AbortSignal.timeout(28000)]));
@@ -118,6 +141,8 @@ const enroll = (() => {
     if (key!==platform()) {
       clearTest();
       fields.username.value=fields.password.value='';
+      $('unifi-port').value='443';
+      showPin('');
       mask();
     }
     $('platform').value=key;
@@ -133,6 +158,7 @@ const enroll = (() => {
       </button>`).join('');
     fields.name.placeholder=item.example;
     $('enroll-user-label').textContent=unifi()?'UniFi site':'Read-only username';
+    $('enroll-unifi').hidden=!unifi()||demo;
     $('enroll-secret-label').textContent=unifi()?'API key':'Device password';
     fields.username.placeholder=unifi()?'default':'Monitoring account';
     if (unifi() && !fields.username.value) fields.username.value='default';
@@ -146,6 +172,7 @@ const enroll = (() => {
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push([unifi()?'UniFi site':'Read-only account',fields.username.value]);
+    if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated switch will be available until the page reloads.':
       'Stratum will save the switch and queue its first read-only poll. Remote console access requires a separate grant.';
@@ -206,6 +233,8 @@ const enroll = (() => {
     if (!demo) {
       if (!fields.username.value) return invalid(fields.username,unifi()?'Enter the UniFi site name, or default.':'Enter a read-only monitoring username.');
       if (!fields.password.value) return invalid(fields.password,unifi()?'Enter the UniFi API key.':'Enter the password for this monitoring account.');
+      if (unifi() && fields.username.value.includes(';')) return invalid(fields.username,'Enter only the UniFi site name. Port and certificate have their own fields.');
+      if (unifi() && !(Number($('unifi-port').value)>=1 && Number($('unifi-port').value)<=65535)) return invalid($('unifi-port'),'Enter the console HTTPS port, usually 443.');
     }
     return true;
   }
@@ -225,6 +254,7 @@ const enroll = (() => {
   fields.site.oninput=updateSite;
   wizard.oninput=event=>{
     if (['site','address','username','password'].includes(event.target.name)) clearTest();
+    if (['address'].includes(event.target.name) || event.target.id==='unifi-port') showPin('');
     event.target.removeAttribute('aria-invalid');
     message('enroll-error');
   };
@@ -238,6 +268,7 @@ const enroll = (() => {
   dialog.onclose=()=>{
     clearTest();
     wizard.reset();
+    showPin('');
     fields.password.value='';
     mask();
     $('enroll-summary').replaceChildren();
@@ -250,7 +281,7 @@ const enroll = (() => {
       if (!validate()) return;
       if (!controller()) return show(2);
     }
-    const data=form('enroll'),another=!controller()&&$('enroll-another').checked;
+    const data=account(form('enroll')),another=!controller()&&$('enroll-another').checked;
     lock(true);
     try {
       const result=demo?window.demoEnroll(data,tenant):await api('devices',data);

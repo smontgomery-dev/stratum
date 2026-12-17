@@ -41,7 +41,7 @@ from connector_link import (
     tunnel_client,
     tunnel_mode,
 )
-from drivers import ConnectionMonitor, observe, permitted
+from drivers import ConnectionMonitor, observe, permitted, run_unifi_action
 
 PERIOD = 1.5
 PORT = 443
@@ -59,7 +59,7 @@ SCAN_PORTS = {
 }
 SCAN_WIDTH = 32
 SCAN_SECONDS = 840
-LIMITS = {"poll": 60, "check": 22, "scan": 900}
+LIMITS = {"poll": 60, "check": 22, "scan": 900, "action": 30}
 # Hub replies stay small, except a signed code update (compressed, about 100 KiB).
 MAX_REPLY = 2 * 1024 * 1024
 # A staged release is confirmed after this many exchanges with the hub.
@@ -152,6 +152,9 @@ async def sweep(job):
 
 
 async def perform(kind, job):
+    if kind == "action":
+        # An approved UniFi restart or PoE power-cycle (unifi_actions.py on the hub).
+        return {"id": job["id"], "result": await run_unifi_action(job)}
     if kind == "scan":
         try:
             result = await sweep(job)
@@ -253,7 +256,7 @@ async def channel(
         while True:
             # Two independent slots keep enrollment tests responsive during long polls.
             message = {}
-            for kind in ("poll", "check", "scan"):
+            for kind in ("poll", "check", "scan", "action"):
                 task = pending.get(kind)
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"

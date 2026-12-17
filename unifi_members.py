@@ -254,12 +254,13 @@ def sync(c, console_id, result, stamp, wired=None, due=None):
             )
         run(c, "DELETE FROM wired_reports WHERE device=:d", d=uid)
         if wired is not None:
-            # Encrypted like other wired reports. The API names the switch, not the port.
+            # Encrypted like other wired reports. The Network API names the switch;
+            # the port and VLAN come from legacy stat/sta when the console allows it.
             entries = [
                 {
-                    "port": None,
+                    "port": w.get("port"),
                     "mac": w["mac"],
-                    "vlan": None,
+                    "vlan": w.get("vlan"),
                     "ip": w["ip"],
                     "name": w["name"],
                 }

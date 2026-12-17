@@ -718,6 +718,9 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.innerText('#device-report'),/UniFi console[\s\S]*Devices online\s*5 of 6/);
     assert.equal(await page.locator('#device-report .uports').count(),3);
     assert.match(await page.innerText('#device-report'),/boathouse-ap[\s\S]*Offline/);
+    // WAN health from the console, with the UniFi Network version it reported.
+    assert.match(await page.innerText('#device-report'),/Release\s*10\.1\.89[\s\S]*WAN[\s\S]*Lake Fiber[\s\S]*198\.51\.100\.7/i);
+    await page.locator('#device-report h3',{hasText:'WAN'}).scrollIntoViewIfNeeded();
     await shot('unifi-console');
     await page.keyboard.press('Escape');
     await chooseScope('org','demo');

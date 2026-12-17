@@ -236,10 +236,11 @@ window.demoTerminal=function(term,d) {
         uplink:'u-sw2',uptime:null,cpu_pct:null,memory_pct:null,rx_bps:null,tx_bps:null,ports:null,radios:null,clients:0}
     ];
     const aps=devices.filter(d=>d.role==='ap');
-    return {stamp,status,model:'UniFi Network',hostname:'Lake house',release:null,ports:null,
+    return {stamp,status,model:'UniFi Network',hostname:'Lake house',release:'10.1.89',ports:null,
       joined_aps:aps.filter(d=>d.state==='online').length,clients:26,reason:'Unavailable: some device statistics',
       access_points:aps.map(d=>({id:d.id,name:d.name,address:d.address,joined:d.state==='online'})),
-      unifi:{site:'Lake house',devices,wired_clients:21,wireless_clients:26}};
+      unifi:{site:'Lake house',devices,wired_clients:21,wireless_clients:26,version:'10.1.89',legacy:true,
+        wan:[{name:'WAN',status:'up',ip:'198.51.100.7',isp:'Lake Fiber',latency_ms:11,availability_pct:99.98,internet:'up',down_mbps:940,up_mbps:880},{name:'Internet 2',status:'unknown'}]}};
   }
   function unifiMembers(console) {
     const all = console.latest.unifi?.devices || [];

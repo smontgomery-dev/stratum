@@ -221,7 +221,9 @@ def test_switch_setup_snmpv3_through_live_connector(client, monkeypatch, tmp_pat
                     ("link_down", "Eth1/9", "udp"),
                     ("link_down", "Eth1/7", "snmp"),
                 }
-                assert box.counts["udp"] >= 2 and not box.buffer
+                # The connector clears its buffer after the hub answers.
+                await wait_for(lambda: not box.buffer)
+                assert box.counts["udp"] >= 2
                 # An err-disable line from the switch opens an issue on Monitoring.
                 box.syslog(
                     b"<189>%ETHPORT-2-IF_DOWN_ERROR_DISABLED: Interface Ethernet1/7 is down (Error disabled. Reason:BPDUGuard)",

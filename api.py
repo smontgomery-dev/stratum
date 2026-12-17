@@ -40,6 +40,7 @@ import site_install
 import syslog_intake
 import talkers
 import tenancy as access
+import unifi_actions
 import updates
 import vpc
 import workflows
@@ -405,7 +406,8 @@ def api_schema(user: CurrentUser):
 
 
 class Credentials(BaseModel):
-    username: str = Field(min_length=1, max_length=100)
+    # UniFi consoles add ";pin=<sha256>;port=<n>" after the UniFi site name.
+    username: str = Field(min_length=1, max_length=180)
     password: SecretStr = Field(min_length=1, max_length=512)
 
 
@@ -1801,7 +1803,21 @@ def guard_plan(data: workflows.Intent, user: ScopedUser):
     if not data.approve:
         with engine.connect() as c:
             plan["apply_blocked"] = changeguard.eligibility(c, user, plan)
+        unifi_run = unifi_actions.eligibility(user, plan)
+        if unifi_run is not None:
+            plan["unifi_run"] = unifi_run
     return plan
+
+
+@app.post("/change-plans/{plan_id}/unifi")
+def run_unifi_plan(plan_id: str, user: ScopedUser):
+    """Send an approved UniFi restart or PoE power-cycle through the console's API."""
+    return unifi_actions.start(user, plan_id)
+
+
+@app.get("/change-plans/{plan_id}/unifi")
+def unifi_plan_status(plan_id: str, user: ScopedUser):
+    return unifi_actions.status(user, plan_id)
 
 
 @app.get("/change-plans")
