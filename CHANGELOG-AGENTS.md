@@ -16,18 +16,49 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–042 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
-## 2026-12-17 · Claude · Harden backups, ChangeGuard recovery and paging bounds; handoff
+## 2026-12-17 · Claude · Hand off deployment hardening to Codex
 
-- Branch `claude/deployment-hardening` · base `ba9081f` · includes b9b9088 (security review) · tip is the commit adding this entry.
-- API and data — Restore of connector identity only clears and writes connector-pki and connector-release and rejects `..` members (a tampered backup could previously delete the state volume). Restores of backups older than manifest format 2 fingerprint the key file and refuse a different key. ChangeGuard: a change stuck in `reverting` with no worker for 300 s becomes `uncertain`, keeps its devices reserved, and a retry only re-checks switches. Paging: oversized `offset`, `before` and cursor values return 422 instead of 500. Settings → Cluster renders heartbeat numbers as numbers only. Backups folder is created 0700. stratumctl reads settings with `printenv` (no `eval`) and quotes the install folder in printed ha-setup steps. New test fails if any shipped default (Compose, Helm, k8s.yaml, install.sh, ha_setup.py) turns on device writes.
-- Fix — Restoring a backup can no longer remove files outside the connector identity folders.
-- Fix — A restore refuses a mismatched encryption key for older backups too.
-- Fix — A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.
-- Fix — Out-of-range paging values are rejected cleanly.
-- Migrations — None. Next free 045.
-- Checks — Security subagent: SQLite 160 passed, 8 skipped across app, cluster, device pages, changeguard, delegation, organizations, hardening, updater, deploy, remote guard, unifi api; PostgreSQL 91 passed. Ruff, README mypy, node --check, sh -n passed. Full SQLite and PostgreSQL suites were started on this tip; results go in the next entry if they finish before handoff.
-- Next — See "Next steps for Codex" below.
-- Watch — updater.py restore_identity, system_backup.py, changeguard.py reverting timeout, device_pages.py bounds.
+- Branch `claude/deployment-hardening` · base `29c6d93` (origin/codex/release-candidate, release 2026.12.17.20) · previous tip `63ee6e0` · tip is the commit adding this entry. Not merged into codex/release-candidate or main.
+- API and data — None in this commit. Documentation of the handoff only.
+- Migrations — This branch claims 043 (`ha_nodes`, `ha_events`) and 044 (`samples.status` and dashboard indexes). Next free 045. Check every branch before claiming it.
+- Checks — Final full runs on 63ee6e0 code: SQLite 638 passed, 18 skipped; PostgreSQL 16 649 passed, 7 skipped. Docker HA lab (tests/ha_failover.py) passed freeze, kill and full network isolation of the leader. Ruff, README mypy, node --check and `python release_notes.py --check` passed.
+- Next — Follow "Start here", then pick from "Remaining work".
+- Watch — Files listed under "Files requiring coordination".
+
+### Start here (cold pickup)
+
+```sh
+git fetch origin
+git switch -c codex/<your-branch> origin/claude/deployment-hardening   # or merge it into codex/release-candidate
+git config --local core.hooksPath .githooks
+python handoff.py --since 29c6d93        # changes on this branch since the Codex base
+git log --oneline 29c6d93..HEAD          # 2754105 perf, 2bff990 deploy, ba9081f cluster/HA, b9b9088 security, 63ee6e0 log
+```
+
+Read, in order: this entry, the three Claude entries below it (performance and deployment, cluster health, security), docs/ha.md (partitions, cluster health, single points of failure), docs/fleet.md (sizing, retention, sustained load) and README "Upgrading" for the new `./stratumctl` commands.
+
+Run the checks the same way (Python 3.12, repository root, `pip install -r requirements-dev.txt`):
+
+```sh
+python -m pytest -q                                   # SQLite, about 5 minutes
+STRATUM_TEST_POSTGRES=1 python -m pytest -q           # needs pgserver 0.1.4 (see README), isolated clusters only
+STRATUM_TEST_POSTGRES=1 python -m pytest -q test_cluster.py test_ha.py   # HA partition, failback and fencing
+STRATUM_TEST_POSTGRES=1 STRATUM_FLEET_TEST=1 STRATUM_FLEET_SUSTAINED=1 python -m pytest -q -s test_fleet.py::test_fleet_sustained
+ruff check .
+mypy --ignore-missing-imports --check-untyped-defs <file list from README>
+node --check settings.js
+python release_notes.py --check
+# Docker HA lab, disposable project only (the GitHub workflow "failover" job runs the same):
+COMPOSE_FILE=compose.ha-test.yaml STRATUM_HA_LAB=1 ... docker compose up -d --build --wait && python3 tests/ha_failover.py
+```
+
+The Docker lab needs the environment values that `.github/workflows/release-candidate.yml` sets for the failover job (generated POSTGRES_PASSWORD, DATABASE_URL, STRATUM_KEY, HA_NODE_A/B, HA_BIND, CONNECTOR_HOST, MANAGEMENT_CIDRS). Never point tests or the lab at a real deployment or real switches.
+
+What this branch added, in one line each:
+- `GET /inventory/devices` paged, filtered device summaries (device_pages.py); bounded `/audit` and `/wired`; faster activity, talkers, overview; `STRATUM_SAMPLE_DAYS` retention with batched pruning (poll.py).
+- `./stratumctl install | doctor | upgrade | backup [list|verify|prune|schedule] | restore | ha-setup`; system_backup.py runs in the updater image; restores require an exact migration match unless `--with-code`.
+- Settings → Cluster and `GET /system/cluster` (cluster.py); heartbeats and role-change history (migration 043); events 1900–1905 to the System log and log forwarding; supervisor stand-down on renewal timeout; refusal of read-only replicas; libpq multi-host URLs work.
+- Security fixes: contained identity restore, key check for older backups, ChangeGuard `reverting` timeout to `uncertain`, paging bounds, Cluster page escaping, no `eval` in stratumctl, test that shipped defaults keep device writes off, test that every imported module is in the API image.
 
 ### Next steps for Codex
 
@@ -51,6 +82,19 @@ This is the shared change log for every agent working on Stratum (Claude threads
 **Known limitations** — Real image builds of the updater/backup service and real Docker upgrade rollback untested; Docker builds here needed a local CA workaround outside the repo. No real WAN, real switches or sustained multi-day growth measured. Doctor fails on a world-readable .env (existing installs must `chmod 600 .env`).
 
 **Files requiring coordination** — ha.py, cluster.py, db.py fence, poll.py `main()` task list, api.py (inventory, audit, wired, system routes), device_pages.py, settings.js tab list, events.py catalog with docs/logging.md, stratumctl, install.sh, updater.py, system_backup.py, Dockerfile COPY lists (test_deploy checks imports), compose*.yaml, migrations 043–044.
+
+## 2026-12-17 · Claude · Harden backups, ChangeGuard recovery and paging bounds; handoff
+
+- Branch `claude/deployment-hardening` · base `ba9081f` · includes b9b9088 (security review) · tip is the commit adding this entry.
+- API and data — Restore of connector identity only clears and writes connector-pki and connector-release and rejects `..` members (a tampered backup could previously delete the state volume). Restores of backups older than manifest format 2 fingerprint the key file and refuse a different key. ChangeGuard: a change stuck in `reverting` with no worker for 300 s becomes `uncertain`, keeps its devices reserved, and a retry only re-checks switches. Paging: oversized `offset`, `before` and cursor values return 422 instead of 500. Settings → Cluster renders heartbeat numbers as numbers only. Backups folder is created 0700. stratumctl reads settings with `printenv` (no `eval`) and quotes the install folder in printed ha-setup steps. New test fails if any shipped default (Compose, Helm, k8s.yaml, install.sh, ha_setup.py) turns on device writes.
+- Fix — Restoring a backup can no longer remove files outside the connector identity folders.
+- Fix — A restore refuses a mismatched encryption key for older backups too.
+- Fix — A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.
+- Fix — Out-of-range paging values are rejected cleanly.
+- Migrations — None. Next free 045.
+- Checks — Security subagent: SQLite 160 passed, 8 skipped across app, cluster, device pages, changeguard, delegation, organizations, hardening, updater, deploy, remote guard, unifi api; PostgreSQL 91 passed. Ruff, README mypy, node --check, sh -n passed. Full suites on this code: SQLite 638 passed, 18 skipped; PostgreSQL 16 649 passed, 7 skipped.
+- Next — See "Next steps for Codex" in the entry above.
+- Watch — updater.py restore_identity, system_backup.py, changeguard.py reverting timeout, device_pages.py bounds.
 
 ## 2026-12-17 · Claude · Show cluster health and alert on failover, replication and degraded service
 
