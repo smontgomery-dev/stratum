@@ -15,3 +15,7 @@ dist/Stratum-Site-Connector-x64.msi
 .env.next
 guard-grants.json
 dist/connector-*/
+ha-secrets/
+node-a.env
+node-b.env
+edge.env

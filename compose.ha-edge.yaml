@@ -1,0 +1,29 @@
+# Optional independent host for private networks. See docs/ha.md.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stratum
+      POSTGRES_USER: stratum
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Use the generated edge file}
+    ports: ["${HA_BIND:?Set the private database IP}:5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "stratum", "-d", "stratum"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  edge:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HA_NODE_A: ${HA_NODE_A:?Set the first application address}
+      HA_NODE_B: ${HA_NODE_B:?Set the second application address}
+    volumes: ["./ha-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    ports: ["127.0.0.1:8000:8000", "443:8443"]
+volumes:
+  pgdata: {}

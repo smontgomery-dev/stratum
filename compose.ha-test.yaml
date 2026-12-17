@@ -1,0 +1,25 @@
+# CI only. Private Docker network, disposable fixtures, no real site traffic.
+name: stratum-ha-test
+services:
+  db:
+    extends: {file: compose.ha-edge.yaml, service: db}
+    ports: !reset []
+  edge:
+    extends: {file: compose.ha-edge.yaml, service: edge}
+    ports: !override ["127.0.0.1:18080:8000", "127.0.0.1:18443:8443"]
+  node-a:
+    extends: {file: compose.ha.yaml, service: node}
+    restart: "no"
+    ports: !reset []
+    environment: {STRATUM_HA_NODE: node-a}
+    depends_on:
+      db: {condition: service_healthy}
+  node-b:
+    extends: {file: compose.ha.yaml, service: node}
+    restart: "no"
+    ports: !reset []
+    environment: {STRATUM_HA_NODE: node-b}
+    depends_on:
+      db: {condition: service_healthy}
+volumes:
+  pgdata: {}

@@ -14,7 +14,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–041 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes). Next free 042. Check every branch before claiming the next one.
+- Migration numbers in use: 001–042 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination). Next free 043. Check every branch before claiming the next one.
+
+## 2026-12-17 · Codex · Add automatic failover for two Docker application hosts
+
+- Branch `codex/release-candidate` · base `a8fa6e0` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Add automatic failover for two Docker application hosts" -- CHANGELOG-AGENTS.md`).
+- API and data — See docs/ha.md and ha_setup.py. Opt-in active and standby application pair coordinated by independent PostgreSQL. Shared encrypted connector identity and database transaction fencing. No new device commands.
+- Feature — Two Docker hosts can take turns serving the same console and remote connectors automatically after a host outage.
+- Migrations — 042 adds HA lease and identity records. Next free 043.
+- Checks — Compose rendered all three HA manifests. Four isolated PostgreSQL coordination tests passed plus SQLite defaults and generated-file isolation. Ruff and README mypy passed. GitHub job failover on push runs a frozen leader, rejoin and abrupt termination with session and certificate checks. Full results pending on push. No live switches or existing deployment touched.
+- Next — Use a single writable PostgreSQL endpoint outside both application hosts. Never run standalone workers against the same HA database.
 
 ## 2026-12-17 · Codex · Reduce large inventory refresh transfers
 

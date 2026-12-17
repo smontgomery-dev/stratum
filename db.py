@@ -40,6 +40,26 @@ def run(c, q, **kw):
     return c.execute(text(q), kw)
 
 
+def fence(connection, token):
+    # Lock the epoch for this transaction only. Renewals update the separate
+    # lease row, while a takeover must wait for existing transactions to drain.
+    if not run(
+        connection,
+        """SELECT e.id FROM ha_epoch e JOIN ha_lease l ON e.id=l.id
+            WHERE e.id=1 AND e.holder=:k AND l.holder=:k
+            AND l.expires>EXTRACT(EPOCH FROM clock_timestamp()) FOR SHARE OF e""",
+        k=token,
+    ).first():
+        raise RuntimeError("HA leadership expired")
+
+
+if os.getenv("STRATUM_HA_TOKEN"):
+
+    @event.listens_for(engine, "begin")
+    def require_leader(connection):
+        fence(connection, os.environ["STRATUM_HA_TOKEN"])
+
+
 def installation_key():
     key = os.getenv("STRATUM_KEY") or (root / "key").read_text().strip()
     return key.encode()
@@ -80,6 +100,11 @@ def init():
                 if sql.strip():
                     run(c, sql)
             run(c, "INSERT INTO migrations VALUES(:v)", v=f.name)
+        if (
+            not os.getenv("STRATUM_HA_NODE")
+            and run(c, "SELECT 1 FROM ha_epoch WHERE identity_data IS NOT NULL").first()
+        ):
+            raise RuntimeError("This database belongs to an HA deployment")
         if not os.getenv("STRATUM_KEY") and not (root / "key").exists():
             if run(c, "SELECT id FROM devices LIMIT 1").first():
                 raise RuntimeError("Restore encryption key")

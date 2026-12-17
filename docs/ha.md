@@ -1,0 +1,50 @@
+# Two-host failover with Docker Compose
+
+This optional deployment runs one active application stack and one standby. Both hosts use the same PostgreSQL writer, vault key, connector DNS name and Stratum release. No floating IP or shared filesystem is required. Monitoring stays on, device writes stay off. Keep ChangeGuard, the updater and unrelated standalone workers off this database.
+
+## What must survive a host outage
+
+Use an independent PostgreSQL writer and a TCP load balancer. If either is unavailable, the pair cannot provide service. For end-to-end redundancy use an independently managed HA PostgreSQL writer with split-brain protection and a redundant load balancer. Connect directly to PostgreSQL with TLS verification on untrusted networks.
+
+The included **edge** preset runs PostgreSQL and HAProxy together on a third independent Linux machine. It tolerates losing either application host. The edge remains a single point of failure. This preset requires a trusted private network or encrypted private VPN between all three hosts. Console and PostgreSQL traffic inside the preset use the private network. Do not expose those ports to the internet. Only site connections to TCP 443 are published externally. Host firewalls must limit access to the published ports, including Docker forwarding rules.
+
+## Fresh installation
+
+Use the same private checkout on all hosts, Docker Compose v2.40 or later and no previous .env. Pick two private application addresses and one independent edge address. On one trusted machine run this once with Python 3 and your own values.
+
+```sh
+python3 ha_setup.py --edge 10.80.0.10 --node-a 10.80.0.11 --node-b 10.80.0.12 --host stratum.mydomain.com --networks 10.40.0.0/16
+```
+
+Protect and back up the generated ha-secrets directory. Securely copy **only** each machine's file (edge.env, node-a.env or node-b.env) into its checkout as `.env` with mode 0600. Never commit or paste these files into chat. The edge receives no vault key. Keep the same credentials for upgrades. The generator refuses to overwrite existing files.
+
+Start the edge first, then run the same command on both application machines.
+
+```sh
+docker compose up -d --build --wait
+```
+
+1. Point the shared connector hostname at the edge. Allow sites to reach edge TCP 443. Allow the two app hosts to reach edge TCP 5432. Allow only the edge to reach application TCP 8000, 8443 and 8090. Both app hosts need matching routes, management access and trust files.
+2. On either application host create an administrator once with `docker compose exec node python db.py admin admin`. The login is stored in the shared database.
+3. Use `ssh -L 8000:127.0.0.1:8000 user@10.80.0.10` and open http://127.0.0.1:8000. For a team, put an HTTPS proxy in front of the edge's loopback console on a separate address, set STRATUM_PUBLIC_URL on both nodes and configure trusted proxies for your topology. The shared connector listener owns port 443 on the edge. TCP pass-through preserves mutual TLS.
+4. Enroll sites from the console with the shared connector address. Both hosts must use the same name. Site agents connect outbound and retry after loss of the connection. An open SSH console or in-progress request can drop on failover. Check the action's outcome before retrying.
+
+## Existing installation
+
+A fresh deployment cannot see the database or identity volumes on your existing Docker host. Do not point a new empty installation at existing connectors. Before migrating, back up PostgreSQL, the original vault key and state, and verify a restore separately. Drain outstanding changes. Stop the old services and restore the database to the independent writer. Use the original STRATUM_KEY and CONNECTOR_HOST on both nodes and set DATABASE_URL to the same restored database. Do not run two independent writable copies.
+
+For the fleet preset with its built-in CA, copy the stopped data volume securely to a private staging directory on the first host, readable by UID 10001. It must contain key, connector-pki and connector-release including signing.key. Before starting either node, import once from that directory.
+
+```sh
+docker compose run --rm -v /absolute/path/to/staged-state:/original:ro node python ha.py --import-identity
+```
+
+A missing key, partial identity or different installation key stops import. Retain a protected backup and secure the staging copy. Operator-supplied certificates, Cloudflare Tunnel mode and live conversion from SQLite are outside this preset. Keep your current installation until those migrations have been rehearsed. Back up the shared PostgreSQL database and vault key together after import.
+
+## Operation and recovery
+
+Each node exposes `/live` and `/ready` on private port 8090. Both should answer /live. Only the active stack returns HTTP 200 for /ready. Inspect either host locally with `docker compose exec node python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8090/live').read().decode())"`. For an existing load balancer check /ready every second on 8090 and forward to 8000 for HTTP and 8443 for raw TLS. Close sessions to a failed backend.
+
+PostgreSQL time governs the 15-second lease. The supervisor checks it every two seconds. It drains or stops the local API, worker and hub on failure. A promotion changes the transaction token, waits for old database transactions to drain and restores the encrypted connector CA, server certificate and signing key to memory-backed storage. The worker and hub are ready only after startup probes. Expect a short interruption for lease expiry, service startup and connector retries. The returning host remains on standby. The lease does not guarantee exactly-once delivery of external notifications.
+
+Exercise failover on a staging pair by stopping the active node with `docker compose stop node`. Check /ready on the other node, sign in through the edge, confirm inventory and connector recovery, then restart the stopped node with `docker compose up -d --wait`. Test recovery before onboarding sites. Take both hosts offline for schema upgrades unless compatibility is verified. Apply one release to both nodes. Keep the fleet's polling settings in sync and check storage and backlog as described in [fleet sizing](fleet.md).

@@ -2,6 +2,8 @@
 
 # Stratum
 
+For automatic takeover between two Docker application hosts, see [high availability and failover](docs/ha.md). The pair needs a shared PostgreSQL writer and an independent network endpoint.
+
 For a fresh multi-site installation, see the [one-line Docker fleet deployment](docs/fleet.md) with bundled PostgreSQL, outbound connectors, polling controls and a 120-site load check.
 
 Development preview with monitoring-only defaults for switches and Cisco Catalyst 9800 wireless controllers across organizations and sites. No default accounts or simulated production inventory. See [administration and device onboarding](docs/administration.md), [status](FEATURE_STATUS.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [original scope](REQUIREMENTS.md).

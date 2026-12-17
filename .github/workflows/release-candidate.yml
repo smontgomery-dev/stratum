@@ -81,3 +81,32 @@ jobs:
         run: docker compose ps -a && docker compose logs --tail 15 bootstrap db api worker hub
       - if: always()
         run: docker compose down
+
+  failover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: compose.ha-test.yaml
+      STRATUM_HA_NODE: lab
+      HA_NODE_A: node-a
+      HA_NODE_B: node-b
+      HA_BIND: 127.0.0.1
+      MANAGEMENT_CIDRS: 192.0.2.0/24
+      CONNECTOR_HOST: hub.example.invalid
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Provision an isolated application pair
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgresql+psycopg://stratum:$password@db:5432/stratum" >> "$GITHUB_ENV"
+          echo "STRATUM_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> "$GITHUB_ENV"
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Suspend the leader, rejoin, then kill the new leader
+        run: python3 tests/ha_failover.py
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --tail 25 edge node-a node-b
+      - if: always()
+        run: docker compose down

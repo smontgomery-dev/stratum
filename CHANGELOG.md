@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.19 · 2026-12-17 · `3881f90309bb`
+
+### Features and improvements
+
+- Two Docker hosts can take turns serving the same console and remote connectors automatically after a host outage.
+
 ## 2026.12.17.18 · 2026-12-17 · `f20f978a500f`
 
 ### Features and improvements

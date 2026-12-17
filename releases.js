@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.19",
+    "date": "2026-12-17",
+    "id": "3881f90309bb",
+    "features": [
+      "Two Docker hosts can take turns serving the same console and remote connectors automatically after a host outage."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.18",
     "date": "2026-12-17",
     "id": "f20f978a500f",

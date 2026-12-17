@@ -1,0 +1,43 @@
+# Run on each of the two application hosts with its own generated --env-file.
+services:
+  node:
+    build: .
+    restart: unless-stopped
+    command: ["python", "ha.py"]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /state:uid=10001,gid=10001,mode=0700
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    ports:
+      - "${HA_BIND:?Set HA_BIND to this host's private IP}:8000:8000"
+      - "${HA_BIND}:8443:8443"
+      - "${HA_BIND}:8090:8090"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the shared PostgreSQL URL}
+      STRATUM_KEY: ${STRATUM_KEY:?Set the shared installation key}
+      STRATUM_HA_NODE: ${STRATUM_HA_NODE:?Set a unique node name}
+      MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:?Set management ranges}
+      CONNECTOR_HOST: ${CONNECTOR_HOST:?Set the shared connector DNS name}
+      STRATUM_PUBLIC_URL: ${STRATUM_PUBLIC_URL:-}
+      STRATUM_TRUSTED_PROXIES: ${STRATUM_TRUSTED_PROXIES:-}
+      STRATUM_SITE_POLLS: ${STRATUM_SITE_POLLS:-3}
+      STRATUM_POLL_CONCURRENCY: ${STRATUM_POLL_CONCURRENCY:-12}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ALERT_ROUTES: ${STRATUM_ALERT_ROUTES:-}
+      STRATUM_LOG_LEVEL: ${STRATUM_LOG_LEVEL:-info}
+      STRATUM_LOG_FORMAT: json
+      INTERVAL: ${INTERVAL:-120}
+      COLLECTOR: ${COLLECTOR:-local}
+      DEVICE_KNOWN_HOSTS: /trust/known_hosts
+      LOCAL_HTTP: ${LOCAL_HTTP:-1}
+      PGCONNECT_TIMEOUT: "4"
+      PGOPTIONS: "-c idle_in_transaction_session_timeout=10000 -c statement_timeout=15000"
+    volumes: ["./trust:/trust:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/live',timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12

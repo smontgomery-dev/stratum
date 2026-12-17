@@ -359,6 +359,16 @@ async def ai_worker():
         await asyncio.sleep(60)
 
 
+async def heartbeat():
+    if os.getenv("STRATUM_HA_TOKEN"):
+        from pathlib import Path
+
+        pulse = Path("/tmp/stratum-poll-pulse")
+        while True:
+            pulse.touch()
+            await asyncio.sleep(2)
+
+
 async def main():
     import unifi_actions  # Approved UniFi restarts and PoE power-cycles.
 
@@ -366,6 +376,7 @@ async def main():
     events.setup("worker")
     events.emit("system.started")
     await asyncio.gather(
+        heartbeat(),
         alerts.worker(),
         connection_checks.worker(),
         ai_worker(),
