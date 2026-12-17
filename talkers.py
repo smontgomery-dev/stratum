@@ -203,18 +203,31 @@ def top(c, user, *, site="", hours=1, limit=25):
     where = """FROM talker_usage u JOIN devices d ON d.id=u.device
         WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)
         AND u.stamp>=:cut"""
-    totals = run(
-        c,
-        f"SELECT COALESCE(SUM(u.rx),0),COALESCE(SUM(u.tx),0),COUNT(DISTINCT u.client),COUNT(DISTINCT u.device) {where}",
-        **scope,
-    ).first()
+    # One pass over the window: per-client sums, with the totals read from them.
     ranked = run(
         c,
-        f"""SELECT u.client,SUM(u.rx) AS rx,SUM(u.tx) AS tx,MAX(u.stamp) AS last {where}
-        GROUP BY u.client ORDER BY SUM(u.rx)+SUM(u.tx) DESC LIMIT :limit""",
+        f"""WITH per AS (SELECT u.client,SUM(u.rx) AS rx,SUM(u.tx) AS tx,MAX(u.stamp) AS last
+        {where} GROUP BY u.client)
+        SELECT client,rx,tx,last,(SELECT COUNT(*) FROM per) AS clients,
+        (SELECT COALESCE(SUM(rx),0) FROM per) AS all_rx,
+        (SELECT COALESCE(SUM(tx),0) FROM per) AS all_tx
+        FROM per ORDER BY rx+tx DESC LIMIT :limit""",
         limit=limit,
         **scope,
     ).all()
+    # Reporting devices by index probes, not a second scan of the window.
+    reporting = run(
+        c,
+        """SELECT COUNT(*) FROM devices d WHERE d.tenant=:tenant
+        AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)
+        AND EXISTS(SELECT 1 FROM talker_usage u WHERE u.device=d.id AND u.stamp>=:cut)""",
+        **scope,
+    ).scalar()
+    totals = (
+        (int(ranked[0].all_rx), int(ranked[0].all_tx), ranked[0].clients)
+        if ranked
+        else (0, 0, 0)
+    )
     cipher = vault()
     admin = user["role"] == "admin"
     fresh = 2 * interval() + 60
@@ -252,5 +265,5 @@ def top(c, user, *, site="", hours=1, limit=25):
         "clients": clients,
         "total": {"rx": int(totals[0]), "tx": int(totals[1])},
         "client_count": totals[2],
-        "reporting_devices": totals[3],
+        "reporting_devices": reporting,
     }
