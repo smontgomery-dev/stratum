@@ -16,9 +16,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 def generate(folder: Path, host: str, count: int = 1):
     if (
         not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}", host)
-        or not 1 <= count <= 64
+        or not 1 <= count <= 128
     ):
-        raise ValueError("Supply a DNS name and 1 to 64 connectors.")
+        raise ValueError("Supply a DNS name and 1 to 128 connectors.")
     folder.mkdir(mode=0o700, exist_ok=False)
     start = datetime.now(UTC) - timedelta(minutes=1)
     ca_key = ec.generate_private_key(ec.SECP256R1())

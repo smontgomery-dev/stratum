@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.17 · 2026-12-17 · `c446a6373a96`
+
+### Features and improvements
+
+- The connector lab can generate identities for up to 128 sites.
+
 ## 2026.12.17.16 · 2026-12-17 · `b876cd0d6026`
 
 ### Features and improvements

@@ -28,8 +28,7 @@ def sample():
     }
 
 
-def exercise():
-    import connector_hub as hub
+def seed():
     import db
     import poll
 
@@ -65,6 +64,14 @@ def exercise():
         )
         db.run(c, "ANALYZE devices")
     assert poll.claim() is None
+    return sites, count
+
+
+def exercise():
+    import connector_hub as hub
+    import db
+
+    sites, count = seed()
     report = sample()
     latencies = []
 

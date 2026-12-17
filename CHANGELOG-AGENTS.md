@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–041 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes). Next free 042. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Exercise 120 concurrent outbound connector sessions
+
+- Branch `codex/release-candidate` · base `197d7ba` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Exercise 120 concurrent outbound connector sessions" -- CHANGELOG-AGENTS.md`).
+- API and data — Opt-in loopback test with individual client keys and simulated 48-port observations. No device-facing changes or new credentials for real sites.
+- Feature — The connector lab can generate identities for up to 128 sites.
+- Migrations — None. Next free 042.
+- Checks — Passed loopback mutual TLS with 120 authenticated connectors. 3,000 distinct 48-port switch observations in 43.16s at a simulated 2s device delay. No duplicates and no disconnected sites at completion. Ruff passed. GitHub 50058998728 on 197d7ba passed Docker startup, 84.0 reports/s in the isolated PostgreSQL burst, 3,000 retained across container recreation and all three image builds. Windows build and upgrade passed (50058998659). See docs/fleet.md. Real WAN, sustained load, actual switches and tenant SSO remain untested.
+- Next — Keep the actual deployment inside the private network until site-level pilots pass.
+
 ## 2026-12-17 · Codex · Scale Docker polling for 120 outbound sites
 
 - Branch `codex/release-candidate` · base `0e7e725` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Scale Docker polling for 120 outbound sites" -- CHANGELOG-AGENTS.md`).

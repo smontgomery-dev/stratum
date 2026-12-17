@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.17",
+    "date": "2026-12-17",
+    "id": "c446a6373a96",
+    "features": [
+      "The connector lab can generate identities for up to 128 sites."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.16",
     "date": "2026-12-17",
     "id": "b876cd0d6026",

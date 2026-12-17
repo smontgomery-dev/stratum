@@ -173,3 +173,92 @@ def test_capacity(client):
     with db.engine.begin() as c:
         db.run(c, "UPDATE devices SET due=:t WHERE lease IS NULL", t=db.now() - 90)
     assert poll.capacity()["oldest_overdue_seconds"] >= 90
+
+
+@pytest.mark.skipif(
+    os.getenv("STRATUM_FLEET_TLS_TEST") != "1"
+    or os.getenv("STRATUM_TEST_POSTGRES") != "1",
+    reason="explicit isolated PostgreSQL and loopback TLS exercise",
+)
+def test_fleet_tls(client, tmp_path, monkeypatch):
+    """Run real sessions on loopback, substituting only the switch API."""
+    import time
+    from collections import Counter
+
+    import connector_lab
+
+    host = "127.0.0.1"
+    root = tmp_path / "pki"
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.0.0/16")
+    monkeypatch.setenv("STRATUM_SITE_POLLS", "3")
+    monkeypatch.setenv("CONNECTOR_UPDATES", "0")
+    monkeypatch.setenv("CONNECTOR_INTAKE", "")
+    monkeypatch.setenv("INTERVAL", "1800")
+    monkeypatch.setenv("CONNECTOR_TRANSPORT", "tls")
+    sites, count = runpy.run_path("tests/fleet_load.py")["seed"]()
+    connector_lab.generate(root, host, sites)
+    folders = []
+    with db.engine.begin() as c:
+        for s in range(1, sites + 1):
+            folder = root / ("site" if s == 1 else f"site-{s}")
+            code = f"lab-only-{s}"
+            (folder / "pairing-code").write_text(code, encoding="ascii")
+            db.run(
+                c,
+                "UPDATE site_connectors SET session_id=NULL, code_hash=:h WHERE id=:i",
+                h=connectors.digest(code),
+                i=f"lab-{s}",
+            )
+            folders.append(folder)
+
+    observations = Counter()
+
+    async def observe(platform, address, account, routing):
+        observations[address] += 1
+        await asyncio.sleep(2)
+        return sample()
+
+    monkeypatch.setattr(connector, "observe", observe)
+
+    async def exercise():
+        async with hub.listener(host, 0, root / "hub") as server:
+            port = server.sockets[0].getsockname()[1]
+            agents = []
+            start = time.perf_counter()
+            try:
+                for folder in folders:
+                    agents.append(
+                        asyncio.create_task(connector.run(host, folder, port=port))
+                    )
+                    await asyncio.sleep(0.01)
+                async with asyncio.timeout(150):
+                    while True:
+                        await asyncio.sleep(1)
+                        for agent in agents:
+                            if agent.done():
+                                agent.result()
+                                pytest.fail("Connector stopped")
+                        status = await asyncio.to_thread(poll.capacity)
+                        if status["in_flight"] == status["queued"] == 0:
+                            break
+                elapsed = time.perf_counter() - start
+                assert status["remote_sites"] == sites
+                assert status["disconnected_sites"] == 0
+                assert len(observations) == sites * count
+                assert set(observations.values()) == {1}
+                with db.engine.connect() as c:
+                    assert (
+                        db.run(c, "SELECT count(DISTINCT device) FROM samples").scalar()
+                        == sites * count
+                    )
+                    for row in db.run(c, "SELECT latest FROM devices"):
+                        assert json.loads(row.latest)["status"] == "online"
+                print(
+                    f"Fleet TLS: {len(agents)} sessions, {len(observations)} samples in {elapsed:.2f}s"
+                )
+            finally:
+                for agent in agents:
+                    agent.cancel()
+                await asyncio.gather(*agents, return_exceptions=True)
+
+    asyncio.run(exercise())
