@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.30 · 2026-12-17 · `71471d6d302a`
+
+### Features and improvements
+
+- Set up redundant PostgreSQL and a floating console and connector address across three Docker hosts.
+
 ## 2026.12.17.29 · 2026-12-17 · `35672e4fa2ce`
 
 ### Features and improvements

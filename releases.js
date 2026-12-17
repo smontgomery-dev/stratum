@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.30",
+    "date": "2026-12-17",
+    "id": "71471d6d302a",
+    "features": [
+      "Set up redundant PostgreSQL and a floating console and connector address across three Docker hosts."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.29",
     "date": "2026-12-17",
     "id": "35672e4fa2ce",

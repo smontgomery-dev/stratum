@@ -48,6 +48,9 @@ Usage: ./stratumctl COMMAND
                          --with-code also moves the code back to the backup's release
   ha-setup [--edge IP --node-a IP --node-b IP --host NAME --networks CIDRS]
                          Generate settings for two-host failover (docs/ha.md)
+  ha-init --nodes A,B,C --vip IP/PREFIX --host NAME --networks CIDRS [--vrid ID]
+                         Create three private bundles for a new redundant cluster
+  ha-start               Start this host with its assigned bundle
   admin [NAME]           Create or reset a platform administrator (default admin)
   status                 Show services and run the post-update health check
   move-database          Copy all data to an external PostgreSQL database and switch to it
@@ -968,7 +971,42 @@ Copy each file over a secure channel such as scp. Never commit it or paste it in
 NEXT
 }
 
+ha_init() {
+    [ ! -e ha-secrets ] || fail "Keep the existing ha-secrets bundles. Do not regenerate them."
+    image=$(docker build -q -f Dockerfile.updater .) || fail "Cannot build the offline generator"
+    docker run --rm --network none --user "$(id -u):$(id -g)" -v "$(pwd):/work" -w /work \
+        "$image" python redundancy.py "$@"
+}
+
+ha_start() {
+    [ "$(compose_files)" = compose.redundant.yaml ] && [ -s cluster-ca.pem ] ||
+        fail "Install this host's .env and cluster-ca.pem in a fresh checkout first"
+    [ "$(uname -s)" = Linux ] || fail "Use Linux Docker Engine with host networking"
+    address=$(setting HA_BIND)
+    ip -o -4 addr show | awk '{split($4,a,"/");print a[1]}' | grep -Fxq "$address" ||
+        fail "This host does not own its assigned address. Check the bundle."
+    chmod 600 .env
+    docker compose config -q || fail "Invalid bundle or Compose version"
+    docker compose build database
+    docker compose up -d --build --wait --wait-timeout 420 ||
+        fail "Start all three hosts. Check docker compose ps and the database logs before retrying."
+    say "Host started. Check Settings > Cluster after all three hosts are up."
+}
+
+if [ "$(compose_files)" = compose.redundant.yaml ]; then
+    case ${1:-help} in
+        upgrade|restore|move-database|install|set-profile)
+            fail "Use the redundant cluster maintenance procedure in docs/ha.md. Single-host changes are disabled." ;;
+    esac
+    if [ "$(setting STRATUM_HA_NODE)" = node-c ]; then
+        case ${1:-help} in
+            admin|status|backup|reset-mfa) fail "Run this command on application host A or B" ;;
+        esac
+    fi
+fi
 case ${1:-help} in
+    ha-init) shift; ha_init "$@" ;;
+    ha-start) ha_start ;;
     install) shift; exec sh ./install.sh --dir "$(pwd)" "$@" ;;
     doctor) doctor ;;
     upgrade) shift; upgrade "$@" ;;

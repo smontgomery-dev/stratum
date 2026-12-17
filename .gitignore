@@ -16,6 +16,7 @@ dist/Stratum-Site-Connector-x64.msi
 guard-grants.json
 dist/connector-*/
 ha-secrets/
+cluster-ca.pem
 node-a.env
 node-b.env
 edge.env
