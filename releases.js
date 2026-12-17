@@ -1,5 +1,32 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.32",
+    "date": "2026-12-17",
+    "id": "eb4ee0b79c67",
+    "features": [
+      "Set up high availability across routed networks with two Docker hosts and a small voting VM. No floating address is required."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.17.31",
+    "date": "2026-12-17",
+    "id": "f109dc1a49d5",
+    "features": [
+      "Open Settings → HA setup to validate the three hosts, review roles and copy setup commands."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.17.30",
+    "date": "2026-12-17",
+    "id": "71471d6d302a",
+    "features": [
+      "Set up redundant PostgreSQL and a floating console and connector address across three Docker hosts."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.29",
     "date": "2026-12-17",
     "id": "35672e4fa2ce",

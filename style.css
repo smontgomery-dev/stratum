@@ -1910,6 +1910,35 @@ button.danger.primary {background:var(--red);color:var(--text)}
 }
 /* Settings → Authentication (single sign-on) */
 .settings-form .wide {grid-column:1/-1}
+.settings-tabs {overflow-x:auto;scrollbar-width:thin}
+.settings-tabs button {white-space:nowrap;flex-shrink:0}
+#ha-setup {max-width:1050px;min-width:0}
+#ha-setup fieldset {border:0;min-width:0;margin:22px 0 0;padding:0 20px}
+#ha-setup legend,#ha-setup h3 {font-weight:600;font-size:14px;padding:0;margin:0 0 14px}
+#ha-setup h3 {margin-top:22px}
+#ha-setup p {color:var(--muted);line-height:1.6;font-size:13px;margin:8px 0}
+.ha-intro {display:flex;align-items:center;gap:14px;margin:0 20px;padding:16px;background:var(--raised);border-radius:8px}
+.ha-intro>span {color:var(--accent)}
+.ha-intro>span svg {width:26px;height:26px}
+#ha-setup .ha-intro p {margin:3px 0 0}
+.ha-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:14px}
+.ha-fields label {display:grid;gap:7px;font-size:12px;color:var(--muted)}
+.ha-fields label:nth-child(4) {grid-column:1/-1}
+#ha-setup .ha-mode {display:grid;gap:7px;font-size:12px;color:var(--muted);margin-bottom:16px}
+#ha-setup .ha-mode select {max-width:100%;width:100%;min-width:0}
+#ha-setup #ha-inputs fieldset:nth-of-type(2) .ha-fields label:nth-child(2) {grid-column:span 2}
+@media(max-width:850px){#ha-setup #ha-inputs fieldset:nth-of-type(2) .ha-fields label:nth-child(2){grid-column:auto}}
+#ha-setup label.inline {display:flex;align-items:center;gap:9px;margin:16px 0 0}
+#ha-setup input[type=checkbox] {width:15px;height:15px;margin:0;flex-shrink:0;accent-color:var(--orange)}
+#ha-setup [role=status][data-error] {color:var(--red)}
+#ha-setup .ha-intro {margin-bottom:18px}
+.ha-fields input {min-width:0;width:100%}
+#ha-setup .actions {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#ha-inputs>.actions {border-top:1px solid var(--line);margin-top:20px;padding:16px 20px}
+#ha-review {padding:0 20px 20px;overflow-wrap:anywhere}
+.ha-command {background:var(--raised);padding:12px;border-radius:6px;display:flex;align-items:center;gap:12px}
+.ha-command code {flex:1;line-height:1.6;min-width:0}
+@media(max-width:850px){.ha-fields{grid-template-columns:minmax(0,1fr)}}
 .auth-facts {grid-column:1/-1;grid-template-columns:minmax(0,1fr)!important;gap:8px}
 .auth-facts dd code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .auth-facts dd button.icon {width:28px;min-height:28px}

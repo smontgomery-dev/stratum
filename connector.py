@@ -9,7 +9,7 @@ import re
 import socket
 import ssl
 import weakref
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from ipaddress import IPv4Network
 from pathlib import Path
 
@@ -193,10 +193,35 @@ def expire(pending, kind, reference):
 
 @asynccontextmanager
 async def outbound(host, port, context, folder=None):
+    """Try the next routed proxy only before a direct session is established."""
+    if tunnel_mode():
+        async with _dial(host, host, port, context, folder) as ws:
+            yield ws
+        return
+    records = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses = list(dict.fromkeys(record[4][0] for record in records))
+    if not addresses:
+        raise OSError("No connector endpoint")
+    async with AsyncExitStack() as stack:
+        for i, address in enumerate(addresses):
+            try:
+                ws = await stack.enter_async_context(_dial(host, address, port, context, folder))
+                break
+            except ssl.SSLCertVerificationError:
+                raise
+            except (OSError, WebSocketException):
+                if i == len(addresses) - 1:
+                    raise
+        # Never replay pairing, polling or a job after yielding the session.
+        yield ws
+
+
+@asynccontextmanager
+async def _dial(host, address, port, context, folder):
     """The hub link. Direct: mutual TLS. Tunnel: public TLS to the proxy, then the
     end-to-end channel from connector_link, so the proxy only relays ciphertext."""
     # A preconnected socket fixes the destination, including during HTTP redirects.
-    sock = await asyncio.to_thread(socket.create_connection, (host, port), 8)
+    sock = await asyncio.to_thread(socket.create_connection, (address, port), 8)
     try:
         sock.setblocking(False)
         async with connect(

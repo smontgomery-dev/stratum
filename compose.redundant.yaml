@@ -1,0 +1,78 @@
+# Optional three-host preset. Generate per-host .env files with stratumctl ha-init.
+x-service: &service
+  image: stratum-ha-infra:local
+  pull_policy: never
+  network_mode: host
+  restart: unless-stopped
+  tmpfs: [/run/ha]
+  security_opt: ["no-new-privileges:true"]
+x-common: &common
+  HA_BIND: ${HA_BIND:?Run stratumctl ha-init}
+  HA_MEMBERS: ${HA_MEMBERS:?Missing generated members}
+x-tls: &tls
+  <<: *common
+  HA_CERT: ${HA_CERT:?Missing member certificate}
+  HA_KEY: ${HA_KEY:?Missing private key}
+
+services:
+  quorum:
+    <<: *service
+    command: ["python", "/opt/ha_runtime.py", "etcd"]
+    environment:
+      <<: *tls
+      HA_CLUSTER: ${HA_CLUSTER:?Missing cluster ID}
+    volumes: ["votes:/var/lib/postgresql/data", "./cluster-ca.pem:/cluster-ca.pem:ro"]
+  database:
+    <<: *service
+    build: {context: ., dockerfile: Dockerfile.ha}
+    command: ["python", "/opt/ha_runtime.py", "patroni"]
+    environment:
+      <<: *tls
+      HA_SUPER: ${HA_SUPER:?Missing administrator credential}
+      HA_REST: ${HA_REST:?Missing Patroni credential}
+      HA_REPL: ${HA_REPL:?Missing replication credential}
+      HA_DATABASE: ${HA_DATABASE:?Missing database credential}
+      HA_REPLICAS: ${HA_REPLICAS:-2}
+    volumes: ["pg:/var/lib/postgresql/data", "./cluster-ca.pem:/cluster-ca.pem:ro"]
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 3 http://$$HA_BIND:8008/health >/dev/null"]
+      interval: 5s
+      retries: 50
+  proxy:
+    <<: *service
+    profiles: [pair]
+    command: ["haproxy", "-W", "-db", "-f", "/opt/edge.cfg"]
+    environment:
+      HA_NODE_A: ${HA_NODE_A:?Missing host A}
+      HA_NODE_B: ${HA_NODE_B:?Missing host B}
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, SETUID, SETGID]
+  floating:
+    <<: *service
+    profiles: [vip]
+    command: ["python", "/opt/ha_runtime.py", "vip"]
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment:
+      <<: *common
+      HA_VIP: ${HA_VIP:-}
+      HA_VRID: ${HA_VRID:?Missing VRRP ID}
+  node:
+    extends: {file: compose.ha.yaml, service: node}
+    profiles: [pair]
+    depends_on:
+      database: {condition: service_healthy}
+    environment:
+      STRATUM_DB_REPLICAS: ${HA_REPLICAS:-2}
+    volumes: ["./cluster-ca.pem:/cluster-ca.pem:ro"]
+  backup:
+    extends: {file: compose.ha.yaml, service: backup}
+    volumes: ["./cluster-ca.pem:/cluster-ca.pem:ro"]
+  verifydb:
+    extends: {file: compose.ha.yaml, service: verifydb}
+volumes:
+  votes: {}
+  pg: {}
+networks:
+  verify:
+    internal: true

@@ -2,6 +2,24 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.32 · 2026-12-17 · `eb4ee0b79c67`
+
+### Features and improvements
+
+- Set up high availability across routed networks with two Docker hosts and a small voting VM. No floating address is required.
+
+## 2026.12.17.31 · 2026-12-17 · `f109dc1a49d5`
+
+### Features and improvements
+
+- Open Settings → HA setup to validate the three hosts, review roles and copy setup commands.
+
+## 2026.12.17.30 · 2026-12-17 · `71471d6d302a`
+
+### Features and improvements
+
+- Set up redundant PostgreSQL and a floating console and connector address across three Docker hosts.
+
 ## 2026.12.17.29 · 2026-12-17 · `35672e4fa2ce`
 
 ### Features and improvements

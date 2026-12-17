@@ -2,7 +2,7 @@
 
 # Stratum
 
-For automatic takeover between two Docker application hosts, see [high availability and failover](docs/ha.md). The pair needs a shared PostgreSQL writer and an independent network endpoint.
+For automatic failover, open **Settings → HA setup**. The [routed Docker preset](docs/ha.md#routed-networks-with-two-servers-and-a-small-witness) runs redundant load balancers and PostgreSQL on two servers with a small witness VM. A floating-IP option is available for shared subnets. The single-host install is unchanged.
 
 For a fresh multi-site installation, see the [one-line Docker fleet deployment](docs/fleet.md) with bundled PostgreSQL, outbound connectors, polling controls and a 120-site load check.
 

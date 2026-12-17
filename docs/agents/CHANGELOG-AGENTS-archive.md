@@ -2,6 +2,46 @@
 
 Older entries moved unchanged from CHANGELOG-AGENTS.md, newest first. Do not read in full: `grep -n` for the file, migration, branch or feature you touch. New archive moves go at the top, below this note.
 
+## 2026-12-17 · Claude · Harden backups, ChangeGuard recovery and paging bounds; handoff
+
+- Branch `claude/deployment-hardening` · base `ba9081f` · includes b9b9088 (security review) · tip is the commit adding this entry.
+- API and data — Restore of connector identity only clears and writes connector-pki and connector-release and rejects `..` members (a tampered backup could previously delete the state volume). Restores of backups older than manifest format 2 fingerprint the key file and refuse a different key. ChangeGuard: a change stuck in `reverting` with no worker for 300 s becomes `uncertain`, keeps its devices reserved, and a retry only re-checks switches. Paging: oversized `offset`, `before` and cursor values return 422 instead of 500. Settings → Cluster renders heartbeat numbers as numbers only. Backups folder is created 0700. stratumctl reads settings with `printenv` (no `eval`) and quotes the install folder in printed ha-setup steps. New test fails if any shipped default (Compose, Helm, k8s.yaml, install.sh, ha_setup.py) turns on device writes.
+- Fix — Restoring a backup can no longer remove files outside the connector identity folders.
+- Fix — A restore refuses a mismatched encryption key for older backups too.
+- Fix — A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.
+- Fix — Out-of-range paging values are rejected cleanly.
+- Migrations — None. Next free 045.
+- Checks — Security subagent: SQLite 160 passed, 8 skipped across app, cluster, device pages, changeguard, delegation, organizations, hardening, updater, deploy, remote guard, unifi api; PostgreSQL 91 passed. Ruff, README mypy, node --check, sh -n passed. Full suites on this code: SQLite 638 passed, 18 skipped; PostgreSQL 16 649 passed, 7 skipped.
+- Next — See "Next steps for Codex" in the entry above.
+- Watch — updater.py restore_identity, system_backup.py, changeguard.py reverting timeout, device_pages.py bounds.
+
+## 2026-12-17 · Claude · Show cluster health and alert on failover, replication and degraded service
+
+- Branch `claude/deployment-hardening` · base `d75180c` · tip is the commit adding this entry.
+- API and data — `GET /system/cluster` (platform administrators of the default organization) returns lease holder, node roles and heartbeats, database role/size/connections/longest transaction/replicas, polling backlog, connector health, host resources, recent role changes and current problems. New `cluster.py`; **Settings → Cluster** tab in settings.js using existing panel, facts, table and badge styles. ha.py: lease functions take an optional engine, the supervisor writes a heartbeat every two seconds, records failover/promotion/demotion with a reason, refuses a read-only replica, and turns renewal timeouts into an immediate stand-down. The polling worker runs `cluster.watch()` every 30 s. Events 1900–1905 (`cluster.failover`, `cluster.demoted`, `cluster.standby.unavailable`, `cluster.standby.recovered`, `cluster.degraded`, `cluster.recovered`) go to the System log and log forwarding. Env: `STRATUM_DB_REPLICAS`, `STRATUM_DB_LAG_SECONDS`. Dockerfile copies cluster.py.
+- Feature — Settings has a Cluster page with active and standby roles, database and replication health, polling backlog, site connector health and host resources.
+- Feature — Failover, replication problems and degraded service are recorded as System log events that can be forwarded to monitoring.
+- Fix — A failover node refuses to start on a read-only database replica.
+- Migrations — 043 adds `ha_nodes` and `ha_events`. Next free 045.
+- Checks — Docker HA lab (compose.ha-test.yaml, local daemon, images built from this tree): freeze, kill and full network isolation of the leader all recovered with the same session, inventory and connector certificate; the isolated leader withdrew from /ready in 5.4 s, the standby served 12.8 s later, the site re-authenticated in 2.5 s, and the Cluster API showed both roles and the failover. PostgreSQL 16: test_cluster (partition through a TCP relay with fencing after heal, failback, supervisor stand-down under 13 s, multi-host URL with a dead first host), test_ha, test_events, test_log_destinations passed. SQLite suite subsets passed. Ruff, README mypy, node --check passed.
+- Next — Route event IDs 1900–1905 to paging. Decide on the database (managed HA PostgreSQL or Patroni) and a second edge with a floating address; see docs/ha.md.
+- Watch — ha.py, cluster.py, poll.py `main()`, settings.js tabs, events.py catalog and docs/logging.md. A partition between the active host and the load balancer, with the database still reachable, is not detected automatically.
+
+## 2026-12-17 · Claude · Speed up fleet dashboards and add one-command upgrades with verified backups
+
+- Branch `claude/deployment-hardening` · base `29c6d93` (origin/codex/release-candidate) · tip is the commit adding this entry. Merges local work branches for performance (2754105) and deployment (2bff990).
+- API and data — New `GET /inventory/devices` (limit ≤500, offset or cursor, q, site, platform, status, sort) returns compact device summaries with the same tenant and site scope as `/inventory`. `/audit` accepts `limit` and `before`, `/wired` accepts `limit` and `after`; existing calls unchanged. `STRATUM_SAMPLE_DAYS` (default 7, 1–400) bounds poll history; the worker prunes oldest-first in ten-minute slices and backfills `samples.status`. New `system_backup.py` (backup service in the updater image) and `./stratumctl install | doctor | upgrade | backup [list|verify|prune|schedule] | restore | ha-setup`. Backup manifests record release, image, migrations and row counts; restore is refused when migrations differ unless `--with-code` rolls the code back too, and when the key differs. Dockerfile now copies device_pages.py (the merged API imported it but the image lacked it) and a new test checks every imported module is in the image.
+- Feature — Large device lists can be loaded a page at a time with search and filters.
+- Feature — Activity charts, top talkers, the audit log and the organization overview load much faster on large fleets.
+- Feature — Poll history retention is configurable and old history is removed in small batches.
+- Feature — One command installs or upgrades Stratum, checks prerequisites first and rolls back automatically if the upgrade fails.
+- Feature — Scheduled backups of the database, key and connector identity, with restore verification in a throwaway database.
+- Feature — Guided setup for a two-host failover pair.
+- Migrations — 044 adds `samples.status` and indexes `samples_activity`, `samples_unlabelled` (partial), `audit_recent`, `talker_usage_recent`. 043 is claimed on this branch for cluster health (next commit). Next free 045.
+- Checks — Full SQLite suite after merge 625 passed, 14 skipped. PostgreSQL 16 (isolated, system binaries): app, fleet, device pages, issues, recommendations, offboard, unifi, organizations, connectors, wired, wireless, deploy, updater, backups, ha passed. Profiling on 120 sites / 3,000 devices / 8.6M samples: /activity 24h 55.0 s → 0.30 s, 1h 3.2 s → 26 ms; /talkers 24h 8.1 s → 1.6 s; /inventory 499 → 182 ms; paged list 21 ms; prune batch 3.2 s → 13 ms. Sustained 4,000 devices × 3 sweeps with two dashboard sessions: 69–79 reports/s, p95 exchange 253 ms, paged list p50 174 ms, full inventory p50 1.05 s. Ruff and README mypy clean. Not run: real image build of the backup service, real Docker upgrade rollback (fake docker only).
+- Next — The console still loads the full inventory; moving each page to `/inventory/devices` needs the attention filter and numeric sorts on the server. 168 h activity and 24 h talkers need rollup tables. Run `./stratumctl upgrade` once on a staging host before relying on it.
+- Watch — stratumctl, install.sh, updater.py, system_backup.py, api.py (inventory and audit), poll.py (history worker), docs/fleet.md. Doctor fails on a world-readable .env; existing installs must `chmod 600 .env`. Console-updater backups (state volume) and stratumctl backups (./backups) are separate lists.
+
 ## 2026-12-17 · Codex · Check standby readiness and verify connector recovery
 
 - Branch `codex/release-candidate` · base `e228776` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Check standby readiness and verify connector recovery" -- CHANGELOG-AGENTS.md`).
