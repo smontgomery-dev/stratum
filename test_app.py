@@ -61,7 +61,7 @@ def test_poll(client, mode):
             "speed": "10G",
             "vlan": "10",
         }
-        version = {"chassis_id": "Nexus test", "kickstart_ver_str": "9.3( simulated )"}
+        version = {"chassis_id": "Nexus test", "kickstart_ver_str": "9.2( simulated )"}
         ports = {"TABLE_interface": {"ROW_interface": [row] if mode == "list" else row}}
         output = {
             "code": "400" if mode == "partial" and len(calls) == 2 else "200",

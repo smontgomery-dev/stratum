@@ -1,10 +1,35 @@
-"""Normalize IOS XE 17.12.1 wireless operational tables, one controller at a time."""
+"""Normalize IOS XE wireless operational tables, one controller at a time.
+
+The shapes follow the published Cisco-IOS-XE-wireless-*-oper models. 17.12.1 is the
+reference. 17.3 and 17.6 lack dot11-state on client rows, so the client's common
+state (co-state, present in every 17.x release) decides association there.
+"""
 
 import hashlib
 import ipaddress
 import re
 import time
 from datetime import datetime
+
+# Client co-state values that follow a completed 802.11 association.
+ASSOCIATED = {
+    "client-status-associated",
+    "client-status-authenticating",
+    "client-status-authenticated",
+    "client-status-mobility-discovery",
+    "client-status-mobility-complete",
+    "client-status-ip-learning",
+    "client-status-ip-learn-complete",
+    "client-status-webauth-required",
+    "client-status-static-ip-anchor-discovery",
+    "client-status-run",
+}
+NOT_ASSOCIATED = {
+    "client-status-idle",
+    "client-status-associating",
+    "client-status-delete-in-progress",
+    "client-status-deleted",
+}
 
 BANDS = {
     "dot11-2-dot-4-ghz-band": "2.4 GHz",
@@ -74,6 +99,8 @@ class Reports:
     def __init__(self, points):
         self.radios: dict = {}
         self.clients: dict = {}
+        # Associated stations across the controller, or None until the table is read.
+        self.associated: int | None = None
         self.reports: dict = {
             p["id"]: {"clients": None, "radios": None, "ssids": None}
             for p in points or []
@@ -122,11 +149,32 @@ class Reports:
                     child(row, "load").get("cca-util-percentage"), 0, 100
                 )
 
-    def associations(self, rows):
+    @staticmethod
+    def states(rows):
+        """client-oper common-oper-data: station MAC to co-state, for 17.3 to 17.6."""
+        found = {}
+        for row in rows:
+            address = mac(row.get("client-mac"))
+            state = row.get("co-state")
+            if address and isinstance(state, str):
+                found[address] = state
+        return found
+
+    def associations(self, rows, states=None):
         # One row per station. Do not count idle, associating or deleted clients.
         groups: dict = {key: [] for key in self.reports}
+        total = 0
         for row in rows:
             state = row.get("dot11-state")
+            if "dot11-state" not in row and states is not None:
+                co = states.get(mac(row.get("ms-mac-address")))
+                state = (
+                    "associated"
+                    if co in ASSOCIATED
+                    else "idle"
+                    if co in NOT_ASSOCIATED
+                    else None
+                )
             if state not in (
                 "idle",
                 "associating",
@@ -141,6 +189,7 @@ class Reports:
             address = mac(row.get("ms-mac-address"))
             if not key or not address or address in self.clients:
                 return
+            total += 1
             if key not in groups:
                 continue
             station = {
@@ -159,6 +208,7 @@ class Reports:
             self.clients[address] = station
         for key, stations in groups.items():
             self.reports[key]["clients"] = stations
+        self.associated = total
 
     def signals(self, rows):
         for row in rows:

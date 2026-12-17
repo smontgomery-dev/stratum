@@ -36,13 +36,15 @@ MAX_ROWS = 4096
 
 def profile(platform, release):
     version = str(release or "")
-    if platform == "nxos" and re.match(r"^10\.3\(", version):
+    if platform == "nxos" and re.match(r"^(?:9\.3|10\.[1-5])\(", version):
         return NX
-    if platform == "iosxe" and re.match(r"^17\.12(?:\.|$)", version):
+    if platform == "iosxe" and re.match(
+        r"^(?:16\.12|17\.(?:[3-9]|1[0-8]))(?:\.|$)", version
+    ):
         return XE
     if platform == "ios" and version.startswith("15.2"):
         return {"IPv4": TABLES["IPv4"]}
-    if platform == "eos" and version.startswith("4.3"):
+    if platform == "eos" and re.match(r"^4\.(?:2[0-9]|3[0-5])\.", version):
         return EOS
     if platform == "sonic":
         return {**TABLES, "BGP": "show ip bgp summary"}

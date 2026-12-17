@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.6 · 2026-12-17 · `77e09beb5aae`
+
+### Features and improvements
+
+- Neighbor, client and routing views now work on more software releases, including NX-OS 9.3, IOS XE 16.12 to 17.15 and EOS 4.2x.
+
+### Bug fixes
+
+- Nexus switches now show LLDP neighbors and learned client addresses.
+- Arista switches now show learned client addresses with their IP addresses.
+- Juniper EX and QFX switches now show learned client addresses.
+- Catalyst switches polled over SSH now show their software release on IOS XE 16 and later, and port tables with private VLANs or long status text are read.
+- Catalyst 9800 controllers on IOS XE 17.3 to 17.9 now list access points, clients and counts.
+
 ## 2026.12.17.5 · 2026-12-17 · `a5a7f335b6bc`
 
 ### Features and improvements

@@ -7,17 +7,30 @@ import re
 
 import httpx
 
-from drivers import ArubaCX, ArubaOS, HttpsMonitor, Junos, UniFi, permitted, ssh_connect
+from drivers import (
+    EOS_TABLES,
+    NXOS_TABLES,
+    OS10_TABLES,
+    SONIC_TABLES,
+    XE_TABLES,
+    ArubaCX,
+    ArubaOS,
+    HttpsMonitor,
+    Junos,
+    UniFi,
+    permitted,
+    ssh_connect,
+)
 
 RELEASES = {
-    "nxos": r"10\.3\b",
-    "iosxe": r"17\.12\b",
-    "c9800": r"17\.12\b",
-    "ios": r"15\.2\b",
-    "eos": r"4\.3[0-5]\.",
+    "nxos": NXOS_TABLES,
+    "iosxe": XE_TABLES,
+    "c9800": r"17\.(?:9|1[0-8])\b",
+    "ios": r"15\.[0-2]\b",
+    "eos": EOS_TABLES,
     "junos": r"(?:2[1-4])\.[1-4]",
-    "sonic": r"(?:SONiC[.-])?202405",
-    "os10": r"10\.5\.",
+    "sonic": SONIC_TABLES,
+    "os10": OS10_TABLES,
     "aoscx": ArubaCX.RELEASE.pattern,
     "aoss": ArubaOS.RELEASE.pattern,
 }

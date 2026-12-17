@@ -1,0 +1,53 @@
+{
+ "source": "Inferred from the ArubaOS 8 REST API (v1/api/login, v1/configuration/object/ssid_prof). Not schema-verified.",
+ "release": "8.10",
+ "login": {
+  "_global_result": {
+   "status": "0",
+   "status_str": "You've logged in successfully.",
+   "UIDARUBA": "fixture-token",
+   "X-CSRF-Token": "fixture-csrf"
+  }
+ },
+ "ssid_prof": {
+  "_data": {
+   "ssid_prof": [
+    {
+     "profile-name": "corp-ssid",
+     "essid": {
+      "essid": "Corp"
+     },
+     "ssid_enable": {
+      "_present": true
+     },
+     "wpa_passphrase": {
+      "wpa-passphrase": "fixture-secret"
+     },
+     "opmode": {
+      "_present": true,
+      "wpa2-aes": true
+     }
+    },
+    {
+     "profile-name": "guest-ssid",
+     "essid": {
+      "essid": "Guest"
+     }
+    },
+    {
+     "profile-name": "default",
+     "essid": {
+      "essid": "aruba-ap"
+     },
+     "ssid_enable": {
+      "_present": false
+     }
+    }
+   ]
+  },
+  "_global_result": {
+   "status": "0",
+   "status_str": "Success"
+  }
+ }
+}

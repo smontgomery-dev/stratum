@@ -1,0 +1,432 @@
+{
+ "source": "YangModels xe/1791: dot11-state and session-stats/cur-ms-entries present; no emltd-join-count-stat. HA SSO pair reports two chassis.",
+ "release": "17.9",
+ "model": "C9800-80-K9",
+ "chassis": 2,
+ "responses": {
+  "Cisco-IOS-XE-native:native/hostname": {
+   "Cisco-IOS-XE-native:hostname": "wlc-lab"
+  },
+  "Cisco-IOS-XE-native:native/version": {
+   "Cisco-IOS-XE-native:version": "17.9"
+  },
+  "Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware/device-inventory": {
+   "Cisco-IOS-XE-device-hardware-oper:device-inventory": [
+    {
+     "hw-type": "hw-type-chassis",
+     "hw-dev-index": 1,
+     "version": "V01",
+     "part-number": "C9800-80-K9",
+     "serial-number": "SIM1790",
+     "hw-description": "Cisco Catalyst 9800 Wireless Controller",
+     "dev-name": "Chassis 1",
+     "field-replaceable": true,
+     "hw-class": "hw-class-chassis"
+    },
+    {
+     "hw-type": "hw-type-chassis",
+     "hw-dev-index": 2,
+     "version": "V01",
+     "part-number": "C9800-80-K9",
+     "serial-number": "SIM1791",
+     "hw-description": "Cisco Catalyst 9800 Wireless Controller",
+     "dev-name": "Chassis 2",
+     "field-replaceable": true,
+     "hw-class": "hw-class-chassis"
+    },
+    {
+     "hw-type": "hw-type-pm",
+     "hw-dev-index": 9,
+     "part-number": "PWR-FIXTURE",
+     "serial-number": "SIMPWR",
+     "dev-name": "Power Supply Module 0"
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-client-global-oper:client-global-oper-data/client-global-stats-data/session-stats/cur-ms-entries": {
+   "Cisco-IOS-XE-wireless-client-global-oper:cur-ms-entries": 3
+  },
+  "Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data/wlan-cfg-entries/wlan-cfg-entry": {
+   "Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-entry": [
+    {
+     "profile-name": "corp-profile",
+     "wlan-id": 1,
+     "apf-vap-id-data": {
+      "ssid": "Corp",
+      "wlan-status": true
+     },
+     "wlan-psk": {
+      "psk-key": "fixture-secret"
+     }
+    },
+    {
+     "profile-name": "guest-profile",
+     "wlan-id": 2,
+     "apf-vap-id-data": {
+      "ssid": "Guest",
+      "wlan-status": true
+     }
+    },
+    {
+     "profile-name": "lab-off",
+     "wlan-id": 3,
+     "apf-vap-id-data": {
+      "ssid": "Lab Off",
+      "wlan-status": false
+     }
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-ap-global-oper:ap-global-oper-data/ap-join-stats": {
+   "Cisco-IOS-XE-wireless-ap-global-oper:ap-join-stats": [
+    {
+     "wtp-mac": "02:00:00:0a:00:01",
+     "ap-join-info": {
+      "ap-name": "AP-North-1",
+      "is-joined": true,
+      "ap-ip-addr": "192.0.2.41"
+     },
+     "ap-discovery-info": {
+      "wired-mac": "02:00:00:0a:00:01"
+     }
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:02",
+     "ap-join-info": {
+      "ap-name": "AP-North-2",
+      "is-joined": true,
+      "ap-ip-addr": "192.0.2.42"
+     },
+     "ap-discovery-info": {
+      "wired-mac": "02:00:00:0a:00:02"
+     }
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:03",
+     "ap-join-info": {
+      "ap-name": "AP-Spare",
+      "is-joined": false,
+      "ap-ip-addr": "0.0.0.0",
+      "ap-disconnect-reason": "fixture"
+     },
+     "ap-discovery-info": {
+      "wired-mac": "02:00:00:0a:00:03"
+     }
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/capwap-data": {
+   "Cisco-IOS-XE-wireless-access-point-oper:capwap-data": [
+    {
+     "wtp-mac": "02:00:00:0a:00:01",
+     "ip-addr": "192.0.2.41",
+     "name": "AP-North-1",
+     "device-detail": {
+      "static-info": {
+       "board-data": {
+        "wtp-serial-num": "SIMAP"
+       }
+      }
+     }
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:02",
+     "ip-addr": "192.0.2.42",
+     "name": "AP-North-2",
+     "device-detail": {
+      "static-info": {
+       "board-data": {
+        "wtp-serial-num": "SIMAP"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/dot11-oper-data": {
+   "Cisco-IOS-XE-wireless-client-oper:dot11-oper-data": [
+    {
+     "ms-mac-address": "02:5a:00:00:00:11",
+     "ap-mac-address": "02:00:00:0a:00:01",
+     "ms-ap-slot-id": 1,
+     "vap-ssid": "Corp",
+     "current-channel": 36,
+     "policy-profile": "private diagnostic",
+     "ms-assoc-time": "2026-12-16T10:00:00+00:00",
+     "ms-wlan-id": 1,
+     "dot11-state": "associated"
+    },
+    {
+     "ms-mac-address": "02:5a:00:00:00:12",
+     "ap-mac-address": "02:00:00:0a:00:01",
+     "ms-ap-slot-id": 0,
+     "vap-ssid": "Guest",
+     "current-channel": 6,
+     "policy-profile": "private diagnostic",
+     "ms-assoc-time": "2026-12-16T10:00:00+00:00",
+     "ms-wlan-id": 1,
+     "dot11-state": "associated"
+    },
+    {
+     "ms-mac-address": "02:5a:00:00:00:13",
+     "ap-mac-address": "02:00:00:0a:00:02",
+     "ms-ap-slot-id": 1,
+     "vap-ssid": "Corp",
+     "current-channel": 149,
+     "policy-profile": "private diagnostic",
+     "ms-assoc-time": "2026-12-16T10:00:00+00:00",
+     "ms-wlan-id": 1,
+     "dot11-state": "associated"
+    },
+    {
+     "ms-mac-address": "02:5a:00:00:00:14",
+     "ap-mac-address": "02:00:00:0a:00:02",
+     "ms-ap-slot-id": 1,
+     "vap-ssid": "Corp",
+     "current-channel": 149,
+     "policy-profile": "private diagnostic",
+     "ms-assoc-time": "2026-12-16T10:00:00+00:00",
+     "ms-wlan-id": 1,
+     "dot11-state": "associating"
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/common-oper-data": {
+   "Cisco-IOS-XE-wireless-client-oper:common-oper-data": [
+    {
+     "client-mac": "02:5a:00:00:00:11",
+     "ap-name": "AP-North-1",
+     "ms-ap-slot-id": 1,
+     "co-state": "client-status-run"
+    },
+    {
+     "client-mac": "02:5a:00:00:00:12",
+     "ap-name": "AP-North-1",
+     "ms-ap-slot-id": 0,
+     "co-state": "client-status-ip-learning"
+    },
+    {
+     "client-mac": "02:5a:00:00:00:13",
+     "ap-name": "AP-North-2",
+     "ms-ap-slot-id": 1,
+     "co-state": "client-status-run"
+    },
+    {
+     "client-mac": "02:5a:00:00:00:14",
+     "ap-name": "AP-North-2",
+     "ms-ap-slot-id": 1,
+     "co-state": "client-status-associating"
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/radio-oper-data": {
+   "Cisco-IOS-XE-wireless-access-point-oper:radio-oper-data": [
+    {
+     "wtp-mac": "02:00:00:0a:00:01",
+     "radio-slot-id": 0,
+     "slot-id": 0,
+     "radio-type": "radio-80211a",
+     "current-active-band": "dot11-2-dot-4-ghz-band",
+     "phy-ht-cfg": {
+      "cfg-data": {
+       "curr-freq": 6,
+       "chan-width": 20
+      }
+     },
+     "vap-oper-config": [
+      {
+       "ap-vap-id": 1,
+       "wlan-id": 1,
+       "ssid": "Corp"
+      },
+      {
+       "ap-vap-id": 2,
+       "wlan-id": 2,
+       "ssid": "Guest"
+      }
+     ]
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:01",
+     "radio-slot-id": 1,
+     "slot-id": 1,
+     "radio-type": "radio-80211a",
+     "current-active-band": "dot11-5-ghz-band",
+     "phy-ht-cfg": {
+      "cfg-data": {
+       "curr-freq": 36,
+       "chan-width": 20
+      }
+     },
+     "vap-oper-config": [
+      {
+       "ap-vap-id": 1,
+       "wlan-id": 1,
+       "ssid": "Corp"
+      },
+      {
+       "ap-vap-id": 2,
+       "wlan-id": 2,
+       "ssid": "Guest"
+      }
+     ]
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:02",
+     "radio-slot-id": 0,
+     "slot-id": 0,
+     "radio-type": "radio-80211a",
+     "current-active-band": "dot11-2-dot-4-ghz-band",
+     "phy-ht-cfg": {
+      "cfg-data": {
+       "curr-freq": 6,
+       "chan-width": 20
+      }
+     },
+     "vap-oper-config": [
+      {
+       "ap-vap-id": 1,
+       "wlan-id": 1,
+       "ssid": "Corp"
+      },
+      {
+       "ap-vap-id": 2,
+       "wlan-id": 2,
+       "ssid": "Guest"
+      }
+     ]
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:02",
+     "radio-slot-id": 1,
+     "slot-id": 1,
+     "radio-type": "radio-80211a",
+     "current-active-band": "dot11-5-ghz-band",
+     "phy-ht-cfg": {
+      "cfg-data": {
+       "curr-freq": 149,
+       "chan-width": 20
+      }
+     },
+     "vap-oper-config": [
+      {
+       "ap-vap-id": 1,
+       "wlan-id": 1,
+       "ssid": "Corp"
+      },
+      {
+       "ap-vap-id": 2,
+       "wlan-id": 2,
+       "ssid": "Guest"
+      }
+     ]
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-rrm-oper:rrm-oper-data/rrm-measurement": {
+   "Cisco-IOS-XE-wireless-rrm-oper:rrm-measurement": [
+    {
+     "wtp-mac": "02:00:00:0a:00:01",
+     "radio-slot-id": 0,
+     "load": {
+      "cca-util-percentage": 10,
+      "rx-util-percentage": 1
+     }
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:01",
+     "radio-slot-id": 1,
+     "load": {
+      "cca-util-percentage": 11,
+      "rx-util-percentage": 1
+     }
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:02",
+     "radio-slot-id": 0,
+     "load": {
+      "cca-util-percentage": 10,
+      "rx-util-percentage": 1
+     }
+    },
+    {
+     "wtp-mac": "02:00:00:0a:00:02",
+     "radio-slot-id": 1,
+     "load": {
+      "cca-util-percentage": 11,
+      "rx-util-percentage": 1
+     }
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/traffic-stats": {
+   "Cisco-IOS-XE-wireless-client-oper:traffic-stats": [
+    {
+     "ms-mac-address": "02:5a:00:00:00:11",
+     "most-recent-rssi": -50,
+     "bytes-rx": "1000",
+     "bytes-tx": "5000"
+    },
+    {
+     "ms-mac-address": "02:5a:00:00:00:12",
+     "most-recent-rssi": -51,
+     "bytes-rx": "2000",
+     "bytes-tx": "10000"
+    },
+    {
+     "ms-mac-address": "02:5a:00:00:00:13",
+     "most-recent-rssi": -52,
+     "bytes-rx": "3000",
+     "bytes-tx": "15000"
+    },
+    {
+     "ms-mac-address": "02:5a:00:00:00:14",
+     "most-recent-rssi": -53,
+     "bytes-rx": "4000",
+     "bytes-tx": "20000"
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/client-wsa-info": {
+   "Cisco-IOS-XE-wireless-client-oper:client-wsa-info": [
+    {
+     "client-mac": "02:5a:00:00:00:11",
+     "device-hostname": "lab-laptop"
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/sisf-db-mac": {
+   "Cisco-IOS-XE-wireless-client-oper:sisf-db-mac": [
+    {
+     "mac-addr": "02:5a:00:00:00:11",
+     "ipv4-binding": {
+      "ip-key": {
+       "zone-id": 0,
+       "ip-addr": "192.0.2.101"
+      }
+     }
+    },
+    {
+     "mac-addr": "02:5a:00:00:00:13",
+     "ipv4-binding": {
+      "ip-key": {
+       "zone-id": 0,
+       "ip-addr": "0.0.0.0"
+      }
+     },
+     "ipv6-binding": [
+      {
+       "ip-key": {
+        "zone-id": 0,
+        "ip-addr": "2001:db8::13"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "Cisco-IOS-XE-wireless-client-oper:client-oper-data/mm-if-client-history": {
+   "Cisco-IOS-XE-wireless-client-oper:mm-if-client-history": []
+  }
+ }
+}

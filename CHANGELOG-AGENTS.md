@@ -16,6 +16,21 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs). Next free 039. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Test switches and wireless controllers across OS releases
+
+- Branch `claude/vendor-os-wireless-tests` · base `de8e7ad` (`codex/features-next`) · tip is the commit adding this entry. Not merged.
+- API and data — No API or schema changes. Parser fixes in drivers.py and wireless.py. Shared release gates `XE_TABLES`, `NXOS_TABLES`, `EOS_TABLES`, `OS10_TABLES` and `SONIC_TABLES` in drivers.py are now used by DiscoveryMonitor, Catalyst.supplement and config_reader.RELEASES. routing.profile widened to match. Gates now qualify NX-OS 9.3 and 10.1–10.5, IOS XE 16.12 and 17.3–17.18, EOS 4.20–4.35, OS10 10.4–10.6, SONiC 2023–2025 and C9800 config 17.9+. Write paths (wizard_commands.supported, vpc.py) unchanged.
+- Fix — Nexus switches now show LLDP neighbors and learned client addresses.
+- Fix — Arista switches now show learned client addresses with their IP addresses.
+- Fix — Juniper EX and QFX switches now show learned client addresses.
+- Fix — Catalyst switches polled over SSH now show their software release on IOS XE 16 and later, and port tables with private VLANs or long status text are read.
+- Fix — Catalyst 9800 controllers on IOS XE 17.3 to 17.9 now list access points, clients and counts.
+- Feature — Neighbor, client and routing views now work on more software releases, including NX-OS 9.3, IOS XE 16.12 to 17.15 and EOS 4.2x.
+- Migrations — None. Next free 039.
+- Checks — Full SQLite suite 513 passed, 4 skipped (Linux). New test_compat_matrix.py (184 tests): 41 switch releases across NX-OS, EOS, IOS XE, Junos, OS10, SONiC, AOS-CX and AOS-S through observe, connection check, release gates, config capture, a full poll per vendor and reference wizards per platform, plus recorded classic IOS. New test_wireless_matrix.py (21 tests): C9800 17.3/17.6/17.9/17.12/17.15 and ArubaOS 8.3–8.12. Ruff check and format on touched files. Not run: PostgreSQL, mypy, browser suite, Docker, Helm. **No real or virtual devices.** DevNet sandboxes are blocked by the sandbox proxy, and there is no Docker engine. Recorded fixtures come from NAPALM and ntc-templates (Apache 2.0), see tests/compat/README.md. Results and sources per release are in docs/compatibility-matrix.md.
+- Next — Lab-verify the items under "What still needs a lab" in docs/compatibility-matrix.md, NX-OS 9.3 MAC/LLDP JSON and IOS XE 16.12 RESTCONF tables first. Consider keeping the shared model for same-model stacks and 9800 HA pairs (ios_xe_identity).
+- Watch — `claude/vendor-agnostic-acls` adds a platforms.py registry with test_registry.py checking config_reader.RELEASES against it. When merging, move the widened release patterns into platforms.py and regenerate platforms.js and docs/drivers.md. drivers.py DiscoveryMonitor.normalize and the IOS parsers changed heavily. test_app.py test_poll now uses a 9.2 release, because 9.3 polls tables.
+
 ## 2026-12-16 · Codex · Add Security with ACLs and port security
 
 - Branch `codex/features-next` · base `2a5b279` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Add Security with ACLs and port security" -- CHANGELOG-AGENTS.md`).

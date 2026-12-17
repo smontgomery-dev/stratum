@@ -14,7 +14,10 @@ from test_app import device, login
 
 
 def test_normalization():
-    assert routing.profile("nxos", "9.3(8)") == {}
+    assert routing.profile("nxos", "9.2(4)") == {}
+    assert routing.profile("nxos", "9.3(8)") == routing.NX
+    assert routing.profile("iosxe", "16.9.4") == {}
+    assert routing.profile("iosxe", "17.9.4a") == routing.XE
     assert routing.profile("iosxe", "17.12.1") == routing.XE
     assert routing.normalize("BGP", "% Invalid command") is None
     assert (

@@ -122,6 +122,12 @@ class HttpsMonitor:
         )
 
 
+def nxos_release(value):
+    if not isinstance(value, str):
+        return None
+    return value.split(" [build", 1)[0].strip() or None
+
+
 class Nexus(HttpsMonitor):
     async def _show(self, client, command):
         payload = {
@@ -140,7 +146,13 @@ class Nexus(HttpsMonitor):
         v = await self._show(client, "show version")
         return {
             "model": v.get("chassis_id") or v.get("chassis_id_str"),
-            "release": v.get("kickstart_ver_str") or v.get("sys_ver_str"),
+            # 9.x and later report nxos_ver_str; older trains only the
+            # kickstart / system strings, sometimes with a "[build ...]" suffix.
+            "release": nxos_release(
+                v.get("nxos_ver_str")
+                or v.get("kickstart_ver_str")
+                or v.get("sys_ver_str")
+            ),
             "serial": v.get("proc_board_id"),
             "hostname": v.get("host_name"),
         }
@@ -268,7 +280,8 @@ class Arista(StructuredMonitor):
         return {
             "model": v.get("modelName"),
             "release": v.get("version"),
-            "serial": v.get("serialNumber"),
+            # vEOS and cEOS report an empty serial number.
+            "serial": v.get("serialNumber") or None,
         }
 
     async def interfaces(self, client):
@@ -459,8 +472,14 @@ def xe_security_error(row):
     }
 
 
+# Releases whose published YANG (YangModels/yang vendor/cisco/xe) carries every
+# path and leaf Catalyst.normalize reads: interfaces, matm, lldp, cdp and arp
+# oper data from 16.12, psecure-oper from 17.6. See docs/compatibility-matrix.md.
+XE_TABLES = r"^(?:16\.12|17\.(?:[3-9]|1[0-8]))(?:\.|$)"
+
+
 class Catalyst(StructuredMonitor):
-    """17.12.1 operational YANG. Optional tables never replace a good port poll."""
+    """IOS XE operational YANG. Optional tables never replace a good port poll."""
 
     SECURE = "Cisco-IOS-XE-psecure-oper:psecure-oper-data"
     MAC = "Cisco-IOS-XE-matm-oper:matm-oper-data"
@@ -647,7 +666,7 @@ class Catalyst(StructuredMonitor):
         return result
 
     async def supplement(self, client, result, deadline):
-        if not re.match(r"^17\.12(?:\.|$)", str(result.get("release"))):
+        if not re.match(XE_TABLES, str(result.get("release"))):
             return
         tables = {}
         for key, path in (
@@ -703,6 +722,15 @@ def wireless_text(value):
     if isinstance(value, str) and value.strip() and len(value) <= 255:
         return value.strip()
     return None
+
+
+def wireless_ip(value):
+    # A disconnected AP keeps 0.0.0.0 in ap-join-info. That is not an address.
+    try:
+        ip = ipaddress.ip_address(wireless_text(value))
+    except ValueError:
+        return None
+    return None if ip.is_unspecified or ip.is_multicast else str(ip)
 
 
 def wlan_profiles(rows, platform, site=None):
@@ -761,7 +789,9 @@ class ArubaMobility(HttpsMonitor):
             if str(auth.get("status")) != "0":
                 raise ValueError("Controller login failed")
             try:
-                client.headers["X-CSRF-Token"] = auth["X-CSRF-Token"]
+                # Older 8.x releases may omit the CSRF token. These GET reads do not need one.
+                if auth.get("X-CSRF-Token"):
+                    client.headers["X-CSRF-Token"] = auth["X-CSRF-Token"]
                 if "SESSION" not in client.cookies:
                     client.cookies.set("SESSION", auth["UIDARUBA"])
                 response = await client.get(
@@ -828,24 +858,42 @@ class Catalyst9800(HttpsMonitor):
             return rows
         return None
 
+    CAPWAP = (
+        "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/capwap-data"
+    )
+    COMMON = "Cisco-IOS-XE-wireless-client-oper:client-oper-data/common-oper-data"
+
+    async def joined_points(self, client):
+        """IOS XE 17.3 has no ap-global-oper model. capwap-data lists joined APs only."""
+        rows = await self.operational_rows(client, self.CAPWAP)
+        if rows is None:
+            return None
+        aps = []
+        for row in rows:
+            address = wireless_ip(row.get("ip-addr"))
+            aps.append(
+                {
+                    "id": wireless.ap_id(row.get("wtp-mac")),
+                    "name": wireless_text(row.get("name")),
+                    "address": address,
+                    "joined": True,
+                }
+            )
+        return aps
+
     async def access_points(self, client):
         rows = await self.operational_rows(
             client, self.AP + "ap-global-oper-data/ap-join-stats"
         )
         if rows is None:
-            return None
+            return await self.joined_points(client)
         aps = []
         for row in rows:
             if not isinstance(row.get("ap-join-info"), dict):
                 return None
             info = row["ap-join-info"]
             joined = info.get("is-joined")
-            try:
-                address = str(
-                    ipaddress.ip_address(wireless_text(info.get("ap-ip-addr")))
-                )
-            except ValueError:
-                address = None
+            address = wireless_ip(info.get("ap-ip-addr"))
             aps.append(
                 {
                     "id": wireless.ap_id(row.get("wtp-mac")),
@@ -859,7 +907,7 @@ class Catalyst9800(HttpsMonitor):
     async def ap_reports(self, client, points, deadline):
         reports = wireless.Reports(points)
         if not reports.reports:
-            return {}
+            return {}, None
         stations = "Cisco-IOS-XE-wireless-client-oper:client-oper-data/"
         resources = (
             (stations + "dot11-oper-data", reports.associations),
@@ -888,13 +936,20 @@ class Catalyst9800(HttpsMonitor):
                     ):
                         continue
                     rows = await self.operational_rows(client, path)
-                    if rows is not None:
+                    if rows is not None and normalize == reports.associations:
+                        # 17.3 to 17.6 rows carry no dot11-state. Read co-state instead.
+                        states = None
+                        if any("dot11-state" not in row for row in rows):
+                            common = await self.operational_rows(client, self.COMMON)
+                            states = wireless.Reports.states(common or [])
+                        reports.associations(rows, states)
+                    elif rows is not None:
                         normalize(rows)
                     del rows
         except (TimeoutError, httpx.HTTPError):
             # Preserve the controller and any completed tables.
             pass
-        return reports.reports
+        return reports.reports, reports.associated
 
     async def collect(self, address: str, username: str, password: str) -> dict:
         deadline = asyncio.get_running_loop().time() + 23
@@ -928,7 +983,18 @@ class Catalyst9800(HttpsMonitor):
                         "c9800",
                     )
             points = await self.access_points(client)
-            reports = await self.ap_reports(client, points, deadline)
+            reports, associated = await self.ap_reports(client, points, deadline)
+
+        # 17.3 to 17.9 lack the global joined count, 17.3 and 17.6 the client count.
+        # Derive them only from tables that were read in full.
+        if (
+            joined is None
+            and points is not None
+            and all(isinstance(p["joined"], bool) for p in points)
+        ):
+            joined = sum(p["joined"] for p in points)
+        if clients is None and (associated is not None or points == []):
+            clients = associated or 0
 
         has_identity = any(result.values())
         if not has_identity and joined is None and clients is None and not points:
@@ -1553,7 +1619,8 @@ class ArubaOS(ArubaSession):
     # Ports 1-52, module ports A1, stack members 2/A1, trunks Trk1.
     PHYSICAL = re.compile(r"^(?:(?:\d+/)?[A-Z]?\d+|Trk\d+)$")
     ARP = re.compile(
-        r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{6}-[0-9a-fA-F]{6})\s+(\w+)\s+(\S+)"
+        # The Port cell is blank for entries learned on a routed VLAN.
+        r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{6}-[0-9a-fA-F]{6})\s+(\w+)(?:\s+(\S+))?"
     )
 
     async def login(self, client, username, password):
@@ -1703,16 +1770,35 @@ class ClassicCatalyst:
 
     @staticmethod
     def identity(output):
+        # Several patterns per field, first match wins. IOS XE 16+ adds a train name
+        # ("Cisco IOS Software [Fuji],"); fixed chassis without a "Model number"
+        # line name the model in the processor line and the serial as the board ID.
         fields = {
-            "model": r"^\s*Model number\s*:\s*(\S+)",
-            "serial": r"^\s*System serial number\s*:\s*(\S+)",
-            "release": r"^Cisco IOS Software,.*? Version ([^\s,]+)",
-            "hostname": r"^(\S+) uptime is ",
+            "model": (
+                r"^\s*Model number\s*:\s*(\S+)",
+                r"^cisco (\S+) \(.*\) (?:processor|with \d)",
+            ),
+            "serial": (
+                r"^\s*System serial number\s*:\s*(\S+)",
+                r"^Processor board ID (\w+)",
+            ),
+            "release": (
+                r"^Cisco IOS Software(?: \[[^\]]*\])?,.*? Version ([^\s,]+)",
+                r"^Cisco IOS XE Software, Version ([^\s,]+)",
+                r"^IOS \(tm\) .*? Version ([^\s,]+)",
+            ),
+            "hostname": (r"^(\S+) uptime is ",),
         }
         result = {}
-        for field, pattern in fields.items():
-            hits = set(re.findall(pattern, output, re.MULTILINE | re.IGNORECASE))
-            result[field] = next(iter(hits)) if len(hits) == 1 else None
+        for field, patterns in fields.items():
+            result[field] = None
+            for pattern in patterns:
+                hits = set(re.findall(pattern, output, re.MULTILINE | re.IGNORECASE))
+                if hits:
+                    # A stack lists one model and serial per member. Never attribute
+                    # one member's value to the whole switch.
+                    result[field] = next(iter(hits)) if len(hits) == 1 else None
+                    break
         if not any(result.values()):
             raise ValueError("Unrecognized IOS version output")
         return result
@@ -1732,20 +1818,54 @@ class ClassicCatalyst:
                 "Duplex",
                 "Speed",
             ]:
-                header = (line.index("Name"), line.index("Status"))
+                header = (line.index("Name"), line.index("Status"), line.index("Vlan"))
                 continue
-            if not line.strip() or header is None:
+            if not line.strip() or header is None or set(line.strip()) == {"-"}:
                 continue
-            first, last = header
-            name = line[:first].strip()
-            values = line[last:].split()
-            if len(values) < 4 or not name or " " in name:
+            if re.match(r"^\S+ is (?:up|down)\b", line.strip()):
+                # Fibre Channel summary lines on unified-port switches.
+                continue
+            _, last, vcol = header
+            tokens = [(m.start(), m[0]) for m in re.finditer(r"\S+", line)]
+            name = tokens[0][1] if tokens and tokens[0][0] == 0 else None
+            # The status cell normally starts under "Status". Tolerate a row
+            # that is shifted by a few characters, but prefer an exact match
+            # so a description word near the column is never read as status.
+            near = [i for i, (at, _) in enumerate(tokens[1:], 1) if abs(at - last) <= 3]
+            exact = [i for i in near if tokens[i][0] == last]
+            index = (exact or near or [None])[0]
+            if not name or index is None:
                 raise ValueError("Unsupported IOS port table")
-            status, vlan, _, rate = values[:4]
+            status = tokens[index][1].rstrip(":")
+            # After the status come the VLAN cell, duplex, speed and type. The VLAN
+            # cell can hold words ("pvlan prom", "unassigned"), extra status text
+            # ("TDR") ends before the Vlan column and long cells push the rest
+            # right, so find the first duplex/speed pair instead of using columns.
+            rest = tokens[index + 1 :]
+            pair = next(
+                (
+                    i
+                    for i in range(len(rest) - 1)
+                    if re.fullmatch(r"(?:a-)?(?:full|half|auto)", rest[i][1])
+                    and re.fullmatch(
+                        r"(?:a-)?(?:auto|\d+(?:\.\d+)?[MG]?)", rest[i + 1][1]
+                    )
+                ),
+                None,
+            )
+            # Shift the Vlan column by however far this row's status moved.
+            shift = tokens[index][0] - last
+            # "notconnect: TD" style status notes end before the Vlan column.
+            slack = 0 if tokens[index][1].endswith(":") else 1
+            vlans = [t for at, t in rest[: pair or 0] if at >= vcol + shift - slack]
+            if pair is None or not vlans:
+                raise ValueError("Unsupported IOS port table")
+            vlan, rate = " ".join(vlans), rest[pair + 1][1]
+            description = line[len(name) : tokens[index][0]].strip()
             reported = rate.removeprefix("a-")
             if reported.isdigit():
                 reported += "M"
-            rows.append(port(name, status, reported, line[first:last].strip(), vlan))
+            rows.append(port(name, status, reported, description, vlan))
         if not rows:
             raise ValueError("No interface table")
         return rows
@@ -2012,12 +2132,57 @@ class RoutingMonitor(HttpsMonitor):
         return report
 
 
+# Release gates for the supplemental tables. Each pattern lists only trains
+# whose command output shape was checked (docs/compatibility-matrix.md):
+# NX-OS 9.3(x) NX-API CLI reference and 10.x, EOS eAPI JSON from 4.2x
+# recordings, OS10 10.4-10.6 CLI tables and SONiC community releases 2023-2025.
+NXOS_TABLES = r"(?:9\.3|10\.[1-5])\("
+EOS_TABLES = r"4\.(?:2[0-9]|3[0-5])\."
+OS10_TABLES = r"10\.[4-6]\."
+SONIC_TABLES = r"(?:SONiC[.-])?20(?:23|24|25)(?:05|11)"
+
+
+def junos_mac_rows(body):
+    """Flatten ELS (L2NG) and legacy EX MAC tables into one row per address.
+
+    `extensive` output puts each address directly in l2ng-l2ald-mac-entry-vlan.
+    Brief output nests l2ng-mac-entry rows inside it and may name only the VLAN
+    on the parent, so a nested row inherits the parent's VLAN ID. Legacy
+    (non-ELS) EX switches answer ethernet-switching-table / mac-table-entry.
+    """
+    for row in DiscoveryMonitor.rows(
+        body, {"l2ng-l2ald-mac-entry-vlan", "mac-table-entry"}
+    ):
+        nested = DiscoveryMonitor.rows(row, {"l2ng-mac-entry"})
+        children = list(nested)
+        if not children:
+            yield row
+            continue
+        for child in children:
+            merged = dict(child)
+            for leaf in ("l2ng-l2-vlan-id", "l2ng-l2-mac-vlan-name"):
+                if leaf not in merged and leaf in row:
+                    merged[leaf] = row[leaf]
+            yield merged
+
+
+def junos_mac_kind(flags):
+    """L2NG flags are "D" / "S" (brief) or a comma list (extensive); legacy EX
+    reports Learn / Static. Only an explicit static marker is not learned."""
+    if flags is None:
+        return None
+    tokens = {t.strip().lower() for t in re.split(r"[,\s]+", str(flags)) if t.strip()}
+    if tokens & {"s", "static", "persistent", "sticky"}:
+        return "static"
+    return "dynamic"
+
+
 class DiscoveryMonitor(HttpsMonitor):
     """Supplemental tables. Unknown releases and unavailable tables remain unknown."""
 
     PROFILES: ClassVar[dict[str, tuple[str, dict[str, str]]]] = {
         "nxos": (
-            r"10\.3\(",
+            NXOS_TABLES,
             {
                 "lldp": "show lldp neighbors detail",
                 "cdp": "show cdp neighbors detail",
@@ -2028,7 +2193,7 @@ class DiscoveryMonitor(HttpsMonitor):
             },
         ),
         "eos": (
-            r"4\.3[0-5]\.",
+            EOS_TABLES,
             {
                 "lldp": "show lldp neighbors",
                 "mac": "show mac address-table",
@@ -2044,7 +2209,7 @@ class DiscoveryMonitor(HttpsMonitor):
             },
         ),
         "os10": (
-            r"10\.5\.",
+            OS10_TABLES,
             {
                 "lldp": "show lldp neighbors",
                 "mac": "show mac address-table",
@@ -2052,7 +2217,7 @@ class DiscoveryMonitor(HttpsMonitor):
             },
         ),
         "sonic": (
-            r"(?:SONiC[.-])?202405",
+            SONIC_TABLES,
             {"lldp": "show lldp table", "mac": "show mac", "arp": "show arp"},
         ),
     }
@@ -2216,8 +2381,11 @@ class DiscoveryMonitor(HttpsMonitor):
                 names.setdefault((port, mac), set()).add(label)
 
         def vlan_id(value):
+            # EOS names an SVI ARP entry "Vlan101, Ethernet33" (VLAN, then port).
             hit = re.fullmatch(
-                r"(?:vlan|irb\.)?([0-9]{1,4})", str(value), re.IGNORECASE
+                r"(?:vlan|irb\.)?([0-9]{1,4})",
+                str(value).split(",")[0].strip(),
+                re.IGNORECASE,
             )
             if hit and 1 <= int(hit[1]) <= 4094:
                 return int(hit[1])
@@ -2259,7 +2427,9 @@ class DiscoveryMonitor(HttpsMonitor):
                 return
             if not re.search(
                 {
-                    "mac": r"(?i)vlan\s+mac",
+                    # OS10 heads the table "VlanId  Mac Address", SONiC "Vlan  MacAddress"
+                    # and Enterprise SONiC "VLAN  MAC-ADDRESS".
+                    "mac": r"(?i)vlan(?:\s*id)?\s+mac",
                     "arp": r"(?i)(address|macaddress|hardware)",
                     "lldp": r"(?i)loc(?:al)?\s*port",
                 }[key],
@@ -2294,20 +2464,41 @@ class DiscoveryMonitor(HttpsMonitor):
                 continue
             if not isinstance(body, dict):
                 continue
+            if key == "mac" and self.platform == "junos":
+                body = {"l2ng-l2ald-mac-entry-vlan": list(junos_mac_rows(body))}
+            if key == "mac" and isinstance(body.get("unicastTable"), dict):
+                # EOS: {"unicastTable": {"tableEntries": [...]}, "multicastTable": ...}.
+                # Only unicast entries are learned endpoints.
+                body = {"unicastTable": body["unicastTable"]}
             keys = {
-                "lldp": {"ROW_nbor", "lldpNeighbors", "lldp-neighbor-information"},
+                # NX-OS `show lldp neighbors detail` answers TABLE_nbor_detail /
+                # ROW_nbor_detail (NX-API CLI reference 9.3(x)); the brief form
+                # answers TABLE_nbor / ROW_nbor.
+                "lldp": {
+                    "ROW_nbor",
+                    "ROW_nbor_detail",
+                    "lldpNeighbors",
+                    "lldp-neighbor-information",
+                },
                 "cdp": {"ROW_cdp_neighbor_detail_info", "ROW_cdp_neighbor_brief_info"},
                 "mac": {
                     "ROW_mac_address",
+                    "tableEntries",
                     "unicastTableEntries",
                     "l2ng-l2ald-mac-entry-vlan",
+                    "l2ng-mac-entry",
                     "mac-table-entry",
                     "ethernet-switching-table-entry",
                 },
                 "arp": {"ROW_adj", "ipV4Neighbors", "arp-table-entry"},
             }[key]
             roots = {
-                "lldp": {"TABLE_nbor", "lldpNeighbors", "lldp-neighbors-information"},
+                "lldp": {
+                    "TABLE_nbor",
+                    "TABLE_nbor_detail",
+                    "lldpNeighbors",
+                    "lldp-neighbors-information",
+                },
                 "cdp": {
                     "TABLE_cdp_neighbor_detail_info",
                     "TABLE_cdp_neighbor_brief_info",
@@ -2333,13 +2524,22 @@ class DiscoveryMonitor(HttpsMonitor):
                             "lldp-local-port-id",
                             "lldp-local-interface",
                         ),
-                        field(
-                            r,
-                            "sys_name",
-                            "device_id",
-                            "neighborDevice",
-                            "lldp-remote-system-name",
-                        ),
+                        # NX-OS CDP: sysname is the plain name; device_id
+                        # appends the serial, "spine-1(FDO2233)".
+                        re.sub(
+                            r"\([A-Za-z0-9]{6,}\)$",
+                            "",
+                            field(
+                                r,
+                                "sys_name",
+                                "sysname",
+                                "device_id",
+                                "neighborDevice",
+                                "lldp-remote-system-name",
+                            )
+                            or "",
+                        )
+                        or None,
                         field(
                             r,
                             "port_id",
@@ -2359,6 +2559,31 @@ class DiscoveryMonitor(HttpsMonitor):
                         field(r, "platform_id", "sys_desc"),
                     )
                 elif key == "mac":
+                    kind = field(
+                        r,
+                        "disp_type",
+                        "entryType",
+                        "l2ng-l2-mac-entry-flags",
+                        "l2ng-l2-mac-flags",
+                        "mac-type",
+                        "mac-entry-type",
+                    )
+                    if self.platform == "junos":
+                        kind = junos_mac_kind(kind)
+                    if "disp_is_static" in r:
+                        # NX-OS puts the primary/gateway flag (*, +, G, ~) in
+                        # disp_type. Learned entries are disp_is_static
+                        # "disabled"; gateway MACs (G) are the switch's own.
+                        learned_entry = str(r.get("disp_is_static")).lower() in (
+                            "disabled",
+                            "0",
+                            "false",
+                        )
+                        kind = (
+                            "dynamic"
+                            if learned_entry and str(kind).strip() not in ("G",)
+                            else "static"
+                        )
                     mac_entry(
                         field(
                             r,
@@ -2383,14 +2608,7 @@ class DiscoveryMonitor(HttpsMonitor):
                             "vlan-id",
                             "mac-vlan",
                         ),
-                        field(
-                            r,
-                            "disp_type",
-                            "entryType",
-                            "l2ng-l2-mac-entry-flags",
-                            "mac-type",
-                            "mac-entry-type",
-                        ),
+                        kind,
                     )
                 else:
                     arp(

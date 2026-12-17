@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.6",
+    "date": "2026-12-17",
+    "id": "77e09beb5aae",
+    "features": [
+      "Neighbor, client and routing views now work on more software releases, including NX-OS 9.3, IOS XE 16.12 to 17.15 and EOS 4.2x."
+    ],
+    "fixes": [
+      "Nexus switches now show LLDP neighbors and learned client addresses.",
+      "Arista switches now show learned client addresses with their IP addresses.",
+      "Juniper EX and QFX switches now show learned client addresses.",
+      "Catalyst switches polled over SSH now show their software release on IOS XE 16 and later, and port tables with private VLANs or long status text are read.",
+      "Catalyst 9800 controllers on IOS XE 17.3 to 17.9 now list access points, clients and counts."
+    ]
+  },
+  {
     "version": "2026.12.17.5",
     "date": "2026-12-17",
     "id": "a5a7f335b6bc",
