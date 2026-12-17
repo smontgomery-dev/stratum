@@ -420,7 +420,7 @@ class Forwarder(logging.Handler):
         self.port = parts.port or (6514 if parts.scheme == "tls" else 514)
         self.queue: queue.Queue = queue.Queue(maxsize=5000)
         self.dropped = 0
-        self.sock = None
+        self.sock: socket.socket | None = None
         self.hostname = socket.gethostname()
         threading.Thread(target=self._run, daemon=True, name="log-forward").start()
 
@@ -458,6 +458,7 @@ class Forwarder(logging.Handler):
             try:
                 if self.sock is None:
                     self.sock = self._connect()
+                assert self.sock is not None
                 if self.scheme == "udp":
                     self.sock.sendto(payload[:2048], (self.host, self.port))
                 else:
@@ -499,7 +500,7 @@ def setup(service: str, *, database: bool = True, level: str | None = None):
         root = logging.getLogger()
         for handler in list(root.handlers):
             root.removeHandler(handler)
-        chosen = (level or os.getenv("STRATUM_LOG_LEVEL", "info")).strip().lower()
+        chosen = (level or os.getenv("STRATUM_LOG_LEVEL") or "info").strip().lower()
         root.setLevel(LEVELS.get(chosen, logging.INFO))
         style = os.getenv("STRATUM_LOG_FORMAT", "json").strip().lower()
         console = logging.StreamHandler(sys.stderr)

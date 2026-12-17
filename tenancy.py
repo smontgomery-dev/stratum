@@ -103,8 +103,8 @@ class Member(BaseModel):
         sites, tags = {}, {}
         for g in self.sites:
             sites[g.site] = g.privilege
-        for g in self.tags:
-            tags[g.tag] = g.privilege
+        for grant in self.tags:
+            tags[grant.tag] = grant.privilege
         if not sites and not tags:
             raise HTTPException(
                 422,
@@ -162,7 +162,7 @@ def site_privileges(c, username, tenant):
         ):
             for tag in (labels or "").split():
                 privilege = tags.get(tag)
-                if privilege and RANK[privilege] > RANK.get(best.get(name), 0):
+                if privilege and RANK[privilege] > RANK.get(best.get(name, ""), 0):
                     best[name] = privilege
     return dict(sorted(best.items()))
 
@@ -444,7 +444,8 @@ def delegation(user):
 
 
 def _grants(c, tenant, usernames=None):
-    sites, tags = {}, {}
+    sites: dict[str, list[dict]] = {}
+    tags: dict[str, list[dict]] = {}
     for name, site, privilege in run(
         c,
         "SELECT username,site,privilege FROM site_access WHERE tenant=:t ORDER BY site",

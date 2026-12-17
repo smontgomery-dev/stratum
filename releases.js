@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.15",
+    "date": "2026-12-17",
+    "id": "45a2b90c040e",
+    "features": [],
+    "fixes": [
+      "The connector rejects incomplete enrollment requests. The AI connection test reports malformed model lists.",
+      "Backups made in the same second now sort by creation time so rollback and retention select the correct snapshot."
+    ]
+  },
+  {
     "version": "2026.12.17.14",
     "date": "2026-12-17",
     "id": "95012fb5aeb1",

@@ -518,7 +518,10 @@ class Updater:
         return path
 
     def backup(self, commit, rows=None):
-        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+        # list_backups and retention use descending name order. Resolve ties
+        # within a second before comparing commit hashes. Legacy names still sort.
+        seconds, nanos = divmod(time.time_ns(), 1_000_000_000)
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(seconds)) + f".{nanos:09d}"
         target = self.backups / f"{stamp}-{commit[:12]}"
         target.mkdir(parents=True, exist_ok=False)
         target.chmod(0o700)

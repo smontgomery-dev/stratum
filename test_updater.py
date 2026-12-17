@@ -299,6 +299,29 @@ def test_only_the_offered_commit_is_applied(install):
     assert git(install["repo"], "rev-parse", "HEAD") == install["first"]
 
 
+def test_same_second_backups_sorted_by_time_before_commit(install, monkeypatch):
+    service = build(install, Host(install["database"]))
+    ticks = iter(
+        [
+            1_800_000_000_000_000_001,
+            1_800_000_000_000_000_010,
+            1_800_000_000_000_000_011,
+        ]
+    )
+    monkeypatch.setattr(updater.time, "time_ns", lambda: next(ticks))
+    first = service.backup("f" * 40)
+    second = service.backup("a" * 40)
+    third = service.backup("a" * 40)
+    assert [b["name"] for b in service.list_backups()] == [
+        third.name,
+        second.name,
+        first.name,
+    ]
+    service.s.keep = 2
+    service.prune()
+    assert third.exists() and second.exists() and not first.exists()
+
+
 def test_backups_are_pruned_and_secrets_redacted(install):
     service = build(install, Host(install["database"]))
     service.s.keep = 2

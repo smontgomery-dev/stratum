@@ -34,7 +34,7 @@ import time
 import uuid
 import zlib
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -311,7 +311,7 @@ def save(c, user, data: Settings, request) -> dict:
         secret["entra_client_secret"] = entra.client_secret.get_secret_value().strip()
     check_mappings(c, duo.mappings)
     check_mappings(c, entra.mappings)
-    new = {
+    new: dict[str, Any] = {
         "duo": duo.model_dump(mode="json", exclude={"metadata_xml"})
         | {"certificate": certificate, "idp_entity_id": duo.idp_entity_id.strip()},
         "entra": entra.model_dump(mode="json", exclude={"client_secret"})

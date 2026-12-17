@@ -324,6 +324,8 @@ def test_connection(user):
         rows = (
             data.get("data", data.get("models", [])) if isinstance(data, dict) else data
         )
+        if not isinstance(rows, list):
+            raise TypeError("Invalid model list")
         models = sorted(
             {str(m.get("id") or m.get("name")) for m in rows if isinstance(m, dict)}
             - {"None"}
@@ -478,7 +480,7 @@ def payload(c, user, site, include_configs):
             since=now() - 7 * 86400,
         )
     ]
-    logs = {}
+    logs: dict[str, dict[str, int]] = {}
     try:
         for r in run(
             c,

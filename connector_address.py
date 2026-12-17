@@ -5,10 +5,12 @@ them and opens no port for them. The address comes from the connector, never fro
 """
 
 import ipaddress
+from types import ModuleType
 
 from db import run
 from tenancy import ranges
 
+syslog_intake: ModuleType | None
 try:
     # SNMPv3 credentials are stored and delivered by the syslog intake (claude/syslog-logging).
     import syslog_intake

@@ -437,9 +437,9 @@ async def tunnel_server(ws, identity: HubIdentity, *, enrollment=True, timeout=1
     if mode == "enroll":
         return channel, mode, None
     proof = json.loads(await asyncio.wait_for(channel.recv(), timeout))
-    if not isinstance(proof, dict):
+    if not isinstance(proof, dict) or not isinstance(proof.get("cert"), str):
         raise TunnelRefused()
-    cert = identity.client(proof.get("cert"))
+    cert = identity.client(proof["cert"])
     if not _verify(
         cert.public_key(),
         _unb64(proof.get("sig"), limit=2048),

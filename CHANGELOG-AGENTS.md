@@ -16,6 +16,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–040 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on). Next free 041. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Resolve type checks across the combined release candidate
+
+- Branch `codex/release-candidate` · base `2bbf5b9` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Resolve type checks across the combined release candidate" -- CHANGELOG-AGENTS.md`).
+- API and data — Type annotations, explicit optional values, clear separation of parsed and bound ACLs. No new commands, database changes or write privileges. Updater backup folders now include fractional seconds before the commit hash for sorting and retention. Existing backups remain readable.
+- Fix — The connector rejects incomplete enrollment requests. The AI connection test reports malformed model lists.
+- Fix — Backups made in the same second now sort by creation time so rollback and retention select the correct snapshot.
+- Migrations — None. Next free 041.
+- Checks — README mypy (Windows and Linux target) and Ruff passed. 65 ACL, SSO, site and connector fixtures passed, plus 3 negative enrollment and AI cases and 3 rollback, ordering and pruning tests. Edge and loopback TCP 443 enrollment, restart and revocation passed on 2bbf5b9. That build passed all images and Windows installer verification and upgrade (50053063064). SQLite CI exposed a same-second rollback ordering bug, fixed here. Recheck the latest release candidate and Windows workflows for full results.
+- Next — Keep release promotion on hold until Sam authorizes main. Real identity providers, tunnel routing and hardware validation remain external lab tasks.
+
 ## 2026-12-17 · Codex · Configure Kubernetes logging and persistent connector tunnels
 
 - Branch `codex/release-candidate` · base `ffc1aaf` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Configure Kubernetes logging and persistent connector tunnels" -- CHANGELOG-AGENTS.md`).

@@ -324,8 +324,8 @@ def gather(c, user, site=""):
             **params,
         ).mappings()
     ]
-    syslog = {}
-    stamps = {}
+    syslog: dict[str, dict[str, tuple[int, int]]] = {}
+    stamps: dict[str, list[int]] = {}
     try:
         for r in run(
             c,
@@ -356,7 +356,7 @@ def gather(c, user, site=""):
         }
     except Exception:  # noqa: BLE001 - syslog tables absent on an older schema
         receivers = set()
-    plans = {}
+    plans: dict[str, list[int]] = {}
     for r in run(
         c,
         f"SELECT site,stamp FROM change_plans WHERE {where} AND stamp>=:since",
@@ -372,7 +372,7 @@ def gather(c, user, site=""):
             **params,
         )
     }
-    connectors = {}
+    connectors: dict[str, list[dict]] = {}
     for r in run(
         c,
         f"""SELECT site,name,session_id,last_seen,certificate_expires FROM site_connectors
@@ -755,7 +755,7 @@ def device_rules(c, f, d):
 
 
 def issue_rules(f, by_id):
-    flaps = {}
+    flaps: dict[tuple, dict] = {}
     for i in f["issues"]:
         d = by_id.get(i["device"])
         if not d:
@@ -921,7 +921,7 @@ def syslog_rules(f, by_id):
 
 def site_rules(f, by_id, user):
     t = f["now"]
-    per_site = {}
+    per_site: dict[str, list[dict]] = {}
     for d in f["devices"]:
         per_site.setdefault(d["site"], []).append(d)
     for site in f["sites"]:
@@ -1049,7 +1049,7 @@ def site_rules(f, by_id, user):
 
 
 def fleet_rules(f):
-    groups = {}
+    groups: dict[tuple[str, str], dict[str, list[dict]]] = {}
     for d in f["devices"]:
         release = d["latest"].get("release")
         model = d["latest"].get("model")
@@ -1137,7 +1137,7 @@ def evaluate(user, site=""):
     found.extend(compliance_rules(user, by_name))
     if site:
         found = [x for x in found if x["site"] in (site, "")]
-    unique = {}
+    unique: dict[str, dict] = {}
     for x in found:
         unique.setdefault(x["id"], x)
     found = sorted(

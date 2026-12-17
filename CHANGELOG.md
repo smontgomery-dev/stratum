@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.15 · 2026-12-17 · `45a2b90c040e`
+
+### Bug fixes
+
+- The connector rejects incomplete enrollment requests. The AI connection test reports malformed model lists.
+- Backups made in the same second now sort by creation time so rollback and retention select the correct snapshot.
+
 ## 2026.12.17.14 · 2026-12-17 · `95012fb5aeb1`
 
 ### Features and improvements

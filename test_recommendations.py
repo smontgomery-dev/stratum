@@ -243,6 +243,20 @@ CONNECTION = {
 }
 
 
+def test_malformed_model_list(client, switch, monkeypatch):
+    import httpx
+
+    import ai_review
+
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"data": "invalid"})
+    )
+    monkeypatch.setattr(ai_review, "TRANSPORT", transport)
+    assert client.post("/recommendations/ai/connection", json=CONNECTION).is_success
+    result = client.post("/recommendations/ai/connection/test").json()
+    assert result["ok"] is False and "model list" in result["detail"]
+
+
 def test_ai_connection_rules(client, switch, ai):
     assert client.get("/recommendations/ai").json()["connection"] is None
     for url, ok in (

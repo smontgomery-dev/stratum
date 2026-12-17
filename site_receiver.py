@@ -36,6 +36,7 @@ import logging
 import os
 import ssl
 import time
+from functools import partial
 from pathlib import Path
 
 try:
@@ -118,8 +119,8 @@ class Intake:
         self.buffer: collections.deque = collections.deque()
         self.accept = accept
         self.buckets: dict[str, Bucket] = {}
-        self.counts = collections.Counter()
-        self.refused = collections.Counter()
+        self.counts: collections.Counter[str] = collections.Counter()
+        self.refused: collections.Counter[str] = collections.Counter()
         self.listening: dict[str, int] = {}
         self.failed: dict[str, str] = {}
         self.state = state or Path(os.getenv("CONNECTOR_STATE", "state"))
@@ -196,7 +197,8 @@ class Intake:
 
     def peek(self, limit=BATCH) -> list:
         """The oldest records, kept until delivered() after the hub's reply."""
-        out, size = [], 0
+        out: list[dict] = []
+        size = 0
         for record in self.buffer:
             size += len(record.get("raw") or "") + 400
             if len(out) >= limit or size > 2_000_000:
@@ -272,14 +274,14 @@ class Intake:
             try:
                 if kind in ("udp", "snmp"):
                     transport, _ = await loop.create_datagram_endpoint(
-                        lambda k=kind: Datagram(self, k), local_addr=(host, ports[kind])
+                        partial(Datagram, self, kind), local_addr=(host, ports[kind])
                     )
                     self.servers.append(transport)
                     port = transport.get_extra_info("sockname")[1]
                 else:
                     context = self.tls_context() if kind == "tls" else None
                     server = await asyncio.start_server(
-                        lambda r, w, k=kind: self.stream(r, w, k, gate),
+                        partial(self.stream, kind=kind, gate=gate),
                         host,
                         ports[kind],
                         ssl=context,

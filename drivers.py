@@ -1792,7 +1792,7 @@ class ClassicCatalyst:
             ),
             "hostname": (r"^(\S+) uptime is ",),
         }
-        result = {}
+        result: dict[str, str | None] = {}
         for field, patterns in fields.items():
             result[field] = None
             for pattern in patterns:
@@ -1836,7 +1836,7 @@ class ClassicCatalyst:
             # so a description word near the column is never read as status.
             near = [i for i, (at, _) in enumerate(tokens[1:], 1) if abs(at - last) <= 3]
             exact = [i for i in near if tokens[i][0] == last]
-            index = (exact or near or [None])[0]
+            index = next(iter(exact or near), None)
             if not name or index is None:
                 raise ValueError("Unsupported IOS port table")
             status = tokens[index][1].rstrip(":")
@@ -2864,6 +2864,7 @@ class UniFi:
         settings = settings or UniFiTarget("")
         if not permitted(target):
             raise PermissionError()
+        verify: bool | ssl.SSLContext
         if self.transport is not None:
             transport, verify = self.transport, True
         elif settings.pin:

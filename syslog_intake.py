@@ -28,6 +28,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from types import ModuleType
 from typing import Literal
 
 from fastapi import HTTPException
@@ -37,7 +38,8 @@ import db
 import events
 from db import now, run
 
-try:  # The issues dashboard (claude/issues-dashboard). Optional until merged.
+issues: ModuleType | None
+try:  # Optional in standalone builds.
     import issues  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover - depends on the branch
     issues = None
@@ -757,7 +759,8 @@ def store(c, records, directory: Directory, receiver: str, allowed=None) -> dict
     ``records`` are dicts {source, raw, transport, received}. ``allowed`` is an
     optional check(address) used for connector sites (site management ranges).
     """
-    kept, unknown, rows, feed = 0, {}, [], []
+    unknown: dict[str, dict] = {}
+    kept, rows, feed = 0, [], []
     stamp_now = now()
     for record in records:
         source = _valid_source(record.get("source"))
@@ -866,7 +869,7 @@ def _feed_issues(c, device, msg: Message, stamp):
     """Hand transitions to the issues dashboard. Never fails the syslog write."""
     if issues is None:
         return
-    calls = []
+    calls: list[tuple[str, tuple, dict]] = []
     reason = msg.text[:200]
     if msg.kind in ("link_down", "link_up") and msg.subject:
         calls.append(

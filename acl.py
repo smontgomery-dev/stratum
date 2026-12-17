@@ -571,7 +571,7 @@ def unflatten(text: str):
             steps += [int(i) for i in re.findall(r"\d+", indexes)]
         node = root
         for here, nxt in itertools.pairwise(steps):
-            empty = [] if isinstance(nxt, int) else {}
+            empty: list | dict = [] if isinstance(nxt, int) else {}
             if isinstance(here, int):
                 if not isinstance(node, list):
                     break
@@ -755,9 +755,9 @@ def parse_cli(text: str, dialect: str) -> list[AccessList]:
                 fam = "ipv6" if line.lower().startswith("ipv6") else "ipv4"
                 bindings.append((fam, a[1], context, a[2].lower()))
     for fam, name, where, direction in bindings:
-        acl = lists.get((name, fam)) or lists.get((name, "ipv4"))
-        if acl is not None:
-            acl.bindings.append((where, direction))
+        bound = lists.get((name, fam)) or lists.get((name, "ipv4"))
+        if bound is not None:
+            bound.bindings.append((where, direction))
     return list(lists.values())
 
 
@@ -954,22 +954,28 @@ def parse_iosxe(text: str) -> list[AccessList]:
                     groups = ((port.get(key) or {}).get("traffic-filter")) or groups
                 for direction in ("in", "out"):
                     spec = groups.get(direction)
-                    name = None
+                    filter_name = None
                     if isinstance(spec, dict):
                         node = spec.get("acl", spec)
-                        name = node.get("acl-name") if isinstance(node, dict) else None
+                        filter_name = (
+                            node.get("acl-name") if isinstance(node, dict) else None
+                        )
                     elif isinstance(spec, (str, int)):
-                        name = str(spec)
+                        filter_name = str(spec)
                     if (
-                        name is None
+                        filter_name is None
                         and fam == "ipv6"
                         and isinstance(groups.get("list"), (str, int))
                     ):
-                        name = str(groups["list"])
+                        filter_name = str(groups["list"])
                         direction = str(groups.get("direction", direction))
-                    acl = by_name.get((str(name), fam)) if name is not None else None
-                    if acl is not None and (label, direction) not in acl.bindings:
-                        acl.bindings.append((label, direction))
+                    bound = (
+                        by_name.get((str(filter_name), fam))
+                        if filter_name is not None
+                        else None
+                    )
+                    if bound is not None and (label, direction) not in bound.bindings:
+                        bound.bindings.append((label, direction))
     return out
 
 
@@ -1166,14 +1172,16 @@ def parse_junos(text: str) -> list[AccessList]:
                 flt = (fam_body or {}).get("filter") or {}
                 for direction, key in (("in", "input"), ("out", "output")):
                     spec = flt.get(key)
-                    name = spec.get("filter-name") if isinstance(spec, dict) else spec
-                    if not name:
-                        continue
-                    acl = out.get((str(name), family or "")) or next(
-                        (a for (n, _), a in out.items() if n == str(name)), None
+                    filter_name = (
+                        spec.get("filter-name") if isinstance(spec, dict) else spec
                     )
-                    if acl is not None:
-                        acl.bindings.append((label, direction))
+                    if not filter_name:
+                        continue
+                    bound = out.get((str(filter_name), family or "")) or next(
+                        (a for (n, _), a in out.items() if n == str(filter_name)), None
+                    )
+                    if bound is not None:
+                        bound.bindings.append((label, direction))
     return list(out.values())
 
 
@@ -1270,7 +1278,7 @@ def parse_openconfig(doc: dict) -> list[AccessList]:
             l2 = ((ace.get("l2") or {}).get("config")) or {}
             rule = Rule(
                 action or "deny",
-                seq=int(seq) if str(seq).isdecimal() else None,
+                seq=int(seq) if seq is not None and str(seq).isdecimal() else None,
                 raw=json.dumps(ace, separators=(",", ":"))[:400],
             )
             rule.protocol = (
@@ -1332,9 +1340,9 @@ def parse_openconfig(doc: dict) -> list[AccessList]:
                     ).split(":")[-1],
                     "ipv4",
                 )
-                acl = out.get((name, fam))
-                if acl is not None:
-                    acl.bindings.append((label, direction))
+                bound = out.get((name, fam))
+                if bound is not None:
+                    bound.bindings.append((label, direction))
     return list(out.values())
 
 
@@ -1357,7 +1365,7 @@ def parse_sonic_tables(doc: dict) -> list[AccessList]:
         stage = str(t.get("stage", "ingress")).lower()
         for port in items(t.get("ports")) if isinstance(t.get("ports"), list) else []:
             acl.bindings.append((str(port), "in" if stage == "ingress" else "out"))
-    entries = []
+    entries: list[dict] = []
     if isinstance(rules, dict):
         entries = items(rules.get("ACL_RULE_LIST")) or [
             {"aclname": k.split("|")[0], "rulename": k.split("|", 1)[-1], **v}
@@ -1365,8 +1373,8 @@ def parse_sonic_tables(doc: dict) -> list[AccessList]:
             if isinstance(v, dict)
         ]
     for row in entries:
-        acl = out.get(str(row.get("aclname") or row.get("table_name") or ""))
-        if acl is None:
+        bound = out.get(str(row.get("aclname") or row.get("table_name") or ""))
+        if bound is None:
             continue
         action = OC_ACTIONS.get(str(row.get("PACKET_ACTION", "")).upper(), "")
         prio = row.get("PRIORITY")
@@ -1375,7 +1383,7 @@ def parse_sonic_tables(doc: dict) -> list[AccessList]:
             name=str(row.get("rulename", "")),
             raw=json.dumps(row, separators=(",", ":"))[:400],
         )
-        rule.seq = int(prio) if str(prio).isdecimal() else None
+        rule.seq = int(prio) if prio is not None and str(prio).isdecimal() else None
         rule.protocol = _oc_protocol(row.get("IP_PROTOCOL"))
         rule.sources = _oc_prefix(row.get("SRC_IP") or row.get("SRC_IPV6"))
         rule.destinations = _oc_prefix(row.get("DST_IP") or row.get("DST_IPV6"))
@@ -1404,7 +1412,7 @@ def parse_sonic_tables(doc: dict) -> list[AccessList]:
             "table_name",
         }
         rule.partial = not (action and ok1 and ok2) or bool(set(row) - known)
-        acl.rules.append(rule)
+        bound.rules.append(rule)
     for acl in out.values():
         # SONiC evaluates the highest priority first.
         acl.rules.sort(key=lambda r: -(r.seq or 0))
@@ -1671,8 +1679,8 @@ def expand(rule: Rule) -> list[Rule]:
     out = []
     for s in rule.sources or [""]:
         for d in rule.destinations or [""]:
-            for sp in rule.source_ports or [None]:
-                for dp in rule.destination_ports or [None]:
+            for sp in rule.source_ports or (None,):
+                for dp in rule.destination_ports or (None,):
                     r = Rule(
                         **{**asdict(rule), "source_ports": [], "destination_ports": []}
                     )
@@ -1929,7 +1937,7 @@ def render_cisco(
             # Catalyst IOS shows no sequence numbers; an entry is removed by its text.
             lines.append(f"{pad}no {r.raw}")
         for seq in sorted(set(old) | set(new), key=lambda s: int(s or 0)):
-            before, after = old.get(seq), new.get(seq)
+            before, after = old.get(seq) if seq is not None else None, new.get(seq)
             same = (
                 before is not None
                 and after is not None
@@ -2138,7 +2146,7 @@ def render_sonic(
         }
     }
     kind = "L3V6" if acl.family == "ipv6" else "L3"
-    ports = ",".join(i for i, _ in targets)
+    port_names = ",".join(i for i, _ in targets)
     stages = {d for _, d in targets} or {"in"}
     if len(stages) > 1:
         raise InvalidRule(
@@ -2150,7 +2158,7 @@ def render_sonic(
     if existing is None:
         lines.append(
             f"sudo config acl add table {acl.name} {kind}"
-            + (f" -p {ports}" if ports else "")
+            + (f" -p {port_names}" if port_names else "")
             + f" -s {stage}"
         )
     lines += [
@@ -2209,7 +2217,7 @@ def render_unifi(
                 if not prefixes:
                     return None
                 bits = {p.split("/")[1] for p in prefixes if "/" in p}
-                spec = {
+                spec: dict = {
                     "type": "MAC_ADDRESSES",
                     "macAddresses": [p.split("/")[0] for p in prefixes],
                 }

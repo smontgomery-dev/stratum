@@ -248,6 +248,22 @@ def test_loopback_enrollment(client, monkeypatch, tmp_path):
     assert listed[0]["certificate_expires"]
 
 
+@pytest.mark.parametrize("data", ['{"code":"fixture"}', '{"code":"fixture","csr":42}'])
+def test_invalid_enrollment_rejected_before_pairing(monkeypatch, data):
+    from unittest.mock import AsyncMock, Mock
+
+    import connector_hub
+
+    enroll = Mock(side_effect=AssertionError("must not attempt pairing"))
+    monkeypatch.setattr(connector_hub.connectors, "enroll", enroll)
+    ws = AsyncMock()
+    ws.recv.return_value = data
+    with pytest.raises(PermissionError):
+        asyncio.run(connector_hub.grant(ws))
+    enroll.assert_not_called()
+    ws.send.assert_not_called()
+
+
 def test_site_script_runs_with_stubs(tmp_path):
     """install-site.sh end to end with stub docker and curl, as root would run it."""
     bash = shutil.which("bash")

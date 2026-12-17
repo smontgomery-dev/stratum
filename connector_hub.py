@@ -270,12 +270,16 @@ async def grant(ws):
     if not isinstance(data, str) or len(data) > 16384:
         raise PermissionError()
     request = json.loads(data)
-    if not isinstance(request, dict) or not isinstance(request.get("code"), str):
+    if (
+        not isinstance(request, dict)
+        or not isinstance(request.get("code"), str)
+        or not isinstance(request.get("csr"), str)
+    ):
         raise PermissionError()
     granted = await asyncio.to_thread(
         connectors.enroll,
         request["code"],
-        lambda name: connector_pki.sign(request.get("csr"), name),
+        lambda name: connector_pki.sign(request["csr"], name),
     )
     await ws.send(json.dumps(granted))
 

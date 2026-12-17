@@ -101,7 +101,7 @@ def start(user, plan_id):
                 raise HTTPException(
                     409, "Every target must be a UniFi device read through its console."
                 )
-            ports = [None]
+            ports: list[int | None] = [None]
             if row["kind"] == "poe":
                 ports = []
                 for name in target.get("ports") or []:

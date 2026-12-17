@@ -34,7 +34,10 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, TextIO
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import Engine
 
 from pydantic import BaseModel, Field, SecretStr
 
@@ -302,7 +305,8 @@ def test(user, data: Settings) -> dict:
         results["settings"] = "Turn on a destination to test it."
     events.emit(
         "log.destination.test",
-        **{k: v for k, v in results.items() if k in ("journal", "postgres")},
+        journal=results.get("journal"),
+        postgres=results.get("postgres"),
     )
     return {"ok": all(v == "ok" for v in results.values()), "results": results}
 
@@ -325,7 +329,7 @@ class JournalWriter:
         self.path = (
             self.directory / f"stratum-{re.sub(r'[^a-z0-9-]', '', service)}.jsonl"
         )
-        self.handle = None
+        self.handle: TextIO | None = None
 
     def _open(self):
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o750)
@@ -368,7 +372,7 @@ class PostgresWriter:
         self.config = config
         self.secret = secret
         self.service = service
-        self.engine = None
+        self.engine: Engine | None = None
         self.ca_file: str | None = None
         self.ready = False
 
@@ -451,6 +455,7 @@ class PostgresWriter:
             }
             for entry in batch
         ]
+        assert self.engine is not None
         with self.engine.begin() as c:
             if not self.ready:
                 c.execute(

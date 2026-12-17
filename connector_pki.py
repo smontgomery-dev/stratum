@@ -15,6 +15,7 @@ import datetime
 import hashlib
 import ipaddress
 import os
+import sys
 from pathlib import Path
 
 from cryptography import x509
@@ -48,6 +49,9 @@ def _locked():
     """The API (tunnel) and the hub may both start first. One creates, the other waits."""
     folder = root()
     folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        yield
+        return
     try:
         import fcntl
     except ImportError:  # not a hub platform; nothing else runs here
