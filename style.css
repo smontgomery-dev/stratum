@@ -577,73 +577,88 @@ dd {overflow-wrap:anywhere;font-size:13px}
 /* A continuous rack face. Small screens pan across the same two rows. */
 #detail:has(.port-panel) {width:min(1100px,100%)}
 #detail:has(.port-panel) .dialog-head {z-index:3}
-#face-window {overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) var(--raised);padding:0 1px 6px}
+#face-window {overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--stroke) var(--raised);padding:0 1px 6px;container-type:inline-size}
 #face-nav {display:flex;gap:6px}
-#face-nav button {padding:0 6px;min-height:30px;border-radius:6px}
+#face-nav button {padding:0 6px;min-height:33px;min-width:33px;border-radius:7px;justify-content:center}
+#face-nav button:disabled {opacity:.4}
 .face-unit {width:max-content;min-width:100%;max-width:none}
-.face-unit+.face-unit {margin-top:14px}
-.face-label {width:fit-content;position:sticky;left:0;color:var(--secondary);font-weight:480;font-size:11px;margin:0 0 6px;white-space:pre}
+.face-unit+.face-unit {margin-top:16px}
+.face-label {width:fit-content;position:sticky;left:0;display:flex;gap:10px;align-items:baseline;color:var(--secondary);font-weight:500;font-size:12px;margin:0 0 7px;white-space:pre}
+.face-label b {color:var(--text);font-weight:600}
+/* A rack-mount front panel: rack ears with screws, an orange accent stripe at
+   top and bottom, Stratum branding, then port blocks of up to 12 sockets. */
 .chassis {
-  display:flex;align-items:center;gap:10px;padding:0 1px;height:122px;border-radius:6px;
-  background:linear-gradient(180deg,#515965 0,#383f49 5%,#303640 50%,#2b3039 94%,#20252c);
-  border:1px solid #565f6a;box-shadow:inset 0 1px #8f9aa64a,inset 0 -2px #11151b,0 3px 5px #0005
+  /* Sized so a 48 + 6 panel fits the detail view; larger faces pan. */
+  --face-col:clamp(22px,calc((100cqw - 300px)/27),30px);
+  display:flex;align-items:stretch;min-height:126px;border-radius:5px;position:relative;
+  background:linear-gradient(180deg,#3a4859 0,#2c3949 12%,#273444 55%,#212c3a 100%);
+  border-block:4px solid #f07e1b;box-shadow:inset 0 1px #ffffff1c,0 3px 8px #0006,0 0 0 1px #141b24
 }
 .rack-ear {
-  width:18px;height:100%;display:flex;flex-direction:column;justify-content:space-between;
-  align-items:center;padding:11px 0;border-right:1px solid #20252b;box-shadow:1px 0 #ffffff15
+  width:20px;flex:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center;
+  padding:9px 0;background:linear-gradient(90deg,#2a3543,#344253 60%,#222c38);border-right:1px solid #151c25;border-radius:3px 0 0 3px
 }
-.rack-ear:last-child {transform:rotateY(180deg)}
+.rack-ear:last-child {border-right:0;border-left:1px solid #151c25;border-radius:0 3px 3px 0}
 .rack-ear::before,.rack-ear::after {
-  content:"";width:8px;height:8px;border-radius:50%;border:1px solid #14181d;
-  background:linear-gradient(135deg,#737b85 40%,#272e38 45% 55%,#535b65 60%);box-shadow:0 1px #fff2,0 -1px #0005
+  content:"";width:10px;height:10px;border-radius:50%;border:1px solid #10151b;
+  background:radial-gradient(circle at 35% 35%,#c2c9d2,#6b7582 55%,#3b4450);
+  box-shadow:0 1px #fff2;mask:linear-gradient(135deg,#000 44%,transparent 44% 56%,#000 56%)
 }
-.grille {display:grid;place-items:center;width:26px;gap:10px}
-.grille img {width:29px;height:26px;object-fit:cover}
+.grille {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:52px;flex:none;padding:0 4px}
+.grille img {width:30px;height:27px;object-fit:cover}
+.grille span {font:700 7.5px/1 Inter,system-ui,sans-serif;letter-spacing:.9px;color:#f39a4a}
 .grille::after {
-  content:"";height:41px;width:22px;background:radial-gradient(circle,#15191f 1.4px,transparent 1.8px) 0 0/5px 5px
+  content:"";height:34px;width:26px;margin-top:3px;background:radial-gradient(circle,#11171e 1.4px,transparent 1.9px) 0 0/5px 5px
 }
+.face-ports {display:flex;align-items:center;gap:10px;padding:0 12px 0 4px;flex:1 0 auto}
 .socket-bank {
-  display:grid;grid-template-rows:repeat(2,46px);grid-auto-flow:column;grid-auto-columns:clamp(25px,calc((100vw - 410px)/24),29px);
-  flex:1 0 auto;gap:2px;padding:0 2px;border-radius:3px;
-  background:linear-gradient(transparent 0 17px,#14181f 17px 77px,transparent 77px)
+  display:grid;grid-template-rows:repeat(2,auto);grid-auto-flow:column;grid-auto-columns:var(--face-col);
+  flex:none;column-gap:2px;padding:0 4px;position:relative
 }
-.socket-bank.wide {grid-auto-columns:34px;margin-left:9px;position:relative}
-.wide::before {content:"";position:absolute;left:-10px;top:0;height:100%;border-left:1px solid #15191f;box-shadow:1px 0 #fff2}
+/* The silver bezel behind the two rows of sockets. */
+.socket-bank::before {
+  content:"";position:absolute;inset:18px 0;border-radius:3px;z-index:0;
+  background:linear-gradient(180deg,#dfe4ea,#b9c1cb);box-shadow:inset 0 0 0 1px #8b95a2,0 1px 2px #0008
+}
+.socket-bank.wide {grid-auto-columns:calc(var(--face-col) + 6px)}
+.bank-divider {align-self:stretch;margin:12px 2px;border-left:2px solid #18202a;box-shadow:1px 0 #ffffff1a;flex:none}
 .jack,#ports button.jack {
-  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;padding:0;
-  border:0;border-radius:3px;min-height:0;color:#f2f4f8;font:500 11px/14px Inter,system-ui,sans-serif;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;padding:0;position:relative;z-index:1;
+  border:0;border-radius:3px;min-height:0;color:#f2f5f9;font:500 11px/14px Inter,system-ui,sans-serif;
   font-variant-numeric:tabular-nums;background:none;white-space:nowrap
 }
+.jack>span {min-height:14px}
 .jack:nth-child(even),#ports button.jack:nth-child(even) {flex-direction:column-reverse}
-.jack:nth-child(even) .opening {transform-origin:center;transform:scaleY(-1)}
+.jack:nth-child(even) .socket.rj45 :is(.opening,.pins,.mark) {transform-origin:16px 12px;transform:scaleY(-1)}
+.jack:nth-child(even) .socket.rj45 .mark {transform:none}
 .socket {width:19px;height:16px;vertical-align:middle}
-.jack .socket {
-  background:#11151b;border:1px solid #68717c;border-radius:2px;padding:2px;
-  box-shadow:inset 0 1px 2px #0009;width:100%;height:29px;max-width:40px
-}
-.wide .socket {max-width:48px}
-.socket .opening {stroke:currentColor;stroke-width:.8;stroke-linejoin:round}
-.tone-live {color:#78cc42}
-.tone-slow {color:#298343}
-.tone-disabled {color:#939ca6}
-.tone-down {color:#020305}
-.tone-down .opening {stroke:#78818d;stroke-width:1.3}
-.tone-fault {color:#ff5858}
+.jack .socket {width:calc(100% - 4px);height:27px;margin:0 2px;overflow:visible;display:block}
+.socket .frame {fill:#d4dae1;stroke:#7d8794;stroke-width:1}
+.socket .opening {fill:currentColor;stroke:#0b0f14;stroke-width:.9;stroke-linejoin:round}
+.socket .pins {stroke:#c4a54b;stroke-width:1;opacity:.9}
+.socket .latch {stroke:#00000055;stroke-width:1.6}
+.socket .mark {fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round}
+.tone-live {color:#7ad046}
+.tone-slow {color:#2a8a47}
+.tone-disabled {color:#9aa3ae}
+.tone-disabled .pins {opacity:.45}
+.tone-down {color:#06080b}
+.tone-fault {color:#f04848}
 .tone-warn,.tone-blocked {color:#ff9d36}
 .tone-unknown {color:#adbbce}
-.tone-missing {color:#7f8998}
-.tone-missing .opening {stroke-dasharray:3 3;stroke-width:1.6;fill:none}
-.jack.absent {color:#949dab}
-#ports button.jack:is(:hover,:focus-visible,[aria-pressed=true]):enabled .socket {
-  border-color:white;box-shadow:0 0 0 1px white;z-index:1
-}
-#ports button.jack[aria-pressed=true]:enabled .socket {
-  border-color:var(--orange);box-shadow:0 0 0 2px var(--orange);z-index:1
-}
+.tone-missing {color:#c9cfd6}
+.tone-missing .opening {fill:#c9cfd6;stroke:#8f98a4;stroke-dasharray:2.5 2;stroke-width:1.1}
+.tone-missing .pins {opacity:0}
+.jack.absent {color:#9ba5b2}
+#ports button.jack:is(:hover,:focus-visible):enabled .socket .frame {stroke:#fff;stroke-width:2}
+#ports button.jack[aria-pressed=true]:enabled .socket .frame {stroke:var(--orange,#f07e1b);stroke-width:3}
+#ports button.jack:focus-visible {outline:none}
 #ports button.jack[aria-pressed=true] span {color:#ffb15d;font-weight:750}
-.face-key {display:flex;align-items:center;flex-wrap:wrap;gap:9px 19px;margin-top:7px;color:var(--secondary);font-size:11.5px}
+.face-key {display:flex;align-items:center;flex-wrap:wrap;gap:9px 22px;margin-top:10px;color:var(--secondary);font-size:12px}
 .face-key span,.port-status {display:inline-flex;align-items:center;gap:7px}
-.face-key .socket {width:16px;height:14px}
+/* The switch-face socket at list size: every port state in the console uses it. */
+.port-glyph {width:22px;height:17px;flex:none;overflow:visible}
+.face-key .port-glyph {width:24px;height:18px}
 .port-status {font-size:12px;color:var(--text);vertical-align:middle}
 #port-info .port-status {font-weight:500}
 .port-tools {display:flex;gap:8px;align-items:center;margin-bottom:15px;flex-wrap:wrap}
@@ -692,11 +707,12 @@ dd {overflow-wrap:anywhere;font-size:13px}
 }
 #port-info {scroll-margin:12px;margin:12px 0 0;min-height:18px;color:var(--secondary);font-size:12px;overflow-wrap:anywhere}
 @media(max-width:570px) {
-  .socket-bank {grid-auto-columns:36px}
+  .chassis {--face-col:34px}
   .face-key {gap:8px 12px;font-size:11px}
   .face-label {font-size:10px;white-space:normal}
   #face-nav button {min-width:34px;min-height:34px}
-  .grille {display:none}
+  .grille {width:34px}
+  .grille::after,.grille span {display:none}
   #detail:has(.port-panel) .port-caption {flex-wrap:wrap;row-gap:4px}
   .port-panel {padding:10px}
   #detail:has(.radio-summary) :is(table,tbody) {display:block;white-space:normal}
@@ -1681,10 +1697,9 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
 .uports-head b {font-size:13px;font-weight:600}
 .uports-head small {font-size:11.5px}
 .uports-row {display:flex;flex-wrap:wrap;gap:4px}
-.uport {display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 4px;border-radius:5px;font:11px var(--mono);
-  color:var(--muted);background:var(--raised);border:1px solid var(--line);cursor:default}
-.uport.up {color:var(--green);background:color-mix(in srgb,var(--green) 12%,transparent);border-color:color-mix(in srgb,var(--green) 33%,transparent)}
-.uport.down {color:var(--muted)}
+.uport {display:inline-flex;flex-direction:column;align-items:center;gap:2px;min-width:26px;padding:2px 1px;border-radius:5px;font:10.5px var(--mono);color:var(--muted)}
+.uport .port-glyph {width:24px;height:19px}
+.uport.up small {color:var(--text)}
 .uport.poe {box-shadow:inset 0 -2px var(--accent)}
 .uports-legend {display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-top:10px;font-size:11.5px}
 .uports-legend .uport {margin-left:8px}

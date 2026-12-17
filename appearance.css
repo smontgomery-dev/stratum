@@ -407,3 +407,23 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #security-results :is(th,td) {padding-inline:7px;font-size:11px}
   #security-results td button {white-space:normal;overflow-wrap:anywhere}
 }
+
+/* Organization and site selectors carry the supplied building and map-pin art. */
+#scope-bar .illustrated {width:26px;height:26px}
+header #scope-bar .illustrated {width:22px;height:22px}
+header .site .illustrated {width:22px;height:22px}
+.scope-tabs .illustrated {width:20px;height:20px}
+@media(max-width:740px) {header .site .illustrated:first-child {display:none}}
+
+/* Wizard cards carry the supplied illustrations, 80 px per cell in a 5×3 sheet. */
+.wizard-art {
+  display:block;flex:none;width:40px;height:40px;margin-bottom:6px;
+  background:url("./wizards.png") no-repeat;background-size:500% 300%
+}
+.wizard-art.illustrated {background-image:url("./navigation.png");background-size:600% 600%}
+/* Alert and issue artwork: multi-colour line art that keeps its own colours. */
+.alert-art {width:20px;height:20px;flex:none;vertical-align:middle}
+#port-lockouts .alert-art {width:24px;height:24px}
+#warning .alert-mark {display:inline-flex;margin-right:8px;vertical-align:middle}
+#warning .alert-art {width:22px;height:22px}
+.issue-main b svg.alert-art {width:24px;height:24px}

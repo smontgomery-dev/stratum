@@ -1,0 +1,72 @@
+// Run with Node. Checks the vendor-agnostic switch face layout without a browser.
+// Each case is a sanitized, simulated interface list; no device is contacted.
+const fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
+const assert = require('node:assert/strict');
+const ctx = {Intl,
+  escapeText:s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),
+  connected:p=>p.state==='connected', linkName:s=>s};
+ctx.collator = new Intl.Collator(undefined,{numeric:true});
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','visuals.js'),'utf8')+';this.face=switchFace',ctx);
+const {face} = ctx;
+const R = (a,b) => Array.from({length:b-a+1},(_,i)=>a+i);
+const up = names => names.map(port=>({port,state:'connected',speed:'10G'}));
+// Each unit as "[title] first-last media | ..." so a whole face reads in one line.
+function describe(platform,model,ports) {
+  return face.layout({platform,latest:{model,ports}}).map(u=>(u.title?`[${u.title}] `:'')+u.banks.map(b=>{
+    const first = b.slots[0], last = b.slots.at(-1);
+    const absent = b.slots.filter(s=>!s.p).length;
+    return `${b.caption?b.caption+' ':''}${first.label??first.number}-${last.label??last.number} ${b.media}${absent?` (${absent} unreported)`:''}`.replace(/ +$/,'');
+  }).join(' | ')).join(' || ');
+}
+const cases = [
+  ['nxos','N9K-C93108TC-EX',up(R(1,54).map(n=>'Ethernet1/'+n)),'1-48 10GBASE-T | 49-54 QSFP28'],
+  ['nxos','Nexus 3172PQ',up(R(1,48).map(n=>'Ethernet1/'+n)),'1-48 SFP+ | 49-54 QSFP+ (6 unreported)'],
+  ['nxos','N9K-C93180YC-FX',up([...R(1,50).map(n=>'Ethernet1/'+n),...R(1,4).map(l=>'Ethernet1/51/'+l)]),
+    '1-48 SFP28 | 49-54 QSFP28 (4 unreported) | 51/1-51/4 Breakout'],
+  ['nxos','N9K-C9508',up([...R(1,36).map(n=>'Ethernet1/'+n),...R(1,48).map(n=>'Ethernet3/'+n)]),'[Slot 1] 1-36 || [Slot 3] 1-48'],
+  ['nxos','N9K-C93180YC-EX',up([...R(1,54).map(n=>'Ethernet1/'+n),...R(1,48).map(n=>'Ethernet101/1/'+n)]),
+    '1-48 SFP28 | 49-54 QSFP28 || [FEX 101] 1-48'],
+  ['iosxe','C9300-48P',up([...R(1,48).map(n=>'GigabitEthernet1/0/'+n),...R(1,8).map(n=>'Te1/1/'+n),...R(1,24).map(n=>'Gi2/0/'+n),'GigabitEthernet0/0','Vlan1','Port-channel1']),
+    '[Member 1] 1-48 1000BASE-T | Module 1 1-8 SFP || [Member 2] 1-24 1000BASE-T'],
+  ['iosxe','C9500-48Y4C',up([...R(1,48).map(n=>'TwentyFiveGigE1/0/'+n),...R(49,52).map(n=>'HundredGigE1/0/'+n)]),'1-48 SFP28 | 49-52 QSFP28'],
+  ['ios','WS-C2960-24TT-L',up([...R(1,24).map(n=>'Fa0/'+n),'Gi0/1','Gi0/2']),'1-24 RJ45 | Gi 1-2 RJ45'],
+  ['eos','DCS-7050SX3-48YC8-F',up([...R(1,48).map(n=>'Ethernet'+n),...R(49,56).map(n=>'Ethernet'+n+'/1')]),'1-48 SFP28 | 49-56 QSFP100'],
+  ['eos','DCS-7050',up(R(1,48).map(n=>'Ethernet'+n)),'1-48'],
+  ['eos','DCS-7504R3',up(R(3,4).flatMap(s=>R(1,36).map(n=>`Ethernet${s}/${n}/1`))),'[Slot 3] 1-36 || [Slot 4] 1-36'],
+  ['junos','EX4300-48P',up([...R(0,47).map(n=>'ge-0/0/'+n),...R(0,3).map(n=>'xe-0/2/'+n),...R(0,3).map(n=>'et-0/1/'+n),...R(0,47).map(n=>'ge-1/0/'+n)]),
+    '[FPC 0] 0-47 1000BASE-T | PIC 1 0-3 QSFP | PIC 2 0-3 SFP || [FPC 1] 0-47 1000BASE-T'],
+  ['junos','QFX5120-48Y-AFO',up([...R(0,47).map(n=>'xe-0/0/'+n),...R(48,49).map(n=>'et-0/0/'+n),...R(0,3).map(l=>'xe-0/0/50:'+l)]),
+    '0-47 SFP28 | 48-55 QSFP28 (6 unreported) | 50/0-50/3 Breakout'],
+  ['os10','S5248F-ON',up(R(1,52).map(n=>'ethernet1/1/'+n)),'1-48 SFP28 | 49-52 QSFP'],
+  ['aoscx','6300M 48G CL4 PoE 4SFP56 Switch',up(R(1,52).map(n=>'1/1/'+n)),'1-48 1000BASE-T | 49-52 SFP56'],
+  ['aoscx','6300F 24G 4SFP56',up([...R(1,28).map(n=>'1/1/'+n),...R(1,28).map(n=>'2/1/'+n)]),
+    '[Member 1] 1-24 1000BASE-T | 25-28 SFP56 || [Member 2] 1-24 1000BASE-T | 25-28 SFP56'],
+  ['aoss','Aruba 2930F-48G-PoE+-4SFP+ Switch',up(R(1,52).map(String)),'1-48 1000BASE-T | 49-52 SFP+'],
+  ['aoss','Aruba 5406R zl2',up([...R(1,24).map(n=>'A'+n),...R(1,8).map(n=>'B'+n)]),'Module A 1-24 | Module B 1-8'],
+  ['sonic','SONiC-LAB-48',up([...R(0,47).map(n=>'Ethernet'+n),...R(0,7).map(n=>'Ethernet'+(48+n*4))]),'1-56'],
+  ['unifi-device','USW Pro 24 PoE',[...R(1,24).map(n=>({port:'Port '+n,state:'connected',connector:'RJ45'})),
+    ...R(25,26).map(n=>({port:'Port '+n,state:'notconnect',connector:'SFP+'}))],'1-24 RJ45 | 25-26 SFP+']
+];
+for (const [platform,model,ports,expected] of cases)
+  assert.equal(describe(platform,model,ports),expected,`${platform} ${model}`);
+
+// Port states, including security locks, map to the five legend tones.
+assert.equal(face.state({state:'connected',speed:'100M'}),'slow');
+assert.equal(face.state({state:'connected',speed:'a-10'}),'slow');
+assert.equal(face.state({state:'connected',speed:'1G'}),'live');
+assert.equal(face.state({state:'notconnect'}),'down');
+assert.equal(face.state({state:'disabled'}),'disabled');
+assert.equal(face.state({state:'err-disabled'}),'fault');
+assert.equal(face.state({state:'connected',security_locked:true}),'fault');
+// Rendering: odd-top/even-bottom pairs in blocks of 12, cages in their own block.
+const html = face.render({platform:'nxos',latest:{model:'N9K-C93108TC-EX',ports:up(R(1,54).map(n=>'Ethernet1/'+n))}});
+assert.equal((html.match(/<button class="jack/g)||[]).length,54);
+assert.equal((html.match(/class="socket-bank rj45"/g)||[]).length,4);
+assert.equal((html.match(/class="socket-bank qsfp wide"/g)||[]).length,1);
+assert.match(html,/1–48 10GBASE-T   ·   49–54 QSFP28/);
+for (const label of ['Connected','10 / 100 Mbps','Disconnected','Disabled','Error / security lock']) assert(html.includes(label),label);
+assert.equal(face.optical('N9K-C93108TC-EX','Ethernet1/49'),true);
+assert.equal(face.optical('N9K-C93108TC-EX','Ethernet1/2'),false);
+assert.equal(face.optical('C9300-48P','Te1/1/1'),true);
+console.log('Switch face checks passed ('+cases.length+' layouts)');

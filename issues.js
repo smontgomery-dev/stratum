@@ -3,9 +3,9 @@
 // neighbors down, hardware faults) and the clients moving the most traffic.
 const issuesView = (() => {
   const kinds = {
-    device_down:['Device unreachable','switch'],link_down:['Link down','ports'],port_flap:['Port flapping','activity'],
-    err_disabled:['Port error-disabled','ports'],neighbor_down:['Routing neighbor down','routing'],
-    route_flap:['Routing neighbor flapping','routing'],hardware:['Hardware fault','chip'],mac_flap:['MAC address flapping','sync']
+    device_down:['Device unreachable','device'],link_down:['Link down','port'],port_flap:['Port flapping','port'],
+    err_disabled:['Port error-disabled','port'],neighbor_down:['Routing neighbor down','link'],
+    route_flap:['Routing neighbor flapping','link'],hardware:['Hardware fault','hardware'],mac_flap:['MAC address flapping','sync']
   };
   const groups = {links:['link_down','port_flap','err_disabled','mac_flap'],routing:['neighbor_down','route_flap'],
     hardware:['hardware'],devices:['device_down']};
@@ -58,7 +58,7 @@ const issuesView = (() => {
     return `<li class="issue ${tone}">
       <span class="health-dot" aria-hidden="true"></span>
       <div class="issue-main">
-        <b>${icon(glyph)}<span>${escapeText(title)}</span>${i.subject ? `<code>${escapeText(i.subject)}</code>` : ''}</b>
+        <b>${alertArt(ended ? glyph : i.severity==='critical' && glyph==='warning' ? 'critical' : glyph)}<span>${escapeText(title)}</span>${i.subject ? `<code>${escapeText(i.subject)}</code>` : ''}</b>
         <small>${escapeText(when)}${extra ? ' · '+escapeText(extra) : ''}</small>
         ${open ? `<ol class="issue-changes" data-for="${escapeText(i.id)}"><li>Loading changes…</li></ol>` : ''}
       </div>
