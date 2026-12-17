@@ -5,6 +5,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Animate the network diagram and sign-in screen
+
+- Branch `claude/diagram-login-animations` · base `4e13ea4` (origin/claude/agent-handoff-tidy, PR 1 still open) · tip is the commit adding this entry. Not merged.
+- API and data — None. Browser only: operations.js (`linkTraffic`, `flows`, `TOPO.flows` cap 240), style.css (`.tflow`, `.art-motion`), index.html (inline sign-in motion SVG), demo.js (simulated rx/tx on cabled ports). Link traffic comes from existing `rx_bps`/`tx_bps` and `speed` on either end.
+- Migrations — None. Next free 045.
+- Checks — SQLite pytest, `node tests/browser.cjs` (Chrome), `node tests/switch_face.cjs`, `node --check`, 240-stream frame-rate probe (60 fps headless). Not run: PostgreSQL, Docker, Helm (no Python, packaged-file or migration change).
+- Next — Before and after screenshots in project files `animations/`. Confirm with Sam that the packet levels read well on a real site.
+- Watch — Diagram re-renders when a link's rate text changes, which restarts packet positions once per poll. `prefers-reduced-motion: reduce` hides packets and the sign-in motion layer.
+- Feature — Packets now flow along network diagram links that are up, moving faster and closer together on busier links. Hover a link to see its rate in each direction. Down links pulse and the collection path moves toward Stratum.
+- Feature — The sign-in screen artwork comes alive with packets on its traces, pulsing nodes and a breathing logo glow. Both animations respect reduced motion settings.
+
 ## 2026-12-17 · Claude · Make codex/release-candidate the shared base for both agents
 
 - Branch `claude/agent-handoff-tidy` · base `3daa89b` · tip is the commit adding this entry. Opened as a pull request into `codex/release-candidate`; not merged.

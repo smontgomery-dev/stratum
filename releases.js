@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.27",
+    "date": "2026-12-17",
+    "id": "3f41e4c08641",
+    "features": [
+      "Packets now flow along network diagram links that are up, moving faster and closer together on busier links. Hover a link to see its rate in each direction. Down links pulse and the collection path moves toward Stratum.",
+      "The sign-in screen artwork comes alive with packets on its traces, pulsing nodes and a breathing logo glow. Both animations respect reduced motion settings."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.26",
     "date": "2026-12-17",
     "id": "a3d8b20398f8",

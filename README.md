@@ -74,7 +74,7 @@ Choose **Devices → Add switch**, select Cisco, Arista, Dell, HPE Aruba, Junipe
 
 ## Find a wired client and watch traffic
 
-Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Wired clients** searches all switches in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
+In **Network diagram**, packets travel along each link that is up. They move faster and closer together as the link gets busier, using the interface rates either end reports; links without counters show a slow flow, and measured idle links stay still. Down links pulse red and the collection path moves toward Stratum. Hover a link for its rate in each direction. Very large sites (more than 240 packet streams, about 120 links) and browsers that request reduced motion keep static lines. The sign-in artwork animates too, except with reduced motion. Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Wired clients** searches all switches in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
 
 To try [shared-port discovery](docs/port-discovery.png), choose **East DC → Devices → dc2-core-01 → Gi1/0/12**. The simulated phone advertises its identity. Select **Trace MAC** beside the second address to compare [same-site sightings](docs/mac-sightings.png) and open the other switchport.
 

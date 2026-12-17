@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.27 · 2026-12-17 · `3f41e4c08641`
+
+### Features and improvements
+
+- Packets now flow along network diagram links that are up, moving faster and closer together on busier links. Hover a link to see its rate in each direction. Down links pulse and the collection path moves toward Stratum.
+- The sign-in screen artwork comes alive with packets on its traces, pulsing nodes and a breathing logo glow. Both animations respect reduced motion settings.
+
 ## 2026.12.17.26 · 2026-12-17 · `a3d8b20398f8`
 
 ### Features and improvements

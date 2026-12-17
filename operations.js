@@ -267,7 +267,7 @@ function manage(site) {
 // tiles joined by link lines. Physical links are drawn only from neighbor
 // reports (latest.neighbors: [{port, remote_name, remote_address, remote_port}]).
 // Without them every device hangs from the collection path and no cabling is implied.
-const TOPO = {w:232,h:70,rowGap:104,looseGap:54,ap:{w:148,h:34,gap:10}};
+const TOPO = {w:232,h:70,rowGap:104,looseGap:54,ap:{w:148,h:34,gap:10},flows:240};
 const topoView = {site:null,x:0,y:0,k:1,user:false,aps:true,found:false,ports:false};
 let topoBounds = null, topoDrag = null, topoMoved = false;
 const topoPointers = new Map();
@@ -325,8 +325,37 @@ function siteLinks(local) {
     const state = !known.length ? 'unknown' : members.some(m=>[m.ra,m.rb].some(p=>p && connected(p))) ?
       (members.every(m=>[m.ra,m.rb].every(p=>!p || connected(p))) ? 'up' : 'degraded') : 'down';
     const speed = known.map(p=>p.speed).find(Boolean) || null;
-    return {...link,members,state,speed,confirmed,reporter};
+    return {...link,members,state,speed,confirmed,reporter,traffic:linkTraffic(members)};
   });
+}
+// Traffic on a link from interface counters at either end. Either side may be the only one reporting.
+const bits = s => { const m = /^(\d+(?:\.\d+)?)\s*([KMGT])?/i.exec(String(s ?? '')); return m ? m[1]*1000**' KMGT'.indexOf((m[2]||' ').toUpperCase()) : 0 };
+const num = (...v) => v.find(Number.isFinite);
+function linkTraffic(members) {
+  let ab = null, ba = null, cap = 0;
+  for (const {ra,rb} of members) {
+    const there = num(ra?.tx_bps,rb?.rx_bps), back = num(ra?.rx_bps,rb?.tx_bps);
+    if (there !== undefined) ab = (ab || 0) + there;
+    if (back !== undefined) ba = (ba || 0) + back;
+    cap += bits(ra?.speed || rb?.speed) * (/^\d+(\.\d+)?$/.test(String(ra?.speed || rb?.speed || '')) ? 1e6 : 1);
+  }
+  // Level 0 is measured idle, 1 is unmeasured (a calm flow), 2-4 rise with utilization or absolute rate.
+  const level = n => n === null ? 1 : n <= 0 ? 0 : cap ? (n/cap < .01 ? 2 : n/cap < .3 ? 3 : 4) : (n < 1e8 ? 2 : n < 1e9 ? 3 : 4);
+  return {ab,ba,cap,there:level(ab),back:level(ba)};
+}
+function bitRate(n) {
+  const i = n>=1e12?4:n>=1e9?3:n>=1e6?2:n>=1e3?1:0;
+  return Number((n/1000**i).toPrecision(3))+' '+['b/s','Kb/s','Mb/s','Gb/s','Tb/s'][i];
+}
+const swap = t => ({...t,ab:t.ba,ba:t.ab});
+const trafficText = t => t.ab === null && t.ba === null ? '' : ` · ${bitRate(t.ab || 0)} → · ${bitRate(t.ba || 0)} ←`;
+// Packets flow along links that carry traffic. Speed and density follow the level, so the diagram
+// shows at a glance where the load is. Large sites keep static lines (see topoScene).
+function flows(l,d,startIsA) {
+  if (!['up','degraded'].includes(l.state)) return [];
+  const ends = escapeText(l.a.id+' '+l.b.id);
+  const [fwd,rev] = startIsA ? [l.traffic.there,l.traffic.back] : [l.traffic.back,l.traffic.there];
+  return [[fwd,''],[rev,' rev']].filter(([n])=>n).map(([n,dir])=>`<path class="tflow f${n}${dir}${l.state==='degraded' ? ' degraded' : ''}" data-ends="${ends}" d="${d}"/>`);
 }
 function topoAps(d) {
   return topoView.aps && isController(d) && status(d)!=='stale' && Array.isArray(d.latest.access_points) ? d.latest.access_points : [];
@@ -437,7 +466,7 @@ function topoScene(chosen,r) {
   const {rows,place,bottom} = topoLayout(local,links,collectorBottom + 58);
   const path = collection(chosen);
   const {w,h} = TOPO;
-  const html = [], wires = [], text = [];
+  const html = [], wires = [], text = [], packets = [];
   // Stratum and the collection path sit above the site, like an internet uplink.
   html.push(`<div class="tnode hub" style="left:${-90}px;top:0px"><img src="./stratum.png" alt=""><b>STRATUM</b><small>Monitoring only</small></div>`);
   const chips = shown.length ? `<span class="tchips">${shown.map(c=>{
@@ -494,8 +523,10 @@ function topoScene(chosen,r) {
     const upPort = l.up===l.a ? m.pa : m.pb, downPort = l.up===l.a ? m.pb : m.pa;
     const extra = l.members.length > 1 ? ` ×${l.members.length}` : '';
     const ends = escapeText(l.a.id+' '+l.b.id);
-    wires.push(`<path class="tlink phys ${l.state}${l.confirmed ? '' : ' oneway'}" data-ends="${ends}" d="${curve(x1,y1,x2,y2)}"><title>${escapeText(
-      `${l.up.name} ${upPort || '?'} ↔ ${l.down.name} ${downPort || '?'}${l.speed ? ' · '+l.speed : ''}${oneSided(l)}`)}</title></path>`);
+    const d = curve(x1,y1,x2,y2);
+    wires.push(`<path class="tlink phys ${l.state}${l.confirmed ? '' : ' oneway'}" data-ends="${ends}" d="${d}"><title>${escapeText(
+      `${l.up.name} ${upPort || '?'} ↔ ${l.down.name} ${downPort || '?'}${l.speed ? ' · '+l.speed : ''}${trafficText(l.up===l.a ? l.traffic : swap(l.traffic))}${oneSided(l)}`)}</title></path>`);
+    packets.push(...flows(l,d,l.up===l.a));
     text.push(`<text class="tport near" data-ends="${ends}" x="${x2}" y="${y2-7}">${escapeText(shortPort(downPort)+extra)}</text>`);
     text.push(`<text class="tport far" data-ends="${ends}" x="${x1}" y="${y1+14}">${escapeText(shortPort(upPort))}</text>`);
   }
@@ -508,7 +539,8 @@ function topoScene(chosen,r) {
     const ends = escapeText(l.a.id+' '+l.b.id);
     const m = l.members[0];
     wires.push(`<path class="tlink phys ${l.state}${l.confirmed ? '' : ' oneway'}" data-ends="${ends}" d="${d}"><title>${escapeText(
-      `${l.a.name} ${m.pa || '?'} ↔ ${l.b.name} ${m.pb || '?'}${oneSided(l)}`)}</title></path>`);
+      `${l.a.name} ${m.pa || '?'} ↔ ${l.b.name} ${m.pb || '?'}${trafficText(l.traffic)}${oneSided(l)}`)}</title></path>`);
+    packets.push(...flows(l,d,pl.d===l.a));
     if (adjacent) text.push(`<text class="tport mid" data-ends="${ends}" x="${(pl.x+w+pr.x)/2}" y="${y-6}">${escapeText(
       (l.members.length > 1 ? l.members.length+' links' : shortPort(pl.d===l.a ? m.pa : m.pb)))}</text>`);
   }
@@ -565,8 +597,10 @@ function topoScene(chosen,r) {
   if (found.length) xs.push(-(found.length*(w+40))/2,(found.length*(w+40))/2);
   const minX = Math.min(-140,...xs.map(x=>x-40)), maxX = Math.max(140,...xs.map(x=>x+40));
   topoBounds = {minX,maxX,minY:-20,maxY:end};
-  const svg = `<svg class="twires" width="1" height="1" aria-hidden="true">${wires.join('')}${text.join('')}</svg>`;
-  return {html:svg+html.join(''),links};
+  // Every packet stream repaints each frame, so very large sites keep the static link colours.
+  const moving = packets.length <= TOPO.flows ? packets.join('') : '';
+  const svg = `<svg class="twires" width="1" height="1" aria-hidden="true">${wires.join('')}${moving}${text.join('')}</svg>`;
+  return {html:svg+html.join(''),links,flowing:!!moving};
 }
 function topoApply(fit=false) {
   const stage = $('diagram-view').querySelector('.topo-stage');
@@ -622,7 +656,7 @@ function diagramPage() {
       'Dashed lines show where Stratum’s collection path enters the site.' :
     'No matched neighbor links. Dashed paths show polling relationships, not physical cabling.';
   const oneway = scene?.links.some(l=>!l.confirmed);
-  const legend = `<span class="tleg phys">Link up</span>${oneway ? '<span class="tleg oneway">Reported by one side</span>' : ''}${topoView.found && foundCount ? '<span class="tleg found">Advertised, not managed</span>' : ''}<span class="tleg down">Link down</span><span class="tleg poll">Collection path</span><span class="tleg air">AP association</span>`;
+  const legend = `<span class="tleg phys">Link up</span>${scene?.flowing ? '<span class="tleg flow" title="Packets move faster and closer together on busier links">Traffic</span>' : ''}${oneway ? '<span class="tleg oneway">Reported by one side</span>' : ''}${topoView.found && foundCount ? '<span class="tleg found">Advertised, not managed</span>' : ''}<span class="tleg down">Link down</span><span class="tleg poll">Collection path</span><span class="tleg air">AP association</span>`;
   draw('diagram-view',`<div class="panel topology">
       <div class="panel-title"><h2>${escapeText(chosen.name)}</h2>${healthBadge(r.tone)}
         <small class="topology-meta">${escapeText(chosen.location || '')}</small><div class="topology-stats">${stats}</div></div>

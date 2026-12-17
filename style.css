@@ -64,6 +64,16 @@ small {font-size:12px}
   background:url("./fabric.svg") center / min(100%,95vh) auto no-repeat;
   mask-image:linear-gradient(transparent 1%,black 21%,black 79%,transparent 100%)
 }
+/* Packets travel the artwork's traces and the logo breathes. The layer mirrors the fabric.svg placement. */
+.art-motion {position:absolute;inset:0;z-index:-1;pointer-events:none;display:none;
+  mask-image:linear-gradient(transparent 1%,black 21%,black 79%,transparent 100%)}
+.art-motion svg {position:absolute;left:50%;top:50%;width:min(100%,95vh);height:auto;aspect-ratio:800/840;transform:translate(-50%,-50%);overflow:visible}
+.af-glow {mix-blend-mode:screen}
+@media(prefers-reduced-motion:no-preference) {
+  .art-motion {display:block}
+  #login,#local {animation:rise .5s ease-out both}
+  @keyframes rise {from {opacity:0;transform:translateY(10px)}}
+}
 .art .brand {font-size:23px;letter-spacing:4.3px}
 .art img {width:58px;margin-left:-8px}
 .product {display:flex;align-items:center;gap:16px;color:var(--secondary);letter-spacing:2.6px;font-size:12px;text-transform:uppercase;font-weight:550}
@@ -799,6 +809,8 @@ input[readonly] {color:var(--muted)}
   #access {display:flex;flex-direction:column}
   .art {padding:24px max(6vw,(100vw - 372px)/2);border:0;min-height:112px;height:24svh;max-height:205px;justify-content:center;gap:9px;border-bottom:1px solid var(--line)}
   .art::before {background-position:right -28px center;background-size:auto 130%;opacity:.68;mask-image:linear-gradient(90deg,transparent 38%,black 87%)}
+  .art-motion {opacity:.68;mask-image:linear-gradient(90deg,transparent 38%,black 87%)}
+  .art-motion svg {left:auto;right:-28px;width:auto;height:130%;transform:translateY(-50%)}
   .art .brand {font-size:19px;letter-spacing:3px}
   .art img {width:46px;margin-left:-6px}
   .product {font-size:9px;letter-spacing:1.4px}
@@ -874,6 +886,7 @@ input[readonly] {color:var(--muted)}
 }
 @media(max-height:580px) and (min-width:741px) {
   .art::before {background-size:auto 95%}
+  .art-motion svg {width:auto;height:95%}
   #login,#local {padding:22px 0}
   #login>p {margin-bottom:15px}
   #login .field {margin-bottom:13px;height:42px}
@@ -1343,6 +1356,34 @@ button.link:disabled {color:var(--muted,var(--muted));cursor:not-allowed;opacity
 .topo-stage .tlink.hot {stroke-width:2.8}
 .topo-stage .twires text.tport.far:not(.hot) {opacity:0}
 .topo-stage .twires text.tport.hot {opacity:1}
+/* Traffic: round dots on a dash pattern travel along each link. Level 1 is unmeasured, 2-4 follow load. */
+.tflow {fill:none;stroke:color-mix(in srgb,var(--green) 45%,var(--text));stroke-width:4.6;stroke-linecap:round;stroke-dasharray:0 56;transition:opacity .15s}
+.tflow.degraded {stroke:color-mix(in srgb,var(--yellow) 45%,var(--text))}
+.tflow.f2 {stroke-dasharray:0 48}
+.tflow.f3 {stroke-dasharray:0 34}
+.tflow.f4 {stroke-dasharray:0 22;stroke-width:5}
+.topo-stage.focusing .tflow:not(.hot) {opacity:.12}
+.tleg.flow::before {border:0;height:5px;background:radial-gradient(circle,var(--green) 2.2px,transparent 2.7px) 0 0/8px 5px repeat-x}
+@media(prefers-reduced-motion:no-preference) {
+  .tflow {animation:flow-56 2.8s linear infinite}
+  .tflow.f2 {animation:flow-48 1.6s linear infinite}
+  .tflow.f3 {animation:flow-34 .7s linear infinite}
+  .tflow.f4 {animation:flow-22 .3s linear infinite}
+  .tflow.rev {animation-direction:reverse}
+  .tlink.poll {animation:flow-collect 1.4s linear infinite}
+  .tlink.phys.down {animation:link-down 2.4s ease-in-out infinite}
+  .tnode.error .tdot {animation:health-pulse 2.4s ease-in-out infinite}
+  .tleg.flow::before {animation:legend-flow 1.6s linear infinite}
+  .topo-stage.panning :is(.tflow,.tlink) {animation-play-state:paused}
+}
+@media(prefers-reduced-motion:reduce) {.tflow {display:none}}
+@keyframes flow-56 {to {stroke-dashoffset:-56}}
+@keyframes flow-48 {to {stroke-dashoffset:-48}}
+@keyframes flow-34 {to {stroke-dashoffset:-34}}
+@keyframes flow-22 {to {stroke-dashoffset:-22}}
+@keyframes flow-collect {to {stroke-dashoffset:11}}
+@keyframes link-down {50% {stroke-opacity:.35}}
+@keyframes legend-flow {to {background-position:8px 0}}
 .tnode {--tone:var(--muted);position:absolute;display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:10px;width:214px;height:70px;
   padding:0 12px 0 10px;background:linear-gradient(var(--raised),var(--raised));border:1px solid var(--border);border-radius:12px;text-align:left;
   white-space:normal;font-weight:400;color:var(--muted);box-shadow:0 5px 14px var(--shade);transition:opacity .15s,border-color .15s,background .15s;cursor:pointer}

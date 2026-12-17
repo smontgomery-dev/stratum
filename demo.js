@@ -194,6 +194,13 @@ window.demoTerminal=function(term,d) {
     for (const [name,peer,,down] of cables(hostname)) {
       const p = ports?.find(x=>x.port===name);
       if (p) Object.assign(p,{state:down ? 'notconnect' : 'connected',description:peer,speed:down ? null : p.speed || '10G'});
+      // Simulated counters give the diagram a mix of quiet and busy links.
+      if (p && !down) {
+        const seed = [...hostname+peer].reduce((n,c)=>n+c.charCodeAt(0),0);
+        const cap = parseFloat(p.speed)*(/G/i.test(p.speed) ? 1e9 : 1e6);
+        const load = [.004,.05,.16,.42][seed%4];
+        Object.assign(p,{tx_bps:Math.round(cap*load),rx_bps:Math.round(cap*load*(.35+seed%5*.12))});
+      }
     }
     for (const [j,p] of (ports||[]).entries()) {
       const active=p.state==='connected', uplink=cables(hostname).some(c=>c[0]===p.port);
