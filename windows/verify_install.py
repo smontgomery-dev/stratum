@@ -247,6 +247,7 @@ class Installed:
         exe, _ = registered()
         self.settings = exe.parent / "Site"
         self.source, self.host = source, host
+        self.upgraded = False
         assert not self.settings.exists()
         if PREVIOUS:
             # Pair with the earlier release's own code so its profile is genuine.
@@ -292,6 +293,7 @@ class Installed:
         print("Earlier release status readable by a standard user:", code is not None)
         before = (self.settings / "connection.json").read_bytes()
         install("i", MSI, "-upgrade")
+        self.upgraded = True
         exe, sid_type = registered()
         assert exe.parent / "Site" == self.settings
         assert sid_type == win32service.SERVICE_SID_TYPE_UNRESTRICTED, sid_type
@@ -305,6 +307,8 @@ class Installed:
 
     def intake(self):
         """The service receives syslog and traps, and the MSI opened the firewall."""
+        if PREVIOUS and not self.upgraded:
+            return  # The earlier release has no listeners; checked after the upgrade.
         assert len(firewall_rules()) == len(FIREWALL), firewall_rules()
         for kind, port in (("udp", 514), ("tcp", 6514), ("udp", 162)):
             assert in_use(kind, port), (kind, port)

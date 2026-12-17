@@ -234,6 +234,7 @@ with db.engine.begin() as c:
             wait_for(lambda: (code.parent / "status").read_text() == "connected")
             wait_for(online)
             agent.check_user()
+            agent.intake()
             print("Upgraded Windows connector reconnected without Save & connect.")
         assert not (edge / "state").exists()
         api.post("/connectors/" + pair["id"] + "/revoke", json={}).raise_for_status()

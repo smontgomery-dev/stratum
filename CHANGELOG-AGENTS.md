@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions). Next free 040. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Windows connector checks after the upgrade, and on-device MSI results
+
+- Branch `claude/deploy-test-fixes` · base e996660 · tip is the commit adding this entry. Not merged to main.
+- API and data — None. Test harness only: `Installed.intake()` in windows/verify_install.py is skipped while the 0.1.0 release is installed and runs after the upgrade to this build.
+- Migrations — None.
+- Checks — Windows site connector workflow run 50041750978 on e996660: `verify` passed, including the paired service listening on UDP 514, TCP 6514 and UDP 162, both firewall rules present, and no rules left after uninstall. `upgrade` failed only because the new check ran before the upgrade (fixed here). On a real Windows 11 PC: MSI 0.4.0 built with CPython 3.12.10 x64, installed (status 0), both program-scoped firewall rules present on all profiles, FwDel returned 1 as expected on a first install, receiver bound 514/6514/162 with nothing failed, uninstall (status 0) removed both rules, the service and the folder. Not run: a paired MSI receiving syslog from a real switch.
+- Next — Re-run the Windows site connector workflow on this tip; both jobs should pass.
+- Watch — The Windows SNMP Trap service (SNMPTRAP) is Manual by default; if something starts it, it takes UDP 162 and the connector reports that listener as failed (documented in docs/windows-connector.md). Merging with `claude/sso-duo-entra`: only the generated CHANGELOG.md and releases.js conflict (both made release 2026.12.17.8); a merged image built and answered all 72 GET routes.
+
 ## 2026-12-17 · Claude · Deployment test of the main install and site connectors, with fixes and Windows syslog intake
 
 - Branch `claude/deploy-test-fixes` · base `claude/integration-acl-unifi-face` (0c35777) · tip is the commit adding this entry. Not merged to main.
