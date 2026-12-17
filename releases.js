@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.20",
+    "date": "2026-12-17",
+    "id": "e7e09c6d07ee",
+    "features": [],
+    "fixes": [
+      "A standby with a mismatched key or connector hostname reports unhealthy before a takeover."
+    ]
+  },
+  {
     "version": "2026.12.17.19",
     "date": "2026-12-17",
     "id": "3881f90309bb",

@@ -89,6 +89,60 @@ def ready(expected, cookie="", original=None):
     raise TimeoutError("No healthy active host through the shared address")
 
 
+def site_session(previous=None):
+    start = time.monotonic()
+    while time.monotonic() - start < 90:
+        session = compose(
+            "exec",
+            "-T",
+            "db",
+            "psql",
+            "-U",
+            "stratum",
+            "-Atc",
+            """SELECT md5(session_id) FROM site_connectors
+              WHERE site='lab-site' AND revoked IS NULL AND session_id IS NOT NULL
+              AND last_seen>EXTRACT(EPOCH FROM clock_timestamp())-5""",
+        )
+        if session and session != previous:
+            print(
+                f"Outbound site authenticated after {time.monotonic() - start:.1f}s",
+                flush=True,
+            )
+            return session
+        time.sleep(1)
+    raise TimeoutError("No fresh connector session through the shared address")
+
+
+def pair_site(cookie):
+    request(
+        "/organizations/current", {"name": "Main", "networks": "192.0.2.0/24"}, cookie
+    )
+    request("/sites", {"name": "lab-site", "networks": "192.0.2.0/25"}, cookie)
+    pairing = request("/connectors", {"name": "lab-agent", "site": "lab-site"}, cookie)[
+        0
+    ]
+    compose(
+        "exec",
+        "-T",
+        "site",
+        "python",
+        "-c",
+        "import connector_enroll,sys; connector_enroll.enroll('hub.example.invalid',sys.stdin.read(),'/tmp/site',8443)",
+        data=pairing["code"] + "." + pairing["install"]["pin"],
+    )
+    compose(
+        "exec",
+        "-T",
+        "-d",
+        "site",
+        "python",
+        "-c",
+        "import asyncio,connector,pathlib; asyncio.run(connector.run('hub.example.invalid',pathlib.Path('/tmp/site'),port=8443))",
+    )
+    return site_session()
+
+
 def main():
     if (
         os.getenv("GITHUB_ACTIONS") != "true"
@@ -112,26 +166,37 @@ def main():
     cookie = (
         SimpleCookie(headers["Set-Cookie"])["session"].OutputString().split(";", 1)[0]
     )
-    request("/sites", {"name": "lab-site"}, cookie)
+    session = pair_site(cookie)
     compose("pause", first)
     try:
         ready({other}, cookie, leaf)
+        session = site_session(session)
     finally:
         compose("unpause", first)
-    time.sleep(6)
+    # The old process must finish draining before it can report healthy standby.
+    for _ in range(20):
+        try:
+            state = json.loads(
+                compose(
+                    "exec",
+                    "-T",
+                    first,
+                    "python",
+                    "-c",
+                    "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8090/live', timeout=2).read().decode())",
+                )
+            )
+            if state["live"] and not state["ready"]:
+                break
+        except subprocess.CalledProcessError:
+            pass
+        time.sleep(1)
+    else:
+        raise TimeoutError("Old leader did not return as a healthy standby")
     assert leader() == other
-    assert not json.loads(
-        compose(
-            "exec",
-            "-T",
-            first,
-            "python",
-            "-c",
-            "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8090/live').read().decode())",
-        )
-    )["ready"]
     compose("kill", "-s", "SIGKILL", other)
     ready({first}, cookie, leaf)
+    site_session(session)
     print("Session, inventory and connector certificate survived both takeovers.")
 
 

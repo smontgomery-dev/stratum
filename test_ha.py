@@ -104,3 +104,19 @@ def test_setup_separates_host_settings(tmp_path):
     assert a["HA_BIND"] != b["HA_BIND"]
     assert a["HA_BIND"] == edge["HA_NODE_A"]
     assert b["HA_BIND"] == edge["HA_NODE_B"]
+
+
+@pg
+def test_standby_preflight_does_not_wait_for_an_outage(client, monkeypatch):
+    assert ha.acquire("a", "active", HOST)
+    assert not ha.acquire("b", "standby", HOST)
+    with pytest.raises(RuntimeError, match="identity"):
+        ha.acquire("b", "bad-host", "other.example.invalid")
+    with monkeypatch.context() as invalid:
+        invalid.setenv("STRATUM_KEY", Fernet.generate_key().decode())
+        with pytest.raises(InvalidToken):
+            ha.acquire("b", "bad-key", HOST)
+    assert ha.renew("active")
+    ha.release("active")
+    assert not ha.acquire("b", "cooldown", HOST, eligible=False)
+    assert ha.acquire("b", "retry", HOST)

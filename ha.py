@@ -35,19 +35,24 @@ def _snapshot(root):
     return {name: (root / name).read_text(encoding="ascii") for name in IDENTITY_FILES}
 
 
+def _decode(saved, host):
+    if not saved:
+        raise RuntimeError("HA identity is not initialized")
+    data = json.loads(db.vault().decrypt(saved.encode()))
+    if data["host"] != host or set(data["files"]) != set(IDENTITY_FILES):
+        raise RuntimeError("HA identity does not match this node")
+    return data["files"]
+
+
 def _identity(c, host, *, importing=False):
     """Called with the epoch exclusively locked, before starting any child."""
     saved = run(c, "SELECT identity_data FROM ha_epoch WHERE id=1").scalar_one()
     if saved:
         if importing:
             raise RuntimeError("An HA identity already exists")
-        data = json.loads(db.vault().decrypt(saved.encode()))
-        if data["host"] != host or set(data["files"]) != set(IDENTITY_FILES):
-            raise RuntimeError("HA identity does not match this node")
+        files = _decode(saved, host)
         for name in IDENTITY_FILES:
-            connector_pki._write(
-                db.root / name, data["files"][name].encode(), private=True
-            )
+            connector_pki._write(db.root / name, files[name].encode(), private=True)
     else:
         if importing:
             original = Path("/original")
@@ -62,7 +67,7 @@ def _identity(c, host, *, importing=False):
     connector_pki.hub_folder(host)
     connector_release.signing_key()
     current = _snapshot(db.root)
-    if not saved or data["files"] != current:
+    if not saved or files != current:
         blob = db.vault().encrypt(json.dumps({"host": host, "files": current}).encode())
         run(c, "UPDATE ha_epoch SET identity_data=:b WHERE id=1", b=blob.decode())
 
@@ -72,21 +77,29 @@ def _limit(c):
     run(c, "SET LOCAL statement_timeout='3s'")
 
 
-def acquire(node, token, host, *, importing=False):
+def acquire(node, token, host, *, importing=False, eligible=True):
     # The UPDATE is a compare-and-swap on database time, independent of host clocks.
     with db.engine.begin() as c:
         _limit(c)
-        won = run(
-            c,
-            """UPDATE ha_lease SET holder=:k,node=:n,
+        won = (
+            eligible
+            and run(
+                c,
+                """UPDATE ha_lease SET holder=:k,node=:n,
                   expires=CAST(EXTRACT(EPOCH FROM clock_timestamp()) AS BIGINT)+:ttl
                   WHERE id=1 AND expires<=EXTRACT(EPOCH FROM clock_timestamp())
                   RETURNING id""",
-            k=token,
-            n=node,
-            ttl=TTL,
-        ).first()
+                k=token,
+                n=node,
+                ttl=TTL,
+            ).first()
+        )
         if not won:
+            # Do not report a healthy standby that cannot restore this identity.
+            _decode(
+                run(c, "SELECT identity_data FROM ha_epoch WHERE id=1").scalar_one(),
+                host,
+            )
             return False
         # Drain transactions from the old leader before publishing a new epoch.
         run(c, "UPDATE ha_epoch SET holder=:k WHERE id=1", k=token)
@@ -150,6 +163,7 @@ class Supervisor:
         self.node = node
         self.children = []
         self.deadline = 0.0
+        self.available = 0.0
         self.ready = False
         self.stop = asyncio.Event()
 
@@ -159,11 +173,14 @@ class Supervisor:
             if len(line) > 256:
                 return
             active = self.ready and time.monotonic() < self.deadline
-            ok = line.startswith(b"GET /live ") or (
+            live = time.monotonic() < self.available
+            ok = (live and line.startswith(b"GET /live ")) or (
                 line.startswith(b"GET /ready ") and active
             )
             status = "200 OK" if ok else "503 Service Unavailable"
-            body = json.dumps({"node": self.node, "ready": active}).encode()
+            body = json.dumps(
+                {"node": self.node, "live": live, "ready": active}
+            ).encode()
             writer.write(
                 (
                     f"HTTP/1.1 {status}\r\nConnection: close\r\n"
@@ -234,7 +251,7 @@ class Supervisor:
                 before = time.monotonic()
                 if not await asyncio.wait_for(asyncio.to_thread(renew, token), 4):
                     return
-                self.deadline = before + 8
+                self.deadline = self.available = before + 8
                 if await self.healthy(client):
                     self.ready = True
                     failures = 0
@@ -257,19 +274,26 @@ class Supervisor:
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, self.stop.set)
         async with await asyncio.start_server(self.health, "0.0.0.0", 8090, limit=1024):
+            eligible_at = 0.0
             while not self.stop.is_set():
                 token = secrets.token_hex(32)
                 won = False
                 try:
                     won = await asyncio.wait_for(
                         asyncio.to_thread(
-                            acquire, self.node, token, connector_pki.host()
+                            acquire,
+                            self.node,
+                            token,
+                            connector_pki.host(),
+                            eligible=time.monotonic() >= eligible_at,
                         ),
                         8,
                     )
+                    self.available = time.monotonic() + 8
                     if won:
                         await self.serve(token)
                 except Exception as exc:  # noqa: BLE001 - fail closed, log types only
+                    self.available = 0.0
                     LOG.warning("HA node unavailable (%s)", type(exc).__name__)
                 finally:
                     if won:
@@ -279,7 +303,8 @@ class Supervisor:
                         except Exception:  # noqa: BLE001 - the lease has a bounded lifetime
                             LOG.warning("Lease will expire in PostgreSQL")
                         LOG.info("Demoted %s", self.node)
-                await self.pause(20 if won else PERIOD)
+                        eligible_at = time.monotonic() + 20
+                await self.pause(PERIOD)
 
 
 def main():

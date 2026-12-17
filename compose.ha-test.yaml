@@ -4,7 +4,17 @@ services:
   db:
     extends: {file: compose.ha-edge.yaml, service: db}
     ports: !reset []
+  site:
+    build: .
+    command: ["sleep", "900"]
+    read_only: true
+    tmpfs: ["/tmp","/state:uid=10001,gid=10001,mode=0700"]
+    environment:
+      MANAGEMENT_CIDRS: 192.0.2.0/25
   edge:
+    networks:
+      default:
+        aliases: [hub.example.invalid]
     extends: {file: compose.ha-edge.yaml, service: edge}
     ports: !override ["127.0.0.1:18080:8000", "127.0.0.1:18443:8443"]
   node-a:

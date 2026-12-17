@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.20 · 2026-12-17 · `e7e09c6d07ee`
+
+### Bug fixes
+
+- A standby with a mismatched key or connector hostname reports unhealthy before a takeover.
+
 ## 2026.12.17.19 · 2026-12-17 · `3881f90309bb`
 
 ### Features and improvements

@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–042 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination). Next free 043. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Check standby readiness and verify connector recovery
+
+- Branch `codex/release-candidate` · base `e228776` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Check standby readiness and verify connector recovery" -- CHANGELOG-AGENTS.md`).
+- API and data — Standby identity preflight, health reporting and connector continuity checks in the Docker lab. No new commands or device writes.
+- Fix — A standby with a mismatched key or connector hostname reports unhealthy before a takeover.
+- Migrations — None. Next free 043.
+- Checks — GitHub 50064793732, e228776. A frozen leader was replaced in 19.3 seconds and a killed leader in 19.1 seconds. Session, inventory and connector certificate survived. Standalone loopback 443, Helm, Compose, all three generated env files, 20 switch layouts and release verification passed. Six PostgreSQL HA tests passed including standby preflight with an invalid vault key and mismatched hostname. Ruff and README mypy passed. The failover job now pairs a real outbound agent with a disposable site and requires a fresh authenticated session on each takeover. Check Actions on this commit for the final result.
+- Next — Use docs/ha.md. Choose an independently redundant database and load balancer for full infrastructure redundancy. Keep main and tags unchanged.
+
 ## 2026-12-17 · Codex · Add automatic failover for two Docker application hosts
 
 - Branch `codex/release-candidate` · base `a8fa6e0` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Add automatic failover for two Docker application hosts" -- CHANGELOG-AGENTS.md`).
