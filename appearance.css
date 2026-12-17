@@ -323,3 +323,60 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #port-modes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   #port-modes button {padding-inline:2px}
 }
+
+/* Pixel crops from the supplied navigation designs, 104 px per cell. */
+.illustrated {
+  display:inline-block;flex:none;width:19px;height:19px;vertical-align:middle;
+  background:url("./navigation.png") no-repeat;background-size:600% 600%;
+}
+#sidebar nav button .illustrated,#sidebar .mode .illustrated,#release-open .illustrated {width:23px;height:23px}
+#sidebar nav button {height:37px;gap:10px}
+#sidebar nav button svg.object-icon {margin-inline:3.5px}
+#sidebar .mode {gap:10px}
+#sidebar #release-open {gap:8px;padding-inline:10px}
+:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"]) .object-icon.illustrated {
+  filter:drop-shadow(0 0 .65px #e3efff9c)
+}
+.art-account {background-position:100% 100%}
+#account-open .illustrated {width:25px;height:25px}
+.compact #sidebar nav .nav-health:not([hidden]) {right:5px;top:5px}
+.art-dashboard {background-position:0% 0%}
+.art-organizations {background-position:20% 0%}
+.art-locations {background-position:40% 0%}
+.art-monitoring {background-position:60% 0%}
+.art-noc {background-position:80% 0%}
+.art-devices {background-position:100% 0%}
+.art-interfaces {background-position:0% 20%}
+.art-wireless {background-position:20% 20%}
+.art-wired {background-position:40% 20%}
+.art-routing {background-position:60% 20%}
+.art-diagram {background-position:80% 20%}
+.art-wizards {background-position:100% 20%}
+.art-recommendations {background-position:0% 40%}
+.art-commands {background-position:20% 40%}
+.art-syslog {background-position:40% 40%}
+.art-health {background-position:60% 40%}
+.art-inventory {background-position:80% 40%}
+.art-firmware {background-position:100% 40%}
+.art-site {background-position:0% 60%}
+.art-settings {background-position:20% 60%}
+.art-release {background-position:40% 60%}
+.art-polling {background-position:60% 60%}
+@media(min-width:901px) {
+  .compact #sidebar .art-noc {background-position:80% 60%}
+  .compact #sidebar .art-devices {background-position:100% 60%}
+  .compact #sidebar .art-interfaces {background-position:0% 80%}
+  .compact #sidebar .art-wireless {background-position:20% 80%}
+  .compact #sidebar .art-wired {background-position:40% 80%}
+  .compact #sidebar .art-routing {background-position:60% 80%}
+  .compact #sidebar .art-diagram {background-position:80% 80%}
+  .compact #sidebar .art-wizards {background-position:100% 80%}
+  .compact #sidebar .art-recommendations {background-position:0% 100%}
+  .compact #sidebar .art-commands {background-position:20% 100%}
+  .compact #sidebar .art-syslog {background-position:40% 100%}
+  .compact #sidebar .art-release {background-position:60% 100%}
+  .compact #sidebar .art-polling {background-position:80% 100%}
+}
+@media(max-width:900px) {
+  #sidebar nav button {min-height:40px}
+}

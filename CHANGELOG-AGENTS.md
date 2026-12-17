@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs). Next free 039. Check every branch before claiming the next one.
 
+## 2026-12-16 · Codex · Use the supplied Stratum navigation artwork
+
+- Branch `codex/features-next` · base `7234914` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Use the supplied Stratum navigation artwork" -- CHANGELOG-AGENTS.md`).
+- API and data — Local GET /navigation.png, Dockerfile and build context include a 6×6 sprite of 36 original icon crops. Expanded sidebar uses 23 icons including account security, read-only polling and release notes. Compact view uses 13 alternate designs. Unpictured admin tools retain vectors. No DB or device changes.
+- Feature — New illustrated navigation icons help distinguish network, operations and administration tools.
+- Migrations — None. Next free 039.
+- Checks — 14 SQLite tests plus 3 final asset checks and VLAN preflight passed. Edge suite passed with 23 distinct illustrated buttons and status icons. Verified compact, dark and Navy & gold layouts. JS syntax, Ruff, Compose, Helm lint/templates passed. README mypy back to baseline (36 existing errors) after annotating guard_device.vlan_set. Docker image smoke unavailable without an engine. No full pytest rerun or live devices.
+- Next — Rebuild server images for the new asset. Watch appearance.css, navigation.png, .dockerignore and Dockerfile. No source screenshots or browser/account data are included.
+
 ## 2026-12-16 · Codex · Redesign Interfaces and configure native VLANs and VXLAN attachments
 
 - Branch `codex/features-next` · base `9044b04` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Redesign Interfaces and configure native VLANs and VXLAN attachments" -- CHANGELOG-AGENTS.md`).

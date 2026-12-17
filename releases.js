@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.4",
+    "date": "2026-12-17",
+    "id": "06ddb1241f1e",
+    "features": [
+      "New illustrated navigation icons help distinguish network, operations and administration tools."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.3",
     "date": "2026-12-17",
     "id": "1a4665b69585",

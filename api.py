@@ -317,6 +317,11 @@ def style():
     return FileResponse(ASSETS / "style.css", media_type="text/css")
 
 
+@app.get("/navigation.png", include_in_schema=False)
+def navigation_art():
+    return FileResponse(ASSETS / "navigation.png", media_type="image/png")
+
+
 @app.get("/stratum.png", include_in_schema=False)
 def logo():
     return FileResponse(ASSETS / "stratum.png", media_type="image/png")

@@ -33,6 +33,7 @@
 !vendor/*.css
 !vendor/*-LICENSE.txt
 !stratum.png
+!navigation.png
 !fabric.svg
 !inter.woff2
 !INTER-LICENSE.txt

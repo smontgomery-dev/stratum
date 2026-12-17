@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.4 · 2026-12-17 · `06ddb1241f1e`
+
+### Features and improvements
+
+- New illustrated navigation icons help distinguish network, operations and administration tools.
+
 ## 2026.12.17.3 · 2026-12-17 · `1a4665b69585`
 
 ### Features and improvements

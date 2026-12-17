@@ -141,6 +141,12 @@ def test_branding(client):
     assert logo.status_code == 200
     assert logo.headers["content-type"] == "image/png"
     assert logo.content == Path("stratum.png").read_bytes()
+    sheet = client.get("/navigation.png")
+    assert sheet.headers["content-type"] == "image/png"
+    assert sheet.content == Path("navigation.png").read_bytes()
+    assert "./navigation.png" in client.get("/appearance.css").text
+    assert "!navigation.png" in Path(".dockerignore").read_text().splitlines()
+    assert "navigation.png" in Path("Dockerfile").read_text().split()
     assert logo.content.startswith(b"\x89PNG\r\n\x1a\n")
 
 

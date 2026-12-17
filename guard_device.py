@@ -74,7 +74,7 @@ def vlan_set(spec):
         return set(range(1, 4095))
     if spec == "none":
         return set()
-    values = set()
+    values: set[int] = set()
     for item in spec.split(","):
         parts = item.split("-")
         check(1 <= len(parts) <= 2 and all(p.isdecimal() for p in parts))

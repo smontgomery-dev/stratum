@@ -55,35 +55,18 @@ const icons = {
 };
 // Small filled object symbols for navigation and inventory. Keep action icons outlined.
 const navigationIcons = {
-  dashboard: '<path d="M1 1h6v7H1zm8 0h6v4H9zm0 6h6v8H9z"/><path class="leaf" d="M1 10h6v5H1z"/>',
-  organizations: '<path d="M1 2h8v13H1z"/><path class="steel" d="M10 5h5v10h-5z"/><path class="cut" d="M3 4h1v2H3zm3 0h1v2H6zM3 8h1v2H3zm3 0h1v2H6zm-2 4h2v3H4zm8-5h1v2h-1zm0 4h1v2h-1z"/>',
-  locations: '<path class="leaf" d="M2 6a6 6 0 0 1 12 0q0 4-6 10Q2 10 2 6"/><circle class="cut" cx="8" cy="6" r="2.5"/>',
-  monitoring: '<rect x="1" y="1" width="14" height="11" rx="2"/><path class="steel" d="M5 13h6v2H5z"/><path class="wire cut" d="M3 7h2l2-3 2 5 2-3h2"/>',
-  noc: '<path class="steel wire" d="M1.5 2v12h13"/><path d="M4 7h2.5v5H4zm8-4h2.5v9H12z"/><path class="leaf" d="M8 5h2.5v7H8z"/>',
-  recommendations: '<path class="gold" d="M3 6a5 5 0 1 1 10 0c0 3-3 3-3 6H6C6 9 3 9 3 6"/><path class="steel" d="M6 13h4v2H6z"/><path class="wire cut" d="M5.5 6Q6 3.5 8 3.5"/>',
-  devices: '<rect class="steel" x="0" y="3" width="16" height="10" rx="2"/><path d="M1 4h14v4H1z"/><path class="cut" d="M2 5h2v2H2zm3 0h2v2H5zm3 0h2v2H8zm3 0h2v2h-2z"/><path class="led" d="M2 9h2v2H2zm3 0h2v2H5z"/>',
-  interfaces: '<rect class="steel" x="1" y="2" width="14" height="12" rx="1.5"/><path class="cut" d="M3 5h3V4h4v1h3v7H3z"/><path d="M4 6h8v5H4z"/><path class="led" d="M5 9h1v2H5zm2 0h1v2H7zm2 0h1v2H9z"/>',
-  wireless: '<path class="wire radio" d="M1 5q7-6 14 0M3.5 8q4.5-4 9 0M6 11q2-2 4 0"/><circle class="leaf" cx="8" cy="14" r="1.5"/>',
-  wired: '<path class="steel" d="M5 0h2v4H5zm4 0h2v4H9zM7 11h2v5H7z"/><path class="leaf" d="M3 5h10v3a5 5 0 1 1-10 0z"/><path class="cut" d="M5 7h6v1H5z"/>',
-  routing: '<circle cx="8" cy="8" r="7.5"/><path class="wire cut" d="M4 6h8l-2-2m2 6H4l2 2"/>',
-  diagram: '<path class="wire steel" d="M8 5v3m-5 3V8h10v3"/><path d="M5 1h6v5H5z"/><path class="leaf" d="M0 10h6v5H0zm10 0h6v5h-6z"/>',
-  wizards: '<path d="M1 13 10 4l2 2-9 9z"/><path class="gold" d="M12 0l1.2 3L16 4l-2.8 1L12 8l-1-3-3-1 3-1zM4 1l1 2 2 1-2 1-1 2-1-2-2-1 2-1zm8 8 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>',
-  commands: '<rect class="steel" x="0" y="2" width="16" height="12" rx="2"/><path class="wire led" d="m3 5 3 3-3 3m5 0h4"/>',
-  syslog: '<path class="steel" d="M2 1h12v14H2z"/><path class="wire cut" d="M7 5h5M7 8h5M7 11h5"/><path class="led" d="M4 4h2v2H4zm0 3h2v2H4zm0 3h2v2H4z"/>',
   backups: '<path class="gold" d="M1 2h5l2 2h7v10H1z"/><path class="wire cut" d="M8 12V6L5.5 8.5M8 6l2.5 2.5"/>',
   alerts: '<path class="gold" d="M1 12c4-4 0-9 6-10V0h2v2c6 1 2 6 6 10z"/><path class="steel" d="M6 13h4a2 2 0 0 1-4 0"/>',
   compliance: '<path class="leaf" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="wire cut" d="m5 8 2 2 4-5"/>',
   offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
-  health: '<path class="leaf" d="M8 15C-8 4 5-2 8 4c3-6 16 0 0 11"/><path class="wire cut" d="M3 8h3l1-2 2 4 1-2h3"/>',
-  inventory: '<path class="gold" d="m1 4 7-4 7 4-7 4zM1 5.5l6.5 3.7V16L1 12z"/><path class="steel" d="M15 5.5 9 9v7l6-4z"/>',
-  firmware: '<path class="wire steel" d="M5 1v14M8 1v14M11 1v14M1 5h14M1 8h14M1 11h14"/><path class="leaf" d="M3 3h10v10H3z"/><path class="cut" d="M6 6h4v4H6z"/>',
-  site: '<path class="wire steel" d="M1 4h14M1 8h14M1 12h14"/><circle cx="5" cy="4" r="2.3"/><circle class="leaf" cx="11" cy="8" r="2.3"/><circle cx="6" cy="12" r="2.3"/>',
   members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
   audit: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M8 4v4l3 2"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
-  settings: '<path class="steel" fill-rule="evenodd" d="M6 0h4v2l2 1 2-1 2 4-2 1v2l2 1-2 4-2-1-2 1v2H6v-2l-2-1-2 1-2-4 2-1V7L0 6l2-4 2 1 2-1zm2 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8"/><circle cx="8" cy="8" r="2.5"/>'
 };
+// Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
+const illustratedIcons = new Set(["dashboard","organizations","locations","monitoring","noc","devices","interfaces","wireless","wired","routing","diagram","wizards","recommendations","commands","syslog","health","inventory","firmware","site","settings","release","polling","account"]);
 function objectIcon(name) {
+  if(illustratedIcons.has(name))return `<i class="object-icon illustrated art-${name}" aria-hidden="true"></i>`;
   return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}</svg>`;
 }
 document.querySelectorAll('[data-nav-icon]').forEach(el => el.outerHTML = objectIcon(el.dataset.navIcon));

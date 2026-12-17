@@ -594,7 +594,11 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('organizations-list');
     assert.equal(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollTop),0);
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
-      b.title && b.querySelector('.object-icon path'))));
+      b.title && b.querySelector('.object-icon path,.illustrated'))));
+    assert.equal(await page.locator('#sidebar .illustrated').count(),23);
+    assert(await page.locator('#sidebar .illustrated').evaluateAll(icons=>
+      new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===23 &&
+      icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
     // The current organization opens its overview: every site with its health.
     await page.click('#directory [data-org="demo"].org-link');
     await page.waitForSelector('#directory .org-link[data-site="Central DC"]');
