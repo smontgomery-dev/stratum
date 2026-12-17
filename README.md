@@ -160,6 +160,29 @@ Build and load stratum:local on the cluster nodes or set image to a private regi
 
 Choose one deployment method. Create the account with kubectl exec -it deployment/stratum -c api -- python db.py operator admin. Route the internal service through an HTTPS ingress. Keep one replica until PostgreSQL concurrency, secret distribution and failover are validated. No HA guarantee. The manifests require runtime validation.
 
+### Runtime settings
+
+The API, poller and optional hub have read-only root filesystems and separate writable scratch volumes. The chart accepts non-secret settings under `runtime`. For example, to use an existing HTTPS proxy with WebSocket support and forward logs over TLS, add these values to a private values file.
+
+```yaml
+apiStateClaim: stratum-api-state
+logTlsSecret: stratum-log-tls
+runtime:
+  CONNECTOR_TUNNEL: "1"
+  CONNECTOR_HOST: console.example.net
+  STRATUM_PUBLIC_URL: https://console.example.net
+  STRATUM_LOG_FORMAT: json
+  STRATUM_LOG_LEVEL: info
+  STRATUM_LOG_FORWARD: tls://logs.example.net:6514
+  STRATUM_LOG_FORWARD_CA: /logging-tls/ca.pem
+```
+
+Provision the claim before enabling the tunnel. Use one replica and a dedicated volume writable by UID 10001. The API keeps its connector CA and keys there. Preserve it across upgrades and back it up securely. The chart uses Recreate with a claim, so plan for brief downtime. Choose either this tunnel or the separate direct hub (`connectorHubSecret`). The proxy runs separately. Keep its token out of the chart. The optional `connectorSigningSecret` provides `signing.key` to the selected hub for signed updates.
+
+The log Secret is mounted read-only at `/logging-tls`. For mutual TLS set `STRATUM_LOG_FORWARD_CERT` and `STRATUM_LOG_FORWARD_KEY` to file paths in that mount. Other supported settings include `STRATUM_LOG_ROOTS`, `STRATUM_EVENT_DAYS`, `STRATUM_SYSLOG_DAYS`, `STRATUM_TRUSTED_PROXIES`, `STRATUM_ACCESS_TEAM`, `STRATUM_ACCESS_AUD`, `STRATUM_REQUIRE_MFA` and `STRATUM_SESSION_IDLE`. Scope trusted proxies to the ingress. Use only writable directories under /state for local journals. Scratch data is lost on pod replacement.
+
+For plain `k8s.yaml`, put the same string values in the optional `stratum-runtime` ConfigMap and log certificates in the optional `stratum-log-tls` Secret. Replace the api-state emptyDir with a persistentVolumeClaim and set the deployment strategy to Recreate before enabling a tunnel. Restart the deployment after changing settings. Keep credentials in the existing Secret. Its values override duplicate ConfigMap keys, so define tunnel settings only in the ConfigMap.
+
 ## Recovery
 Stop the API, all workers and any connector hub before copying the complete state volume for SQLite. With PostgreSQL take a consistent database dump and separately escrow the matching key. Encrypt backups. Restore into an isolated environment with polling egress blocked, verify migration versions, account access and sample counts, then verify decryption against an authorized lab device before resuming. Never start two independent restored schedulers against the same fleet.
 

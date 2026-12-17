@@ -1,9 +1,24 @@
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+
+# Windows ships a trap receiver service with the same name as the Net-SNMP sender.
+NET_SNMP_TRAP = shutil.which("snmptrap")
+if (
+    os.name == "nt"
+    and NET_SNMP_TRAP
+    and Path(NET_SNMP_TRAP).parent.name.lower()
+    in {
+        "system32",
+        "syswow64",
+        "sysnative",
+    }
+):
+    NET_SNMP_TRAP = None
 
 
 @pytest.fixture

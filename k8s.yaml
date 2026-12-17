@@ -13,7 +13,17 @@ spec:
       containers:
       - name: api
         image: stratum:local
-        envFrom: [{secretRef: {name: stratum}}]
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        envFrom:
+          - configMapRef: {name: stratum-runtime, optional: true}
+          - secretRef: {name: stratum}
+        volumeMounts:
+          - {name: api-tmp, mountPath: /tmp}
+          - {name: api-state, mountPath: /state}
+          - {name: log-tls, mountPath: /logging-tls, readOnly: true}
         ports: [{containerPort: 8000}]
         readinessProbe: {httpGet: {path: /health, port: 8000}}
         livenessProbe: {tcpSocket: {port: 8000}}
@@ -24,10 +34,28 @@ spec:
       - name: worker
         image: stratum:local
         command: ["python","poll.py"]
-        envFrom: [{secretRef: {name: stratum}}]
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        envFrom:
+          - configMapRef: {name: stratum-runtime, optional: true}
+          - secretRef: {name: stratum}
+        volumeMounts:
+          - {name: worker-tmp, mountPath: /tmp}
+          - {name: worker-state, mountPath: /state}
+          - {name: log-tls, mountPath: /logging-tls, readOnly: true}
         resources:
           requests: {cpu: 100m, memory: 128Mi}
           limits: {cpu: "1", memory: 512Mi}
+      volumes:
+        - {name: api-tmp, emptyDir: {}}
+        # Replace api-state with a dedicated persistentVolumeClaim before enabling the tunnel.
+        - {name: api-state, emptyDir: {}}
+        - {name: worker-tmp, emptyDir: {}}
+        - {name: worker-state, emptyDir: {}}
+        - name: log-tls
+          secret: {secretName: stratum-log-tls, optional: true, defaultMode: 0440}
 ---
 apiVersion: v1
 kind: Service

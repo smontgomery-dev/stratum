@@ -16,10 +16,19 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–040 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on). Next free 041. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Configure Kubernetes logging and persistent connector tunnels
+
+- Branch `codex/release-candidate` · base `ffc1aaf` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Configure Kubernetes logging and persistent connector tunnels" -- CHANGELOG-AGENTS.md`).
+- API and data — Helm and plain Kubernetes deployment settings only. No new API, schema, device commands or grants.
+- Feature — Kubernetes installations can configure log forwarding and use the console address for remote connectors.
+- Migrations — None. Next free 041.
+- Checks — Helm 3.19 lint, templates, 3 manifest cases, app specs, Compose and Ruff passed. API image smoke now uses a read-only root. On 26a9491 Linux SQLite passed and PostgreSQL had a socket URL failure (592 passed). Fixed test_deploy to preserve the host query and passed the isolated PostgreSQL migration locally. Windows SQLite initially 585 passed, 6 failed, 3 skipped. Five reruns passed after fixes for subprocess paths, Git Bash, UTF-8 and POSIX modes. System32 snmptrap is a service, so sender interop runs with Net-SNMP on Linux CI. Full rerun on push.
+- Next — Validate on a disposable cluster with a dedicated PostgreSQL database. Keep live hardware and the main branch gated.
+
 ## 2026-12-17 · Codex · Respect UniFi site settings and release support in backups
 
 - Branch `codex/release-candidate` · base `26a9491` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Respect UniFi site settings and release support in backups" -- CHANGELOG-AGENTS.md`).
-- API and data — In progress. config_reader.py uses existing UniFiTarget and unifi_version for settings snapshots. No new device commands or API fields.
+- API and data — config_reader.py uses existing UniFiTarget and unifi_version for settings snapshots. No new device commands or API fields.
 - Fix — Scheduled UniFi backups use the selected console port and certificate pin and skip unsupported ACL and firewall reads.
 - Migrations — None. Next free 041.
 - Checks — UniFi and SSO fixtures passed (45 tests plus successful rerun of recovery test and four version cases). Pass through the current dependency path for the SSO recovery subprocess. Ruff passed. Candidate 26a9491 CI passed all three image builds and Windows verify/upgrade (50051040612). Full DB suites running. README mypy reports 68 errors on integration.

@@ -1,0 +1,25 @@
+{{- with .Values.runtime }}
+{{- $allowed := list "STRATUM_LOG_LEVEL" "STRATUM_LOG_FORMAT" "STRATUM_LOG_FORWARD" "STRATUM_LOG_FORWARD_CA" "STRATUM_LOG_FORWARD_CERT" "STRATUM_LOG_FORWARD_KEY" "STRATUM_LOG_ROOTS" "STRATUM_EVENT_DAYS" "STRATUM_SYSLOG_DAYS" "STRATUM_PUBLIC_URL" "STRATUM_TRUSTED_PROXIES" "STRATUM_ACCESS_TEAM" "STRATUM_ACCESS_AUD" "STRATUM_SESSION_IDLE" "STRATUM_REQUIRE_MFA" "CONNECTOR_HOST" "CONNECTOR_TUNNEL" }}
+{{- $tunnel := lower (toString (default "0" .CONNECTOR_TUNNEL)) | trim }}
+{{- if not (has $tunnel (list "1" "0" "yes" "no" "true" "false")) }}
+{{- fail "CONNECTOR_TUNNEL must be 1 or 0" }}
+{{- end }}
+{{- if has $tunnel (list "1" "true" "yes") }}
+{{- if or (not $.Values.apiStateClaim) (not .CONNECTOR_HOST) (ne (int $.Values.replicas) 1) }}
+{{- fail "Tunnel mode requires apiStateClaim, runtime.CONNECTOR_HOST and one replica" }}
+{{- end }}
+{{- if $.Values.connectorHubSecret }}
+{{- fail "Choose either an API tunnel or a separate direct TLS hub" }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: stratum-runtime}
+data:
+  {{- range $key, $value := . }}
+  {{- if not (has $key $allowed) }}
+  {{- fail (printf "Unsupported runtime key %s. Keep credentials in Secrets." $key) }}
+  {{- end }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
+{{- end }}

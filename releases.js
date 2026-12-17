@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.14",
+    "date": "2026-12-17",
+    "id": "95012fb5aeb1",
+    "features": [
+      "Kubernetes installations can configure log forwarding and use the console address for remote connectors."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.13",
     "date": "2026-12-17",
     "id": "441443e0554c",

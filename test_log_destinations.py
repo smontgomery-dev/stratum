@@ -77,7 +77,8 @@ def test_journal_rotation(tmp_path, monkeypatch):
     writer.close()
     names = sorted(p.name for p in (tmp_path / "j").iterdir())
     assert names == ["stratum-api.jsonl", "stratum-api.jsonl.1", "stratum-api.jsonl.2"]
-    assert oct((tmp_path / "j" / "stratum-api.jsonl.1").stat().st_mode)[-3:] == "640"
+    if os.name == "posix":
+        assert oct((tmp_path / "j" / "stratum-api.jsonl.1").stat().st_mode)[-3:] == "640"
     line = (tmp_path / "j" / "stratum-api.jsonl.1").read_text().splitlines()[0]
     assert json.loads(line)["event_id"] == 1000
 

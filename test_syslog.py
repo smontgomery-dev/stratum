@@ -1,7 +1,6 @@
 """Syslog and SNMPv3 trap intake: parsing, the connector receiver and the hub side."""
 
 import asyncio
-import shutil
 import socket
 import ssl
 import subprocess
@@ -12,6 +11,7 @@ import db
 import site_receiver
 import snmp_trap
 import syslog_intake as intake
+from conftest import NET_SNMP_TRAP
 from test_app import login
 from test_workflows import enroll
 
@@ -291,7 +291,7 @@ def free_port(kind=socket.SOCK_DGRAM):
 
 
 @pytest.mark.skipif(
-    not shutil.which("snmptrap"), reason="net-snmp snmptrap not installed"
+    not NET_SNMP_TRAP, reason="net-snmp snmptrap not installed"
 )
 def test_net_snmp_trap_interop(tmp_path):
     """A real SNMPv3 authPriv trap from net-snmp's snmptrap reaches the receiver."""
@@ -310,7 +310,7 @@ def test_net_snmp_trap_interop(tmp_path):
         )
         port = free_port()
         await box.start({"snmp"}, host="127.0.0.1", ports={"snmp": port})
-        base = ["snmptrap", "-v3", "-l", "authPriv", "-u", "stratum", "-a", "SHA"]
+        base = [NET_SNMP_TRAP, "-v3", "-l", "authPriv", "-u", "stratum", "-a", "SHA"]
         base += ["-e", "0x8000000903000102030405", "-M", "/dev/null", "-m", ""]
         trap = [f"udp:127.0.0.1:{port}", "", "1.3.6.1.6.3.1.1.5.3"]
         trap += [

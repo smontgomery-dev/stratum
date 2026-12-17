@@ -9,13 +9,13 @@ Devices are simulated with httpx.MockTransport; nothing leaves the machine.
 
 import asyncio
 import json
-import shutil
 import socket
 import subprocess
 
 import httpx
 import pytest
 
+from conftest import NET_SNMP_TRAP
 from test_app import device
 from test_connectors import STATUS, prepare
 
@@ -168,9 +168,9 @@ def test_switch_setup_snmpv3_through_live_connector(client, monkeypatch, tmp_pat
                         )
                     }
                 )
-                if shutil.which("snmptrap"):
+                if NET_SNMP_TRAP:
                     # A real net-snmp authPriv trap, as the switch would send it.
-                    command = ["snmptrap", "-v3", "-l", "authPriv", "-u", "stratum"]
+                    command = [NET_SNMP_TRAP, "-v3", "-l", "authPriv", "-u", "stratum"]
                     command += ["-a", "SHA", "-A", cred["auth_password"]]
                     command += ["-x", "AES", "-X", cred["priv_password"]]
                     command += ["-e", "0x8000000903000102030405", "-M", "/dev/null"]

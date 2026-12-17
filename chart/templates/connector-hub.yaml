@@ -8,6 +8,8 @@ spec:
     matchLabels: {app: stratum-hub}
   template:
     metadata:
+      annotations:
+        checksum/runtime: {{ toJson .Values.runtime | sha256sum | quote }}
       labels: {app: stratum-hub}
     spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
@@ -15,7 +17,7 @@ spec:
         - name: hub
           image: {{ .Values.image | quote }}
           command: ["python","connector_hub.py"]
-          envFrom: [{secretRef: {name: {{ .Values.existingSecret | quote }} }}]
+          {{- include "stratum.sandbox" . | nindent 10 }}
           env:
             - {name: CONNECTOR_TLS, value: /hub-tls}
             - {name: STRATUM_ROUTING, value: {{ ternary "1" "0" .Values.routing | quote }}}
@@ -28,6 +30,7 @@ spec:
           ports: [{containerPort: 8443, name: connector}]
           readinessProbe: {tcpSocket: {port: connector}}
           volumeMounts:
+            {{- include "stratum.mounts" (dict "values" .Values "role" "hub") | nindent 12 }}
             - {name: tls, mountPath: /hub-tls, readOnly: true}
             {{- if .Values.connectorSigningSecret }}
             - {name: release-key, mountPath: /release-key, readOnly: true}
@@ -36,6 +39,7 @@ spec:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: "1", memory: 1Gi}
       volumes:
+        {{- include "stratum.volumes" (dict "values" .Values "roles" (list "hub")) | nindent 8 }}
         - name: tls
           secret:
             secretName: {{ .Values.connectorHubSecret | quote }}

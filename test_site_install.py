@@ -6,6 +6,7 @@ Everything runs on loopback with an isolated database and a temporary state fold
 import asyncio
 import hashlib
 import io
+import os
 import re
 import shutil
 import ssl
@@ -275,14 +276,17 @@ def test_site_script_runs_with_stubs(tmp_path):
     (stubs / "id").write_text("#!/bin/sh\necho 0\n")
     (stubs / "chown").write_text("#!/bin/sh\nexit 0\n")
     for stub in stubs.iterdir():
+        stub.write_text(stub.read_text(), newline="\n")
         stub.chmod(0o755)
     target = tmp_path / "site"
     path = tmp_path / "stratum-site.sh"
-    path.write_text(script)
+    path.write_text(script, newline="\n")
     result = subprocess.run(
         [bash, path.as_posix(), "hub.example.net", "code." + "a" * 64],
         env={
-            "PATH": stubs.as_posix() + ":/usr/bin:/bin",
+            "PATH": stubs.as_posix() + os.pathsep + "/usr/bin" + os.pathsep + "/bin",
+            "TMPDIR": tmp_path.as_posix(),
+            **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if os.name == "nt" else {}),
             "STRATUM_SITE_DIR": target.as_posix(),
             "SECRETS_DIR": (target / "connector-secrets" / "site").as_posix(),
         },

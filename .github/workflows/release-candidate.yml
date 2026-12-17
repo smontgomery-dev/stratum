@@ -23,6 +23,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
+      - if: matrix.database == 'sqlite'
+        run: sudo apt-get update -qq && sudo apt-get install -y snmp
       - if: matrix.database == 'postgres'
         run: |
           python -m pip install pgserver==0.1.4
@@ -45,7 +47,7 @@ jobs:
           persist-credentials: false
       - run: docker build -t stratum-${{ matrix.name }} -f ${{ matrix.file }} .
       - if: matrix.name == 'api'
-        run: docker run --rm --network none -i stratum-api python - < tests/image_smoke.py
+        run: docker run --rm --network none --read-only --tmpfs /tmp -i stratum-api python - < tests/image_smoke.py
       - if: matrix.name == 'connector'
         run: docker run --rm --network none stratum-connector python -c "import connector_runtime, connector, site_receiver"
       - if: matrix.name == 'updater'

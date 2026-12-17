@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
 import migrate_database
 
@@ -169,10 +170,8 @@ def test_sqlite_and_bundled_postgres_move_to_external_postgres(tmp_path, key):
         admin.dispose()
 
         def url(name):
-            head, _, tail = base.rpartition("/")
-            return f"{head}/{name}" + (
-                "?" + tail.split("?", 1)[1] if "?" in tail else ""
-            )
+            # pgserver can encode a Unix socket path in the host query parameter.
+            return make_url(base).set(database=name).render_as_string(hide_password=False)
 
         sqlite = f"sqlite:///{tmp_path}/stratum.db"
         populated(sqlite, key)

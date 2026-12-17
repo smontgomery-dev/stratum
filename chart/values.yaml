@@ -7,3 +7,10 @@ consoleOrigin: ""
 connectorHubSecret: ""
 # Secret with signing.key (Ed25519 PEM) for signed connector updates. Empty keeps updates off.
 connectorSigningSecret: ""
+readOnlyRootFilesystem: true
+# Optional Secret for the log forwarder's CA, certificate and key under /logging-tls.
+logTlsSecret: ""
+# Dedicated existing PVC for /state. Required for the API's tunnel identity.
+apiStateClaim: ""
+# Non-secret environment settings. See README for supported keys.
+runtime: {}

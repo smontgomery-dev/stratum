@@ -45,7 +45,7 @@ def test_connector_copies_match_registry():
         "aos8",
     }  # drivers.observe keeps this tuple
     for module in (drivers, config_reader):
-        assert "import platforms" not in Path(module.__file__).read_text()
+        assert "import platforms" not in Path(module.__file__).read_text(encoding="utf-8")
 
 
 def test_shared_lists_come_from_registry():
@@ -58,8 +58,8 @@ def test_shared_lists_come_from_registry():
 
 
 def test_generated_files_are_current():
-    assert (ROOT / "platforms.js").read_text() == platforms.js()
-    doc = (ROOT / "docs" / "drivers.md").read_text()
+    assert (ROOT / "platforms.js").read_text(encoding="utf-8") == platforms.js()
+    doc = (ROOT / "docs" / "drivers.md").read_text(encoding="utf-8")
     start = doc.index(platforms.MATRIX_START) + len(platforms.MATRIX_START) + 1
     assert doc[start : doc.index(platforms.MATRIX_END)] == platforms.matrix()
 

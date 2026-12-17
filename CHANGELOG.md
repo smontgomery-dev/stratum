@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.14 · 2026-12-17 · `95012fb5aeb1`
+
+### Features and improvements
+
+- Kubernetes installations can configure log forwarding and use the console address for remote connectors.
+
 ## 2026.12.17.13 · 2026-12-17 · `441443e0554c`
 
 ### Bug fixes

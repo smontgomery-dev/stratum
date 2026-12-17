@@ -2,27 +2,42 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: stratum}
 spec:
+  {{- if .Values.apiStateClaim }}
+  strategy: {type: Recreate}
+  {{- end }}
   replicas: {{ .Values.replicas }}
   selector:
     matchLabels: {app: stratum}
   template:
     metadata:
+      annotations:
+        checksum/runtime: {{ toJson .Values.runtime | sha256sum | quote }}
       labels: {app: stratum}
     spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
       containers:
       - name: api
         image: {{ .Values.image | quote }}
-        envFrom: [{secretRef: {name: {{ .Values.existingSecret | quote }} }}]
-        {{- if .Values.consoleSecret }}
+        {{- include "stratum.sandbox" . | nindent 8 }}
         env:
+          - {name: CONNECTOR_UPDATES, value: {{ ternary "1" "0" (not (empty .Values.connectorSigningSecret)) | quote }}}
+          {{- if and .Values.connectorSigningSecret (not .Values.connectorHubSecret) }}
+          - {name: CONNECTOR_SIGNING_KEY, value: /release-key/signing.key}
+          {{- end }}
+          {{- if .Values.consoleSecret }}
           - name: STRATUM_CONSOLE_GRANTS
             value: /console-secrets/grants.json
           - name: STRATUM_CONSOLE_ORIGIN
             value: {{ required "Set consoleOrigin to your HTTPS origin for SSH" .Values.consoleOrigin | quote }}
+          {{- end }}
         volumeMounts:
+          {{- include "stratum.mounts" (dict "values" .Values "role" "api") | nindent 10 }}
+          {{- if and .Values.connectorSigningSecret (not .Values.connectorHubSecret) }}
+          - {name: release-key, mountPath: /release-key, readOnly: true}
+          {{- end }}
+          {{- if .Values.consoleSecret }}
           - {name: console, mountPath: /console-secrets, readOnly: true}
-        {{- end }}
+          {{- end }}
         ports: [{containerPort: 8000}]
         readinessProbe: {httpGet: {path: /health, port: 8000}}
         livenessProbe: {tcpSocket: {port: 8000}}
@@ -33,14 +48,23 @@ spec:
       - name: worker
         image: {{ .Values.image | quote }}
         command: ["python","poll.py"]
+        volumeMounts:
+          {{- include "stratum.mounts" (dict "values" .Values "role" "worker") | nindent 10 }}
         env:
           - {name: STRATUM_ROUTING, value: {{ ternary "1" "0" .Values.routing | quote }}}
-        envFrom: [{secretRef: {name: {{ .Values.existingSecret | quote }} }}]
+        {{- include "stratum.sandbox" . | nindent 8 }}
         resources:
           requests: {cpu: 100m, memory: 128Mi}
           limits: {cpu: "1", memory: 512Mi}
-      {{- if .Values.consoleSecret }}
       volumes:
+        {{- include "stratum.volumes" (dict "values" .Values "roles" (list "api" "worker")) | nindent 8 }}
+        {{- if and .Values.connectorSigningSecret (not .Values.connectorHubSecret) }}
+        - name: release-key
+          secret:
+            secretName: {{ .Values.connectorSigningSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if .Values.consoleSecret }}
         - name: console
           secret:
             secretName: {{ .Values.consoleSecret | quote }}
