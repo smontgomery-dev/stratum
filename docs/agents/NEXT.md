@@ -1,18 +1,19 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-17 by Claude.
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-17 by Codex.
 
 ## Where the code is
 
 | Branch | Tip | State |
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
+| `codex/production-polish` | see `git log -1` | Restore preflight, PostgreSQL writer selection, HA lease guard and Docker rollback labs. Based on `4e13ea4` in PR #1. |
 | `claude/agent-handoff-tidy` | see `git log -1` | Open PR into `codex/release-candidate`: deployment hardening plus the docs reorganization. Start here only while that PR is unmerged. |
 | `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Included in `claude/agent-handoff-tidy`. |
 | `main` | `abff8ed` (2026-12-15) | Behind everything above. Merges and tags need Sam's approval. |
 
 - Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 045.** Re-check with `handoff.py` before claiming.
-- Last full results (on 63ee6e0 code, unchanged since): SQLite 638 passed, 18 skipped; PostgreSQL 16 649 passed, 7 skipped; Docker HA lab passed. The docs reorganization re-ran both suites with identical results (SQLite 638/18, PostgreSQL 649/7).
+- [PR #2](https://github.com/smontgomery-dev/stratum/pull/2) on 56c8b9c passed SQLite (646/15), all three image checks, both Docker rollback labs, failover and the 3,000-device fleet. Three PostgreSQL partition fixtures assumed TCP on Linux. See the latest PR checks for the Unix socket fix.
 
 ## Start
 
@@ -31,12 +32,12 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 2. **Console on paged inventory.** Pages still load the full `/inventory` (about 1 s p50 at 4,000 devices). Move the device table to `GET /inventory/devices` (device_pages.py); it needs a server-side attention filter and numeric sorts first.
 3. **Rollups.** 168 h `/activity` (1.0 s) and 24 h `/talkers` (1.6 s) scale with table size. Add hourly rollup tables (new migration, both engines). Talker rows can reach about 90M on a full fleet.
 4. **Edge partition detection.** A partition between the active node and the load balancer, with the database still reachable, is not detected. Either the edge exposes a witness the node checks, or the standby probes the edge.
-5. **Database and edge redundancy packaging.** Documented in docs/ha.md ("Removing the remaining single points of failure") but not packaged: a second-edge preset (keepalived/VRRP or cloud LB) and a Patroni or managed-PostgreSQL rehearsal with `target_session_attrs=read-write`. The app side is done and tested.
-6. **Backups and upgrades on a real host.** `./stratumctl upgrade` rollback and the backup service image were tested with a fake docker only; run once on a staging host. Unify console-updater backups (state volume) and stratumctl backups (`./backups`).
+5. **Database and edge redundancy packaging.** Documented in docs/ha.md ("Removing the remaining single points of failure") but not packaged: a second-edge preset (keepalived/VRRP or cloud LB) and a Patroni or managed-PostgreSQL rehearsal with `target_session_attrs=read-write`. Include backup and restore in this rehearsal. A failed second-node upgrade must leave old code stopped on a newer schema.
+6. **Recovery.** Both Docker labs restored the original image, schema, row and key after a failed migration health check. Still needed on staging: off-host restore, scheduled retention and a two-host upgrade. Unify console and CLI backup locations.
 7. **Platform alert route.** Cluster events 1900–1905 reach the System log and log forwarding only. Add an email/Teams route if operators need failover paging.
 8. **Audit cursor.** `/audit?before=` pages by second and can skip same-second rows; switch to an id cursor.
 9. **External validation (needs Sam's lab, never production):** Duo SAML and Entra ID on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.
-10. **After the lab:** gate UniFi `acl-rules` (10.0+) and `firewall/policies` (10.1+) on `UniFi.unifi_version()`; `syslog` and `issue` alert rule kinds; Helm/k8s read-only root filesystem; a real rollback across a migration on a Compose host; AI review against Sam's Ollama + Open WebUI server.
+10. **After the lab:** gate UniFi `acl-rules` (10.0+) and `firewall/policies` (10.1+) on `UniFi.unifi_version()`; `syslog` and `issue` alert rule kinds; Helm/k8s read-only root filesystem; AI review against Sam's Ollama + Open WebUI server.
 
 ## Checks before handing off
 

@@ -143,6 +143,9 @@ Run these from the install folder. Each command checks prerequisites first with 
     ./stratumctl backup schedule on --keep 14 # every 24 hours (--every HOURS)
     ./stratumctl backup verify [NAME]         # restore into a throwaway database and check it
     ./stratumctl restore NAME                 # stop, restore, verify, restart
+    ./stratumctl restore latest               # confirm the newest snapshot by name
+
+Restore checks the selected files, installation key and migration compatibility before stopping the app. It keeps the selected name through the safety backup. Use `backup verify` for a full trial restore. The [Docker recovery checks](tests/compose_recovery.sh) exercise both SQLite and fleet PostgreSQL on disposable GitHub runners.
 
 `upgrade` records the running images, stops Stratum (the database stays up), takes a backup and verifies it, fast-forwards the checkout to `STRATUM_UPDATE_BRANCH`, rebuilds and starts it so the API applies new migrations, then runs `update_check.py` and confirms no account, site, device or audit row was lost. If any step fails, it restores the backup and the previous code and images and starts them again.
 

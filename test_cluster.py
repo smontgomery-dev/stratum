@@ -7,7 +7,7 @@ import time
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import OperationalError
 
 import cluster
@@ -132,10 +132,20 @@ def test_watch_emits_transitions(monkeypatch):
     assert emitted[:2] == ["cluster.degraded", "cluster.recovered"]
 
 
+def database_link():
+    url = make_url(os.environ["DATABASE_URL"])
+    host = url.query.get("host", url.host)
+    assert host == "127.0.0.1" or host.startswith("/")
+    return Partition(host, url.port or 5432)
+
+
 def node_engine(port=None, timeout=2):
     url = make_url(os.environ["DATABASE_URL"])
     if port:
-        url = url.set(host="127.0.0.1", port=port)
+        # A host query parameter overrides the TCP address in libpq.
+        url = url.difference_update_query(["host", "port"]).set(
+            host="127.0.0.1", port=port
+        )
     return create_engine(
         url,
         pool_pre_ping=True,
@@ -174,8 +184,7 @@ def test_failover_events_and_roles(client):
 def test_partition_failover_and_failback(client, monkeypatch):
     """Cut node A from PostgreSQL, let B take over, heal, and fail back."""
     monkeypatch.setattr(ha, "TTL", 3)
-    url = make_url(os.environ["DATABASE_URL"])
-    link = Partition(url.host, url.port)
+    link = database_link()
     a_engine, b_engine = node_engine(link.port), node_engine()
     try:
         with db.engine.begin() as c:
@@ -243,8 +252,7 @@ def test_partition_failover_and_failback(client, monkeypatch):
 @pg
 def test_supervisor_steps_down_when_database_is_cut(client, monkeypatch):
     """The real supervisor loop demotes itself within seconds of a partition."""
-    url = make_url(os.environ["DATABASE_URL"])
-    link = Partition(url.host, url.port)
+    link = database_link()
     engine = node_engine(link.port)
     monkeypatch.setattr(ha, "COMMANDS", (("-c", "import time; time.sleep(60)"),))
     monkeypatch.setattr(ha.connector_pki, "host", lambda: HOST)
@@ -283,10 +291,13 @@ def test_supervisor_steps_down_when_database_is_cut(client, monkeypatch):
 def test_multi_host_database_url_reaches_the_writer(client):
     """A libpq multi-host URL skips an unreachable host and finds the writer."""
     url = make_url(os.environ["DATABASE_URL"])
-    multi = url.set(host=None, port=None).update_query_pairs(
+    link = database_link()
+    multi = URL.create(
+        url.drivername, username=url.username, password=url.password, database=url.database
+    ).update_query_pairs(
         [
             ("host", "127.0.0.1:1"),
-            ("host", f"{url.host}:{url.port}"),
+            ("host", f"127.0.0.1:{link.port}"),
             ("target_session_attrs", "read-write"),
             ("connect_timeout", "2"),
         ]
@@ -297,6 +308,7 @@ def test_multi_host_database_url_reaches_the_writer(client):
         assert ha.renew("tok-multi", engine)
     finally:
         engine.dispose()
+        link.close()
 
 
 def test_cluster_tab_escapes_every_reported_string(tmp_path):
