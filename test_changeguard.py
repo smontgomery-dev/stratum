@@ -506,3 +506,57 @@ def test_port_description_changeguard(lab, client):
     clock[0] += 32
     process(grants, sw)
     assert client.get(path).json()["state"] == "rolled_back"
+
+
+class Crash(BaseException):
+    """The worker process dies: no except clause in the worker runs."""
+
+
+def test_crash_while_staging_is_rolled_back_never_reapplied(lab, client):
+    uid, clock, grants, sw = lab
+    path = queue(client, uid)
+    write = sw.write
+
+    def dying(line):
+        write(line)
+        if line.strip().startswith("router bgp"):
+            raise Crash()
+
+    sw.write = dying
+    with pytest.raises(BaseExceptionGroup) as died:
+        process(grants, sw)
+    assert died.group_contains(Crash)
+    sw.write = write
+    assert client.get(path).json()["state"] == "applying"
+    # A restarted worker never claims a half-applied change again.
+    assert worker.reserve() is None
+    clock[0] += 61
+    assert client.get(path).json()["state"] == "reverting"
+    clock[0] += 32
+    process(grants, sw)
+    assert client.get(path).json()["state"] == "rolled_back"
+    assert sw.commands.count(guard_device.XE_START) == 1
+    assert guard_device.XE_COMMIT not in sw.commands
+    assert sw.running == sw.baseline
+
+
+def test_rollback_check_without_a_worker_is_surfaced(lab, client, monkeypatch):
+    """ChangeGuard turned off (failover pairs) or the worker gone: no endless 'reverting'."""
+    uid, clock, grants, sw = lab
+    path = queue(client, uid)
+    process(grants, sw)
+    assert client.get(path).json()["state"] == "pending"
+    monkeypatch.setenv("STRATUM_CHANGEGUARD", "0")
+    clock[0] += 61
+    assert client.get(path).json()["state"] == "reverting"
+    clock[0] += guard.LOCAL_RECOVERY_GRACE + 30
+    job = client.get(path).json()
+    assert job["state"] == "uncertain"
+    with db.engine.connect() as c:
+        assert db.run(c, "SELECT 1 FROM guard_locks").first()
+    # A retry goes back to an explicit check; it never stages again.
+    assert client.post(path + "/verify", json={}).is_success
+    clock[0] += 1
+    process(grants, sw)
+    assert client.get(path).json()["state"] == "rolled_back"
+    assert sw.commands.count(guard_device.XE_START) == 1

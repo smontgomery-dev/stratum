@@ -28,6 +28,7 @@ import connection_checks
 import connector_address
 import connector_updates
 import connectors
+import device_pages
 import discovery_scans
 import events
 import firmware
@@ -955,16 +956,72 @@ def inventory(request: Request, user: ScopedUser):
                 or (org_nets and (not user["scope"] or current[0].networks))
             )
         ),
-        "devices": [dict(r, latest=json.loads(r["latest"] or "{}")) for r in rows],
+        "devices": [],
     }
-    response = JSONResponse(payload, headers={"Vary": "Accept-Encoding"})
-    if len(response.body) >= 16384 and _accepts_gzip(request):
+
+    # Each stored snapshot is already JSON written by the poller. Splice it in
+    # rather than decoding and re-encoding about 6 KB per switch on every refresh.
+    def render(value):  # Same encoding as JSONResponse.
+        return json.dumps(
+            value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode()
+
+    body = b"".join(
+        [
+            render(payload)[: -len(b"[]}")],
+            b"[",
+            b",".join(
+                render({k: v for k, v in r.items() if k != "latest"})[:-1]
+                + b',"latest":'
+                + (r["latest"] or "{}").encode()
+                + b"}"
+                for r in rows
+            ),
+            b"]}",
+        ]
+    )
+    response = Response(
+        body, media_type="application/json", headers={"Vary": "Accept-Encoding"}
+    )
+    if len(body) >= 16384 and _accepts_gzip(request):
         return Response(
-            gzip.compress(response.body, compresslevel=1, mtime=0),
+            gzip.compress(body, compresslevel=1, mtime=0),
             media_type="application/json",
             headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
         )
     return response
+
+
+@app.get("/inventory/devices")
+def inventory_devices(
+    user: ScopedUser,
+    limit: int = 100,
+    offset: int = 0,
+    cursor: str = "",
+    q: str = "",
+    site: str = "",
+    platform: str = "",
+    status: str = "",
+    sort: str = "name",
+):
+    """One page of device summaries (no port arrays) with the filtered total.
+
+    Same organization and site scope as /inventory. Pass next_cursor back as
+    cursor for the following page, or use offset for numbered pages.
+    """
+    with engine.connect() as c:
+        return device_pages.listing(
+            c,
+            user,
+            limit=limit,
+            offset=offset,
+            cursor=cursor,
+            q=q,
+            site=site,
+            platform=platform,
+            status=status,
+            sort=sort,
+        )
 
 
 @app.get("/devices/{uid}/routing")
@@ -1125,20 +1182,26 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
         for i in range(24)
     ]
     # Group on the server so the dashboard never downloads historic interface lists.
-    result = (
+    # Samples carry a status column (migration 044), read from the covering
+    # samples_activity index. Rows written before it are parsed until
+    # poll.label_samples has filled them in.
+    parsed = (
         "CAST(s.payload AS json)->>'status'"
         if engine.dialect.name == "postgresql"
         else "json_extract(s.payload, '$.status')"
     )
+    scoped = """FROM samples s JOIN devices d ON d.id = s.device
+                WHERE s.stamp >= :start AND s.stamp < :end
+                AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+                AND (:site = '' OR d.site = :site)"""
     with engine.connect() as c:
         rows = run(
             c,
-            f"""SELECT (s.stamp - :start) / :width, {result}, COUNT(*)
-                FROM samples s JOIN devices d ON d.id = s.device
-                WHERE s.stamp >= :start AND s.stamp < :end
-                AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
-                AND (:site = '' OR d.site = :site)
-                GROUP BY 1, 2""",
+            f"""SELECT (s.stamp - :start) / :width, s.status, COUNT(*)
+                {scoped} AND s.status IS NOT NULL GROUP BY 1, 2
+                UNION ALL
+                SELECT (s.stamp - :start) / :width, {parsed}, COUNT(*)
+                {scoped} AND s.status IS NULL GROUP BY 1, 2""",
             start=start,
             width=width,
             end=end,
@@ -1147,7 +1210,7 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
         )
         for index, status, count in rows:
             if status in ("online", "partial", "error"):
-                buckets[index][status] = count
+                buckets[index][status] += count
     return {"buckets": buckets}
 
 
@@ -1512,19 +1575,29 @@ def wireless_clients(user: ScopedUser, site: str = ""):
 
 
 @app.get("/wired")
-def wired(user: ScopedUser, site: str = "", device: str = ""):
+def wired(
+    user: ScopedUser, site: str = "", device: str = "", limit: int = 0, after: str = ""
+):
+    """Current wired client reports by device id. limit (1-1000) and after (the
+    last device id returned) page an organization-wide read; 0 returns all."""
     access.require_clients(user)
     access.require_admin(user)
+    if not 0 <= limit <= 1000:
+        raise HTTPException(422, "Limit 0 to 1000")
     with engine.connect() as c:
         rows = run(
             c,
-            """SELECT d.id,w.stamp,w.encrypted FROM wired_reports w JOIN devices d ON d.id=w.device
+            f"""SELECT d.id,w.stamp,w.encrypted FROM wired_reports w JOIN devices d ON d.id=w.device
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
             AND (:site='' OR d.site=:site) AND (:device='' OR d.id=:device)
-            AND w.expires>=:t AND (d.due=0 OR d.due+60>=:t) ORDER BY d.id""",
+            AND (:after='' OR d.id>:after)
+            AND w.expires>=:t AND (d.due=0 OR d.due+60>=:t) ORDER BY d.id
+            {"LIMIT :limit" if limit else ""}""",
             **scope(user),
             site=site,
             device=device,
+            after=after,
+            limit=limit,
             t=now(),
         )
         cipher = vault()
@@ -1558,17 +1631,26 @@ def history(uid: str, user: ScopedUser):
 
 
 @app.get("/audit")
-def audit_entries(user: ScopedUser):
+def audit_entries(user: ScopedUser, limit: int = 200, before: int = 0):
+    """Newest entries first. Pass the last stamp as before for older entries."""
     access.require_admin(user)
+    if not 1 <= limit <= 1000:
+        raise HTTPException(422, "Limit 1 to 1000")
+    # A stamp past 64 bits would fail in the database driver, not here.
+    if not 0 <= before < 2**62:
+        raise HTTPException(422, "Invalid before")
     with engine.connect() as c:
         return [
             dict(r)
             for r in run(
                 c,
                 """SELECT stamp,actor,action,subject,site FROM audit
-                WHERE (tenant=:tenant AND (:scope='' OR site=:scope))
-                 OR (tenant IS NULL AND :platform=1) ORDER BY stamp DESC LIMIT 200""",
+                WHERE ((tenant=:tenant AND (:scope='' OR site=:scope))
+                 OR (tenant IS NULL AND :platform=1)) AND (:before=0 OR stamp<:before)
+                ORDER BY stamp DESC LIMIT :limit""",
                 platform=int(user["platform_admin"] and user["tenant"] == "default"),
+                before=before,
+                limit=limit,
                 **scope(user),
             ).mappings()
         ]
@@ -1798,6 +1880,13 @@ def set_member(data: Member, user: ScopedUser):
 def revoke(user: ScopedUser, username: str):
     with engine.begin() as c:
         return access.revoke(c, user, username)
+
+
+@app.get("/system/cluster")
+def cluster_status(user: ScopedUser):
+    import cluster
+
+    return cluster.status(user)
 
 
 @app.get("/system/update")

@@ -1,0 +1,66 @@
+# Current state and next steps
+
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-17 by Claude.
+
+## Where the code is
+
+| Branch | Tip | State |
+|---|---|---|
+| `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
+| `claude/agent-handoff-tidy` | see `git log -1` | Open PR into `codex/release-candidate`: deployment hardening plus the docs reorganization. Start here only while that PR is unmerged. |
+| `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Included in `claude/agent-handoff-tidy`. |
+| `main` | `abff8ed` (2026-12-15) | Behind everything above. Merges and tags need Sam's approval. |
+
+- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 045.** Re-check with `handoff.py` before claiming.
+- Last full results (on 63ee6e0 code, unchanged since): SQLite 638 passed, 18 skipped; PostgreSQL 16 649 passed, 7 skipped; Docker HA lab passed. The docs reorganization re-ran both suites with identical results (SQLite 638/18, PostgreSQL 649/7).
+
+## Start
+
+```sh
+git fetch --depth=300 origin
+# Once the PR from claude/agent-handoff-tidy is merged (check: git merge-base --is-ancestor origin/claude/agent-handoff-tidy origin/codex/release-candidate)
+git switch -c codex/<topic> origin/codex/release-candidate
+# While it is still open, branch from origin/claude/agent-handoff-tidy instead
+git config --local core.hooksPath .githooks
+python handoff.py --since 29c6d93     # everything since the Codex release candidate
+```
+
+## Work queue (in order)
+
+1. **Merge up.** A pull request merges `claude/agent-handoff-tidy` (it contains `claude/deployment-hardening`) into `codex/release-candidate`; it fast-forwards today. After it merges, every new branch starts from `codex/release-candidate`. Run the full checks below on that tip and ask Sam before merging to `main` and tagging. If `codex/release-candidate` moved first, expect conflicts only in the generated `CHANGELOG.md` and `releases.js`; regenerate with the hook and run `python release_notes.py --check`.
+2. **Console on paged inventory.** Pages still load the full `/inventory` (about 1 s p50 at 4,000 devices). Move the device table to `GET /inventory/devices` (device_pages.py); it needs a server-side attention filter and numeric sorts first.
+3. **Rollups.** 168 h `/activity` (1.0 s) and 24 h `/talkers` (1.6 s) scale with table size. Add hourly rollup tables (new migration, both engines). Talker rows can reach about 90M on a full fleet.
+4. **Edge partition detection.** A partition between the active node and the load balancer, with the database still reachable, is not detected. Either the edge exposes a witness the node checks, or the standby probes the edge.
+5. **Database and edge redundancy packaging.** Documented in docs/ha.md ("Removing the remaining single points of failure") but not packaged: a second-edge preset (keepalived/VRRP or cloud LB) and a Patroni or managed-PostgreSQL rehearsal with `target_session_attrs=read-write`. The app side is done and tested.
+6. **Backups and upgrades on a real host.** `./stratumctl upgrade` rollback and the backup service image were tested with a fake docker only; run once on a staging host. Unify console-updater backups (state volume) and stratumctl backups (`./backups`).
+7. **Platform alert route.** Cluster events 1900–1905 reach the System log and log forwarding only. Add an email/Teams route if operators need failover paging.
+8. **Audit cursor.** `/audit?before=` pages by second and can skip same-second rows; switch to an id cursor.
+9. **External validation (needs Sam's lab, never production):** Duo SAML and Entra ID on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.
+10. **After the lab:** gate UniFi `acl-rules` (10.0+) and `firewall/policies` (10.1+) on `UniFi.unifi_version()`; `syslog` and `issue` alert rule kinds; Helm/k8s read-only root filesystem; a real rollback across a migration on a Compose host; AI review against Sam's Ollama + Open WebUI server.
+
+## Checks before handing off
+
+Python 3.12 from the repository root, after `pip install -r requirements-dev.txt`:
+
+```sh
+python -m pytest -q                                   # SQLite, about 5 minutes
+STRATUM_TEST_POSTGRES=1 python -m pytest -q           # PostgreSQL via pgserver 0.1.4, isolated clusters only
+STRATUM_TEST_POSTGRES=1 python -m pytest -q test_cluster.py test_ha.py
+ruff check .
+mypy --ignore-missing-imports --check-untyped-defs <file list in README "Development">
+node --check <each changed .js file>; node tests/switch_face.cjs; node tests/browser.cjs
+python release_notes.py --check
+```
+
+Deployment milestones also need `docker compose config`, `helm lint chart`, `tests/image_smoke.py` and the Docker HA lab (`COMPOSE_FILE=compose.ha-test.yaml STRATUM_HA_LAB=1 docker compose up -d --build --wait && python3 tests/ha_failover.py`, with the environment the `failover` job in `.github/workflows/release-candidate.yml` sets). Never point tests or labs at a real deployment or real switches.
+
+## Files that need coordination
+
+`ha.py`, `cluster.py`, `db.py` fence, `poll.py` `main()` task list, `api.py` (inventory, audit, wired, system routes), `device_pages.py`, `settings.js` tab list, `events.py` catalog with docs/logging.md, `stratumctl`, `install.sh`, `updater.py`, `system_backup.py`, Dockerfile `COPY` lists (test_deploy checks imports), `compose*.yaml`, migrations 043–044.
+
+## Decisions to keep
+
+- The PostgreSQL lease is the single source of truth for the active node; heartbeats (`ha_nodes`) are display only.
+- Cluster checks run inside the active polling worker (`cluster.watch`), so one evaluator exists per installation.
+- Pagination is additive (`/inventory/devices`); existing endpoints keep their defaults.
+- Restores require an exact migration match unless `--with-code` rolls the code back too.

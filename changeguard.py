@@ -119,14 +119,23 @@ def transition(
     return True
 
 
+# A running local worker claims a due rollback check within seconds, even
+# behind one other deployment. Past this, no worker is checking: a crashed
+# worker, or ChangeGuard turned off (failover pairs always run it off).
+LOCAL_RECOVERY_GRACE = 300
+
+
 def expire(c):
+    t = now()
     for overdue in (
         run(
             c,
             JOIN
-            + """ WHERE r.connector IS NOT NULL AND state='reverting'
-            AND verify_after>0 AND verify_after<=:cut""",
-            cut=now() - 45,
+            + """ WHERE state='reverting' AND verify_after>0 AND (
+            (r.connector IS NOT NULL AND verify_after<=:cut)
+            OR (r.connector IS NULL AND verify_after<=:local))""",
+            cut=t - 45,
+            local=t - LOCAL_RECOVERY_GRACE,
         )
         .mappings()
         .all()
@@ -135,14 +144,16 @@ def expire(c):
             c,
             overdue,
             "uncertain",
-            reason="No connector verified recovery. Restore site access and retry verification.",
+            reason="No connector verified recovery. Restore site access and retry verification."
+            if overdue["connector"]
+            else "No ChangeGuard worker verified recovery. Check the switches, then retry verification.",
         )
     for row in (
         run(
             c,
             JOIN
             + """ WHERE deadline<=:n AND state IN ('queued','preflight','applying','pending','confirming','committing','verifying')""",
-            n=now(),
+            n=t,
         )
         .mappings()
         .all()

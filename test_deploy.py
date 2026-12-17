@@ -1,6 +1,7 @@
 """One-line install (install.sh, stratumctl) and moving to another database."""
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -171,7 +172,9 @@ def test_sqlite_and_bundled_postgres_move_to_external_postgres(tmp_path, key):
 
         def url(name):
             # pgserver can encode a Unix socket path in the host query parameter.
-            return make_url(base).set(database=name).render_as_string(hide_password=False)
+            return (
+                make_url(base).set(database=name).render_as_string(hide_password=False)
+            )
 
         sqlite = f"sqlite:///{tmp_path}/stratum.db"
         populated(sqlite, key)
@@ -212,10 +215,14 @@ def sandbox(tmp_path):
         case "$*" in
           "compose version --short") echo 2.29.1 ;;
           "compose exec -T api python -c"*) exit 1 ;;
+          *"system_backup.py probe"*) echo '{{"engine": "postgresql", "ok": true, "version": 170002}}' ;;
         esac
         exit 0
     """,
     )
+    # Host checks in ./stratumctl doctor see a quiet, synchronized host.
+    stub(bin_dir, "ss", "exit 0\n")
+    stub(bin_dir, "timedatectl", "echo yes\n")
     # "git clone" makes a minimal checkout from this repository's files.
     stub(
         bin_dir,
@@ -506,3 +513,488 @@ def test_missing_docker_needs_sudo_to_install(sandbox):
     assert done.returncode != 0
     assert "sudo" in done.stderr or "Docker Desktop" in done.stderr
     assert not (target / ".env").exists()
+
+
+# stratumctl doctor, upgrade and restore with a fake Docker -------------------
+
+FAKE_DOCKER = """\
+echo "$*" >> "$DOCKER_LOG"
+case "$*" in
+  "compose version --short") echo "${FAKE_COMPOSE:-2.40.0}" ;;
+  "info -f"*) ;;
+  info) ;;
+  "compose ps --services --status running") printf 'api\\nworker\\n' ;;
+  "compose ps -q") echo cid1 ;;
+  "compose ps -q api") echo cid1 ;;
+  "compose ps --format"*) [ -n "${FAKE_OWN_PORT:-}" ] && echo "127.0.0.1:${FAKE_OWN_PORT}->8000/tcp" ;;
+  "inspect -f {{.Config.Image}} {{.Image}} cid1") echo "stratum-api sha256:old" ;;
+  "inspect -f {{.Image}} cid1") echo sha256:old ;;
+  *"system_backup.py probe"*) echo "${FAKE_PROBE:-}" ;;
+  *"system_backup.py create"*) echo 20261217-000000.000000001-pre ;;
+  *"system_backup.py check-restore"*) echo "${FAKE_COMMIT:-}"; exit "${FAKE_CHECK:-0}" ;;
+  *"python update_check.py"*) [ -f 002.sql ] && [ -n "${FAKE_NEW_BROKEN:-}" ] && exit 1 ;;
+esac
+exit 0
+"""
+
+
+@pytest.fixture
+def ctl(tmp_path):
+    """A Git checkout with stratumctl, an origin with a newer commit and stub tools."""
+    if not BASH or not shutil.which("git"):
+        pytest.skip("needs a POSIX shell and git")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub(bin_dir, "docker", FAKE_DOCKER)
+    stub(bin_dir, "ss", "exit 0\n")
+    stub(bin_dir, "timedatectl", "echo yes\n")
+    stub(bin_dir, "getent", "exit 0\n")
+
+    def git(cwd, *args):
+        return subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=Lab",
+                "-c",
+                "user.email=lab@example.invalid",
+                *args,
+            ],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    repo = tmp_path / "stratum"
+    git(tmp_path, "clone", "-q", str(origin), str(repo))
+    git(repo, "checkout", "-q", "-b", "main")
+    shutil.copy(HERE / "stratumctl", repo / "stratumctl")
+    (repo / "001.sql").write_text("SELECT 1;\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "first")
+    git(repo, "push", "-q", "origin", "main")
+    first = git(repo, "rev-parse", "HEAD")
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(origin), str(other))
+    (other / "002.sql").write_text("SELECT 2;\n")
+    git(other, "add", ".")
+    git(other, "commit", "-q", "-m", "second")
+    git(other, "push", "-q", "origin", "main")
+    second = git(other, "rev-parse", "HEAD")
+    env_file = repo / ".env"
+    env_file.write_text(
+        "COMPOSE_PROFILES=\nSTRATUM_UPDATE_BRANCH=main\nMANAGEMENT_CIDRS=10.0.0.0/8\n"
+        "DATABASE_URL=sqlite:////state/stratum.db\n"
+    )
+    env_file.chmod(0o600)
+    log = tmp_path / "docker.log"
+    env = {
+        "PATH": bin_dir.as_posix() + ":/usr/bin:/bin",
+        "HOME": tmp_path.as_posix(),
+        "DOCKER_LOG": log.as_posix(),
+    }
+
+    def run(*args, **extra):
+        return subprocess.run(
+            [BASH, (repo / "stratumctl").as_posix(), *args],
+            env={**env, **extra},
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            check=False,
+            timeout=120,
+        )
+
+    return {
+        "repo": repo,
+        "run": run,
+        "log": log,
+        "first": first,
+        "second": second,
+        "git": lambda *a: git(repo, *a),
+        "bin": bin_dir,
+    }
+
+
+def test_doctor_passes_warns_and_fails(ctl):
+    done = ctl["run"]("doctor")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "PASS  Docker Compose 2.40.0" in done.stdout
+    assert "PASS  .env is private" in done.stdout
+    assert "PASS  The clock is synchronized" in done.stdout
+    assert "0 failed" in done.stdout
+
+    # Old Compose is a warning on the default stack and a failure for the fleet.
+    done = ctl["run"]("doctor", FAKE_COMPOSE="2.29.1")
+    assert done.returncode == 0 and "WARN  Docker Compose 2.29.1" in done.stdout
+    done = ctl["run"](
+        "doctor", FAKE_COMPOSE="2.29.1", COMPOSE_FILE="compose.fleet.yaml"
+    )
+    assert done.returncode == 1 and "FAIL  Docker Compose 2.29.1" in done.stdout
+
+    env_file = ctl["repo"] / ".env"
+    env_file.chmod(0o644)
+    done = ctl["run"]("doctor")
+    assert done.returncode == 1 and "chmod 600 .env" in done.stdout
+    env_file.chmod(0o600)
+
+    # The connectors profile needs a connector host and valid networks.
+    done = ctl["run"](
+        "doctor", COMPOSE_PROFILES="connectors", MANAGEMENT_CIDRS="10.0.0.0/33"
+    )
+    assert done.returncode == 1
+    assert "FAIL  Set CONNECTOR_HOST" in done.stdout
+    assert "FAIL  MANAGEMENT_CIDRS must be" in done.stdout
+
+    # A port held by another program fails; one held by this stack passes.
+    stub(ctl["bin"], "ss", "echo 'LISTEN 0 4096 127.0.0.1:8000 0.0.0.0:*'\n")
+    done = ctl["run"]("doctor")
+    assert (
+        done.returncode == 1 and "TCP 8000 is in use by another program" in done.stdout
+    )
+    done = ctl["run"]("doctor", FAKE_OWN_PORT="8000")
+    assert done.returncode == 0 and "used by this Stratum installation" in done.stdout
+    stub(ctl["bin"], "ss", "exit 0\n")
+
+    # External PostgreSQL: unreachable, too new, then fine. The URL is never printed.
+    url = "postgresql+psycopg://app:s3cret@pg.example.net:5432/stratum"
+    done = ctl["run"]("doctor", DATABASE_URL=url)
+    assert done.returncode == 1 and "not reachable" in done.stdout
+    done = ctl["run"](
+        "doctor",
+        DATABASE_URL=url,
+        FAKE_PROBE='{"engine": "postgresql", "ok": true, "version": 180001}',
+    )
+    assert done.returncode == 1 and "PostgreSQL 18" in done.stdout
+    done = ctl["run"](
+        "doctor",
+        DATABASE_URL=url,
+        FAKE_PROBE='{"engine": "postgresql", "ok": true, "version": 170002}',
+    )
+    assert done.returncode == 0 and "External PostgreSQL 17 is reachable" in done.stdout
+    assert "s3cret" not in done.stdout + done.stderr
+
+    # Failover node: the key, a shared PostgreSQL and a local HA_BIND are required.
+    done = ctl["run"]("doctor", STRATUM_HA_NODE="node-a", CONNECTOR_HOST="10.1.1.1")
+    assert done.returncode == 1
+    assert "Failover needs DATABASE_URL to be the shared PostgreSQL" in done.stdout
+    assert "Set STRATUM_KEY" in done.stdout and "HA_BIND" in done.stdout
+
+
+def docker_calls(ctl):
+    return ctl["log"].read_text().splitlines()
+
+
+def test_upgrade_backs_up_then_keeps_a_healthy_version(ctl):
+    done = ctl["run"]("upgrade")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["second"]
+    calls = docker_calls(ctl)
+    order = [
+        next(i for i, c in enumerate(calls) if c.startswith(p))
+        for p in (
+            "compose stop api worker",
+            "compose run",
+            "compose build",
+            "compose up -d --wait",
+        )
+    ]
+    assert order == sorted(order)
+    create = next(c for c in calls if "system_backup.py create" in c)
+    assert "--kind pre-upgrade" in create
+    assert any(
+        "system_backup.py verify 20261217-000000.000000001-pre" in c for c in calls
+    )
+    assert any("system_backup.py kept 20261217" in c for c in calls)
+    assert not any("system_backup.py restore" in c for c in calls)
+    assert not (ctl["repo"] / ".upgrade-images").exists()
+    assert stat.S_IMODE((ctl["repo"] / "backups").stat().st_mode) == 0o700
+
+
+def test_failed_upgrade_restores_backup_and_previous_image(ctl):
+    done = ctl["run"]("upgrade", FAKE_NEW_BROKEN="1")
+    assert done.returncode != 0
+    assert "rolled back" in done.stderr
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
+    calls = docker_calls(ctl)
+    assert "image tag sha256:old stratum-api" in calls
+    restore = [
+        i
+        for i, c in enumerate(calls)
+        if "system_backup.py restore 20261217-000000.000000001-pre" in c
+    ]
+    tag = calls.index("image tag sha256:old stratum-api")
+    assert restore and tag < restore[0]
+    # The previous version starts after the restore.
+    assert any(c.startswith("compose up -d --wait") for c in calls[restore[0] :])
+
+
+def test_upgrade_stops_before_changes_when_checks_fail(ctl):
+    (ctl["repo"] / ".env").chmod(0o644)
+    done = ctl["run"]("upgrade")
+    assert done.returncode != 0 and "Nothing was changed" in done.stderr
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
+    assert not any(
+        "stop" in c or "run" in c for c in docker_calls(ctl) if c.startswith("compose")
+    )
+    (ctl["repo"] / ".env").chmod(0o600)
+    # A database that does not match the checkout cannot be rolled back to.
+    ctl["log"].write_text("")
+    done = ctl["run"]("upgrade", FAKE_CHECK="3")
+    assert done.returncode != 0 and "does not match the migrations" in done.stderr
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
+    assert not any(c.startswith("compose build") for c in docker_calls(ctl))
+
+
+def test_restore_across_migrations_needs_the_code_rolled_back(ctl):
+    backups = ctl["repo"] / "backups"
+    backups.mkdir()
+    (backups / "20261201-000000-old").mkdir()
+    done = ctl["run"](
+        "restore",
+        "20261201-000000-old",
+        "--yes",
+        FAKE_CHECK="3",
+        FAKE_COMMIT=ctl["first"],
+    )
+    assert done.returncode != 0 and "--with-code" in done.stderr
+    calls = docker_calls(ctl)
+    assert not any(c.startswith("compose stop") for c in calls)
+    assert not any("system_backup.py restore" in c for c in calls)
+    # Without confirmation nothing happens either.
+    done = ctl["run"]("restore", "20261201-000000-old")
+    assert done.returncode != 0 and "--yes" in done.stderr
+    # A path outside the backups folder is not accepted.
+    done = ctl["run"]("restore", "/tmp/elsewhere/x")
+    assert done.returncode != 0
+    # Confirmed and compatible: stop, safety backup, restore, start, verify.
+    done = ctl["run"]("restore", "backups/20261201-000000-old", "--yes")
+    assert done.returncode == 0, done.stderr
+    calls = docker_calls(ctl)
+    steps = [
+        next(i for i, c in enumerate(calls) if p in c)
+        for p in (
+            "compose stop",
+            "create --kind pre-restore",
+            "system_backup.py restore 20261201-000000-old",
+            "compose up -d --wait",
+            "system_backup.py kept",
+        )
+    ]
+    assert steps == sorted(steps)
+
+
+def test_ha_setup_validates_and_never_prints_secrets(ctl):
+    if not shutil.which("python3"):
+        pytest.skip("needs python3")
+    shutil.copy(HERE / "ha_setup.py", ctl["repo"] / "ha_setup.py")
+    base = [
+        "ha-setup",
+        "--edge",
+        "10.80.0.10",
+        "--node-a",
+        "10.80.0.11",
+        "--node-b",
+        "10.80.0.12",
+        "--host",
+        "stratum.example.net",
+        "--networks",
+        "10.40.0.0/16",
+    ]
+    for change in (
+        {"--node-b": "10.80.0.11"},
+        {"--edge": "8.8.8.8"},
+        {"--networks": "10.40.0.1/16"},
+        {"--networks": "10.40.0.0/40"},
+        {"--host": "stratum"},
+    ):
+        args = list(base)
+        for flag, value in change.items():
+            args[args.index(flag) + 1] = value
+        done = ctl["run"](*args)
+        assert done.returncode != 0, change
+        assert not (ctl["repo"] / "ha-secrets").exists()
+    done = ctl["run"](*base)
+    assert done.returncode == 0, done.stderr
+    folder = ctl["repo"] / "ha-secrets"
+    secrets = []
+    for name in ("edge.env", "node-a.env", "node-b.env"):
+        assert stat.S_IMODE((folder / name).stat().st_mode) == 0o600
+        for line in (folder / name).read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key in ("STRATUM_KEY", "POSTGRES_PASSWORD", "DATABASE_URL"):
+                secrets.append(value)
+    assert secrets and not any(s in done.stdout + done.stderr for s in secrets)
+    for host in ("Edge 10.80.0.10", "Node A 10.80.0.11", "Node B 10.80.0.12"):
+        assert host in done.stdout
+    again = ctl["run"](*base)
+    assert again.returncode != 0 and "Keep your existing keys" in again.stderr
+
+
+def test_backup_now_and_on_a_schedule(ctl):
+    done = ctl["run"]("backup")
+    assert done.returncode == 0, done.stderr
+    assert "20261217-000000.000000001-pre" in done.stdout
+    assert any("system_backup.py create --kind manual" in c for c in docker_calls(ctl))
+    before = settings(ctl["repo"])
+    done = ctl["run"]("backup", "schedule", "on", "--every", "12", "--keep", "7")
+    assert done.returncode == 0, done.stderr
+    values = settings(ctl["repo"])
+    assert (
+        values["STRATUM_BACKUP_HOURS"] == "12" and values["STRATUM_BACKUP_KEEP"] == "7"
+    )
+    assert values["COMPOSE_PROFILES"] == "backup"
+    assert values["DATABASE_URL"] == before["DATABASE_URL"]
+    assert stat.S_IMODE((ctl["repo"] / ".env").stat().st_mode) == 0o600
+    done = ctl["run"]("backup", "schedule", "off")
+    assert done.returncode == 0 and settings(ctl["repo"])["COMPOSE_PROFILES"] == ""
+    assert ctl["run"]("backup", "schedule", "on", "--keep", "0").returncode != 0
+
+
+def test_api_image_contains_every_imported_module():
+    """A new module that the API, worker, hub or HA supervisor imports must be
+    copied into the image, or the container fails at startup."""
+    import ast
+
+    copied = set()
+    for line in Path("Dockerfile").read_text().splitlines():
+        if line.startswith("COPY") and "--from" not in line:
+            copied.update(line.split()[1:-1])
+    local = {p.stem for p in Path(".").glob("*.py") if not p.stem.startswith("test")}
+    seen, todo = set(), ["api", "poll", "ha", "connector_hub", "update_check"]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse(Path(name + ".py").read_text())):
+            if isinstance(node, ast.Import):
+                todo += [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                todo.append(node.module.split(".")[0])
+            todo = [t for t in todo if t in local]
+    assert sorted(m + ".py" for m in seen if m + ".py" not in copied) == []
+
+
+# Device writes stay off unless an operator turns them on ----------------------
+
+WRITE_FLAGS = ("STRATUM_CHANGEGUARD", "STRATUM_REMOTE_CHANGEGUARD")
+WRITE_SETTINGS = WRITE_FLAGS + ("STRATUM_VPC_LAB_PLAN", "STRATUM_VPC_LAB_MANIFEST")
+
+
+def test_shipped_defaults_keep_device_writes_off(tmp_path):
+    """Compose presets, the Helm chart, k8s.yaml, install.sh and ha_setup.py
+    must never turn on ChangeGuard, remote ChangeGuard or the vPC lab writer."""
+    import re
+
+    import yaml
+
+    import ha_setup
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def plain(loader, suffix, node):
+        # Compose merge tags (!reset, !override) keep their plain value.
+        if isinstance(node, yaml.SequenceNode):
+            return loader.construct_sequence(node)
+        if isinstance(node, yaml.MappingNode):
+            return loader.construct_mapping(node)
+        return loader.construct_scalar(node)
+
+    Loader.add_multi_constructor("!", plain)
+    for path in sorted(HERE.glob("compose*.yaml")):
+        spec = yaml.load(path.read_text(), Loader=Loader) or {}
+        for name, service in (spec.get("services") or {}).items():
+            env = service.get("environment") or {}
+            if isinstance(env, list):
+                env = dict(item.partition("=")[::2] for item in env)
+            for key, value in env.items():
+                if key in WRITE_FLAGS:
+                    # Only an operator's own .env may set these.
+                    assert re.fullmatch(rf"\$\{{{key}:-0\}}|0", str(value)), (
+                        path.name,
+                        name,
+                        key,
+                    )
+                else:
+                    assert key not in WRITE_SETTINGS, (path.name, name, key)
+    for path in [
+        HERE / "k8s.yaml",
+        HERE / "install.sh",
+        HERE / "ha_setup.py",
+        *sorted((HERE / "chart").rglob("*.y*ml")),
+        *sorted((HERE / "chart").rglob("*.tpl")),
+    ]:
+        if not path.exists():
+            continue
+        text = path.read_text()
+        for key in WRITE_SETTINGS:
+            assert not re.search(
+                rf"{key}\b\W+['\"]?(1|true|yes)", text, re.IGNORECASE
+            ), (
+                path.name,
+                key,
+            )
+    # The Helm runtime allow-list can never carry a write flag.
+    runtime = (HERE / "chart" / "templates" / "runtime.yaml").read_text()
+    assert not any(key in runtime for key in WRITE_SETTINGS)
+    # Generated failover settings leave writes off (ha.py forces them off too).
+    folder = tmp_path / "ha"
+    ha_setup.generate(
+        folder,
+        "10.80.0.10",
+        "10.80.0.11",
+        "10.80.0.12",
+        "stratum.example.net",
+        "10.40.0.0/16",
+    )
+    for path in folder.iterdir():
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert not any(key in path.read_text() for key in WRITE_SETTINGS)
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+
+
+def test_stratumctl_reads_settings_without_eval(tmp_path):
+    """Settings are read by name, never evaluated, and the printed failover
+    steps work from a folder whose path has spaces."""
+    if not BASH or not shutil.which("python3"):
+        pytest.skip("needs a POSIX shell and python3")
+    text = (HERE / "stratumctl").read_text()
+    assert not re.search(r"(?m)^[^#]*\beval\b", text)
+    folder = tmp_path / "my stratum"
+    folder.mkdir()
+    shutil.copy(HERE / "stratumctl", folder / "stratumctl")
+    shutil.copy(HERE / "ha_setup.py", folder / "ha_setup.py")
+    done = subprocess.run(
+        [
+            BASH,
+            (folder / "stratumctl").as_posix(),
+            "ha-setup",
+            "--edge",
+            "10.80.0.10",
+            "--node-a",
+            "10.80.0.11",
+            "--node-b",
+            "10.80.0.12",
+            "--host",
+            "stratum.example.net",
+            "--networks",
+            "10.40.0.0/16",
+        ],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": tmp_path.as_posix(),
+        },
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert f"cd '{folder}' &&" in done.stdout
+    assert f'"USER@10.80.0.11:{folder}/.env"' in done.stdout

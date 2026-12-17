@@ -2,6 +2,55 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.26 · 2026-12-17 · `a3d8b20398f8`
+
+### Features and improvements
+
+- Maintenance update · Documentation
+
+## 2026.12.17.25 · 2026-12-17 · `8bee404f840d`
+
+### Features and improvements
+
+- Maintenance update · Documentation
+
+## 2026.12.17.24 · 2026-12-17 · `fcba4b96bfbd`
+
+### Features and improvements
+
+- Maintenance update · Stratum
+
+## 2026.12.17.23 · 2026-12-17 · `b5005c1f2ed2`
+
+### Bug fixes
+
+- Restoring a backup can no longer remove files outside the connector identity folders.
+- A restore refuses a mismatched encryption key for older backups too.
+- A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.
+- Out-of-range paging values are rejected cleanly.
+
+## 2026.12.17.22 · 2026-12-17 · `20a22bc42ba3`
+
+### Features and improvements
+
+- Settings has a Cluster page with active and standby roles, database and replication health, polling backlog, site connector health and host resources.
+- Failover, replication problems and degraded service are recorded as System log events that can be forwarded to monitoring.
+
+### Bug fixes
+
+- A failover node refuses to start on a read-only database replica.
+
+## 2026.12.17.21 · 2026-12-17 · `501276c642ee`
+
+### Features and improvements
+
+- Large device lists can be loaded a page at a time with search and filters.
+- Activity charts, top talkers, the audit log and the organization overview load much faster on large fleets.
+- Poll history retention is configurable and old history is removed in small batches.
+- One command installs or upgrades Stratum, checks prerequisites first and rolls back automatically if the upgrade fails.
+- Scheduled backups of the database, key and connector identity, with restore verification in a throwaway database.
+- Guided setup for a two-host failover pair.
+
 ## 2026.12.17.20 · 2026-12-17 · `e7e09c6d07ee`
 
 ### Bug fixes

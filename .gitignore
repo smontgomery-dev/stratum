@@ -19,3 +19,5 @@ ha-secrets/
 node-a.env
 node-b.env
 edge.env
+backups/
+.upgrade-images

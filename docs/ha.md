@@ -10,11 +10,13 @@ The included **edge** preset runs PostgreSQL and HAProxy together on a third ind
 
 ## Fresh installation
 
-Use the same private checkout on all hosts, Docker Compose v2.40 or later and no previous .env. Pick two private application addresses and one independent edge address. On one trusted machine run this once with Python 3 and your own values.
+Use the same private checkout on all hosts, Docker Compose v2.40 or later and no previous .env. Pick two private application addresses and one independent edge address. On one trusted machine run this once with your own values, or without options to be asked for each.
 
 ```sh
-python3 ha_setup.py --edge 10.80.0.10 --node-a 10.80.0.11 --node-b 10.80.0.12 --host stratum.mydomain.com --networks 10.40.0.0/16
+./stratumctl ha-setup --edge 10.80.0.10 --node-a 10.80.0.11 --node-b 10.80.0.12 --host stratum.mydomain.com --networks 10.40.0.0/16
 ```
+
+It checks that the three addresses are private and distinct, the host is a DNS name and the networks are valid CIDRs, calls `ha_setup.py` (with Python 3, or in a container when Python is missing) and prints the copy, DNS, firewall and start steps for each host. It never prints keys or passwords. Run `./stratumctl doctor` on each host after copying its file: on a node it also checks STRATUM_HA_NODE, that DATABASE_URL is the shared PostgreSQL and reachable, that STRATUM_KEY is set and that HA_BIND is an address of that host.
 
 Protect and back up the generated ha-secrets directory. Securely copy **only** each machine's file (edge.env, node-a.env or node-b.env) into its checkout as `.env` with mode 0600. Never commit or paste these files into chat. The edge receives no vault key. Keep the same credentials for upgrades. The generator refuses to overwrite existing files.
 
@@ -47,8 +49,33 @@ Each node exposes `/live` and `/ready` on private port 8090. Both should answer 
 
 PostgreSQL time governs the 15-second lease. The supervisor checks it every two seconds. It drains or stops the local API, worker and hub on failure. A promotion changes the transaction token, waits for old database transactions to drain and restores the encrypted connector CA, server certificate and signing key to memory-backed storage. The worker and hub are ready only after startup probes. Expect a short interruption for lease expiry, service startup and connector retries. A returning host stays on standby while the new leader is healthy. A demoted process waits 20 seconds before campaigning again to avoid repeated takeover by a failing host. The lease does not guarantee exactly-once delivery of external notifications.
 
-Exercise failover on a staging pair by stopping the active node with `docker compose stop node`. Check /ready on the other node, sign in through the edge, confirm inventory and connector recovery, then restart the stopped node with `docker compose up -d --wait`. Test recovery before onboarding sites. Take both hosts offline for schema upgrades unless compatibility is verified. Apply one release to both nodes. Keep the fleet's polling settings in sync and check storage and backlog as described in [fleet sizing](fleet.md).
+Back up from node A with `./stratumctl backup schedule on` and check the result with `./stratumctl backup verify`. The backup holds the shared database, which includes the encrypted connector identity, and the key. Restore only with both nodes stopped, on node A with `./stratumctl restore NAME`, then start node B.
+
+To upgrade, stop the node on node B (`docker compose stop node`), run `./stratumctl upgrade` on node A, then run it on node B. Node A backs up first and rolls back the database, code and images if the new release fails. Node B sees that the shared database already has the new migrations and rolls back only its own code and images if needed.
+
+Exercise failover on a staging pair by stopping the active node with `docker compose stop node`. Check /ready on the other node, sign in through the edge, confirm inventory and connector recovery, then restart the stopped node with `docker compose up -d --wait`. Test recovery before onboarding sites. Take both hosts offline for schema upgrades unless compatibility is verified, as described above. Apply one release to both nodes. Keep the fleet's polling settings in sync and check storage and backlog as described in [fleet sizing](fleet.md).
+
+## Network partitions and split-brain protection
+
+Only the holder of the PostgreSQL lease may write. Every database transaction an active process opens first checks, in database time, that its own token still holds an unexpired lease, so a host that was cut off cannot write after another host takes over, even when the partition heals. A takeover also waits for the old host's open transactions to drain. On the active host each renewal must answer within four seconds or the host stands down at once, and /ready stops answering 200 eight seconds after the last good renewal. Both happen well before the 15-second lease can expire for the standby, so the load balancer never has two ready backends. The supervisor refuses a database that reports itself as a read-only replica.
+
+A partition between the active host and the load balancer, while that host still reaches PostgreSQL, is not detected: the host keeps the lease and the edge has no ready backend. Watch the Cluster page and the `cluster.*` events for that case and stop the node (`docker compose stop node`) to hand over.
+
+## Cluster health and alerts
+
+Platform administrators see **Settings → Cluster**: the active and standby nodes with their last heartbeat, release, load, memory and disk; database role, size, connections, longest transaction and streaming replicas; the polling backlog and disconnected sites; and recent role changes. `GET /system/cluster` returns the same data. Each node writes a heartbeat every two seconds; a node silent for 15 seconds is shown as such.
+
+Failover, demotion, an unavailable standby, replication problems and degraded service are written as events 1900–1905 (`cluster.*`) to the System log and forwarded with your log destinations, so route those IDs to your paging system. Set `STRATUM_DB_REPLICAS` to the number of streaming replicas you expect (the database account needs `pg_monitor` to read their state) and `STRATUM_DB_LAG_SECONDS` (default 30) for the lag warning. The checks run in the active worker every 30 seconds.
+
+## Removing the remaining single points of failure
+
+The application pair survives the loss of either application host. The edge preset's PostgreSQL and HAProxy remain single points of failure. For full redundancy:
+
+- **Database.** Use an HA PostgreSQL service with automatic failover and fencing (a managed service, or Patroni with a quorum store). Give both nodes either its single read-write endpoint or a libpq multi-host URL that only connects to the writer, for example `postgresql+psycopg://stratum:PASSWORD@/stratum?host=10.80.0.20:5432&host=10.80.0.21:5432&target_session_attrs=read-write&sslmode=verify-full`. Prefer synchronous replication: an asynchronous failover can lose the last committed seconds, including a lease renewal, which only delays the next takeover. Stratum's lease lives in the same database, so a database failover never produces two writers.
+- **Load balancer.** `ha-proxy.cfg` is stateless and identical on every edge. Run the `edge` service from compose.ha-edge.yaml on two hosts (`docker compose up -d edge`) and publish both behind a floating address (keepalived/VRRP or your cloud's load balancer), or list both addresses for the connector DNS name. Site connectors try each resolved address in turn when they reconnect, waiting up to eight seconds for each.
 
 ## Lab evidence
 
 In the [isolated Docker exercise](https://github.com/smontgomery-dev/stratum/actions/runs/50064793732), a frozen container was replaced in 19.3 seconds. The original host rejoined as a standby and took over in 19.1 seconds after the other host was killed. The test checked the same authenticated session, site inventory and TLS certificate through the proxy. These timings cover application recovery in a single-runner Docker lab. They exclude a physical host boot, database failover and WAN reconnection delays. Measure these in your staging environment.
+
+The same exercise now also isolates the active host from every network. In a local run on 2026-12-17 the isolated host withdrew from /ready 5.4 seconds after the cut, the other host served through the proxy 12.8 seconds later, and the site connector re-authenticated 2.5 seconds after that. After reconnection the isolated host rejoined as a standby, and the Cluster page reported both roles and the failover event. `test_cluster.py` repeats the partition against a TCP relay with an isolated PostgreSQL and checks that the cut-off host's writes are fenced after the partition heals, that sessions and audit rows survive, and that failback works.

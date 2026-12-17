@@ -57,6 +57,7 @@ Every event type has a permanent numeric **event ID** (like Windows event IDs) a
 | 1600–1699 | Site connectors |
 | 1700–1799 | Syslog and SNMP trap intake |
 | 1800–1899 | Delivery of Stratum's own logs |
+| 1900–1999 | Cluster health: failover, replication and degraded service |
 | 9000 | Uncatalogued log lines |
 
 Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` calls use `app.log`. Rows marked "not stored" go to the container output only.
@@ -116,6 +117,12 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1802 | `log.destination.failed` | logging | warning | Log destination unavailable |
 | 1803 | `log.destination.recovered` | logging | info | Log destination recovered |
 | 1804 | `log.destination.test` | logging | info | Log destination test |
+| 1900 | `cluster.failover` | cluster | warning | Active node changed |
+| 1901 | `cluster.demoted` | cluster | warning | Node gave up the active role |
+| 1902 | `cluster.standby.unavailable` | cluster | error | Standby node unavailable |
+| 1903 | `cluster.standby.recovered` | cluster | info | Standby node ready again |
+| 1904 | `cluster.degraded` | cluster | error | Service degraded |
+| 1905 | `cluster.recovered` | cluster | info | Service recovered |
 | 9000 | `app.log` | system | info | Application message |
 
 Sign-in and account events are produced from the audit trail, so every audited action also appears as `auth.*` or `audit.change` with the actor, site and subject. To add an event type, add it to `events.CATALOG` and call `events.emit("name", key=value)`; the catalog test checks names and categories.

@@ -30,11 +30,29 @@ usage() {
     cat <<'EOF'
 Usage: ./stratumctl COMMAND
 
+  install [OPTIONS]      Install, or re-run the installer, in this folder (install.sh --help)
+  doctor                 Check prerequisites and settings: pass, warn or fail
+  upgrade [--no-fetch] [--verify-restore] [--yes]
+                         Check, back up, update, build, migrate and health-check.
+                         Rolls back to the backup and the previous images on failure
+  backup                 Back up the database, key and connector identity now
+  backup list            List backups in ./backups (STRATUM_BACKUP_DIR)
+  backup verify [NAME]   Restore a backup into a throwaway database and check it
+  backup schedule on|off [--every HOURS] [--keep N]
+                         Scheduled backups with retention (default every 24h, keep 14)
+  backup prune [--keep N]
+                         Remove older scheduled, pre-upgrade and pre-restore backups
+  restore NAME [--with-code] [--yes]
+                         Stop, restore a backup, verify and restart. Refused when the
+                         backup's migrations differ from this release, unless
+                         --with-code also moves the code back to the backup's release
+  ha-setup [--edge IP --node-a IP --node-b IP --host NAME --networks CIDRS]
+                         Generate settings for two-host failover (docs/ha.md)
   admin [NAME]           Create or reset a platform administrator (default admin)
   status                 Show services and run the post-update health check
   move-database          Copy all data to an external PostgreSQL database and switch to it
   set-profile NAME on|off
-                         Turn an optional service on or off: updater, connectors
+                         Turn an optional service on or off: updater, connectors, backup
   set-hub ADDRESS        Let remote sites connect on TCP 443 at this DNS name or IP
   set-tunnel HOSTNAME [--no-start]
                          Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
@@ -67,7 +85,7 @@ status() {
 
 set_profile() {
     name=${1:-}; state=${2:-}
-    case $name in updater|connectors|tunnel) ;; *) fail "Profile must be updater, connectors or tunnel" ;; esac
+    case $name in updater|connectors|tunnel|backup) ;; *) fail "Profile must be updater, connectors, tunnel or backup" ;; esac
     case $state in on|off) ;; *) fail "Say on or off" ;; esac
     current=$(env_get COMPOSE_PROFILES)
     rest=$(printf '%s' "$current" | tr ',' '\n' | grep -vx "$name" | grep -v '^$' | paste -sd, - || true)
@@ -283,7 +301,658 @@ move_database() {
     say "the bundled PostgreSQL volume or the SQLite file stays in place until you remove it."
 }
 
+# Shell environment first, then .env: fleet installs may pass settings inline.
+setting() {
+    case $1 in ''|[!A-Z_]*|*[!A-Z0-9_]*) fail "Bad setting name" ;; esac
+    value=$(printenv "$1" 2>/dev/null || true)
+    [ -n "$value" ] || value=$(env_get "$1")
+    printf '%s' "$value" | sed "s/^'\(.*\)'\$/\1/"
+}
+compose_files() { setting COMPOSE_FILE; }
+is_ha_node() { case $(compose_files) in *compose.ha.yaml*) return 0 ;; esac; [ -n "$(setting STRATUM_HA_NODE)" ]; }
+is_ha_edge() { case $(compose_files) in *compose.ha-edge.yaml*) return 0 ;; esac; return 1; }
+is_fleet() { case $(compose_files) in *compose.fleet.yaml*) return 0 ;; esac; return 1; }
+app_service() { if is_ha_node; then echo node; else echo api; fi; }
+has_profile() { case ",$(setting COMPOSE_PROFILES)," in *,$1,*) return 0 ;; esac; return 1; }
+uses_postgres() {
+    if is_fleet || is_ha_node; then return 0; fi
+    case $(setting DATABASE_URL) in postgres*) return 0 ;; esac
+    return 1
+}
+random_hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
+tty_ok() { (exec </dev/tty) 2>/dev/null; }
+
+# version_ge 2.29.1 2.40.0
+version_ge() {
+    printf '%s\n%s\n' "$1" "$2" | awk -F. '
+        NR == 1 { for (i = 1; i <= 3; i++) a[i] = $i + 0 }
+        NR == 2 { for (i = 1; i <= 3; i++) b[i] = $i + 0 }
+        END { for (i = 1; i <= 3; i++) { if (a[i] > b[i]) exit 0; if (a[i] < b[i]) exit 1 } exit 0 }'
+}
+# Comma-separated IPv4 CIDRs with a prefix of 1 to 32.
+valid_cidrs() {
+    printf '%s\n' "$1" | tr ',' '\n' | awk '
+        { gsub(/ /, "") }
+        $0 == "" { next }
+        { n++ }
+        !/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ { bad = 1; next }
+        { split($0, p, /[.\/]/); for (i = 1; i <= 4; i++) if (p[i] + 0 > 255) bad = 1
+          if (p[5] + 0 < 1 || p[5] + 0 > 32) bad = 1 }
+        END { exit (bad || !n) }'
+}
+is_ipv4() { printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; }
+
+# Prerequisite checks -------------------------------------------------------
+
+PASSED=0; WARNED=0; FAILED=0
+pass() { PASSED=$((PASSED + 1)); printf 'PASS  %s\n' "$*"; }
+warn() { WARNED=$((WARNED + 1)); printf 'WARN  %s\n' "$*"; }
+bad() { FAILED=$((FAILED + 1)); printf 'FAIL  %s\n' "$*"; }
+
+port_in_use() {
+    if command -v ss >/dev/null 2>&1; then
+        ss -Hltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"
+    elif command -v netstat >/dev/null 2>&1; then
+        netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"
+    else
+        return 2
+    fi
+}
+check_port() {
+    set +e; port_in_use "$1"; rc=$?; set -e
+    case $rc in
+        1) pass "TCP $1 is free ($2)" ;;
+        2) warn "Cannot check TCP $1 ($2): install ss or netstat" ;;
+        *) if docker compose ps --format '{{.Ports}}' 2>/dev/null | grep -q ":$1->"; then
+               pass "TCP $1 is used by this Stratum installation ($2)"
+           else
+               bad "TCP $1 is in use by another program ($2). Free it or change the port"
+           fi ;;
+    esac
+}
+
+doctor() {
+    PASSED=0; WARNED=0; FAILED=0
+    say "Checking $(pwd)"
+    if ! command -v docker >/dev/null 2>&1; then
+        bad "Docker is not installed. Run ./stratumctl install, or install Docker Engine"
+    elif ! docker info >/dev/null 2>&1; then
+        bad "Docker is not running, or this user cannot use it. Start Docker or use sudo"
+    else
+        pass "Docker is running"
+        version=$(docker compose version --short 2>/dev/null | sed 's/^v//' || true)
+        if [ -z "$version" ]; then
+            bad "The Docker Compose plugin is missing (docker compose)"
+        elif ! version_ge "$version" 2.20.2; then
+            bad "Docker Compose $version is too old. Update to 2.40 or later"
+        elif version_ge "$version" 2.40.0; then
+            pass "Docker Compose $version"
+        elif is_fleet || is_ha_node || is_ha_edge; then
+            bad "Docker Compose $version is too old for this preset. Update to 2.40 or later"
+        else
+            warn "Docker Compose $version works, but 2.40 or later is recommended"
+        fi
+    fi
+
+    # Disk: the database, images, logs and backups share this host.
+    free=$(df -Pk . 2>/dev/null | awk 'NR == 2 { print $4 }')
+    if [ -z "$free" ]; then
+        warn "Cannot read free disk space"
+    elif [ "$free" -lt 2097152 ]; then
+        bad "Only $((free / 1024)) MiB free here. Stratum needs at least 2 GiB, more for backups"
+    elif [ "$free" -lt 20971520 ]; then
+        warn "$((free / 1048576)) GiB free here. Plan 20 GiB or more for 3,000 devices with backups"
+    else
+        pass "$((free / 1048576)) GiB free disk space"
+    fi
+    root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)
+    if [ -n "$root" ] && [ -d "$root" ]; then
+        dfree=$(df -Pk "$root" 2>/dev/null | awk 'NR == 2 { print $4 }')
+        if [ -n "$dfree" ] && [ "$dfree" -lt 2097152 ]; then
+            bad "Only $((dfree / 1024)) MiB free for Docker images and volumes ($root)"
+        fi
+    fi
+
+    memory=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || true)
+    if [ -z "$memory" ]; then
+        warn "Cannot read the memory size"
+    elif [ "$memory" -lt 1000000 ]; then
+        bad "$((memory / 1024)) MiB memory. Stratum needs at least 1 GiB"
+    elif [ "$memory" -lt 3900000 ]; then
+        warn "$((memory / 1024)) MiB memory. Use 4 GiB or more for a fleet of 3,000 devices"
+    else
+        pass "$((memory / 1048576)) GiB memory"
+    fi
+
+    if is_ha_edge; then
+        check_port 443 "site connectors"
+        check_port 5432 "shared PostgreSQL"
+    elif is_ha_node; then
+        for port in 8000 8443 8090; do check_port "$port" "failover node"; done
+    else
+        port=$(setting STRATUM_PORT); check_port "${port:-8000}" "console"
+        if has_profile connectors || is_fleet; then
+            check_port 443 "site connectors"
+        fi
+    fi
+
+    synced=$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)
+    case $synced in
+        yes) pass "The clock is synchronized" ;;
+        no) warn "The clock is not synchronized. Enable NTP (timedatectl set-ntp true): certificates and failover leases need the right time" ;;
+        *) warn "Cannot tell whether the clock is synchronized. Make sure NTP or chrony runs" ;;
+    esac
+
+    if [ -f .env ]; then
+        mode=$(stat -c %a .env 2>/dev/null || stat -f %Lp .env 2>/dev/null || echo unknown)
+        case $mode in
+            unknown) warn "Cannot read the permissions of .env" ;;
+            *[1-7]) bad ".env holds secrets and other users can read it (mode $mode). Run: chmod 600 .env" ;;
+            *[1-7]?) warn ".env can be read by its group (mode $mode). Run: chmod 600 .env" ;;
+            *) pass ".env is private (mode $mode)" ;;
+        esac
+    elif is_fleet; then
+        warn "No .env. Pass CONNECTOR_HOST and MANAGEMENT_CIDRS on every command, or save them (docs/fleet.md)"
+    else
+        bad "No .env in $(pwd). Run ./stratumctl install first"
+    fi
+
+    host=$(setting CONNECTOR_HOST)
+    cidrs=$(setting MANAGEMENT_CIDRS)
+    needs_hub=
+    if has_profile connectors || is_fleet || is_ha_node; then needs_hub=1; fi
+    if is_ha_edge; then
+        :
+    elif [ -n "$cidrs" ]; then
+        if valid_cidrs "$cidrs"; then
+            pass "MANAGEMENT_CIDRS: $cidrs"
+        else
+            bad "MANAGEMENT_CIDRS must be IPv4 networks such as 10.20.0.0/16, comma-separated"
+        fi
+    elif [ -n "$needs_hub" ]; then
+        bad "Set MANAGEMENT_CIDRS: polling and enrollment are blocked without it"
+    else
+        warn "MANAGEMENT_CIDRS is empty: set it before adding switches"
+    fi
+    if [ -n "$host" ]; then
+        if is_ipv4 "$host"; then
+            pass "CONNECTOR_HOST is the address $host"
+        elif getent hosts "$host" >/dev/null 2>&1 || nslookup "$host" >/dev/null 2>&1; then
+            pass "CONNECTOR_HOST $host resolves"
+        else
+            warn "CONNECTOR_HOST $host does not resolve from this host. Sites must be able to resolve it"
+        fi
+    elif [ -n "$needs_hub" ]; then
+        bad "Set CONNECTOR_HOST, the DNS name remote sites connect to"
+    fi
+
+    url=$(setting DATABASE_URL)
+    if is_ha_edge; then
+        for name in POSTGRES_PASSWORD HA_BIND HA_NODE_A HA_NODE_B; do
+            if [ -n "$(setting "$name")" ]; then pass "$name is set"; else bad "Set $name (use the generated edge.env)"; fi
+        done
+    elif is_fleet && [ -z "$url" ]; then
+        pass "Database: bundled PostgreSQL (fleet preset)"
+    elif [ -z "$url" ] || [ "${url#sqlite}" != "$url" ]; then
+        pass "Database: SQLite. Use PostgreSQL for more than a few hundred devices"
+    else
+        case $url in *@db:5432/*) bundled=1 ;; *) bundled= ;; esac
+        if [ -n "$bundled" ]; then
+            pass "Database: bundled PostgreSQL"
+        else
+            result=$(sysbackup probe 2>/dev/null | tail -n 1 || true)
+            pg=$(printf '%s' "$result" | sed -n 's/.*"version": \([0-9]*\).*/\1/p')
+            if [ -z "$pg" ]; then
+                bad "External PostgreSQL is not reachable from the containers. Check DATABASE_URL, the firewall and TLS"
+            elif [ "$pg" -ge 180000 ]; then
+                bad "PostgreSQL $((pg / 10000)) is newer than the backup tools (17). Use PostgreSQL 13 to 17"
+            elif [ "$pg" -lt 130000 ]; then
+                warn "PostgreSQL $((pg / 10000)) is old. Use 13 or later"
+            else
+                pass "External PostgreSQL $((pg / 10000)) is reachable"
+            fi
+        fi
+    fi
+
+    if is_ha_node; then
+        node=$(setting STRATUM_HA_NODE)
+        case $node in
+            '') bad "Set STRATUM_HA_NODE (node-a or node-b) for failover" ;;
+            *[!A-Za-z0-9-]*) bad "STRATUM_HA_NODE must be letters, digits and dashes" ;;
+            *) pass "Failover node name $node" ;;
+        esac
+        case $url in
+            postgres*) pass "DATABASE_URL points to PostgreSQL" ;;
+            *) bad "Failover needs DATABASE_URL to be the shared PostgreSQL" ;;
+        esac
+        if [ -n "$(setting STRATUM_KEY)" ]; then pass "STRATUM_KEY is set"; else bad "Set STRATUM_KEY: both nodes need the same key"; fi
+        bind=$(setting HA_BIND)
+        if [ -z "$bind" ]; then
+            bad "Set HA_BIND to this host's private address"
+        elif command -v ip >/dev/null 2>&1; then
+            if ip -o addr show 2>/dev/null | grep -q "inet $bind/"; then
+                pass "HA_BIND $bind is an address of this host"
+            else
+                bad "HA_BIND $bind is not an address of this host. Did you copy the other node's file?"
+            fi
+        else
+            warn "Cannot check that HA_BIND $bind belongs to this host"
+        fi
+    fi
+
+    say ""
+    say "$PASSED passed, $WARNED warnings, $FAILED failed"
+    [ "$FAILED" -eq 0 ]
+}
+
+# Backups -------------------------------------------------------------------
+
+backup_dir() { d=$(setting STRATUM_BACKUP_DIR); printf '%s' "${d:-./backups}"; }
+ensure_backup_dir() {
+    d=$(backup_dir)
+    if [ ! -d "$d" ]; then
+        old=$(umask); umask 077; mkdir -p "$d"; umask "$old"
+    fi
+    chmod 700 "$d" 2>/dev/null || true
+}
+# The bundled database must run for a backup or restore.
+ensure_db() {
+    if docker compose config --services 2>/dev/null | grep -qx db; then
+        docker compose up -d --wait --wait-timeout 300 db >/dev/null
+    fi
+}
+# Runs system_backup.py in the backup service. Secrets travel in the
+# environment of the container, never in arguments or output.
+sysbackup() {
+    ensure_backup_dir
+    STRATUM_RELEASE=$(git rev-parse HEAD 2>/dev/null || true)
+    export STRATUM_RELEASE
+    docker compose run --rm --no-deps -T -e STRATUM_RELEASE -e STRATUM_IMAGE -e STRATUM_VERIFY_URL \
+        backup python system_backup.py "$@"
+}
+# A backup name in the backups folder, from a name or a path to it.
+backup_name() {
+    case ${1:-latest} in
+        */*)
+            [ -d "$1" ] || fail "No backup folder $1"
+            parent=$(cd "$(dirname "$1")" && pwd)
+            [ "$parent" = "$(cd "$(backup_dir)" && pwd)" ] ||
+                fail "Copy the backup folder into $(backup_dir) first, then give its name"
+            basename "$1" ;;
+        *[!A-Za-z0-9._-]*|.*) fail "Give a backup name from ./stratumctl backup list" ;;
+        *) printf '%s' "${1:-latest}" ;;
+    esac
+}
+running_image() {
+    id=$(docker compose ps -q "$(app_service)" 2>/dev/null | head -n 1)
+    [ -z "$id" ] || docker inspect -f '{{.Image}}' "$id" 2>/dev/null || true
+}
+
+backup_create() { # backup_create KIND: prints the backup name
+    STRATUM_IMAGE=${STRATUM_IMAGE:-$(running_image)}
+    export STRATUM_IMAGE
+    ensure_db
+    sysbackup create --kind "$1"
+}
+
+backup_verify() {
+    name=$(backup_name "${1:-latest}")
+    ensure_db
+    if uses_postgres; then
+        # A throwaway PostgreSQL on an internal network, removed afterwards.
+        STRATUM_VERIFY_PASSWORD=$(random_hex 24)
+        STRATUM_VERIFY_URL="postgresql://verify:$STRATUM_VERIFY_PASSWORD@verifydb:5432/verify"
+        export STRATUM_VERIFY_PASSWORD STRATUM_VERIFY_URL
+        say "Starting a throwaway PostgreSQL to restore into"
+        if ! docker compose up -d --wait --wait-timeout 120 verifydb >/dev/null; then
+            docker compose rm -sfv verifydb >/dev/null 2>&1 || true
+            fail "Could not start the throwaway database"
+        fi
+        set +e; sysbackup verify "$name"; rc=$?; set -e
+        docker compose rm -sfv verifydb >/dev/null 2>&1 || true
+        unset STRATUM_VERIFY_URL STRATUM_VERIFY_PASSWORD
+        return $rc
+    fi
+    sysbackup verify "$name"
+}
+
+backup_cmd() {
+    case ${1:-now} in
+        now|create) name=$(backup_create manual) || fail "The backup failed. See above"
+            say "Backup saved in $(backup_dir)/$name. Copy it off this host as well." ;;
+        list) sysbackup list ;;
+        verify) shift; backup_verify "${1:-latest}" || fail "The backup did not pass verification" ;;
+        prune) shift
+            keep=$(setting STRATUM_BACKUP_KEEP)
+            [ "${1:-}" = --keep ] && keep=${2:-}
+            case $keep in ''|*[!0-9]*) keep=14 ;; esac
+            sysbackup prune --keep "$keep" ;;
+        schedule) shift; backup_schedule "$@" ;;
+        *) fail "Use: ./stratumctl backup [list|verify [NAME]|schedule on|off|prune]" ;;
+    esac
+}
+
+backup_schedule() {
+    state=${1:-}; [ $# -gt 0 ] && shift
+    case $state in on|off) ;; *) fail "Use: ./stratumctl backup schedule on|off [--every HOURS] [--keep N]" ;; esac
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --every) case ${2:-} in ''|*[!0-9]*|0) fail "--every takes whole hours" ;; esac
+                env_set STRATUM_BACKUP_HOURS "$2"; say "STRATUM_BACKUP_HOURS=$2"; shift ;;
+            --keep) case ${2:-} in ''|*[!0-9]*|0) fail "--keep takes a number of backups" ;; esac
+                env_set STRATUM_BACKUP_KEEP "$2"; say "STRATUM_BACKUP_KEEP=$2"; shift ;;
+            *) fail "Unknown option $1" ;;
+        esac
+        shift
+    done
+    ensure_backup_dir
+    set_profile backup "$state"
+    if [ "$state" = on ]; then
+        every=$(setting STRATUM_BACKUP_HOURS); keep=$(setting STRATUM_BACKUP_KEEP)
+        say "Scheduled backups every ${every:-24}h into $(backup_dir), keeping ${keep:-14}."
+        say "Copy them off this host regularly. Last result: $(backup_dir)/schedule.json"
+    fi
+}
+
+# Every service that runs, except the databases.
+app_running() {
+    docker compose ps --services --status running 2>/dev/null | grep -vx -e db -e verifydb || true
+}
+stop_app() {
+    STOPPED=$(app_running)
+    # shellcheck disable=SC2086 # One service name per word.
+    [ -z "$STOPPED" ] || docker compose stop $STOPPED >/dev/null
+}
+start_all() { docker compose up -d --wait --wait-timeout 300; }
+
+health() {
+    docker compose exec -T "$(app_service)" python update_check.py >/dev/null 2>&1
+}
+
+confirm() { # confirm WORD "question"
+    [ -n "${YES:-}" ] && return 0
+    tty_ok || fail "Run this in a terminal, or add --yes"
+    printf '%s Type %s to continue: ' "$2" "$1" >/dev/tty
+    IFS= read -r answer </dev/tty || true
+    [ "$answer" = "$1" ] || fail "Nothing was changed"
+}
+
+# Restore -------------------------------------------------------------------
+
+restore_cmd() {
+    name=; with_code=; YES=
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --with-code) with_code=1 ;;
+            --yes) YES=1 ;;
+            -*) fail "Unknown option $1" ;;
+            *) name=$1 ;;
+        esac
+        shift
+    done
+    [ -n "$name" ] || fail "Use: ./stratumctl restore NAME (see ./stratumctl backup list)"
+    name=$(backup_name "$name")
+    ensure_db
+    step "Checking $name against this release"
+    set +e; commit=$(sysbackup check-restore "$name"); rc=$?; set -e
+    previous=$(git rev-parse HEAD 2>/dev/null || true)
+    case $rc in
+        0) with_code= ;;
+        3) [ -n "$with_code" ] || fail "Refused. The code must go back too: ./stratumctl restore $name --with-code"
+           [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "The checkout has local changes. Commit or remove them first"
+           if ! printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$' || ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
+               fail "The backup's release is not in this checkout. Restore it on a checkout of that release"
+           fi ;;
+        *) fail "Refused. Nothing was changed" ;;
+    esac
+    say "This replaces the database, key and connector identity with $name."
+    say "Everything changed since that backup is lost. A safety backup is taken first."
+    [ -z "$with_code" ] || say "The code goes back to $(git rev-parse --short "$commit") and is rebuilt."
+    confirm RESTORE "Restore $name?"
+
+    step "Stopping Stratum (the database stays up)"
+    stop_app
+    step "Taking a safety backup of the current state"
+    safety=$(backup_create pre-restore) || { start_all || true; fail "The safety backup failed. Nothing was changed"; }
+    if [ -n "$with_code" ]; then
+        step "Moving the code to the backup's release"
+        git reset --quiet --keep "$commit"
+        if ! docker compose build; then
+            git reset --quiet --keep "$previous"
+            start_all || true
+            fail "Could not build the backup's release. Nothing was restored"
+        fi
+    fi
+    step "Restoring $name"
+    if ! sysbackup restore "$name"; then
+        [ -z "$with_code" ] || git reset --quiet --keep "$previous"
+        fail "The restore was refused or failed. Stratum is stopped. Restore the safety backup with: ./stratumctl restore $safety"
+    fi
+    step "Starting and verifying"
+    if start_all && health && sysbackup kept "$name"; then
+        say ""
+        say "Restored $name. The state from before is in backup $safety."
+    else
+        fail "Stratum did not pass its checks after the restore. To go back: ./stratumctl restore $safety${with_code:+ --with-code}"
+    fi
+}
+
+# Upgrade -------------------------------------------------------------------
+
+# "image id" of every container, so a rollback can tag the exact images back.
+save_images() {
+    for id in $(docker compose ps -q 2>/dev/null); do
+        docker inspect -f '{{.Config.Image}} {{.Image}}' "$id" 2>/dev/null || true
+    done | sort -u
+}
+restore_images() {
+    [ -s .upgrade-images ] || return 1
+    while read -r image id; do
+        docker image tag "$id" "$image" || return 1
+    done < .upgrade-images
+}
+
+upgrade() {
+    fetch=1; full_verify=; skip_doctor=; YES=
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --no-fetch) fetch= ;;
+            --verify-restore) full_verify=1 ;;
+            --skip-doctor) skip_doctor=1 ;;
+            --yes) YES=1 ;;
+            *) fail "Unknown option $1" ;;
+        esac
+        shift
+    done
+    [ -d .git ] || fail "Upgrade works on a Git checkout. This folder is not one"
+    if [ -n "$skip_doctor" ]; then
+        say "Skipping the prerequisite checks"
+    else
+        step "Checking prerequisites"
+        doctor || fail "Fix the failed checks above, then run the upgrade again. Nothing was changed"
+    fi
+    [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+        fail "The checkout has local changes. Commit or remove them first. Nothing was changed"
+    previous=$(git rev-parse HEAD)
+    target=$previous
+    if [ -n "$fetch" ]; then
+        branch=$(setting STRATUM_UPDATE_BRANCH)
+        [ -n "$branch" ] || branch=$(git rev-parse --abbrev-ref HEAD)
+        step "Fetching $branch"
+        git fetch --quiet --no-tags origin "$branch" || fail "Could not fetch. Nothing was changed"
+        target=$(git rev-parse FETCH_HEAD)
+        git merge-base --is-ancestor "$previous" "$target" ||
+            fail "The checkout has commits that are not on $branch. Nothing was changed"
+    fi
+    if [ "$target" = "$previous" ]; then
+        say "No new commits. Rebuilding and checking the current version"
+    else
+        git log --oneline "$previous..$target" | head -n 20
+    fi
+    if is_ha_node; then
+        say "Failover pair. On the first host, stop the node on the other host before continuing"
+        say "(docker compose stop node). On the second host, the upgraded node keeps running."
+        confirm UPGRADE "Continue?"
+    fi
+
+    step "Recording the running images for rollback"
+    STRATUM_IMAGE=$(running_image); export STRATUM_IMAGE
+    old=$(umask); umask 077; save_images > .upgrade-images; umask "$old"
+    step "Stopping Stratum (the database stays up)"
+    stop_app
+    step "Backing up the database, key and connector identity"
+    if ! name=$(backup_create pre-upgrade); then
+        start_all || true
+        fail "The backup failed. Nothing was changed"
+    fi
+    # A rollback restores this backup onto the current code, so they must match.
+    restore_db=1
+    set +e; sysbackup check-restore "$name" >/dev/null; rc=$?; set -e
+    case $rc in
+        0) ;;
+        4) if is_ha_node; then
+               restore_db=
+               say "The shared database already runs a newer release: the other node was upgraded first."
+               say "A rollback on this host restores code and images only."
+           else
+               start_all || true
+               fail "The database holds migrations this checkout does not have. Nothing was changed"
+           fi ;;
+        *) start_all || true
+           fail "The database does not match the migrations in this checkout (was the code pulled without restarting?). Check out the release the database runs, then upgrade. Nothing was changed" ;;
+    esac
+    if [ -n "$full_verify" ] || ! uses_postgres; then
+        step "Verifying the backup by restoring it into a throwaway database"
+        if ! backup_verify "$name"; then
+            start_all || true
+            fail "The backup did not verify. Nothing was changed"
+        fi
+    fi
+
+    changed=
+    if [ "$target" != "$previous" ]; then
+        step "Updating the code"
+        git merge --ff-only --quiet "$target" || { start_all || true; fail "Could not update the code. Nothing was changed"; }
+        changed=1
+    fi
+    step "Building"
+    docker compose build || rollback_upgrade "the build failed"
+    docker compose pull --ignore-buildable --quiet >/dev/null 2>&1 ||
+        say "Could not pull newer base images. Continuing with the local ones"
+    step "Starting and applying database migrations"
+    start_all || rollback_upgrade "Stratum did not become healthy"
+    step "Health checks"
+    health || rollback_upgrade "the post-update health check failed (migrations, database or key)"
+    sysbackup kept "$name" || rollback_upgrade "rows are missing after the update"
+    keep=$(setting STRATUM_BACKUP_KEEP)
+    sysbackup prune --kind pre-upgrade --keep "${keep:-14}" || true
+    rm -f .upgrade-images
+    say ""
+    say "Upgraded to $(git rev-parse --short HEAD). The backup from before is $name."
+}
+
+rollback_upgrade() {
+    say ""
+    say "The upgrade failed: $1. Rolling back."
+    step "Stopping the new version"
+    stop_app
+    if [ -n "$changed" ]; then
+        step "Restoring the previous code"
+        git reset --quiet --keep "$previous"
+    fi
+    step "Restoring the previous images"
+    if ! restore_images; then
+        say "The previous images are gone. Rebuilding them"
+        docker compose build || fail "Could not rebuild the previous version. Stratum is stopped. Then: ./stratumctl restore $name"
+    fi
+    if [ -n "$restore_db" ]; then
+        step "Restoring backup $name"
+        sysbackup restore "$name" ||
+            fail "Could not restore $name. Stratum is stopped. Restore it with: ./stratumctl restore $name"
+    fi
+    step "Starting the previous version"
+    if start_all && health; then
+        rm -f .upgrade-images
+        fail "The upgrade was rolled back to $(git rev-parse --short HEAD) with backup $name. See: docker compose logs"
+    fi
+    fail "The upgrade was rolled back, but the previous version is not healthy either. See: docker compose logs"
+}
+
+# Guided failover settings --------------------------------------------------
+
+ha_setup() {
+    edge=; node_a=; node_b=; host=; networks=
+    while [ $# -gt 0 ]; do
+        [ $# -ge 2 ] || fail "$1 needs a value"
+        case $1 in
+            --edge) edge=$2 ;;
+            --node-a) node_a=$2 ;;
+            --node-b) node_b=$2 ;;
+            --host) host=$2 ;;
+            --networks) networks=$2 ;;
+            *) fail "Unknown option $1" ;;
+        esac
+        shift 2
+    done
+    [ ! -e ha-secrets ] || fail "ha-secrets already exists. Keep your existing keys; move it away only to start over"
+    if [ -z "$edge" ] || [ -z "$node_a" ] || [ -z "$node_b" ] || [ -z "$host" ] || [ -z "$networks" ]; then
+        tty_ok || fail "Give --edge, --node-a, --node-b, --host and --networks, or run this in a terminal"
+        say "Two application hosts and one edge host (PostgreSQL and HAProxy) on a private network or VPN."
+        [ -n "$edge" ] || { printf 'Edge private address, such as 10.80.0.10: ' >/dev/tty; IFS= read -r edge </dev/tty || true; }
+        [ -n "$node_a" ] || { printf 'Node A private address: ' >/dev/tty; IFS= read -r node_a </dev/tty || true; }
+        [ -n "$node_b" ] || { printf 'Node B private address: ' >/dev/tty; IFS= read -r node_b </dev/tty || true; }
+        [ -n "$host" ] || { printf 'Connector DNS name sites use, such as stratum.example.net: ' >/dev/tty; IFS= read -r host </dev/tty || true; }
+        [ -n "$networks" ] || { printf 'Management networks, such as 10.40.0.0/16: ' >/dev/tty; IFS= read -r networks </dev/tty || true; }
+    fi
+    for value in "$edge" "$node_a" "$node_b"; do
+        is_ipv4 "$value" || fail "Use IPv4 addresses for the edge and both nodes"
+    done
+    case $host in *.*) ;; *) fail "Use a full DNS name for --host, such as stratum.example.net" ;; esac
+    if is_ipv4 "$host"; then fail "Use a DNS name for --host, not an address"; fi
+    valid_cidrs "$networks" || fail "Networks must be IPv4 CIDRs such as 10.40.0.0/16, comma-separated"
+    networks=$(printf '%s' "$networks" | tr -d ' ')
+    step "Generating ha-secrets (keys and passwords stay in the files, never on screen)"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 ha_setup.py --edge "$edge" --node-a "$node_a" --node-b "$node_b" --host "$host" --networks "$networks" >/dev/null
+    else
+        docker run --rm --network none -u "$(id -u):$(id -g)" -v "$(pwd):/work" -w /work python:3.12-alpine \
+            python ha_setup.py --edge "$edge" --node-a "$node_a" --node-b "$node_b" --host "$host" --networks "$networks" >/dev/null
+    fi
+    # Quoted for the remote shell, so a folder with spaces still works.
+    dir=$(pwd); qdir="'$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")'"
+    cat <<NEXT
+Created ha-secrets with edge.env, node-a.env and node-b.env (mode 0600).
+
+Next steps. Use the same Stratum release on all three hosts, in $dir.
+Copy each file over a secure channel such as scp. Never commit it or paste it into chat.
+
+1. Edge $edge (PostgreSQL and HAProxy)
+     scp ha-secrets/edge.env "USER@$edge:$dir/.env"
+     ssh USER@$edge "cd $qdir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --wait"
+   DNS: point $host at $edge. Firewall: sites may reach TCP 443; only $node_a and $node_b TCP 5432.
+
+2. Node A $node_a
+     scp ha-secrets/node-a.env "USER@$node_a:$dir/.env"
+     ssh USER@$node_a "cd $qdir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --build --wait"
+   Once only, create the first administrator: docker compose exec node python db.py admin admin
+
+3. Node B $node_b
+     scp ha-secrets/node-b.env "USER@$node_b:$dir/.env"
+     ssh USER@$node_b "cd $qdir && chmod 600 .env && ./stratumctl doctor && docker compose up -d --build --wait"
+   Firewall: only $edge may reach TCP 8000, 8443 and 8090 on both nodes.
+
+4. Backups, on node A: ./stratumctl backup schedule on, then ./stratumctl backup verify
+   Keep ha-secrets offline and backed up. A lost STRATUM_KEY cannot be replaced.
+NEXT
+}
+
 case ${1:-help} in
+    install) shift; exec sh ./install.sh --dir "$(pwd)" "$@" ;;
+    doctor) doctor ;;
+    upgrade) shift; upgrade "$@" ;;
+    backup) shift; backup_cmd "$@" ;;
+    restore) shift; restore_cmd "$@" ;;
+    ha-setup) shift; ha_setup "$@" ;;
     admin) shift; admin "$@" ;;
     status) status ;;
     move-database) move_database ;;

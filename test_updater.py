@@ -729,3 +729,308 @@ def test_api_queues_rollbacks_only_for_offered_versions(client):
     assert "request rollback" in client.get("/audit").text
     login(client, "viewer")
     assert post({"commit": keep}).status_code == 403
+
+
+# System backups (system_backup.py, run by ./stratumctl) ---------------------
+
+
+@pytest.fixture
+def system(tmp_path, monkeypatch):
+    """A migrated SQLite install with a key in .env and a connector identity."""
+    from cryptography.fernet import Fernet
+
+    import system_backup
+    from test_deploy import populated
+
+    key = Fernet.generate_key().decode()
+    monkeypatch.setenv("STRATUM_KEY", key)
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    state = tmp_path / "state"
+    (state / "connector-pki" / "hub").mkdir(parents=True)
+    (state / "connector-pki" / "ca.key").write_text("fixture ca key")
+    (state / "connector-pki" / "hub" / "cert.pem").write_text("fixture cert")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for path in Path(__file__).parent.glob("[0-9][0-9][0-9].sql"):
+        shutil.copy(path, repo / path.name)
+    (repo / ".env").write_text(f"STRATUM_KEY='{key}'\n")
+    (repo / "connector-secrets").mkdir()
+    (repo / "connector-secrets" / "note").write_text("host file")
+    url = f"sqlite:///{state}/stratum.db"
+    populated(url, key)
+    monkeypatch.setenv("STATE", str(state))
+    monkeypatch.setenv("STRATUM_REPO", str(repo))
+    monkeypatch.setenv("STRATUM_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("STRATUM_CREDENTIALS", str(tmp_path / "no-credentials"))
+    return {"state": state, "repo": repo, "key": key, "up": system_backup.service()}
+
+
+def test_system_backup_manifest_files_and_verification(system):
+    import system_backup
+
+    up = system["up"]
+    target = system_backup.create(up, "manual", "a" * 40, "sha256:img")
+    manifest = json.loads((target / "manifest.json").read_text())
+    migrations = sorted(p.name for p in system["repo"].glob("*.sql"))
+    assert manifest["format"] == 2 and manifest["kind"] == "manual"
+    assert manifest["commit"] == "a" * 40 and manifest["image"] == "sha256:img"
+    assert manifest["migrations"] == migrations
+    assert manifest["tables"]["devices"] == 1 and manifest["tables"]["users"] == 1
+    assert manifest["key_source"] == "env"
+    assert manifest["key_fingerprint"] == updater.fingerprint(system["key"].encode())
+    assert manifest["identity"] == ["host/connector-secrets", "state/connector-pki"]
+    assert set(manifest["files"]) == {"stratum.db", "key", "identity.tar", "env"}
+    assert stat_mode(target) == 0o700
+    assert all(stat_mode(p) == 0o600 for p in target.iterdir())
+    # The key itself is never in the manifest.
+    assert system["key"] not in (target / "manifest.json").read_text()
+
+    result = system_backup.verify(up, target)
+    assert result["ok"] and "key decrypts a stored credential" in result["checks"]
+    assert not list(up.backups.glob(".verify-*"))
+
+    # A manifest that promises other rows does not verify.
+    manifest["tables"]["devices"] = 2
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(updater.StepFailed, match="Row counts differ"):
+        system_backup.verify(up, target)
+    # Nor does a changed file.
+    with open(target / "stratum.db", "ab") as stream:
+        stream.write(b"x")
+    with pytest.raises(updater.StepFailed, match="checksum"):
+        system_backup.verify(up, target)
+
+
+def stat_mode(path):
+    import stat as stat_module
+
+    return stat_module.S_IMODE(path.stat().st_mode)
+
+
+def test_system_restore_brings_back_rows_and_identity(system):
+    import system_backup
+
+    up = system["up"]
+    target = system_backup.create(up, "manual", "b" * 40)
+    with sqlite3.connect(system["state"] / "stratum.db") as c:
+        c.execute("DELETE FROM devices")
+    shutil.rmtree(system["state"] / "connector-pki")
+    shutil.rmtree(system["repo"] / "connector-secrets")
+    system_backup.restore(up, target)
+    with sqlite3.connect(system["state"] / "stratum.db") as c:
+        assert c.execute("SELECT COUNT(*) FROM devices").fetchone()[0] == 1
+    assert (
+        system["state"] / "connector-pki" / "ca.key"
+    ).read_text() == "fixture ca key"
+    # The key came from .env, so no key file is written into the state volume,
+    # and files on the host are reported, never written.
+    assert not (system["state"] / "key").exists()
+    assert not (system["repo"] / "connector-secrets").exists()
+    assert "Rows are missing" not in up.kept(
+        json.loads((target / "manifest.json").read_text())["rows"]
+    )
+
+
+def test_restore_is_refused_across_migrations_and_keys(system, monkeypatch, capsys):
+    from cryptography.fernet import Fernet
+
+    import system_backup
+
+    up = system["up"]
+    target = system_backup.create(up, "manual", "c" * 40)
+    before = (system["state"] / "stratum.db").read_bytes()
+
+    # This release ships a migration the backup predates: roll the code back too.
+    (system["repo"] / "999.sql").write_text("SELECT 1;")
+    with pytest.raises(system_backup.Refused) as refused:
+        system_backup.restore(up, target)
+    assert refused.value.code == system_backup.OLDER
+    assert "999.sql" in str(refused.value) and "--with-code" in str(refused.value)
+    assert system_backup.main(["check-restore", target.name]) == system_backup.OLDER
+    assert capsys.readouterr().out.strip() == "c" * 40
+
+    # A backup with a migration this release lacks: move the code forward first.
+    (system["repo"] / "999.sql").unlink()
+    last = max(system["repo"].glob("*.sql"))
+    last.unlink()
+    with pytest.raises(system_backup.Refused) as refused:
+        system_backup.restore(up, target)
+    assert refused.value.code == system_backup.NEWER and last.name in str(refused.value)
+    shutil.copy(Path(__file__).parent / last.name, last)
+
+    # A different STRATUM_KEY in .env would leave credentials undecryptable.
+    monkeypatch.setenv("STRATUM_KEY", Fernet.generate_key().decode())
+    with pytest.raises(system_backup.Refused, match="differs"):
+        system_backup.restore(up, target)
+    assert system_backup.main(["restore", target.name]) == system_backup.REFUSED
+    # Nothing was touched by the refusals.
+    assert (system["state"] / "stratum.db").read_bytes() == before
+
+    monkeypatch.setenv("STRATUM_KEY", system["key"])
+    assert system_backup.main(["check-restore", target.name]) == 0
+
+
+def test_backup_retention_by_kind(system):
+    import system_backup
+
+    up = system["up"]
+    made = [
+        system_backup.create(up, kind, "d" * 40)
+        for kind in ("scheduled", "scheduled", "manual", "scheduled", "pre-upgrade")
+    ]
+    removed = system_backup.prune(up, 2, ("scheduled",))
+    assert removed == [made[0].name]
+    assert {p.name for p in up.backups.iterdir() if not p.name.startswith(".")} == {
+        m.name for m in made[1:]
+    }
+
+
+@pytest.mark.skipif(
+    os.getenv("STRATUM_TEST_POSTGRES") != "1", reason="PostgreSQL tests"
+)
+def test_postgres_system_backup_verifies_in_a_throwaway_database(tmp_path, monkeypatch):
+    import pgserver
+    from cryptography.fernet import Fernet
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+
+    import system_backup
+    from test_deploy import populated
+
+    server = pgserver.get_server(tmp_path / "pg", cleanup_mode="stop")
+    try:
+        bin_dir = Path(pgserver.__file__).parent / "pginstall" / "bin"
+        if bin_dir.exists():
+            monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+        base = server.get_uri().replace("postgresql://", "postgresql+psycopg://", 1)
+        admin = create_engine(base, isolation_level="AUTOCOMMIT")
+        with admin.connect() as c:
+            c.execute(text("CREATE DATABASE live"))
+            c.execute(text("CREATE DATABASE verify"))
+        admin.dispose()
+
+        def url(name):
+            return (
+                make_url(base).set(database=name).render_as_string(hide_password=False)
+            )
+
+        key = Fernet.generate_key().decode()
+        monkeypatch.setenv("STRATUM_KEY", key)
+        populated(url("live"), key)
+        state = tmp_path / "state"
+        state.mkdir()
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        for path in Path(__file__).parent.glob("[0-9][0-9][0-9].sql"):
+            shutil.copy(path, repo / path.name)
+        monkeypatch.setenv("STATE", str(state))
+        monkeypatch.setenv("STRATUM_REPO", str(repo))
+        monkeypatch.setenv("STRATUM_BACKUP_DIR", str(tmp_path / "backups"))
+        monkeypatch.setenv("DATABASE_URL", url("live"))
+        up = system_backup.service()
+        target = system_backup.create(up, "pre-upgrade", "e" * 40)
+        manifest = json.loads((target / "manifest.json").read_text())
+        assert manifest["database"] == "postgresql"
+        assert manifest["tables"]["devices"] == 1 and manifest["tables"]["audit"] >= 1
+        assert manifest["migrations"] == sorted(p.name for p in repo.glob("*.sql"))
+
+        result = system_backup.verify(up, target, url("verify"))
+        assert "key decrypts a stored credential" in result["checks"]
+        engine = create_engine(url("verify"))
+        with engine.connect() as c:
+            assert c.execute(text("SELECT COUNT(*) FROM samples")).scalar() == 2500
+        engine.dispose()
+
+        # A schema newer than the backup is refused before anything changes.
+        (repo / "999.sql").write_text("SELECT 1;")
+        with pytest.raises(system_backup.Refused):
+            system_backup.restore(up, target)
+        (repo / "999.sql").unlink()
+        live = create_engine(url("live"))
+        with live.begin() as c:
+            c.execute(text("DELETE FROM samples"))
+            c.execute(text("DELETE FROM devices"))
+        live.dispose()
+        system_backup.restore(up, target)
+        live = create_engine(url("live"))
+        with live.connect() as c:
+            assert c.execute(text("SELECT COUNT(*) FROM devices")).scalar() == 1
+        live.dispose()
+    finally:
+        server.cleanup()
+
+
+def test_scheduled_backups_name_the_checkout_release(system):
+    import system_backup
+
+    if not GIT:
+        pytest.skip("git is required")
+    repo = system["repo"]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    head = commit(repo, "marker", "x", "Release")
+    assert system_backup.checkout_commit(repo) == head
+    target = system_backup.create(system["up"], "scheduled")
+    assert json.loads((target / "manifest.json").read_text())["commit"] == head
+    subprocess.run(["git", "-C", str(repo), "pack-refs", "--all"], check=True)
+    assert system_backup.checkout_commit(repo) == head
+
+
+def test_backup_folder_is_private_and_identity_restore_is_contained(system):
+    import io
+    import tarfile
+
+    import system_backup
+
+    up = system["up"]
+    assert not up.backups.exists()
+    target = system_backup.create(up, "manual", "e" * 40)
+    # The folder that lists backups is as private as the backups in it.
+    assert stat_mode(up.backups) == 0o700
+    output = target.parent.parent / "outside"
+    output.write_text("keep")
+    (system["state"] / "unrelated").write_text("keep")
+    # A tampered identity archive: an empty top folder, a traversal and a
+    # folder this code never saves. None of it may clear or write the volume.
+    with tarfile.open(target / "identity.tar", "w") as archive:
+        for name, kind in (
+            ("state", tarfile.DIRTYPE),
+            ("state/", tarfile.DIRTYPE),
+            ("state/../outside", tarfile.REGTYPE),
+            ("state/unrelated", tarfile.REGTYPE),
+            ("state/connector-pki/ca.key", tarfile.REGTYPE),
+        ):
+            info = tarfile.TarInfo(name)
+            info.type = kind
+            data = b"forged" if kind == tarfile.REGTYPE else b""
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data) if data else None)
+    manifest = json.loads((target / "manifest.json").read_text())
+    manifest["files"]["identity.tar"] = updater.digest(target / "identity.tar")
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    system_backup.restore(up, target)
+    assert (system["state"] / "stratum.db").exists()
+    assert (system["state"] / "unrelated").read_text() == "keep"
+    assert output.read_text() == "keep"
+    assert (system["state"] / "connector-pki" / "ca.key").read_text() == "forged"
+
+
+def test_restore_of_a_legacy_backup_checks_its_key_file(system, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    import system_backup
+
+    up = system["up"]
+    target = system_backup.create(up, "manual", "f" * 40)
+    # Format 1 backups (in-console updater) hold a key file but no fingerprint.
+    manifest = json.loads((target / "manifest.json").read_text())
+    for name in ("key_fingerprint", "key_source", "format"):
+        manifest.pop(name)
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    before = (system["state"] / "stratum.db").read_bytes()
+    monkeypatch.setenv("STRATUM_KEY", Fernet.generate_key().decode())
+    with pytest.raises(system_backup.Refused, match="differs"):
+        system_backup.restore(up, target)
+    assert (system["state"] / "stratum.db").read_bytes() == before
+    monkeypatch.setenv("STRATUM_KEY", system["key"])
+    system_backup.restore(up, target)

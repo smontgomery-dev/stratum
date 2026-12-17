@@ -143,10 +143,74 @@ def pair_site(cookie):
     return site_session()
 
 
+def probe(node):
+    """The node's own /live and /ready view, read inside its container."""
+    try:
+        return json.loads(
+            compose(
+                "exec",
+                "-T",
+                node,
+                "python",
+                "-c",
+                "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8090/live', timeout=2).read().decode())",
+            )
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+        return None
+
+
+def standby(node):
+    # The old process must finish draining before it can report healthy standby.
+    for _ in range(40):
+        state = probe(node)
+        if state and state["live"] and not state["ready"]:
+            return
+        time.sleep(1)
+    raise TimeoutError(f"{node} did not return as a healthy standby")
+
+
+def partition(active, other, cookie, leaf, session):
+    """Cut the active host off every network, then reconnect it."""
+    network = "stratum-ha-test_default"
+    container = compose("ps", "-q", active)
+    subprocess.run(
+        ["docker", "network", "disconnect", network, container], check=True, timeout=30
+    )
+    cut = time.monotonic()
+    try:
+        # The isolated host must stop claiming readiness on its own, before the
+        # 15-second lease can expire for the other host.
+        while (state := probe(active)) and state["ready"]:
+            assert time.monotonic() - cut < 12, "isolated leader kept serving"
+            time.sleep(0.5)
+        print(f"Isolated {active} stood down after {time.monotonic() - cut:.1f}s")
+        ready({other}, cookie, leaf)
+        assert (probe(active) or {}).get("ready") is not True, "split brain"
+        session = site_session(session)
+    finally:
+        subprocess.run(
+            ["docker", "network", "connect", "--alias", active, network, container],
+            check=True,
+            timeout=30,
+        )
+    standby(active)
+    assert leader() == other and not probe(active)["ready"]
+    status = request("/system/cluster", cookie=cookie)[0]
+    assert status["ha"]["enabled"] and status["ha"]["active"] == other
+    roles = {n["node"]: n["role"] for n in status["nodes"]}
+    assert roles.get(other) == "active" and roles.get(active) == "standby", roles
+    assert any(
+        e["kind"] == "failover" and e["node"] == other and e["detail"] == active
+        for e in status["events"]
+    ), status["events"]
+    print("Partition healed: one active host, the other back as standby.")
+    return session
+
+
 def main():
-    if (
-        os.getenv("GITHUB_ACTIONS") != "true"
-        or os.getenv("COMPOSE_FILE") != "compose.ha-test.yaml"
+    if os.getenv("COMPOSE_FILE") != "compose.ha-test.yaml" or not (
+        os.getenv("GITHUB_ACTIONS") == "true" or os.getenv("STRATUM_HA_LAB") == "1"
     ):
         sys.exit("This test requires the isolated CI stack")
     first, leaf = ready(NODES)
@@ -173,31 +237,16 @@ def main():
         session = site_session(session)
     finally:
         compose("unpause", first)
-    # The old process must finish draining before it can report healthy standby.
-    for _ in range(20):
-        try:
-            state = json.loads(
-                compose(
-                    "exec",
-                    "-T",
-                    first,
-                    "python",
-                    "-c",
-                    "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8090/live', timeout=2).read().decode())",
-                )
-            )
-            if state["live"] and not state["ready"]:
-                break
-        except subprocess.CalledProcessError:
-            pass
-        time.sleep(1)
-    else:
-        raise TimeoutError("Old leader did not return as a healthy standby")
+    standby(first)
     assert leader() == other
     compose("kill", "-s", "SIGKILL", other)
     ready({first}, cookie, leaf)
-    site_session(session)
-    print("Session, inventory and connector certificate survived both takeovers.")
+    session = site_session(session)
+    # Bring the killed host back, then partition the active one.
+    compose("start", other)
+    standby(other)
+    session = partition(first, other, cookie, leaf, session)
+    print("Session, inventory and connector certificate survived every takeover.")
 
 
 if __name__ == "__main__":

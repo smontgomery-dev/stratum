@@ -33,6 +33,7 @@ def test_event_ids():
         "connector": (1600, 1699),
         "syslog": (1700, 1799),
         "log": (1800, 1899),
+        "cluster": (1900, 1999),
         "app": (9000, 9099),
     }
     for name, event in events.CATALOG.items():

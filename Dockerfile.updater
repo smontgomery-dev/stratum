@@ -3,7 +3,9 @@
 FROM python:3.12-alpine
 # pg_dump must be at least the PostgreSQL server's major version.
 RUN apk add --no-cache git openssh-client docker-cli docker-cli-compose docker-cli-buildx postgresql17-client
+# cryptography lets backup verification decrypt a stored credential.
+RUN pip install --no-cache-dir cryptography==50.0.2
 WORKDIR /srv
-COPY updater.py ./
+COPY updater.py system_backup.py ./
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 CMD ["python","updater.py"]

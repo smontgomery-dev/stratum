@@ -10,6 +10,7 @@ x-fleet: &fleet
   STRATUM_SITE_POLLS: ${STRATUM_SITE_POLLS:-3}
   STRATUM_POLL_CONCURRENCY: ${STRATUM_POLL_CONCURRENCY:-12}
   INTERVAL: ${INTERVAL:-120}
+  STRATUM_SAMPLE_DAYS: ${STRATUM_SAMPLE_DAYS:-7}
 
 services:
   bootstrap:
@@ -54,6 +55,17 @@ services:
       retries: 8
     environment: *fleet
     volumes: ["credentials:/run/stratum-db:ro"]
+  backup:
+    extends: {file: compose.yaml, service: backup}
+    environment:
+      DATABASE_URL: ""
+      STRATUM_CREDENTIALS: /run/stratum-db
+    volumes: ["credentials:/run/stratum-db:ro"]
+  verifydb:
+    extends: {file: compose.yaml, service: verifydb}
+networks:
+  verify:
+    internal: true
 volumes:
   credentials: {}
   data: {}

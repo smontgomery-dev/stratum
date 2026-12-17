@@ -12,6 +12,7 @@ and compared over time. The optional AI review (ai_review.py) only sees a redact
 summary of these findings and facts.
 """
 
+import functools
 import hashlib
 import json
 import os
@@ -253,7 +254,13 @@ def speed_bps(value):
         return None
     if isinstance(value, (int, float)):
         return float(value) * 1e6
-    m = SPEED.match(str(value))
+    return _speed_text(str(value))
+
+
+@functools.lru_cache(maxsize=512)
+def _speed_text(value):
+    # A fleet reports a handful of distinct speed strings across 100,000+ ports.
+    m = SPEED.match(value)
     if not m:
         return None
     return float(m.group(1)) * SCALE[(m.group(2) or "").lower() or None]

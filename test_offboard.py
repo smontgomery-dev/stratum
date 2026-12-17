@@ -44,7 +44,7 @@ def seed(uid, site=device["site"]):
         db.run(
             c, "UPDATE devices SET latest=:l WHERE id=:i", l=json.dumps(LATEST), i=uid
         )
-        db.run(c, "INSERT INTO samples VALUES(:i,1,'{}')", i=uid)
+        db.run(c, "INSERT INTO samples(device,stamp,payload) VALUES(:i,1,'{}')", i=uid)
         db.run(
             c,
             "INSERT INTO config_versions VALUES('v1',:i,10,'d1',:e,'17.12.1')",

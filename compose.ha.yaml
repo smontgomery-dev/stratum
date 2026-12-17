@@ -30,6 +30,8 @@ services:
       STRATUM_LOG_LEVEL: ${STRATUM_LOG_LEVEL:-info}
       STRATUM_LOG_FORMAT: json
       INTERVAL: ${INTERVAL:-120}
+      STRATUM_SAMPLE_DAYS: ${STRATUM_SAMPLE_DAYS:-7}
+      STRATUM_DB_REPLICAS: ${STRATUM_DB_REPLICAS:-0}
       COLLECTOR: ${COLLECTOR:-local}
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
       LOCAL_HTTP: ${LOCAL_HTTP:-1}
@@ -41,3 +43,48 @@ services:
       interval: 5s
       timeout: 4s
       retries: 12
+  # Backups of the shared database and key from this node: ./stratumctl backup.
+  # The connector identity is stored encrypted in the database.
+  backup:
+    profiles: ["backup"]
+    build:
+      context: .
+      dockerfile: Dockerfile.updater
+    restart: unless-stopped
+    command: ["python", "system_backup.py", "serve"]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /state
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the shared PostgreSQL URL}
+      STRATUM_KEY: ${STRATUM_KEY:?Set the shared installation key}
+      STATE: /state
+      STRATUM_REPO: /repo
+      STRATUM_BACKUP_DIR: /backups
+      STRATUM_BACKUP_HOURS: ${STRATUM_BACKUP_HOURS:-24}
+      STRATUM_BACKUP_KEEP: ${STRATUM_BACKUP_KEEP:-14}
+      PGCONNECT_TIMEOUT: "4"
+    volumes:
+      - .:/repo:ro
+      - ${STRATUM_BACKUP_DIR:-./backups}:/backups
+    networks: [default, verify]
+  verifydb:
+    profiles: ["verify"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: verify
+      POSTGRES_USER: verify
+      POSTGRES_PASSWORD: ${STRATUM_VERIFY_PASSWORD:-}
+    networks: [verify]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "verify", "-d", "verify"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+networks:
+  verify:
+    internal: true

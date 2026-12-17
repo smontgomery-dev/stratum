@@ -1,0 +1,43 @@
+# Documentation index
+
+One line per guide. Screenshots (`*.png`) in this folder are referenced from these guides and from the root README. Agents: see [agents/NEXT.md](agents/NEXT.md) for the current work queue.
+
+## Install and run
+- [install.md](install.md) — one-command install of the main instance and remote sites.
+- [fleet.md](fleet.md) — Docker fleet deployment, sizing, retention and sustained load.
+- [ha.md](ha.md) — two-host failover, cluster health and remaining single points of failure.
+- [updates.md](updates.md) — in-app updates and rollback from Settings.
+- [cloudflare-tunnel.md](cloudflare-tunnel.md) — publishing through Cloudflare Tunnel.
+- [security.md](security.md) — security model and internet exposure review.
+- [sso.md](sso.md) — Duo SAML and Microsoft Entra ID sign-in.
+- [administration.md](administration.md) — organizations, sites, accounts and device onboarding.
+
+## Site connectors
+- [connectors.md](connectors.md) — outbound site connectors, pairing and redundancy.
+- [windows-connector.md](windows-connector.md) — the Windows MSI connector.
+
+## Devices and platforms
+- [drivers.md](drivers.md) — platform drivers and capabilities (checked by test_registry).
+- [compatibility-matrix.md](compatibility-matrix.md) — tested OS releases and what still needs a lab.
+- [aruba.md](aruba.md) — HPE Aruba AOS-CX and AOS-S.
+- [unifi.md](unifi.md) — Ubiquiti UniFi consoles.
+- [discovery.md](discovery.md) — passive discovery, switch settings and scans.
+
+## Monitoring
+- [monitoring.md](monitoring.md) — issues and top talkers.
+- [syslog.md](syslog.md) — syslog and SNMPv3 traps.
+- [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
+- [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).
+
+## Changes and wizards
+- [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.
+- [changeguard.md](changeguard.md) — ChangeGuard timed rollback and BGP peering.
+- [routing.md](routing.md) — routing views and switch access.
+- [vpc.md](vpc.md) — guided Nexus vPC setup.
+- [acls.md](acls.md) — vendor-neutral access lists.
+- [port-security.md](port-security.md) — port security and interface descriptions.
+
+## Agents
+- [agents/NEXT.md](agents/NEXT.md) — current state and ordered work queue.
+- [agents/CHANGELOG-AGENTS-archive.md](agents/CHANGELOG-AGENTS-archive.md) — older shared log entries (search, do not read in full).
+- [agents/archive/](agents/archive/) — superseded handoffs and plans.

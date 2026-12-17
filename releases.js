@@ -1,5 +1,70 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.26",
+    "date": "2026-12-17",
+    "id": "a3d8b20398f8",
+    "features": [
+      "Maintenance update · Documentation"
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.17.25",
+    "date": "2026-12-17",
+    "id": "8bee404f840d",
+    "features": [
+      "Maintenance update · Documentation"
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.17.24",
+    "date": "2026-12-17",
+    "id": "fcba4b96bfbd",
+    "features": [
+      "Maintenance update · Stratum"
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.17.23",
+    "date": "2026-12-17",
+    "id": "b5005c1f2ed2",
+    "features": [],
+    "fixes": [
+      "Restoring a backup can no longer remove files outside the connector identity folders.",
+      "A restore refuses a mismatched encryption key for older backups too.",
+      "A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.",
+      "Out-of-range paging values are rejected cleanly."
+    ]
+  },
+  {
+    "version": "2026.12.17.22",
+    "date": "2026-12-17",
+    "id": "20a22bc42ba3",
+    "features": [
+      "Settings has a Cluster page with active and standby roles, database and replication health, polling backlog, site connector health and host resources.",
+      "Failover, replication problems and degraded service are recorded as System log events that can be forwarded to monitoring."
+    ],
+    "fixes": [
+      "A failover node refuses to start on a read-only database replica."
+    ]
+  },
+  {
+    "version": "2026.12.17.21",
+    "date": "2026-12-17",
+    "id": "501276c642ee",
+    "features": [
+      "Large device lists can be loaded a page at a time with search and filters.",
+      "Activity charts, top talkers, the audit log and the organization overview load much faster on large fleets.",
+      "Poll history retention is configurable and old history is removed in small batches.",
+      "One command installs or upgrades Stratum, checks prerequisites first and rolls back automatically if the upgrade fails.",
+      "Scheduled backups of the database, key and connector identity, with restore verification in a throwaway database.",
+      "Guided setup for a two-host failover pair."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.20",
     "date": "2026-12-17",
     "id": "e7e09c6d07ee",
