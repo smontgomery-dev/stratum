@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.8",
+    "date": "2026-12-17",
+    "id": "b22f88f7ed6e",
+    "features": [
+      "Read access lists from saved configurations on Cisco, Arista, Juniper, Dell, SONiC, HPE Aruba and UniFi in one rule format, with the interfaces each list is attached to.",
+      "Create or edit an ACL once in the Access control list wizard and get each switch's own configuration, or UniFi API requests, to apply in a maintenance window."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.7",
     "date": "2026-12-17",
     "id": "22f4e798c28d",

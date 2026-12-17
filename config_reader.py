@@ -168,8 +168,8 @@ async def unifi_settings(addr, account, transport):
         for site in driver.pick(await driver.page(client, "/v1/sites") or [], username):
             root = f"/v1/sites/{site['id']}"
             entry: dict = {}
-            # ACL rules (switch ACLs) and firewall policies exist on Network releases whose
-            # Integration API publishes them (10.1 does). Older consoles answer 404: empty.
+            # ACL rules (Network 10.0+) and firewall policies (10.1+). Older consoles
+            # answer 404 and those parts stay empty.
             for name in (
                 "networks",
                 "wifi/broadcasts",
