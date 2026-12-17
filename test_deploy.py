@@ -532,7 +532,9 @@ case "$*" in
   *"system_backup.py probe"*) echo "${FAKE_PROBE:-}" ;;
   *"system_backup.py create"*) echo 20261217-000000.000000001-pre ;;
   *"system_backup.py list"*) echo "20261216-manual  manual  sqlite" ;;
-  *"system_backup.py check-restore"*) echo "${FAKE_COMMIT:-}"; exit "${FAKE_CHECK:-0}" ;;
+  *"system_backup.py check-restore"*)
+    [ -f 002.sql ] && [ -n "${FAKE_TARGET_CHECK:-}" ] && exit "$FAKE_TARGET_CHECK"
+    echo "${FAKE_COMMIT:-}"; exit "${FAKE_CHECK:-0}" ;;
   *"python update_check.py"*) [ -f 002.sql ] && [ -n "${FAKE_NEW_BROKEN:-}" ] && exit 1 ;;
 esac
 exit 0
@@ -731,6 +733,20 @@ def test_failed_upgrade_restores_backup_and_previous_image(ctl):
     assert restore and tag < restore[0]
     # The previous version starts after the restore.
     assert any(c.startswith("compose up -d --wait") for c in calls[restore[0] :])
+
+
+@pytest.mark.parametrize("target_check", ["0", "3"])
+def test_ha_peer_never_restarts_old_code_on_a_newer_schema(ctl, target_check):
+    done = ctl["run"](
+        "upgrade", "--yes", "--skip-doctor", STRATUM_HA_NODE="node-b",
+        FAKE_CHECK="4", FAKE_TARGET_CHECK=target_check, FAKE_NEW_BROKEN="1",
+    )
+    assert done.returncode != 0 and "node is stopped" in done.stderr
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
+    calls = docker_calls(ctl)
+    assert sum("system_backup.py check-restore" in c for c in calls) == 2
+    assert not any("system_backup.py restore" in c for c in calls)
+    assert sum(c.startswith("compose up -d --wait") for c in calls) == int(target_check == "0")
 
 
 def test_upgrade_stops_before_changes_when_checks_fail(ctl):

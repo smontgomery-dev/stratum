@@ -93,6 +93,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Install verified Compose for the fleet preset
+        run: |
+          mkdir -p "$HOME/.docker/cli-plugins"
+          cd "$HOME/.docker/cli-plugins"
+          curl -fsSL --retry 3 https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-linux-x86_64 -o docker-compose
+          echo 'dba9d98e1ba5bfe11d88c99b9bd32fc4a0624a30fafe68eea34d61a3e42fd372  docker-compose' | sha256sum --check
+          chmod 755 docker-compose
+          docker compose version
       - name: Restore latest and fail an upgrade after migration
         run: bash tests/compose_recovery.sh ${{ matrix.preset }}
 

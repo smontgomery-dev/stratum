@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.28",
+    "date": "2026-12-17",
+    "id": "0b2516777bef",
+    "features": [],
+    "fixes": [
+      "Backup and restore tools follow the configured PostgreSQL host list and writer preference.",
+      "HA admin and status commands use the node service. A failed standby upgrade keeps incompatible code stopped on a newer shared schema.",
+      "A restore stops before replacing a shared database while a failover node holds its lease."
+    ]
+  },
+  {
     "version": "2026.12.17.27",
     "date": "2026-12-17",
     "id": "a3346643486d",

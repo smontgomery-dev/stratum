@@ -71,15 +71,15 @@ EOF
 admin() {
     name=${1:-admin}
     case $name in *[!A-Za-z0-9._@-]*|'') fail "Use letters, digits, dot, dash, underscore or @" ;; esac
-    docker compose exec api python db.py "$name" admin
+    docker compose exec "$(app_service)" python db.py "$name" admin
 }
 
 status() {
     docker compose ps
-    if docker compose exec -T api python update_check.py; then
+    if docker compose exec -T "$(app_service)" python update_check.py; then
         say "Healthy: migrations applied, database readable, key verified"
     else
-        fail "The health check failed. See: docker compose logs api"
+        fail "The health check failed. See: docker compose logs $(app_service)"
     fi
 }
 
@@ -213,7 +213,7 @@ tunnel_off() {
 reset_mfa() {
     name=${1:-}
     case $name in *[!A-Za-z0-9._@-]*|'') fail "Give the account name" ;; esac
-    docker compose exec -T api python db.py --reset-mfa "$name"
+    docker compose exec -T "$(app_service)" python db.py --reset-mfa "$name"
 }
 
 set_mfa() {
@@ -719,6 +719,9 @@ restore_cmd() {
     [ -z "$with_code" ] || say "The code goes back to $(git rev-parse --short "$commit") and is rebuilt."
     confirm RESTORE "Restore $name?"
 
+    if is_ha_node; then
+        say "Stop the peer before restoring. An active PostgreSQL lease blocks replacement."
+    fi
     step "Stopping Stratum (the database stays up)"
     stop_app
     step "Taking a safety backup of the current state"
@@ -802,6 +805,8 @@ upgrade() {
         say "Failover pair. On the first host, stop the node on the other host before continuing"
         say "(docker compose stop node). On the second host, the upgraded node keeps running."
         confirm UPGRADE "Continue?"
+        # Use this checkout's lease guard even if backup is an inactive profile.
+        docker compose build backup >&2 || fail "Could not prepare HA recovery"
     fi
 
     step "Recording the running images for rollback"
@@ -822,7 +827,7 @@ upgrade() {
         4) if is_ha_node; then
                restore_db=
                say "The shared database already runs a newer release: the other node was upgraded first."
-               say "A rollback on this host restores code and images only."
+               say "On failure this node will stay stopped until its release matches."
            else
                start_all || true
                fail "The database holds migrations this checkout does not have. Nothing was changed"
@@ -833,7 +838,7 @@ upgrade() {
     if [ -n "$full_verify" ] || ! uses_postgres; then
         step "Verifying the backup by restoring it into a throwaway database"
         if ! backup_verify "$name"; then
-            start_all || true
+            [ -z "$restore_db" ] || start_all || true
             fail "The backup did not verify. Nothing was changed"
         fi
     fi
@@ -841,10 +846,17 @@ upgrade() {
     changed=
     if [ "$target" != "$previous" ]; then
         step "Updating the code"
-        git merge --ff-only --quiet "$target" || { start_all || true; fail "Could not update the code. Nothing was changed"; }
+        git merge --ff-only --quiet "$target" || {
+            [ -z "$restore_db" ] || start_all || true
+            fail "Could not update the code. Nothing was changed"
+        }
         changed=1
     fi
     step "Building"
+    if [ -z "$restore_db" ]; then
+        sysbackup check-restore "$name" >/dev/null ||
+            rollback_upgrade "the target release does not match the shared database"
+    fi
     docker compose build || rollback_upgrade "the build failed"
     docker compose pull --ignore-buildable --quiet >/dev/null 2>&1 ||
         say "Could not pull newer base images. Continuing with the local ones"
@@ -874,11 +886,12 @@ rollback_upgrade() {
         say "The previous images are gone. Rebuilding them"
         docker compose build || fail "Could not rebuild the previous version. Stratum is stopped. Then: ./stratumctl restore $name"
     fi
-    if [ -n "$restore_db" ]; then
-        step "Restoring backup $name"
-        sysbackup restore "$name" ||
-            fail "Could not restore $name. Stratum is stopped. Restore it with: ./stratumctl restore $name"
+    if [ -z "$restore_db" ]; then
+        fail "This node is stopped. The peer database is newer than the old code. Retry the upgrade with the same release as the peer."
     fi
+    step "Restoring backup $name"
+    sysbackup restore "$name" ||
+        fail "Could not restore $name. Stratum is stopped. For HA, check both nodes are stopped before recovery. See: ./stratumctl backup list"
     step "Starting the previous version"
     if start_all && health; then
         rm -f .upgrade-images

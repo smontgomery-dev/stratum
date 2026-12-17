@@ -51,7 +51,9 @@ PostgreSQL time governs the 15-second lease. The supervisor checks it every two 
 
 Back up from node A with `./stratumctl backup schedule on` and check the result with `./stratumctl backup verify`. The backup holds the shared database, which includes the encrypted connector identity, and the key. Restore only with both nodes stopped, on node A with `./stratumctl restore NAME`, then start node B.
 
-To upgrade, stop the node on node B (`docker compose stop node`), run `./stratumctl upgrade` on node A, then run it on node B. Node A backs up first and rolls back the database, code and images if the new release fails. Node B sees that the shared database already has the new migrations and rolls back only its own code and images if needed.
+For a schema upgrade, stop node B (`docker compose stop node`), run `./stratumctl upgrade` on A, then run it on B using the same release. When the shared schema is already newer, B checks the candidate against it before startup. If the check or startup fails, leave B stopped and retry with A's release. Never restore the shared database to repair just B.
+
+PostgreSQL restores lock the lease table and refuse replacement while a node holds the lease. Stop **both** nodes, allow up to 15 seconds for a stale lease to expire and confirm the backup name before retrying. The guard also applies to automatic rollback. For a multi-host database, the backup tools use the host order, ports and `target_session_attrs=read-write` from the application URL. Mount any referenced TLS files in both services.
 
 Exercise failover on a staging pair by stopping the active node with `docker compose stop node`. Check /ready on the other node, sign in through the edge, confirm inventory and connector recovery, then restart the stopped node with `docker compose up -d --wait`. Test recovery before onboarding sites. Take both hosts offline for schema upgrades unless compatibility is verified, as described above. Apply one release to both nodes. Keep the fleet's polling settings in sync and check storage and backlog as described in [fleet sizing](fleet.md).
 

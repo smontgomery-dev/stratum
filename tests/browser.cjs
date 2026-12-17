@@ -184,7 +184,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#password',password);
     await page.click('#enter');
     await page.waitForSelector('#release-notes[open]');
-    assert.match(await page.innerText('#release-content'),/Features and improvements/);
+    const release=await page.evaluate(()=>stratumReleases[0]);
+    const notes=await page.innerText('#release-content');
+    assert.equal(notes.includes('Features and improvements'),release.features.length>0);
+    assert.equal(notes.includes('Bug fixes'),release.fixes.length>0);
+    assert.deepEqual(await page.locator('#release-content li').allTextContents(),[...release.features,...release.fixes]);
     await shot('whats-new');
     const receipt=page.waitForResponse(r=>r.url().endsWith('/account/release-seen') && r.status()===200);
     await page.click('#release-notes footer button');

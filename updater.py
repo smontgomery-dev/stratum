@@ -792,7 +792,17 @@ class Updater:
                     "--set",
                     "ON_ERROR_STOP=1",
                     "--command",
-                    "DROP SCHEMA public CASCADE; CREATE SCHEMA public;",
+                    (
+                        # Fence acquisition and schema replacement in the same
+                        # transaction. This also protects same-schema HA upgrades.
+                        "DO $$ BEGIN IF to_regclass('public.ha_lease') IS NOT NULL THEN "
+                        "LOCK TABLE public.ha_lease IN ACCESS EXCLUSIVE MODE NOWAIT; "
+                        "IF EXISTS (SELECT FROM public.ha_lease "
+                        "WHERE expires > EXTRACT(EPOCH FROM clock_timestamp())) THEN "
+                        "RAISE EXCEPTION 'Stop both HA nodes before restoring'; "
+                        "END IF; END IF; END $$; "
+                        "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+                    ),
                     "--file",
                     str(target / "database.sql"),
                 ],
@@ -1352,11 +1362,36 @@ def pg_env(url):
         "PGPASSWORD": urllib.parse.unquote(parts.password or ""),
         "PGDATABASE": urllib.parse.unquote(parts.path.lstrip("/")),
     }
-    for name, value in urllib.parse.parse_qsl(parts.query):
-        if name == "host":
-            values["PGHOST"] = value
-        elif name == "sslmode":
-            values["PGSSLMODE"] = value
+    query = urllib.parse.parse_qs(parts.query)
+    # SQLAlchemy accepts repeated host=server:port options. libpq environment
+    # variables take separate, positionally aligned host and port lists.
+    if "host" in query:
+        hosts, ports = [], []
+        for address in query["host"]:
+            for entry in address.split(","):
+                if entry.startswith("/"):  # Unix socket directory
+                    hosts.append(entry)
+                    ports.append("")
+                    continue
+                endpoint = urllib.parse.urlsplit("//" + entry)
+                if not endpoint.hostname or endpoint.username or endpoint.path:
+                    raise StepFailed("Invalid PostgreSQL host")
+                hosts.append(endpoint.hostname)
+                ports.append(str(endpoint.port or ""))
+        values["PGHOST"] = ",".join(hosts)
+        if any(ports):
+            values["PGPORT"] = ",".join(ports)
+    for name, variable in (
+        ("port", "PGPORT"),
+        ("sslmode", "PGSSLMODE"),
+        ("sslrootcert", "PGSSLROOTCERT"),
+        ("sslcert", "PGSSLCERT"),
+        ("sslkey", "PGSSLKEY"),
+        ("target_session_attrs", "PGTARGETSESSIONATTRS"),
+        ("connect_timeout", "PGCONNECT_TIMEOUT"),
+    ):
+        if name in query:
+            values[variable] = query[name][-1]
     env.update({k: v for k, v in values.items() if v})
     return env
 

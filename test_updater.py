@@ -347,6 +347,19 @@ def test_backups_are_pruned_and_secrets_redacted(install):
     assert env["PGDATABASE"] == "stratum" and env["PGSSLMODE"] == "require"
 
 
+def test_backup_tools_keep_postgres_host_port_pairs_and_writer_policy():
+    env = updater.pg_env(
+        "postgresql+psycopg://user:p%40ss@/stratum?host=a:5433&host=b&host=[::1]:5434"
+        "&target_session_attrs=read-write&sslmode=verify-full&connect_timeout=3"
+    )
+    assert env["PGHOST"] == "a,b,::1"
+    assert env["PGPORT"] == "5433,,5434"
+    assert env["PGTARGETSESSIONATTRS"] == "read-write"
+    assert env["PGSSLMODE"] == "verify-full"
+    assert env["PGCONNECT_TIMEOUT"] == "3"
+    assert env["PGPASSWORD"] == "p@ss"
+
+
 def test_api_queues_requests_for_platform_admins(client):
     import db
 
@@ -952,6 +965,18 @@ def test_postgres_system_backup_verifies_in_a_throwaway_database(tmp_path, monke
         assert manifest["database"] == "postgresql"
         assert manifest["tables"]["devices"] == 1 and manifest["tables"]["audit"] >= 1
         assert manifest["migrations"] == sorted(p.name for p in repo.glob("*.sql"))
+
+        # A live peer can keep writing even during a same-schema upgrade.
+        live = create_engine(url("live"))
+        with live.begin() as c:
+            c.execute(text("UPDATE ha_lease SET expires=4102444800 WHERE id=1"))
+            c.execute(text("CREATE TABLE peer_data (id int)"))
+        with pytest.raises(system_backup.StepFailed):
+            system_backup.restore(up, target)
+        with live.begin() as c:
+            assert c.execute(text("SELECT COUNT(*) FROM peer_data")).scalar() == 0
+            c.execute(text("UPDATE ha_lease SET expires=0 WHERE id=1"))
+        live.dispose()
 
         result = system_backup.verify(up, target, url("verify"))
         assert "key decrypts a stored credential" in result["checks"]

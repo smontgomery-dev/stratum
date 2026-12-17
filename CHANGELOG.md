@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.28 · 2026-12-17 · `0b2516777bef`
+
+### Bug fixes
+
+- Backup and restore tools follow the configured PostgreSQL host list and writer preference.
+- HA admin and status commands use the node service. A failed standby upgrade keeps incompatible code stopped on a newer shared schema.
+- A restore stops before replacing a shared database while a failover node holds its lease.
+
 ## 2026.12.17.27 · 2026-12-17 · `a3346643486d`
 
 ### Bug fixes
