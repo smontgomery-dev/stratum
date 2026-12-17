@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.11 · 2026-12-17 · `acff66178821`
+
+### Features and improvements
+
+- Windows connectors can receive syslog and SNMPv3 traps. The installer now explains how to remove the connector.
+
+### Bug fixes
+
+- Fresh installs avoid a database startup error. Failed updater startup and tunnel setup now report their actual state, and disabling the tunnel restores direct access.
+
 ## 2026.12.17.10 · 2026-12-17 · `28c22cba233c`
 
 ### Features and improvements

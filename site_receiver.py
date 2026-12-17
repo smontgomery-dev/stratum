@@ -71,6 +71,21 @@ def enabled() -> set[str]:
     return {p.strip().lower() for p in value.split(",") if p.strip().lower() in PORTS}
 
 
+def configured_ports() -> dict[str, int]:
+    """Listening ports from CONNECTOR_INTAKE_PORTS, for example "udp=514,tls=6514,snmp=162".
+
+    Docker maps the standard ports to the defaults above. A native host such as
+    the Windows service has no mapping, so it listens on the standard ports.
+    """
+    ports = {}
+    for item in os.getenv("CONNECTOR_INTAKE_PORTS", "").split(","):
+        kind, _, number = item.partition("=")
+        kind, number = kind.strip().lower(), number.strip()
+        if kind in PORTS and number.isdigit() and 0 < int(number) < 65536:
+            ports[kind] = int(number)
+    return ports
+
+
 def inside(address: str) -> bool:
     try:
         ip = ipaddress.ip_address(address)
@@ -250,7 +265,7 @@ class Intake:
         self, kinds: set[str] | None = None, host: str = "0.0.0.0", ports=None
     ):
         kinds = enabled() if kinds is None else kinds
-        ports = {**PORTS, **(ports or {})}
+        ports = {**PORTS, **configured_ports(), **(ports or {})}
         loop = asyncio.get_running_loop()
         gate = asyncio.Semaphore(MAX_CONNECTIONS)
         for kind in sorted(kinds):

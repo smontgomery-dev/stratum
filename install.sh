@@ -153,9 +153,6 @@ if [ -f .env ]; then
     if [ "$DATABASE" = external ] || [ "$DATABASE" = sqlite ]; then
         say "The database option was ignored. To move the data later, run: ./stratumctl move-database"
     fi
-    if [ -n "$UPDATER" ] && ! grep -q '^COMPOSE_PROFILES=.*updater' .env; then
-        ./stratumctl set-profile updater on
-    fi
     if [ -n "$HUB" ] && [ -z "$TUNNEL" ]; then
         ./stratumctl set-hub "$HUB"
     fi
@@ -200,7 +197,6 @@ else
 
     profiles=
     [ "$DATABASE" = postgres ] && profiles=postgres
-    [ -n "$UPDATER" ] && profiles=${profiles:+$profiles,}updater
     [ -n "$HUB" ] && [ -z "$TUNNEL" ] && profiles=${profiles:+$profiles,}connectors
     password=$(random_hex 24)
     old=$(umask); umask 077
@@ -240,6 +236,14 @@ step "Building and starting Stratum (the first build takes a few minutes)"
 docker compose up -d --build --wait --wait-timeout 300 ||
     fail "Stratum did not become healthy. See: cd $DIR && docker compose logs api"
 
+# The updater starts after the core services, so a failed updater build cannot
+# block Stratum itself. stratumctl leaves it off if it does not start.
+if [ -n "$UPDATER" ] && ! grep -q '^COMPOSE_PROFILES=.*updater' .env; then
+    step "Starting the in-app updater"
+    ./stratumctl set-profile updater on ||
+        say "Stratum is running without the updater. Try again later with: ./stratumctl set-profile updater on"
+fi
+
 if [ -n "$ADMIN" ]; then
     if docker compose exec -T api python -c "import db, sys; c = db.engine.connect(); sys.exit(0 if db.run(c, 'SELECT 1 FROM users LIMIT 1').first() else 1)" >/dev/null 2>&1; then
         say "An account already exists. To add or reset one, run: ./stratumctl admin NAME"
@@ -249,6 +253,12 @@ if [ -n "$ADMIN" ]; then
     else
         say "Create the first administrator with: cd $DIR && ./stratumctl admin"
     fi
+fi
+
+if [ -n "$TUNNEL" ]; then
+    step "Checking Cloudflare Tunnel"
+    ./stratumctl tunnel check ||
+        fail "Stratum runs on this machine, but Cloudflare Tunnel did not stay up. Fix the token, then run: cd $DIR && ./stratumctl set-tunnel $TUNNEL"
 fi
 
 step "Stratum is running"

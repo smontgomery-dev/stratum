@@ -16,6 +16,16 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–040 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on). Next free 041. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Combine deployment fixes and Windows connector intake
+
+- Branch `codex/release-candidate` · base `7c222c4` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Combine deployment fixes and Windows connector intake" -- CHANGELOG-AGENTS.md`).
+- API and data — Merge claude/deploy-test-fixes 6cbacce into the SSO merge. Claude entries retained, including Windows service upgrade checks. Installer, updater and tunnel fixes, Windows connector 0.4.0. SSO dependencies retained.
+- Feature — Windows connectors can receive syslog and SNMPv3 traps. The installer now explains how to remove the connector.
+- Fix — Fresh installs avoid a database startup error. Failed updater startup and tunnel setup now report their actual state, and disabling the tunnel restores direct access.
+- Migrations — None. 040 is SSO. Next free 041.
+- Checks — API imports with both pinned SSO packages. Full combined checks follow in the next handoff.
+- Next — Exercise both database engines, both browser scripts and deployment checks. Keep main and release tags unchanged.
+
 ## 2026-12-17 · Codex · Integrate Duo and Entra with the combined console
 
 - Branch `codex/release-candidate` · base `9154227` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Integrate Duo and Entra with the combined console" -- CHANGELOG-AGENTS.md`).
@@ -68,6 +78,30 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Tests: `node tests/browser.cjs` with Chrome passed. Visual check of the demo in Stratum dark, Navy & gold and the compact rail at 1440×900: all 22 menu items now fit (17 before). Python tests not run (CSS only).
 - **Next** — None outstanding for this change.
 - **Watch** — appearance.css nav rules are shared with the switch-face and sidebar branches; later sidebar edits should keep the 28 px row height.
+
+## 2026-12-17 · Claude · Windows connector checks after the upgrade, and on-device MSI results
+
+- Branch `claude/deploy-test-fixes` · base e996660 · tip is the commit adding this entry. Not merged to main.
+- API and data — None. Test harness only: `Installed.intake()` in windows/verify_install.py is skipped while the 0.1.0 release is installed and runs after the upgrade to this build.
+- Migrations — None.
+- Checks — Windows site connector workflow run 50041750978 on e996660: `verify` passed, including the paired service listening on UDP 514, TCP 6514 and UDP 162, both firewall rules present, and no rules left after uninstall. `upgrade` failed only because the new check ran before the upgrade, then (run 50042846155) because it ran while the harness's Save & connect was restarting the service; the check now runs after the upgrade and waits up to 30 s for the ports. On a real Windows 11 PC: MSI 0.4.0 built with CPython 3.12.10 x64, installed (status 0), both program-scoped firewall rules present on all profiles, FwDel returned 1 as expected on a first install, receiver bound 514/6514/162 with nothing failed, uninstall (status 0) removed both rules, the service and the folder. Not run: a paired MSI receiving syslog from a real switch.
+- Next — Re-run the Windows site connector workflow on this tip; both jobs should pass.
+- Watch — The Windows SNMP Trap service (SNMPTRAP) is Manual by default; if something starts it, it takes UDP 162 and the connector reports that listener as failed (documented in docs/windows-connector.md). Merging with `claude/sso-duo-entra`: only the generated CHANGELOG.md and releases.js conflict (both made release 2026.12.17.8); a merged image built and answered all 72 GET routes.
+
+## 2026-12-17 · Claude · Deployment test of the main install and site connectors, with fixes and Windows syslog intake
+
+- Branch `claude/deploy-test-fixes` · base `claude/integration-acl-unifi-face` (0c35777) · tip is the commit adding this entry. Not merged to main.
+- Fix — A new installation no longer logs a database error on its first start.
+- Fix — Turning on the in-app updater, by install option or ./stratumctl, now leaves it off if it cannot start, so Stratum keeps starting normally.
+- Fix — Publishing through Cloudflare Tunnel now reports a tunnel that keeps stopping, such as one with a wrong token, instead of saying it is published.
+- Fix — Turning Cloudflare Tunnel off restores sign-in on the local console and direct connections from remote sites.
+- Feature — The Windows site connector (0.4.0) receives syslog and SNMPv3 traps from site devices and opens their ports in Windows Firewall.
+- Feature — The site installer and the connectors guide show how to remove a site connector from its host.
+- API and data — None. No new routes or tables. `site_receiver.configured_ports()` reads `CONNECTOR_INTAKE_PORTS` (`udp=514,tls=6514,snmp=162`); unset under Docker, so container ports are unchanged. The Windows service sets `CONNECTOR_INTAKE`, `CONNECTOR_INTAKE_PORTS` and `CONNECTOR_STATE=<Site>\updates\intake` (the only folder the LocalService account may write). MSI 0.4.0 adds deferred LocalSystem `netsh advfirewall` custom actions (type 3170) that delete and re-add two program-scoped inbound rules on install, repair and upgrade, and delete them on removal. api.py, poll.py and connector_hub.py now run migrations before `events.setup`. stratumctl: `set-profile ... on` reverts COMPOSE_PROFILES if `up` fails; `set-tunnel` saves `BEFORE_TUNNEL_*` and `tunnel off` restores them; new `tunnel check` (used by set-tunnel and install.sh --tunnel). install.sh starts the updater after the core services.
+- Migrations — None. Next free 040 (claimed by `claude/sso-duo-entra`), so 041.
+- Checks — Real Docker 29 in the sandbox (the cloud sandbox has a working daemon now). Built the API and connector images from the real Dockerfiles (sandbox CA added only to a local python:3.12-slim base). `curl | sh` install.sh with bundled PostgreSQL and hub: all services healthy; admin via stratumctl; all 66 parameter-free GET routes answer without 5xx as admin on PostgreSQL and on a SQLite install. Paired a Linux connector by running the console's own install command: mutual TLS, release current. Syslog UDP and TLS from a device address on a lab bridge reached Monitor → Syslog with kinds classified; unknown senders logged and dropped; net-snmp `snmptrap` SNMPv3 authPriv SHA-256/AES reached the app as linkDown, wrong secret refused. Hub restart, installer re-run (.env byte-identical), stratumctl status, tunnel with a bad token, tunnel off, console Uninstall and `down -v` removal all exercised. Full pytest 584 passed, 3 skipped before the Windows change; test_syslog, test_deploy, test_site_install, test_tunnel, test_connectors pass after it. PyInstaller analysis of windows/site_service.py on Linux confirms events, site_receiver and snmp_trap are bundled. Not run here: the updater image (the sandbox cannot reach the Alpine package mirror), a real Cloudflare tunnel, Raspberry Pi/arm64, the MSI build itself (Windows only).
+- Next — Run the Windows site connector workflow on this branch and a real MSI install on a Windows host: firewall rules present after install and gone after uninstall; syslog and a trap from a device reach the console.
+- Watch — The SNMP trap user reaches a connector with its status report, every 40 exchanges (about a minute); traps in that window are refused (the console now says so). Compose builds api, worker, hub and changeguard as separate images from one Dockerfile; harmless with the build cache but three times the image tags. The connector's self-made syslog TLS certificate names the container ID, so devices must trust it by certificate, not hostname. `claude/sso-duo-entra` changes requirements.txt, Dockerfile and .dockerignore; this branch does not touch them.
 
 ## 2026-12-17 · Claude · Combine OS release tests, vendor-neutral ACLs, UniFi console API and the switch face redesign
 

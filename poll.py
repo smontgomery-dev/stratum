@@ -354,8 +354,8 @@ async def ai_worker():
 async def main():
     import unifi_actions  # Approved UniFi restarts and PoE power-cycles.
 
-    events.setup("worker")
     init()
+    events.setup("worker")
     events.emit("system.started")
     await asyncio.gather(
         alerts.worker(),

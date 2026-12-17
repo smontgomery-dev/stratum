@@ -2,8 +2,10 @@
 
 import os
 import secrets
+import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pywintypes
@@ -14,6 +16,7 @@ import win32netcon
 import win32security
 import win32service
 import win32serviceutil as scm
+from installer import FIREWALL, TITLE
 from site_service import SERVICE
 from site_status import STATES
 
@@ -161,6 +164,36 @@ def registered():
     return exe, sid_type
 
 
+def firewall_rules():
+    """Names of this product's inbound firewall rules that exist."""
+    found = []
+    for _, protocol, ports in FIREWALL:
+        rule = f"{TITLE} ({protocol} {ports})"
+        shown = subprocess.run(
+            ["netsh", "advfirewall", "firewall", "show", "rule", f"name={rule}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if shown.returncode == 0:
+            found.append(rule)
+    return found
+
+
+def in_use(kind, port):
+    """True when another process (the service) holds the port."""
+    probe = socket.socket(
+        socket.AF_INET, socket.SOCK_DGRAM if kind == "udp" else socket.SOCK_STREAM
+    )
+    try:
+        probe.bind(("0.0.0.0", port))
+    except OSError:
+        return True
+    finally:
+        probe.close()
+    return False
+
+
 def standard_user(settings):
     """Read the site folder as a fresh standard interactive user.
 
@@ -215,6 +248,7 @@ class Installed:
         exe, _ = registered()
         self.settings = exe.parent / "Site"
         self.source, self.host = source, host
+        self.upgraded = False
         assert not self.settings.exists()
         if PREVIOUS:
             # Pair with the earlier release's own code so its profile is genuine.
@@ -260,6 +294,7 @@ class Installed:
         print("Earlier release status readable by a standard user:", code is not None)
         before = (self.settings / "connection.json").read_bytes()
         install("i", MSI, "-upgrade")
+        self.upgraded = True
         exe, sid_type = registered()
         assert exe.parent / "Site" == self.settings
         assert sid_type == win32service.SERVICE_SID_TYPE_UNRESTRICTED, sid_type
@@ -270,6 +305,28 @@ class Installed:
             "Upgrade kept the profile, restored the service SID and restarted the service."
         )
         return True
+
+    def intake(self):
+        """The service receives syslog and traps, and the MSI opened the firewall."""
+        if PREVIOUS and not self.upgraded:
+            return  # The earlier release has no listeners; checked after the upgrade.
+        assert len(firewall_rules()) == len(FIREWALL), firewall_rules()
+        # A Save & connect just before this restarts the service; give it time.
+        wanted = (("udp", 514), ("tcp", 6514), ("udp", 162))
+        for _ in range(60):
+            free = [item for item in wanted if not in_use(*item)]
+            if not free:
+                break
+            time.sleep(0.5)
+        assert not free, free
+        with socket.create_connection(("127.0.0.1", 6514), timeout=5):
+            pass
+        assert (
+            self.settings / "updates" / "intake" / "syslog-tls" / "cert.pem"
+        ).is_file()
+        print(
+            "Service listens on UDP 514, TCP 6514 and UDP 162; firewall rules present."
+        )
 
     def poll(self):
         return None if site_menu.running() == win32service.SERVICE_RUNNING else 1
@@ -307,6 +364,7 @@ def main():
     finally:
         install("x")
     absent()
+    assert firewall_rules() == [], firewall_rules()
     print(
         "Windows service install, automatic startup setting, monitoring link, stop and uninstall passed."
     )

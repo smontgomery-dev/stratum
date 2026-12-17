@@ -175,6 +175,7 @@ if compose ps --status running --services 2>/dev/null | grep -qx connector; then
     say "Point device syslog (UDP 514 or TLS 6514) and SNMPv3 traps (UDP 162) at this host."
     say "In Stratum, Sites > Connectors shows it as Connected within a minute."
     say "Folder: $DIR    Logs: cd $DIR && docker compose -f compose.connector.yaml logs connector"
+    say "To remove it later, uninstall it in Stratum, then: cd $DIR && docker compose -f compose.connector.yaml down -v"
 else
     fail "The connector did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"
 fi

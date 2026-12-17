@@ -4,7 +4,7 @@ The x64 MSI is a **separate installation on a Windows computer at the remote sit
 
 ## Guided setup (recommended)
 
-Version 0.3.0 pairs with a setup code, so there are no certificate files to prepare. This needs a hub with [built-in certificates](connectors.md#one-line-site-install).
+Version 0.3.0 and later pair with a setup code, so there are no certificate files to prepare. This needs a hub with [built-in certificates](connectors.md#one-line-site-install).
 
 1. In Stratum, open **Sites → Connectors** for the site, enter a connector name and choose **Create pairing code**. Pick the **Windows app** tab and choose **Copy setup code**. It holds the hub address and a one-time code, and works for one hour.
 2. Run the MSI on the site computer: **Welcome**, then **Install**. On the last page keep **Open the guided setup now** ticked and choose **Finish**. Approve administrator access.
@@ -46,6 +46,7 @@ The tray checks Windows service state and reads a single status word. It does no
 3. Configure DNS and your central firewall. For `stratum.mydomain.com`, the selected hostname on 443 must reach the **connector hub** with TLS intact. If that name already fronts the web dashboard, use a different name such as `connector.mydomain.com`, with SNI passthrough or a separate address. Point that name at the external listener and forward to the hub on 8443. A dashboard URL alone cannot accept site connections.
 4. Prepare the [certificate folder](connectors.md#1-prepare-the-installation) for this specific site. It must contain `ca.pem` for the hub CA, `cert.pem` for the client certificate chain and `key.pem` for its matching private key. The unattended service requires an unencrypted PEM key protected by file permissions. Include `devices.pem` for private device HTTPS trust and `known_hosts` for verified fixed SSH reads if needed. For [remote ChangeGuard](changeguard.md#remote-sites), install the updated MSI and include the separate grant file, host keys and pinned public key before saving. Protect the original folder. Never copy central server keys or another connector's key.
 5. Allow the site host outbound DNS, TCP 443 to the hub and the approved management protocols to its local devices. A firewall rule opening inbound TCP 443 at the site is unnecessary.
+6. From MSI 0.4.0 the connector also receives [syslog and SNMPv3 traps](syslog.md) from the site's devices on UDP 514, TCP 6514 (syslog over TLS) and UDP 162. The installer adds inbound Windows Firewall rules for those ports, limited to the connector program, and removes them on uninstall. The connector still drops anything from outside the site's management networks. If another program already uses one of the ports, such as the Windows **SNMP Trap** service on UDP 162, that listener is reported as failed on the Syslog page and the others keep working. The syslog TLS certificate is kept in `Site\updates\intake\syslog-tls`.
 
 ## Connect
 

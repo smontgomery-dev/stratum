@@ -95,6 +95,17 @@ A native site host can install `requirements-connector.txt` and run `python conn
 
 ![Pairing status in the Sites dialog](connector.png)
 
+## Remove a site connector
+
+In Stratum, open **Sites > Connectors** and choose **Uninstall** for the connector. It finishes its current work, confirms, and its pairing is revoked. It then stays idle and reports that it was uninstalled. On a Docker or Raspberry Pi site host, remove it with:
+
+```sh
+cd /opt/stratum-site
+docker compose -f compose.connector.yaml down -v
+```
+
+`down -v` also deletes the volume with downloaded connector updates. Delete the folder afterwards if you no longer need its certificates and settings. A Windows site is removed through **Installed apps** (see [windows-connector.md](windows-connector.md)).
+
 ## Redundant connectors at one site
 
 Install two connectors at the same site on **separate machines**, for example two Windows hosts, two Docker hosts or one of each. Each machine needs its own client certificate and key and its own pairing code. Both dial the same hub on outbound TCP 443. Nothing at the site listens, and the two hosts never talk to each other. Migration 013 adds the failover mode, the preferred connector and per-connector delivery counts.

@@ -29,6 +29,7 @@ SNMPv3 details: keys are localized from the secrets with each device's engine ID
 ## Setting up a site
 
 1. Install or reinstall the site connector from **Sites → Connectors** (connectors installed before this release need the reinstall to get the listeners). `install.sh` publishes UDP 514, TCP 6514 and UDP 162 on the connector host when they are free; a busy port is left unpublished and the script says so. The values are `INTAKE_UDP_PUBLISH`, `INTAKE_TLS_PUBLISH` and `INTAKE_SNMP_PUBLISH` in the site's `.env`.
+   The Windows connector (MSI 0.4.0 and later) listens on UDP 514, TCP 6514 and UDP 162 directly and opens them in Windows Firewall during install. Earlier MSI versions have no listeners; upgrade them.
 2. Enroll the devices in Stratum (syslog is matched by the device's management address). Set each device's logging source interface to that address.
 3. Point devices at the connector host. Examples are on the Syslog page under **Example device configuration**; the switch setup wizard generates them per platform. Use severity informational so link and adjacency changes are included.
 4. For traps, set the SNMPv3 user for the site in Stratum with the same secrets as the switches.

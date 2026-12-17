@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.11",
+    "date": "2026-12-17",
+    "id": "acff66178821",
+    "features": [
+      "Windows connectors can receive syslog and SNMPv3 traps. The installer now explains how to remove the connector."
+    ],
+    "fixes": [
+      "Fresh installs avoid a database startup error. Failed updater startup and tunnel setup now report their actual state, and disabling the tunnel restores direct access."
+    ]
+  },
+  {
     "version": "2026.12.17.10",
     "date": "2026-12-17",
     "id": "28c22cba233c",

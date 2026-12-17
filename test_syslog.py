@@ -584,3 +584,23 @@ def test_snmp_credentials_delivery(client):
         "SNMPv3 trap user removed",
         "SNMPv3 trap user set",
     ]
+
+
+def test_native_hosts_listen_on_configured_ports(tmp_path, monkeypatch):
+    """The Windows service has no port mapping; it sets the standard ports."""
+    monkeypatch.setenv(
+        "CONNECTOR_INTAKE_PORTS", "udp=514, tls=6514,snmp=162,bad=1,tcp=x"
+    )
+    assert site_receiver.configured_ports() == {"udp": 514, "tls": 6514, "snmp": 162}
+    port = free_port()
+    monkeypatch.setenv("CONNECTOR_INTAKE_PORTS", f"udp={port}")
+
+    async def run():
+        box = site_receiver.Intake(tmp_path, accept=lambda address: True)
+        await box.start({"udp"}, host="127.0.0.1")
+        try:
+            return dict(box.listening)
+        finally:
+            box.close()
+
+    assert asyncio.run(run()) == {"udp": port}

@@ -71,16 +71,23 @@ set_profile() {
     case $state in on|off) ;; *) fail "Say on or off" ;; esac
     current=$(env_get COMPOSE_PROFILES)
     rest=$(printf '%s' "$current" | tr ',' '\n' | grep -vx "$name" | grep -v '^$' | paste -sd, - || true)
+    service=$name; [ "$name" = connectors ] && service=hub; [ "$name" = tunnel ] && service=cloudflared
     if [ "$state" = on ]; then
         rest=${rest:+$rest,}$name
         [ -n "$(env_get STRATUM_DIR)" ] || env_set STRATUM_DIR "$(pwd)"
     else
-        service=$name; [ "$name" = connectors ] && service=hub; [ "$name" = tunnel ] && service=cloudflared
         docker compose stop "$service" >/dev/null 2>&1 || true
     fi
     env_set COMPOSE_PROFILES "$rest"
     say "COMPOSE_PROFILES=$rest"
-    docker compose up -d --build --wait --wait-timeout 300
+    if ! docker compose up -d --build --wait --wait-timeout 300; then
+        [ "$state" = on ] || fail "Stratum did not become healthy. See: docker compose logs"
+        # Leave the profile off so the next "docker compose up" or install.sh
+        # does not keep failing on a service that could not start.
+        docker compose stop "$service" >/dev/null 2>&1 || true
+        env_set COMPOSE_PROFILES "$current"
+        fail "Could not start $service, so $name stays off (COMPOSE_PROFILES=$current). See the output above"
+    fi
 }
 
 set_hub() {
@@ -120,6 +127,12 @@ set_tunnel() {
     token=${token##* }
     case $token in ''|*[!A-Za-z0-9+/=_.-]*) fail "That does not look like a tunnel token" ;; esac
     env_set CLOUDFLARE_TUNNEL_TOKEN "'$token'"
+    if [ "$(env_get CONNECTOR_TUNNEL)" != 1 ]; then
+        # "tunnel off" puts these back.
+        env_set BEFORE_TUNNEL_PUBLIC_URL "$(env_get STRATUM_PUBLIC_URL)"
+        env_set BEFORE_TUNNEL_CONNECTOR_HOST "$(env_get CONNECTOR_HOST)"
+        env_set BEFORE_TUNNEL_CONNECTOR_BIND "$(env_get CONNECTOR_BIND)"
+    fi
     env_set STRATUM_PUBLIC_URL "https://$host"
     env_set CONNECTOR_HOST "$host"
     env_set CONNECTOR_TUNNEL 1
@@ -129,17 +142,54 @@ set_tunnel() {
     case ",$profiles," in *,tunnel,*) ;; *) env_set COMPOSE_PROFILES "${profiles:+$profiles,}tunnel" ;; esac
     if [ -n "$start" ]; then
         docker compose up -d --build --wait --wait-timeout 300
-        say "Stratum is published at https://$host. Remote sites connect to $host as well."
+        tunnel_check
     fi
+}
+
+# cloudflared has no health check, so "up --wait" passes even while a bad token
+# makes it exit and restart. Watch it until it registers with Cloudflare.
+tunnel_check() {
+    host=$(env_get STRATUM_PUBLIC_URL)
+    id=$(docker compose ps -q cloudflared 2>/dev/null || true)
+    [ -n "$id" ] || fail "Cloudflare Tunnel is not running. See: docker compose logs cloudflared"
+    tries=0
+    while [ $tries -lt 30 ]; do
+        state=$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$id" 2>/dev/null || echo "false 0")
+        if [ "$state" != "true 0" ]; then
+            docker compose logs --tail 5 cloudflared >&2 || true
+            fail "Cloudflare Tunnel keeps stopping. Check the token, then run: ./stratumctl set-tunnel ${host#https://}"
+        fi
+        if docker logs "$id" 2>&1 | grep -q "Registered tunnel connection"; then
+            say "Stratum is published at $host. Remote sites connect to ${host#https://} as well."
+            return 0
+        fi
+        tries=$((tries + 1)); sleep 1
+    done
+    say "Cloudflare Tunnel is running but has not connected to Cloudflare yet."
+    say "Check outbound access to Cloudflare, then: docker compose logs cloudflared"
 }
 
 tunnel_off() {
     docker compose stop cloudflared >/dev/null 2>&1 || true
     profiles=$(env_get COMPOSE_PROFILES)
     env_set COMPOSE_PROFILES "$(printf '%s' "$profiles" | tr ',' '\n' | grep -vx tunnel | grep -v '^$' | paste -sd, - || true)"
+    if [ "$(env_get CONNECTOR_TUNNEL)" = 1 ]; then
+        # Back to the settings from before set-tunnel. Otherwise the console keeps
+        # HTTPS-only cookies (no sign-in over plain HTTP) and the hub stays on loopback.
+        env_set STRATUM_PUBLIC_URL "$(env_get BEFORE_TUNNEL_PUBLIC_URL)"
+        env_set CONNECTOR_HOST "$(env_get BEFORE_TUNNEL_CONNECTOR_HOST)"
+        env_set CONNECTOR_BIND "$(env_get BEFORE_TUNNEL_CONNECTOR_BIND)"
+    fi
     env_set CONNECTOR_TUNNEL 0
     say "Cloudflare Tunnel is off. The token stays in .env; remove it there if you no longer need it."
     docker compose up -d --wait --wait-timeout 300
+    public=$(env_get STRATUM_PUBLIC_URL)
+    say "Console: ${public:-http://127.0.0.1:$(env_get STRATUM_PORT | grep . || echo 8000)}"
+    hub=$(env_get CONNECTOR_HOST)
+    case ",$(env_get COMPOSE_PROFILES)," in
+        *,connectors,*) [ -n "$hub" ] && say "Remote sites connect directly to $hub on TCP 443." ;;
+    esac
+    say "Sites installed for the tunnel cannot connect now. Run ./stratumctl set-hub ADDRESS, then reinstall them from Sites > Connectors."
 }
 
 reset_mfa() {
@@ -240,7 +290,7 @@ case ${1:-help} in
     set-profile) shift; set_profile "$@" ;;
     set-hub) shift; set_hub "$@" ;;
     set-tunnel) shift; set_tunnel "$@" ;;
-    tunnel) [ "${2:-}" = off ] || fail "Use: ./stratumctl tunnel off"; tunnel_off ;;
+    tunnel) case ${2:-} in off) tunnel_off ;; check) tunnel_check ;; *) fail "Use: ./stratumctl tunnel off" ;; esac ;;
     reset-mfa) shift; reset_mfa "$@" ;;
     set-mfa) shift; set_mfa "$@" ;;
     set-sso) shift; set_sso "$@" ;;

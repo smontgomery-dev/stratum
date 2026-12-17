@@ -503,8 +503,8 @@ def record_certificate(folder):
 
 
 async def main():
-    events.setup("hub")
     db.init()
+    events.setup("hub")
     events.emit("system.started", transport="tunnel" if tunnel_enabled() else "mtls")
     folder = os.getenv("CONNECTOR_TLS", "connector-secrets/hub")
     enrollment = connector_pki.automatic(folder)
