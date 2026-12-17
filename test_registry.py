@@ -29,6 +29,7 @@ def test_connector_copies_match_registry():
         for p in platforms.REGISTRY.values()
         if p.has(platforms.BACKUP) and p.release
     }
+    # Release patterns live only in config_reader.RELEASES; the registry reads them.
     assert config_reader.RELEASES == backups
     assert set(config_reader.CLI) == {
         p

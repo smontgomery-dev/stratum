@@ -12,9 +12,9 @@ Shared code (API routes, the poll loop, wizards, the console) asks the registry 
 
 1. Write a `Monitor` (below) and add it to `drivers.DRIVERS`. Use sanitized fixtures and `httpx.MockTransport`; never a production device.
 2. Add a `Platform` to `platforms.REGISTRY` with only the capabilities you implemented. Registry order is the order discovery scans try platforms.
-3. If backups are supported, add the fixed read to `config_reader.read` and its release to `config_reader.RELEASES` (and to `CLI` if the backup is CLI text).
+3. If backups are supported, add the fixed read to `config_reader.read` and its qualified release to `config_reader.RELEASES` (and to `CLI` if the backup is CLI text). The registry reads release patterns from there, so widening a release is a one-place change.
 4. For ACLs, add a parser and a renderer to `acl.py` under the dialect named in the registry, plus a fixture in `tests/fixtures/acl/` and a round-trip test in `test_acl.py`.
-5. Regenerate `platforms.js` and the matrix below (`python platforms.py --js > platforms.js`, `python platforms.py --matrix`). `test_platforms.py` fails until both are in step.
+5. Regenerate `platforms.js` and the matrix below (`python platforms.py --js > platforms.js`, `python platforms.py --matrix`). `test_registry.py` fails until both are in step.
 6. Append a numbered migration if the database's platform lookup table needs the new id (see migration 003).
 
 ## The monitoring contract
@@ -38,7 +38,7 @@ class Monitor(Protocol):
 
 Rules: read only, fixed commands or API paths, no arbitrary CLI, no raw device output in logs or samples, unknown values stay `None` rather than guessed. `poll.record` pops each `_` key (encrypting the ones it keeps) before the sample is stored, so a new private table needs a matching `pop` there.
 
-Site connectors run `drivers.py`, `config_reader.py`, `routing.py` and `wireless.py` from signed over-the-air releases with a fixed module list (`connector_runtime.MODULES`). Those modules must not import the registry or other new modules; `test_platforms.py` checks the copies they keep (release patterns, controller ids, scan ports) against the registry instead.
+Site connectors run `drivers.py`, `config_reader.py`, `routing.py` and `wireless.py` from signed over-the-air releases with a fixed module list (`connector_runtime.MODULES`). Those modules must not import the registry or other new modules; `test_registry.py` checks the copies they keep (controller ids, scan ports, CLI backup list) against the registry instead; release patterns are read by the registry from `config_reader.RELEASES`.
 
 ## Capability matrix
 

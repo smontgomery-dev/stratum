@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+
+import config_reader
 
 # Capabilities. A capability is listed only when Stratum has code for it on that
 # platform; a field that a poll could not read is still reported as unavailable.
@@ -66,7 +68,8 @@ class Platform:
     config: str
     # The ACL dialect used to read backups and render plans (keys of acl.PARSERS).
     acl: str | None
-    # Qualified release pattern for backups and fixed reads (None: not version gated).
+    # Qualified release pattern for backups, filled from config_reader.RELEASES (the
+    # copy site connectors run) so release widening happens in one place.
     release: str | None
     # Management port used by discovery scans and connection checks.
     port: int | None
@@ -100,7 +103,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "cli",
             "nxos",
-            r"10\.3\b",
+            None,
             443,
             _caps(*_SWITCH, ROUTING, DISCOVERY, CHANGEGUARD, PORT_SECURITY),
             ("ipv4", "ipv6", "mac"),
@@ -116,7 +119,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "cli",
             "eos",
-            r"4\.3[0-5]\.",
+            None,
             443,
             _caps(*_SWITCH, ROUTING, DISCOVERY),
             ("ipv4", "ipv6", "mac"),
@@ -132,7 +135,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "json",
             "iosxe",
-            r"17\.12\b",
+            None,
             443,
             _caps(*_SWITCH, ROUTING, DISCOVERY, CHANGEGUARD, PORT_SECURITY),
             ("ipv4", "ipv6", "mac"),
@@ -148,7 +151,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "json",
             "sonic",
-            r"(?:SONiC[.-])?202405",
+            None,
             443,
             _caps(*_SWITCH, ROUTING, DISCOVERY),
             ("ipv4", "ipv6"),
@@ -164,7 +167,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "cli",
             "ios",
-            r"15\.2\b",
+            None,
             22,
             _caps(*_SWITCH, ROUTING),
             ("ipv4", "ipv6", "mac"),
@@ -180,7 +183,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "json",
             "junos",
-            r"(?:2[1-4])\.[1-4]",
+            None,
             3443,
             _caps(*_SWITCH, DISCOVERY),
             ("ipv4", "ipv6", "mac"),
@@ -196,7 +199,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "json",
             "os10",
-            r"10\.5\.",
+            None,
             443,
             _caps(*_SWITCH, DISCOVERY),
             ("ipv4", "ipv6", "mac"),
@@ -212,7 +215,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "cli",
             "aoscx",
-            r"^(?:[A-Z]{2}\.)?10\.(?:0[89]|1[0-6])\.",
+            None,
             443,
             _caps(*_SWITCH, DISCOVERY),
             ("ipv4", "ipv6", "mac"),
@@ -228,7 +231,7 @@ REGISTRY: dict[str, Platform] = {
             "switch",
             "cli",
             "aoss",
-            r"^[A-Z]{2}\.16\.(?:0[89]|1[01])\.",
+            None,
             443,
             _caps(*_SWITCH, DISCOVERY),
             ("ipv4", "ipv6"),
@@ -244,7 +247,7 @@ REGISTRY: dict[str, Platform] = {
             "controller",
             "json",
             None,
-            r"17\.12\b",
+            None,
             443,
             _caps(POLL, BACKUP, WIRELESS, WIRELESS_PLAN),
             label="Catalyst 9800",
@@ -305,6 +308,10 @@ REGISTRY: dict[str, Platform] = {
             api="UniFi Network API",
         ),
     )
+}
+
+REGISTRY = {
+    k: replace(p, release=config_reader.RELEASES.get(k)) for k, p in REGISTRY.items()
 }
 
 # Registry order is the order discovery scans try identity reads.
