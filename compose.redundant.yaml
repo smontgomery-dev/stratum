@@ -32,6 +32,7 @@ services:
       HA_REST: ${HA_REST:?Missing Patroni credential}
       HA_REPL: ${HA_REPL:?Missing replication credential}
       HA_DATABASE: ${HA_DATABASE:?Missing database credential}
+      HA_REPLICAS: ${HA_REPLICAS:-2}
     volumes: ["pg:/var/lib/postgresql/data", "./cluster-ca.pem:/cluster-ca.pem:ro"]
     stop_grace_period: 45s
     healthcheck:
@@ -49,12 +50,12 @@ services:
     cap_add: [NET_BIND_SERVICE, SETUID, SETGID]
   floating:
     <<: *service
-    profiles: [pair]
+    profiles: [vip]
     command: ["python", "/opt/ha_runtime.py", "vip"]
     cap_add: [NET_ADMIN, NET_RAW]
     environment:
       <<: *common
-      HA_VIP: ${HA_VIP:?Missing floating address}
+      HA_VIP: ${HA_VIP:-}
       HA_VRID: ${HA_VRID:?Missing VRRP ID}
   node:
     extends: {file: compose.ha.yaml, service: node}
@@ -62,7 +63,7 @@ services:
     depends_on:
       database: {condition: service_healthy}
     environment:
-      STRATUM_DB_REPLICAS: "2"
+      STRATUM_DB_REPLICAS: ${HA_REPLICAS:-2}
     volumes: ["./cluster-ca.pem:/cluster-ca.pem:ro"]
   backup:
     extends: {file: compose.ha.yaml, service: backup}

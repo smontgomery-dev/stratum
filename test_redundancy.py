@@ -51,8 +51,46 @@ def test_plan_admin_only(client):
     assert client.post(path, json=DATA).status_code == 403
     login("admin")
     assert client.post(path, json=DATA).json() == DATA
+    routed = {
+        "nodes": "10.10.0.1,10.20.0.1,10.30.0.1",
+        "host": DATA["host"],
+        "networks": DATA["networks"],
+    }
+    assert client.post(path, json=routed).json()["vip"] == ""
     assert client.post(path, json={**DATA, "vip": "10.80.0.12/24"}).status_code == 422
     assert client.post(path, json={**DATA, "extra": "x"}).status_code == 422
+
+
+def test_routed_witness_has_no_database_or_app_credentials(tmp_path):
+    folder = tmp_path / "routed"
+    config = redundancy.plan(
+        **{**DATA, "vip": "", "nodes": "10.10.0.1,10.20.0.1,10.30.0.1"}
+    )
+    redundancy.generate(folder, config)
+
+    def read(label):
+        return dict(
+            line.split("=", 1)
+            for line in (folder / label / ".env").read_text().splitlines()
+        )
+
+    a, b, c = map(read, "abc")
+    assert a["DATABASE_URL"] == b["DATABASE_URL"]
+    assert a["COMPOSE_PROFILES"] == "pair"
+    assert "10.30.0.1" not in a["DATABASE_URL"]
+    assert a["HA_REPLICAS"] == "1"
+    assert c["COMPOSE_FILE"] == "compose.witness.yaml"
+    assert (
+        not {
+            "STRATUM_KEY",
+            "DATABASE_URL",
+            "HA_SUPER",
+            "HA_DATABASE",
+            "HA_REPL",
+            "HA_REST",
+        }
+        & c.keys()
+    )
 
 
 def test_bundle_identity_and_separation(tmp_path):

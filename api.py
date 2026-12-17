@@ -1884,7 +1884,7 @@ def revoke(user: ScopedUser, username: str):
 
 class HAPlan(BaseModel, extra="forbid"):
     nodes: str = Field(max_length=80)
-    vip: str = Field(max_length=32)
+    vip: str = Field(default="", max_length=32)
     host: str = Field(max_length=253)
     networks: str = Field(max_length=1400)
     vrid: int = Field(default=51, ge=1, le=255)

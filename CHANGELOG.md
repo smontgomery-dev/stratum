@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.32 · 2026-12-17 · `eb4ee0b79c67`
+
+### Features and improvements
+
+- Set up high availability across routed networks with two Docker hosts and a small voting VM. No floating address is required.
+
 ## 2026.12.17.31 · 2026-12-17 · `f109dc1a49d5`
 
 ### Features and improvements

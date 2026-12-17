@@ -202,6 +202,17 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('empty');
     await page.click('nav [data-page=settings]');
     await page.click('[data-settings-tab=ha]');
+    assert(await page.isHidden('#ha-lan'));
+    for(const [k,v] of Object.entries({a:'10.80.0.11',b:'10.81.0.12',c:'10.82.0.13',host:'hub.example.net',networks:'192.0.2.0/24'}))
+      await page.fill('#ha-setup [name='+k+']',v);
+    await shot('ha-routed');
+    await page.click('#ha-inputs .primary');
+    await page.waitForSelector('#ha-edit');
+    const routed=await page.innerText('#ha-review');
+    assert.match(routed,/Quorum witness only/);
+    assert.doesNotMatch(routed,/--vip|--vrid/);
+    await page.click('#ha-edit');
+    await page.selectOption('#ha-setup [name=mode]','vip');
     for(const [k,v] of Object.entries({a:'10.80.0.11',b:'10.80.0.12',c:'10.80.0.13',vip:'10.80.0.11/24',host:'hub.example.net',networks:'192.0.2.0/24'}))
       await page.fill('#ha-setup [name='+k+']',v);
     await page.check('#ha-setup [name=confirmed]');

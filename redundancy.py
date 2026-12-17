@@ -15,20 +15,26 @@ from ha_setup import private_ip
 def plan(nodes, vip, host, networks, vrid=51):
     try:
         ips = [private_ip(x.strip()) for x in nodes.split(",")]
-        address = ipaddress.IPv4Interface(vip)
-        private_ip(str(address.ip))
+        address = ipaddress.IPv4Interface(vip) if vip else None
+        if address:
+            private_ip(str(address.ip))
         ranges = [ipaddress.IPv4Network(x.strip()) for x in networks.split(",")]
     except (ValueError, argparse.ArgumentTypeError) as exc:
         raise ValueError(
             "Enter private host addresses, a floating IP with prefix and valid management CIDRs."
         ) from exc
-    if len(ips) != 3 or len(set(ips + [str(address.ip)])) != 4:
+    if len(ips) != 3 or len(set(ips)) != 3:
+        raise ValueError("Use three distinct private host addresses.")
+    if address and str(address.ip) in ips:
         raise ValueError("Use three distinct hosts and an unused floating IP.")
-    if not 8 <= address.network.prefixlen <= 29 or any(
-        ipaddress.IPv4Address(ip) not in address.network
-        or ipaddress.IPv4Address(ip)
-        in (address.network.network_address, address.network.broadcast_address)
-        for ip in ips + [str(address.ip)]
+    if address and (
+        not 8 <= address.network.prefixlen <= 29
+        or any(
+            ipaddress.IPv4Address(ip) not in address.network
+            or ipaddress.IPv4Address(ip)
+            in (address.network.network_address, address.network.broadcast_address)
+            for ip in ips + [str(address.ip)]
+        )
     ):
         raise ValueError("All four addresses must be usable on the same subnet.")
     if not 1 <= vrid <= 255:
@@ -50,7 +56,7 @@ def plan(nodes, vip, host, networks, vrid=51):
         )
     return {
         "nodes": ",".join(ips),
-        "vip": str(address),
+        "vip": str(address) if address else "",
         "host": host,
         "networks": ",".join(map(str, ranges)),
         "vrid": vrid,
@@ -96,7 +102,8 @@ def generate(folder, config):
     ips = config["nodes"].split(",")
     key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
     password = secrets.token_hex(32)
-    hosts = "&".join(f"host={ip}:5432" for ip in ips)
+    routed = not config["vip"]
+    hosts = "&".join(f"host={ip}:5432" for ip in (ips[:2] if routed else ips))
     url = (
         f"postgresql+psycopg://stratum:{password}@/stratum?{hosts}"
         "&target_session_attrs=read-write&connect_timeout=2&sslmode=verify-full&sslrootcert=/cluster-ca.pem"
@@ -109,6 +116,7 @@ def generate(folder, config):
         "HA_NODE_B": ips[1],
         "HA_VIP": config["vip"],
         "HA_VRID": config["vrid"],
+        "HA_REPLICAS": 1 if routed else 2,
         "HA_CLUSTER": secrets.token_hex(12),
         "HA_SUPER": secrets.token_hex(32),
         "HA_REPL": secrets.token_hex(32),
@@ -132,11 +140,29 @@ def generate(folder, config):
                     ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption()
                 )
             ),
-            COMPOSE_PROFILES="pair" if i < 2 else "",
+            COMPOSE_PROFILES=("pair" if routed else "pair,vip") if i < 2 else "",
             STRATUM_KEY=key if i < 2 else "disabled",
             DATABASE_URL=url if i < 2 else "disabled",
         )
+        if i == 2 and routed:
+            # A vote only. No application key, PG passwords or database URL.
+            data = {
+                k: data[k]
+                for k in (
+                    "HA_BIND",
+                    "HA_MEMBERS",
+                    "HA_CLUSTER",
+                    "HA_CERT",
+                    "HA_KEY",
+                    "STRATUM_HA_NODE",
+                )
+            }
+            data.update(
+                COMPOSE_FILE="compose.witness.yaml",
+                COMPOSE_PROJECT_NAME="stratum-witness",
+            )
         (bundle / "cluster-ca.pem").write_bytes(pem)
+        (bundle / "cluster-ca.pem").chmod(0o644)
         with os.fdopen(
             os.open(bundle / ".env", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
             "w",
@@ -149,8 +175,9 @@ def generate(folder, config):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("nodes", "vip", "host", "networks"):
+    for arg in ("nodes", "host", "networks"):
         parser.add_argument("--" + arg, required=True)
+    parser.add_argument("--vip", default="")
     parser.add_argument("--vrid", type=int, default=51)
     try:
         generate(Path("ha-secrets"), plan(**vars(parser.parse_args())))

@@ -1,8 +1,48 @@
 # High availability with Docker Compose
 
-## Redundant database and floating edge
+## Routed networks with two servers and a small witness
 
-For **new installations** select **Settings → HA setup** in the platform organization. The [single-edge preset](#fresh-installation) below remains available for application-only failover. Both workflows leave device writes off.
+Choose **Settings → HA setup → Routed networks** in the platform organization. The wizard checks addresses and generates a downloadable checklist. Use three independent Linux Docker Engine hosts, Compose 2.40+, persistent local disks, synchronized clocks and trusted private routed links or a VPN. Keep the witness outside the failure domain of either server. No shared subnet, floating IP, BGP or VRRP is needed.
+
+| Machine | Services | Example private address |
+|---|---|---|
+| A | Stratum, HAProxy, PostgreSQL with Patroni, etcd | 10.71.1.11 |
+| B | Same as A, sized for the full workload | 10.71.2.12 |
+| C | Small VM with one etcd vote, no SQL data or application key | 10.71.3.13 |
+
+### Install the routed pair
+
+1. Use fresh checkouts of the same release. Existing installations need a staged migration with their original database, vault key and connector identity. Do not overwrite an existing .env or point an empty deployment at existing sites.
+2. Run the generated command **once** on a trusted Docker machine.
+
+   ```sh
+   ./stratumctl ha-init --nodes 10.71.1.11,10.71.2.12,10.71.3.13 --host hub.example.net --networks 10.40.0.0/16
+   ```
+
+3. Securely transfer `.env` (mode 0600) and `cluster-ca.pem` from each `ha-secrets/a`, `b` or `c` folder to its matching checkout. Back up the original bundles encrypted offline. The internal certificates last five years. Schedule a coordinated replacement before expiry. Do not share Compose config output.
+4. Start C, then start A and B in parallel with the same command on each machine.
+
+   ```sh
+   ./stratumctl ha-start
+   ```
+
+5. On A, run `./stratumctl admin`. Check **Settings → Cluster** for one active app, one standby and one streaming replica. Verify the witness with `docker compose ps` on C. Test both proxies and a site connection before changing production DNS.
+
+### Two routed endpoints
+
+- Publish **both A and B** as A records for the connector hostname. Use the addresses reachable from the sites, with TCP 443 forwarded unchanged. Never publish C. Both proxies forward to whichever app holds the lease. The direct connector tries additional resolved addresses on failed connection or transport handshakes. Certificate verification still checks the shared name and fails closed on an invalid certificate. Update existing connectors to pick up the retry behavior.
+- Use a TLS frontend on each console path to private HTTP port 8080. Set the same `STRATUM_PUBLIC_URL` and trusted proxy settings on both application hosts. Use health-checked DNS or an existing redundant frontend for browsers. Probe `/health` on each path and withdraw failed endpoints. Two static records alone cannot guarantee automatic failover for every client. DNS caches and reconnect delays affect recovery.
+- Restrict TCP 2379/2380 to A, B and C. Only A and B need TCP 5432, 8008, 8000, 8443 and 8090 between them, including access for their local containers. Restrict 8080 to the console frontend and monitoring. Keep internal services off public networks. Apply rules to Docker forwarding as well as the host firewall.
+
+### Failure behavior
+
+A majority of the three voters controls leadership. Losing C alone leaves both databases available. With A or B offline, the other server and C can elect a writer. [Patroni synchronous mode](https://patroni.readthedocs.io/en/latest/replication_modes.html) waits for the standby when healthy and allows a lone writer to continue after losing its peer. Writes made in this degraded interval have only one copy. Recover the missing member promptly and wait for synchronization before any other maintenance. Never promote a stale copy by hand.
+
+Take and verify off-host backups from A or B. The single-host upgrade and restore commands are disabled. Rehearse restoration and upgrades in an isolated copy first. To test, disconnect one staging host, check the second console path and a fresh connector session, then restore the missing host and confirm streaming. Repeat for each server separately. The automated exercise in `tests/routed.sh` uses separate routed Docker networks and a simulated outbound site.
+
+## Optional shared subnet with three full database hosts
+
+For **new installations** select **Settings → HA setup → Shared subnet** in the platform organization. The [single-edge preset](#fresh-installation) below remains available for application-only failover. Both workflows leave device writes off.
 
 | Host | Services |
 |---|---|

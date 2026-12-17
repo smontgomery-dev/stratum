@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.32",
+    "date": "2026-12-17",
+    "id": "eb4ee0b79c67",
+    "features": [
+      "Set up high availability across routed networks with two Docker hosts and a small voting VM. No floating address is required."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.31",
     "date": "2026-12-17",
     "id": "f109dc1a49d5",

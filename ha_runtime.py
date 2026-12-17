@@ -101,7 +101,9 @@ def patroni():
                 "retry_timeout": 8,
                 "check_timeline": True,
                 "synchronous_mode": True,
-                "synchronous_mode_strict": True,
+                # With just two data members the surviving writer must be
+                # allowed to commit while its synchronous peer is offline.
+                "synchronous_mode_strict": env.get("HA_REPLICAS", "2") == "2",
                 "synchronous_node_count": 1,
                 "postgresql": {
                     "use_pg_rewind": True,
@@ -135,7 +137,7 @@ def patroni():
             ]
             + [
                 f"hostssl {db} {user} {n}/32 scram-sha-256"
-                for n in nodes
+                for n in nodes[: int(env.get("HA_REPLICAS", "2")) + 1]
                 for db, user in (("replication", "replicator"), ("all", "postgres"))
             ],
             "authentication": {

@@ -1,0 +1,19 @@
+# Routed deployment, third vote only. No application, database or proxy.
+services:
+  quorum:
+    build: {context: ., dockerfile: Dockerfile.ha}
+    image: stratum-ha-infra:local
+    network_mode: host
+    restart: unless-stopped
+    tmpfs: [/run/ha]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "/opt/ha_runtime.py", "etcd"]
+    environment:
+      HA_BIND: ${HA_BIND:?Install the witness bundle}
+      HA_MEMBERS: ${HA_MEMBERS:?Missing members}
+      HA_CLUSTER: ${HA_CLUSTER:?Missing cluster ID}
+      HA_CERT: ${HA_CERT:?Missing certificate}
+      HA_KEY: ${HA_KEY:?Missing private key}
+    volumes: ["votes:/var/lib/postgresql/data", "./cluster-ca.pem:/cluster-ca.pem:ro"]
+volumes:
+  votes: {}
