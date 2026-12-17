@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.23 · 2026-12-17 · `b5005c1f2ed2`
+
+### Bug fixes
+
+- Restoring a backup can no longer remove files outside the connector identity folders.
+- A restore refuses a mismatched encryption key for older backups too.
+- A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.
+- Out-of-range paging values are rejected cleanly.
+
 ## 2026.12.17.22 · 2026-12-17 · `20a22bc42ba3`
 
 ### Features and improvements

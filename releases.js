@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.23",
+    "date": "2026-12-17",
+    "id": "b5005c1f2ed2",
+    "features": [],
+    "fixes": [
+      "Restoring a backup can no longer remove files outside the connector identity folders.",
+      "A restore refuses a mismatched encryption key for older backups too.",
+      "A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.",
+      "Out-of-range paging values are rejected cleanly."
+    ]
+  },
+  {
     "version": "2026.12.17.22",
     "date": "2026-12-17",
     "id": "20a22bc42ba3",

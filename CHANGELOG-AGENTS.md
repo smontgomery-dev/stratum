@@ -16,6 +16,42 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–042 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Harden backups, ChangeGuard recovery and paging bounds; handoff
+
+- Branch `claude/deployment-hardening` · base `ba9081f` · includes b9b9088 (security review) · tip is the commit adding this entry.
+- API and data — Restore of connector identity only clears and writes connector-pki and connector-release and rejects `..` members (a tampered backup could previously delete the state volume). Restores of backups older than manifest format 2 fingerprint the key file and refuse a different key. ChangeGuard: a change stuck in `reverting` with no worker for 300 s becomes `uncertain`, keeps its devices reserved, and a retry only re-checks switches. Paging: oversized `offset`, `before` and cursor values return 422 instead of 500. Settings → Cluster renders heartbeat numbers as numbers only. Backups folder is created 0700. stratumctl reads settings with `printenv` (no `eval`) and quotes the install folder in printed ha-setup steps. New test fails if any shipped default (Compose, Helm, k8s.yaml, install.sh, ha_setup.py) turns on device writes.
+- Fix — Restoring a backup can no longer remove files outside the connector identity folders.
+- Fix — A restore refuses a mismatched encryption key for older backups too.
+- Fix — A rollback that no worker can confirm is shown as needing attention instead of staying in progress forever.
+- Fix — Out-of-range paging values are rejected cleanly.
+- Migrations — None. Next free 045.
+- Checks — Security subagent: SQLite 160 passed, 8 skipped across app, cluster, device pages, changeguard, delegation, organizations, hardening, updater, deploy, remote guard, unifi api; PostgreSQL 91 passed. Ruff, README mypy, node --check, sh -n passed. Full SQLite and PostgreSQL suites were started on this tip; results go in the next entry if they finish before handoff.
+- Next — See "Next steps for Codex" below.
+- Watch — updater.py restore_identity, system_backup.py, changeguard.py reverting timeout, device_pages.py bounds.
+
+### Next steps for Codex
+
+**Remaining work**
+1. Load balancer and database redundancy are documented (docs/ha.md "Removing the remaining single points of failure") but not packaged: add a second-edge preset (keepalived/VRRP or cloud LB) and a Patroni or managed-PostgreSQL rehearsal with `target_session_attrs=read-write`. The app side (multi-host URL, read-only replica refusal, replication checks via `STRATUM_DB_REPLICAS`) is done and tested.
+2. A partition between the active node and the load balancer while the database is reachable is not detected. Options: have the edge expose a witness the node checks, or have the standby probe the edge.
+3. Console pages still load the full `/inventory` (about 1 s p50 at 4,000 devices under load). Moving the device table to `/inventory/devices` needs server-side attention filter and numeric sorts.
+4. 168 h activity (1.0 s) and 24 h talkers (1.6 s) scale with table size; add hourly rollup tables. Talker rows can reach ~90M on a full fleet.
+5. `./stratumctl upgrade` rollback and the backup service image were tested with fake docker only; run them once on a staging host. Console-updater backups (state volume) and stratumctl backups (./backups) are separate lists; unify them.
+6. Platform-level alerts go to the System log and log forwarding (events 1900–1905), not to the per-site email/webhook rules. Add a platform alert route if operators need email/Teams for failover.
+7. `/audit?before=` pages by second and can skip same-second rows at a page boundary; switch to an id cursor.
+
+**Architectural decisions**
+- The PostgreSQL lease stays the single source of truth; heartbeats (043 `ha_nodes`) are display only and the lease overrides them for the active role.
+- Cluster checks run inside the active polling worker (`cluster.watch`), so exactly one evaluator exists per installation and a failover re-reports open problems once.
+- Pagination is additive (`/inventory/devices`); existing endpoints keep their defaults.
+- Restores require an exact migration match unless `--with-code` rolls the code back too.
+
+**Measured performance** (isolated PostgreSQL, 4 shared cores) — /activity 24 h 55 s → 0.30 s; /talkers 24 h 8.1 s → 1.6 s; /inventory 499 → 182 ms; paged list 21 ms; prune batch 3.2 s → 13 ms. Sustained 4,000 devices × 3 sweeps with two dashboard sessions: 69–79 reports/s, p95 exchange 253 ms. Docker HA lab: isolated leader withdrew in 5.4 s, standby served 12.8 s later, site re-authenticated in 2.5 s.
+
+**Known limitations** — Real image builds of the updater/backup service and real Docker upgrade rollback untested; Docker builds here needed a local CA workaround outside the repo. No real WAN, real switches or sustained multi-day growth measured. Doctor fails on a world-readable .env (existing installs must `chmod 600 .env`).
+
+**Files requiring coordination** — ha.py, cluster.py, db.py fence, poll.py `main()` task list, api.py (inventory, audit, wired, system routes), device_pages.py, settings.js tab list, events.py catalog with docs/logging.md, stratumctl, install.sh, updater.py, system_backup.py, Dockerfile COPY lists (test_deploy checks imports), compose*.yaml, migrations 043–044.
+
 ## 2026-12-17 · Claude · Show cluster health and alert on failover, replication and degraded service
 
 - Branch `claude/deployment-hardening` · base `d75180c` · tip is the commit adding this entry.
