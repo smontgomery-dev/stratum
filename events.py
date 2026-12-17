@@ -100,6 +100,7 @@ CATALOG: dict[str, Event] = {
     "auth.mfa.changed": Event(1205, "auth", I, "Two-step sign-in changed"),
     "auth.password.changed": Event(1206, "auth", I, "Password changed"),
     "auth.sessions.revoked": Event(1207, "auth", I, "Sessions revoked"),
+    "auth.sso.failed": Event(1208, "auth", W, "Single sign-on refused"),
     "audit.change": Event(1300, "audit", I, "Configuration change in Stratum"),
     # Monitoring
     "poll.failed": Event(1400, "poll", W, "Device poll failed"),
@@ -623,6 +624,7 @@ AUDIT_EVENTS = {
     "login (setup required)": "auth.login.setup",
     "logout": "auth.logout",
     "reset two-step sign-in": "auth.mfa.changed",
+    "sso sign-in failed": "auth.sso.failed",
 }
 
 

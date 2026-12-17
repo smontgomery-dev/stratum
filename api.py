@@ -38,6 +38,7 @@ import recommendations
 import routing
 import security
 import site_install
+import sso
 import syslog_intake
 import talkers
 import tenancy as access
@@ -88,6 +89,7 @@ app = FastAPI(
 )
 ASSETS = Path(__file__).resolve().parent
 SAFE_METHODS = ("GET", "HEAD")
+SAML_ACS = "/auth/saml/duo/acs"
 
 
 @app.middleware("http")
@@ -95,8 +97,13 @@ async def protect(request: Request, call_next):
     # Every state change needs the console's custom header (a cross-site form or
     # fetch cannot send it without a CORS preflight, which is never granted) and
     # must not come from another origin.
-    if request.method not in SAFE_METHODS and (
-        request.headers.get("x-stratum") != "1" or security.cross_site(request)
+    # The one exception is Duo's SAML response, which the identity provider's
+    # page posts from its own origin. It carries a signed assertion bound to a
+    # sign-in this browser started (sso.py) and changes nothing by itself.
+    if (
+        request.method not in SAFE_METHODS
+        and request.url.path != SAML_ACS
+        and (request.headers.get("x-stratum") != "1" or security.cross_site(request))
     ):
         return Response(status_code=403)
     # With Cloudflare Access (for example Duo SSO), the console only answers
@@ -281,6 +288,11 @@ def workflow_styles():
 @app.get("/settings.js", include_in_schema=False)
 def settings_script():
     return FileResponse(ASSETS / "settings.js", media_type="application/javascript")
+
+
+@app.get("/sso.js", include_in_schema=False)
+def sso_script():
+    return FileResponse(ASSETS / "sso.js")
 
 
 @app.get("/switch.js", include_in_schema=False)
@@ -563,8 +575,10 @@ def login(data: Login, request: Request, response: Response):
                 run(
                     c,
                     """SELECT 1 FROM users u WHERE u.name=:n AND
-              (u.role='admin' OR EXISTS (SELECT 1 FROM memberships m WHERE m.username=u.name))""",
+              (u.role='admin' OR EXISTS (SELECT 1 FROM memberships m WHERE m.username=u.name))
+              AND u.sso_provider IS NULL AND (u.role='admin' OR :everyone=1)""",
                     n=data.username,
+                    everyone=int(sso.local_policy(c) == "everyone"),
                 ).scalar()
             )
         enrolled = ok and bool(
@@ -661,7 +675,7 @@ def account(holder: AccountHolder):
         row = (
             run(
                 c,
-                "SELECT mfa_secret,mfa_recovery FROM users WHERE name=:n",
+                "SELECT mfa_secret,mfa_recovery,sso_provider FROM users WHERE name=:n",
                 n=holder["name"],
             )
             .mappings()
@@ -677,6 +691,8 @@ def account(holder: AccountHolder):
         if row["mfa_secret"]
         else 0,
         "idle_minutes": security.idle_seconds() // 60,
+        # Accounts from single sign-on have no Stratum password or authenticator.
+        "sso": row["sso_provider"],
     }
 
 
@@ -1987,3 +2003,188 @@ def save_logging_settings(data: log_destinations.Settings, user: ScopedUser):
 @app.post("/settings/logging/test")
 def test_logging_settings(data: log_destinations.Settings, user: ScopedUser):
     return log_destinations.test(user, data)
+
+
+# ------------------------------------------------------------ single sign-on
+
+
+# Network and parsing errors while talking to an identity provider.
+HTTPX_ERRORS = (sso.httpx.HTTPError, ValueError)
+
+
+@app.get("/auth/providers")
+def sign_in_options():
+    """What the sign-in page offers. Public: names and labels only."""
+    with engine.connect() as c:
+        return {"providers": sso.enabled(c), "local": sso.local_policy(c)}
+
+
+def _sso_page(request, title, message, status=400, next_url=""):
+    return Response(
+        sso.page(title, message, next_url=next_url, home=sso.base_url(request) + "/"),
+        status_code=status,
+        media_type="text/html",
+    )
+
+
+def _sso_failed(request, provider, exc, record=True):
+    if record:
+        events.emit(
+            "auth.sso.failed",
+            provider=provider,
+            reason=str(exc)[:200],
+            ip=security.client_ip(request),
+        )
+    return _sso_page(request, "Sign-in did not finish", str(exc))
+
+
+def _continue(request, handle):
+    """Answer the identity provider's redirect with a page that continues from
+    this origin, so the browser sends the Strict cookie bound to the sign-in."""
+    finish = sso.base_url(request) + "/auth/sso/finish?flow=" + handle
+    return _sso_page(
+        request, "Signing you in", "One moment…", status=200, next_url=finish
+    )
+
+
+@app.get("/auth/sso/{provider}/start", include_in_schema=False)
+def sso_start(provider: Literal["duo", "entra"], request: Request):
+    if security.throttle(security.client_ip(request)):
+        return _sso_page(
+            request, "Too many attempts", "Wait a minute, then try again.", 429
+        )
+    try:
+        with engine.begin() as c:
+            if provider not in {p["id"] for p in sso.enabled(c)}:
+                raise sso.SignInError("This sign-in option is turned off.")
+            target, browser = (
+                sso.duo_start(c, request)
+                if provider == "duo"
+                else sso.entra_start(c, request)
+            )
+    except (sso.SignInError, *HTTPX_ERRORS) as exc:
+        return _sso_failed(request, provider, _reason(exc))
+    response = Response(status_code=302, headers={"Location": target})
+    cookie(response, sso.COOKIE, browser, sso.FLOW_SECONDS)
+    return response
+
+
+@app.get("/auth/oidc/entra/callback", include_in_schema=False)
+def entra_callback(request: Request):
+    params = dict(request.query_params)
+    try:
+        with engine.begin() as c:
+            handle = sso.entra_callback(c, request, params)
+    except (sso.SignInError, *HTTPX_ERRORS) as exc:
+        return _sso_failed(request, "entra", _reason(exc))
+    return _continue(request, handle)
+
+
+@app.post(SAML_ACS, include_in_schema=False)
+async def duo_acs(request: Request):
+    from urllib.parse import parse_qs
+
+    body = await request.body()
+    if len(body) > 600_000:
+        return _sso_page(
+            request, "Sign-in did not finish", "The SAML response is too large.", 413
+        )
+    form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
+
+    def check():
+        with engine.begin() as c:
+            return sso.duo_callback(c, request, form)
+
+    try:
+        handle = await asyncio.to_thread(check)
+    except sso.SignInError as exc:
+        return _sso_failed(request, "duo", exc)
+    return _continue(request, handle)
+
+
+@app.get("/auth/saml/duo/metadata", include_in_schema=False)
+def duo_metadata(request: Request):
+    return Response(sso.sp_metadata(request), media_type="application/samlmetadata+xml")
+
+
+@app.get("/auth/sso/finish", include_in_schema=False)
+def sso_finish(request: Request, flow: str = ""):
+    ip = security.client_ip(request)
+    try:
+        # Spent in its own transaction, so a refused sign-in cannot be replayed.
+        with engine.begin() as c:
+            provider, identity = sso.finish_flow(
+                c, flow, request.cookies.get(sso.COOKIE, "")
+            )
+        with engine.begin() as c:
+            username = sso.provision(c, provider, identity, ip)
+    except sso.Denied as exc:
+        with engine.begin() as c:
+            sso.denied(c, exc, ip)
+        return _sso_failed(request, provider, exc, record=False)
+    except sso.SignInError as exc:
+        return _sso_failed(request, "finish", exc)
+    response = Response(
+        status_code=303, headers={"Location": sso.base_url(request) + "/"}
+    )
+    with engine.begin() as c:
+        log(c, username, "login", ip)
+        start_session(c, response, username)
+    response.delete_cookie(sso.COOKIE, path="/", secure=security.secure_cookies())
+    return response
+
+
+@app.get("/settings/authentication")
+def sso_settings(user: ScopedUser, request: Request):
+    require_admin(user, platform=True)
+    with engine.connect() as c:
+        return sso.public(c, request)
+
+
+@app.post("/settings/authentication")
+def save_sso_settings(data: sso.Settings, user: ScopedUser, request: Request):
+    with engine.begin() as c:
+        return sso.save(c, user, data, request)
+
+
+@app.post("/settings/authentication/test/{provider}")
+def test_sso(provider: Literal["duo", "entra"], user: ScopedUser, request: Request):
+    """Check what can be checked without a person signing in."""
+    require_admin(user, platform=True)
+    with engine.connect() as c:
+        config, secret, _ = sso.read(c)
+    item = config[provider]
+    ok, missing = sso.ready(provider, item, secret)
+    if not ok:
+        return {"ok": False, "detail": missing}
+    if provider == "duo":
+        info = sso.certificate_info(item["certificate"])
+        days = (info["expires"] - now()) // 86400
+        if days < 0:
+            return {
+                "ok": False,
+                "detail": "Duo's certificate has expired. Paste the new one.",
+            }
+        return {
+            "ok": True,
+            "detail": f"Certificate valid for {days} more days. Use Sign in with "
+            f"{item['label']} in a private window to finish the test.",
+        }
+    try:
+        sso.discovery(item["tenant_id"])
+    except (sso.SignInError, *HTTPX_ERRORS) as exc:
+        return {"ok": False, "detail": str(_reason(exc))}
+    return {
+        "ok": True,
+        "detail": "Microsoft recognized the tenant. Use Sign in with "
+        f"{item['label']} in a private window to finish the test.",
+    }
+
+
+def _reason(exc):
+    if isinstance(exc, sso.SignInError):
+        return exc
+    return sso.SignInError(
+        "Stratum could not reach the identity provider. Check outbound HTTPS from the "
+        "server, then try again."
+    )

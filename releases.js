@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.10",
+    "date": "2026-12-17",
+    "id": "28c22cba233c",
+    "features": [
+      "Platform administrators can set up Duo SAML and Microsoft Entra ID sign-in, map groups or roles to scoped access, and retain local recovery accounts."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.9",
     "date": "2026-12-17",
     "id": "97e88f027cf2",

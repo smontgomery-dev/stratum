@@ -1,6 +1,7 @@
 # Feature status
 |Scope|Evidence|
 |---|---|
+|[Single sign-on](docs/sso.md), migration 040|Duo SAML 2.0 and Microsoft Entra ID OpenID Connect sign-in on Settings → Authentication, with groups or app roles mapped to platform, organization, site and site tag access (Full, Read-only, Monitor-only), rewritten at each sign-in. Local password sign-in stays as break-glass, optionally limited to platform administrators, and `db.py --sso-off` turns SSO off from the host. Tested with signed SAML responses from a throwaway key, a mocked Microsoft endpoint, SQLite and PostgreSQL, and end to end in Chromium over HTTPS with a simulated Duo. Not yet run against a real Duo or Entra tenant.|
 |[Port security and descriptions](docs/port-security.md)|Secure MAC and lockout monitoring on Catalyst IOS XE 17.12 and Nexus NX-OS 10.3. Single-port description edits on the existing ChangeGuard profiles. Simulated switches and a loopback connector only.|
 |[What’s new](CHANGELOG.md), migration 037|Per-account release acknowledgement, version history and generated public changelog. SQLite, PostgreSQL and Edge tested.|
 |[Console appearance](docs/navy-gold.png)|Seven themes plus automatic light and dark mode, an organization and site picker in the desktop header, collapsible navigation and compact icons. Theme preference is browser-local. Tested with simulated inventory in Edge.|

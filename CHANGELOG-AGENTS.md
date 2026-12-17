@@ -14,7 +14,31 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions). Next free 040. Check every branch before claiming the next one.
+- Migration numbers in use: 001–040 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on). Next free 041. Check every branch before claiming the next one.
+
+## 2026-12-17 · Codex · Integrate Duo and Entra with the combined console
+
+- Branch `codex/release-candidate` · base `9154227` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Integrate Duo and Entra with the combined console" -- CHANGELOG-AGENTS.md`).
+- API and data — Merge claude/sso-duo-entra 74df573. Keep integration release history and regenerate this merge from the SSO features. Authentication routes, settings, encrypted secrets and break-glass CLI are described in the original Claude entry below.
+- Feature — Platform administrators can set up Duo SAML and Microsoft Entra ID sign-in, map groups or roles to scoped access, and retain local recovery accounts.
+- Migrations — 040 SSO accounts, settings and flows. Next free 041.
+- Checks — Resolved generated conflicts. Combined verification follows the deployment merge.
+- Next — Merge claude/deploy-test-fixes. Watch SSO dependencies and shared release files.
+
+## 2026-12-17 · Claude · Single sign-on with Duo SAML and Microsoft Entra ID
+
+- Branch `claude/sso-duo-entra` · base `0c35777` (`claude/integration-acl-unifi-face`) · tip is the commit adding this entry. Not merged to main.
+- Feature — Sign in with Duo (SAML) or Microsoft Entra ID, set up by platform administrators on Settings → Authentication.
+- Feature — Map Duo groups, Entra groups or Entra app roles to platform, organization, site or site tag access with Full, Read-only or Monitor-only privileges. Access follows the groups at every sign-in.
+- Feature — Local accounts stay available as a break-glass sign-in, optionally limited to platform administrators, and single sign-on can be turned off from the host.
+- API — `GET /auth/providers` (public: enabled providers and local policy). Flow: `GET /auth/sso/{duo|entra}/start` → IdP → `POST /auth/saml/duo/acs` (exempt from the x-stratum/origin check, signed assertion bound to a stored flow) or `GET /auth/oidc/entra/callback` → interstitial page (`sso.js`) → `GET /auth/sso/finish` (SameSite=Strict browser binding, single use) → normal session. `GET /auth/saml/duo/metadata` (SP metadata). Platform admin only: `GET|POST /settings/authentication`, `POST /settings/authentication/test/{provider}`. `/account` gains `sso`.
+- Data — migration 040: `users.sso_provider`, `users.sso_subject` (unique pair), `sso_settings` (config JSON, Entra client secret encrypted with the installation key), `sso_flows` (10-minute flows, hashed handles). SSO accounts get an unusable digest; password sign-in refuses them.
+- Login — `/login` now refuses SSO accounts, and non-admins when the local policy is `admins` and a provider is on. `python db.py --sso-off` turns SSO off, resets the policy and ends SSO sessions.
+- Events — 1208 `auth.sso.failed` (catalog and docs/logging.md).
+- Dependencies — `signxml==5.4.0` and `lxml==6.1.3` in requirements.txt (XML signature verification). Dockerfile and .dockerignore: `sso.py`, `sso.js` added to the API image copy line only.
+- Checks — `test_sso.py` (6 tests: settings validation, Duo end to end with signed responses, forged/misdirected/replayed responses, Entra with groups, overage via Graph and app roles, wrong tokens, break-glass and `--sso-off`). Full suite SQLite 592 passed, 4 skipped. test_sso, test_hardening, test_delegation, test_organizations, test_updater on PostgreSQL 16 passed. tests/browser.cjs passed. Chromium end to end over HTTPS with a simulated Duo: configure through the form, Sign in with Duo, monitor-only site access, refused when no group matches. Ruff and `node --check` clean (one pre-existing ruff import-order note in snmp_trap.py). Not run: a real Duo or Entra tenant, docker image build (no daemon here), helm lint.
+- **Next** — Configure against the real Duo application and Entra tenant using docs/sso.md, with `STRATUM_PUBLIC_URL` set to the tunnel address; confirm group attribute names from Duo and the groups claim from Entra.
+- **Watch** — Migration 040 is claimed here. Dockerfile and requirements.txt changed (one COPY line, two pins); the deployment thread on the same base should take these when merging. Helm/k8s need no new variables. Duo assertion encryption and IdP-initiated responses without a request are refused by design (the Duo tile uses the Service Provider Login URL).
 
 ## 2026-12-17 · Claude · Handoff to Codex: next steps across the project
 

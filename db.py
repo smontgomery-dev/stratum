@@ -88,7 +88,35 @@ if __name__ == "__main__":
     import sys
 
     init()
-    if len(sys.argv) == 3 and sys.argv[1] == "--reset-mfa":
+    if sys.argv[1:] == ["--sso-off"]:
+        # Break glass: turn single sign-on off from the host and allow every
+        # local account to sign in with its password again.
+        import json
+
+        with engine.begin() as c:
+            row = run(c, "SELECT config FROM sso_settings WHERE name='sso'").scalar()
+            if row:
+                config = json.loads(row)
+                for provider in ("duo", "entra"):
+                    config.setdefault(provider, {})["enabled"] = False
+                config["local"] = "everyone"
+                run(
+                    c,
+                    "UPDATE sso_settings SET config=:cfg,updated=:t,actor='local' WHERE name='sso'",
+                    cfg=json.dumps(config),
+                    t=now(),
+                )
+            run(
+                c,
+                "DELETE FROM sessions WHERE owner IN (SELECT name FROM users WHERE sso_provider IS NOT NULL)",
+            )
+            run(
+                c,
+                "INSERT INTO audit(stamp,actor,action,subject) VALUES(:t,'local','update single sign-on','turned off from the host')",
+                t=now(),
+            )
+        print("Single sign-on is off. Local accounts sign in with their passwords.")
+    elif len(sys.argv) == 3 and sys.argv[1] == "--reset-mfa":
         with engine.begin() as c:
             if not run(
                 c,

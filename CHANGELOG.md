@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.10 · 2026-12-17 · `28c22cba233c`
+
+### Features and improvements
+
+- Platform administrators can set up Duo SAML and Microsoft Entra ID sign-in, map groups or roles to scoped access, and retain local recovery accounts.
+
 ## 2026.12.17.9 · 2026-12-17 · `97e88f027cf2`
 
 ### Features and improvements
