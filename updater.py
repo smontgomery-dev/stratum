@@ -154,6 +154,8 @@ class Settings:
     health_timeout: int = 240
     health_interval: float = 5.0
     health_passes: int = 3
+    # Where backups are kept. Default: the backups folder in the state volume.
+    backups: Path | None = None
 
 
 class Updater:
@@ -165,7 +167,7 @@ class Updater:
         self.fetch = fetch
         self.sleep = sleep
         self.folder = self.s.state / "update"
-        self.backups = self.s.state / "backups"
+        self.backups = self.s.backups or self.s.state / "backups"
         self.status: dict[str, Any] = {
             "branch": self.s.branch,
             "commits": [],
@@ -517,12 +519,32 @@ class Updater:
             raise StepFailed("The SQLite database must live in the state volume")
         return path
 
-    def backup(self, commit, rows=None):
+    def backup(self, commit, rows=None, kind="update", image=None):
+        """Save the database, its key and the connector identity together.
+
+        Every file is readable only by the owner of the backups folder and
+        gets a SHA-256 checksum in manifest.json. The manifest also records
+        the release, the migrations and the row counts the backup holds, so a
+        restore can be verified and refused onto a release with another schema.
+        """
         # list_backups and retention use descending name order. Resolve ties
         # within a second before comparing commit hashes. Legacy names still sort.
         seconds, nanos = divmod(time.time_ns(), 1_000_000_000)
         stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(seconds)) + f".{nanos:09d}"
         target = self.backups / f"{stamp}-{commit[:12]}"
+        old_mask = os.umask(0o077)
+        try:
+            return self._backup(target, commit, rows, kind, image)
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+        finally:
+            os.umask(old_mask)
+
+    def _backup(self, target, commit, rows, kind, image):
+        if not self.backups.exists():
+            self.backups.mkdir(parents=True)
+            self.backups.chmod(0o700)
         target.mkdir(parents=True, exist_ok=False)
         target.chmod(0o700)
         files = {}
@@ -530,7 +552,7 @@ class Updater:
         if database:
             if not database.exists():
                 raise StepFailed("Database file not found")
-            free = shutil.disk_usage(self.s.state).free
+            free = shutil.disk_usage(self.backups).free
             if free < database.stat().st_size * 2 + 50 * 2**20:
                 raise StepFailed("Not enough free space for a backup")
             try:
@@ -542,17 +564,29 @@ class Updater:
                 raise StepFailed(
                     "The database failed its integrity check. Nothing was changed"
                 )
-            for suffix in ("", "-wal", "-shm"):
-                source = Path(str(database) + suffix)
-                if source.exists():
-                    shutil.copy2(source, target / source.name)
-                    files[source.name] = digest(target / source.name)
+            # The online backup API gives one consistent file, even while
+            # Stratum keeps writing (scheduled backups).
+            copy = target / database.name
+            try:
+                source = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+                try:
+                    destination = sqlite3.connect(copy)
+                    try:
+                        source.backup(destination)
+                    finally:
+                        destination.close()
+                finally:
+                    source.close()
+            except sqlite3.Error as exc:
+                raise StepFailed(f"Could not copy the database ({type(exc).__name__})")
+            files[copy.name] = digest(copy)
+            migrations, tables = sqlite_contents(copy)
         else:
             dump = target / "database.sql"
             self.run_command(
                 ["pg_dump", "--no-owner", "--no-privileges", "--file", str(dump)],
                 env=pg_env(self.s.database),
-                timeout=1800,
+                timeout=3600,
             )
             # pg_dump writes this line last. Without it the dump is incomplete.
             with dump.open("rb") as written:
@@ -560,21 +594,134 @@ class Updater:
                 if b"PostgreSQL database dump complete" not in written.read():
                     raise StepFailed("The database backup is incomplete")
             files[dump.name] = digest(dump)
+            migrations, tables = dump_contents(dump)
         key = self.s.state / "key"
+        key_source = None
         if key.exists():
             shutil.copy2(key, target / "key")
+            key_source = "state"
+        elif os.getenv("STRATUM_KEY", "").strip():
+            # The key lives in .env. Keep a copy so the backup restores alone.
+            (target / "key").write_text(os.environ["STRATUM_KEY"].strip() + "\n")
+            key_source = "env"
+        if key_source:
             files["key"] = digest(target / "key")
+        identity = self.save_identity(target / "identity.tar")
+        if identity:
+            files["identity.tar"] = digest(target / "identity.tar")
+        # .env holds every secret of the installation. Copy it only into a
+        # backups folder outside the state volume, which the API also mounts.
+        settings = self.s.repo / ".env"
+        if settings.is_file() and self.s.state not in [
+            self.backups,
+            *self.backups.parents,
+        ]:
+            shutil.copyfile(settings, target / "env")
+            files["env"] = digest(target / "env")
         manifest = {
+            "format": 2,
+            "kind": kind,
             "commit": commit,
+            "image": image or "",
             "stamp": now(),
             "files": files,
             "database": "sqlite" if database else "postgresql",
-            "rows": rows or {},
+            "rows": rows if rows is not None else tables,
+            # Exactly what the saved database holds, read from the copy itself.
+            "tables": tables,
             # The schema this backup holds, so a rollback can find it later.
-            "migrations": self.applied_or_none(),
+            "migrations": migrations
+            if migrations is not None
+            else self.applied_or_none(),
+            "key_source": key_source,
+            "key_fingerprint": fingerprint((target / "key").read_bytes())
+            if key_source
+            else None,
+            "identity": identity,
         }
-        (target / "manifest.json").write_text(json.dumps(manifest))
+        (target / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        for path in target.iterdir():
+            path.chmod(0o600)
+        self.own(target)
         return target
+
+    # Connector identity: the CA, hub certificate and update signing key in the
+    # state volume, the hub's own certificate folder and SSH trust in the
+    # checkout, and the fleet preset's database password.
+    IDENTITY = (
+        ("state", "connector-pki"),
+        ("state", "connector-release"),
+        ("host", "connector-secrets"),
+        ("host", "trust"),
+        ("credentials", "password"),
+    )
+
+    def identity_roots(self):
+        return {
+            "state": self.s.state,
+            "host": self.s.repo,
+            "credentials": Path(os.getenv("STRATUM_CREDENTIALS", "/run/stratum-db")),
+        }
+
+    def save_identity(self, path):
+        import tarfile
+
+        roots = self.identity_roots()
+        names = []
+        with tarfile.open(path, "w") as archive:
+            for scope, name in self.IDENTITY:
+                source = roots[scope] / name
+                if not source.exists() or source.is_symlink():
+                    continue
+                paths = [source] if source.is_file() else sorted(source.rglob("*"))
+                for item in paths:
+                    if item.is_symlink() or not (item.is_file() or item.is_dir()):
+                        continue
+                    relative = item.relative_to(roots[scope])
+                    archive.add(item, arcname=f"{scope}/{relative}", recursive=False)
+                    if item.is_file():
+                        names.append(f"{scope}/{relative}")
+        if not names:
+            path.unlink()
+        return sorted({n.split("/", 2)[0] + "/" + n.split("/", 2)[1] for n in names})
+
+    def restore_identity(self, archive_path):
+        """Put back the state volume's connector identity. Host folders are left
+        alone and reported, so files on the host are never overwritten."""
+        import tarfile
+
+        missing = []
+        with tarfile.open(archive_path) as archive:
+            members = archive.getmembers()
+            state = [m for m in members if m.name.startswith("state/")]
+            for top in sorted({m.name.split("/")[1] for m in state}):
+                shutil.rmtree(self.s.state / top, ignore_errors=True)
+            for member in state:
+                member.name = member.name.removeprefix("state/")
+                archive.extract(member, self.s.state, filter="data")
+            if is_root():
+                owner = self.s.state.stat()
+                for member in state:
+                    os.chown(  # type: ignore[attr-defined,unused-ignore]
+                        self.s.state / member.name, owner.st_uid, owner.st_gid
+                    )
+            for member in members:
+                scope, _, name = member.name.partition("/")
+                if (
+                    scope in ("host", "credentials")
+                    and member.isfile()
+                    and not (self.identity_roots()[scope] / name).exists()
+                ):
+                    missing.append(member.name)
+        return missing
+
+    def own(self, target):
+        """Backups belong to whoever owns the backups folder, not to root."""
+        if not is_root():
+            return
+        owner = self.backups.stat()
+        for path in [target, *target.iterdir()]:
+            os.chown(path, owner.st_uid, owner.st_gid)  # type: ignore[attr-defined,unused-ignore]
 
     def applied_or_none(self):
         try:
@@ -628,8 +775,15 @@ class Updater:
                 env=pg_env(self.s.database),
                 timeout=1800,
             )
-        if "key" in manifest["files"]:
+        # A key that came from .env stays there: .env is never changed here.
+        if (
+            "key" in manifest["files"]
+            and manifest.get("key_source", "state") == "state"
+        ):
             shutil.copy2(target / "key", self.s.state / "key")
+        if "identity.tar" in manifest["files"]:
+            return self.restore_identity(target / "identity.tar")
+        return []
 
     def list_backups(self):
         items = []
@@ -829,7 +983,7 @@ class Updater:
                 "Stop the earlier version" if older else "Stop new version",
                 lambda: self.compose("stop", *services, timeout=300) and None,
             )
-            self.step("Restore database and key", lambda: self.restore(backup))
+            self.step("Restore database and key", lambda: self.restore(backup) and None)
             if changed:
                 self.step(
                     "Return to the version you ran"
@@ -1085,6 +1239,66 @@ def describe(counts):
     tables = len(counts)
     return (
         f"{sum(counts.values()):,} rows in {tables} table{'' if tables == 1 else 's'}"
+    )
+
+
+def fingerprint(key):
+    """A short, one-way label for a key, to tell keys apart without showing them."""
+    return hashlib.sha256(key.strip()).hexdigest()[:16]
+
+
+def sqlite_contents(path):
+    """Migrations and durable row counts of a SQLite copy."""
+    try:
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as c:
+            present = {
+                r[0]
+                for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            migrations = (
+                sorted(r[0] for r in c.execute("SELECT version FROM migrations"))
+                if "migrations" in present
+                else None
+            )
+            tables = {
+                t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                for t in DURABLE
+                if t in present
+            }
+    except sqlite3.Error as exc:
+        raise StepFailed(f"Could not read the database copy ({type(exc).__name__})")
+    return migrations, tables
+
+
+COPY_BLOCK = re.compile(r'^COPY public\."?(\w+)"? \(')
+
+
+def dump_contents(path):
+    """Migrations and durable row counts of a plain pg_dump file.
+
+    COPY data has one line per row and ends with a backslash-dot line.
+    """
+    counts: dict[str, int] = {}
+    migrations: list[str] | None = None
+    current = None
+    with open(path, encoding="utf-8", errors="replace") as dump:
+        for line in dump:
+            if current is None:
+                match = COPY_BLOCK.match(line)
+                if match:
+                    current = match.group(1)
+                    counts[current] = 0
+                    if current == "migrations":
+                        migrations = []
+            elif line.rstrip("\n") == "\\.":
+                current = None
+            else:
+                counts[current] += 1
+                if current == "migrations" and migrations is not None:
+                    migrations.append(line.split("\t", 1)[0].rstrip("\n"))
+    return (
+        sorted(migrations) if migrations is not None else None,
+        {t: counts[t] for t in DURABLE if t in counts},
     )
 
 
