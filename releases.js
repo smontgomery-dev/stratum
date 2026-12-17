@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.13",
+    "date": "2026-12-17",
+    "id": "441443e0554c",
+    "features": [],
+    "fixes": [
+      "Scheduled UniFi backups use the selected console port and certificate pin and skip unsupported ACL and firewall reads."
+    ]
+  },
+  {
     "version": "2026.12.17.12",
     "date": "2026-12-17",
     "id": "dc1736887988",

@@ -297,6 +297,40 @@ def test_check_contract_carries_only_a_fingerprint():
         )
 
 
+@pytest.mark.parametrize(
+    "release,expected",
+    [
+        ("9.5.21", set()),
+        ("10.0.162", {"networks", "wifi/broadcasts", "acl-rules"}),
+        ("10.1.84", {"networks", "wifi/broadcasts", "acl-rules", "firewall/policies"}),
+        ("11.1.61", {"networks", "wifi/broadcasts", "acl-rules", "firewall/policies"}),
+    ],
+)
+def test_snapshot_resources_follow_poll(release, expected, monkeypatch):
+    import config_reader
+
+    console = Console(release)
+    result = {"status": "online", "release": release}
+    original = drivers.UniFi.client
+
+    def client(self, target, key, settings):
+        assert settings.pin == "ab" * 32
+        return original(self, target, key, settings)
+
+    monkeypatch.setattr(drivers.UniFi, "client", client)
+    account = ["default;port=11443;pin=" + "ab" * 32, KEY]
+    asyncio.run(
+        config_reader.capture("unifi", CONSOLE, account, result, console.transport())
+    )
+    assert result["_config"] and KEY not in result["_config"]
+    assert {r.url.port for r in console.requests} == {11443}
+    paths = {r.url.path.split("/v1/")[1] for r in console.requests}
+    assert paths == {
+        "sites",
+        *(f"sites/{SITE}/{name}" for name in expected | {"devices"}),
+    }
+
+
 def test_settings_snapshot_reads_documented_lists_only(monkeypatch):
     import config_reader
 

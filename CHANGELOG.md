@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.13 · 2026-12-17 · `441443e0554c`
+
+### Bug fixes
+
+- Scheduled UniFi backups use the selected console port and certificate pin and skip unsupported ACL and firewall reads.
+
 ## 2026.12.17.12 · 2026-12-17 · `dc1736887988`
 
 ### Bug fixes

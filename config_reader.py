@@ -18,8 +18,10 @@ from drivers import (
     HttpsMonitor,
     Junos,
     UniFi,
+    UniFiTarget,
     permitted,
     ssh_connect,
+    unifi_version,
 )
 
 # Qualified releases for configuration reads. This module also runs in site connectors,
@@ -168,7 +170,7 @@ async def read(platform, addr, account, transport):
         return "\n".join(flatten(data))
 
 
-async def unifi_settings(addr, account, transport):
+async def unifi_settings(addr, account, transport, release=None):
     """A UniFi settings snapshot: networks, Wi-Fi broadcasts and device inventory.
 
     The Integration API has no configuration export. These fixed GETs are the parts
@@ -177,18 +179,22 @@ async def unifi_settings(addr, account, transport):
     username, key = account
     driver = UniFi(transport)
     snapshot = {}
-    async with driver.client(addr, key) as client:
+    async with driver.client(addr, key, UniFiTarget(username)) as client:
+        # Reuse this poll's Network release. Never infer support from a failed GET.
+        version = unifi_version(release) or unifi_version(await driver.info(client))
+        resources = {
+            "networks": (10, 0),
+            "wifi/broadcasts": (10, 0),
+            "acl-rules": (10, 0),
+            "firewall/policies": (10, 1),
+        }
         for site in driver.pick(await driver.page(client, "/v1/sites") or [], username):
             root = f"/v1/sites/{site['id']}"
             entry: dict = {}
-            # ACL rules (Network 10.0+) and firewall policies (10.1+). Older consoles
-            # answer 404 and those parts stay empty.
-            for name in (
-                "networks",
-                "wifi/broadcasts",
-                "acl-rules",
-                "firewall/policies",
-            ):
+            for name, minimum in resources.items():
+                if version is None or version < minimum:
+                    entry[name] = None
+                    continue
                 try:
                     entry[name] = await driver.page(client, f"{root}/{name}")
                 except httpx.HTTPStatusError as exc:
@@ -212,7 +218,9 @@ async def capture(platform, addr, account, result, transport=None):
     result["_config"] = None
     if platform == "unifi" and result.get("status") != "error":
         try:
-            text = await asyncio.wait_for(unifi_settings(addr, account, transport), 10)
+            text = await asyncio.wait_for(
+                unifi_settings(addr, account, transport, result.get("release")), 10
+            )
             result["_config"] = sanitize(text)
         except Exception:  # noqa: BLE001 - no remote diagnostics or raw settings on errors
             return

@@ -68,6 +68,8 @@ Network API paths are relative to `https://<console>[:port]/proxy/network/integr
 | Wi-Fi broadcasts | `GET /v1/sites/{siteId}/wifi/broadcasts` | 10.0 | Configured SSIDs (Wireless → SSIDs). Passphrases are never read from the list |
 | WANs | `GET /v1/sites/{siteId}/wans` | 10.0 | WAN link names |
 | Networks | `GET /v1/sites/{siteId}/networks` | 10.0 | Settings snapshots only |
+| ACL rules | `GET /v1/sites/{siteId}/acl-rules` | 10.0 | Settings snapshots only |
+| Firewall policies | `GET /v1/sites/{siteId}/firewall/policies` | 10.1 | Settings snapshots only |
 
 Two **legacy** reads add what the Network API does not publish. UniFi OS accepts the same API key for them on current releases; older ones answer `api.err.LoginRequired`, and then these extras show as unavailable without affecting anything else:
 
@@ -102,7 +104,7 @@ UniFi works in the same wizards as other platforms.
 
 ## Backups and compliance
 
-The Network API has no configuration export or restore. When a backup schedule is set on the console, Stratum saves a **settings snapshot**: UniFi networks, Wi-Fi broadcasts and the device list with firmware (10.0 or later). Passphrases and keys are redacted. It is kept in the same encrypted version history as other backups and compared the same way. Member switches are covered by their console's snapshot.
+The Network API has no configuration export or restore. When a backup schedule is set on the console, Stratum saves a **settings snapshot**: the device list, plus networks, Wi-Fi broadcasts and ACL rules from 10.0 and firewall policies from 10.1. Backups reuse the console port and TLS trust settings selected at enrollment. If the poll has no usable release, the snapshot checks the console version once and skips version-specific lists when it remains unknown. Passphrases and keys are redacted. It is kept in the same encrypted version history as other backups and compared the same way. Member switches are covered by their console's snapshot.
 
 ## Remote console
 

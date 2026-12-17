@@ -640,7 +640,9 @@ def test_break_glass_local_sign_in(client, duo_keys, monkeypatch, tmp_path):
     with api.engine.begin() as c:
         run(c, "UPDATE users SET sso_provider=NULL,sso_subject=NULL WHERE name='admin'")
     # Turned off from the host.
-    env = os.environ | {"PYTHONPATH": os.getcwd()}
+    # db.py already puts the project directory on sys.path. Preserve the
+    # test interpreter's dependency paths for the recovery subprocess.
+    env = os.environ.copy()
     result = subprocess.run(
         [sys.executable, "db.py", "--sso-off"],
         env=env,
