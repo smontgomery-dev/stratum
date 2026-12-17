@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.21",
+    "date": "2026-12-17",
+    "id": "501276c642ee",
+    "features": [
+      "Large device lists can be loaded a page at a time with search and filters.",
+      "Activity charts, top talkers, the audit log and the organization overview load much faster on large fleets.",
+      "Poll history retention is configurable and old history is removed in small batches.",
+      "One command installs or upgrades Stratum, checks prerequisites first and rolls back automatically if the upgrade fails.",
+      "Scheduled backups of the database, key and connector identity, with restore verification in a throwaway database.",
+      "Guided setup for a two-host failover pair."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.20",
     "date": "2026-12-17",
     "id": "e7e09c6d07ee",

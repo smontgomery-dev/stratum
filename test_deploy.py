@@ -851,3 +851,28 @@ def test_backup_now_and_on_a_schedule(ctl):
     done = ctl["run"]("backup", "schedule", "off")
     assert done.returncode == 0 and settings(ctl["repo"])["COMPOSE_PROFILES"] == ""
     assert ctl["run"]("backup", "schedule", "on", "--keep", "0").returncode != 0
+
+
+def test_api_image_contains_every_imported_module():
+    """A new module that the API, worker, hub or HA supervisor imports must be
+    copied into the image, or the container fails at startup."""
+    import ast
+
+    copied = set()
+    for line in Path("Dockerfile").read_text().splitlines():
+        if line.startswith("COPY") and "--from" not in line:
+            copied.update(line.split()[1:-1])
+    local = {p.stem for p in Path(".").glob("*.py") if not p.stem.startswith("test")}
+    seen, todo = set(), ["api", "poll", "ha", "connector_hub", "update_check"]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse(Path(name + ".py").read_text())):
+            if isinstance(node, ast.Import):
+                todo += [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                todo.append(node.module.split(".")[0])
+            todo = [t for t in todo if t in local]
+    assert sorted(m + ".py" for m in seen if m + ".py" not in copied) == []
