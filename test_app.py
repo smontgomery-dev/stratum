@@ -166,6 +166,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./style.css",
         "./appearance.js",
         "./releases.js",
+        "./platforms.js",
         "./appearance.css",
         "./app.js",
         "./ap.js",

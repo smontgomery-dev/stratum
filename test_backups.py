@@ -49,14 +49,13 @@ def test_acl_projection(client):
     latest = capture(client, uid, "\n".join(config_reader.flatten(native)))[0]["id"]
     result = client.get(url(first))
     assert "private" not in result.text and "unrelated" not in result.text
-    assert result.json()["lists"] == [
-        {
-            "name": "EDGE",
-            "family": "IP",
-            "rules": ["10 permit tcp any any eq 443", "20 deny ip any any"],
-        },
-        {"name": "11", "family": "Numbered", "rules": ["permit host 192.0.2.5"]},
+    lists = result.json()["lists"]
+    assert [(a["name"], a["family"], a["entries"]) for a in lists] == [
+        ("EDGE", "ipv4", ["10 permit tcp any any eq 443", "20 deny ip any any"]),
+        ("11", "ipv4", ["permit host 192.0.2.5"]),
     ]
+    assert lists[0]["rules"][0]["text"] == "10 permit tcp any any eq 443"
+    assert lists[1]["rules"][0]["text"] == "permit ip host 192.0.2.5 any"
     assert (
         "LAB" in client.get(url(latest)).text and "deny" in client.get(url(latest)).text
     )

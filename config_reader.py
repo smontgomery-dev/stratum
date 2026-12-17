@@ -22,6 +22,9 @@ from drivers import (
     ssh_connect,
 )
 
+# Qualified releases for configuration reads. This module also runs in site connectors,
+# which ship a fixed module set (connector_runtime.MODULES), so it cannot import the
+# platform registry; test_platforms checks these against platforms.REGISTRY.
 RELEASES = {
     "nxos": NXOS_TABLES,
     "iosxe": XE_TABLES,
@@ -34,6 +37,8 @@ RELEASES = {
     "aoscx": ArubaCX.RELEASE.pattern,
     "aoss": ArubaOS.RELEASE.pattern,
 }
+# Platforms whose backup is CLI text (platforms.Platform.config == "cli").
+CLI = ("nxos", "eos", "ios", "aoscx", "aoss")
 LIMIT = 512 * 1024
 SENSITIVE = re.compile(
     r"password|secret|community|credential|pre.shared|private[-_ ]key|authentication|passphrase|key|string-key|token|certificate|username|snmp.user|radius.server|tacacs|encrypted|shared.secret|passwd|hash|(^|\s)psk\b",
@@ -176,7 +181,14 @@ async def unifi_settings(addr, account, transport):
         for site in driver.pick(await driver.page(client, "/v1/sites") or [], username):
             root = f"/v1/sites/{site['id']}"
             entry: dict = {}
-            for name in ("networks", "wifi/broadcasts"):
+            # ACL rules (Network 10.0+) and firewall policies (10.1+). Older consoles
+            # answer 404 and those parts stay empty.
+            for name in (
+                "networks",
+                "wifi/broadcasts",
+                "acl-rules",
+                "firewall/policies",
+            ):
                 try:
                     entry[name] = await driver.page(client, f"{root}/{name}")
                 except httpx.HTTPStatusError as exc:
@@ -213,7 +225,7 @@ async def capture(platform, addr, account, result, transport=None):
         return
     try:
         text = await asyncio.wait_for(read(platform, addr, account, transport), 10)
-        if platform in ("nxos", "eos", "ios", "aoscx", "aoss") and not re.search(
+        if platform in CLI and not re.search(
             r"(?m)^(?:hostname|version|interface) ", text
         ):
             return

@@ -1,0 +1,33 @@
+{
+  "configuration": {
+    "system": {"host-name": "ex4400-1"},
+    "firewall": {
+      "family": {
+        "inet": {
+          "filter": [
+            {
+              "name": "PROTECT-RE",
+              "term": [
+                {"name": "ssh", "from": {"source-address": [{"name": "192.0.2.0/24"}], "protocol": ["tcp"], "destination-port": ["ssh"]}, "then": {"accept": [null]}},
+                {"name": "dns-ntp", "from": {"protocol": ["udp"], "source-port": ["53", "123"]}, "then": {"accept": [null], "count": "dns-ntp"}},
+                {"name": "web", "from": {"destination-address": [{"name": "10.1.1.10/32"}], "protocol": ["tcp"], "destination-port": ["8000-8080"]}, "then": {"accept": [null]}},
+                {"name": "deny-rest", "then": {"discard": [null], "syslog": [null]}}
+              ]
+            }
+          ]
+        },
+        "ethernet-switching": {
+          "filter": [
+            {"name": "CAM-L2", "term": [{"name": "cams", "from": {"source-mac-address": [{"name": "00:11:22:33:44:55"}]}, "then": {"accept": [null]}}]}
+          ]
+        }
+      }
+    },
+    "interfaces": {
+      "interface": [
+        {"name": "lo0", "unit": [{"name": 0, "family": {"inet": {"filter": {"input": {"filter-name": "PROTECT-RE"}}}}}]},
+        {"name": "ge-0/0/5", "unit": [{"name": 0, "family": {"ethernet-switching": {"filter": {"input": "CAM-L2"}}}}]}
+      ]
+    }
+  }
+}

@@ -9,6 +9,7 @@ the vendor references named in CHANGELOG-AGENTS.md for this change.
 import re
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
+import platforms
 from wizard_commands import InvalidPlan, require, token
 
 # Kinds planned here. Their device plans keep `lines` empty so ChangeGuard refuses to apply them.
@@ -25,20 +26,7 @@ LOOPBACK = {
     "sonic": "Loopback1",
     "junos": "lo0.0",
 }
-NAMES = {
-    "nxos": "NX-OS",
-    "eos": "EOS",
-    "iosxe": "IOS XE",
-    "ios": "Catalyst IOS",
-    "junos": "Junos",
-    "os10": "OS10",
-    "sonic": "SONiC",
-    "aoscx": "AOS-CX",
-    "aoss": "AOS-S",
-    "unifi": "UniFi",
-    "unifi-device": "UniFi",
-    "c9800": "Catalyst 9800",
-}
+NAMES = platforms.NAMES
 
 
 def cisco_mac(mac):

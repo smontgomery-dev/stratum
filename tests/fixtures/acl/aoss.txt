@@ -1,0 +1,19 @@
+; J9850A Configuration Editor; Created on release #KB.16.10.0012
+hostname "aoss-5400"
+ip access-list extended "USERS"
+     10 permit udp 0.0.0.0 255.255.255.255 0.0.0.0 255.255.255.255 eq 67
+     20 deny ip 0.0.0.0 255.255.255.255 10.0.0.0 0.255.255.255 log
+     30 permit tcp 192.168.10.0 0.0.0.255 host 10.1.1.1 eq 443
+     40 permit ip 0.0.0.0 255.255.255.255 0.0.0.0 255.255.255.255
+     exit
+ipv6 access-list "V6"
+     10 permit tcp 2001:db8::/32 ::/0 eq 22
+     exit
+interface 1
+   name "user port"
+   ip access-group "USERS" in
+   exit
+vlan 20
+   name "USERS"
+   ip access-group "USERS" in
+   exit

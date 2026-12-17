@@ -1,8 +1,6 @@
 """Encrypted, scoped history. The poll lease fences local and remote snapshots."""
 
 import hashlib
-import json
-import re
 import uuid
 from typing import Literal
 
@@ -158,73 +156,30 @@ def version(user, uid, vid):
 
 
 def access_lists(user, uid, vid):
-    """Project only ACL entries from an already scoped, audited, redacted backup."""
+    """ACLs in an already scoped, audited, redacted backup, in the vendor-neutral model."""
+    import acl
+
     config = version(user, uid, vid)
-    lists: dict[tuple[str, str], list[str]] = {}
-    native: dict[tuple[str, str], dict] = {}
-    section = None
-    for raw in config.splitlines():
-        line = raw.strip()
-        # IOS XE native JSON snapshots are flattened before encryption. Group leaves
-        # by list and rule index, retaining the original field names and order.
-        if line.startswith("/"):
-            path, sep, value = line.partition(" = ")
-            path = re.sub(r"/[\w.-]+:", "/", path)
-            match = re.fullmatch(
-                r"(.*/(?:ip|ipv6)/access-list/(standard|extended|named-acl|named-access-list)\[\d+\])/(.+)",
-                path,
-            )
-            if not sep or not match:
-                continue
-            prefix, kind, leaf = match.groups()
-            try:
-                scalar = json.loads(value)
-            except ValueError:
-                continue
-            entry = native.setdefault((prefix, kind), {"rules": {}})
-            if leaf in ("name", "id") and isinstance(scalar, (str, int)):
-                entry["name"] = str(scalar)
-            elif "[" in leaf and not re.search(
-                r"remark|description", leaf, re.IGNORECASE
-            ):
-                rule, _, attr = leaf.partition("/")
-                entry["rules"].setdefault(rule, []).append(f"{attr}={scalar}")
-            continue
-        if not line:
-            continue
-        if not raw[0].isspace():
-            section = None
-            header = re.fullmatch(
-                r"(ip|ipv6|mac) access-list(?: (standard|extended))? (\S+)",
-                line,
-                re.IGNORECASE,
-            )
-            if header:
-                family, kind, name = header.groups()
-                section = lists.setdefault(
-                    (name, " ".join(filter(None, [family.upper(), kind]))), []
-                )
-                continue
-            numbered = re.fullmatch(
-                r"access-list (\d+) ((?:permit|deny) .+)", line, re.IGNORECASE
-            )
-            if numbered:
-                lists.setdefault((numbered[1], "Numbered"), []).append(numbered[2])
-        elif section is not None and re.match(
-            r"^(?:\d+\s+)?(?:permit|deny)\s+", line, re.IGNORECASE
-        ):
-            section.append(line)
-    for (prefix, kind), item in native.items():
-        if "name" in item:
-            family = "IPv6" if "/ipv6/" in prefix else "IP"
-            rules = lists.setdefault((item["name"], family + " " + kind), [])
-            rules.extend(" · ".join(fields) for fields in item["rules"].values())
-    return {
-        "lists": [
-            {"name": name, "family": family, "rules": rules}
-            for (name, family), rules in lists.items()
-        ]
-    }
+    with db.engine.connect() as c:
+        platform = run(c, "SELECT platform FROM devices WHERE id=:i", i=uid).scalar()
+    return acl.project(platform or "", config)
+
+
+def latest_config(c, user, uid):
+    """The newest saved configuration for an administrator's ACL plan, audited."""
+    if user.get("role") != "admin":
+        return None
+    row = run(
+        c,
+        "SELECT id,encrypted,site FROM site_versions WHERE device=:i AND tenant=:t AND (:scope='' OR site=:scope) ORDER BY sequence_no DESC LIMIT 1",
+        i=uid,
+        t=user["tenant"],
+        scope=user.get("scope") or "",
+    ).first()
+    if row is None:
+        return None
+    audit(c, user, "Read config version", row.id, row.site)
+    return vault().decrypt(row.encrypted.encode()).decode()
 
 
 def compare(user, uid, left, right):

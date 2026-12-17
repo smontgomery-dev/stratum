@@ -59,10 +59,11 @@ const startWorkflow=(()=>{
     vxlan:['topology','VXLAN / EVPN','Stretch a VLAN over a routed fabric with a VNI, EVPN and an optional anycast gateway.'],
     edge:['shield','Edge port protection','Mark access ports as edge ports and add BPDU guard against loops.'],
     static:['routing','Static route','Add one route on several switches, in the global table or a VRF.'],
-    management:['sync','NTP and syslog','Point switches at the same time and log servers.']
+    management:['sync','NTP and syslog','Point switches at the same time and log servers.'],
+    acl:['shield','Access control list','Write one rule list and get the ACL for every vendor: Cisco, Arista, Juniper, Dell, Aruba, SONiC and UniFi.']
   };
   // These wizards plan and explain. The operator applies the configuration by hand.
-  const referenceKinds=['vxlan','edge','static','management','setup'];
+  const referenceKinds=['vxlan','edge','static','management','setup','acl'];
   for(const [kind,[glyph,title,summary,retired]] of Object.entries(catalog)){
     if(retired)continue;
     const b=document.createElement('button');
@@ -122,7 +123,7 @@ const startWorkflow=(()=>{
   function start(kind,preset={}){
     const title=catalog[kind][1],all=kind==='vlan',bootstrap=kind==='bootstrap';
     let mode='Two switches';
-    const x={kind,site:preset.site||$('site').value,members:{},fields:preset.fields||{}};
+    const x={kind,site:preset.site||$('site').value,members:{...preset.members},fields:preset.fields||{}};
     const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
     const back='<button type="button" data-back>Back</button>';
     const controls=text=>'<footer>'+back+action(text,true)+'</footer>';
@@ -167,10 +168,13 @@ const startWorkflow=(()=>{
       });
       function list(){
         if(bootstrap)return;
-        const rows=devices.filter(d=>d.site===form.elements.site.value&&(kind==='firmware'||kind==='restart'||(d.platform!=='aos8'&&isController(d)===(kind==='wireless')))&&(!preset.platform||d.platform===preset.platform));
+        // Which devices a wizard can plan for comes from the platform registry, as on the server.
+        const eligible=d=>kind==='firmware'||kind==='restart'||(kind==='wireless'?can(d.platform,'wireless_plan'):
+          kind==='acl'?can(d.platform,'acl_plan')&&!isController(d):!isController(d));
+        const rows=devices.filter(d=>d.site===form.elements.site.value&&eligible(d)&&(!preset.platform||d.platform===preset.platform));
         $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
           `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
-          ${['profile','lacp','neighbors','vlan','poe','edge'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='poe'?'PoE ports':kind==='edge'?'Access ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
+          ${['profile','lacp','neighbors','vlan','poe','edge','acl'].includes(kind)&&!(kind==='acl'&&d.parent)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='acl'?'Attach to · optional':kind==='poe'?'PoE ports':kind==='edge'?'Access ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
       }
       if(kind==='routing'){
         const help=()=>{
@@ -221,7 +225,14 @@ const startWorkflow=(()=>{
           input('snmp','SNMP',['SNMPv3 read-only','Skip SNMP'])+
           input('ntp','NTP servers · optional, comma separated',null,'',true)+
           input('vrf','Management VRF · optional',null,'',true),
-        management:input('ntp','NTP servers · up to three, comma separated')+input('syslog','Syslog server · optional',null,'',true)+input('vrf','Management VRF · optional',null,'',true)
+        management:input('ntp','NTP servers · up to three, comma separated')+input('syslog','Syslog server · optional',null,'',true)+input('vrf','Management VRF · optional',null,'',true),
+        acl:`<p>Write the rules once. Stratum turns them into each switch's own syntax, and edits an existing list in place by sequence number when the newest backup has it.</p>`+
+          `<div class="guard-fields">${input('name','ACL name',null,'MGMT-IN')}${input('family','Family',['IPv4','IPv6','MAC'],'IPv4')}</div>`+
+          `<label>Rules · one per line<textarea name="rules" rows="10" maxlength="12000" required spellcheck="false" class="acl-rules">${esc(x.fields.rules??'10 remark Management stations\n20 permit tcp 192.0.2.0/24 any eq 22\n30 deny ip any any log')}</textarea></label>`+
+          (preset.note?`<p class="guard-note">${esc(preset.note)}</p>`:'')+
+          `<details><summary>Rule syntax</summary><p><code>[seq] permit|deny &lt;protocol&gt; &lt;source&gt; [ports] &lt;destination&gt; [ports] [established] [count] [log]</code></p>
+          <p>Protocol: ip, tcp, udp, icmp or a number. Address: any, host 192.0.2.1 or 192.0.2.0/24. Ports: eq 22 443, neq 23, lt 1024, gt 1023 or range 8000 8080. MAC rules: permit host 00:11:22:33:44:55 any. Use remark for comments.</p></details>`+
+          input('direction','Direction on chosen ports',[['in','Inbound'],['out','Outbound']],'in')
       };
       panel(title,heading(2,'Configure · '+esc(x.site))+fields[kind]+controls('Validate'),async values=>{
         x.fields=kind==='routing'?{...values,mode}:values;
@@ -293,7 +304,8 @@ const startWorkflow=(()=>{
 // Security uses the same scoped devices, snapshots and backup permissions as Devices.
 operationsPages.security=operationsPages.acls=async(root,current)=>{
   const acl=page==='acls', {esc,options}=opUI;
-  const switches=scoped().filter(d=>!isController(d)&&!d.parent);
+  // ACLs come from saved configurations, including a UniFi console's ACL rules.
+  const switches=scoped().filter(d=>acl?can(d.platform,'acl_read'):!isController(d)&&!d.parent);
   const signature=JSON.stringify([page,tenant,currentUser.name,admin,switches.map(d=>[d.id,d.name])]);
   if(root.dataset.security!==signature||!root.querySelector('#security-view')){
     root.dataset.security=signature;
@@ -302,7 +314,7 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
       ${admin||preview()?'<button data-page="acls" aria-pressed="'+acl+'">ACLs</button>':''}</div>
       <div class="security-tools">
         <select id="security-device" aria-label="Switch">${acl?'':'<option value="">All switches</option>'}${options(switches.map(d=>[d.id,d.name]),'')}</select>
-        ${acl?'<select id="security-version" aria-label="Backup version"></select><button id="read-acls">View ACLs</button>':
+        ${acl?'<select id="security-version" aria-label="Backup version"></select><button id="read-acls">View ACLs</button>'+(admin?'<button id="new-acl" type="button">New ACL</button>':''):
           '<select id="security-state" aria-label="Port status"><option value="reported">Locked or secured</option><option value="locked">Locked only</option><option value="secured">Has secure MACs</option><option value="all">All ports</option></select>'}
         <input id="security-search" type="search" aria-label="Search security" placeholder="${acl?'Find ACL or rule':'Find switch, port or VLAN'}">
       </div>
@@ -336,12 +348,34 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
     return renderPorts();
   }
   const versions=$('security-version'), read=$('read-acls');
+  // Lists arrive in the vendor-neutral model (acl.py): one rule notation for every vendor,
+  // with the entry as the switch stores it kept beside it.
+  const familyNames={ipv4:'IPv4',ipv6:'IPv6',mac:'MAC'};
+  const editable=a=>admin&&can(picker.value&&devices.find(d=>d.id===picker.value)?.platform,'acl_plan')&&!/^UniFi/.test(a.kind||'');
   const display=()=>{
     const q=query.value.trim().toLowerCase();
-    const filtered=(out.lists||[]).filter(a=>[a.name,a.family,...a.rules].join(' ').toLowerCase().includes(q));
-    out.innerHTML=filtered.map(a=>'<details open><summary><strong>'+esc(a.name)+'</strong> · '+esc(a.family)+' · '+a.rules.length+' entries</summary><pre>'+esc(a.rules.join('\n')||'No recognized rules.')+'</pre></details>').join('')||
-      '<p>'+(q?'No matching ACLs.':'No recognized access lists in this backup. Other configuration formats may be unsupported.')+'</p>';
+    const filtered=(out.lists||[]).map((a,i)=>[a,i]).filter(([a])=>[a.name,a.family,a.kind,...a.rules.map(r=>r.text+' '+r.raw),...a.bindings.map(b=>b.interface)].join(' ').toLowerCase().includes(q));
+    out.innerHTML=filtered.map(([a,i])=>{
+      const bound=a.bindings.length?a.bindings.map(b=>esc(b.interface)+' '+esc(b.direction)).join(', '):'not attached';
+      const rows=a.rules.map(r=>`<tr class="${r.action==='deny'?'acl-deny':r.action==='remark'?'acl-remark':''}"><td>${r.seq??''}</td><td><code>${esc(r.seq!=null?r.text.replace(/^\d+ /,''):r.text)}</code>${r.partial?' <span class="badge" title="Some of this entry could not be normalized. The stored form is shown below it.">check</span>':''}${r.partial&&r.raw?`<br><small>${esc(r.raw)}</small>`:''}</td></tr>`).join('');
+      return `<details open><summary><strong>${esc(a.name)}</strong> · ${esc(familyNames[a.family]||a.family)}${a.kind?' · '+esc(a.kind):''} · ${a.rules.length} entries · ${bound}</summary>
+        <table class="acl-table"><thead><tr><th>Seq</th><th>Rule</th></tr></thead><tbody>${rows||'<tr><td></td><td>No entries.</td></tr>'}</tbody></table>
+        ${a.partial?`<p class="guard-note">${a.partial} ${a.partial===1?'entry':'entries'} could not be fully normalized. The stored form is shown.</p>`:''}
+        ${editable(a)?`<button type="button" data-edit-acl="${i}">Edit in wizard</button>`:''}</details>`}).join('')||
+      '<p>'+(q?'No matching ACLs.':'No access lists in this backup.')+'</p>';
   };
+  out.onclick=e=>{
+    const b=e.target.closest('[data-edit-acl]');
+    if(!b)return;
+    const a=out.lists[Number(b.dataset.editAcl)], d=devices.find(x=>x.id===picker.value);
+    const skipped=a.rules.filter(r=>r.partial).length;
+    const ports=new Set((d?.latest?.ports||[]).map(p=>p.port));
+    const bound=a.bindings.filter(x=>ports.has(x.interface));
+    startWorkflow('acl',{site:d.site,ids:[d.id],members:{[d.id]:bound.map(x=>x.interface)},
+      note:skipped?`${skipped} ${skipped===1?'entry':'entries'} could not be read exactly and ${skipped===1?'is':'are'} not included. Add ${skipped===1?'it':'them'} by hand or they will be removed.`:'',
+      fields:{name:a.name,family:familyNames[a.family],direction:bound[0]?.direction==='out'?'out':'in',rules:a.rules.filter(r=>!r.partial).map(r=>r.text).join('\n')}});
+  };
+  if($('new-acl'))$('new-acl').onclick=()=>{const d=devices.find(x=>x.id===picker.value);startWorkflow('acl',{site:d?.site,ids:d?[d.id]:[]})};
   query.oninput=()=>{if(out.lists)display()};
   const clear=()=>{out.lists=null;out.replaceChildren();query.value=''};
   const choose=async()=>{
@@ -363,8 +397,12 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
         clear();read.disabled=true;
         try{
           const result=preview()?{lists:[
-            {name:'MGMT-IN',family:'IP extended',rules:['10 permit tcp 192.0.2.0 0.0.0.255 any eq 22','20 deny ip any any']},
-            {name:'GUEST-IN',family:'IP extended',rules:['10 deny ip any 10.0.0.0 0.255.255.255','20 permit ip any any']}
+            {name:'MGMT-IN',family:'ipv4',kind:'extended',partial:0,bindings:[{interface:'Vlan20',direction:'in'}],rules:[
+              {seq:10,action:'permit',text:'10 permit tcp 192.0.2.0/24 any eq 22',raw:'10 permit tcp 192.0.2.0 0.0.0.255 any eq 22'},
+              {seq:20,action:'deny',text:'20 deny ip any any log',raw:'20 deny ip any any log'}]},
+            {name:'GUEST-IN',family:'ipv4',kind:'extended',partial:0,bindings:[],rules:[
+              {seq:10,action:'deny',text:'10 deny ip any 10.0.0.0/8',raw:'10 deny ip any 10.0.0.0 0.255.255.255'},
+              {seq:20,action:'permit',text:'20 permit ip any any',raw:'20 permit ip any any'}]}
           ]}:await api(base+'/'+encodeURIComponent(vid)+'/acls');
           if(valid()&&versions.value===vid){out.lists=result.lists;display()}
         }catch(e){if(valid())out.textContent=e.message}

@@ -33,6 +33,7 @@ import gateway
 import issues
 import log_destinations
 import offboard
+import platforms
 import recommendations
 import routing
 import security
@@ -182,6 +183,11 @@ def home():
 @app.get("/index.html", include_in_schema=False)
 def index():
     return home()
+
+
+@app.get("/platforms.js", include_in_schema=False)
+def platform_registry():
+    return FileResponse(ASSETS / "platforms.js", media_type="application/javascript")
 
 
 @app.get("/releases.js", include_in_schema=False)
@@ -418,20 +424,7 @@ class Device(Credentials):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal[
-        "nxos",
-        "eos",
-        "iosxe",
-        "sonic",
-        "ios",
-        "junos",
-        "os10",
-        "aoscx",
-        "aoss",
-        "c9800",
-        "aos8",
-        "unifi",
-    ] = "nxos"
+    platform: Literal[platforms.ENROLLABLE] = "nxos"  # type: ignore[valid-type]
 
 
 @app.exception_handler(IntegrityError)
@@ -1105,18 +1098,7 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
 class SwitchCheck(Credentials):
     address: IPv4Address
     site: str = Field(min_length=1, max_length=80)
-    platform: Literal[
-        "nxos",
-        "eos",
-        "iosxe",
-        "sonic",
-        "ios",
-        "junos",
-        "os10",
-        "aoscx",
-        "aoss",
-        "unifi",
-    ]
+    platform: Literal[platforms.with_capability(platforms.CHECK)]  # type: ignore[valid-type]
 
 
 @app.post("/devices/test-connection")

@@ -1,0 +1,27 @@
+version 10.3(4a) Bios:version 05.47
+hostname leaf-101
+ip access-list match-local-traffic
+ip access-list MGMT-IN
+  statistics per-entry
+  10 remark Management stations only
+  20 permit tcp 192.0.2.0/24 any eq 22
+  30 permit udp 192.0.2.10/32 any eq snmp
+  40 permit tcp 198.51.100.0/24 range 1024 65535 10.0.0.0/8 eq 443
+  50 permit icmp any any echo
+  60 deny ip any any log
+ipv6 access-list V6-EDGE
+  10 permit tcp 2001:db8:10::/48 any eq 443
+  20 deny ipv6 any any
+mac access-list CAMERAS
+  10 permit 0011.2233.4455 0000.0000.0000 any
+  20 deny any any
+interface Ethernet1/1
+  description server
+  switchport
+  ip port access-group MGMT-IN in
+  mac port access-group CAMERAS
+interface Vlan20
+  ip access-group MGMT-IN out
+  ipv6 traffic-filter V6-EDGE in
+interface mgmt0
+  vrf member management

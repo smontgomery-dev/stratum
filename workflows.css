@@ -122,3 +122,13 @@
 #guide-form .description-target~label input {margin:0}
 #guide-form .description-target~p {margin:0;font-size:12px}
 #guide-form .description-target~[role=alert]:empty {display:none}
+
+/* ACLs tab: vendor-neutral rules */
+.acl-table{width:100%;border-collapse:collapse;margin:.4rem 0}
+.acl-table th,.acl-table td{text-align:left;padding:.2rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+.acl-table td:first-child{width:4rem;color:var(--muted)}
+.acl-table code{white-space:pre-wrap;word-break:break-word}
+.acl-table small{color:var(--muted)}
+.acl-deny code{color:var(--red)}
+.acl-remark code{color:var(--muted);font-style:italic}
+textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10rem}

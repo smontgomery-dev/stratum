@@ -1,0 +1,15 @@
+! Command: show running-config
+hostname spine-1
+ip access-list standard SNMP-RO
+   10 permit host 192.0.2.25
+   20 permit 192.0.2.128/25
+ip access-list EDGE-IN
+   10 permit tcp 10.20.0.0/16 any eq ssh https
+   20 permit udp any any eq domain
+   30 permit tcp any any established
+   40 deny ip any any log
+interface Ethernet3
+   description uplink
+   ip access-group EDGE-IN in
+interface Vlan100
+   ip access-group EDGE-IN out

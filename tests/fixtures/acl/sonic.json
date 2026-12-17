@@ -1,0 +1,33 @@
+{
+  "openconfig-acl:acl": {
+    "acl-sets": {
+      "acl-set": [
+        {
+          "name": "DATAACL",
+          "type": "openconfig-acl:ACL_IPV4",
+          "config": {"name": "DATAACL", "type": "openconfig-acl:ACL_IPV4"},
+          "acl-entries": {
+            "acl-entry": [
+              {"sequence-id": 10, "config": {"sequence-id": 10}, "ipv4": {"config": {"source-address": "10.0.0.0/24", "protocol": "openconfig-packet-match-types:IP_TCP"}}, "transport": {"config": {"destination-port": 22}}, "actions": {"config": {"forwarding-action": "openconfig-acl:ACCEPT"}}},
+              {"sequence-id": 20, "config": {"sequence-id": 20}, "ipv4": {"config": {"destination-address": "10.9.0.0/16", "protocol": 17}}, "transport": {"config": {"destination-port": "1024..2048"}}, "actions": {"config": {"forwarding-action": "openconfig-acl:DROP"}}},
+              {"sequence-id": 30, "config": {"sequence-id": 30}, "actions": {"config": {"forwarding-action": "DROP"}}}
+            ]
+          }
+        }
+      ]
+    },
+    "interfaces": {
+      "interface": [
+        {"id": "Ethernet0", "config": {"id": "Ethernet0"}, "ingress-acl-sets": {"ingress-acl-set": [{"set-name": "DATAACL", "type": "openconfig-acl:ACL_IPV4"}]}}
+      ]
+    }
+  },
+  "sonic-acl:sonic-acl": {
+    "ACL_TABLE": {"ACL_TABLE_LIST": [{"aclname": "EVERFLOW", "type": "MIRROR", "stage": "INGRESS", "ports": ["Ethernet4", "Ethernet8"]}]},
+    "ACL_RULE": {"ACL_RULE_LIST": [
+      {"aclname": "EVERFLOW", "rulename": "RULE_1", "PRIORITY": 9999, "PACKET_ACTION": "FORWARD", "SRC_IP": "10.0.0.1/32", "IP_PROTOCOL": 6, "L4_DST_PORT": 443},
+      {"aclname": "EVERFLOW", "rulename": "RULE_2", "PRIORITY": 9000, "PACKET_ACTION": "DROP", "DST_IP": "10.5.0.0/16"}
+    ]}
+  },
+  "openconfig-interfaces:interfaces": {"interface": [{"name": "Ethernet0"}]}
+}
