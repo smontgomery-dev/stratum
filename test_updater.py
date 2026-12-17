@@ -766,6 +766,23 @@ def system(tmp_path, monkeypatch):
     return {"state": state, "repo": repo, "key": key, "up": system_backup.service()}
 
 
+def test_preflight_requires_the_database_and_valid_checksums(system):
+    import system_backup
+
+    target = system_backup.create(system["up"], "manual", "a" * 40)
+    check = ["check-restore", target.name]
+    assert system_backup.main(check) == 0
+    original = (system["state"] / "stratum.db").read_bytes()
+    (target / "stratum.db").write_bytes(b"incomplete")
+    assert system_backup.main(check) == 1
+    manifest = json.loads((target / "manifest.json").read_text())
+    del manifest["files"]["stratum.db"]
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    assert system_backup.main(check) == 1
+    assert system_backup.main(["restore", target.name]) == 1
+    assert (system["state"] / "stratum.db").read_bytes() == original
+
+
 def test_system_backup_manifest_files_and_verification(system):
     import system_backup
 
@@ -864,6 +881,7 @@ def test_restore_is_refused_across_migrations_and_keys(system, monkeypatch, caps
     with pytest.raises(system_backup.Refused, match="differs"):
         system_backup.restore(up, target)
     assert system_backup.main(["restore", target.name]) == system_backup.REFUSED
+    assert system_backup.main(["check-restore", target.name]) == system_backup.REFUSED
     # Nothing was touched by the refusals.
     assert (system["state"] / "stratum.db").read_bytes() == before
 
@@ -938,7 +956,12 @@ def test_postgres_system_backup_verifies_in_a_throwaway_database(tmp_path, monke
         result = system_backup.verify(up, target, url("verify"))
         assert "key decrypts a stored credential" in result["checks"]
         engine = create_engine(url("verify"))
+        with engine.begin() as c:
+            c.execute(text("CREATE TABLE keep_me (id int)"))
+        with pytest.raises(system_backup.StepFailed):
+            system_backup.verify(up, target, url("verify"))
         with engine.connect() as c:
+            assert c.execute(text("SELECT COUNT(*) FROM keep_me")).scalar() == 0
             assert c.execute(text("SELECT COUNT(*) FROM samples")).scalar() == 2500
         engine.dispose()
 

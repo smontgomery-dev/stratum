@@ -5,6 +5,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Protect restores and rehearse Docker upgrade rollback
+
+- Branch `codex/production-polish` · base `4e13ea4` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Protect restores and rehearse Docker upgrade rollback" -- CHANGELOG-AGENTS.md`).
+- API and data — Compose recovery and release checks only. No device, API or schema changes.
+- Fix — Restoring the latest backup keeps your selection when the safety copy is created. Damaged backups and mismatched installation keys are checked before shutdown.
+- Fix — PostgreSQL backup verification refuses a populated target instead of clearing it.
+- Migrations — None. Next free 045.
+- Checks — Ruff, shell syntax, Compose config and Helm lint/templates passed. Windows pytest hit Linux-only fcntl, permissions and pruning errors. Both Linux suites, images and Docker labs run on push.
+- Next — Check the recovery job on this branch before merging.
+- Watch — Stacked on the open handoff PR. No live systems involved.
+
 ## 2026-12-17 · Claude · Make codex/release-candidate the shared base for both agents
 
 - Branch `claude/agent-handoff-tidy` · base `3daa89b` · tip is the commit adding this entry. Opened as a pull request into `codex/release-candidate`; not merged.

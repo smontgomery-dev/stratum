@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.27 · 2026-12-17 · `a3346643486d`
+
+### Bug fixes
+
+- Restoring the latest backup keeps your selection when the safety copy is created. Damaged backups and mismatched installation keys are checked before shutdown.
+- PostgreSQL backup verification refuses a populated target instead of clearing it.
+
 ## 2026.12.17.26 · 2026-12-17 · `a3d8b20398f8`
 
 ### Features and improvements

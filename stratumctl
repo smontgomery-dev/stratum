@@ -42,7 +42,7 @@ Usage: ./stratumctl COMMAND
                          Scheduled backups with retention (default every 24h, keep 14)
   backup prune [--keep N]
                          Remove older scheduled, pre-upgrade and pre-restore backups
-  restore NAME [--with-code] [--yes]
+  restore NAME|latest [--with-code] [--yes]
                          Stop, restore a backup, verify and restart. Refused when the
                          backup's migrations differ from this release, unless
                          --with-code also moves the code back to the backup's release
@@ -606,7 +606,8 @@ backup_verify() {
         say "Starting a throwaway PostgreSQL to restore into"
         if ! docker compose up -d --wait --wait-timeout 120 verifydb >/dev/null; then
             docker compose rm -sfv verifydb >/dev/null 2>&1 || true
-            fail "Could not start the throwaway database"
+            say "Could not start the throwaway database" >&2
+            return 1
         fi
         set +e; sysbackup verify "$name"; rc=$?; set -e
         docker compose rm -sfv verifydb >/dev/null 2>&1 || true
@@ -692,6 +693,14 @@ restore_cmd() {
     done
     [ -n "$name" ] || fail "Use: ./stratumctl restore NAME (see ./stratumctl backup list)"
     name=$(backup_name "$name")
+    # A previous installation can have a cached backup image with older checks.
+    docker compose build backup >&2 || fail "Could not prepare the restore checks"
+    if [ "$name" = latest ]; then
+        # Resolve once, before the pre-restore safety copy changes the ordering.
+        listing=$(sysbackup list) || fail "Could not list backups"
+        name=$(printf '%s\n' "$listing" | awk 'NR == 1 {print $1}')
+        case "$name" in ''|latest|.*|*[!A-Za-z0-9._-]*) fail "No usable latest backup" ;; esac
+    fi
     ensure_db
     step "Checking $name against this release"
     set +e; commit=$(sysbackup check-restore "$name"); rc=$?; set -e

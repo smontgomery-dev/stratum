@@ -2,7 +2,7 @@ name: Release candidate checks
 on:
   workflow_dispatch:
   push:
-    branches: [codex/release-candidate]
+    branches: [codex/release-candidate, codex/production-polish]
 
 permissions:
   contents: read
@@ -81,6 +81,20 @@ jobs:
         run: docker compose ps -a && docker compose logs --tail 15 bootstrap db api worker hub
       - if: always()
         run: docker compose down
+
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [sqlite, fleet]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Restore latest and fail an upgrade after migration
+        run: bash tests/compose_recovery.sh ${{ matrix.preset }}
 
   failover:
     runs-on: ubuntu-24.04

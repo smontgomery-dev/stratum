@@ -531,6 +531,7 @@ case "$*" in
   "inspect -f {{.Image}} cid1") echo sha256:old ;;
   *"system_backup.py probe"*) echo "${FAKE_PROBE:-}" ;;
   *"system_backup.py create"*) echo 20261217-000000.000000001-pre ;;
+  *"system_backup.py list"*) echo "20261216-manual  manual  sqlite" ;;
   *"system_backup.py check-restore"*) echo "${FAKE_COMMIT:-}"; exit "${FAKE_CHECK:-0}" ;;
   *"python update_check.py"*) [ -f 002.sql ] && [ -n "${FAKE_NEW_BROKEN:-}" ] && exit 1 ;;
 esac
@@ -747,6 +748,24 @@ def test_upgrade_stops_before_changes_when_checks_fail(ctl):
     assert done.returncode != 0 and "does not match the migrations" in done.stderr
     assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
     assert not any(c.startswith("compose build") for c in docker_calls(ctl))
+
+
+def test_restore_latest_keeps_selection_across_safety_backup(ctl):
+    done = ctl["run"]("restore", "latest", "--yes")
+    assert done.returncode == 0, done.stderr
+    calls = docker_calls(ctl)
+    steps = [
+        next(i for i, c in enumerate(calls) if part in c)
+        for part in (
+            "system_backup.py list",
+            "check-restore 20261216-manual",
+            "compose stop",
+            "create --kind pre-restore",
+            "system_backup.py restore 20261216-manual",
+            "system_backup.py kept 20261216-manual",
+        )
+    ]
+    assert steps == sorted(steps)
 
 
 def test_restore_across_migrations_needs_the_code_rolled_back(ctl):

@@ -217,11 +217,16 @@ def key_check(up, manifest, target=None):
         )
 
 
+def preflight(up, target):
+    """Repeat these checks under the restore lock even after the CLI preflight."""
+    manifest = up.verify(target)
+    key_check(up, manifest, target)
+    return compatibility(up, target, manifest)
+
+
 def restore(up, target):
     with locked(up.backups):
-        manifest = up.verify(target)
-        compatibility(up, target, manifest)
-        key_check(up, manifest, target)
+        manifest = preflight(up, target)
         missing = up.restore(target) or []
     say(f"Restored {target.name}")
     if missing:
@@ -249,7 +254,7 @@ def verify(up, target, database=None):
         manifest = up.verify(target)
         checks = ["checksums"]
         if manifest["database"] == "sqlite":
-            name = next(n for n in manifest["files"] if n.endswith(".db"))
+            name = up.sqlite_path().name  # validated by up.verify
             with tempfile.TemporaryDirectory(dir=up.backups, prefix=".verify-") as tmp:
                 copy = Path(tmp) / name
                 shutil.copyfile(target / name, copy)
@@ -324,7 +329,12 @@ def verify_postgres(up, target, database):
             "--set",
             "ON_ERROR_STOP=1",
             "--command",
-            "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;",
+            # A mistaken verification URL must never replace an existing schema.
+            (
+                "DO $$ BEGIN IF EXISTS (SELECT FROM pg_class "
+                "WHERE relnamespace = 'public'::regnamespace) THEN "
+                "RAISE EXCEPTION 'Verification needs an empty database'; END IF; END $$;"
+            ),
             "--file",
             str(target / "database.sql"),
         ],
@@ -469,7 +479,7 @@ def main(argv=None):
         elif args.command == "verify":
             verify(up, resolve(up, args.name), args.database or None)
         elif args.command == "check-restore":
-            manifest = compatibility(up, resolve(up, args.name))
+            manifest = preflight(up, resolve(up, args.name))
             print(manifest.get("commit") or "")
         elif args.command == "restore":
             restore(up, resolve(up, args.name))

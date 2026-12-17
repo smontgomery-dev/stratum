@@ -742,9 +742,24 @@ class Updater:
         try:
             manifest = json.loads((target / "manifest.json").read_text())
             files = manifest["files"]
+            engine = manifest["database"]
+            if not isinstance(files, dict) or engine not in ("sqlite", "postgresql"):
+                raise ValueError
+            if engine == "postgresql" and "database.sql" not in files:
+                raise ValueError
+            if engine == "sqlite":
+                database = self.sqlite_path()
+                if not database or database.name not in files:
+                    raise StepFailed("Backup does not contain the configured SQLite file")
+            if manifest.get("key_source") and "key" not in files:
+                raise ValueError
+            if manifest.get("identity") and "identity.tar" not in files:
+                raise ValueError
         except (OSError, ValueError, KeyError, TypeError):
             raise StepFailed(f"Backup {target.name} has no readable manifest")
         for name, expected in files.items():
+            if not name or Path(name).name != name or (target / name).is_symlink():
+                raise StepFailed("Unexpected backup file path")
             try:
                 ok = digest(target / name) == expected
             except OSError:
