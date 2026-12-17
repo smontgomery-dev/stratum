@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.8 · 2026-12-17 · `d1b4b489e034`
+
+### Features and improvements
+
+- The Windows site connector (0.4.0) receives syslog and SNMPv3 traps from site devices and opens their ports in Windows Firewall.
+- The site installer and the connectors guide show how to remove a site connector from its host.
+
+### Bug fixes
+
+- A new installation no longer logs a database error on its first start.
+- Turning on the in-app updater, by install option or ./stratumctl, now leaves it off if it cannot start, so Stratum keeps starting normally.
+- Publishing through Cloudflare Tunnel now reports a tunnel that keeps stopping, such as one with a wrong token, instead of saying it is published.
+- Turning Cloudflare Tunnel off restores sign-in on the local console and direct connections from remote sites.
+
 ## 2026.12.17.7 · 2026-12-17 · `50fdd0ac82ad`
 
 ### Features and improvements

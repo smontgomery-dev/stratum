@@ -113,7 +113,7 @@ const syslogView = (() => {
       field('priv','Privacy',[['aes','AES-128']],'aes') +
       `<label>Authentication secret<input type="password" name="auth_password" minlength="8" maxlength="128" required autocomplete="off"></label>
        <label>Privacy secret<input type="password" name="priv_password" minlength="8" maxlength="128" required autocomplete="off"></label>
-       <p>Stored encrypted. The site connector receives them over its encrypted link and keeps them in memory only.</p>` +
+       <p>Stored encrypted. The site connector receives them over its encrypted link within about a minute and keeps them in memory only. Traps sent before then are refused.</p>` +
       `<footer>${current ? '<button type="button" data-remove>Remove</button>' : ''}${action('Save',true)}</footer>`,
       async values => {
         await api('syslog/snmp', {site, ...values});

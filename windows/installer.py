@@ -7,11 +7,47 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
 EXE = "StratumConnector.exe"
+
+
+# Inbound rules for the syslog and trap listeners: (key, protocol, ports).
+FIREWALL = (("Udp", "UDP", "514,162"), ("Tls", "TCP", "6514"))
+# Executable in a directory (34), deferred (1024), as LocalSystem (2048),
+# ignoring the exit code (64): deleting a rule that is not there fails.
+NETSH = 34 + 1024 + 2048 + 64
+# Type 34 takes the full path of the program, then its arguments.
+NETSH_EXE = "[System64Folder]netsh.exe advfirewall firewall"
+
+
+def firewall_actions(program):
+    rows = []
+    for name, protocol, ports in FIREWALL:
+        rule = f'name="{TITLE} ({protocol} {ports})"'
+        rows.append(
+            (
+                "FwDel" + name,
+                NETSH,
+                "System64Folder",
+                f"{NETSH_EXE} delete rule {rule}",
+            )
+        )
+        rows.append(
+            (
+                "FwAdd" + name,
+                NETSH,
+                "System64Folder",
+                (
+                    f"{NETSH_EXE} add rule {rule} dir=in action=allow"
+                    f' protocol={protocol} localport={ports} program="{program}"'
+                    " profile=any enable=yes"
+                ),
+            )
+        )
+    return rows
 
 
 def guid(name):
@@ -192,6 +228,13 @@ def package(payload, destination):
     # major upgrade re-registers the service, so the menu cannot keep it.
     # It also runs on removal, where the service is already gone, so skip it then.
     execute.append(("MsiConfigureServices", "NOT REMOVE", 5850))
+    # Windows Firewall: let devices reach the syslog (UDP 514, TLS 6514) and
+    # SNMPv3 trap (UDP 162) listeners, for this program only. The connector
+    # still drops senders outside the site's management ranges. Rules are
+    # deleted and re-added on install, repair and upgrade, and deleted on removal.
+    for name, _, _ in FIREWALL:
+        execute.append(("FwDel" + name, "1", 6100))
+        execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,
@@ -218,6 +261,7 @@ def package(payload, destination):
             ("ProgramMenuFolder", "TARGETDIR", "."),
             ("StartupFolder", "TARGETDIR", "."),
             ("SiteRoot", "ProgramFiles64Folder", "STRATUM|Stratum Site Connector"),
+            ("System64Folder", "TARGETDIR", "."),
         ],
     )
     m.add_data(db, "Feature", [("Connector", None, TITLE, None, 1, 1, None, 8)])
@@ -309,7 +353,7 @@ def package(payload, destination):
                 None,
                 "--service",
                 "ServiceHost",
-                "Outbound Stratum site monitoring over mutual TLS on TCP 443.",
+                "Stratum site monitoring over mutual TLS on TCP 443, with syslog and SNMPv3 trap intake.",
             )
         ],
     )
@@ -341,7 +385,8 @@ def package(payload, destination):
     m.add_data(
         db,
         "CustomAction",
-        [("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), "")],
+        [("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), "")]
+        + firewall_actions("[#F" + key(Path(EXE)) + "]"),
     )
     cab.commit(db)
     db.Commit()

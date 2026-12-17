@@ -71,8 +71,10 @@ def prepare_tunnel():
 
 @asynccontextmanager
 async def lifespan(app):
-    events.setup("api")
+    # Migrations first: the log pipeline reads log_settings, which a new
+    # database does not have yet.
     init()
+    events.setup("api")
     events.emit("system.started", public_url=security.public_url() or None)
     prepare_tunnel()
     async with vpc.guard():

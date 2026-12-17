@@ -34,7 +34,9 @@ def populated(url, key):
     try:
         db.init()
         with db.engine.begin() as c:
-            db.run(c, "INSERT INTO users(name,digest,role) VALUES('admin','x.y','admin')")
+            db.run(
+                c, "INSERT INTO users(name,digest,role) VALUES('admin','x.y','admin')"
+            )
             db.run(c, "INSERT INTO sites(tenant,name) VALUES('default','HQ')")
             db.run(
                 c,
@@ -358,6 +360,107 @@ def test_stratumctl_profiles_keep_other_settings(sandbox):
         capture_output=True,
     )
     assert settings(target) == before
+
+
+def test_a_profile_that_cannot_start_is_left_off(sandbox):
+    # The core services start; then the updater build fails (for example, no
+    # access to its package mirror). Stratum keeps running without it.
+    stub(
+        sandbox[0] / "bin",
+        "docker",
+        """\
+        case "$*" in
+          "compose version --short") echo 2.29.1 ;;
+          "compose exec -T api python -c"*) exit 1 ;;
+          "compose up"*) grep -q '^COMPOSE_PROFILES=.*updater' .env && exit 1 ;;
+        esac
+        exit 0
+    """,
+    )
+    done, target = run_install(sandbox, "--networks", "10.0.0.0/8", "--updater")
+    assert done.returncode == 0, done.stderr
+    assert "without the updater" in done.stdout
+    assert settings(target)["COMPOSE_PROFILES"] == "postgres"
+    ctl = (target / "stratumctl").as_posix()
+    again = subprocess.run(
+        [BASH, ctl, "set-profile", "updater", "on"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert again.returncode != 0 and "stays off" in again.stderr
+    assert settings(target)["COMPOSE_PROFILES"] == "postgres"
+
+
+def tunnel_docker(sandbox, restarts):
+    stub(
+        sandbox[0] / "bin",
+        "docker",
+        f"""\
+        case "$*" in
+          "compose version --short") echo 2.29.1 ;;
+          "compose exec -T api python -c"*) exit 1 ;;
+          "compose ps -q cloudflared") echo cid ;;
+          "inspect -f"*) echo "true {restarts}" ;;
+          "logs cid") echo "INF Registered tunnel connection connIndex=0" ;;
+        esac
+        exit 0
+    """,
+    )
+
+
+def test_tunnel_off_restores_direct_access(sandbox):
+    done, target = run_install(
+        sandbox, "--networks", "10.0.0.0/8", "--hub", "hub.example.net"
+    )
+    assert done.returncode == 0, done.stderr
+    before = settings(target)
+    tunnel_docker(sandbox, 0)
+    env = {**sandbox[1], "CLOUDFLARE_TUNNEL_TOKEN": "eyJhIjoiZmFrZSJ9"}
+    ctl = (target / "stratumctl").as_posix()
+    on = subprocess.run(
+        [BASH, ctl, "set-tunnel", "stratum.example.net"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert on.returncode == 0, on.stderr
+    assert "published at https://stratum.example.net" in on.stdout
+    values = settings(target)
+    assert values["STRATUM_PUBLIC_URL"] == "https://stratum.example.net"
+    assert values["CONNECTOR_BIND"] == "127.0.0.1"
+    off = subprocess.run(
+        [BASH, ctl, "tunnel", "off"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert off.returncode == 0, off.stderr
+    values = settings(target)
+    assert values["STRATUM_PUBLIC_URL"] == ""
+    assert values["CONNECTOR_HOST"] == before["CONNECTOR_HOST"] == "hub.example.net"
+    assert values["CONNECTOR_BIND"] == ""
+    assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
+
+
+def test_tunnel_that_keeps_restarting_is_reported(sandbox):
+    done, target = run_install(sandbox, "--networks", "10.0.0.0/8")
+    assert done.returncode == 0, done.stderr
+    tunnel_docker(sandbox, 3)
+    env = {**sandbox[1], "CLOUDFLARE_TUNNEL_TOKEN": "eyJhIjoiZmFrZSJ9"}
+    on = subprocess.run(
+        [BASH, (target / "stratumctl").as_posix(), "set-tunnel", "stratum.example.net"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert on.returncode != 0
+    assert "keeps stopping" in on.stderr
+    assert "published" not in on.stdout
 
 
 def test_install_turns_on_the_hub(sandbox):

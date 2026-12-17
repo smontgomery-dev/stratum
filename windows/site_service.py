@@ -29,6 +29,7 @@ OPTIONAL = ("devices.pem", "known_hosts", "release.pub", "guard-grants.json")
 # Signed connector updates from the hub. Only this folder is writable by the service.
 UPDATES = "updates"
 PROFILE = "connection.json"
+INTAKE_PORTS = "udp=514,tls=6514,snmp=162"
 
 
 def secure(path, sid, extra=""):
@@ -182,6 +183,13 @@ async def work(root):
     ):
         if (root / file).is_file():
             os.environ[key] = str(root / file)
+    # Syslog and SNMPv3 traps from this site's devices. There is no port mapping
+    # as in Docker, so listen on the standard ports; the MSI allows them in
+    # Windows Firewall. The receiver keeps its TLS certificate in the one folder
+    # the service may write. Set CONNECTOR_INTAKE to "" for the service to stop it.
+    os.environ.setdefault("CONNECTOR_INTAKE", "udp,tls,snmp")
+    os.environ.setdefault("CONNECTOR_INTAKE_PORTS", INTAKE_PORTS)
+    os.environ["CONNECTOR_STATE"] = str(root / UPDATES / "intake")
     state(root, "connecting")
     runtime = connector_runtime.Runtime(
         root / UPDATES, kind="windows", pinned=root / "release.pub"

@@ -214,6 +214,8 @@ with db.engine.begin() as c:
             assert json.loads(current.read_text())["version"] == version()
             assert (updates / "release.pub").is_file()
             print("Windows connector confirmed the signed hub release.")
+            if installed_service:
+                agent.intake()
         else:
             code.unlink()
         stop(hub)
