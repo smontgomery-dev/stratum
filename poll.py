@@ -466,6 +466,7 @@ async def heartbeat():
 
 
 async def main():
+    import cluster  # Failover, replication and degraded-service events.
     import unifi_actions  # Approved UniFi restarts and PoE power-cycles.
 
     init()
@@ -477,6 +478,7 @@ async def main():
         connection_checks.worker(),
         ai_worker(),
         history_worker(),
+        cluster.watch(),
         unifi_actions.worker(),
         *(worker() for _ in range(concurrency())),
     )

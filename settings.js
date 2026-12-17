@@ -9,7 +9,7 @@ const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale
   'rollback failed':['error','Undo failed'],running:['partial','Rolling back']};
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
-const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication']];
+const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster']];
 let settingsTab = 'updates', updateInfo = null, allVersions = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
@@ -110,6 +110,66 @@ function databaseTab(u) {
       ['Schema',d.schema ? `Migration ${escapeText(d.schema)} <span>${formatCount(d.migrations)} applied</span>` : '—'],
       ['Encryption key',d.key==='environment' ? 'STRATUM_KEY in .env' : d.key ? 'Key file in the state volume' : '—']])}</section>
     <section class="panel">${next}</section>`;
+}
+
+// Cluster: active and standby roles, database, polling backlog, connectors and resources (cluster.py).
+let clusterInfo = null, clusterNote = '', clusterRead = 0;
+function readCluster(force=false) {
+  if (!force && Date.now() - clusterRead < 5000) return;
+  clusterRead = Date.now();
+  api('system/cluster').then(data=>{ if (data) { clusterInfo = data; clusterNote = '' } })
+    .catch(err=>{ clusterNote = err.message })
+    .finally(()=>{ if (page==='settings' && settingsTab==='cluster') settingsPage() });
+}
+const clusterBytes = n => n==null ? '—' : n >= 1073741824 ? (n/1073741824).toFixed(1) + ' GB' : megabytes(n);
+const percentFree = (free,total) => free==null || !total ? '—' : `${Math.round(100*free/total)}% free <span>of ${clusterBytes(total)}</span>`;
+const roleBadge = role => {
+  const [tone,label] = {active:['online','Active'],standby:['online','Standby'],starting:['partial','Starting'],
+    unavailable:['error','Unavailable'],silent:['stale','No heartbeat']}[role] || ['pending',escapeText(role)];
+  return `<span class="badge ${tone}">${label}</span>`;
+};
+function clusterTab() {
+  if (preview()) return `<section class="panel">${empty('list','Cluster health needs the Stratum server','')}</section>`;
+  readCluster();
+  const c = clusterInfo;
+  if (!c) return `<section class="panel">${empty('sync','Loading cluster health',clusterNote)}</section>`;
+  const d = c.database || {}, p = c.polling || {}, r = c.resources || {};
+  const problems = c.problems || [];
+  const summary = problems.length
+    ? `<section class="panel"><div class="panel-title"><h2>Needs attention</h2><span class="count">${formatCount(problems.length)}</span></div>
+      <ul class="cluster-problems">${problems.map(x=>`<li><span class="badge ${x.severity==='error' ? 'error' : 'stale'}">${x.severity==='error' ? 'Error' : 'Warning'}</span> ${escapeText(x.message)}</li>`).join('')}</ul></section>`
+    : `<section class="panel">${empty('check','All services healthy',`Checked ${date(c.checked)}`)}</section>`;
+  const roles = c.ha?.enabled
+    ? `<section class="panel"><div class="panel-title"><h2>Application nodes</h2>
+        <small class="topology-meta">Active: ${escapeText(c.ha.active || 'none')}${c.ha.active ? ` · lease ${formatCount(c.ha.expires_in)} s` : ''}</small></div>
+      ${table(['Node','Role','In role since','Last heartbeat','Release','Load','Memory','Disk'],(c.nodes || []).map(n=>[
+        `<span class="mono">${escapeText(n.node)}</span>`,roleBadge(n.role),n.since ? date(n.since) : '—',date(n.seen),
+        escapeText(n.release || '—'),n.resources?.load1==null ? '—' : `${n.resources.load1} <span>on ${n.resources.cpus} CPUs</span>`,
+        percentFree(n.resources?.memory_available,n.resources?.memory_total),percentFree(n.resources?.disk_free,n.resources?.disk_total)]))}</section>`
+    : `<section class="panel">${facts([['Deployment','Single host'],['Load',r.load1==null ? '—' : `${r.load1} <span>on ${r.cpus} CPUs</span>`],
+        ['Memory',percentFree(r.memory_available,r.memory_total)],['Disk',percentFree(r.disk_free,r.disk_total)]])}</section>`;
+  const replicas = d.replicas==null ? 'No permission to read replication status'
+    : d.replicas.length ? d.replicas.map(x=>`${escapeText(x.name)} <span>${escapeText(x.state)} · ${escapeText(x.sync)} · ${formatCount(x.lag)} s behind</span>`).join('<br>')
+    : c.expected_replicas ? 'None streaming' : 'None configured';
+  const database = `<section class="panel"><div class="panel-title"><h2>Database</h2></div>${facts([
+      ['Engine',d.engine==='postgresql' ? `PostgreSQL ${escapeText(d.version || '')}` : 'SQLite'],
+      ['Role',d.writable ? '<span class="badge online">Writer</span>' : '<span class="badge error">Read-only replica</span>'],
+      ['Size',clusterBytes(d.size)],
+      ['Connections',d.max_connections ? `${formatCount(d.connections)} <span>of ${formatCount(d.max_connections)}</span>` : '—'],
+      ['Longest transaction',d.longest_transaction==null ? '—' : `${formatCount(d.longest_transaction)} s`],
+      ['Replicas',replicas]])}</section>`;
+  const polling = `<section class="panel"><div class="panel-title"><h2>Polling and site connectors</h2></div>${facts([
+      ['Devices',formatCount(p.devices || 0)],
+      ['Polling now',formatCount(p.in_flight || 0)],
+      ['Waiting',formatCount(p.queued || 0)],
+      ['Oldest overdue',`${formatCount(p.oldest_overdue_seconds || 0)} s <span>interval ${formatCount(c.interval)} s</span>`],
+      ['Remote sites',formatCount(p.remote_sites || 0)],
+      ['Disconnected sites',p.disconnected_sites ? `<span class="badge stale">${formatCount(p.disconnected_sites)}</span>` : '0']])}</section>`;
+  const history = `<section class="panel"><div class="panel-title"><h2>Role changes</h2><span class="count">${formatCount((c.events || []).length)}</span></div>
+    ${(c.events || []).length ? table(['When','Node','Change','Detail'],c.events.map(e=>[date(e.stamp),`<span class="mono">${escapeText(e.node)}</span>`,escapeText(e.kind),escapeText(e.detail || '')]))
+      : empty('history','No role changes','Failovers and demotions are listed here.')}</section>`;
+  return `<p class="view-note">${icon('shield')}<span>Failover, replication problems and degraded service are also written to the System log as cluster events (IDs 1900–1905) and forwarded with your log destinations.</span></p>
+    ${clusterNote ? `<p class="alert">${escapeText(clusterNote)}</p>` : ''}${summary}${roles}<div class="update-grid">${database}${polling}</div>${c.ha?.enabled ? history : ''}`;
 }
 
 // Logging: where Stratum keeps its own event log (log_destinations.py).
@@ -282,10 +342,10 @@ function authPayload(edit) {
 }
 
 function settingsPage() {
-  if (settingsTab==='logging' || settingsTab==='authentication') {
+  if (settingsTab==='logging' || settingsTab==='authentication' || settingsTab==='cluster') {
     const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
       `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
-    draw('settings-view',tabs + (settingsTab==='logging' ? loggingTab() : authenticationTab()));
+    draw('settings-view',tabs + (settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : authenticationTab()));
     return;
   }
   readUpdates();
@@ -312,6 +372,7 @@ $('settings-view').addEventListener('click',async e=>{
     settingsTab = tab.dataset.settingsTab;
     settingsNote = '';
     if (settingsTab==='logging') readLogging(true);
+    if (settingsTab==='cluster') readCluster(true);
     if (settingsTab==='authentication') { authNote = ''; authTests = {}; readAuthentication(true) }
     settingsPage();
     $('settings-view').querySelector(`[data-settings-tab="${settingsTab}"]`)?.focus();
@@ -455,4 +516,4 @@ $('settings-view').addEventListener('keydown',e=>{
   $('settings-view').querySelector(`[data-settings-tab="${next}"]`).click();
 });
 // Follow a running update every few seconds. Reads are throttled in readUpdates().
-setInterval(()=>{ if (page==='settings' && settingsTab==='updates' && !$('shell').hidden && !document.hidden) settingsPage() },3000);
+setInterval(()=>{ if (page==='settings' && ['updates','cluster'].includes(settingsTab) && !$('shell').hidden && !document.hidden) settingsPage() },3000);

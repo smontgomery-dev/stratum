@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.22",
+    "date": "2026-12-17",
+    "id": "20a22bc42ba3",
+    "features": [
+      "Settings has a Cluster page with active and standby roles, database and replication health, polling backlog, site connector health and host resources.",
+      "Failover, replication problems and degraded service are recorded as System log events that can be forwarded to monitoring."
+    ],
+    "fixes": [
+      "A failover node refuses to start on a read-only database replica."
+    ]
+  },
+  {
     "version": "2026.12.17.21",
     "date": "2026-12-17",
     "id": "501276c642ee",

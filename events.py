@@ -69,7 +69,7 @@ I, W, E, C, D = (
 # event IDs): never reuse or renumber one, only add. Ranges by area:
 #   1000 system   1100 console API   1200 sign-in and accounts   1300 audit
 #   1400 polling  1500 alerts        1600 site connectors        1700 syslog/traps
-#   1800 Stratum's own log delivery  9000 uncatalogued log lines
+#   1800 Stratum's own log delivery  1900 cluster health   9000 uncatalogued log lines
 # Names are <category>.<subject>[.<outcome>]. Keep summaries short: the console
 # shows them as the event title.
 CATALOG: dict[str, Event] = {
@@ -157,6 +157,13 @@ CATALOG: dict[str, Event] = {
     "log.destination.failed": Event(1802, "logging", W, "Log destination unavailable"),
     "log.destination.recovered": Event(1803, "logging", I, "Log destination recovered"),
     "log.destination.test": Event(1804, "logging", I, "Log destination test"),
+    # Cluster health: failover, replication and degraded service (cluster.py, ha.py)
+    "cluster.failover": Event(1900, "cluster", W, "Active node changed"),
+    "cluster.demoted": Event(1901, "cluster", W, "Node gave up the active role"),
+    "cluster.standby.unavailable": Event(1902, "cluster", E, "Standby node unavailable"),
+    "cluster.standby.recovered": Event(1903, "cluster", I, "Standby node ready again"),
+    "cluster.degraded": Event(1904, "cluster", E, "Service degraded"),
+    "cluster.recovered": Event(1905, "cluster", I, "Service recovered"),
     # Records from plain logging calls
     "app.log": Event(9000, "system", I, "Application message"),
 }

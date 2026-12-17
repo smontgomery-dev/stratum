@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.22 · 2026-12-17 · `20a22bc42ba3`
+
+### Features and improvements
+
+- Settings has a Cluster page with active and standby roles, database and replication health, polling backlog, site connector health and host resources.
+- Failover, replication problems and degraded service are recorded as System log events that can be forwarded to monitoring.
+
+### Bug fixes
+
+- A failover node refuses to start on a read-only database replica.
+
 ## 2026.12.17.21 · 2026-12-17 · `501276c642ee`
 
 ### Features and improvements

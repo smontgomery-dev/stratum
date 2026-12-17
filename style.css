@@ -1925,3 +1925,5 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #auth-settings label.inline {display:flex;flex-direction:row;align-items:center;gap:10px;grid-column:1/-1;color:var(--text)}
 #auth-settings label.inline input {width:auto;margin:0}
 #auth-settings>.actions {gap:12px;align-items:center}
+.cluster-problems {list-style:none;margin:0;padding:12px 20px;display:grid;gap:8px;font-size:13px}
+.cluster-problems li {display:flex;gap:10px;align-items:center}

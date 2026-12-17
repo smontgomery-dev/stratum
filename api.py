@@ -1879,6 +1879,13 @@ def revoke(user: ScopedUser, username: str):
         return access.revoke(c, user, username)
 
 
+@app.get("/system/cluster")
+def cluster_status(user: ScopedUser):
+    import cluster
+
+    return cluster.status(user)
+
+
 @app.get("/system/update")
 def update_status(user: ScopedUser):
     return updates.status(user)

@@ -12,9 +12,11 @@ from pathlib import Path
 
 import httpx
 
+import cluster
 import connector_pki
 import connector_release
 import db
+import events
 from db import run
 
 LOG = logging.getLogger("stratum.ha")
@@ -77,10 +79,19 @@ def _limit(c):
     run(c, "SET LOCAL statement_timeout='3s'")
 
 
-def acquire(node, token, host, *, importing=False, eligible=True):
+def _primary(c):
+    # A read-only replica must never be mistaken for the shared writer. With a
+    # multi-host DATABASE_URL use target_session_attrs=read-write as well.
+    if run(c, "SELECT pg_is_in_recovery()").scalar_one():
+        raise RuntimeError("DATABASE_URL points at a read-only PostgreSQL replica")
+
+
+def acquire(node, token, host, *, importing=False, eligible=True, engine=None):
     # The UPDATE is a compare-and-swap on database time, independent of host clocks.
-    with db.engine.begin() as c:
+    with (engine or db.engine).begin() as c:
         _limit(c)
+        _primary(c)
+        previous = run(c, "SELECT node,holder FROM ha_lease WHERE id=1").one()
         won = (
             eligible
             and run(
@@ -104,11 +115,19 @@ def acquire(node, token, host, *, importing=False, eligible=True):
         # Drain transactions from the old leader before publishing a new epoch.
         run(c, "UPDATE ha_epoch SET holder=:k WHERE id=1", k=token)
         _identity(c, host, importing=importing)
+        if not importing:
+            # A different node held the lease before: this is a failover.
+            kind = (
+                "failover" if previous.holder and previous.node != node else "promoted"
+            )
+            cluster.record(c, node, kind, previous.node or "")
+    if not importing and kind == "failover":
+        events.emit("cluster.failover", node=node, previous=previous.node)
     return True
 
 
-def renew(token):
-    with db.engine.begin() as c:
+def renew(token, engine=None):
+    with (engine or db.engine).begin() as c:
         _limit(c)
         return bool(
             run(
@@ -123,8 +142,8 @@ def renew(token):
         )
 
 
-def release(token):
-    with db.engine.begin() as c:
+def release(token, engine=None):
+    with (engine or db.engine).begin() as c:
         _limit(c)
         run(c, "UPDATE ha_lease SET expires=0 WHERE id=1 AND holder=:k", k=token)
 
@@ -159,8 +178,12 @@ COMMANDS = (
 
 
 class Supervisor:
-    def __init__(self, node):
+    def __init__(self, node, engine=None):
         self.node = node
+        self.engine = engine or db.engine
+        self.role = "starting"
+        self.since = 0
+        self.standby_ok = True
         self.children = []
         self.deadline = 0.0
         self.available = 0.0
@@ -230,7 +253,37 @@ class Supervisor:
             await asyncio.gather(*(child.wait() for child in self.children))
         self.children.clear()
 
+    async def beat(self, role):
+        """Publish this node's role and host resources for the cluster page."""
+        if role != self.role:
+            self.role, self.since = role, int(time.time())
+        try:
+            await asyncio.wait_for(
+                asyncio.to_thread(
+                    cluster.heartbeat, self.engine, self.node, role, self.since
+                ),
+                3,
+            )
+        except Exception as exc:  # noqa: BLE001 - visibility only, never affects the lease
+            LOG.debug("Heartbeat not written (%s)", type(exc).__name__)
+
+    async def note(self, kind, detail=""):
+        try:
+            await asyncio.wait_for(
+                asyncio.to_thread(cluster.event, self.engine, self.node, kind, detail),
+                3,
+            )
+        except Exception as exc:  # noqa: BLE001 - the database may be the thing that failed
+            LOG.debug("Role change not recorded (%s)", type(exc).__name__)
+
     async def serve(self, token):
+        """Run the active stack until the lease or local health is lost.
+
+        Returns the reason for stepping down. A renewal that fails or does not
+        answer within four seconds ends leadership well inside the 15-second
+        lease, and the local /ready deadline (eight seconds) lapses even sooner,
+        so the load balancer drains this node before another can take over.
+        """
         LOG.info("Lease acquired by %s", self.node)
         WORKER_PULSE.unlink(missing_ok=True)
         env = dict(
@@ -249,8 +302,14 @@ class Supervisor:
         async with httpx.AsyncClient(timeout=1.5, trust_env=False) as client:
             while not self.stop.is_set():
                 before = time.monotonic()
-                if not await asyncio.wait_for(asyncio.to_thread(renew, token), 4):
-                    return
+                try:
+                    renewed = await asyncio.wait_for(
+                        asyncio.to_thread(renew, token, self.engine), 4
+                    )
+                except Exception as exc:  # noqa: BLE001 - fail closed
+                    return f"database unreachable ({type(exc).__name__})"
+                if not renewed:
+                    return "lease lost"
                 self.deadline = self.available = before + 8
                 if await self.healthy(client):
                     self.ready = True
@@ -260,14 +319,28 @@ class Supervisor:
                     if (self.ready and failures >= 2) or (
                         not self.ready and before - started > 45
                     ):
-                        return
+                        return "local services unhealthy"
+                await self.beat("active" if self.ready else "starting")
                 await self.pause(PERIOD)
+        return "stopping"
 
     async def pause(self, seconds):
         try:
             await asyncio.wait_for(self.stop.wait(), seconds)
         except TimeoutError:
             pass
+
+    async def standby(self, ok, reason=""):
+        if ok != self.standby_ok:
+            self.standby_ok = ok
+            if ok:
+                events.emit("cluster.standby.recovered", node=self.node)
+            else:
+                events.emit(
+                    "cluster.standby.unavailable", node=self.node, reason=reason
+                )
+            await self.note("standby ready" if ok else "standby unavailable", reason)
+        await self.beat("standby" if ok else "unavailable")
 
     async def run(self):
         loop = asyncio.get_running_loop()
@@ -278,6 +351,7 @@ class Supervisor:
             while not self.stop.is_set():
                 token = secrets.token_hex(32)
                 won = False
+                reason = "stopping"
                 try:
                     won = await asyncio.wait_for(
                         asyncio.to_thread(
@@ -286,29 +360,41 @@ class Supervisor:
                             token,
                             connector_pki.host(),
                             eligible=time.monotonic() >= eligible_at,
+                            engine=self.engine,
                         ),
                         8,
                     )
                     self.available = time.monotonic() + 8
                     if won:
-                        await self.serve(token)
+                        reason = await self.serve(token)
+                    else:
+                        await self.standby(True)
                 except Exception as exc:  # noqa: BLE001 - fail closed, log types only
                     self.available = 0.0
                     LOG.warning("HA node unavailable (%s)", type(exc).__name__)
+                    if not won:
+                        await self.standby(False, type(exc).__name__)
+                    else:
+                        reason = f"error ({type(exc).__name__})"
                 finally:
                     if won:
                         await self.demote()
                         try:
-                            await asyncio.wait_for(asyncio.to_thread(release, token), 4)
+                            await asyncio.wait_for(
+                                asyncio.to_thread(release, token, self.engine), 4
+                            )
                         except Exception:  # noqa: BLE001 - the lease has a bounded lifetime
                             LOG.warning("Lease will expire in PostgreSQL")
-                        LOG.info("Demoted %s", self.node)
+                        LOG.info("Demoted %s (%s)", self.node, reason)
+                        events.emit("cluster.demoted", node=self.node, reason=reason)
+                        await self.note("demoted", reason)
+                        await self.beat("standby")
                         eligible_at = time.monotonic() + 20
                 await self.pause(PERIOD)
 
 
 def main():
-    logging.basicConfig(level=logging.INFO)
+    events.setup("ha")
     validate()
     db.init()
     node = os.environ["STRATUM_HA_NODE"]
