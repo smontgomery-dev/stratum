@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.7",
+    "date": "2026-12-17",
+    "id": "7abd42c2ba12",
+    "features": [
+      "The switch face now looks like a rack-mounted switch and lays out every vendor's ports from its model, including stacks, line cards, fabric extenders and breakout cables.",
+      "Step through ports with the previous and next buttons beside the port search.",
+      "Port states use the same socket picture on every page.",
+      "New organization, site, alert and wizard artwork."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.6",
     "date": "2026-12-17",
     "id": "b38660f94154",
