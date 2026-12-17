@@ -1,5 +1,32 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.7",
+    "date": "2026-12-17",
+    "id": "50fdd0ac82ad",
+    "features": [
+      "Add UniFi consoles with an API key, confirm the console certificate once, and use port 11443 for UniFi OS Server.",
+      "See UniFi WAN links, ISP, latency and speed test results on the console report.",
+      "Administrators can send approved UniFi restart and PoE power-cycle plans to the console when device changes are enabled.",
+      "Neighbor, client and routing views now work on more software releases, including NX-OS 9.3, IOS XE 16.12 to 17.15 and EOS 4.2x.",
+      "Read access lists from saved configurations on Cisco, Arista, Juniper, Dell, SONiC, HPE Aruba and UniFi in one rule format, with the interfaces each list is attached to.",
+      "Create or edit an ACL once in the Access control list wizard and get each switch's own configuration, or UniFi API requests, to apply in a maintenance window.",
+      "The switch face now looks like a rack-mounted switch and lays out every vendor's ports from its model, including stacks, line cards, fabric extenders and breakout cables.",
+      "Step through ports with the previous and next buttons beside the port search.",
+      "Port states use the same socket picture on every page.",
+      "New organization, site, alert and wizard artwork."
+    ],
+    "fixes": [
+      "UniFi clients now show their switch port and VLAN, and gateways are recognized on every console model.",
+      "Clearer messages when a UniFi key is rejected, the console is too old, or the app is a standalone install without API keys.",
+      "Nexus switches now show LLDP neighbors and learned client addresses.",
+      "Arista switches now show learned client addresses with their IP addresses.",
+      "Juniper EX and QFX switches now show learned client addresses.",
+      "Catalyst switches polled over SSH now show their software release on IOS XE 16 and later, and port tables with private VLANs or long status text are read.",
+      "Catalyst 9800 controllers on IOS XE 17.3 to 17.9 now list access points, clients and counts.",
+      "UniFi restart and PoE actions no longer fail to complete on PostgreSQL (`unifi_actions.finish` casts the optional owner parameter)."
+    ]
+  },
+  {
     "version": "2026.12.17.6",
     "date": "2026-12-17",
     "id": "77e09beb5aae",

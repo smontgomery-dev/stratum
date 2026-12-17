@@ -675,7 +675,7 @@ def junos_case(release, *, style, members=1, tables=True, expect=None):
     base = {
         "release": release,
         "hostname": "access-1",
-        "model": "EX4400-48P" if members == 1 else "EX4400-48P",
+        "model": "EX4400-48P",
         "serial": "SIM0000JN01",
         "ports": 3,
         "neighbors": 3 if tables else None,
@@ -1377,7 +1377,12 @@ def test_reference_wizards(platform, client):
     def plan(kind, fields):
         response = client.post(
             "/change-plans",
-            json=dict(site="sandbox", kind=kind, fields=fields, members={uid: []}),
+            json={
+                "site": "sandbox",
+                "kind": kind,
+                "fields": fields,
+                "members": {uid: []},
+            },
         )
         assert response.status_code == 200, (kind, response.text)
         (entry,) = response.json()["devices"]

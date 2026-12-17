@@ -254,7 +254,7 @@ def finish(c, lease, ok, reason, owner=None):
         run(
             c,
             """UPDATE unifi_actions SET state=:state,reason=:reason,finished=:now,lease=NULL
-            WHERE lease=:lease AND state='sending' AND (:owner IS NULL OR remote_owner=:owner)
+            WHERE lease=:lease AND state='sending' AND (CAST(:owner AS TEXT) IS NULL OR remote_owner=:owner)
             RETURNING plan,tenant,site,actor,name,kind""",
             state="done" if ok else "failed",
             reason=None
