@@ -5,6 +5,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pywintypes
@@ -310,8 +311,14 @@ class Installed:
         if PREVIOUS and not self.upgraded:
             return  # The earlier release has no listeners; checked after the upgrade.
         assert len(firewall_rules()) == len(FIREWALL), firewall_rules()
-        for kind, port in (("udp", 514), ("tcp", 6514), ("udp", 162)):
-            assert in_use(kind, port), (kind, port)
+        # A Save & connect just before this restarts the service; give it time.
+        wanted = (("udp", 514), ("tcp", 6514), ("udp", 162))
+        for _ in range(60):
+            free = [item for item in wanted if not in_use(*item)]
+            if not free:
+                break
+            time.sleep(0.5)
+        assert not free, free
         with socket.create_connection(("127.0.0.1", 6514), timeout=5):
             pass
         assert (
