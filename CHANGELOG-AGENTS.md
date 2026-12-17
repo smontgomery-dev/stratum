@@ -16,6 +16,26 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions). Next free 040. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Handoff to Codex: next steps across the project
+
+- Branch `claude/integration-acl-unifi-face` · base `0558139` · tip is the commit adding this entry. Not merged to main. Log only, no code changes.
+- API, data, migrations — None. Migrations in use 001–040 (040 `claude/sso-duo-entra`). Next free 041.
+- Checks — None needed (change log only). Branch tips read on 2026-12-17: main `abff8ed` (2026-12-15), `claude/integration-acl-unifi-face` `0558139`, `claude/sso-duo-entra` `74df573`, `claude/deploy-test-fixes` `6cbacce`. Every other `claude/*` and `codex/*` branch is already recorded in this log as merged into the integration branch through `codex/features-next`.
+
+### Next steps for Codex (in order)
+
+1. **Combine the three open branches.** Main is two days behind and has none of the work since `codex/features-next`. Create `codex/release-candidate` from `claude/integration-acl-unifi-face` (this tip), then merge `claude/sso-duo-entra` and `claude/deploy-test-fixes`. Both branched from `0c35777`, so the only expected conflicts are the generated `CHANGELOG.md` and `releases.js` (all three made a release numbered 2026.12.17.8) and this file. Keep every entry here, newest first. Take sso's Dockerfile, .dockerignore and requirements.txt changes (`sso.py`, `sso.js`, `signxml==5.4.0`, `lxml==6.1.3`); deploy-test-fixes does not touch them. Then regenerate with the release hook and run `python release_notes.py --check`.
+2. **Test the combined branch.** Full pytest on SQLite and PostgreSQL 16 (`STRATUM_TEST_POSTGRES=1`), `node tests/browser.cjs`, `node tests/switch_face.cjs`, ruff, `node --check` on every script, Docker image build of api, connector and updater, and `helm lint`. The deploy thread found a merged image of sso + deploy-test-fixes answered all 72 GET routes; repeat that on the combined tip.
+3. **Merge to main** once step 2 is green, and tag the release. Sam approves the merge.
+4. **Single sign-on on real tenants.** Configure Duo SAML and Microsoft Entra ID with docs/sso.md, `STRATUM_PUBLIC_URL` set to the tunnel address. Confirm Duo's group attribute name and Entra's groups claim (and the Graph overage path). Only simulated IdPs have been tested.
+5. **Deployment gaps.** Not yet tested: the updater image (the sandbox could not reach the Alpine mirror), a real Cloudflare tunnel with one Linux site (also the Cloudflare Access + Duo setup for connectors), and the site installer on Raspberry Pi arm64 and armv7. Re-run the Windows site connector workflow on the combined tip; both `verify` and `upgrade` jobs should pass.
+6. **Windows connector.** MSI 0.4.0 with syslog, TLS syslog and SNMPv3 trap intake is done and installed cleanly on a real Windows 11 PC. Still open: a paired MSI receiving syslog and a trap from a real switch, MSI pairing with the install token instead of operator certificates, the tunnel transport in the MSI, code signing, and client certificate renewal before 825 days.
+7. **Lab validation on real hardware** (never production switches): UniFi OS console (API key, certificate pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 MAC/LLDP JSON and IOS XE 16.12 RESTCONF tables (docs/compatibility-matrix.md, "What still needs a lab"); rendered ACLs per vendor starting with NX-OS 10.3 and IOS XE 17.12; switch face port maps against `show interface` per model (Dell S5248F-ON uplinks 49–56, SONiC media); offboarding undo lines on IOS XE, NX-OS, Junos and AOS-CX; VXLAN wizard output on OS10, AOS-CX and IOS XE; one syslog message end to end into `/issues`.
+8. **After the lab passes, smaller follow-ups:** gate UniFi `acl-rules` (Network 10.0+) and `firewall/policies` (10.1+) reads on `UniFi.unifi_version()` instead of relying on 404; `syslog` and `issue` alert rule kinds; Helm/k8s values for `STRATUM_LOG_*`, the tunnel variables and a read-only root filesystem; a real rollback across a migration on a Compose host; the AI review against Sam's Ollama + Open WebUI server.
+
+- **Next** — Start at step 1. Run `python handoff.py` after fetching (it needs full history: fetch with `--depth=200` or more, a depth-1 clone makes it fail on `git diff base...ref`).
+- **Watch** — The sidebar now uses 28 px rows, 12 px labels and 18 px illustrated icons (22 px in the icon-only rail); keep new nav items on those sizes and add a `navigationIcons` entry for each new page. Do not test against production switches. Keep writes off by default.
+
 ## 2026-12-17 · Claude · Compact sidebar navigation
 
 - Branch `claude/integration-acl-unifi-face` · base `0c35777` · tip is the commit adding this entry. Not merged to main.
