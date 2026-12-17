@@ -16,6 +16,7 @@ import config_reader
 import connection_checks
 import events
 import issues
+import platforms
 import talkers
 import unifi_members
 from db import engine, init, installation_key, now, run, vault
@@ -171,7 +172,7 @@ def record(d, result, *, connection=None):
                 backups.record(c, d["id"], result.get("release"), config, t)
             if prior is not None:
                 monitor(c, d, prior, result, t, learned, details, routing_report)
-            if d["platform"] not in ("c9800", "unifi", "aos8"):
+            if not platforms.is_controller(d["platform"]):
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
                 if private is not None:
                     run(
@@ -193,7 +194,7 @@ def record(d, result, *, connection=None):
                         p=payload,
                         i=d["id"],
                     )
-            if d["platform"] in ("c9800", "unifi", "aos8"):
+            if platforms.is_controller(d["platform"]):
                 run(c, "DELETE FROM wlan_reports WHERE device=:d", d=d["id"])
                 if wlans is not None and result.get("status") in ("online", "partial"):
                     run(

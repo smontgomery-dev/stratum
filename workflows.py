@@ -10,8 +10,11 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
+import acl as acls
+import backups
 import connector_address
 import db
+import platforms
 import wizard_commands as commands
 import wizard_reference as reference
 from db import now, run, vault
@@ -38,11 +41,31 @@ class Intent(BaseModel, extra="forbid"):
         "static",
         "management",
         "setup",
+        "acl",
     ]
     site: str = Field(min_length=1, max_length=80)
     members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
     fields: dict[str, str] = Field(max_length=12)
     approve: str = ""
+
+
+# Planned here, applied by hand: the plan carries reference configuration and no lines.
+MANUAL = (*reference.KINDS, "acl")
+# Fields that take more than one line of text, with their limits.
+LONG_FIELDS = {("acl", "rules"): 12000}
+
+
+def eligible(kind, platform):
+    """Which enrolled devices a wizard can plan for, from the platform registry."""
+    if kind in ("firmware", "restart"):
+        return True
+    if kind == "wireless":
+        return platforms.has(platform, platforms.WIRELESS_PLAN)
+    if kind == "acl":
+        return platforms.has(
+            platform, platforms.ACL_PLAN
+        ) and not platforms.is_controller(platform)
+    return not platforms.is_controller(platform)
 
 
 def check(ok, reason):
@@ -80,10 +103,20 @@ def build_preview(c, user, x):
         "static": "prefix nexthop vrf label",
         "management": "ntp syslog vrf",
         "setup": "ntp vrf protocols snmp",
+        "acl": "name family rules direction",
     }[k].split()
     check(
         all(
-            key in allowed and len(v) <= 160 and (not v or v.isprintable())
+            key in allowed
+            and len(v) <= LONG_FIELDS.get((k, key), 160)
+            and (
+                not v
+                or v.isprintable()
+                or (
+                    (k, key) in LONG_FIELDS
+                    and v.replace("\n", "").replace("\r", "").isprintable()
+                )
+            )
             for key, v in f.items()
         ),
         "Check form values",
@@ -118,6 +151,7 @@ def build_preview(c, user, x):
         "static": "A static route overrides learned paths for its prefix. Check for a more specific route and a reachable next hop.",
         "setup": "Turning on an API, LLDP or SNMP exposes management details. Use a management VRF or ACL and read-only accounts.",
         "management": "Clock changes can shift log and certificate times. Check that the servers are reachable from each switch.",
+        "acl": "An ACL drops everything it does not permit. Permit management and routing protocols first, attach to one port, then widen. Apply from the console or an out-of-band session.",
     }
     plans = []
     if k == "bootstrap":
@@ -155,16 +189,8 @@ def build_preview(c, user, x):
             t=user["tenant"],
             s=x.site,
         )
-        targets = {
-            r.id: r
-            for r in rows
-            # A UniFi console plans Wi-Fi like a controller. Its switches plan like switches.
-            if k in ("firmware", "restart")
-            or (
-                r.platform != "aos8"
-                and (r.platform in ("c9800", "unifi")) == (k == "wireless")
-            )
-        }
+        # A UniFi console plans Wi-Fi like a controller. Its switches plan like switches.
+        targets = {r.id: r for r in rows if eligible(k, r.platform)}
         if k != "vlan":
             check(
                 x.members and x.members.keys() <= targets.keys(),
@@ -220,6 +246,7 @@ def build_preview(c, user, x):
             "static": lambda: reference.route_intent(f),
             "management": lambda: reference.management_intent(f),
             "setup": lambda: reference.setup_intent(f, collectors),
+            "acl": lambda: acl_intent(f),
         }.get(k, dict)()
         for index, (uid, r) in enumerate(targets.items()):
             d = json.loads(r.latest or "{}")
@@ -260,8 +287,12 @@ def build_preview(c, user, x):
                 vlan = number("vlan", 4094)
             peer = {}
             notes: list[str] = []
-            if k in reference.KINDS:
-                if k == "edge":
+            if k in MANUAL:
+                if k == "acl":
+                    text, notes, before, after, undo = acl_device(
+                        c, user, r, d, shared, selected
+                    )
+                elif k == "edge":
                     check(
                         selected and all(not uplink(ports[n]) for n in selected),
                         "Choose non-trunk ports on every switch",
@@ -480,7 +511,7 @@ def build_preview(c, user, x):
             # Reference kinds are applied by hand. Empty lines keep ChangeGuard from deploying them.
             lines = (
                 []
-                if k in reference.KINDS
+                if k in MANUAL
                 else commands.compile_lines(
                     k,
                     r.platform,
@@ -508,11 +539,7 @@ def build_preview(c, user, x):
                     "before": before,
                     "after": after,
                     "rollback": undo,
-                    **(
-                        {"reference": text, "notes": notes}
-                        if k in reference.KINDS
-                        else {}
-                    ),
+                    **({"reference": text, "notes": notes} if k in MANUAL else {}),
                 }
             )
     data = {
@@ -531,6 +558,100 @@ def build_preview(c, user, x):
         data["delivery"] = guard_remote.delivery(c, user["tenant"], x.site, plans)
     payload = json.dumps([user["tenant"], user["name"], data], sort_keys=True).encode()
     return dict(data, digest=hashlib.sha256(payload).hexdigest())
+
+
+def acl_intent(f):
+    family = {"IPv4": "ipv4", "IPv6": "ipv6", "MAC": "mac"}.get(
+        f.get("family", ""), f.get("family", "")
+    )
+    name = f.get("name", "").strip()
+    check(
+        acls.NAME.fullmatch(name),
+        "Name the ACL with letters, digits, . _ or - (up to 64, starting with a letter).",
+    )
+    check(f.get("direction", "in") in ("in", "out"), "Choose inbound or outbound.")
+    try:
+        rules = acls.parse_rules(f.get("rules", ""), family)
+    except acls.InvalidRule as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {
+        "acl": acls.AccessList(name, family, rules),
+        "direction": f.get("direction", "in"),
+    }
+
+
+def acl_device(c, user, r, d, shared, selected):
+    """Vendor configuration for one switch, editing the saved list in place when there is one."""
+    want = shared["acl"]
+    spec = platforms.get(r.platform)
+    check(
+        spec is not None and want.family in spec.acl_families,
+        f"{r.name}: {spec.name if spec else r.platform} ACL plans cover {', '.join(acls.FAMILY_LABEL[x] for x in (spec.acl_families if spec else ()))}.",
+    )
+    member = r.platform == "unifi-device"
+    check(
+        not (member and selected),
+        "UniFi ACL rules apply to whole switches. Choose the switch without ports.",
+    )
+    notes: list[str] = []
+    source = r.id
+    extra: dict = {}
+    if member:
+        parent = run(c, "SELECT parent,member FROM devices WHERE id=:i", i=r.id).first()
+        source = parent.parent if parent else None
+        extra["device_ids"] = [parent.member] if parent and parent.member else []
+    config = backups.latest_config(c, user, source) if source else None
+    existing = None
+    if config is not None:
+        found = acls.parse(r.platform, config)
+        if member:
+            label = (
+                "switch MAC ACL rules" if want.family == "mac" else "switch ACL rules"
+            )
+            existing = next((a for a in found if a.name.endswith(label)), None)
+        else:
+            existing = next(
+                (a for a in found if a.name == want.name and a.family == want.family),
+                None,
+            )
+    elif user.get("role") != "admin":
+        notes.append(
+            "Only administrators' plans read saved configurations. This plan creates the list and does not show its current entries."
+        )
+    else:
+        notes.append(
+            "No saved configuration. If this ACL already exists, capture a backup first so the plan can edit it in place."
+        )
+    try:
+        text, more = acls.render(
+            r.platform,
+            want,
+            [(p, shared["direction"]) for p in selected],
+            existing,
+            **extra,
+        )
+    except acls.InvalidRule as exc:
+        raise HTTPException(422, f"{r.name}: {exc}") from None
+    rules = [x for x in want.rules if x.action != "remark"]
+    if member:
+        before = (
+            f"{len(existing.rules) if existing else 0} UniFi ACL rules at this site"
+        )
+    elif existing:
+        before = f"{existing.name} · {len(existing.rules)} entries · attached to {', '.join(f'{i} {dr}' for i, dr in existing.bindings) or 'nothing'}"
+    else:
+        before = f"No {want.name} in the newest backup"
+    after = f"{want.name} · {acls.FAMILY_LABEL[want.family]} · {len(rules)} rules" + (
+        f" · {shared['direction']} on {', '.join(selected)}"
+        if selected
+        else " · not attached"
+    )
+    undo = (
+        "Delete the new UniFi ACL rules, or restore the previous rules from the saved configuration."
+        if member
+        else "Restore the previous entries from the saved configuration, or remove the list from these interfaces."
+    )
+    return text, notes + more, before, after, undo
 
 
 def guard(user, x):

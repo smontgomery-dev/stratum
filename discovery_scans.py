@@ -17,12 +17,13 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy.exc import IntegrityError
 
 import db
+import platforms
 import remote_results
 import tenancy
 from db import now, run
 from drivers import permitted
 
-PLATFORMS = ("nxos", "eos", "iosxe", "sonic", "ios", "junos", "os10", "aoscx", "aoss")
+PLATFORMS = platforms.with_capability(platforms.SCAN)
 MAX_HOSTS = 1024
 SCAN_SECONDS = 900  # how long one connector may hold a running scan
 KEEP_SECONDS = 86400  # how long results and the encrypted account stay adoptable

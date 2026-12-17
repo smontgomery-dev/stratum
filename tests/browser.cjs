@@ -430,6 +430,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert.match(await page.innerText('#guide'),/does not push this configuration/);
     await shot('wizard-vxlan');
     await page.click('#guide [data-close]');
+    // ACL: one rule list, rendered in each switch's syntax for copying by hand.
+    await page.click('[data-workflow=acl]');
+    await page.selectOption('#guide [name=site]',{label:'Test lab'});
+    await page.check('#guide [data-id="lab-nexus-1"] input');
+    await page.click('#guide .primary');
+    await page.fill('#guide [name=name]','MGMT-IN');
+    await page.fill('#guide [name=rules]','remark jump hosts\npermit tcp 192.0.2.0/24 any eq 22\ndeny ip any any log');
+    await page.click('#guide .primary');
+    await page.getByText('Validation passed',{exact:true}).waitFor();
+    await page.click('#guide .primary');
+    await page.getByText('Approve rehearsal',{exact:true}).waitFor();
+    assert.equal(await page.locator('#guide [data-rehearse]').count(),0);
+    assert.match(await page.innerText('#guide'),/ip access-list MGMT-IN[\s\S]*20 permit tcp 192\.0\.2\.0\/24 any eq 22/);
+    await shot('wizard-acl');
+    await page.click('#guide [data-close]');
     await page.click('#vpc-open');
     await page.click('#vpc-next');
     for(const [i,el] of (await page.locator('#vpc-interfaces select').all()).entries())
@@ -644,6 +659,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#security-search','MGMT-IN');
     assert.equal(await page.locator('#security-results details').count(),1);
     assert.match(await page.innerText('#security-results'),/permit tcp/);
+    // Vendor-neutral rules with the attachment and the stored form beside them.
+    assert.match(await page.innerText('#security-results summary'),/IPv4 · extended · 2 entries · Vlan20 in/);
+    assert.equal(await page.locator('#security-results .acl-table tbody tr').count(),2);
+    assert.match(await page.innerText('#security-results .acl-deny'),/20\s+deny ip any any log/);
+    await shot('acls');
     await page.click('nav [data-page=dashboard]');
     await page.click('#port-lockouts button[data-interface="Ethernet1/36"]');
     await page.waitForSelector('#ports .security-lock[aria-pressed=true]');

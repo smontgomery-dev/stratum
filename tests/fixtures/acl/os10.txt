@@ -1,0 +1,15 @@
+OS10# show running-configuration
+hostname dell-leaf-1
+ip access-list MGMT
+ seq 10 permit tcp 192.0.2.0/24 any eq 22 count
+ seq 20 permit udp any any eq 123
+ seq 30 deny ip any any log
+ipv6 access-list V6
+ seq 10 permit ipv6 2001:db8::/32 any
+mac access-list PRINTERS
+ seq 10 permit 00:11:22:33:44:55 00:00:00:00:00:00 any
+interface ethernet1/1/1
+ no shutdown
+ ip access-group MGMT in
+interface vlan10
+ ipv6 access-group V6 out

@@ -1,0 +1,39 @@
+{
+  "Cisco-IOS-XE-native:native": {
+    "hostname": "c9300-access",
+    "ip": {
+      "access-list": {
+        "Cisco-IOS-XE-acl:standard": [
+          {
+            "name": "SNMP-HOSTS",
+            "access-list-seq-rule": [
+              {"sequence": "10", "permit": {"std-ace": {"ipv4-prefix": "192.0.2.0", "mask": "0.0.0.255"}}},
+              {"sequence": "20", "deny": {"std-ace": {"any": [null]}}}
+            ]
+          }
+        ],
+        "Cisco-IOS-XE-acl:extended": [
+          {
+            "name": "USER-IN",
+            "access-list-seq-rule": [
+              {"sequence": "5", "remark": "DHCP and DNS"},
+              {"sequence": "10", "ace-rule": {"action": "permit", "protocol": "udp", "any": [null], "dst-any": [null], "dst-eq": "bootps"}},
+              {"sequence": "20", "ace-rule": {"action": "permit", "protocol": "udp", "ipv4-address": "10.30.0.0", "mask": "0.0.255.255", "dst-host": "10.1.1.53", "dst-eq": "domain"}},
+              {"sequence": "30", "ace-rule": {"action": "permit", "protocol": "tcp", "any": [null], "dst-any": [null], "established": [null]}},
+              {"sequence": "40", "ace-rule": {"action": "deny", "protocol": "ip", "any": [null], "dst-address": "10.0.0.0", "dst-wildcard": "0.255.255.255", "log": [null]}},
+              {"sequence": "50", "ace-rule": {"action": "permit", "protocol": "tcp", "host-address": "192.0.2.9", "dst-any": [null], "dst-range1": "8000", "dst-range2": "8080"}}
+            ]
+          }
+        ]
+      }
+    },
+    "interface": {
+      "GigabitEthernet": [
+        {"name": "1/0/10", "description": "users", "ip": {"access-group": {"in": {"acl": {"acl-name": "USER-IN", "in": [null]}}}}}
+      ],
+      "Vlan": [
+        {"name": 30, "ip": {"access-group": {"out": {"acl": {"acl-name": "USER-IN", "out": [null]}}}}}
+      ]
+    }
+  }
+}

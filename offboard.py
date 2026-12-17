@@ -24,6 +24,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, SecretStr
 
 import db
+import platforms
 from db import now, run, vault
 from tenancy import audit, enrollment_target, require_admin, scope
 from wizard_reference import NAMES
@@ -32,20 +33,7 @@ from wizard_reference import NAMES
 KEEP_VERSIONS = 50
 KEEP_ISSUES = 2000
 KEEP_MESSAGES = 5000
-PLATFORMS = (
-    "nxos",
-    "eos",
-    "iosxe",
-    "sonic",
-    "ios",
-    "junos",
-    "os10",
-    "aoscx",
-    "aoss",
-    "c9800",
-    "aos8",
-    "unifi",
-)
+PLATFORMS = platforms.ENROLLABLE
 
 
 class Offboard(BaseModel):

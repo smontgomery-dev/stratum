@@ -2890,6 +2890,8 @@ async def observe(
             result.update(neighbors=None, _learned=None)
     if (
         with_routing
+        # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
+        # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
         and platform not in ("c9800", "unifi", "aos8")
         and result["status"] in ("online", "partial")
     ):

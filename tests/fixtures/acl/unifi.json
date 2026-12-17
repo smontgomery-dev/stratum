@@ -1,0 +1,26 @@
+{
+  "Default": {
+    "networks": [{"name": "Users", "vlanId": 30}],
+    "devices": [{"name": "USW-Pro-24", "model": "USW-Pro-24", "macAddress": "f4:e2:c6:00:00:01", "firmwareVersion": "7.1.26"}],
+    "acl-rules": [
+      {"type": "IPV4", "id": "0b8c8a5e-0000-4000-8000-000000000001", "name": "MGMT 10", "enabled": true, "action": "ALLOW", "index": 0,
+       "protocolFilter": ["TCP"],
+       "sourceFilter": {"type": "IP_ADDRESSES_OR_SUBNETS", "ipAddressesOrSubnets": ["192.0.2.0/24"]},
+       "destinationFilter": {"type": "IP_ADDRESSES_OR_SUBNETS", "ipAddressesOrSubnets": ["10.0.0.1"], "portFilter": [22, 443]},
+       "enforcingDeviceFilter": {"type": "DEVICES", "deviceIds": ["7c1e2a40-0000-4000-8000-0000000000aa"]},
+       "metadata": {"origin": "USER_DEFINED"}},
+      {"type": "IPV4", "id": "0b8c8a5e-0000-4000-8000-000000000002", "name": "MGMT 20", "enabled": true, "action": "BLOCK", "index": 1,
+       "protocolFilter": null,
+       "sourceFilter": {"type": "NETWORKS", "networkIds": ["b1a2c3d4-0000-4000-8000-000000000030"]},
+       "destinationFilter": null,
+       "metadata": {"origin": "USER_DEFINED"}},
+      {"type": "MAC", "id": "0b8c8a5e-0000-4000-8000-000000000003", "name": "Block camera", "enabled": true, "action": "BLOCK", "index": 2,
+       "sourceFilter": {"type": "MAC_ADDRESSES", "macAddresses": ["00:11:22:33:44:55"]},
+       "metadata": {"origin": "USER_DEFINED"}}
+    ],
+    "firewall/policies": [
+      {"id": "f1", "name": "Block IoT to LAN", "enabled": true, "action": {"type": "BLOCK"},
+       "source": {"zoneId": "z-iot"}, "destination": {"zoneId": "z-lan"}}
+    ]
+  }
+}

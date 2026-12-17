@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.6 · 2026-12-17 · `5b90c9fc5e17`
+
+### Features and improvements
+
+- Read access lists from saved configurations on Cisco, Arista, Juniper, Dell, SONiC, HPE Aruba and UniFi in one rule format, with the interfaces each list is attached to.
+- Create or edit an ACL once in the Access control list wizard and get each switch's own configuration, or UniFi API requests, to apply in a maintenance window.
+
 ## 2026.12.17.5 · 2026-12-17 · `a5a7f335b6bc`
 
 ### Features and improvements

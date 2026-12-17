@@ -1,0 +1,20 @@
+Current configuration:
+hostname cx-6300
+access-list ip MGMT
+    10 comment Jump hosts
+    20 permit tcp 192.0.2.0/255.255.255.0 any eq 22
+    30 permit udp any 10.0.0.53 eq 53 count
+    40 deny any any any log
+access-list ipv6 V6-IN
+    10 permit tcp 2001:db8::/32 any eq 443
+access-list mac CAM
+    10 permit 00:11:22:33:44:55 any any
+vlan 1
+vlan 30
+    name users
+    apply access-list ip MGMT in
+interface 1/1/1
+    no shutdown
+    apply access-list ip MGMT in
+interface vlan 30
+    apply access-list ip MGMT routed-in
