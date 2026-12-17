@@ -13,6 +13,8 @@ import threading
 
 class Partition:
     def __init__(self, host: str, port: int):
+        # pgserver binds only a Unix socket on Linux. Keep the client side
+        # TCP in both cases so cut/heal exercise the same network behavior.
         self.target = (host, port)
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
@@ -20,6 +22,19 @@ class Partition:
         self.sockets: list[socket.socket] = []
         self.lock = threading.Lock()
         threading.Thread(target=self._accept, daemon=True).start()
+
+    def _connect(self):
+        host, port = self.target
+        if not host.startswith("/"):
+            return socket.create_connection(self.target, timeout=5)
+        upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            upstream.settimeout(5)
+            upstream.connect(f"{host}/.s.PGSQL.{port}")
+            return upstream
+        except OSError:
+            upstream.close()
+            raise
 
     def _accept(self):
         while True:
@@ -32,7 +47,7 @@ class Partition:
                 if not self.open:
                     continue  # black hole: the client waits for its own timeout
             try:
-                upstream = socket.create_connection(self.target, timeout=5)
+                upstream = self._connect()
             except OSError:
                 client.close()
                 continue
