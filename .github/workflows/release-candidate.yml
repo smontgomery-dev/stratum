@@ -1,0 +1,52 @@
+name: Release candidate checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/release-candidate]
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - if: matrix.database == 'postgres'
+        run: |
+          python -m pip install pgserver==0.1.4
+          echo STRATUM_TEST_POSTGRES=1 >> "$GITHUB_ENV"
+      - run: python -m pytest -q --tb=short --show-capture=no
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: api, file: Dockerfile}
+          - {name: connector, file: Dockerfile.connector}
+          - {name: updater, file: Dockerfile.updater}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker build -t stratum-${{ matrix.name }} -f ${{ matrix.file }} .
+      - if: matrix.name == 'api'
+        run: docker run --rm --network none -i stratum-api python - < tests/image_smoke.py
+      - if: matrix.name == 'connector'
+        run: docker run --rm --network none stratum-connector python -c "import connector_runtime, connector, site_receiver"
+      - if: matrix.name == 'updater'
+        run: docker run --rm --network none stratum-updater sh -ec 'python -m py_compile updater.py && docker compose version && pg_dump --version'

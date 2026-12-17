@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.12 · 2026-12-17 · `dc1736887988`
+
+### Bug fixes
+
+- Release checks now verify that packaged console assets are available.
+
 ## 2026.12.17.11 · 2026-12-17 · `acff66178821`
 
 ### Features and improvements

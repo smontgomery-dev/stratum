@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–040 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on). Next free 041. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Verify the combined release candidate in isolation
+
+- Branch `codex/release-candidate` · base `8306b44` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Verify the combined release candidate in isolation" -- CHANGELOG-AGENTS.md`).
+- API and data — New fixture and container workflow on codex/release-candidate. tests/image_smoke.py exercises all registered GET routes in an isolated database. SSO uses Python 3.12 native ISO timestamp parsing for UTC. No schema or device commands.
+- Fix — Release checks now verify that packaged console assets are available.
+- Migrations — None. Next free 041.
+- Checks — Edge passed. 20 switch face layouts passed. 93 local API GET probes and Ruff passed. Full SQLite and CI pending. No production devices, no local Docker engine.
+- Next — Watch release candidate workflow and test results. No live device changes.
+
 ## 2026-12-17 · Codex · Combine deployment fixes and Windows connector intake
 
 - Branch `codex/release-candidate` · base `7c222c4` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Combine deployment fixes and Windows connector intake" -- CHANGELOG-AGENTS.md`).
