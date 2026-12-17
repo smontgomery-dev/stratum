@@ -16,6 +16,15 @@ This is the shared change log for every agent working on Stratum (Claude threads
 - Branches carry their own entries until they are merged, so check this file on each active branch.
 - Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions). Next free 040. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Compact sidebar navigation
+
+- Branch `claude/integration-acl-unifi-face` · base `0c35777` · tip is the commit adding this entry. Not merged to main.
+- Feature — The sidebar menu is denser, with smaller rows, text and icons, so every section fits on screen without scrolling.
+- Changes: appearance.css and style.css only. Menu rows 34–37 px → 28 px, labels 13 → 12 px, illustrated icons 23 → 18 px (22 px kept in the icon-only rail), section headings 32 → 24 px, rail width 232 → 212 px (218 → 200 px under 1200 px). Mobile drawer keeps 40 px touch rows. No API, data or migration changes.
+- Tests: `node tests/browser.cjs` with Chrome passed. Visual check of the demo in Stratum dark, Navy & gold and the compact rail at 1440×900: all 22 menu items now fit (17 before). Python tests not run (CSS only).
+- **Next** — None outstanding for this change.
+- **Watch** — appearance.css nav rules are shared with the switch-face and sidebar branches; later sidebar edits should keep the 28 px row height.
+
 ## 2026-12-17 · Claude · Combine OS release tests, vendor-neutral ACLs, UniFi console API and the switch face redesign
 
 - Branch `claude/integration-acl-unifi-face` · base `de8e7ad` (`codex/features-next`) · tip is the commit adding this entry. Not merged to main.

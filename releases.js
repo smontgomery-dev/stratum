@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.8",
+    "date": "2026-12-17",
+    "id": "7a61a7fa9d9b",
+    "features": [
+      "The sidebar menu is denser, with smaller rows, text and icons, so every section fits on screen without scrolling."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.7",
     "date": "2026-12-17",
     "id": "50fdd0ac82ad",

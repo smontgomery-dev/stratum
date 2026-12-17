@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.8 · 2026-12-17 · `7a61a7fa9d9b`
+
+### Features and improvements
+
+- The sidebar menu is denser, with smaller rows, text and icons, so every section fits on screen without scrolling.
+
 ## 2026.12.17.7 · 2026-12-17 · `50fdd0ac82ad`
 
 ### Features and improvements

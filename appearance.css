@@ -89,35 +89,36 @@
 #sidebar nav {
   flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;
   scrollbar-width:thin;scrollbar-color:var(--line) transparent;
-  padding:8px 8px 16px;margin-inline:-8px;
+  padding:6px 8px 12px;margin-inline:-8px;
 }
-.nav-group {margin:0;padding:0 0 5px;border:0}
+/* Dense rows in the style of firewall admin consoles: 28 px items, 12 px labels, 18 px icons. */
+.nav-group {margin:0;padding:0 0 4px;border:0}
 .nav-group summary {
   list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
-  padding:0 12px;height:32px;border-radius:6px;font-size:10.5px;font-weight:650;
-  letter-spacing:1.15px;text-transform:uppercase;color:var(--muted);user-select:none
+  padding:0 10px;height:24px;border-radius:4px;font-size:10px;font-weight:650;
+  letter-spacing:.9px;text-transform:uppercase;color:var(--muted);user-select:none
 }
 .nav-group summary::-webkit-details-marker {display:none}
 .nav-group summary:hover {color:var(--text);background:var(--subtle)}
-.nav-group summary svg {width:14px;height:14px;transform:rotate(-90deg)}
+.nav-group summary svg {width:12px;height:12px;transform:rotate(-90deg)}
 .nav-group[open] summary svg {transform:none}
 .nav-group:not([open]):has(.active) summary {color:var(--accent)}
 #sidebar nav button {
-  width:100%;height:34px;min-height:34px;margin:1px 0;gap:11px;padding:0 12px;
-  background:transparent;border:0;justify-content:flex-start;border-radius:7px;
-  font-size:13px;font-weight:500;letter-spacing:-.1px;color:var(--secondary)
+  width:100%;height:28px;min-height:28px;margin:0;gap:8px;padding:0 10px;
+  background:transparent;border:0;justify-content:flex-start;border-radius:5px;
+  font-size:12px;font-weight:500;letter-spacing:-.1px;color:var(--secondary)
 }
 #sidebar nav button .object-icon {height:16px;width:16px}
 #sidebar nav button:hover {background:var(--subtle);color:var(--text)}
 #sidebar nav button.active {color:var(--accent);background:var(--tint);font-weight:625}
 #sidebar nav small:not(.nav-health) {
-  color:var(--muted);font-size:11.5px;font-weight:550;background:var(--subtle);
-  font-variant-numeric:tabular-nums;padding:2px 5px;line-height:1.25
+  color:var(--muted);font-size:10.5px;font-weight:550;background:var(--subtle);
+  font-variant-numeric:tabular-nums;padding:1px 5px;min-width:18px;line-height:1.3
 }
 #sidebar nav .active small:not(.nav-health) {color:inherit;background:var(--tint)}
-#sidebar .mode {color:var(--muted);font-weight:500;margin:12px 11px 14px}
+#sidebar .mode {color:var(--muted);font-weight:500;font-size:11.5px;margin:8px 10px 10px}
 #sidebar .mode svg {color:var(--muted)}
-#sidebar .account {gap:8px;padding:14px 4px}
+#sidebar .account {gap:8px;padding:10px 4px}
 #avatar {background:var(--tint);border:1px solid var(--accent-line)}
 .account #account-open {margin-left:auto}
 .account #logout {margin-left:0}
@@ -222,7 +223,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #shell.compact .brand {padding:0}
   .compact .nav-group summary {display:none}
   .compact .nav-group+.nav-group {border-top:1px solid var(--line);padding-top:8px}
-  .compact #sidebar nav button {justify-content:center;padding:0;height:39px}
+  .compact #sidebar nav button {justify-content:center;padding:0;height:34px;min-height:34px}
   .compact #sidebar .account {flex-direction:column;gap:2px}
   .compact #sidebar .account button {margin:0}
   .compact #sidebar #scope-bar button {padding:0}
@@ -232,8 +233,8 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 @media(max-width:1200px) {
   #shell:not(.compact) #find {width:36px;gap:0;padding:8px;flex:none;justify-content:center}
   #shell:not(.compact) #find span {display:none}
-  #shell {--rail:218px}
-  #sidebar nav button {gap:10px;padding-inline:9px}
+  #shell {--rail:200px}
+  #sidebar nav button {gap:8px;padding-inline:8px}
   #shell header {gap:7px}
 }
 @media(max-width:900px) {
@@ -253,8 +254,8 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 
 /* Installed version and account-scoped release notes */
 #release-open {
-  flex:none;justify-content:flex-start;gap:7px;background:none;border:0;padding:7px 10px;
-  color:var(--secondary);font-size:12px;border-top:1px solid var(--line);border-radius:0
+  flex:none;justify-content:flex-start;gap:7px;background:none;border:0;padding:5px 10px;
+  color:var(--secondary);font-size:11.5px;border-top:1px solid var(--line);border-radius:0
 }
 #release-open svg {width:16px;color:var(--accent)}
 #release-open small {margin-left:auto;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -329,16 +330,18 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   display:inline-block;flex:none;width:19px;height:19px;vertical-align:middle;
   background:url("./navigation.png") no-repeat;background-size:600% 600%;
 }
-#sidebar nav button .illustrated,#sidebar .mode .illustrated,#release-open .illustrated {width:23px;height:23px}
-#sidebar nav button {height:37px;gap:10px}
-#sidebar nav button svg.object-icon {margin-inline:3.5px}
-#sidebar .mode {gap:10px}
+#sidebar nav button .illustrated,#sidebar .mode .illustrated,#release-open .illustrated {width:18px;height:18px}
+#sidebar nav button svg.object-icon {margin-inline:1px}
+@media(min-width:901px) {
+  .compact #sidebar nav button :is(.illustrated,.security-shield) {width:22px;height:22px}
+}
+#sidebar .mode {gap:8px}
 #sidebar #release-open {gap:8px;padding-inline:10px}
 :root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"]) .object-icon.illustrated {
   filter:drop-shadow(0 0 .65px #e3efff9c)
 }
 .art-account {background-position:100% 100%}
-#account-open .illustrated {width:25px;height:25px}
+#account-open .illustrated {width:22px;height:22px}
 .compact #sidebar nav .nav-health:not([hidden]) {right:5px;top:5px}
 .art-dashboard {background-position:0% 0%}
 .art-organizations {background-position:20% 0%}
@@ -386,7 +389,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   background:url("./security.png") center/contain no-repeat
 }
 #sidebar nav button .security-shield {
-  display:inline-block;flex:none;width:23px;height:23px;background:url("./security.png") center/contain no-repeat
+  display:inline-block;flex:none;width:18px;height:18px;background:url("./security.png") center/contain no-repeat
 }
 #sidebar #security-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
 #security-view {padding:0;overflow:hidden}

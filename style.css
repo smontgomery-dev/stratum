@@ -94,7 +94,7 @@ form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 
 /* Console navigation */
 #shell {
-  --rail:232px;
+  --rail:212px;
   --toolbar:64px;
   --gutter:clamp(20px,2.25vw,42px);
   display:grid;
@@ -161,10 +161,10 @@ nav .active small {background:var(--tint);color:inherit}
 .account {padding:18px 8px;border-top:1px solid var(--line);gap:11px}
 .account div:nth-child(2) {min-width:0}
 .account b,.account small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.account b {font-size:13px;font-weight:580}
+.account b {font-size:12px;font-weight:580}
 .account small {font-size:11px}
 #avatar {
-  display:grid;place-items:center;font-weight:600;font-size:12px;width:35px;aspect-ratio:1;
+  display:grid;place-items:center;font-weight:600;font-size:11px;width:30px;aspect-ratio:1;
   flex:none;border-radius:50%;color:var(--accent);background:linear-gradient(145deg,var(--accent-line),var(--tint));
   border:1px solid var(--accent-line)
 }
