@@ -2,7 +2,7 @@
 
 # Stratum
 
-For automatic takeover between two Docker application hosts, see [high availability and failover](docs/ha.md). The pair needs a shared PostgreSQL writer and an independent network endpoint.
+For automatic failover, open **Settings → HA setup**. The [three-host Docker preset](docs/ha.md#redundant-database-and-floating-edge) includes PostgreSQL replication, redundant load balancers and a floating IP. The existing single-host install and [single-edge option](docs/ha.md#fresh-installation) remain available.
 
 For a fresh multi-site installation, see the [one-line Docker fleet deployment](docs/fleet.md) with bundled PostgreSQL, outbound connectors, polling controls and a 120-site load check.
 

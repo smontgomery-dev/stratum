@@ -23,7 +23,7 @@ writer() {
     done
     return 1
 }
-sql() { dc "$1" exec -T -u postgres database psql -AtX -v ON_ERROR_STOP=1 -d stratum -c "$2"; }
+sql() { dc "$1" exec -T -u postgres database psql -AtqX -v ON_ERROR_STOP=1 -d stratum -c "$2"; }
 wait_for() {
     for _ in {1..90}; do
         if "$@"; then return 0; fi
@@ -91,3 +91,22 @@ echo "Writer failed over with sentinel and console intact"
 dc "$before" start database
 wait_for replicas
 echo "Previous writer rejoined"
+
+# Lose a whole host, including its vote, proxy, DB and application. A failed
+# host cannot forward frames. Stop its VIP process too so no address lingers
+# inside the shared network namespace used to emulate its NIC.
+wait_for replicas
+lost=$(owner)
+[[ $lost == a || $lost == b ]]
+dc "$lost" stop -t 6 floating proxy node database quorum
+if [[ $lost == a ]]; then wait_for moved b; else wait_for moved a; fi
+remaining=$(writer)
+[[ $remaining != "$lost" ]]
+[[ $(sql "$remaining" "UPDATE lab_sentinel SET id=43 WHERE id=42 RETURNING id") == 43 ]]
+echo "One complete host offline, surviving majority served console and committed a write"
+dc "$lost" start quorum database
+wait_for replicas
+dc "$lost" start node proxy floating
+wait_for ready
+[[ $(sql "$(writer)" "SELECT id FROM lab_sentinel") == 43 ]]
+echo "All three hosts back with retained data"

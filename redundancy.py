@@ -24,7 +24,7 @@ def plan(nodes, vip, host, networks, vrid=51):
         ) from exc
     if len(ips) != 3 or len(set(ips + [str(address.ip)])) != 4:
         raise ValueError("Use three distinct hosts and an unused floating IP.")
-    if address.network.prefixlen > 29 or any(
+    if not 8 <= address.network.prefixlen <= 29 or any(
         ipaddress.IPv4Address(ip) not in address.network
         or ipaddress.IPv4Address(ip)
         in (address.network.network_address, address.network.broadcast_address)

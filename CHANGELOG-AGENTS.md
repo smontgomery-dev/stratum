@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Guide administrators through HA setup in Settings
+
+- Branch `codex/redundant-ha` · base `1c216e7` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Guide administrators through HA setup in Settings" -- CHANGELOG-AGENTS.md`).
+- API and data — Platform-only POST /system/ha/plan validates public deployment inputs. No device access, persistent changes or credential generation in the console.
+- Feature — Open Settings → HA setup to validate the three hosts, review roles and copy setup commands.
+- Migrations — None. Next free 045.
+- Checks — 11 focused tests on each engine, browser, Ruff, shell and Compose checks passed. First Docker lab passed VIP loss, DB promotion and rejoin. Added complete host outage check. Full CI on push.
+- Next — Perform the staged LAN checks in docs/ha.md.
+- Watch — Host reachability alone does not guarantee floating address support.
+
 ## 2026-12-17 · Codex · Add a redundant PostgreSQL and floating edge preset
 
 - Branch `codex/redundant-ha` · base `8c1562a` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Add a redundant PostgreSQL and floating edge preset" -- CHANGELOG-AGENTS.md`).

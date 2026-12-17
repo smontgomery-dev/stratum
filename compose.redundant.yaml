@@ -59,8 +59,10 @@ services:
   node:
     extends: {file: compose.ha.yaml, service: node}
     profiles: [pair]
+    depends_on:
+      database: {condition: service_healthy}
     environment:
-      STRATUM_DB_REPLICAS: "1"
+      STRATUM_DB_REPLICAS: "2"
     volumes: ["./cluster-ca.pem:/cluster-ca.pem:ro"]
   backup:
     extends: {file: compose.ha.yaml, service: backup}

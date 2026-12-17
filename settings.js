@@ -9,7 +9,7 @@ const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale
   'rollback failed':['error','Undo failed'],running:['partial','Rolling back']};
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
-const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster']];
+const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster'],['ha','HA setup']];
 let settingsTab = 'updates', updateInfo = null, allVersions = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
@@ -344,11 +344,103 @@ function authPayload(edit) {
     entra:{...edit.entra, client_secret:edit.entra.client_secret || null, mappings:edit.entra.mappings.map(clean)}};
 }
 
+function haSetup() {
+  const field=(name,title,hint,extra='')=>`<label>${title}<input required name="${name}" placeholder="${hint}" ${extra}></label>`;
+  return `<form id="ha-setup" class="panel" autocomplete="off">
+    <div class="panel-title"><h2>High availability</h2><span class="badge">New installation</span></div>
+    <div class="ha-intro"><span>${icon('shield')}</span><div><strong>One address for three hosts</strong>
+    <p>Two hosts serve the console and connectors. All three replicate PostgreSQL. One host can go offline while the others keep serving.</p></div></div>
+    <div id="ha-inputs">
+    <fieldset><legend>1 &nbsp; Linux Docker hosts</legend><div class="ha-fields">
+      ${field('a','Host A · App + database','10.80.0.11')}
+      ${field('b','Host B · App + database','10.80.0.12')}
+      ${field('c','Host C · Database','10.80.0.13')}
+    </div></fieldset>
+    <fieldset><legend>2 &nbsp; Shared network</legend><div class="ha-fields">
+      ${field('vip','Floating IP / prefix','10.80.0.20/24')}
+      ${field('host','Connector DNS name','hub.example.net','maxlength="253"')}
+      ${field('vrid','VRRP group','51','type="number" min="1" max="255" value="51"')}
+      ${field('networks','Management networks · comma-separated CIDRs','10.40.0.0/16, 10.60.0.0/16','maxlength="1400"')}
+    </div>
+    <p>Use three independent hosts on one private subnet. Reserve a free address and a unique VRRP group. Allow IP protocol 112 between A and B.</p>
+    <label class="inline"><input type="checkbox" name="confirmed" required> My network allows a floating IP to move between A and B.</label></fieldset>
+    <div class="actions"><button class="primary" ${preview()?'disabled':''}>Review setup</button><small role="status">${preview()?'Sign in as a platform administrator to validate a plan.':'Checks addresses only. No deployment changes.'}</small></div>
+    </div><div id="ha-review" hidden></div></form>`;
+}
+
+function haReview(p) {
+  const command=`./stratumctl ha-init --nodes ${p.nodes} --vip ${p.vip} --host ${p.host} --networks ${p.networks} --vrid ${p.vrid}`;
+  const copy=(value)=>`<div class="ha-command"><code>${escapeText(value)}</code><button type="button" data-ha-copy>Copy</button></div>`;
+  return `<div class="actions"><button type="button" id="ha-edit">Edit addresses</button><span class="badge online">Address checks passed</span></div>
+    <p>Use fresh checkouts of the same release. These steps create a new cluster. They do not migrate your existing inventory, users or connector keys.</p>
+    <h3>1 &nbsp; Generate once on a trusted machine</h3>${copy(command)}
+    <h3>2 &nbsp; Transfer the matching files privately</h3>
+    <p>Copy only <code>.env</code> and <code>cluster-ca.pem</code> from each folder to that host’s checkout. Keep an encrypted offline copy of all three folders.</p>
+    ${table(['Host','Private address','Folder','Services'],p.nodes.split(',').map((ip,i)=>[
+      'ABC'[i],escapeText(ip),'ha-secrets/'+'abc'[i],i===2?'Database + quorum':'App + proxy + database + quorum']))}
+    <h3>3 &nbsp; Start all three in separate terminals</h3>
+    ${copy('./stratumctl ha-start')}
+    <p>Start the other hosts while the first is waiting. Once healthy, create an administrator on A with <code>./stratumctl admin</code>.</p>
+    <h3>4 &nbsp; Verify before switching traffic</h3>
+    <p>Check <b>Settings → Cluster</b> for one active app, one standby and two streaming replicas. Put TLS in front of the private console at <code>${escapeText(p.vip.split('/')[0])}:8080</code>. Point <b>${escapeText(p.host)}</b> to the floating IP for connectors on TCP 443. See <code>docs/ha.md</code> for firewall and failover checks.</p>
+    <div class="actions"><button type="button" id="ha-download">Download instructions</button>
+    <button type="button" data-settings-tab="cluster" class="primary">View cluster</button></div>`;
+}
+
+$('settings-view').addEventListener('input',e=>{
+  const note=e.target.closest('#ha-setup')?.querySelector('[role=status][data-error]');
+  if(note) { note.textContent=''; delete note.dataset.error }
+});
+$('settings-view').addEventListener('submit',async e=>{
+  if(e.target.id!=='ha-setup') return;
+  e.preventDefault();
+  const form=e.target, data=new FormData(form), button=form.querySelector('.primary'), note=form.querySelector('[role=status]');
+  const input=$('ha-inputs'),review=$('ha-review');
+  const request={nodes:['a','b','c'].map(k=>data.get(k).trim()).join(','),vip:data.get('vip').trim(),
+    host:data.get('host'),networks:data.get('networks'),vrid:Number(data.get('vrid'))};
+  button.disabled=true;
+  delete note.dataset.error;
+  note.textContent='Checking addresses…';
+  try {
+    const plan=await api('system/ha/plan',request);
+    if(!plan || !form.isConnected || JSON.stringify([...new FormData(form)])!==JSON.stringify([...data])) return;
+    review.innerHTML=haReview(plan);
+    input.hidden=true;
+    review.hidden=false;
+    $('ha-edit').focus();
+    note.textContent='';
+  } catch(err) { note.dataset.error=''; note.textContent=err.message }
+  finally { button.disabled=false; if(note.textContent==='Checking addresses…') note.textContent='' }
+});
+$('settings-view').addEventListener('click',async e=>{
+  if(e.target.closest('#ha-edit')) {
+    $('ha-review').hidden=true;
+    $('ha-inputs').hidden=false;
+    $('ha-setup').elements.a.focus();
+  }
+  const copy=e.target.closest('[data-ha-copy]');
+  if(copy) {
+    const code=copy.previousElementSibling;
+    try { await navigator.clipboard.writeText(code.textContent); copy.textContent='Copied' }
+    catch { window.getSelection().selectAllChildren(code); copy.textContent='Select & copy' }
+  }
+  if(e.target.closest('#ha-download')) {
+    const content=[...$('ha-review').querySelectorAll('h3,p,tr,.ha-command code')].map(el=>el.innerText).join('\n\n');
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([content],{type:'text/plain'}));
+    link.download='stratum-ha-setup.txt';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
+});
+
 function settingsPage() {
-  if (settingsTab==='logging' || settingsTab==='authentication' || settingsTab==='cluster') {
+  // Preserve the form, focus and reviewed plan across inventory refreshes.
+  if (settingsTab==='ha' && $('ha-setup')) return;
+  if (['logging','authentication','cluster','ha'].includes(settingsTab)) {
     const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
       `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
-    draw('settings-view',tabs + (settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : authenticationTab()));
+    draw('settings-view',tabs + (settingsTab==='ha' ? haSetup() : settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : authenticationTab()));
     return;
   }
   readUpdates();

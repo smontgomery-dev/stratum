@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.31 · 2026-12-17 · `f109dc1a49d5`
+
+### Features and improvements
+
+- Open Settings → HA setup to validate the three hosts, review roles and copy setup commands.
+
 ## 2026.12.17.30 · 2026-12-17 · `71471d6d302a`
 
 ### Features and improvements

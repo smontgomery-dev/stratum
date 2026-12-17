@@ -200,6 +200,23 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.isVisible('#release-notes[open]'));
     await page.keyboard.press('Escape');
     await shot('empty');
+    await page.click('nav [data-page=settings]');
+    await page.click('[data-settings-tab=ha]');
+    for(const [k,v] of Object.entries({a:'10.80.0.11',b:'10.80.0.12',c:'10.80.0.13',vip:'10.80.0.11/24',host:'hub.example.net',networks:'192.0.2.0/24'}))
+      await page.fill('#ha-setup [name='+k+']',v);
+    await page.check('#ha-setup [name=confirmed]');
+    await page.click('#ha-inputs .primary');
+    await page.waitForSelector('#ha-setup [role=status]:has-text("distinct")');
+    await page.fill('#ha-setup [name=vip]','10.80.0.20/24');
+    await shot('ha-setup');
+    await page.click('#ha-inputs .primary');
+    await page.waitForSelector('#ha-edit');
+    assert.match(await page.innerText('#ha-review'),/ha-init --nodes 10.80.0.11,10.80.0.12,10.80.0.13/);
+    await fit();
+    await shot('ha-review');
+    await page.click('#ha-edit');
+    assert.equal(await page.inputValue('#ha-setup [name=vip]'),'10.80.0.20/24');
+    await page.click('nav [data-page=dashboard]');
     await page.click('#first');
     await shot('add-switch');
     assert.equal(await page.locator('#enroll-profiles button').count(),3);

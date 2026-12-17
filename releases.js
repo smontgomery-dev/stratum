@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.31",
+    "date": "2026-12-17",
+    "id": "f109dc1a49d5",
+    "features": [
+      "Open Settings → HA setup to validate the three hosts, review roles and copy setup commands."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.30",
     "date": "2026-12-17",
     "id": "71471d6d302a",

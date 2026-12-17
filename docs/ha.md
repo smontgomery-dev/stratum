@@ -1,4 +1,50 @@
-# Two-host failover with Docker Compose
+# High availability with Docker Compose
+
+## Redundant database and floating edge
+
+For **new installations** select **Settings → HA setup** in the platform organization. The [single-edge preset](#fresh-installation) below remains available for application-only failover. Both workflows leave device writes off.
+
+| Host | Services |
+|---|---|
+| A and B | Active/standby Stratum, HAProxy, Keepalived, PostgreSQL 17 with Patroni, etcd |
+| C | PostgreSQL 17 with Patroni and etcd. Give it enough disk, memory and CPU to become the writer. |
+| Floating IP | Connector TLS on 443 and private console HTTP on 8080, owned by one healthy proxy |
+
+Use three independent, time-synchronized Linux Docker Engine hosts with Compose 2.40+, the same release, separate local persistent disks and a trusted private LAN. Reserve four distinct IPv4 addresses. A and B must support unicast VRRP (IP protocol 112), gratuitous ARP and address movement. Confirm the VRRP group ID is unused. Routed reachability to monitored devices is fine. A routed-only path between proxies or a cloud network with address anti-spoofing requires a provider-managed redundant frontend. Do not deploy this floating IP there.
+
+### Install
+
+1. Review the plan in Settings. The form validates the inputs only. It cannot test firewalls, check a free IP or execute Docker. Run its command **once** from the release checkout on a trusted machine with Docker. Example
+
+   ```sh
+   ./stratumctl ha-init --nodes 10.80.0.11,10.80.0.12,10.80.0.13 --vip 10.80.0.20/24 --host hub.example.net --networks 10.40.0.0/16 --vrid 51
+   ```
+
+2. Copy the two files `.env` and `cluster-ca.pem` from each `ha-secrets/a`, `b` or `c` to the corresponding **fresh** checkout using a secure channel. Check ownership and mode 0600 on each .env. Store all three original bundles encrypted offline. They contain per-host private keys and shared credentials. The generated CA signing key is discarded. Plan a coordinated certificate replacement before the five-year expiry. Never paste Compose config output or share the environment.
+3. In separate terminals on all three, run `./stratumctl ha-start`. Start the other hosts while the first waits for quorum. Docker builds the local images. On A create the first administrator with `./stratumctl admin`. Verify the cluster before configuring DNS.
+4. Forward a TLS-terminating private reverse proxy to the floating IP on 8080 for the console. Set the same HTTPS `STRATUM_PUBLIC_URL` and trusted proxy addresses on A and B before public access. Point the connector DNS name to the floating address or its TCP forwarding rule. Preserve TLS passthrough for connector port 443.
+
+### Network boundaries
+
+Enforce these rules on each host **before** starting Docker, including Docker-published ports. Do not expose management ports to the public. Only the floating address service needs host network administration capabilities.
+
+| Traffic | Allowed source |
+|---|---|
+| TCP 2379, 2380 (mutual TLS), 5432 (TLS), 8008 (Patroni) | Only cluster members and local Stratum containers as needed. Keep Patroni on a trusted isolated management network. |
+| TCP 8000, 8443, 8090 | Only the two proxies, including local checks |
+| IP protocol 112 | Only A and B to each other |
+| TCP 8080 / 443 | Trusted TLS frontend / site connectors respectively |
+| TCP 8405 | Loopback proxy readiness only |
+
+### Recovery and maintenance
+
+The database tier uses [Patroni strict synchronous replication](https://patroni.readthedocs.io/en/latest/replication_modes.html) with one synchronous copy and three [etcd voters](https://etcd.io/docs/v3.6/op-guide/clustering/). Each application tries the three TLS endpoints for a writable primary. The independent application lease still elects the active Stratum instance. Keepalived follows HAProxy readiness. A brief interruption is expected during elections and connector reconnection. With fewer than two voters or no synchronous standby, prioritize recovery of the missing member. Never force a second writer.
+
+- Check `docker compose ps` on each host and **Settings → Cluster** for one active app, a standby and two streaming replicas. Check the floating IP on exactly one of A or B with `ip -4 addr`. Test loss of each host **one at a time on staging**, including the database writer, and reconnect an outbound fixture. Restore each host and both streams before the next test. The isolated Docker rehearsal is in `tests/redundant.sh`.
+- Use `./stratumctl backup` and `./stratumctl backup verify` on A or B and copy backups off-site. Replication cannot undo accidental data changes. The single-host upgrade and restore commands are blocked on this preset. Rehearse database restoration separately with the original vault key and connector identity. Never copy an empty cluster over an existing install.
+- For application maintenance, take both app services offline for incompatible schema changes. Leave the database and quorum up. Use one release on both hosts and test in staging first. Coordinate database and voter upgrades separately, maintaining a majority. Never remove volumes or regenerate credentials to recover a failed member. No automatic migration from an existing deployment is included.
+
+## Existing two-application-host preset
 
 This optional deployment runs one active application stack and one standby. Both hosts use the same PostgreSQL writer, vault key, connector DNS name and Stratum release. No floating IP or shared filesystem is required. Monitoring stays on, device writes stay off. Keep ChangeGuard, the updater and unrelated standalone workers off this database.
 
