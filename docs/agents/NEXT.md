@@ -6,9 +6,9 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 
 | Branch | Tip | State |
 |---|---|---|
-| `claude/agent-handoff-tidy` | see `git log -1` | **Start here.** Deployment hardening plus the docs reorganization. Docs only on top of `claude/deployment-hardening`. |
-| `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Base `29c6d93`. |
-| `codex/release-candidate` | `29c6d93` | Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
+| `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
+| `claude/agent-handoff-tidy` | see `git log -1` | Open PR into `codex/release-candidate`: deployment hardening plus the docs reorganization. Start here only while that PR is unmerged. |
+| `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Included in `claude/agent-handoff-tidy`. |
 | `main` | `abff8ed` (2026-12-15) | Behind everything above. Merges and tags need Sam's approval. |
 
 - Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 045.** Re-check with `handoff.py` before claiming.
@@ -18,14 +18,16 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 
 ```sh
 git fetch --depth=300 origin
-git switch -c codex/<topic> origin/claude/agent-handoff-tidy
+# Once the PR from claude/agent-handoff-tidy is merged (check: git merge-base --is-ancestor origin/claude/agent-handoff-tidy origin/codex/release-candidate)
+git switch -c codex/<topic> origin/codex/release-candidate
+# While it is still open, branch from origin/claude/agent-handoff-tidy instead
 git config --local core.hooksPath .githooks
 python handoff.py --since 29c6d93     # everything since the Codex release candidate
 ```
 
 ## Work queue (in order)
 
-1. **Merge up.** Merge `claude/agent-handoff-tidy` (it contains `claude/deployment-hardening`) into `codex/release-candidate`. Expected conflicts: only the generated `CHANGELOG.md` and `releases.js`; regenerate with the hook and run `python release_notes.py --check`. Then run the full checks below and ask Sam before merging to `main` and tagging.
+1. **Merge up.** A pull request merges `claude/agent-handoff-tidy` (it contains `claude/deployment-hardening`) into `codex/release-candidate`; it fast-forwards today. After it merges, every new branch starts from `codex/release-candidate`. Run the full checks below on that tip and ask Sam before merging to `main` and tagging. If `codex/release-candidate` moved first, expect conflicts only in the generated `CHANGELOG.md` and `releases.js`; regenerate with the hook and run `python release_notes.py --check`.
 2. **Console on paged inventory.** Pages still load the full `/inventory` (about 1 s p50 at 4,000 devices). Move the device table to `GET /inventory/devices` (device_pages.py); it needs a server-side attention filter and numeric sorts first.
 3. **Rollups.** 168 h `/activity` (1.0 s) and 24 h `/talkers` (1.6 s) scale with table size. Add hourly rollup tables (new migration, both engines). Talker rows can reach about 90M on a full fleet.
 4. **Edge partition detection.** A partition between the active node and the load balancer, with the database still reachable, is not detected. Either the edge exposes a witness the node checks, or the standby probes the edge.

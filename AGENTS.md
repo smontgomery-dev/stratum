@@ -6,6 +6,7 @@ Stratum is a monitoring-first, multi-tenant network console (FastAPI + plain JS)
 
 ```sh
 git fetch origin                                  # needs history: use --depth=300 or more in shallow clones
+git switch -c codex/<topic> origin/codex/release-candidate   # shared base; NEXT.md says if a newer branch applies
 git config --local core.hooksPath .githooks       # once per clone (release-note hook)
 python handoff.py --since <your-last-checkpoint>  # omit --since on first use
 ```
@@ -55,7 +56,7 @@ Everything runs from the repository root, and the layout is flat **on purpose**:
 - Keep device commands fixed and verify each against the vendor's documentation for the release. New platforms add a Monitor in `drivers.py` with normalized results, explicit unavailable fields and sanitized fixtures, plus a `platforms.py` record.
 - Never log secrets or store raw command responses. Never copy credentials, full configurations or raw device output into any log or doc.
 - Append numbered SQL migrations only. Check the next free number with `handoff.py` across all branches before claiming one, and exercise both SQLite and PostgreSQL.
-- Never push to `main`; Sam approves merges. Work on a `codex/*` or `claude/*` branch.
+- Never push to `main`; Sam approves merges. Branch `codex/*` or `claude/*` from `codex/release-candidate`, the shared base, and merge back into it through a pull request.
 - Before marking a milestone complete run the README development checks plus `docker compose config`, image smoke tests, `helm lint`, template validation and lab verification. Exact commands are in docs/agents/NEXT.md.
 
 ## 5. Shared change log and release notes

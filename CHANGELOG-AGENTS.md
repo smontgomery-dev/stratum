@@ -5,6 +5,15 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Claude · Make codex/release-candidate the shared base for both agents
+
+- Branch `claude/agent-handoff-tidy` · base `3daa89b` · tip is the commit adding this entry. Opened as a pull request into `codex/release-candidate`; not merged.
+- API and data — None. AGENTS.md and docs/agents/NEXT.md now send both agents to `codex/release-candidate` once this branch is merged, and to this branch only while the pull request is open.
+- Migrations — None. Next free 045.
+- Checks — Docs only since 3daa89b, where SQLite (638 passed, 18 skipped) and PostgreSQL (649 passed, 7 skipped) were run. `python release_notes.py --check` after the commit.
+- Next — After Sam merges the pull request, branch from `codex/release-candidate` and start at docs/agents/NEXT.md work queue item 2.
+- Watch — Until the pull request merges, `codex/release-candidate` lacks deployment hardening and migrations 043–044.
+
 ## 2026-12-17 · Claude · Organize agent docs for low-token handoff
 
 - Branch `claude/agent-handoff-tidy` · base `8097d26` (origin/claude/deployment-hardening) · tip is the commit adding this entry. Not merged.
