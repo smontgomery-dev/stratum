@@ -110,6 +110,7 @@ def record(d, result, *, connection=None):
             dict(port, mac_count=len(by_port.get(port["port"], ())))
             for port in result.get("ports") or []
         ]
+    wlans = result.pop("_wlans", None)
     details = result.pop("_ap_reports", {})
     wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
@@ -170,7 +171,7 @@ def record(d, result, *, connection=None):
                 backups.record(c, d["id"], result.get("release"), config, t)
             if prior is not None:
                 monitor(c, d, prior, result, t, learned, details, routing_report)
-            if d["platform"] not in ("c9800", "unifi"):
+            if d["platform"] not in ("c9800", "unifi", "aos8"):
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
                 if private is not None:
                     run(
@@ -192,7 +193,17 @@ def record(d, result, *, connection=None):
                         p=payload,
                         i=d["id"],
                     )
-            if d["platform"] in ("c9800", "unifi"):
+            if d["platform"] in ("c9800", "unifi", "aos8"):
+                run(c, "DELETE FROM wlan_reports WHERE device=:d", d=d["id"])
+                if wlans is not None and result.get("status") in ("online", "partial"):
+                    run(
+                        c,
+                        "INSERT INTO wlan_reports(device,stamp,expires,encrypted) VALUES(:d,:t,:expires,:data)",
+                        d=d["id"],
+                        t=t,
+                        expires=due + 60,
+                        data=vault().encrypt(json.dumps(wlans).encode()).decode(),
+                    )
                 # Replace the private snapshot inside the same lease-fenced transaction.
                 run(c, "DELETE FROM ap_reports WHERE device=:d", d=d["id"])
                 run(

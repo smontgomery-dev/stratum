@@ -154,7 +154,10 @@ def build_preview(c, user, x):
             for r in rows
             # A UniFi console plans Wi-Fi like a controller. Its switches plan like switches.
             if k in ("firmware", "restart")
-            or (r.platform in ("c9800", "unifi")) == (k == "wireless")
+            or (
+                r.platform != "aos8"
+                and (r.platform in ("c9800", "unifi")) == (k == "wireless")
+            )
         }
         if k != "vlan":
             check(

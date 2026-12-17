@@ -419,6 +419,7 @@ class Device(Credentials):
         "aoscx",
         "aoss",
         "c9800",
+        "aos8",
         "unifi",
     ] = "nxos"
 
@@ -1353,6 +1354,36 @@ def ai_review_read(uid: str, user: ScopedUser):
     return ai_review.report(user, uid)
 
 
+@app.get("/wireless/ssids")
+def configured_ssids(user: ScopedUser, site: str = "", device: str = ""):
+    access.require_clients(user)
+    with engine.connect() as c:
+        rows = (
+            run(
+                c,
+                """SELECT r.device,r.stamp,r.encrypted
+            FROM wlan_reports r JOIN devices d ON d.id=r.device
+            WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+            AND (:site='' OR d.site=:site) AND (:uid='' OR d.id=:uid)
+            AND r.expires>=:stamp AND d.platform IN ('c9800','unifi','aos8')""",
+                **scope(user),
+                site=site,
+                uid=device,
+                stamp=now(),
+            )
+            .mappings()
+            .all()
+        )
+    cipher = vault()
+    return {
+        r["device"]: {
+            "stamp": r["stamp"],
+            "networks": json.loads(cipher.decrypt(r["encrypted"].encode())),
+        }
+        for r in rows
+    }
+
+
 WIRELESS_CLIENT_LIMIT = 5000
 
 
@@ -1663,6 +1694,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
             run(c, "UPDATE devices SET latest=NULL,due=0 WHERE id=:id", id=uid)
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
+        run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
         audit(c, user, "move device", uid, data.name)
         return True
 

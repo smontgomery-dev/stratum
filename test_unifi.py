@@ -215,6 +215,10 @@ def test_console_full_stack(monkeypatch):
     result = asyncio.run(
         drivers.UniFi(transport(seen)).collect(CONSOLE, "default", KEY)
     )
+    assert result["_wlans"] == [
+        {"ssid": "Lake", "enabled": True, "profile": None, "site": "Default"}
+    ]
+    assert "fixture-wifi-secret" not in str(result)
     assert {r.url.host for r in seen} == {CONSOLE}
     assert all(r.url.path.startswith("/proxy/network/integration/v1/") for r in seen)
     assert (

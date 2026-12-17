@@ -24,15 +24,18 @@ const enroll = (() => {
     unifi:{vendor:'ubiquiti',name:'Ubiquiti UniFi',os:'UniFi Network',protocol:'Network API',example:'lake-house',
       requirement:'Use the UniFi console\'s management IP. Create an API key in UniFi Network under Settings, Control Plane, Integrations. '+
         'Stratum only reads. Enter the UniFi site name, or default for a single-site console.'},
+    aos8:{name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
+      requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
     c9800:{name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
-      requirement:'Enable read-only access to the controller inventory, wireless AP and client statistics.'}
+      requirement:'Enable read-only access to the controller inventory, WLAN configuration, AP and client statistics.'}
   };
   const dialog=$('modal'),wizard=$('enroll'),fields=wizard.elements;
   const demo=location.protocol==='file:';
   const e=escapeText;
   const platform=()=>$('platform').value;
   const profile=()=>profiles[platform()];
-  const controller=()=>platform()==='c9800';
+  const controller=()=>!$('controller-type-field').hidden;
+  $('controller-type').onchange=()=>selectPlatform($('controller-type').value);
   // A UniFi console is read with an API key and a UniFi site name.
   const unifi=()=>platform()==='unifi';
   const portOf=(id,p)=>id==='ios'?22:p.port||443;
@@ -278,6 +281,7 @@ const enroll = (() => {
   return function openEnrollment(wireless=wirelessView(),found=null) {
     if (busy || (demo?wireless:!admin||!enrollmentEnabled)) return;
     wizard.reset();
+    $('controller-type-field').hidden=!wireless;
     clearTest();
     for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
     fields.site.value=currentUser.scope || found?.site || $('site').value || '';

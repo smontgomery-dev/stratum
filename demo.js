@@ -421,6 +421,17 @@ window.demoTerminal=function(term,d) {
       row.status = row.offline ? 'offline' : row.attention ? 'attention' : row.online ? 'online' : row.devices ? 'pending' : 'empty';
       return row;
     });
+    if (route === 'wireless/ssids') {
+      const params=new URLSearchParams(query);
+      return Object.fromEntries(window.previewData('inventory',tenant).devices.filter(d=>
+        ['unifi','c9800'].includes(d.platform) && (!params.get('device')||d.id===params.get('device')) &&
+        (!params.get('site')||d.site===params.get('site'))).map(d=>{
+        const uni=d.platform==='unifi';
+        const names=uni?['Lake','Boathouse']:d.site==='Lab'?['Lab']:['Staff','Guest','IoT','Training'];
+        return [d.id,{stamp:d.latest.stamp,networks:names.map(ssid=>({ssid,enabled:ssid!=='Training',
+          profile:uni?null:ssid+' WLAN',site:uni?d.site:null}))}];
+      }));
+    }
     if (route === 'wireless/clients') {
       const site = new URLSearchParams(query).get('site');
       const controllers = window.previewData('inventory',tenant).devices.filter(d=>(d.platform==='c9800'||d.platform==='unifi') && (!site || d.site===site));

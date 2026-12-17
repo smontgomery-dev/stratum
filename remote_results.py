@@ -125,7 +125,15 @@ class Report(Record):
     ssids: list[str] | None
 
 
+class WLAN(Record):
+    ssid: str = Field(min_length=1, max_length=32)
+    profile: str | None
+    enabled: bool | None
+    site: str | None
+
+
 class Controller(Identity):
+    wlans: list[WLAN] | None = Field(default=None, alias="_wlans", max_length=4096)
     ports: None = None
     joined_aps: int | None = None
     clients: int | None = None
@@ -226,7 +234,7 @@ def normalize(payload, platform, *, routing_enabled=False):
         if not console.reports.keys() <= {ap.id for ap in console.access_points or []}:
             raise ValueError()
         return console.model_dump(by_alias=True, exclude_unset=True)
-    if platform == "c9800":
+    if platform in ("c9800", "aos8"):
         controller = Controller.model_validate(payload)
         if not controller.reports.keys() <= {
             ap.id for ap in controller.access_points or []

@@ -99,9 +99,9 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
-const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',aoscx:'HPE Aruba AOS-CX',aoss:'HPE Aruba AOS-S',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
-const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
+const titles = {monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const platforms = {nxos:'Cisco NX-OS',eos:'Arista EOS',iosxe:'Catalyst IOS XE',ios:'Catalyst IOS',sonic:'SONiC',junos:'Juniper Junos',os10:'Dell OS10',aoscx:'HPE Aruba AOS-CX',aoss:'HPE Aruba AOS-S',aos8:'Aruba Mobility',c9800:'Catalyst 9800',unifi:'UniFi console','unifi-device':'Ubiquiti UniFi'};
+const apiNames = {nxos:'NX-API',eos:'eAPI',iosxe:'IOS XE RESTCONF',ios:'SSH',sonic:'OpenConfig RESTCONF',junos:'Junos REST API',os10:'OS10 RESTCONF',aoscx:'AOS-CX REST API',aoss:'AOS-S REST API',aos8:'ArubaOS 8 JSON API',c9800:'IOS XE RESTCONF',unifi:'UniFi Network API','unifi-device':'UniFi Network API'};
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
@@ -380,8 +380,8 @@ function connected(p) {
 function ports(rows) {
   return rows.flatMap(d => status(d) === 'stale' ? [] : (d.latest.ports || []).map(p => ({d,p})));
 }
-const isController = d => d.platform === 'c9800' || d.platform === 'unifi';
-const wirelessView = () => page === 'wireless' || page === 'aps';
+const isController = d => d.platform === 'aos8' || d.platform === 'c9800' || d.platform === 'unifi';
+const wirelessView = () => page === 'wireless' || page === 'aps' || page === 'ssids';
 const formatCount = n => Number.isInteger(n) ? n.toLocaleString() : '—';
 function metric(filter, title, value, style='', total=null) {
   const denominator = total === null ? '' : `<small> / ${formatCount(total)}</small>`;
@@ -525,6 +525,31 @@ function table(headers,rows,sortable=false) {
   return '<div class="scroll"><table><thead><tr>'+heading.join('')+'</tr></thead><tbody>'+body.join('')+'</tbody></table></div>';
 }
 const collator = new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+let wlanRequest=0, wlanRows=[], wlanLoading=false;
+const wlanStates={enabled:'Enabled',disabled:'Disabled',unknown:'Unknown'};
+const wlanState=r=>r.enabled==null?'unknown':r.enabled?'enabled':'disabled';
+function wlanBadge(r) {
+  const state=wlanState(r);
+  return '<span class="badge '+(r.enabled?'online':'pending')+'">'+wlanStates[state]+'</span>';
+}
+async function loadNetworks() {
+  const request=++wlanRequest, controllers=scoped().filter(isController);
+  wlanRows=[];
+  wlanLoading=true;
+  $('ssid-note').textContent='';
+  drawTable();
+  const data=await api('wireless/ssids?site='+encodeURIComponent($('site').value)).catch(()=>null);
+  if(request!==wlanRequest || page!=='ssids') return;
+  const missing=[];
+  for(const d of controllers) {
+    const report=data?.[d.id];
+    if(!report) missing.push(d.name);
+    else wlanRows.push(...report.networks.map(r=>({...r,d,stamp:report.stamp})));
+  }
+  $('ssid-note').textContent=missing.length?'Configuration unavailable for '+missing.join(', ')+'. Check the last poll, controller permissions and connector version.':'Controller configuration includes idle and disabled networks. AP broadcasts may differ.';
+  wlanLoading=false;
+  drawTable();
+}
 function drawTable() {
   const q = $('search').value.trim().toLowerCase();
   const state = $('state').value;
@@ -534,6 +559,12 @@ function drawTable() {
     rows = events;
     values = r => [r.stamp,r.actor,r.action,r.subject,r.site];
     cells = r => [date(r.stamp),r.actor,r.action,r.subject || '—',r.site].map(escapeText);
+  } else if (page === 'ssids') {
+    headers=['SSID','State','Profile','Controller','Platform','Site','Last poll'];
+    rows=wlanRows.filter(r=>!state || wlanState(r)===state);
+    values=r=>[r.ssid,wlanStates[wlanState(r)],r.profile,r.d.name,platforms[r.d.platform],r.d.site,r.stamp,r.site];
+    cells=r=>['<strong class="ssid-name">'+escapeText(r.ssid)+'</strong>',wlanBadge(r),escapeText(r.profile),deviceLink(r.d),
+      escapeText(platforms[r.d.platform]),escapeText(r.d.site+(r.site&&r.site!==r.d.site?' / '+r.site:'')),date(r.stamp)];
   } else if (page === 'aps') {
     headers = ['Access point','Join status','Address','Controller','Site','Last poll'];
     rows = scoped().filter(d=>isController(d) && status(d)!=='stale')
@@ -587,14 +618,18 @@ function drawTable() {
     const scroll = $('list').querySelector('.scroll')?.scrollLeft || 0;
     $('list').innerHTML = table(headers,rows.slice(offset,offset+pageSize).map(cells),true);
     $('list').firstChild.scrollLeft = scroll;
+  } else if (page==='ssids' && wlanLoading) {
+    $('list').textContent='Loading SSIDs…';
   } else if (state || q) {
     $('list').innerHTML = empty('search','No results','Try a different search or status.','<button id="clear">Clear filters</button>');
     $('clear').onclick = () => { $('state').value = $('search').value = '';drawTable();writeRoute() };
   } else if (page === 'wireless') {
     $('list').innerHTML = empty('wifi','No controllers in this view',admin && enrollmentEnabled
-      ? 'Add a Cisco Catalyst 9800 to monitor access points and clients.' : 'Controllers will appear here after enrollment.');
+      ? 'Add a Catalyst 9800, UniFi console or Aruba Mobility controller.' : 'Controllers will appear here after enrollment.');
+  } else if (page==='ssids') {
+    $('list').innerHTML=empty('wifi','No configured SSIDs to show','Select a site with a reporting wireless controller.');
   } else if (page === 'aps') {
-    $('list').innerHTML = empty('wifi','No current AP records','Check the controller status and the selected site.');
+    $('list').innerHTML = empty('wifi','No current AP records' ,'Check the controller status and the selected site.');
   } else if (page === 'interfaces') {
     $('list').innerHTML = empty('ports','No interface data','Interfaces appear after a switch reports port status.');
   } else if (page === 'audit') {
@@ -622,6 +657,9 @@ function welcome() {
       : 'Ask your administrator to assign management networks to your organization and site.';
 }
 function render() {
+  ++wlanRequest;
+  $('ssid-note').hidden=page!=='ssids';
+  document.querySelector('#wireless-tabs [data-page=ssids]').hidden=!!currentUser.monitor_only;
   scopePicker.refresh();
   $('count').textContent=scoped().length;
   const directory = directoryPages.includes(page);
@@ -688,6 +726,7 @@ function render() {
     overview();
     activity();
   }
+  if(page==='ssids') return loadNetworks();
   drawTable();
 }
 function navigate(next,filter='',view={}) {
@@ -706,7 +745,7 @@ function navigate(next,filter='',view={}) {
     $('site').value = pickSite($('site').value);
   }
   $('site').parentElement.hidden = $('site').disabled;
-  const section = page==='aps' || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
+  const section = wirelessView() || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
@@ -717,13 +756,13 @@ function navigate(next,filter='',view={}) {
   revealPage();
   // The title text keeps the section on wireless tabs, such as Wireless clients.
   if (page==='clients') $('title').textContent = titles.clients;
-  const tableNames = {dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points'};
+  const tableNames = {dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
-  const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points'};
+  const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};
   $('search').placeholder = 'Filter '+(nouns[page] || 'devices');
   $('search').setAttribute('aria-label',$('search').placeholder);
   $('state').hidden = page === 'audit';
-  const opts = page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',locked:'Security locked',secured:'Has secure MACs',other:'Other states'} : {...labels,attention:'Needs attention'};
+  const opts = page==='ssids' ? wlanStates : page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',locked:'Security locked',secured:'Has secure MACs',other:'Other states'} : {...labels,attention:'Needs attention'};
   $('state').replaceChildren(new Option('All states',''),...Object.entries(opts).map(([k,v])=>new Option(v,k)));
   $('state').value = filter;
   if ($('state').selectedIndex < 0) $('state').value = '';
@@ -741,6 +780,7 @@ function routeHash() {
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
   if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (page==='ssids') values.q='';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
   const query = params.toString();
@@ -1042,7 +1082,10 @@ function switchReport(d,history) {
   return [(list?.length?'':'<h3>Interfaces</h3>')+board,
     (list?.length?'<div id="port-list"></div>':'')+'<h3>Recent polls</h3>'+log];
 }
-function controllerReport(d,history) {
+function controllerReport(d,history,networks) {
+  const config=currentUser.monitor_only?'':'<h3>Configured SSIDs</h3>'+(networks?.length?
+    table(['SSID','State','Profile','Controller site'],networks.map(r=>['<strong class="ssid-name">'+escapeText(r.ssid)+'</strong>',wlanBadge(r),escapeText(r.profile),escapeText(r.site||d.site)])):
+    '<p>'+(networks?'No SSIDs configured.':'SSID configuration unavailable.')+'</p>');
   const v = d.latest;
   const aps = v.access_points?.slice().sort((a,b)=>Number(a.joined===true)-Number(b.joined===true));
   const note = status(d)==='stale' ? 'Last reported values. The next poll is overdue.' : v.reason;
@@ -1056,10 +1099,10 @@ function controllerReport(d,history) {
   const log = history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
-  if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + unifiReport(v) +
+  if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
-  return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + summary +
-    '<h3>Access points</h3>'+list+'<h3>Recent polls</h3>'+log;
+  return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (d.platform==='aos8'?config:summary + config +
+    '<h3>Access points</h3>'+list)+'<h3>Recent polls</h3>'+log;
 }
 // A UniFi site: gateway, switches and APs from one console. Values come from the
 // UniFi Network API. Anything the console did not report stays a dash.
@@ -1153,14 +1196,15 @@ async function inspect(id,requested) {
     (timing.until_at > now() ? 'Polling now' : !timing.due ? 'Poll queued' : 'Next poll ' + date(timing.due));
   $('poll').disabled = timing.until_at > now() || !timing.due;
   try {
-    const [history,wired] = await Promise.all([api('devices/'+id+'/history'),monitor.forDevice(d)]);
+    const [history,wired,networks] = await Promise.all([api('devices/'+id+'/history'),monitor.forDevice(d),
+      isController(d)&&!currentUser.monitor_only ? api('wireless/ssids?device='+encodeURIComponent(id)).catch(()=>null) : null]);
     if (request !== detailId || !history) return;
     const list = v.ports;
     const facts = {'Status':labels[status(d)],'Platform':platforms[d.platform],'Release':v.release,
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
-    const [report,tables]=isController(d)?[controllerReport(d,history),'']:switchReport(d,history);
+    const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
     const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+report;
     const markup=summaryBlock+tables+String(wired?.state);
@@ -1355,7 +1399,7 @@ function accessible(next) {
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
-  if (['wired','clients'].includes(next) && currentUser.monitor_only) return false;
+  if (['wired','clients','ssids'].includes(next) && currentUser.monitor_only) return false;
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;
   if (next==='alerts') return admin;

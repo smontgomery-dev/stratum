@@ -165,7 +165,7 @@ const startWorkflow=(()=>{
       });
       function list(){
         if(bootstrap)return;
-        const rows=devices.filter(d=>d.site===form.elements.site.value&&(kind==='firmware'||kind==='restart'||isController(d)===(kind==='wireless'))&&(!preset.platform||d.platform===preset.platform));
+        const rows=devices.filter(d=>d.site===form.elements.site.value&&(kind==='firmware'||kind==='restart'||(d.platform!=='aos8'&&isController(d)===(kind==='wireless')))&&(!preset.platform||d.platform===preset.platform));
         $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
           `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
           ${['profile','lacp','neighbors','vlan','poe','edge'].includes(kind)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='poe'?'PoE ports':kind==='edge'?'Access ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';

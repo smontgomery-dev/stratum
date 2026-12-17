@@ -369,6 +369,11 @@ def test_remote_controller_and_routes(client, monkeypatch):
     assert report["result"]["status"] == "online"
     assert not hub.exchange(identity, {"poll": report, "check": None})
     inventory = client.get("/inventory")
+    assert "_wlans" not in inventory.text and "Dormant" not in inventory.text
+    assert (
+        client.get("/wireless/ssids").json()[controller]["networks"][0]["ssid"]
+        == " Quiet "
+    )
     assert "_ap_reports" not in inventory.text
     ap = report["result"]["access_points"][0]["id"]
     private = client.get(f"/devices/{controller}/access-points/{ap}").json()

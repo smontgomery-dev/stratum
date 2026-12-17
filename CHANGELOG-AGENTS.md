@@ -14,7 +14,17 @@ This is the shared change log for every agent working on Stratum (Claude threads
   - tests run, and what was not run;
   - **Next** for the receiving agent and **Watch** for shared files, blockers or open questions.
 - Branches carry their own entries until they are merged, so check this file on each active branch.
-- Migration numbers in use: 001–037 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement). Next free 038. Check every branch before claiming the next one.
+- Migration numbers in use: 001–038 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs). Next free 039. Check every branch before claiming the next one.
+
+## 2026-12-16 · Codex · Poll configured SSIDs across wireless controllers
+
+- Branch `codex/features-next` · base `eae663a` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Poll configured SSIDs across wireless controllers" -- CHANGELOG-AGENTS.md`).
+- API and data — Controller-wide GET /wireless/ssids and encrypted _wlans snapshots for Cisco, UniFi and ArubaOS 8.
+- Feature — Open Wireless → SSIDs to review configured networks on Cisco Catalyst 9800, Ubiquiti UniFi and Aruba Mobility controllers.
+- Fix — Networks with no connected clients can appear in the configuration list.
+- Migrations — 038 reserves aos8 and wlan_reports.
+- Checks — 74 SQLite and 6 PostgreSQL tests passed, including migration, isolation, expiry, optional data and remote ingestion. Edge browser suite, Ruff, Compose, Helm lint/templates and connector loopback TCP 443 passed. No production controllers. Docker engine unavailable for image smoke. Full pytest and mypy not repeated.
+- Next — Upgrade workers and connectors for SSID collection. ArubaOS 8.10 local node only, no Conductor traversal or AP/client support. Watch drivers.py, remote_results.py and app.js.
 
 ## 2026-12-16 · Codex · Monitor port security, edit port descriptions and announce installed releases
 

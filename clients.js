@@ -62,6 +62,7 @@ const wirelessClients = (() => {
     return `<div class="view-tabs" role="group" aria-label="Wireless inventory">
       <button data-page="wireless" aria-pressed="false">Controllers <small>${formatCount(list.length)}</small></button>
       <button data-page="aps" aria-pressed="false">Access points <small>${formatCount(aps)}</small></button>
+      <button data-page="ssids" aria-pressed="false">SSIDs</button>
       <button data-page="clients" aria-pressed="true">Clients <small>${data ? formatCount(data.total) : '…'}</small></button></div>`;
   }
   function draw() {

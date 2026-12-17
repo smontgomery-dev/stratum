@@ -43,6 +43,7 @@ PLATFORMS = (
     "aoscx",
     "aoss",
     "c9800",
+    "aos8",
     "unifi",
 )
 
@@ -397,6 +398,7 @@ def purge(c, uid):
     run(c, "UPDATE discovery_found SET device=NULL WHERE device=:i", i=uid)
     # The rest cascade, but explicit deletes keep both engines and older schemas alike.
     for table in (
+        "wlan_reports",
         "ap_reports",
         "client_observations",
         "routing_views",
@@ -607,6 +609,7 @@ def replace(user, uid, data: Replace):
         for table in (
             "wired_reports",
             "routing_views",
+            "wlan_reports",
             "ap_reports",
             "client_observations",
             "talker_counters",

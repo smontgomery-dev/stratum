@@ -295,6 +295,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=wireless]');
     await page.getByText('No controllers in this view').waitFor();
     await page.click('#add');
+    await page.selectOption('#controller-type','aos8');
+    assert.match(await page.innerText('#enroll-profile'),/4343/);
+    await page.selectOption('#controller-type','unifi');
+    assert.equal(await page.innerText('#enroll-secret-label'),'API key');
+    await page.selectOption('#controller-type','c9800');
     assert.equal(await page.locator('#platform').inputValue(),'c9800');
     assert(await page.isHidden('#test-connection'));
     await shot('enroll-controller');
@@ -830,6 +835,11 @@ with tempfile.TemporaryDirectory() as folder:
     await inventoryFits();
     assert.equal(await page.locator('#list tbody tr').count(),1);
     await shot('wireless');
+    await page.click('#wireless-tabs [data-page=ssids]');
+    await page.locator('#list').getByText('Training',{exact:true}).waitFor();
+    await page.selectOption('#state','disabled');
+    assert.equal(await page.locator('#list tbody tr').count(),1);
+    await page.click('#wireless-tabs [data-page=wireless]');
     await page.click('#list [data-device="12"]');
     await page.waitForSelector('.radio-summary');
     assert.equal(await page.locator('.radio-summary strong').first().innerText(),'7');
@@ -1277,7 +1287,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#ap-panel [data-close]');
     await page.locator('#list [data-device]').first().click();
     await page.waitForSelector('.radio-summary');
-    assert(await page.locator('#inspection .scroll').evaluateAll(rows=>rows.length===2 &&
+    assert(await page.locator('#inspection .scroll').evaluateAll(rows=>rows.length===3 &&
       rows.every(el=>el.scrollWidth <= el.clientWidth)));
     await shot('mobile-controller');
     await page.click('#detail [data-close]');

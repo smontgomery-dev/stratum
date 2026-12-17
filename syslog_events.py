@@ -285,7 +285,7 @@ class Directory:
         rows = run(
             c,
             """SELECT id,latest FROM devices d WHERE address=:a AND collector=:p
-            AND platform NOT IN ('unifi','c9800')
+            AND platform NOT IN ('unifi','aos8','c9800')
             AND NOT EXISTS (SELECT 1 FROM remote_sites r WHERE r.tenant=d.tenant AND r.site=d.site)""",
             a=address,
             p=self.pool,

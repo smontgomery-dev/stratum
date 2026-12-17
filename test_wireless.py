@@ -12,6 +12,8 @@ from test_platforms import rest_fixtures
 
 AP = "Cisco-IOS-XE-wireless-ap-global-oper:"
 CLIENT = "Cisco-IOS-XE-wireless-client-global-oper:"
+WLAN = "Cisco-IOS-XE-wireless-wlan-cfg:"
+PROFILES = WLAN + "wlan-cfg-data/wlan-cfg-entries/wlan-cfg-entry"
 JOINED = AP + "ap-global-oper-data/emltd-join-count-stat/joined-aps-count"
 CLIENTS = (
     CLIENT
@@ -50,6 +52,22 @@ def controller_responses():
         **identity,
         JOINED: {AP + "joined-aps-count": 1},
         CLIENTS: {CLIENT + "cur-ms-entries": 1},
+        PROFILES: {
+            WLAN + "wlan-cfg-entry": [
+                {
+                    "profile-name": "Dormant",
+                    "apf-vap-id-data": {
+                        "ssid": " Quiet ",
+                        "wlan-status": False,
+                        "ignored": "fixture-secret",
+                    },
+                },
+                {
+                    "profile-name": "Visitor",
+                    "apf-vap-id-data": {"ssid": "Guest", "wlan-status": True},
+                },
+            ]
+        },
         APS: {
             AP + "ap-join-stats": [
                 {
@@ -196,6 +214,14 @@ def test_c9800(client, monkeypatch):
     )
     assert asyncio.run(poll.once())
     assert calls == list(responses)
+    networks = client.get("/wireless/ssids").json()[uid]["networks"]
+    assert networks == [
+        {"ssid": " Quiet ", "profile": "Dormant", "enabled": False, "site": None},
+        {"ssid": "Guest", "profile": "Visitor", "enabled": True, "site": None},
+    ]
+    assert client.get("/wireless/ssids?site=Elsewhere").json() == {}
+    assert "Dormant" not in client.get("/inventory").text
+    assert "Dormant" not in client.get(f"/devices/{uid}/history").text
     d = client.get("/inventory").json()["devices"][0]
     latest = d["latest"]
     assert d["platform"] == "c9800" and latest["status"] == "online"
@@ -262,6 +288,10 @@ def test_c9800(client, monkeypatch):
     import db
 
     with db.engine.connect() as c:
+        assert (
+            "Dormant"
+            not in db.run(c, "SELECT encrypted FROM wlan_reports").scalar_one()
+        )
         encrypted = db.run(c, "SELECT encrypted FROM ap_reports").scalar_one()
     assert STATION.lower() not in encrypted and "Lab WiFi" not in encrypted
     history = client.get(f"/devices/{uid}/history").json()
@@ -296,6 +326,7 @@ def test_c9800(client, monkeypatch):
         },
     ).raise_for_status()
     login(client, "restricted")
+    assert client.get("/wireless/ssids").json() == {}
     assert client.get("/wireless/clients").json()["clients"] == []
     assert client.get(report_url).status_code == 404
     assert client.get(url).status_code == 404
@@ -308,6 +339,7 @@ def test_c9800(client, monkeypatch):
     assert client.get(f"/devices/{uid}/history").json() == []
     assert client.get(report_url).status_code == 404
     assert client.get(url).status_code == 404
+    assert client.get("/wireless/ssids").json() == {}
     assert client.get("/wireless/clients").json()["controllers"] == []
     del client.headers["X-Stratum-Organization"]
     import api
@@ -316,10 +348,12 @@ def test_c9800(client, monkeypatch):
         expired.setattr(api, "now", lambda: d["due"] + 61)
         assert client.get(report_url).status_code == 409
         assert client.get(url).status_code == 409
+        assert client.get("/wireless/ssids").json() == {}
         stale = client.get("/wireless/clients").json()
         assert stale["clients"] == [] and not stale["controllers"][0]["current"]
     client.post(f"/devices/{uid}/refresh").raise_for_status()
     poll.record(poll.claim(), {"status": "error", "reason": "Timeout"})
+    assert client.get("/wireless/ssids").json() == {}
     assert client.get(report_url).status_code == 404
     assert client.get(url).status_code == 404
 
@@ -429,6 +463,9 @@ def test_controller_unavailable(monkeypatch):
     responses[APS] = {AP + "ap-join-stats": []}
     result = read()
     assert result["status"] == "online" and result["joined_aps"] == 0
+    assert result["_wlans"][0]["enabled"] is False
+    responses[PROFILES] = 403
+    assert read()["_wlans"] is None
     responses[JOINED] = {AP + "joined-aps-count": False}
     responses[CLIENTS] = 403
     responses[APS] = 404
@@ -489,3 +526,74 @@ def test_controller_migration(client):
         "Annex",
         "Annex",
     ]
+
+
+def test_aruba_mobility(client, monkeypatch):
+    import drivers
+    import poll
+    import remote_results
+
+    paths = []
+
+    def reply(request):
+        assert request.url.port == 4343 and "fixture-token" not in str(request.url)
+        paths.append(request.url.path)
+        if request.url.path == "/v1/api/login":
+            assert request.method == "POST"
+            return httpx.Response(
+                200,
+                json={
+                    "_global_result": {
+                        "status": "0",
+                        "UIDARUBA": "fixture-token",
+                        "X-CSRF-Token": "fixture-csrf",
+                    }
+                },
+            )
+        assert request.headers["X-CSRF-Token"] == "fixture-csrf"
+        assert "SESSION=fixture-token" in request.headers["Cookie"]
+        assert request.method == "GET"
+        if request.url.path == "/v1/api/logout":
+            return httpx.Response(200)
+        assert request.url.params["config_path"] == "/mm/mynode"
+        return httpx.Response(
+            200,
+            json={
+                "_data": {
+                    "ssid_prof": [
+                        {
+                            "profile-name": "Employees",
+                            "essid": {"essid": "Campus"},
+                            "ssid_enable": {"_present": True},
+                            "wpa_passphrase": {"value": "private-secret"},
+                        }
+                    ]
+                }
+            },
+        )
+
+    driver = drivers.ArubaMobility(httpx.MockTransport(reply))
+    monkeypatch.setitem(poll.DRIVERS, "aos8", lambda: driver)
+    login(client)
+    uid = client.post("/devices", json=dict(device, platform="aos8")).json()["id"]
+    assert asyncio.run(poll.once())
+    assert paths == [
+        "/v1/api/login",
+        "/v1/configuration/object/ssid_prof",
+        "/v1/api/logout",
+    ]
+    rows = client.get("/wireless/ssids?device=" + uid).json()[uid]["networks"]
+    assert rows == [
+        {"ssid": "Campus", "profile": "Employees", "enabled": True, "site": None}
+    ]
+    assert "Campus" not in client.get("/inventory").text
+    assert (
+        remote_results.normalize({"status": "partial", "_wlans": rows}, "aos8")[
+            "_wlans"
+        ]
+        == rows
+    )
+    with pytest.raises(ValueError):
+        remote_results.normalize(
+            {"status": "partial", "_wlans": [dict(rows[0], key="secret")]}, "aos8"
+        )

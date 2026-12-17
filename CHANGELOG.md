@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.17.2 · 2026-12-17 · `26d0ee8092af`
+
+### Features and improvements
+
+- Open Wireless → SSIDs to review configured networks on Cisco Catalyst 9800, Ubiquiti UniFi and Aruba Mobility controllers.
+
+### Bug fixes
+
+- Networks with no connected clients can appear in the configuration list.
+
 ## 2026.12.17.1 · 2026-12-17 · `2ac9c80b4d12`
 
 ### Features and improvements

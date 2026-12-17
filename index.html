@@ -261,6 +261,7 @@
             <div id="wireless-tabs" role="group" aria-label="Wireless inventory" hidden>
               <button data-page="wireless" aria-pressed="true">Controllers <small id="controllers-count"></small></button>
               <button data-page="aps" aria-pressed="false">Access points <small id="aps-count"></small></button>
+              <button data-page="ssids" aria-pressed="false">SSIDs</button>
               <button data-page="clients" aria-pressed="false">Clients</button>
             </div>
             <div id="device-tabs" hidden></div>
@@ -272,6 +273,7 @@
             <div class="field filter"><i data-icon="search"></i><input id="search" type="search" aria-label="Filter table" placeholder="Filter devices"></div>
             <select aria-label="Filter status" id="state"></select>
           </div>
+          <div id="ssid-note" class="report-note" role="status" hidden></div>
           <div id="list"></div>
           <div id="pagination" hidden>
             <span id="total"></span>
@@ -309,6 +311,7 @@
         <div id="enroll-profiles" role="group" aria-label="Switch platform"></div>
       </section>
       <section id="enroll-connection" hidden>
+        <label hidden id="controller-type-field">Controller platform<select id="controller-type"><option value="c9800">Cisco Catalyst 9800</option><option value="unifi">Ubiquiti UniFi Network</option><option value="aos8">Aruba Mobility · ArubaOS 8</option></select></label>
         <div id="enroll-profile"></div>
         <div class="pair">
           <label><span id="enroll-name">Switch name</span>

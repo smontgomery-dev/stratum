@@ -256,7 +256,10 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 .metric:hover:not(:disabled) {background:var(--raised);color:var(--text)}
 .metric:focus-visible {outline-offset:-3px;border-radius:8px}
 #wireless-tabs {display:flex;align-self:stretch;margin:-14px auto -14px 0;gap:22px}
-#wireless-tabs:not([hidden])+.records-label {display:none}
+#wireless-tabs:not([hidden])~.records-label {display:none}
+#ssid-note {border-top:1px solid var(--line);padding:12px 20px;color:var(--muted);font-size:12px}
+.ssid-name {white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:420px){#records #wireless-tabs {gap:0;justify-content:space-between} #wireless-tabs small {display:none}}
 #wireless-tabs small {font-size:11px;font-weight:500;background:var(--raised);padding:3px 6px;border-radius:5px}
 #wireless-tabs [aria-pressed=true] small {color:inherit;background:var(--tint)}
 #wireless-tabs button {

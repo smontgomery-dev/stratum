@@ -77,7 +77,15 @@ The default **Start rehearsal** action exercises a [60-second confirmation windo
 
 The separate lab executor is disabled by default. It requires independently approved full configurations on both switches. See [vPC safeguards and limits](docs/vpc.md) before any lab work. Physical rollback is unverified.
 
-## Cisco Catalyst 9800 wireless controllers
+## Wireless controllers and configured SSIDs
+
+**Wireless → SSIDs** and the controller detail show configured networks, including idle and disabled profiles. Check the AP view separately for observed broadcasts. Missing permissions, old connectors and stale polls can make configuration unavailable. Upgrade remote connectors with the server. Names stay in encrypted per-device snapshots, gated by the same site and client permissions as AP details. Polls replace these snapshots and discard security settings.
+
+- Cisco Catalyst 9800 uses the [IOS XE 17.12.1 WLAN configuration model](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-wireless-wlan-cfg.yang). Grant read access to the WLAN configuration list in addition to operational tables.
+- Ubiquiti UniFi uses [Network 10.6.106 Integration API v1 WiFi broadcasts](https://developer.ui.com/network/v10.6.106/getwifibroadcastpage). Enter the site name or internal reference and a read-only API key.
+- Aruba Mobility uses [ArubaOS 8.10 session authentication](https://www.arubanetworks.com/techdocs/ArubaOS-8.x-Books/810/ArubaOS-8.10.0.0-API-Guide.pdf) on trusted HTTPS 4343 and the [SSID profile object](https://developer.arubanetworks.com/aos8/reference/get_object-ssid-prof) at the local controller node `/mm/mynode`. This integration covers SSID configuration only. It does not enumerate Conductor subtrees, APs or clients.
+
+### Cisco Catalyst 9800 wireless controllers
 
 From the connected console, an administrator can choose **Wireless → Add controller**. Select the organization and site, enter the management IPv4 address and a read-only account, then choose **Save and poll**. The controller must expose the required RESTCONF resources over trusted HTTPS. See the [setup guide and release limits](docs/administration.md#cisco-catalyst-9800).
 

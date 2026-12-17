@@ -705,6 +705,97 @@ def wireless_text(value):
     return None
 
 
+def wlan_profiles(rows, platform, site=None):
+    """Keep configured profiles distinct even when SSIDs match. Never carry security settings."""
+    if not isinstance(rows, list) or len(rows) > 4096:
+        return None
+    profiles = []
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        if platform == "c9800":
+            vap = wireless.child(row, "apf-vap-id-data")
+            name, enabled = vap.get("ssid"), vap.get("wlan-status")
+        elif platform == "aos8":
+            essid = wireless.child(row, "essid")
+            name = essid.get("essid", essid.get("value"))
+            enabled = wireless.child(row, "ssid_enable").get("_present")
+        else:
+            name, enabled = row.get("name"), row.get("enabled")
+        ssid = wireless.ssid(name)
+        if not ssid or not ssid.isprintable():
+            continue
+        profiles.append(
+            {
+                "ssid": ssid,
+                "enabled": enabled if type(enabled) is bool else None,
+                "profile": wireless.label(row.get("profile-name"))
+                if platform != "unifi"
+                else None,
+                "site": wireless.label(site),
+            }
+        )
+    return profiles if profiles or not rows else None
+
+
+class ArubaMobility(HttpsMonitor):
+    """ArubaOS 8.10 local Mobility Controller node, HTTPS with session cookie and CSRF."""
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        if not permitted(address):
+            raise PermissionError()
+        async with httpx.AsyncClient(
+            base_url=f"https://{address}:4343/v1/",
+            verify=ssl.create_default_context(
+                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
+            ),
+            trust_env=False,
+            timeout=6,
+            transport=self.transport,
+        ) as client:
+            login = await client.post(
+                "api/login", data={"username": username, "password": password}
+            )
+            login.raise_for_status()
+            auth = login.json()["_global_result"]
+            if str(auth.get("status")) != "0":
+                raise ValueError("Controller login failed")
+            try:
+                client.headers["X-CSRF-Token"] = auth["X-CSRF-Token"]
+                if "SESSION" not in client.cookies:
+                    client.cookies.set("SESSION", auth["UIDARUBA"])
+                response = await client.get(
+                    "configuration/object/ssid_prof",
+                    params={"config_path": "/mm/mynode"},
+                )
+                response.raise_for_status()
+                payload = response.json()
+                if str(payload.get("_global_result", {}).get("status", "0")) != "0":
+                    raise ValueError("Profiles unavailable")
+                rows = payload["_data"]["ssid_prof"]
+                profiles = wlan_profiles(
+                    [rows] if isinstance(rows, dict) else rows, "aos8"
+                )
+                if profiles is None:
+                    raise ValueError("Profiles unavailable")
+            finally:
+                with contextlib.suppress(httpx.HTTPError):
+                    await client.get("api/logout")
+        return {
+            "status": "partial",
+            "reason": "SSID profiles only. AP and client telemetry unavailable.",
+            "model": None,
+            "hostname": None,
+            "release": None,
+            "serial": None,
+            "ports": None,
+            "joined_aps": None,
+            "clients": None,
+            "access_points": None,
+            "_wlans": profiles,
+        }
+
+
 class Catalyst9800(HttpsMonitor):
     """Read fixed IOS XE inventory, summary and AP operational data."""
 
@@ -826,6 +917,16 @@ class Catalyst9800(HttpsMonitor):
                     self.CLIENT + "cur-ms-entries",
                 )
             )
+            wlans = None
+            with contextlib.suppress(TimeoutError, httpx.HTTPError):
+                async with asyncio.timeout(4):
+                    wlans = wlan_profiles(
+                        await self.operational_rows(
+                            client,
+                            "Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data/wlan-cfg-entries/wlan-cfg-entry",
+                        ),
+                        "c9800",
+                    )
             points = await self.access_points(client)
             reports = await self.ap_reports(client, points, deadline)
 
@@ -850,6 +951,7 @@ class Catalyst9800(HttpsMonitor):
             "clients": clients,
             "access_points": points,
             "_ap_reports": reports,
+            "_wlans": wlans,
             "status": "partial" if missing else "online",
         }
         if missing:
@@ -2567,6 +2669,8 @@ class UniFi:
         stats: dict = {}
         budget = self.DETAILED
         skipped = 0
+        broadcasts: list[dict] = []
+        complete = True
         clients_failed = False
         async with self.client(address, password) as client:
             sites = await self.page(client, "/v1/sites")
@@ -2576,6 +2680,20 @@ class UniFi:
             for site in chosen:
                 root = f"/v1/sites/{site['id']}"
                 overview = await self.page(client, root + "/devices")
+                networks = None
+                with contextlib.suppress(TimeoutError, httpx.HTTPError, ValueError):
+                    async with asyncio.timeout_at(
+                        min(deadline, asyncio.get_running_loop().time() + 4)
+                    ):
+                        networks = wlan_profiles(
+                            await self.page(client, root + "/wifi/broadcasts"),
+                            "unifi",
+                            site.get("name"),
+                        )
+                if networks is None:
+                    complete = False
+                else:
+                    broadcasts.extend(networks)
                 if overview is None:
                     raise ValueError("No supported UniFi responses")
                 try:
@@ -2697,6 +2815,7 @@ class UniFi:
             ],
             "_ap_reports": reports,
             "_wired": wired_by_device,
+            "_wlans": broadcasts if complete and len(broadcasts) <= 4096 else None,
             "unifi": {
                 "site": label,
                 "sites": [n for n in names if n][:10],
@@ -2728,6 +2847,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "sonic": Sonic,
     "iosxe": Catalyst,
     "c9800": Catalyst9800,
+    "aos8": ArubaMobility,
     "junos": Junos,
     "os10": DellOS10,
     "aoscx": ArubaCX,
@@ -2770,7 +2890,7 @@ async def observe(
             result.update(neighbors=None, _learned=None)
     if (
         with_routing
-        and platform not in ("c9800", "unifi")
+        and platform not in ("c9800", "unifi", "aos8")
         and result["status"] in ("online", "partial")
     ):
         try:

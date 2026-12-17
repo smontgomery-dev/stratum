@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.17.2",
+    "date": "2026-12-17",
+    "id": "26d0ee8092af",
+    "features": [
+      "Open Wireless → SSIDs to review configured networks on Cisco Catalyst 9800, Ubiquiti UniFi and Aruba Mobility controllers."
+    ],
+    "fixes": [
+      "Networks with no connected clients can appear in the configuration list."
+    ]
+  },
+  {
     "version": "2026.12.17.1",
     "date": "2026-12-17",
     "id": "2ac9c80b4d12",
