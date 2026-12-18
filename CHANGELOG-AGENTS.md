@@ -5,6 +5,15 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-18 · Codex · Run every lab assertion before and after reboot
+
+- Branch `codex/one-command` · base `510d3f3` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Run every lab assertion before and after reboot" -- CHANGELOG-AGENTS.md`).
+- API and data — CI only. Consume the SSH script before running Compose so a child process cannot swallow the remaining checks. No API or data changes.
+- Migrations — None. Next free 045.
+- Checks — Shell syntax, mypy (18 files) and Edge passed. VM job 155535813125 installed Docker 29.10.2 and started three healthy services but skipped saving the settings checksum. Rerun on push.
+- Next — Check ubuntu-lab in PR #4 for the checksum, login and memory measurements.
+- Watch — Do not record credentials in CI. The deployment branch remains codex/one-command.
+
 ## 2026-12-18 · Codex · Install a local PostgreSQL lab on a 4 GB Ubuntu test host
 
 - Branch `codex/one-command` · base `7a01984` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install a local PostgreSQL lab on a 4 GB Ubuntu test host" -- CHANGELOG-AGENTS.md`).

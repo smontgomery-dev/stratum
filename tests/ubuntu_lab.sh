@@ -57,7 +57,9 @@ tar -cf - source.git | guest 'sudo tar --no-same-owner -xf - -C /root'
 # Only redirect the clone to the same private commit and skip interactive prompts.
 guest "sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///root/source.git.insteadOf GIT_CONFIG_VALUE_0=https://github.com/smontgomery-dev/stratum.git GIT_TERMINAL_PROMPT=0 sh -ec '$body --no-admin --networks 192.0.2.0/24'"
 guest "test \"\$(sudo git -C /opt/stratum rev-parse HEAD)\" = '$GITHUB_SHA'"
-guest 'sudo bash -se' <<'CHECK'
+# Read the entire script first. Compose can consume an SSH session's stdin
+# even with -T, which would otherwise silently skip subsequent assertions.
+guest 'sudo bash -ec "$(cat)"' <<'CHECK'
 cd /opt/stratum
 systemctl is-enabled docker
 docker --version
@@ -76,13 +78,14 @@ umask 077
 head -c 32 /dev/urandom | base64 > /root/lab-password
 docker compose exec -T api python db.py admin admin < /root/lab-password
 sha256sum .env > /root/lab-settings
+echo "Lab account created and settings recorded"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
 free -m
 df -h /
 CHECK
 guest 'sudo systemctl reboot' || true
 wait_boot "$boot"
-guest 'sudo bash -se' <<'CHECK'
+guest 'sudo bash -ec "$(cat)"' <<'CHECK'
 cd /opt/stratum
 sha256sum -c /root/lab-settings
 curl -fsS --retry 40 --retry-delay 3 --retry-all-errors http://127.0.0.1:8000/health -o /dev/null

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.18.8 · 2026-12-18 · `7acee24a2823`
+
+### Features and improvements
+
+- Maintenance update · Stratum
+
 ## 2026.12.18.7 · 2026-12-18 · `3ae9e82a91e3`
 
 ### Features and improvements
