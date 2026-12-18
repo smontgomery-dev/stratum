@@ -372,20 +372,21 @@ function haSetup() {
 }
 
 function haReview(p) {
-  const command=`./stratumctl ha-init --nodes ${p.nodes} --host ${p.host} --networks ${p.networks}` +
+  const command=`sudo sh stratum.run --ha-init --nodes ${p.nodes} --host ${p.host} --networks ${p.networks}` +
     (p.vip ? ` --vip ${p.vip} --vrid ${p.vrid}` : '');
   const edges=p.nodes.split(',').slice(0,2).map(escapeText).join(' and ');
   const copy=(value)=>`<div class="ha-command"><code>${escapeText(value)}</code><button type="button" data-ha-copy>Copy</button></div>`;
   return `<div class="actions"><button type="button" id="ha-edit">Edit addresses</button><span class="badge online">Address checks passed</span></div>
-    <p>Use fresh checkouts of the same release. These steps create a new cluster. They do not migrate your existing inventory, users or connector keys.</p>
-    <h3>1 &nbsp; Generate once on a trusted machine</h3>${copy(command)}
+    <p>Copy the same verified stratum.run file to each fresh Linux host. These steps create a new cluster. They do not migrate your existing inventory, users or connector keys.</p>
+    <h3>1 &nbsp; Generate once on A</h3>${copy(command)}
     <h3>2 &nbsp; Transfer the matching files privately</h3>
-    <p>Copy only <code>.env</code> and <code>cluster-ca.pem</code> from each folder to that host’s checkout. Keep an encrypted offline copy of all three folders.</p>
+    <p>On A, keep <code>/opt/stratum/ha-secrets/a</code> in place. Transfer only the matching folder (including the hidden <code>.env</code> and <code>cluster-ca.pem</code>) to <code>/secure/b</code> on B and <code>/secure/c</code> on C. Keep an encrypted offline copy of all three folders.</p>
     ${table(['Host','Private address','Folder','Services'],p.nodes.split(',').map((ip,i)=>[
       'ABC'[i],escapeText(ip),'ha-secrets/'+'abc'[i],i===2?(p.vip?'Database + quorum':'Quorum witness only'):'App + proxy + database + quorum']))}
-    <h3>3 &nbsp; Start all three in separate terminals</h3>
-    ${copy('./stratumctl ha-start')}
-    <p>Start the other hosts while the first is waiting. Once healthy, create an administrator on A with <code>./stratumctl admin</code>.</p>
+    <h3>3 &nbsp; Start C, then A and B in parallel</h3>
+    ${[2,0,1].map(i=>`<p>Host ${'ABC'[i]} · ${escapeText(p.nodes.split(',')[i])}</p>${copy('sudo sh stratum.run --ha-bundle '+['/opt/stratum/ha-secrets/a','/secure/b','/secure/c'][i])}`).join('')}
+    <p>Once healthy, create an administrator on A.</p>
+    ${copy('cd /opt/stratum && sudo ./stratumctl admin')}
     <h3>4 &nbsp; Verify before switching traffic</h3>
     ${!p.vip ? `<p>Check <b>Settings → Cluster</b> for one active app, one standby and one streaming replica. Publish <b>${escapeText(p.host)}</b> with both A records pointing to ${edges} for site TLS on 443. Exclude C. For the console, put TLS in front of both private upstreams on port 8080. Use health-checked DNS or an existing redundant frontend to remove unreachable endpoints. See <code>docs/ha.md</code>.</p>` :
     `<p>Check <b>Settings → Cluster</b> for one active app, one standby and two streaming replicas. Put TLS in front of the private console at <code>${escapeText(p.vip.split('/')[0])}:8080</code>. Point <b>${escapeText(p.host)}</b> to the floating IP for connectors on TCP 443. See <code>docs/ha.md</code> for firewall and failover checks.</p>`}

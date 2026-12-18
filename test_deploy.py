@@ -213,7 +213,7 @@ def sandbox(tmp_path):
         f"""\
         echo "$*" >> '{log.as_posix()}'
         case "$*" in
-          "compose version --short") echo 2.29.1 ;;
+          "compose version --short") echo "${{FAKE_COMPOSE:-2.29.1}}" ;;
           "compose exec -T api python -c"*) exit 1 ;;
           "volume inspect "*) [ -n "${{FAKE_VOLUMES:-}}" ] && exit 0; exit 1 ;;
           *"system_backup.py probe"*) echo '{{"engine": "postgresql", "ok": true, "version": 170002}}' ;;
@@ -262,6 +262,31 @@ def run_install(sandbox, *args):
         timeout=60,
     )
     return done, target
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux HA installer")
+def test_install_witness_preserves_existing_bundle(sandbox):
+    root, env, log = sandbox
+    env["FAKE_COMPOSE"] = "2.40.3"
+    stub(root / "bin", "ip", 'echo "1: ens0 inet 192.0.2.3/24"\n')
+    bundle = root / "c"
+    bundle.mkdir()
+    (bundle / "cluster-ca.pem").write_text("fixture")
+    config = "COMPOSE_FILE=compose.witness.yaml\nHA_BIND=192.0.2.3\n"
+    source = bundle / ".env"
+    source.write_text(config.replace(".3", ".4"))
+    args = ("--ha-bundle", str(bundle))
+    rejected, target = run_install(sandbox, *args)
+    assert rejected.returncode and not (target / ".env").exists()
+    source.write_text(config)
+    for _ in range(2):
+        result, _ = run_install(sandbox, *args)
+        assert result.returncode == 0, result.stderr
+    source.write_text(config + "CHANGED=1\n")
+    conflict, _ = run_install(sandbox, *args)
+    assert conflict.returncode and "differs" in conflict.stderr
+    assert (target / ".env").read_text() == config
+    assert log.read_text().count("compose up -d --build --wait") == 2
 
 
 def settings(target):

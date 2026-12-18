@@ -22,3 +22,5 @@ node-b.env
 edge.env
 backups/
 .upgrade-images
+dist/stratum.run
+dist/stratum.run.sha256

@@ -1,16 +1,24 @@
 # Install with one command
 
-The installer sets up Stratum with Docker Compose on one host. It installs Git and Docker if they are missing, clones the code, writes generated secrets to `.env`, builds the images, starts everything with persistent volumes and asks for the first administrator password. It can also turn on the hub that [remote sites](connectors.md#one-line-site-install) connect to.
+On a fresh Ubuntu Server 24.04 host, copy `stratum.run` from the trusted **stratum-linux** artifact in [Release candidate checks](https://github.com/smontgomery-dev/stratum/actions/workflows/release-candidate.yml). From that folder run
 
-## Linux or macOS
+    sudo sh stratum.run
 
-    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh
+The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL. It generates private settings, starts the services, waits for health checks and prompts for the first administrator. Open http://127.0.0.1:8000 on the host. Use **Settings → HA setup** for [two servers and a witness](ha.md).
 
-Run as root (with `sudo`), it installs what is missing: Git with the system package manager (apt, dnf, yum, apk, zypper or pacman), and Docker Engine with the Compose plugin from get.docker.com, then enables the Docker service. If Docker 2.20.2 or later and Git are already there, it also runs without `sudo` for a user in the `docker` group. On macOS install Docker Desktop first.
+## Get the installer
 
-Options go after `sh -s --`:
+Download **stratum-linux** from a successful run for your intended branch and commit. Extract it and check `sha256sum -c stratum.run.sha256` before running. The checksum detects corruption. Obtain both files from a trusted source. Keep the installer private because it includes the repository source for that commit. To build it yourself from a trusted branch, run `python3 package_install.py` with Git on your workstation and transfer the files from `dist/`.
 
-    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh -s -- --networks 10.20.0.0/16 --hub stratum.example.net
+The host needs internet access for packages, image registries and build dependencies. It needs no private Git credentials for the packaged installation. Future `./stratumctl upgrade` runs need read access to the private repository as the installing user. Keep the selected branch available or change `STRATUM_UPDATE_BRANCH` to the merged release branch before upgrading.
+
+## Linux
+
+On a clean Ubuntu or Debian server the installer uses Docker's signed apt repository. An existing engine is reused. Missing CLI plugins are installed with pinned checksums on x86-64 and ARM64. RHEL-family, Fedora and Alpine package paths are best effort. If a conflicting runtime prevents installation, reconcile it before retrying. The installer does not remove it. For macOS, set up Docker Desktop and Git first and run `sh install.sh` in a checkout.
+
+For a server with remote connectors you can provide the management subnet and hub name up front.
+
+    sudo sh stratum.run --networks 10.20.0.0/16 --hub stratum.example.net
 
 |Option|What it does|
 |---|---|
@@ -24,18 +32,19 @@ Options go after `sh -s --`:
 |`--tunnel HOSTNAME`|Publish Stratum at `https://HOSTNAME` through [Cloudflare Tunnel](cloudflare-tunnel.md), with no open ports. Remote sites use the same hostname. Reads `CLOUDFLARE_TUNNEL_TOKEN` or asks. Prompted for if left out|
 |`--no-tunnel`|Do not ask about Cloudflare Tunnel|
 |`--dir PATH`|Install folder. Default `/opt/stratum` as root, otherwise `~/stratum`|
-|`--branch NAME`|Branch to install and follow for updates. Default `main`|
+|`--branch NAME`|Source installer only. Packaged releases follow the embedded branch|
 |`--no-admin`|Skip the administrator prompt|
+|`--dependencies-only`|Prepare host tools including HA utilities without installing Stratum or its database|
+|`--ha-init …`|Create private bundles once using the command from Settings → HA setup|
+|`--ha-bundle PATH`|Install just the services assigned to this host by its private bundle|
 
-**While the repository is private**, the `curl` line cannot download the script. Clone with your own Git access instead. The installer uses the checkout it runs from:
-
-    git clone https://github.com/smontgomery-dev/stratum.git ~/stratum && sudo sh ~/stratum/install.sh
+Run `sudo sh install.sh` inside a trusted Linux checkout to use that source directly. Rerun the same installer in place to resume after a failed dependency download. Keep the original `.env` backed up securely. Use the [upgrade procedure](../README.md#upgrade-back-up-and-restore) when changing versions.
 
 ## Windows
 
-In PowerShell:
+From a trusted checkout in PowerShell run
 
-    irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex
+    .\install.ps1
 
 It installs Git and Docker Desktop with winget if they are missing, and starts Docker Desktop. A fresh Docker Desktop install may need a restart and one launch to accept its terms. Then run the same line again. Set options first in the same window, for example `$env:STRATUM_DB = 'external'` or `'sqlite'`, `$env:STRATUM_NETWORKS = '10.20.0.0/16'`, `$env:STRATUM_HUB = 'stratum.example.net'`, `$env:STRATUM_TUNNEL = 'stratum.example.net'` (Cloudflare Tunnel) or `$env:STRATUM_DIR = 'D:\stratum'`. The in-app updater needs a Linux host and is not offered on Windows. Update with `git pull` and `docker compose up -d --build`.
 

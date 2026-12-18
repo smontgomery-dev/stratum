@@ -126,13 +126,13 @@ Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for
 
 ## Install with one command
 
-On Linux or macOS with Docker and Git:
+On a fresh Ubuntu Server 24.04 host, copy `stratum.run` from the trusted **stratum-linux** artifact in [Release candidate checks](https://github.com/smontgomery-dev/stratum/actions/workflows/release-candidate.yml). From that folder run
 
-    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh
+    sudo sh stratum.run
 
-On Windows with Docker Desktop, in PowerShell: `irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex`
+The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL. It generates private settings, starts the services, waits for health checks and prompts for the first administrator. Open http://127.0.0.1:8000 on the host. Use **Settings → HA setup** for [two servers and a witness](docs/ha.md).
 
-It installs Git and Docker if needed, then sets up the full Compose stack with bundled PostgreSQL, persistent volumes and generated secrets, then asks for the first administrator password. Add `--sqlite` for SQLite, `--external-db` for your own PostgreSQL or `--updater` for in-app updates. Add `--hub stratum.example.net` to let remote sites connect, then copy each site's one-line install (Linux, Raspberry Pi or Windows) from **Sites → Connectors**. See [one-line site install](docs/connectors.md#one-line-site-install). Run `./stratumctl move-database` later to move to an external database. While the repository is private, clone it and run `sh install.sh` instead. See the [install guide](docs/install.md).
+Already have a trusted checkout on Linux? Run `sudo sh install.sh` from its root. See the [install guide](docs/install.md) for verification, remote site options and Windows. For an existing deployment use the upgrade procedure below.
 
 ## Upgrade, back up and restore
 

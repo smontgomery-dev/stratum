@@ -5,6 +5,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Install Stratum and its Linux dependencies from a single release file
+
+- Branch `codex/one-command` · base `64cf9e5` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install Stratum and its Linux dependencies from a single release file" -- CHANGELOG-AGENTS.md`).
+- API and data — Installer only, based on Claude 64cf9e5. No API or schema changes. Reviewed the separate animation branch 6e76843 without merging it.
+- Feature — Install Stratum from one Linux release file without GitHub access on the host, including Docker, Git, Compose and Buildx.
+- Feature — Use the same installer for a standalone server or a routed HA host with its assigned bundle.
+- Migrations — None. Next free 045.
+- Checks — Shell syntax, Ruff, mypy (18), JS syntax, 20 switch layouts, Edge HA wizard, Compose, Helm lint/templates passed. Clean Ubuntu bootstrap, image starts, both databases and failover run in CI after push.
+- Next — Rehearse on the target Linux distribution and use the same artifact on all HA machines.
+- Watch — Fresh installations only. Existing deployments use stratumctl upgrade.
+
 ## 2026-12-17 · Claude · Verify a clean deployment end to end and fix the first upgrade
 
 - Branch `claude/deploy-verify` · base `e23b68e` (`codex/redundant-ha`, which stacks PR #1 → #2 → #3; no conflicts between Codex and Claude) · tip is the commit adding this entry.

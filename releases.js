@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.18.1",
+    "date": "2026-12-18",
+    "id": "afb663186194",
+    "features": [
+      "Install Stratum from one Linux release file without GitHub access on the host, including Docker, Git, Compose and Buildx.",
+      "Use the same installer for a standalone server or a routed HA host with its assigned bundle."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.17.33",
     "date": "2026-12-17",
     "id": "8487c4eec3bd",

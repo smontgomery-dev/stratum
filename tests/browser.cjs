@@ -210,6 +210,9 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#ha-edit');
     const routed=await page.innerText('#ha-review');
     assert.match(routed,/Quorum witness only/);
+    assert.match(routed,/sudo sh stratum\.run --ha-init --nodes/);
+    for(const bundle of ['/opt/stratum/ha-secrets/a','/secure/b','/secure/c'])
+      assert.ok(routed.includes('sudo sh stratum.run --ha-bundle '+bundle));
     assert.doesNotMatch(routed,/--vip|--vrid/);
     await page.click('#ha-edit');
     await page.selectOption('#ha-setup [name=mode]','vip');

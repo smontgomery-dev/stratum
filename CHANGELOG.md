@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.18.1 · 2026-12-18 · `afb663186194`
+
+### Features and improvements
+
+- Install Stratum from one Linux release file without GitHub access on the host, including Docker, Git, Compose and Buildx.
+- Use the same installer for a standalone server or a routed HA host with its assigned bundle.
+
 ## 2026.12.17.33 · 2026-12-17 · `8487c4eec3bd`
 
 ### Bug fixes
