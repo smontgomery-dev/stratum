@@ -95,7 +95,9 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 host = "http://127.0.0.1:8000"
 data = dict(username="admin", password=Path("/root/lab-password").read_text().strip())
-req = Request(host + "/login", json.dumps(data).encode(), {"Content-Type": "application/json", "Origin": host})
+# Match app.js, including the required same-origin request header.
+headers = {"Content-Type": "application/json", "Origin": host, "X-Stratum": "1"}
+req = Request(host + "/login", json.dumps(data).encode(), headers)
 with urlopen(req, timeout=20) as response:
     assert response.status == 200 and response.getheader("Set-Cookie")
 PY
