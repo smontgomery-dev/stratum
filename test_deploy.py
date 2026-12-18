@@ -221,6 +221,8 @@ def sandbox(tmp_path):
         exit 0
     """,
     )
+    # Never install packages or plugins on the test host, even in a root container.
+    stub(bin_dir, "id", 'if [ "$1" = -u ]; then echo 1000; else echo tester; fi\n')
     # Host checks in ./stratumctl doctor see a quiet, synchronized host.
     stub(bin_dir, "ss", "exit 0\n")
     stub(bin_dir, "timedatectl", "echo yes\n")
@@ -394,6 +396,18 @@ def test_old_compose_is_refused(sandbox):
     )
     done, _ = run_install(sandbox)
     assert done.returncode != 0 and "too old" in done.stderr
+    assert "2.17.0" in done.stderr and "2.20.2" in done.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux HA installer")
+def test_ha_needs_recent_compose_before_installing(sandbox):
+    root, env, _ = sandbox
+    stub(root / "bin", "ip", "exit 0\n")
+    done, target = run_install(sandbox, "--dependencies-only")
+    assert done.returncode != 0 and "2.40.0" in done.stderr
+    env["FAKE_COMPOSE"] = "v5.8.1"
+    done, target = run_install(sandbox, "--dependencies-only")
+    assert done.returncode == 0 and not target.exists()
 
 
 def test_stratumctl_profiles_keep_other_settings(sandbox):

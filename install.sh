@@ -229,6 +229,11 @@ fi
 command -v git >/dev/null 2>&1 || packages git
 command -v docker >/dev/null 2>&1 || install_engine
 if ! compose_ok; then
+    if [ -n "$version" ] && { [ "$(id -u)" != 0 ] || [ "$(uname -s)" != Linux ]; }; then
+        minimum=2.20.2
+        [ -z "$HA" ] || minimum=2.40.0
+        fail "Docker Compose $version is too old. Install $minimum or later, or rerun with sudo on Linux"
+    fi
     plugin compose
     compose_ok || fail "An old Docker Compose plugin is taking priority. Check your Docker CLI plugin paths"
 fi
@@ -250,7 +255,6 @@ if [ -n "$DEPS_ONLY" ]; then
     exit 0
 fi
 docker info >/dev/null 2>&1 || fail "Cannot access Docker Engine. Check service status and permissions, or use sudo"
-
 
 step "Getting Stratum into $DIR"
 if [ -d "$DIR/.git" ]; then

@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.18.2",
+    "date": "2026-12-18",
+    "id": "c4afbd5c6f51",
+    "features": [],
+    "fixes": [
+      "When automatic updates require elevated privileges, show the current Docker Compose version and the minimum for standalone or HA setup."
+    ]
+  },
+  {
     "version": "2026.12.18.1",
     "date": "2026-12-18",
     "id": "afb663186194",

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.18.2 · 2026-12-18 · `c4afbd5c6f51`
+
+### Bug fixes
+
+- When automatic updates require elevated privileges, show the current Docker Compose version and the minimum for standalone or HA setup.
+
 ## 2026.12.18.1 · 2026-12-18 · `afb663186194`
 
 ### Features and improvements
