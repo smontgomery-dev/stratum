@@ -126,6 +126,20 @@ Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for
 
 ## Install with one command
 
+### 4 GB test machine
+
+On a fresh Ubuntu Server 24.04 host with sudo and internet access, paste this line for a small local lab. Plan for two virtual CPUs and a 24 GB disk.
+
+```sh
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh --lab'
+```
+
+Use a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) limited to **smontgomery-dev/stratum → Contents → Read-only** at the hidden GitHub password prompt. Leave the network list blank to explore without polling. Set the first administrator password when prompted.
+
+The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. Only the loopback console is published. See [lab access and recovery](docs/install.md#lab-access-and-recovery) for SSH, resource limits and restart checks.
+
+### Standard installation
+
 Paste this line into a fresh **Ubuntu Server 24.04** terminal with sudo and internet access. It installs from the private `codex/one-command` branch into `/opt/stratum`.
 
 ```sh

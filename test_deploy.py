@@ -234,7 +234,7 @@ def sandbox(tmp_path):
         [ "$1" = clone ] || exit 0
         for last; do :; done
         mkdir -p "$last/.git"
-        cp '{(HERE / "compose.yaml").as_posix()}' '{(HERE / "stratumctl").as_posix()}' "$last/"
+        cp '{(HERE / "compose.yaml").as_posix()}' '{(HERE / "compose.lab.yaml").as_posix()}' '{(HERE / "stratumctl").as_posix()}' "$last/"
     """,
     )
     env = {
@@ -323,6 +323,52 @@ def test_install_writes_bundled_postgres_settings_once(sandbox):
     assert again.returncode == 0, again.stderr
     assert settings(target) == values
     assert "move-database" in again.stdout
+
+
+def test_lab_installs_once_without_exposing_services(sandbox):
+    result, target = run_install(sandbox, "--lab", "--networks", "192.0.2.0/24")
+    assert result.returncode == 0, result.stderr
+    values = settings(target)
+    assert values["COMPOSE_PROFILES"] == "postgres"
+    assert values["COMPOSE_FILE"] == "compose.yaml:compose.lab.yaml"
+    assert values["COMPOSE_PARALLEL_LIMIT"] == "1"
+    assert values["STRATUM_POLL_CONCURRENCY"] == "2"
+    assert values["CONNECTOR_HOST"] == ""
+    assert values["MANAGEMENT_CIDRS"] == "192.0.2.0/24"
+    assert (
+        "Lab service limits" in result.stdout
+        or "RAM for the lab" in result.stdout
+        or "Cannot read the memory size" in result.stdout
+    )
+    saved = (target / ".env").read_bytes()
+    again, _ = run_install(sandbox)
+    assert again.returncode == 0 and "Lab preset" in again.stdout
+    assert (target / ".env").read_bytes() == saved
+
+
+def test_lab_does_not_convert_existing_installation(sandbox):
+    result, target = run_install(sandbox, "--sqlite")
+    assert result.returncode == 0
+    saved = (target / ".env").read_bytes()
+    result, _ = run_install(sandbox, "--lab")
+    assert result.returncode != 0 and "fresh installation" in result.stderr
+    assert (target / ".env").read_bytes() == saved
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--sqlite",),
+        ("--hub", "test.invalid"),
+        ("--tunnel", "test.invalid"),
+        ("--updater",),
+        ("--dependencies-only",),
+    ],
+)
+def test_lab_rejects_conflicting_options(sandbox, args):
+    result, target = run_install(sandbox, "--lab", *args)
+    assert result.returncode != 0 and "--lab" in result.stderr
+    assert not (target / ".env").exists()
 
 
 def test_install_refuses_volumes_from_an_earlier_installation(sandbox):

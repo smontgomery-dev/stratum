@@ -9,6 +9,7 @@
 #   sudo sh stratum.run --ha-bundle /secure/ha-secrets/a
 #   sudo sh stratum.run --dependencies-only
 #
+#   --lab               Small single-host PostgreSQL lab, no public endpoints
 #   --sqlite            SQLite in the state volume instead of bundled PostgreSQL
 #   --external-db       Use your own PostgreSQL. Prompts for its URL, or reads
 #                       STRATUM_DATABASE_URL from the environment
@@ -34,6 +35,7 @@ BRANCH=main
 BUNDLE_COMMIT=
 BUNDLE_HASH=
 DEPS_ONLY=
+LAB=
 HA=
 HA_BUNDLE=
 HA_INIT=
@@ -71,6 +73,7 @@ while [ $# -gt 0 ]; do
         --ha-bundle) [ $# -ge 2 ] && [ -d "$2" ] || fail "--ha-bundle needs this machine's private bundle directory"
             HA_BUNDLE=$(cd "$2" && pwd); HA=1; shift ;;
         --ha-init) HA=1; HA_INIT=1; shift; break ;;
+        --lab) LAB=1 ;;
         --sqlite) DATABASE=sqlite ;;
         --external-db) DATABASE=external ;;
         --networks) [ $# -ge 2 ] || fail "--networks needs a value"; NETWORKS=$2; NETWORKS_SET=1; shift ;;
@@ -83,6 +86,7 @@ while [ $# -gt 0 ]; do
         --branch) [ $# -ge 2 ] || fail "--branch needs a value"; BRANCH=$2; BRANCH_SET=1; shift ;;
         --no-admin) ADMIN= ;;
         -h|--help) say "Usage: sudo sh stratum.run [OPTIONS]"
+                   say "  --lab                        4 GB test host with a local-only console"
                    say "  --dependencies-only          Install/check host tools only"
                    say "  --ha-init --nodes A,B,C ...  Generate private bundles from Settings > HA setup"
                    say "  --ha-bundle PATH             Install this machine's assigned services"
@@ -93,6 +97,13 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "${STRATUM_DATABASE_URL:-}" ] && DATABASE=external
+
+if [ -n "$LAB" ]; then
+    [ "$DATABASE" = postgres ] && [ -z "$HA$UPDATER$TUNNEL$HUB" ] ||
+        fail "--lab uses the bundled PostgreSQL database without HA, updater, tunnel or hub"
+    HUB_SET=1
+    TUNNEL_SET=1
+fi
 
 # Run from inside a checkout ("sh install.sh") and that checkout is used.
 if [ -z "$DIR" ]; then
@@ -322,6 +333,17 @@ random_hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 # A Fernet key is 32 random bytes in URL-safe base64.
 fernet_key() { head -c 32 /dev/urandom | base64 | tr -d '\n' | tr '+/' '-_'; }
 
+if [ -f .env ] && grep -Fxq 'COMPOSE_FILE=compose.yaml:compose.lab.yaml' .env; then
+    LAB=1
+elif [ -f .env ] && [ -n "$LAB" ]; then
+    fail "--lab is for a fresh installation. Existing settings have been left in place"
+fi
+if [ -n "$LAB" ]; then
+    [ -f compose.lab.yaml ] || fail "The lab Compose file is missing from this checkout"
+    export COMPOSE_PARALLEL_LIMIT=1
+    say "Lab preset: local console, PostgreSQL, two concurrent polls and rotated logs"
+fi
+
 if [ -f .env ]; then
     step "Keeping the existing settings in .env"
     if [ "$DATABASE" = external ] || [ "$DATABASE" = sqlite ]; then
@@ -396,6 +418,11 @@ else
         say "# means re-entering every device password."
         say "COMPOSE_PROJECT_NAME=stratum"
         say "COMPOSE_PROFILES=$profiles"
+        if [ -n "$LAB" ]; then
+            say "COMPOSE_FILE=compose.yaml:compose.lab.yaml"
+            say "COMPOSE_PARALLEL_LIMIT=1"
+            say "STRATUM_POLL_CONCURRENCY=2"
+        fi
         say "STRATUM_DIR=$DIR"
         say "STRATUM_UPDATE_BRANCH=$BRANCH"
         say "MANAGEMENT_CIDRS=$NETWORKS"
@@ -463,7 +490,8 @@ if [ -n "$public" ] && grep -q '^COMPOSE_PROFILES=.*tunnel' .env; then
     say "Cloudflare: the tunnel's public hostname must point to http://api:8000 (see docs/cloudflare-tunnel.md)."
 else
     say "Open http://127.0.0.1:${STRATUM_PORT:-8000} on this machine and sign in."
-    say "From another computer, tunnel first: ssh -L 8000:127.0.0.1:8000 $(id -un)@$(hostname)"
+    login=${SUDO_USER:-$(id -un)}
+    say "From another computer, tunnel first: ssh -N -L 8000:127.0.0.1:${STRATUM_PORT:-8000} $login@$(hostname)"
     say "Before wider access, use --tunnel HOSTNAME (Cloudflare Tunnel) or a TLS reverse proxy (see README)."
 fi
 if grep -q '^CONNECTOR_HOST=.' .env && ! grep -q '^CONNECTOR_TUNNEL=1' .env; then

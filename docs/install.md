@@ -1,5 +1,19 @@
 # Install with one command
 
+### 4 GB test machine
+
+On a fresh Ubuntu Server 24.04 host with sudo and internet access, paste this line for a small local lab. Plan for two virtual CPUs and a 24 GB disk.
+
+```sh
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh --lab'
+```
+
+Use a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) limited to **smontgomery-dev/stratum → Contents → Read-only** at the hidden GitHub password prompt. Leave the network list blank to explore without polling. Set the first administrator password when prompted.
+
+The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. Only the loopback console is published. See [lab access and recovery](#lab-access-and-recovery) for SSH, resource limits and restart checks.
+
+### Standard installation
+
 Paste this line into a fresh **Ubuntu Server 24.04** terminal with sudo and internet access. It installs from the private `codex/one-command` branch into `/opt/stratum`.
 
 ```sh
@@ -9,6 +23,17 @@ sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates 
 At the GitHub password prompt, paste a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) restricted to **smontgomery-dev/stratum → Contents → Read-only**. Git hides your input. Keep the token out of the command. You can revoke it after installation.
 
 The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL, generates private settings, waits for healthy services and prompts for the first administrator. Open http://127.0.0.1:8000 on the host.
+
+## Lab access and recovery
+
+The `--lab` option uses the same installer and database as a standalone deployment. It selects `compose.yaml:compose.lab.yaml` in `.env`. Docker caps each of the API, worker and database containers at 768 MiB. Their combined limit is 2,304 MiB. Each service keeps up to three 10 MiB local log files. Database history and image storage are separate. Keep at least 8 GiB free and monitor disk space during testing.
+
+The installer uses one parallel Compose operation, skips tunnel and connector prompts, and leaves writes disabled. It does not enable HA or the updater. The limits target a small test inventory. Do a separate load test before sizing the full fleet.
+
+- **Local browser** — Open http://127.0.0.1:8000 and sign in as `admin`.
+- **Remote workstation** — Run `ssh -N -L 8000:127.0.0.1:8000 user@server` with your Ubuntu username and server address. Keep it open and use the same loopback URL on the workstation.
+- **Resume after a failed install** — If the clone succeeded, run `sudo /opt/stratum/install.sh --lab`. It keeps the settings, database volumes and key. It refuses to convert an existing standard install.
+- **Verify after reboot** — Run `cd /opt/stratum && sudo ./stratumctl status` and `sudo docker stats --no-stream`. The API, worker and database should be running. Keep an encrypted copy of `.env` with your backups.
 
 ## How it works
 
@@ -34,6 +59,7 @@ For a server with remote connectors you can provide the management subnet and hu
 |Option|What it does|
 |---|---|
 |*(none)*|Bundled PostgreSQL 17 in its own volume. Recommended|
+|`--lab`|4 GB test host with local-only access, bundled PostgreSQL, two polling slots and bounded container logs|
 |`--sqlite`|SQLite in the state volume. Smallest install|
 |`--external-db`|Your own PostgreSQL. Prompts for the URL without showing it. Or set `STRATUM_DATABASE_URL` first|
 |`--networks CIDRS`|Management networks Stratum may poll, comma-separated. Prompted for if left out. Leave empty to set later|

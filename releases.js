@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.18.7",
+    "date": "2026-12-18",
+    "id": "3ae9e82a91e3",
+    "features": [
+      "Install a 4 GB Ubuntu lab from one command with PostgreSQL, two polling slots, memory limits and rotated logs."
+    ],
+    "fixes": [
+      "SSH access hints now use the original sudo user."
+    ]
+  },
+  {
     "version": "2026.12.18.6",
     "date": "2026-12-18",
     "id": "1995dbebd642",

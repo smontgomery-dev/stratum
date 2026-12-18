@@ -314,6 +314,7 @@ setting() {
 compose_files() { setting COMPOSE_FILE; }
 is_ha_node() { case $(compose_files) in *compose.ha.yaml*) return 0 ;; esac; [ -n "$(setting STRATUM_HA_NODE)" ]; }
 is_ha_edge() { case $(compose_files) in *compose.ha-edge.yaml*) return 0 ;; esac; return 1; }
+is_lab() { [ "$(compose_files)" = compose.yaml:compose.lab.yaml ]; }
 is_fleet() { case $(compose_files) in *compose.fleet.yaml*) return 0 ;; esac; return 1; }
 app_service() { if is_ha_node; then echo node; else echo api; fi; }
 has_profile() { case ",$(setting COMPOSE_PROFILES)," in *,$1,*) return 0 ;; esac; return 1; }
@@ -407,6 +408,12 @@ doctor() {
         warn "Cannot read free disk space"
     elif [ "$free" -lt 2097152 ]; then
         bad "Only $((free / 1024)) MiB free here. Stratum needs at least 2 GiB, more for backups"
+    elif is_lab; then
+        if [ "$free" -lt 8388608 ]; then
+            warn "Only $((free / 1024)) MiB free. Allow 8 GiB or more for lab images and data"
+        else
+            pass "$((free / 1048576)) GiB free disk space for the lab"
+        fi
     elif [ "$free" -lt 20971520 ]; then
         warn "$((free / 1048576)) GiB free here. Plan 20 GiB or more for 3,000 devices with backups"
     else
@@ -425,6 +432,12 @@ doctor() {
         warn "Cannot read the memory size"
     elif [ "$memory" -lt 1000000 ]; then
         bad "$((memory / 1024)) MiB memory. Stratum needs at least 1 GiB"
+    elif is_lab; then
+        if [ "$memory" -lt 3500000 ]; then
+            warn "$((memory / 1024)) MiB detected. Allow 4 GB RAM for the lab"
+        else
+            pass "$((memory / 1024)) MiB memory. Lab service limits total 2304 MiB"
+        fi
     elif [ "$memory" -lt 3900000 ]; then
         warn "$((memory / 1024)) MiB memory. Use 4 GiB or more for a fleet of 3,000 devices"
     else

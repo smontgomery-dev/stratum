@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.18.7 · 2026-12-18 · `3ae9e82a91e3`
+
+### Features and improvements
+
+- Install a 4 GB Ubuntu lab from one command with PostgreSQL, two polling slots, memory limits and rotated logs.
+
+### Bug fixes
+
+- SSH access hints now use the original sudo user.
+
 ## 2026.12.18.6 · 2026-12-18 · `1995dbebd642`
 
 ### Features and improvements

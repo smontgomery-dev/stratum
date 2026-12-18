@@ -1,0 +1,14 @@
+# Opt-in overlay on compose.yaml for a 4 GB standalone lab.
+# Leave headroom for Ubuntu, Docker, the build and disk cache.
+x-lab: &lab
+  mem_limit: 768m
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  api: *lab
+  worker: *lab
+  db: *lab

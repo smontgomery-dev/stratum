@@ -3,7 +3,7 @@
 # runner's GitHub credentials out of both by cloning a local mirror of this SHA.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
-line=$(grep '^sudo sh -ec .*git .*clone ' README.md)
+line=$(grep "^sudo sh -ec .*install.sh'$" README.md)
 grep -Fxq "$line" docs/install.md
 [[ $line == "sudo sh -ec '"*"exec /opt/stratum/install.sh'" ]]
 body=${line#"sudo sh -ec '"}
