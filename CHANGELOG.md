@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.18.3 · 2026-12-18 · `0c29b40d6492`
+
+### Features and improvements
+
+- Paste a single command on Ubuntu Server to install Git, download Stratum and start setup. Enter your read-only token at the hidden GitHub prompt.
+
 ## 2026.12.18.2 · 2026-12-18 · `c4afbd5c6f51`
 
 ### Bug fixes

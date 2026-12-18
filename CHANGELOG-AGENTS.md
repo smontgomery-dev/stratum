@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Install directly from the private repository on fresh Ubuntu servers
+
+- Branch `codex/one-command` · base `03e169b` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install directly from the private repository on fresh Ubuntu servers" -- CHANGELOG-AGENTS.md`).
+- API and data — Documentation and isolated Ubuntu CI only. Existing installer, data and monitoring defaults unchanged.
+- Feature — Paste a single command on Ubuntu Server to install Git, download Stratum and start setup. Enter your read-only token at the hidden GitHub prompt.
+- Migrations — None. Next free 045.
+- Checks — GitHub branch lookup, Bash syntax, Ruff, mypy, switch layouts, Compose and Helm passed. Previous 03e169b CI 12/12. New Ubuntu bootstrap, Docker and both databases run on push.
+- Next — See PR #4 and tests/ubuntu_install.sh. Keep the README and install guide command identical. Test an interactive token prompt on staging.
+- Watch — Uses codex/one-command until promotion. CI mirrors the checked-out SHA without private credentials and checks clean Ubuntu dependencies separately from Docker startup.
+
 ## 2026-12-17 · Codex · Explain the Docker Compose version needed for each installation
 
 - Branch `codex/one-command` · base `9792025` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Explain the Docker Compose version needed for each installation" -- CHANGELOG-AGENTS.md`).

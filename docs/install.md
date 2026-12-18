@@ -1,14 +1,25 @@
 # Install with one command
 
-On a fresh Ubuntu Server 24.04 host, copy `stratum.run` from the trusted **stratum-linux** artifact in [Release candidate checks](https://github.com/smontgomery-dev/stratum/actions/workflows/release-candidate.yml). From that folder run
+Paste this line into a fresh **Ubuntu Server 24.04** terminal with sudo and internet access. It installs from the private `codex/one-command` branch into `/opt/stratum`.
 
-    sudo sh stratum.run
+```sh
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh'
+```
 
-The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL. It generates private settings, starts the services, waits for health checks and prompts for the first administrator. Open http://127.0.0.1:8000 on the host. Use **Settings → HA setup** for [two servers and a witness](ha.md).
+At the GitHub password prompt, paste a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) restricted to **smontgomery-dev/stratum → Contents → Read-only**. Git hides your input. Keep the token out of the command. You can revoke it after installation.
 
-## Get the installer
+The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL, generates private settings, waits for healthy services and prompts for the first administrator. Open http://127.0.0.1:8000 on the host.
 
-Download **stratum-linux** from a successful run for your intended branch and commit. Extract it and check `sha256sum -c stratum.run.sha256` before running. The checksum detects corruption. Obtain both files from a trusted source. Keep the installer private because it includes the repository source for that commit. To build it yourself from a trusted branch, run `python3 package_install.py` with Git on your workstation and transfer the files from `dist/`.
+## How it works
+
+- Use your server password for sudo and the token for GitHub. Git supplies the repository owner as the username and disables saved credential helpers for this clone. [GitHub token guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) and [Git credential options](https://git-scm.com/docs/gitcredentials) explain the prompts.
+- The command installs Git and CA certificates, fetches the current branch tip over HTTPS, then runs its installer. Trust the branch maintainers before executing it as root. A failed clone stops the command. An existing nonempty folder is never executed by the line.
+- If cloning succeeded and the installer stopped, fix the reported prerequisite and run `sudo /opt/stratum/install.sh`. Keep the original `.env`. For an existing deployment, use `cd /opt/stratum && sudo ./stratumctl upgrade` with fresh repository read access.
+- For remote access during setup, forward port 8000 over SSH. Expose the console only through a TLS frontend. Use [Settings → HA setup](ha.md) for a new cluster.
+
+## Alternative for servers without GitHub access
+
+Download **stratum-linux** in [Release candidate checks](https://github.com/smontgomery-dev/stratum/actions/workflows/release-candidate.yml) from a successful run for your intended branch and commit. Extract it and check `sha256sum -c stratum.run.sha256` before running `sudo sh stratum.run` from that folder. The checksum detects corruption. Obtain both files from a trusted source. Keep the installer private because it includes the repository source for that commit. To build it yourself from a trusted branch, run `python3 package_install.py` with Git on your workstation and transfer the files from `dist/`.
 
 The host needs internet access for packages, image registries and build dependencies. It needs no private Git credentials for the packaged installation. Future `./stratumctl upgrade` runs need read access to the private repository as the installing user. Keep the selected branch available or change `STRATUM_UPDATE_BRANCH` to the merged release branch before upgrading.
 
@@ -100,7 +111,6 @@ When everything works, remove the old bundled database:
 
 Moving needs the source to be at the same migration level as the code. If it reports different migrations, start the current version once and retry. The target must be empty. A target with any tables is refused.
 
-## Limits
+## Validation scope
 
-- One host. For Kubernetes, use the [Helm chart](../README.md#kubernetes-and-helm-preview).
-- The installer and `move-database` have been tested with stub Docker commands and real SQLite and PostgreSQL databases, not yet on a real Docker host. Installing Docker and Git, and the winget path on Windows, have not been run on a real machine yet.
+CI checks bootstrap on a clean Ubuntu 24.04 container, starts the stack on a Linux Docker runner and verifies that repeated installation keeps the original settings. Test your target host, network and recovery procedure before cutover. Windows setup still needs a separate host rehearsal. For Kubernetes, see the [Helm chart](../README.md#kubernetes-and-helm-preview).

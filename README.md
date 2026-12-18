@@ -126,13 +126,17 @@ Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for
 
 ## Install with one command
 
-On a fresh Ubuntu Server 24.04 host, copy `stratum.run` from the trusted **stratum-linux** artifact in [Release candidate checks](https://github.com/smontgomery-dev/stratum/actions/workflows/release-candidate.yml). From that folder run
+Paste this line into a fresh **Ubuntu Server 24.04** terminal with sudo and internet access. It installs from the private `codex/one-command` branch into `/opt/stratum`.
 
-    sudo sh stratum.run
+```sh
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh'
+```
 
-The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL. It generates private settings, starts the services, waits for health checks and prompts for the first administrator. Open http://127.0.0.1:8000 on the host. Use **Settings → HA setup** for [two servers and a witness](docs/ha.md).
+At the GitHub password prompt, paste a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) restricted to **smontgomery-dev/stratum → Contents → Read-only**. Git hides your input. Keep the token out of the command. You can revoke it after installation.
 
-Already have a trusted checkout on Linux? Run `sudo sh install.sh` from its root. See the [install guide](docs/install.md) for verification, remote site options and Windows. For an existing deployment use the upgrade procedure below.
+The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL, generates private settings, waits for healthy services and prompts for the first administrator. Open http://127.0.0.1:8000 on the host.
+
+If setup stops **after cloning**, resume with `sudo /opt/stratum/install.sh`. For upgrades use the procedure below. See the [install guide](docs/install.md) for options, the alternative private package and Windows. For two servers and a witness, use **Settings → HA setup** and the [HA guide](docs/ha.md).
 
 ## Upgrade, back up and restore
 

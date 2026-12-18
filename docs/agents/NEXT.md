@@ -7,7 +7,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | Branch | Tip | State |
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
-| `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Use Release candidate checks → stratum-linux → `sudo sh stratum.run`. Check tests/installer.sh before changing install.sh or package_install.py. |
+| `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Fresh Ubuntu uses the [README one-liner](../../README.md#install-with-one-command) with a read-only GitHub token. Keep codex/one-command available until the documented branch changes. The stratum-linux package remains available. |
 | `claude/deploy-verify` | `64cf9e5` | Based on `codex/redundant-ha`; end-to-end deployment check and first-upgrade fixes (stratumctl, install.sh, system_backup.py). Included in codex/one-command. |
 | `codex/redundant-ha` | see PR checks | PR #3, based on PR #2. Routed A/B and a small independent witness C are the default. |
 | `codex/production-polish` | see `git log -1` | Restore preflight, PostgreSQL writer selection, HA lease guard and Docker rollback labs. Based on `4e13ea4` in PR #1. |
@@ -30,6 +30,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ```
 
 ## Work queue (in order)
+
+Installer handoff — [03e169b passed all 12 jobs](https://github.com/smontgomery-dev/stratum/actions/runs/50191155710). Check the latest PR #4 run for the direct Ubuntu install. Keep the command in README.md and docs/install.md identical. Change the install branch only after that branch contains the installer.
 
 1. **Merge up.** PRs #1 → #2 → #3 are a linear stack with no conflicts, then `codex/one-command` on top. Until they merge, branch new deployment work from `codex/one-command`.
    PR #1 merges `claude/agent-handoff-tidy` (it contains `claude/deployment-hardening`) into `codex/release-candidate`; it fast-forwards today. After it merges, every new branch starts from `codex/release-candidate`. Run the full checks below on that tip and ask Sam before merging to `main` and tagging. If `codex/release-candidate` moved first, expect conflicts only in the generated `CHANGELOG.md` and `releases.js`; regenerate with the hook and run `python release_notes.py --check`.

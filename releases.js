@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.18.3",
+    "date": "2026-12-18",
+    "id": "0c29b40d6492",
+    "features": [
+      "Paste a single command on Ubuntu Server to install Git, download Stratum and start setup. Enter your read-only token at the hidden GitHub prompt."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.18.2",
     "date": "2026-12-18",
     "id": "c4afbd5c6f51",
