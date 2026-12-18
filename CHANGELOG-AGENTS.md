@@ -5,6 +5,15 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Align the disposable Ubuntu clone mirror with the installer user
+
+- Branch `codex/one-command` · base `6f64257` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Align the disposable Ubuntu clone mirror with the installer user" -- CHANGELOG-AGENTS.md`).
+- API and data — CI only. Ubuntu bootstrap runs against an isolated root-owned Git mirror. No product, API or data changes.
+- Migrations — None. Next free 045.
+- Checks — Bash syntax passed. Previous Ubuntu CI failed before setup because upload-pack rejected the mounted mirror owner. Run the full matrix again on push.
+- Next — Check ubuntu-install in the latest PR #4 run. Release notes unchanged for this test-only correction.
+- Watch — Keep the disposable mirror separate from the checkout with --no-hardlinks.
+
 ## 2026-12-17 · Codex · Install directly from the private repository on fresh Ubuntu servers
 
 - Branch `codex/one-command` · base `03e169b` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install directly from the private repository on fresh Ubuntu servers" -- CHANGELOG-AGENTS.md`).

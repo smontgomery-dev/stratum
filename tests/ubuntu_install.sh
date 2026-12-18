@@ -13,10 +13,13 @@ git check-ref-format "refs/heads/$branch"
 mirror="$RUNNER_TEMP/ubuntu-source.git"
 git clone -q --bare --no-hardlinks . "$mirror"
 git --git-dir="$mirror" update-ref "refs/heads/$branch" "$GITHUB_SHA"
+# upload-pack checks ownership separately from the client. Only the isolated
+# copy changes owner. --no-hardlinks keeps the runner checkout untouched.
+sudo chown -R root:root "$mirror"
 url=https://github.com/smontgomery-dev/stratum.git
 docker run --rm -v "$mirror:/source:ro" \
-    -e GIT_CONFIG_COUNT=2 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/source \
-    -e GIT_CONFIG_KEY_1=url.file:///source.insteadOf -e GIT_CONFIG_VALUE_1="$url" \
+    -e GIT_CONFIG_COUNT=1 \
+    -e GIT_CONFIG_KEY_0=url.file:///source.insteadOf -e GIT_CONFIG_VALUE_0="$url" \
     -e GIT_TERMINAL_PROMPT=0 ubuntu:24.04 sh -ec '
     if command -v git || command -v docker; then exit 1; fi
     sh -ec "$1 --dependencies-only"
@@ -29,8 +32,8 @@ docker run --rm -v "$mirror:/source:ro" \
 
 # Only substitute the source URL and noninteractive answers for the live run.
 test ! -e /opt/stratum
-sudo env GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$mirror" \
-    GIT_CONFIG_KEY_1="url.file://$mirror.insteadOf" GIT_CONFIG_VALUE_1="$url" \
+sudo env GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.file://$mirror.insteadOf" GIT_CONFIG_VALUE_0="$url" \
     GIT_TERMINAL_PROMPT=0 sh -ec "$body --no-admin --no-hub --no-tunnel --networks 192.0.2.0/24"
 cd /opt/stratum
 test "$(sudo git rev-parse HEAD)" = "$GITHUB_SHA"
