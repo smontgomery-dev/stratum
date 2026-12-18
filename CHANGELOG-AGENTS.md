@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-17 · Codex · Keep installer settings private under inherited directory permissions
+
+- Branch `codex/one-command` · base `9ad644d` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Keep installer settings private under inherited directory permissions" -- CHANGELOG-AGENTS.md`).
+- API and data — install.sh and stratumctl create private temporary files before writing. No schema or API changes.
+- Fix — Protect new settings and profile edits when the install directory grants broad access by default.
+- Migrations — None. Next free 045.
+- Checks — Shell syntax passed. Ubuntu CI at 9ad644d installed dependencies but stopped on mode 666. New CI asserts 600 on startup and after a profile edit. Both database suites run on push.
+- Next — See PR #4 for fresh Ubuntu evidence. The previous test-only commit generated maintenance notes 2026.12.18.4.
+- Watch — Use a local Linux filesystem with hard links. Existing .env permissions are still checked.
+
 ## 2026-12-17 · Codex · Align the disposable Ubuntu clone mirror with the installer user
 
 - Branch `codex/one-command` · base `6f64257` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Align the disposable Ubuntu clone mirror with the installer user" -- CHANGELOG-AGENTS.md`).

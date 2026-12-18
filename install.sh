@@ -207,7 +207,9 @@ compose_ok() {
 
 scratch=$(mktemp -d)
 scratch=$(cd "$scratch" && pwd)
+pending_env=
 cleanup() {
+    [ -z "$pending_env" ] || rm -f "$pending_env"
     rm -f "$scratch/docker.asc" "$scratch/docker.sources" "$scratch/docker-ce.repo" "$scratch/plugin" "$scratch/release.pack"
     rmdir "$scratch" 2>/dev/null || :
 }
@@ -384,7 +386,9 @@ else
     [ "$DATABASE" = postgres ] && profiles=postgres
     [ -n "$HUB" ] && [ -z "$TUNNEL" ] && profiles=${profiles:+$profiles,}connectors
     password=$(random_hex 24)
-    old=$(umask); umask 077
+    # A directory's default ACL can override umask. Create with mode 0600
+    # before writing any secret and publish without replacing another install.
+    pending_env=$(mktemp ./.env.tmp.XXXXXXXX)
     {
         say "# Stratum settings from install.sh, $(date -u +%Y-%m-%d)."
         say "# Keep this file private and back it up. It holds the database password"
@@ -404,8 +408,10 @@ else
             external) say "DATABASE_URL='$url'" ;;
             sqlite) say "DATABASE_URL=sqlite:////state/stratum.db" ;;
         esac
-    } > .env
-    umask "$old"
+    } > "$pending_env"
+    ln "$pending_env" .env || fail "Could not publish .env. Check for another installation"
+    rm -f "$pending_env"
+    pending_env=
     say "Saved $DIR/.env (readable only by you)"
 fi
 

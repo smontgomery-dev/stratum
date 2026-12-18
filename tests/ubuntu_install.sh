@@ -41,3 +41,7 @@ test "$(sudo git config --get remote.origin.url)" = "$url"
 sudo grep -Fxq "STRATUM_UPDATE_BRANCH=$branch" .env
 test "$(sudo stat -c %a .env)" = 600
 sudo docker compose exec -T api python update_check.py
+# An update must also stay private under the default ACL inherited from /opt.
+sudo ./stratumctl set-profile updater off
+test "$(sudo stat -c %a .env)" = 600
+test -z "$(sudo find . -maxdepth 1 -name '.env.tmp.*' -print -quit)"

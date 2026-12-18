@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.18.5 · 2026-12-18 · `8caec9b973de`
+
+### Bug fixes
+
+- Protect new settings and profile edits when the install directory grants broad access by default.
+
 ## 2026.12.18.4 · 2026-12-18 · `d78765be6d6e`
 
 ### Features and improvements

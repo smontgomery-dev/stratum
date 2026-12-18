@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.18.5",
+    "date": "2026-12-18",
+    "id": "8caec9b973de",
+    "features": [],
+    "fixes": [
+      "Protect new settings and profile edits when the install directory grants broad access by default."
+    ]
+  },
+  {
     "version": "2026.12.18.4",
     "date": "2026-12-18",
     "id": "d78765be6d6e",

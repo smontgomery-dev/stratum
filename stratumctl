@@ -14,17 +14,17 @@ env_get() {
     sed -n "s/^$1=//p" .env | tail -n 1 | sed "s/^'\(.*\)'\$/\1/"
 }
 # Replace or append one setting. The value travels in the environment, not argv.
-env_set() {
-    old=$(umask); umask 077
+env_set() (
+    private_env=$(mktemp ./.env.tmp.XXXXXXXX) || exit 1
+    trap 'rm -f "$private_env"' EXIT
     NAME=$1 VALUE=$2 awk '
         BEGIN { name = ENVIRON["NAME"]; line = name "=" ENVIRON["VALUE"] }
         index($0, name "=") == 1 { if (!done) print line; done = 1; next }
         { print }
         END { if (!done) print line }
-    ' .env > .env.next
-    mv .env.next .env
-    umask "$old"
-}
+    ' .env > "$private_env" || exit 1
+    mv -f "$private_env" .env
+)
 
 usage() {
     cat <<'EOF'
