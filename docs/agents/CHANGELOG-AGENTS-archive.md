@@ -2,6 +2,91 @@
 
 Older entries moved unchanged from CHANGELOG-AGENTS.md, newest first. Do not read in full: `grep -n` for the file, migration, branch or feature you touch. New archive moves go at the top, below this note.
 
+## 2026-12-17 · Claude · Make codex/release-candidate the shared base for both agents
+
+- Branch `claude/agent-handoff-tidy` · base `3daa89b` · tip is the commit adding this entry. Opened as a pull request into `codex/release-candidate`; not merged.
+- API and data — None. AGENTS.md and docs/agents/NEXT.md now send both agents to `codex/release-candidate` once this branch is merged, and to this branch only while the pull request is open.
+- Migrations — None. Next free 045.
+- Checks — Docs only since 3daa89b, where SQLite (638 passed, 18 skipped) and PostgreSQL (649 passed, 7 skipped) were run. `python release_notes.py --check` after the commit.
+- Next — After Sam merges the pull request, branch from `codex/release-candidate` and start at docs/agents/NEXT.md work queue item 2.
+- Watch — Until the pull request merges, `codex/release-candidate` lacks deployment hardening and migrations 043–044.
+
+## 2026-12-17 · Claude · Organize agent docs for low-token handoff
+
+- Branch `claude/agent-handoff-tidy` · base `8097d26` (origin/claude/deployment-hardening) · tip is the commit adding this entry. Not merged.
+- API and data — None. Documentation and file moves only; no code, image, migration or path changes. AGENTS.md rewritten as the single entry point (pickup steps, reading budget, repository map, rules). New docs/agents/NEXT.md (current state, ordered work queue, checks, coordination files) and docs/README.md (docs index). CLAUDE.md now points to AGENTS.md. Log entries older than the deployment-hardening line (216 KB) moved unchanged to docs/agents/CHANGELOG-AGENTS-archive.md; STRATUM-CODEX-HANDOFF.md and docs/NETWORK-DISCOVERY-PLAN.md moved to docs/agents/archive/ with links fixed.
+- Migrations — None. Next free 045.
+- Checks — Full suites on this tree (Python 3.13, PostgreSQL 16 system binaries through a local pgserver shim): SQLite 638 passed, 18 skipped; PostgreSQL 649 passed, 7 skipped, identical to 8097d26. Ruff clean. Moved log entries verified byte-identical to the originals; every relative link in the new and moved docs resolves. Not run: Docker, Helm and browser checks (no code or packaged file changed; .dockerignore excludes all .md).
+- Next — Read docs/agents/NEXT.md and start at work queue item 1 (merge this branch into codex/release-candidate). Keep NEXT.md current whenever the queue changes.
+- Watch — handoff.py and release_notes.py read only the top of CHANGELOG-AGENTS.md, so the archive does not affect them. When the live log passes about 25 KB, move older entries to the top of the archive unchanged.
+
+## 2026-12-17 · Claude · Hand off deployment hardening to Codex
+
+- Branch `claude/deployment-hardening` · base `29c6d93` (origin/codex/release-candidate, release 2026.12.17.20) · previous tip `63ee6e0` · tip is the commit adding this entry. Not merged into codex/release-candidate or main.
+- API and data — None in this commit. Documentation of the handoff only.
+- Migrations — This branch claims 043 (`ha_nodes`, `ha_events`) and 044 (`samples.status` and dashboard indexes). Next free 045. Check every branch before claiming it.
+- Checks — Final full runs on 63ee6e0 code: SQLite 638 passed, 18 skipped; PostgreSQL 16 649 passed, 7 skipped. Docker HA lab (tests/ha_failover.py) passed freeze, kill and full network isolation of the leader. Ruff, README mypy, node --check and `python release_notes.py --check` passed.
+- Next — Follow "Start here", then pick from "Remaining work".
+- Watch — Files listed under "Files requiring coordination".
+
+### Start here (cold pickup)
+
+```sh
+git fetch origin
+git switch -c codex/<your-branch> origin/claude/deployment-hardening   # or merge it into codex/release-candidate
+git config --local core.hooksPath .githooks
+python handoff.py --since 29c6d93        # changes on this branch since the Codex base
+git log --oneline 29c6d93..HEAD          # 2754105 perf, 2bff990 deploy, ba9081f cluster/HA, b9b9088 security, 63ee6e0 log
+```
+
+Read, in order: this entry, the three Claude entries below it (performance and deployment, cluster health, security), docs/ha.md (partitions, cluster health, single points of failure), docs/fleet.md (sizing, retention, sustained load) and README "Upgrading" for the new `./stratumctl` commands.
+
+Run the checks the same way (Python 3.12, repository root, `pip install -r requirements-dev.txt`):
+
+```sh
+python -m pytest -q                                   # SQLite, about 5 minutes
+STRATUM_TEST_POSTGRES=1 python -m pytest -q           # needs pgserver 0.1.4 (see README), isolated clusters only
+STRATUM_TEST_POSTGRES=1 python -m pytest -q test_cluster.py test_ha.py   # HA partition, failback and fencing
+STRATUM_TEST_POSTGRES=1 STRATUM_FLEET_TEST=1 STRATUM_FLEET_SUSTAINED=1 python -m pytest -q -s test_fleet.py::test_fleet_sustained
+ruff check .
+mypy --ignore-missing-imports --check-untyped-defs <file list from README>
+node --check settings.js
+python release_notes.py --check
+# Docker HA lab, disposable project only (the GitHub workflow "failover" job runs the same):
+COMPOSE_FILE=compose.ha-test.yaml STRATUM_HA_LAB=1 ... docker compose up -d --build --wait && python3 tests/ha_failover.py
+```
+
+The Docker lab needs the environment values that `.github/workflows/release-candidate.yml` sets for the failover job (generated POSTGRES_PASSWORD, DATABASE_URL, STRATUM_KEY, HA_NODE_A/B, HA_BIND, CONNECTOR_HOST, MANAGEMENT_CIDRS). Never point tests or the lab at a real deployment or real switches.
+
+What this branch added, in one line each:
+- `GET /inventory/devices` paged, filtered device summaries (device_pages.py); bounded `/audit` and `/wired`; faster activity, talkers, overview; `STRATUM_SAMPLE_DAYS` retention with batched pruning (poll.py).
+- `./stratumctl install | doctor | upgrade | backup [list|verify|prune|schedule] | restore | ha-setup`; system_backup.py runs in the updater image; restores require an exact migration match unless `--with-code`.
+- Settings → Cluster and `GET /system/cluster` (cluster.py); heartbeats and role-change history (migration 043); events 1900–1905 to the System log and log forwarding; supervisor stand-down on renewal timeout; refusal of read-only replicas; libpq multi-host URLs work.
+- Security fixes: contained identity restore, key check for older backups, ChangeGuard `reverting` timeout to `uncertain`, paging bounds, Cluster page escaping, no `eval` in stratumctl, test that shipped defaults keep device writes off, test that every imported module is in the API image.
+
+### Next steps for Codex
+
+**Remaining work**
+1. Load balancer and database redundancy are documented (docs/ha.md "Removing the remaining single points of failure") but not packaged: add a second-edge preset (keepalived/VRRP or cloud LB) and a Patroni or managed-PostgreSQL rehearsal with `target_session_attrs=read-write`. The app side (multi-host URL, read-only replica refusal, replication checks via `STRATUM_DB_REPLICAS`) is done and tested.
+2. A partition between the active node and the load balancer while the database is reachable is not detected. Options: have the edge expose a witness the node checks, or have the standby probe the edge.
+3. Console pages still load the full `/inventory` (about 1 s p50 at 4,000 devices under load). Moving the device table to `/inventory/devices` needs server-side attention filter and numeric sorts.
+4. 168 h activity (1.0 s) and 24 h talkers (1.6 s) scale with table size; add hourly rollup tables. Talker rows can reach ~90M on a full fleet.
+5. `./stratumctl upgrade` rollback and the backup service image were tested with fake docker only; run them once on a staging host. Console-updater backups (state volume) and stratumctl backups (./backups) are separate lists; unify them.
+6. Platform-level alerts go to the System log and log forwarding (events 1900–1905), not to the per-site email/webhook rules. Add a platform alert route if operators need email/Teams for failover.
+7. `/audit?before=` pages by second and can skip same-second rows at a page boundary; switch to an id cursor.
+
+**Architectural decisions**
+- The PostgreSQL lease stays the single source of truth; heartbeats (043 `ha_nodes`) are display only and the lease overrides them for the active role.
+- Cluster checks run inside the active polling worker (`cluster.watch`), so exactly one evaluator exists per installation and a failover re-reports open problems once.
+- Pagination is additive (`/inventory/devices`); existing endpoints keep their defaults.
+- Restores require an exact migration match unless `--with-code` rolls the code back too.
+
+**Measured performance** (isolated PostgreSQL, 4 shared cores) — /activity 24 h 55 s → 0.30 s; /talkers 24 h 8.1 s → 1.6 s; /inventory 499 → 182 ms; paged list 21 ms; prune batch 3.2 s → 13 ms. Sustained 4,000 devices × 3 sweeps with two dashboard sessions: 69–79 reports/s, p95 exchange 253 ms. Docker HA lab: isolated leader withdrew in 5.4 s, standby served 12.8 s later, site re-authenticated in 2.5 s.
+
+**Known limitations** — Real image builds of the updater/backup service and real Docker upgrade rollback untested; Docker builds here needed a local CA workaround outside the repo. No real WAN, real switches or sustained multi-day growth measured. Doctor fails on a world-readable .env (existing installs must `chmod 600 .env`).
+
+**Files requiring coordination** — ha.py, cluster.py, db.py fence, poll.py `main()` task list, api.py (inventory, audit, wired, system routes), device_pages.py, settings.js tab list, events.py catalog with docs/logging.md, stratumctl, install.sh, updater.py, system_backup.py, Dockerfile COPY lists (test_deploy checks imports), compose*.yaml, migrations 043–044.
+
 ## 2026-12-17 · Claude · Harden backups, ChangeGuard recovery and paging bounds; handoff
 
 - Branch `claude/deployment-hardening` · base `ba9081f` · includes b9b9088 (security review) · tip is the commit adding this entry.
