@@ -18,7 +18,7 @@ The quickest way to add one connector is **Wizards → Connector setup**: it ask
 
 ## Download a connector
 
-Sign in as a platform administrator and open **Sites → Download connector**, even if the site list is empty. The same button is available inside a site's **Connectors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
+Sign in as an administrator and open **Sites → Download connector**, even if the site list is empty. The same button is available inside a site's **Connectors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
 
 - **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). It works with a direct TLS hub and, from 0.5.0, through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
 - **Docker · ZIP** contains the build files, source and guides for Linux, Raspberry Pi and Windows. Extract it and follow the [manual setup](#1-prepare-the-installation) with your own certificates. Building requires network access for the base image and dependencies. With a built-in CA, the [one-line install](#one-line-site-install) handles setup and downloads its own bundle.
@@ -62,7 +62,7 @@ How pairing stays safe:
 - The command carries the pairing code and the SHA-256 of the hub's CA. Downloads pin the hub's server key, so the code is only sent to your hub.
 - The site makes its own key. It checks the CA against the fingerprint and that the hub's certificate was issued by it before it sends the code with a certificate request. The private key never leaves the site.
 - The code is spent in the same database transaction that records the new certificate, so it yields one connector at most. Only its hash is stored.
-- The hub serves its one-line installer files only to a pending code or a paired connector. The separate console downloads require a platform administrator session.
+- The hub serves its one-line installer files only to a pending code or a paired connector. The separate console downloads require an administrator session; they hold no pairing code, key or site profile.
 
 To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
 

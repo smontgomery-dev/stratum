@@ -118,7 +118,15 @@ class Setup:
             raise NeedNetworks()
         if "test" not in self.done:
             progress("test")
-            self.probe(host, self.stage, transport)
+            try:
+                self.probe(host, self.stage, transport)
+            except site_pairing.Failed:
+                raise
+            except Exception as error:  # noqa: BLE001 - shown as a plain sentence
+                raise site_pairing.Failed(
+                    "Paired, but the connection test failed. "
+                    + site_pairing.problem(error, host)
+                ) from None
             self.done.add("test")
         if "save" not in self.done:
             progress("save")

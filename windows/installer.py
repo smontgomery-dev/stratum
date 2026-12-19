@@ -7,7 +7,7 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
@@ -48,6 +48,48 @@ def firewall_actions(program):
             )
         )
     return rows
+
+
+def service_actions():
+    """Close the tray before files are replaced, and have Windows restart the service."""
+    return [
+        # Immediate, as the installing user, before the files-in-use check: the
+        # tray and settings windows hold the program open. The service is left to
+        # the standard stop action. An older tray would otherwise keep running
+        # the old program after an upgrade.
+        (
+            "CloseTray",
+            34 + 64,
+            "System64Folder",
+            f'[System64Folder]taskkill.exe /F /IM {EXE} /FI "SERVICES ne {SERVICE}"',
+        ),
+        # Removing the app also removes this site's pairing, keys and downloaded
+        # updates, which Windows Installer does not know about. Not on an upgrade.
+        (
+            "ForgetSite",
+            NETSH,
+            "System64Folder",
+            '[System64Folder]cmd.exe /c rd /s /q "[SiteRoot]Site"',
+        ),
+        # If the service process ever dies, start it again after 5, 30 and 60
+        # seconds. The count resets after a day without a failure.
+        (
+            "SvcRecover",
+            NETSH,
+            "System64Folder",
+            (
+                f"[System64Folder]sc.exe failure {SERVICE} reset= 86400"
+                " actions= restart/5000/restart/30000/restart/60000"
+            ),
+        ),
+        # Also when it exits with an error without crashing.
+        (
+            "SvcRecoverFlag",
+            NETSH,
+            "System64Folder",
+            f"[System64Folder]sc.exe failureflag {SERVICE} 1",
+        ),
+    ]
 
 
 def guid(name):
@@ -235,6 +277,15 @@ def package(payload, destination):
     for name, _, _ in FIREWALL:
         execute.append(("FwDel" + name, "1", 6100))
         execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
+    execute.append(("CloseTray", "1", 1390))
+    execute.append(("ForgetSite", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2100))
+    # After an upgrade or repair with someone at the screen, show the icon again
+    # at once instead of at the next sign-in. A first install opens it from Finish.
+    execute.append(
+        ("ShowTray", "(Installed OR STRATUM_OLD) AND NOT REMOVE AND UILevel > 2", 6650)
+    )
+    execute.append(("SvcRecover", "NOT REMOVE", 5860))
+    execute.append(("SvcRecoverFlag", "NOT REMOVE", 5861))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,
@@ -385,8 +436,12 @@ def package(payload, destination):
     m.add_data(
         db,
         "CustomAction",
-        [("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), "")]
-        + firewall_actions("[#F" + key(Path(EXE)) + "]"),
+        [
+            ("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), ""),
+            ("ShowTray", 18 + 192, "F" + key(Path(EXE)), "--tray"),
+        ]
+        + firewall_actions("[#F" + key(Path(EXE)) + "]")
+        + service_actions(),
     )
     cab.commit(db)
     db.Commit()

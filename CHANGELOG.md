@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.56 · 2026-12-19 · `7675564ecf05`
+
+### Features and improvements
+
+- Windows site connector 0.6.0. Windows now restarts the connector service by itself if it ever stops unexpectedly, and the service restarts its own work after an internal failure instead of staying down until someone signs in.
+- Uninstalling a connector from Stratum now finishes cleanly on the Windows computer: the service deletes its key, the tray icon says the connector was removed and offers **Remove from this computer**, and removing the app also removes the site's pairing, keys and downloaded updates.
+- Organization administrators can use **Sites → Download connector**, not only platform administrators. The downloads hold no pairing code or key.
+
+### Bug fixes
+
+- The tray icon kept running the previous version after an upgrade, so it could show an outdated status until the next sign-in. The installer now closes it before replacing files and shows it again when it finishes.
+- Connector setup explains a failed connection in a plain sentence (name not found, no answer on TCP 443, connection refused, HTTPS inspection or a wrong clock, a used or expired setup code, Cloudflare blocking the path) instead of "Pairing failed (ConnectionRefusedError)".
+
 ## 2026.12.19.55 · 2026-12-19 · `0e8892719c93`
 
 ### Bug fixes

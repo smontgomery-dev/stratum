@@ -4,7 +4,7 @@ The x64 MSI is a **separate installation on a Windows computer at the remote sit
 
 ## Guided setup (recommended)
 
-From a platform administrator session, select **Sites → Download connector → Windows x64 · MSI**. Transfer the installer to the site computer. From MSI 0.5.0 it works with a direct TLS hub and with a hub published through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
+From an administrator session, select **Sites → Download connector → Windows x64 · MSI**. Transfer the installer to the site computer. From MSI 0.5.0 it works with a direct TLS hub and with a hub published through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
 
 The bundled x64 MSI 0.4.0 came from [Windows build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) at `12510c0`. Its SHA-256 is `4b8af0e0134e0e4d7aeb4d92111e36b34233fe924f8f303ba412a7aec874d66e`.
 

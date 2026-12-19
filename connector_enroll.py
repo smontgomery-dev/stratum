@@ -50,6 +50,74 @@ class Failed(Exception):
     """A message that is safe to print."""
 
 
+USED = (
+    "Stratum did not accept the setup code. A code works once, for one hour. "
+    "Create a new one in Sites > Connectors and paste it again."
+)
+
+
+def problem(error, host):
+    """Why the hub could not be reached, in words someone at the site can act on.
+
+    Only the kind of failure decides the text: an exception's own message can
+    carry addresses or parts of the exchange, so it is never shown."""
+    from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+    if isinstance(error, Failed):
+        return str(error)
+    if isinstance(error, socket.gaierror):
+        return (
+            f"This computer could not find {host}. Check the address in the setup "
+            "code and that this computer can resolve public names (DNS)."
+        )
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return (
+            f"The secure connection to {host} could not be verified. Check this "
+            "computer's date and time, and that no web filter is inspecting "
+            f"HTTPS traffic to {host}."
+        )
+    if isinstance(error, TunnelRefused):
+        return (
+            f"{host} answered, but it is not the Stratum server this setup code "
+            "belongs to. Check the address, or create a new setup code."
+        )
+    if isinstance(error, ssl.SSLError):
+        return (
+            f"{host} answered on TCP 443 but not with a secure connection Stratum "
+            "accepts. A proxy or web filter may be in the way."
+        )
+    if isinstance(error, InvalidStatus):
+        import connector
+
+        return connector.refusal(error)[1]
+    if isinstance(error, ConnectionClosed):
+        return USED
+    if isinstance(error, ConnectionRefusedError):
+        return (
+            f"{host} refused the connection on TCP 443. Check that the Stratum "
+            "server is running and that 443 is published to it."
+        )
+    if isinstance(error, TimeoutError):
+        return (
+            f"{host} did not answer on TCP 443. Allow outbound HTTPS (TCP 443) "
+            "from this computer to it, then try again."
+        )
+    if isinstance(error, PermissionError):
+        return (
+            "Stratum did not accept this connector. It may have been removed in "
+            "Sites > Connectors. Create a new setup code and pair again."
+        )
+    if isinstance(error, OSError):
+        return (
+            f"This computer could not reach {host} on TCP 443. Check its network "
+            "connection and that outbound HTTPS is allowed."
+        )
+    return (
+        f"The connection to {host} stopped unexpectedly "
+        f"({type(error).__name__}). Try again in a minute."
+    )
+
+
 def parse(token):
     code, _, pin = (token or "").strip().rpartition(".")
     if not code or len(pin) != 64 or any(ch not in "0123456789abcdef" for ch in pin):
@@ -166,14 +234,11 @@ def enroll(host, token, folder, port=PORT):
         )
     except Failed:
         raise
-    except Exception as exc:  # noqa: BLE001 - print the kind, never the exchange
-        raise Failed(
-            f"Pairing failed ({type(exc).__name__}). Check that {host} is reachable on "
-            "TCP 443 and that the command was used within an hour, only once."
-        ) from None
+    except Exception as exc:  # noqa: BLE001 - say the kind, never the exchange
+        raise Failed(problem(exc, host)) from None
     cert = reply.get("cert") if isinstance(reply, dict) else None
     if not isinstance(cert, str) or not cert.startswith("-----BEGIN CERTIFICATE-----"):
-        raise Failed("The hub did not accept the pairing code.")
+        raise Failed(USED)
     issued = x509.load_pem_x509_certificate(cert.encode("ascii"))
     if issued.public_key().public_numbers() != key.public_key().public_numbers():
         raise Failed("The hub returned a certificate for another key.")

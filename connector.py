@@ -1173,6 +1173,18 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     error=type(exc).__name__,
                     retry_seconds=delay,
                 )
+            except Exception as exc:
+                if runtime is not None and isinstance(exc, runtime.Restart):
+                    # An update is ready: the launcher starts the new code.
+                    raise
+                notify("retrying")
+                note(
+                    "connector.link.down",
+                    "The link stopped unexpectedly. Retrying.",
+                    level=logging.ERROR,
+                    error=type(exc).__name__,
+                    retry_seconds=delay,
+                )
             finally:
                 if task := pending.pop("guard", None):
                     task.cancel()

@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import servicemanager
@@ -142,7 +143,11 @@ def save(root, sid, host, networks, source, code, routing, transport=None):
         (stage / "status").write_text("connecting", encoding="ascii")
         for name in (*REQUIRED, *OPTIONAL, PROFILE):
             if (stage / name).is_file():
-                secure(stage / name, sid)
+                # The service may delete its own key when Stratum uninstalls it,
+                # but never change it.
+                secure(
+                    stage / name, sid, "SD" if name in ("key.pem", "cert.pem") else ""
+                )
         secure(stage / "status", sid, "FW")
         if code:
             (stage / "pairing-code").write_text(code, encoding="ascii")
@@ -247,13 +252,31 @@ class SiteService(win32serviceutil.ServiceFramework):
     def SvcDoRun(self):
         if not (SETTINGS / PROFILE).is_file():
             return
-        try:
-            asyncio.run(self.serve())
-        except Exception:  # noqa: BLE001 - SCM must never receive secrets or vendor exceptions
-            state(SETTINGS, "configuration")
-            servicemanager.LogErrorMsg(
-                "Stratum connector could not start. Check the site settings and certificate files."
-            )
+        # An unexpected failure must not leave the site dark until someone logs
+        # in: say so, wait, and start again. Stopping the service ends the wait.
+        delay = 15
+        while not self.stop.is_set():
+            started = time.monotonic()
+            try:
+                asyncio.run(self.serve())
+                return
+            except (OSError, ValueError, KeyError) as problem:
+                # Unreadable or incomplete settings. Saving them restarts the service.
+                state(SETTINGS, "configuration")
+                self.report(problem, "Check the site settings and certificate files.")
+            except Exception as problem:  # noqa: BLE001 - SCM must never receive secrets or vendor exceptions
+                state(SETTINGS, "retrying")
+                self.report(problem, "It will start again by itself.")
+            if time.monotonic() - started > 600:
+                delay = 15
+            self.stop.wait(delay)
+            delay = min(300, delay * 2)
+
+    def report(self, problem, advice):
+        # Only the kind of failure: messages can carry addresses or file contents.
+        servicemanager.LogErrorMsg(
+            f"Stratum connector stopped unexpectedly ({type(problem).__name__}). {advice}"
+        )
 
 
 def main():

@@ -91,3 +91,4 @@ class InstallCode:
 METHODS = {InstallCode.id: InstallCode()}
 DEFAULT = InstallCode.id
 Failed = connector_enroll.Failed
+problem = connector_enroll.problem

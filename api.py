@@ -2295,7 +2295,7 @@ WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
 # The version of the installer shipped beside this file. Keep in step with
 # windows/installer.py VERSION and rebuild the MSI (python windows/build.py) when
 # either changes: test_connector_downloads compares all three.
-WINDOWS_CONNECTOR_VERSION = "0.5.0"
+WINDOWS_CONNECTOR_VERSION = "0.6.0"
 DOCKER_CONNECTOR = "stratum-site-connector.zip"
 
 
@@ -2320,7 +2320,7 @@ def windows_version():
 
 @app.get("/connectors/downloads")
 def connector_downloads(user: ScopedUser):
-    access.require_admin(user, platform=True)
+    access.require_admin(user)
     tunnel = site_install.tunnel()
     installer = ASSETS / WINDOWS_CONNECTOR
     return {
@@ -2333,7 +2333,7 @@ def connector_downloads(user: ScopedUser):
 
 @app.get("/connectors/download/{filename}")
 def download_connector(filename: str, user: ScopedUser):
-    access.require_admin(user, platform=True)
+    access.require_admin(user)
     if filename == WINDOWS_CONNECTOR:
         path = ASSETS / WINDOWS_CONNECTOR
         if path.is_file():

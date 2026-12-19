@@ -1862,7 +1862,7 @@ function drawOrgOverview() {
   })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
     locations.length ? 'Try another name, location or tag.' : canEdit ? 'Create a site for each location you monitor.' : 'Ask your administrator to create a site.');
   const focused = document.activeElement?.id === 'site-search';
-  const downloads = platformAdmin && location.protocol !== 'file:'
+  const downloads = admin && location.protocol !== 'file:'
     ? `<button id="org-downloads">${icon('download')}Download connector</button>` : '';
   $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],

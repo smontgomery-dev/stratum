@@ -47,7 +47,7 @@ STATES = {
     "uninstalled": (
         "attention",
         "Removed from Stratum",
-        "This connector was uninstalled from Stratum. Remove Stratum Site Connector in Settings > Apps.",
+        "This connector was uninstalled from Stratum and no longer connects. You can remove the app from this computer.",
     ),
     "retrying": (
         "waiting",

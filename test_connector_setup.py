@@ -104,3 +104,43 @@ def test_platform_admin_allows_a_new_management_network(client, monkeypatch):
             },
         )
         assert refused.status_code == 422, bad
+
+
+def test_connection_problems_are_plain_sentences():
+    """What the Windows setup and the install command show when the hub cannot be reached."""
+    import socket
+    import ssl
+
+    import connector_enroll
+    from connector_link import TunnelRefused
+
+    host = "stratum.example.net"
+    said = {
+        kind: connector_enroll.problem(error, host)
+        for kind, error in {
+            "dns": socket.gaierror(11001, "getaddrinfo failed"),
+            "clock": ssl.SSLCertVerificationError("certificate has expired"),
+            "other-hub": TunnelRefused(),
+            "refused": ConnectionRefusedError(),
+            "silent": TimeoutError(),
+            "removed": PermissionError(),
+            "offline": OSError("secret 10.9.8.7"),
+            "odd": KeyError("secret"),
+        }.items()
+    }
+    assert "could not find" in said["dns"] and "DNS" in said["dns"]
+    assert "date and time" in said["clock"]
+    assert "not the Stratum server" in said["other-hub"]
+    assert "refused the connection" in said["refused"]
+    assert "did not answer" in said["silent"] and "outbound" in said["silent"]
+    assert "new setup code" in said["removed"]
+    assert "network" in said["offline"]
+    assert "KeyError" in said["odd"]
+    # Only the kind of failure is shown, never the exception's own words.
+    assert all(
+        "secret" not in text and "10.9.8.7" not in text for text in said.values()
+    )
+    assert all(host in text for kind, text in said.items() if kind != "removed")
+    assert connector_enroll.problem(connector_enroll.Failed("As written."), host) == (
+        "As written."
+    )

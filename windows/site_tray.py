@@ -29,6 +29,30 @@ def settings():
     )
 
 
+def remove():
+    """Windows' own uninstall for this app, which asks for elevation itself."""
+    import winreg
+
+    path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as apps:
+        for index in range(winreg.QueryInfoKey(apps)[0]):
+            product = winreg.EnumKey(apps, index)
+            try:
+                with winreg.OpenKey(apps, product) as app:
+                    name = winreg.QueryValueEx(app, "DisplayName")[0]
+            except OSError:
+                continue
+            if name == DISPLAY and product.startswith("{"):
+                ctypes.windll.shell32.ShellExecuteW(
+                    None, "open", "msiexec.exe", "/x " + product, None, 1
+                )
+                return
+    # Not found there: let the person remove it in Settings.
+    ctypes.windll.shell32.ShellExecuteW(
+        None, "open", "ms-settings:appsfeatures", None, None, 1
+    )
+
+
 class Panel:
     """Small read-only flyout positioned inside the taskbar monitor's work area."""
 
@@ -82,7 +106,8 @@ class Panel:
         tk.Frame(card, width=width, height=1, bg=BG).pack()
         self.detail = label(card, "", 10, DIM, wraplength=width, height=2)
         self.detail.pack(fill="x", pady=(4, 15))
-        action = tk.Button(
+        self.removed = False
+        action = self.action = tk.Button(
             card,
             text="Connector settings…",
             command=self.open_settings,
@@ -110,12 +135,20 @@ class Panel:
 
     def open_settings(self):
         self.root.withdraw()
-        settings()
+        if self.removed:
+            remove()
+        else:
+            settings()
 
     def update(self, code):
         badge, title, detail = site_status.STATES[code]
         self.state.configure(text="●  " + title, fg=site_status.COLORS[badge])
         self.detail.configure(text=detail)
+        # Once Stratum has removed this connector there is nothing left to set up.
+        self.removed = code == "uninstalled"
+        self.action.configure(
+            text="Remove from this computer…" if self.removed else "Connector settings…"
+        )
 
     def show(self):
         root = self.root
