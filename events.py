@@ -161,6 +161,9 @@ CATALOG: dict[str, Event] = {
     "connector.config.applied": Event(
         1618, "connector", I, "Connector settings from Stratum applied"
     ),
+    "connector.result.rejected": Event(
+        1619, "connector", W, "Site poll result did not match this Stratum version"
+    ),
     # Syslog and SNMP trap intake
     "syslog.listener.started": Event(1700, "syslog", I, "Syslog listener started"),
     "syslog.listener.failed": Event(

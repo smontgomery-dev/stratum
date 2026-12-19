@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import io
 import json
+import logging
 import os
 import ssl
 from zipfile import ZipFile
@@ -89,7 +90,7 @@ def test_connector_downloads(client, monkeypatch):
         assert client.get(path).status_code == 403
 
 
-def test_assignment(client):
+def test_assignment(client, caplog):
     import connector_hub as hub
     import connectors
     import db
@@ -119,8 +120,16 @@ def test_assignment(client):
         },
         "check": None,
     }
-    with pytest.raises(ValueError):
-        hub.exchange(identity, invalid)
+    # A result that does not match this version is dropped, never stored, and
+    # the session goes on (so a connector update can still reach the site). The
+    # log names the failing field, never its value.
+    with caplog.at_level(logging.WARNING, logger="stratum.event"):
+        assert isinstance(hub.exchange(identity, invalid), dict)
+    dropped = [r for r in caplog.records if r.event == "connector.result.rejected"]
+    assert len(dropped) == 1 and "raw:extra_forbidden" in dropped[0].fields["where"]
+    assert "vendor-output" not in caplog.text
+    with db.engine.begin() as c:
+        assert not db.run(c, "SELECT 1 FROM samples").first()
     assert not hub.exchange(backup, invalid)
     assert client.post(f"/connectors/{pairing['id']}/revoke", json={}).is_success
     with pytest.raises(PermissionError):

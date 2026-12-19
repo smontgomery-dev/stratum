@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
@@ -202,11 +203,23 @@ def accept(c, remote, kind, report):
         saved = payload.pop("_save", None)
         clock = payload.pop("_clock", None)
         restarted = payload.pop("_restart", None)
-        result = remote_results.normalize(
-            payload,
-            device["platform"],
-            routing_enabled=routing.enabled(),
-        )
+        try:
+            result = remote_results.normalize(
+                payload,
+                device["platform"],
+                routing_enabled=routing.enabled(),
+            )
+        except ValidationError as exc:
+            # Drop this one result, not the session: rejecting the session
+            # would also drop the connector update that brings the site's
+            # code in line with the hub, and the site would retry forever.
+            events.emit(
+                "connector.result.rejected",
+                device=device["id"],
+                platform=device["platform"],
+                **rejected(exc),
+            )
+            return
         if backups.due(c, device["id"]):
             result["_config"] = config
             device = dict(device, backup=True)
@@ -545,11 +558,25 @@ async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
             )
 
 
+def rejected(exc) -> dict:
+    """Which report fields failed, by name and error type only. Never values:
+    a report carries device data, and pydantic would otherwise echo it."""
+    if not isinstance(exc, ValidationError):
+        return {}
+    where = []
+    for error in exc.errors(include_input=False, include_url=False)[:6]:
+        path = ".".join(
+            str(part)[:40] for part in error.get("loc", ())[:6]
+        )
+        where.append(f"{path}:{str(error.get('type', ''))[:40]}")
+    return {"model": exc.title[:40], "where": ", ".join(where)[:400]}
+
+
 async def guarded(ws, work):
     try:
         await work
     except (PermissionError, ValueError, TypeError, KeyError, IndexError) as exc:
-        events.emit("connector.rejected", reason=type(exc).__name__)
+        events.emit("connector.rejected", reason=type(exc).__name__, **rejected(exc))
         with suppress(Exception):
             await ws.close(1008, "Registration or report rejected")
     except (ConnectionClosed, Closed, TimeoutError):

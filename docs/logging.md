@@ -115,6 +115,7 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1616 | `connector.hub.renewed` | security | info | Hub certificate renewed |
 | 1617 | `connector.hub.renewal_failed` | security | error | Hub certificate renewal failed |
 | 1618 | `connector.config.applied` | connector | info | Connector settings from Stratum applied |
+| 1619 | `connector.result.rejected` | connector | warning | Site poll result did not match this Stratum version |
 | 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
 | 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
 | 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |
