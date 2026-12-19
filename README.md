@@ -30,7 +30,7 @@ Command references include [Catalyst VLAN trunks](https://www.cisco.com/c/en/us/
 
 ## Security
 
-**Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Dashboard warnings and switch-face indicators remain visible.
+**Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Network-wide warnings and switch-face indicators remain visible.
 
 **Security → ACLs** lets administrators select a switch and backup version, then search recognized rules. The view reads the encrypted, redacted backup through the same permissions and audit trail as version history. It recognizes common named and numbered CLI access lists and selected IOS XE native ACL structures. It does not infer effective policy, show live hit counters or apply changes. If there are no versions, schedule a capture in **Config backups**. An empty result can also indicate an unsupported configuration format.
 
