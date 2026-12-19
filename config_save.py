@@ -50,6 +50,8 @@ MANUAL = {
     "os10": "write memory",
     "sonic": "sudo config save -y",
     "aos8": "write memory",
+    # Polled over SNMP, which only reads: save with the switch's own command.
+    "snmp": "write memory",
 }
 # A save request that no poll picked up in this time is reported as failed.
 EXPIRY = 15 * 60

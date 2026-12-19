@@ -46,6 +46,8 @@ class Intent(BaseModel, extra="forbid"):
     ]
     site: str = Field(min_length=1, max_length=80)
     members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
+    # Site-wide VLAN: switches left out of the plan. Every other switch is included.
+    exclude: list[str] = Field(default_factory=list, max_length=512)
     fields: dict[str, str] = Field(max_length=12)
     approve: str = ""
 
@@ -94,6 +96,7 @@ def build_preview(c, user, x):
     k, f = x.kind, x.fields
     if user["scope"] and user["scope"] != x.site:
         raise HTTPException(404, "Site unavailable")
+    check(not x.exclude or k == "vlan", "Only the site-wide VLAN leaves switches out")
     allowed = {
         "routing": "mode label local asn peer remote_as import export second_import second_export",
         "vlan": "vlan name gateway svi",
@@ -212,6 +215,14 @@ def build_preview(c, user, x):
                 "Choose devices at this site",
             )
             targets = {i: r for i, r in targets.items() if i in x.members}
+        else:
+            check(
+                set(x.exclude) <= targets.keys()
+                and len(set(x.exclude)) == len(x.exclude),
+                "The switches at this site changed. Choose them again.",
+            )
+            targets = {i: r for i, r in targets.items() if i not in x.exclude}
+            check(targets, "Include at least one switch")
         check(targets, "No matching devices")
         if k == "lacp":
             check(

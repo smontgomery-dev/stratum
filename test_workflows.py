@@ -390,9 +390,7 @@ def test_site_vlan_by_hand_on_unqualified_switch(client):
         " ip address 192.0.2.65 255.255.255.192",
         " no shutdown",
     ]
-    assert (
-        "AppGigabitEthernet" not in d["after"] and "Apply to switch" in d["notes"][0]
-    )
+    assert "AppGigabitEthernet" not in d["after"] and "Apply to switch" in d["notes"][0]
     # Without any reported trunk the plan still creates the VLAN and says what is missing.
     with db.engine.begin() as c:
         db.run(c, "UPDATE devices SET due=0")
@@ -417,3 +415,71 @@ def test_site_vlan_by_hand_on_unqualified_switch(client):
     ).json()
     d = plan["devices"][0]
     assert d["reference"] == ["vlan 73"] and "No trunk ports" in d["notes"][1]
+
+
+def test_site_vlan_leaves_chosen_switches_out(client):
+    """The site-wide VLAN plans every switch except those the operator cleared."""
+    login(client)
+    ids = []
+    for name, address in (("core", "192.0.2.30"), ("edge", "192.0.2.31")):
+        ids.append(
+            client.post(
+                "/devices",
+                json=dict(device, platform="iosxe", name=name, address=address),
+            ).json()["id"]
+        )
+    # A switch polled over SNMP is a switch like any other here.
+    ids.append(
+        client.post(
+            "/devices",
+            json=dict(
+                device,
+                platform="snmp",
+                name="closet",
+                address="192.0.2.32",
+                username="stratum",
+                password="authentication-pw\nprivacy-password",
+            ),
+        ).json()["id"]
+    )
+    for _ in ids:
+        poll.record(
+            poll.claim(),
+            {
+                "status": "online",
+                "release": "26.2",
+                "model": "C9200-48P",
+                "serial": "SIM",
+                "ports": [{"port": "TenGigabitEthernet1/1/1", "vlan": "trunk"}],
+            },
+        )
+    core, edge, closet = ids
+
+    def plan(**change):
+        body = {"site": "sandbox", "kind": "vlan", "fields": {"vlan": "73"}}
+        return client.post("/change-plans", json=dict(body, **change))
+
+    every = plan().json()
+    assert {d["id"] for d in every["devices"]} == set(ids)
+    left = plan(exclude=[edge, closet]).json()
+    assert [d["id"] for d in left["devices"]] == [core]
+    assert left["intent"]["exclude"] == [edge, closet]
+    assert plan(exclude=ids).status_code == 422  # at least one switch
+    assert plan(exclude=["not-a-switch"]).status_code == 422
+    assert plan(exclude=[edge, edge]).status_code == 422
+    # The gateway must be one of the included switches.
+    svi = {"vlan": "73", "svi": "192.0.2.65/26", "gateway": edge}
+    assert plan(fields=svi, exclude=[edge]).status_code == 422
+    assert plan(fields=dict(svi, gateway=core), exclude=[edge]).status_code == 200
+    # Only the site-wide VLAN takes an exclusion list.
+    other = client.post(
+        "/change-plans",
+        json={
+            "site": "sandbox",
+            "kind": "restart",
+            "fields": {"reason": "test"},
+            "members": {core: []},
+            "exclude": [edge],
+        },
+    )
+    assert other.status_code == 422

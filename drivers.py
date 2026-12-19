@@ -4702,6 +4702,7 @@ class SnmpFirewall:
     IFX = "1.3.6.1.2.1.31.1.1.1."
     LOAD = "1.3.6.1.2.1.25.3.3.1.2"
     PORT_LIMIT = 256
+    NOUN = "firewalls"
 
     def __init__(self, opener=None):
         self.opener = opener  # tests supply a fake session
@@ -4731,7 +4732,7 @@ class SnmpFirewall:
         except ImportError:
             return {
                 "status": "error",
-                "reason": "This site connector is too old to poll firewalls. Reinstall it from Sites.",
+                "reason": f"This site connector is too old to poll {self.NOUN}. Reinstall it from Sites.",
             }
         try:
             port, login = snmp_login(username, password)
@@ -4755,7 +4756,7 @@ class SnmpFirewall:
         except AttributeError:
             return {
                 "status": "error",
-                "reason": "This site connector is too old to poll firewalls. Reinstall it from Sites.",
+                "reason": f"This site connector is too old to poll {self.NOUN}. Reinstall it from Sites.",
             }
         finally:
             session.close()
@@ -4882,7 +4883,346 @@ class SnmpFirewall:
         return ports
 
 
+class SnmpSwitch(SnmpFirewall):
+    """Any switch read over SNMP, for switches whose API Stratum does not use.
+
+    Standard MIBs only, GET and GETBULK only: SNMPv2-MIB system, ENTITY-MIB for the
+    chassis model, serial and software, IF-MIB ports and rates, BRIDGE-MIB and
+    Q-BRIDGE-MIB for access VLANs, trunks and learned MACs, LLDP-MIB neighbors, plus
+    Cisco's VTP and VLAN-membership MIBs because Catalyst switches leave Q-BRIDGE
+    port VLANs out. A table the switch does not offer reads as unavailable.
+    """
+
+    NOUN = "switches over SNMP"
+    ENTITY = "1.3.6.1.2.1.47.1.1.1.1."
+    BASE_PORT = "1.3.6.1.2.1.17.1.4.1.2"
+    PVID = "1.3.6.1.2.1.17.7.1.4.5.1.1"
+    STATIC_EGRESS = "1.3.6.1.2.1.17.7.1.4.3.1.2"
+    STATIC_UNTAGGED = "1.3.6.1.2.1.17.7.1.4.3.1.4"
+    CURRENT_EGRESS = "1.3.6.1.2.1.17.7.1.4.2.1.4"
+    CURRENT_UNTAGGED = "1.3.6.1.2.1.17.7.1.4.2.1.5"
+    VLAN_FDB = "1.3.6.1.2.1.17.7.1.4.2.1.3"
+    FDB_PORT = "1.3.6.1.2.1.17.7.1.2.2.1.2"
+    FDB_STATUS = "1.3.6.1.2.1.17.7.1.2.2.1.3"
+    CISCO_TRUNK = "1.3.6.1.4.1.9.9.46.1.6.1.1.14"
+    CISCO_ACCESS = "1.3.6.1.4.1.9.9.68.1.2.2.1.2"
+    LLDP_LOCAL = "1.0.8802.1.1.2.1.3.7.1."
+    LLDP_REMOTE = "1.0.8802.1.1.2.1.4.1.1."
+    LLDP_ADDRESS = "1.0.8802.1.1.2.1.4.2.1.3"
+    # ethernetCsmacd, fastEther, fastEtherFX, gigabitEthernet, ieee8023adLag
+    PORT_TYPES = (6, 62, 69, 117, 161)
+    # lldpRemSysCapEnabled bits, most significant first (LLDP-MIB LldpSystemCapabilitiesMap).
+    CAPABILITIES = (
+        None,
+        "repeater",
+        "bridge",
+        "access-point",
+        "router",
+        "telephone",
+        "docsis",
+        "station",
+    )
+    LEARNED_LIMIT = 8192
+
+    async def read(self, session):
+        system = await session.get(self.SYSTEM + n for n in ("1.0", "3.0", "5.0"))
+        if not system:
+            return {
+                "status": "error",
+                "reason": "The switch answered but allows no SNMP reads",
+            }
+        described = self.text(system.get(self.SYSTEM + "1.0"), 255)
+        ticks = self.whole(system.get(self.SYSTEM + "3.0"))
+        result = {
+            "status": "online",
+            "hostname": self.text(system.get(self.SYSTEM + "5.0")),
+            "uptime_seconds": uptime_seconds(ticks // 100)
+            if ticks is not None
+            else None,
+            **await self.chassis(session, described),
+        }
+        try:
+            ports, by_index = await self.interfaces(session)
+        except QueryError:
+            raise
+        except Exception:  # noqa: BLE001 - identity stands without interfaces
+            ports, by_index = None, {}
+        result["ports"] = ports
+        if ports is None:
+            result.update(status="partial", reason="Interfaces unavailable")
+        bridge: dict = {}
+        if ports:
+            try:
+                bridge = await self.vlans(session, by_index)
+            except QueryError:
+                raise
+            except Exception:  # noqa: BLE001 - VLANs are optional
+                bridge = {}
+        result["neighbors"] = await self.optional(self.neighbors, session, by_index)
+        result["_learned"] = await self.optional(
+            self.learned, session, bridge.get("ports", {}), by_index
+        )
+        return result
+
+    async def optional(self, method, *args):
+        try:
+            return await method(*args)
+        except QueryError:
+            raise
+        except Exception:  # noqa: BLE001 - optional tables cannot invalidate the poll
+            return None
+
+    @staticmethod
+    def release_from(described):
+        match = re.search(
+            r"(?i)\b(?:version|revision|release|junos|software)\s*:?\s*v?"
+            r"((?:[a-z]{1,3}\.)?\d[\w.()-]*)",
+            described or "",
+        )
+        return match.group(1).rstrip(".-")[:80] if match else None
+
+    async def chassis(self, session, described):
+        """Model, serial and release from the first chassis in ENTITY-MIB."""
+        classes = await session.walk(self.ENTITY + "5", 512)
+        index = next(
+            (
+                i
+                for i, v in sorted(classes.items(), key=lambda kv: _index_key(kv[0]))
+                if v == 3
+            ),
+            None,
+        )
+        found = {}
+        if index is not None:
+            found = await session.get(
+                self.ENTITY + f"{column}.{index}" for column in (2, 10, 11, 13)
+            )
+
+        def column(n, limit=80):
+            return self.text(found.get(f"{self.ENTITY}{n}.{index}"), limit)
+
+        return {
+            "model": column(13)
+            or column(2)
+            or (described or "").split(",")[0][:80]
+            or None,
+            "serial": column(11, 40),
+            "release": column(10) or self.release_from(described),
+        }
+
+    async def interfaces(self, session):
+        """(ports, {ifIndex: port}) for physical ports and port channels."""
+        types = await session.walk(self.IF + "3", 1024)
+        keep = {i for i, t in types.items() if t in self.PORT_TYPES}
+        if not keep:
+            return None, {}
+        names = await session.walk(self.IFX + "1", 1024)
+        if not names:
+            names = await session.walk(self.IF + "2", 1024)
+        oper = await session.walk(self.IF + "8", 1024)
+        admin = await session.walk(self.IF + "7", 1024)
+        rate = await session.walk(self.IFX + "15", 1024)
+        alias = await session.walk(self.IFX + "18", 1024)
+
+        async def octets():
+            return (
+                await session.walk(self.IFX + "6", 1024),
+                await session.walk(self.IFX + "10", 1024),
+                time.monotonic(),
+            )
+
+        first_in, first_out, began = await octets()
+        await asyncio.sleep(2)
+        last_in, last_out, ended = await octets()
+        elapsed = max(ended - began, 0.5)
+
+        def bps(before, after, i):
+            a, b = self.whole(before.get(i)), self.whole(after.get(i))
+            if a is None or b is None or b < a:
+                return None
+            return min(int((b - a) * 8 / elapsed), 10**13)
+
+        ports, by_index, seen = [], {}, set()
+        for i in sorted(keep, key=_index_key):
+            name = self.text(names.get(i), 64)
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            mbps = self.whole(rate.get(i), 1, 10**7)
+            row = {
+                "port": name,
+                "state": "connected"
+                if oper.get(i) == 1
+                else "disabled"
+                if admin.get(i) == 2
+                else "notconnect",
+                "speed": speed(mbps * 10**6) if mbps else None,
+                "vlan": None,
+                "description": self.text(alias.get(i), 120),
+                "rx_bps": bps(first_in, last_in, i),
+                "tx_bps": bps(first_out, last_out, i),
+            }
+            ports.append(row)
+            by_index[i] = row
+        return ports, by_index
+
+    @staticmethod
+    def members(bitmap):
+        """Bridge port numbers set in a Q-BRIDGE PortList (port 1 is the high bit)."""
+        if not isinstance(bitmap, bytes):
+            return set()
+        return {
+            octet * 8 + bit + 1
+            for octet, value in enumerate(bitmap)
+            for bit in range(8)
+            if value & (0x80 >> bit)
+        }
+
+    @staticmethod
+    def vlan_of(index):
+        """The VLAN id at the end of a table index, when it is one."""
+        last = index.rsplit(".", 1)[-1]
+        return int(last) if last.isdigit() and 1 <= int(last) <= 4094 else None
+
+    async def vlans(self, session, by_index):
+        """Access VLAN or "trunk" on each port. Returns {"ports": {bridge port: ifIndex}}."""
+        base = {
+            int(k): str(v)
+            for k, v in (await session.walk(self.BASE_PORT, 1024)).items()
+            if k.isdigit() and self.whole(v, 1) is not None
+        }
+        tagged: set[int] = set()
+        egress = await session.walk(self.STATIC_EGRESS, 4094)
+        untagged = await session.walk(self.STATIC_UNTAGGED, 4094)
+        if not egress:
+            egress = await session.walk(self.CURRENT_EGRESS, 4094)
+            untagged = await session.walk(self.CURRENT_UNTAGGED, 4094)
+        for index, bitmap in egress.items():
+            tagged |= self.members(bitmap) - self.members(untagged.get(index))
+        pvid = await session.walk(self.PVID, 1024)
+        for bridge_port, i in base.items():
+            row = by_index.get(i)
+            if not row:
+                continue
+            if bridge_port in tagged:
+                row["vlan"] = "trunk"
+            elif self.whole(pvid.get(str(bridge_port)), 1, 4094) is not None:
+                row["vlan"] = pvid[str(bridge_port)]
+        # Catalyst: VTP trunk status and the access VLAN, by ifIndex.
+        trunking = await session.walk(self.CISCO_TRUNK, 1024)
+        access = await session.walk(self.CISCO_ACCESS, 1024) if trunking else {}
+        for i, row in by_index.items():
+            if trunking.get(i) == 1:
+                row["vlan"] = "trunk"
+            elif self.whole(access.get(i), 1, 4094) is not None:
+                row["vlan"] = access[i]
+        return {"ports": base}
+
+    async def learned(self, session, base, by_index):
+        """MACs learned on each port, from dot1qTpFdbPort. None when not offered."""
+        rows = await session.walk(self.FDB_PORT, self.LEARNED_LIMIT)
+        if not rows:
+            return None
+        status = await session.walk(self.FDB_STATUS, self.LEARNED_LIMIT)
+        # The forwarding database id is usually the VLAN id; dot1qVlanFdbId says when not.
+        fdb = {}
+        for index, value in (await session.walk(self.VLAN_FDB, 4094)).items():
+            vlan = self.vlan_of(index)
+            if vlan and self.whole(value) is not None:
+                fdb[value] = vlan
+        out = []
+        for index, bridge_port in rows.items():
+            parts = index.split(".")
+            if len(parts) != 7 or not all(p.isdigit() for p in parts):
+                continue
+            if status.get(index, 3) != 3:  # 3 learned; skip self, mgmt and other
+                continue
+            row = by_index.get(base.get(bridge_port))
+            fid = int(parts[0])
+            vlan = fdb.get(fid, fid if 1 <= fid <= 4094 else None)
+            octets = [int(p) for p in parts[1:]]
+            if not row or vlan is None or any(o > 255 for o in octets):
+                continue
+            if octets[0] & 1:  # group addresses are not clients
+                continue
+            mac = ":".join(f"{o:02x}" for o in octets)
+            out.append(
+                {
+                    "port": row["port"],
+                    "mac": mac,
+                    "vlan": vlan,
+                    "ip": None,
+                    "name": None,
+                }
+            )
+        return out
+
+    async def neighbors(self, session, by_index):
+        """LLDP neighbors. None when the switch offers no LLDP-MIB."""
+        names = await session.walk(self.LLDP_REMOTE + "9", 1024)
+        ports = await session.walk(self.LLDP_REMOTE + "7", 1024)
+        if not names and not ports:
+            return None
+        port_desc = await session.walk(self.LLDP_REMOTE + "8", 1024)
+        caps = await session.walk(self.LLDP_REMOTE + "12", 1024)
+        system = await session.walk(self.LLDP_REMOTE + "10", 1024)
+        addresses: dict[str, str] = {}
+        for index in await session.walk(self.LLDP_ADDRESS, 1024):
+            # timeMark.localPort.remIndex.subtype.length.address…  (subtype 1: IPv4)
+            parts = index.split(".")
+            if len(parts) == 9 and parts[3] == "1" and parts[4] == "4":
+                addresses.setdefault(".".join(parts[:3]), ".".join(parts[5:]))
+        local_id = await session.walk(self.LLDP_LOCAL + "3", 1024)
+        local_desc = await session.walk(self.LLDP_LOCAL + "4", 1024)
+        by_name = {row["port"]: row for row in by_index.values()}
+
+        def local(number):
+            for table in (local_desc, local_id):
+                name = self.text(table.get(number), 64)
+                if name in by_name:
+                    return name
+            # Many switches number LLDP ports by ifIndex.
+            row = by_index.get(number)
+            return row["port"] if row else self.text(local_desc.get(number), 64)
+
+        out = []
+        for index in list(dict.fromkeys([*names, *ports]))[:512]:
+            parts = index.split(".")
+            if len(parts) != 3:
+                continue
+            port = local(parts[1])
+            if not port:
+                continue
+            bits = caps.get(index)
+            enabled = [
+                name
+                for n, name in enumerate(self.CAPABILITIES)
+                if name
+                and isinstance(bits, bytes)
+                and bits[:1]
+                and bits[0] & (0x80 >> n)
+            ]
+            out.append(
+                {
+                    "port": port,
+                    "remote_name": self.text(names.get(index), 120),
+                    "remote_address": addresses.get(index),
+                    "remote_port": self.text(port_desc.get(index), 64)
+                    or self.text(ports.get(index), 64),
+                    "protocol": "LLDP",
+                    "platform": self.text(system.get(index), 120),
+                    "capabilities": enabled,
+                }
+            )
+        return out
+
+
+def _index_key(index):
+    return tuple(int(p) if p.isdigit() else 0 for p in str(index).split("."))
+
+
 DRIVERS: dict[str, type[Monitor]] = {
+    "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
     "firewall": SnmpFirewall,
     "ios": ClassicCatalyst,
@@ -4945,7 +5285,7 @@ async def observe(
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
-        and platform not in ("c9800", "unifi", "aos8", "fortigate", "firewall")
+        and platform not in ("c9800", "unifi", "aos8", "fortigate", "firewall", "snmp")
         and result["status"] in ("online", "partial")
     ):
         try:

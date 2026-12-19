@@ -37,6 +37,8 @@
 
 .guard-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
 #guide-form article>label,.guard-fields{margin-top:14px}
+#guide .guide-pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 8px}
+#guide .guide-pick span{color:var(--muted);font-size:13px}
 .guard-peer{padding:16px;border-left:3px solid var(--accent);background:var(--panel);margin:14px 0;overflow-wrap:anywhere}
 #guard-progress h3{text-transform:capitalize;font-size:21px;margin:8px 0;display:flex;justify-content:space-between}
 #guard-progress strong{color:var(--accent);font-variant-numeric:tabular-nums}

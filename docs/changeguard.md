@@ -51,6 +51,8 @@ This needs console access with **Configure** on the switch and a login that open
 
 For the site-wide VLAN, trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At connector sites the connector must run this release to report trunks.
 
+**Choosing switches.** Every switch at the site starts included. Clear a switch's box in step 1 to leave it out (or **Clear all**, then tick the ones you want); the count shows how many are in. Left-out switches get no lines, keep their VLANs and trunks, cannot own the gateway SVI, and are named at the top of the review. The API takes them as `exclude` (device ids) on `POST /change-plans` for `kind: "vlan"` only.
+
 ## Countdown and recovery
 
 Review the per-switch delta and click **Apply with ChangeGuard** after checking consent. ChangeGuard reserves all targets against concurrent changes, console sessions and movement, and checks grants and configuration before writing. The common 60-second budget starts at staging. Each device starts its own native rollback timer. The available time in the browser is shorter because staging takes time and confirmation closes five seconds early. Confirmation records the request first. The worker checks the running configuration, timer and BGP state on every target before sending confirmations. Confirmed changes affect running configuration only.

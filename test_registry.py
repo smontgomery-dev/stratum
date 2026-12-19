@@ -16,9 +16,12 @@ ROOT = Path(__file__).parent
 def test_every_driver_is_registered():
     assert set(drivers.DRIVERS) == set(platforms.REGISTRY)
     for p in platforms.REGISTRY.values():
-        assert p.role in ("switch", "controller", "member") and p.capabilities <= set(
-            platforms.CAPABILITIES
-        ), p.id
+        assert p.role in (
+            "switch",
+            "controller",
+            "member",
+            "firewall",
+        ) and p.capabilities <= set(platforms.CAPABILITIES), p.id
         assert p.label and p.api, p.id
 
 
@@ -45,7 +48,9 @@ def test_connector_copies_match_registry():
         "aos8",
     }  # drivers.observe keeps this tuple
     for module in (drivers, config_reader):
-        assert "import platforms" not in Path(module.__file__).read_text(encoding="utf-8")
+        assert "import platforms" not in Path(module.__file__).read_text(
+            encoding="utf-8"
+        )
 
 
 def test_shared_lists_come_from_registry():
@@ -76,5 +81,11 @@ def test_wizard_eligibility():
     assert workflows.eligible("acl", "unifi-device") and not workflows.eligible(
         "acl", "unifi"
     )
-    assert all(workflows.eligible("acl", p) for p in platforms.SWITCHES)
+    assert all(
+        workflows.eligible("acl", p)
+        for p in platforms.SWITCHES
+        if platforms.has(p, platforms.ACL_PLAN)
+    )
+    # Switches polled over SNMP have no ACL dialect.
+    assert not workflows.eligible("acl", "snmp") and workflows.eligible("vlan", "snmp")
     assert workflows.eligible("restart", "c9800")

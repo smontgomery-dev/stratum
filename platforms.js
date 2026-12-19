@@ -308,6 +308,18 @@ const platformRegistry = Object.freeze({
   "role": "switch",
   "vendor": "Dell"
  },
+ "snmp": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "discovery",
+   "poll"
+  ],
+  "label": "Switch over SNMP",
+  "name": "SNMP",
+  "role": "switch",
+  "vendor": "Any"
+ },
  "sonic": {
   "acl": {
    "apply": "config acl and acl-loader by hand",

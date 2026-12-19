@@ -408,6 +408,8 @@ function ports(rows) {
 }
 const isController = d => platformRegistry[d.platform]?.role === 'controller';
 const isFirewall = d => platformRegistry[d.platform]?.role === 'firewall';
+// Read over SNMP: every firewall, and switches added as SNMP.
+const snmpPolled = d => isFirewall(d) || platformRegistry[d.platform]?.api === 'SNMP (read-only)';
 const wirelessView = () => page === 'wireless' || page === 'aps' || page === 'ssids';
 const formatCount = n => Number.isInteger(n) ? n.toLocaleString() : '—';
 function metric(filter, title, value, style='', total=null) {
@@ -1295,7 +1297,7 @@ function unifiReport(v) {
 // switch's next poll, centrally or by the site connector (config_save.py); OS10,
 // SONiC and ArubaOS 8 get the command instead.
 const saveStartup = (() => {
-  const manual = {os10:'write memory', sonic:'sudo config save -y', aos8:'write memory'};
+  const manual = {os10:'write memory', sonic:'sudo config save -y', aos8:'write memory', snmp:'write memory'};
   let watching = '', watchTimer = 0;
   const sends = d => (platformRegistry[d.platform]?.capabilities || []).includes('save_config');
   function say(text, tone = '', command = '') {
@@ -2609,7 +2611,7 @@ function moveDevice(d) {
 
 // Change an enrolled device in place. An empty sign-in field keeps what is stored.
 function editDevice(d) {
-  const snmp = isFirewall(d), unifi = d.platform==='unifi';
+  const snmp = snmpPolled(d), unifi = d.platform==='unifi';
   const secret = (label,key,hint) => `<label>${label}<input type="password" name="${key}" maxlength="500" autocomplete="new-password" placeholder="Unchanged"><small>${hint}</small></label>`;
   const login = snmp ?
     dropdown('SNMP version','snmp',[['3','SNMPv3 (encrypted)'],['2c','SNMPv2c (community)']],'3')+
