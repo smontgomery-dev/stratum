@@ -1317,6 +1317,49 @@ async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
     return {"access": data.access}
 
 
+@app.post("/devices/{uid}/console-setup/auto")
+async def console_auto(uid: str, user: ScopedUser):
+    """Turn the console on with no questions when an administrator first opens it.
+
+    The key the switch presents now is trusted (first use) and pinned, so a later
+    change is still refused, and SSH uses the monitoring login. Set
+    STRATUM_CONSOLE_AUTO=off to require the confirmed setup instead.
+    """
+    access.require_admin(user)
+    if os.getenv("STRATUM_CONSOLE_AUTO", "on") == "off":
+        raise HTTPException(409, "Confirm the switch's SSH key to turn on the console.")
+    with engine.connect() as c:
+        found = gateway.device(c, user, uid)
+        existing = run(
+            c, "SELECT access FROM console_access WHERE device=:i", i=uid
+        ).first()
+    if existing:
+        return {"access": existing[0]}
+    if found["platform"] == "unifi-device":
+        raise HTTPException(422, "Enter the device's SSH login.")
+    row, line, _, _ = await console_host_key(user, uid)
+    with engine.begin() as c:
+        gateway.device(c, user, uid)
+        run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
+        run(
+            c,
+            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp)
+            VALUES(:i,:k,NULL,'configure',:actor,:t)""",
+            i=uid,
+            k=line,
+            actor=user["name"],
+            t=now(),
+        )
+        audit(
+            c,
+            user,
+            "console access set configure, key trusted on first use",
+            uid,
+            row["site"],
+        )
+    return {"access": "configure"}
+
+
 @app.post("/devices/{uid}/console-setup/remove")
 def console_remove(uid: str, user: ScopedUser):
     access.require_admin(user)

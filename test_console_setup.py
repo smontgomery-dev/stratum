@@ -145,3 +145,37 @@ def test_offboard_and_replace_forget_the_key(client, switch_key):
     assert deleted.is_success
     with db.engine.connect() as c:
         assert db.run(c, "SELECT COUNT(*) FROM console_access").scalar() == 0
+
+
+def test_first_open_turns_the_console_on_without_questions(
+    client, switch_key, monkeypatch
+):
+    uid = enrolled(client)
+    auto = f"/devices/{uid}/console-setup/auto"
+    monkeypatch.setenv("STRATUM_CONSOLE_AUTO", "off")
+    assert client.post(auto, json={}).status_code == 409
+    monkeypatch.delenv("STRATUM_CONSOLE_AUTO")
+    assert client.post(auto, json={}).json() == {"access": "configure"}
+    with db.engine.connect() as c:
+        line, secret = db.run(c, "SELECT host_key,secret FROM console_access").first()
+    # The key the switch presented is pinned and SSH uses the monitoring login.
+    assert secret is None and line.split()[0] == device["address"]
+    assert "key trusted on first use" in client.get("/audit").text
+    # A second open keeps what was set up, including a narrower choice.
+    fingerprint = switch_key.get_fingerprint("sha256")
+    body = {"fingerprint": fingerprint, "access": "observe"}
+    client.post(f"/devices/{uid}/console-setup", json=body)
+    assert client.post(auto, json={}).json() == {"access": "observe"}
+
+    seen = {}
+    fake_ssh(monkeypatch, seen)
+    ticket = client.post(f"/devices/{uid}/console", json={"purpose": "observe"})
+    ws = f"wss://test/devices/{uid}/console"
+    with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
+        stream.send_json(ticket.json())
+        assert stream.receive_json() == {"ready": True}
+    # Password login only: no Kerberos from the account the service runs as.
+    assert seen["gss_host"] is None
+    client.post("/logout")
+    login(client, "viewer")
+    assert client.post(auto, json={}).status_code == 403

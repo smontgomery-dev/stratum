@@ -546,11 +546,22 @@ async function openConsole(d,plan=[]) {
     note(error.message);
     return;
   }
+  let refused='';
+  if (!access && !result.setup && result.monitoring_login) {
+    // No questions: the server pins the key the switch presents now and uses the monitoring login.
+    state('Turning on console…');
+    try {
+      await api(endpoint+'/console-setup/auto',{});
+      result=await api(endpoint+'/access');
+      access=result?.access;
+    } catch(error) { refused=error.message }
+    if (finished) return;
+  }
   if (!access || (plan.length && access!=='configure')) {
     state('Not set up');
     if (result.setup) note(result.setup);
     else {
-      note(plan.length && access ? 'Console access is read-only. Set it up again with Configure to use this plan.' : '');
+      note(plan.length && access ? 'Console access is read-only. Set it up again with Configure to use this plan.' : refused);
       setup(result);
     }
     term.writeln('No session opened.');
@@ -567,7 +578,7 @@ async function openConsole(d,plan=[]) {
   note(warning+' Sessions expire after 5 minutes idle or 30 minutes total.');
   button.disabled=false;
   state(configure?'Configure access':'Observe access');
-  term.writeln('Select Connect to start an interactive SSH session.');
+  term.writeln('Opening the SSH session…');
   reveal([]);
   term.onResize(({cols,rows})=>{if (ready) send({resize:[cols,rows]})});
   term.onData(data=>{
@@ -626,4 +637,6 @@ async function openConsole(d,plan=[]) {
       note(error.message);
     }
   };
+  // The session opens with the terminal. Connect stays for opening it again.
+  button.onclick();
 }

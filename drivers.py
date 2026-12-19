@@ -137,6 +137,9 @@ def ssh_connect(*args, **kwargs):
 
     if "username" in kwargs:
         kwargs["username"] = account(kwargs["username"])[0]
+    # Stratum logs in with the stored password only. Without this, asyncssh on a
+    # Windows connector also prepares Kerberos (SSPI) for the service account.
+    kwargs.setdefault("gss_host", None)
     return asyncssh.connect(*args, **ssh_algorithms(), **kwargs)
 
 
@@ -189,7 +192,15 @@ def ssh_failure(exc) -> str:
         return "shell"
     if isinstance(exc, (OSError, TimeoutError, asyncssh.DisconnectError)):
         return "unreachable"
+    if isinstance(exc, asyncssh.Error):
+        return "shell"
     return "failed"
+
+
+def failure_kind(exc) -> str:
+    """The exception's class name for the log: an identifier, never device text."""
+    name = type(exc).__name__
+    return name[:60] if name.isidentifier() else "Exception"
 
 
 # A switch whose HTTPS certificate no CA bundle verifies, such as the self-signed

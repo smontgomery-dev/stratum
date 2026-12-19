@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.33",
+    "date": "2026-12-19",
+    "id": "d638cffd60eb",
+    "features": [
+      "The remote console opens as soon as you open Terminal on a switch: no Read SSH key, no form and no Connect click. Stratum pins the SSH key the switch presents the first time (a later change is still refused) and uses the monitoring login. `STRATUM_CONSOLE_AUTO=off` keeps the confirmed setup."
+    ],
+    "fixes": [
+      "A console session from a Windows site connector no longer prepares Kerberos for the service account before the password login, and a session that cannot open is logged with its reason (event 1620 `console.refused`)."
+    ]
+  },
+  {
     "version": "2026.12.19.32",
     "date": "2026-12-19",
     "id": "9ab0f69fd080",

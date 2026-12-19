@@ -318,11 +318,12 @@ def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
     other = asyncssh.generate_private_key("ssh-ed25519")
     wrong = other.export_public_key("openssh").decode().split()[1]
     assert asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {wrong}")) == {
-        "error": "host_key"
+        "error": "host_key",
+        "kind": "HostKeyNotVerifiable",
     }
     # A refused login is told apart from a changed key.
     refused = asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {blob}", "wrong"))
-    assert refused == {"error": "login"}
+    assert refused == {"error": "login", "kind": "PermissionDenied"}
 
 
 def test_terminal_says_why_the_site_could_not_open_a_session(client, monkeypatch):

@@ -15,6 +15,7 @@ from fastapi import HTTPException, WebSocketDisconnect
 import console_relay
 import db
 import drivers
+import events
 import security
 import tenancy
 from drivers import account, permitted, ssh_connect
@@ -362,7 +363,16 @@ async def relayed(ws, uid, key, cookie, entry):
         if not isinstance(frame, dict) or not frame.get("ready"):
             # The connector says why with a fixed code. Older ones only close.
             code = frame.get("error") if isinstance(frame, dict) else None
-            await refuse(ws, code if code in drivers.SSH_FAILURES else "site")
+            code = code if code in drivers.SSH_FAILURES else "site"
+            kind = frame.get("kind") if isinstance(frame, dict) else None
+            events.emit(
+                "console.refused",
+                device=uid,
+                reason=code,
+                kind=kind if isinstance(kind, str) and kind.isidentifier() else "",
+                via="connector",
+            )
+            await refuse(ws, code)
             return
         await asyncio.to_thread(authorize, uid, key, cookie)
         await ws.send_json({"ready": True})
@@ -422,7 +432,15 @@ async def terminal(ws, uid):
     except (asyncssh.Error, OSError) as exc:
         # Never include terminal contents, passwords or vendor exceptions.
         if claimed and not opened:
-            await refuse(ws, drivers.ssh_failure(exc))
+            code = drivers.ssh_failure(exc)
+            events.emit(
+                "console.refused",
+                device=uid,
+                reason=code,
+                kind=drivers.failure_kind(exc),
+                via="server",
+            )
+            await refuse(ws, code)
     except (
         WebSocketDisconnect,
         HTTPException,

@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.33 · 2026-12-19 · `d638cffd60eb`
+
+### Features and improvements
+
+- The remote console opens as soon as you open Terminal on a switch: no Read SSH key, no form and no Connect click. Stratum pins the SSH key the switch presents the first time (a later change is still refused) and uses the monitoring login. `STRATUM_CONSOLE_AUTO=off` keeps the confirmed setup.
+
+### Bug fixes
+
+- A console session from a Windows site connector no longer prepares Kerberos for the service account before the password login, and a session that cannot open is logged with its reason (event 1620 `console.refused`).
+
 ## 2026.12.19.32 · 2026-12-19 · `9ab0f69fd080`
 
 ### Features and improvements

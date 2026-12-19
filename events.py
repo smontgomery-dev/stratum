@@ -164,6 +164,9 @@ CATALOG: dict[str, Event] = {
     "connector.result.rejected": Event(
         1619, "connector", W, "Site poll result did not match this Stratum version"
     ),
+    "console.refused": Event(
+        1620, "connector", W, "Remote console session could not be opened"
+    ),
     # Syslog and SNMP trap intake
     "syslog.listener.started": Event(1700, "syslog", I, "Syslog listener started"),
     "syslog.listener.failed": Event(

@@ -316,7 +316,14 @@ async def console_session(host, port, context, folder, job):
             if not opened:
                 # Tell the administrator why (drivers.SSH_FAILURES), not just that.
                 with suppress(Exception):
-                    await ws.send(json.dumps({"error": drivers.ssh_failure(exc)}))
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "error": drivers.ssh_failure(exc),
+                                "kind": drivers.failure_kind(exc),
+                            }
+                        )
+                    )
         finally:
             with suppress(Exception):
                 await ws.send(json.dumps({"closed": True}))
