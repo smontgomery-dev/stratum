@@ -312,6 +312,15 @@ def test_firewall_lines_flow_from_connector_to_dashboard(client, monkeypatch, tm
     lines = [TRAFFIC[name][0] for name in ("pfsense", "opnsense udp")] * 3
     lines += [LEASES["isc dhcpd"][0], DNS["unbound"][0], DNS["dnsmasq blocked"][0]]
     lines += ["<38>sshd[1]: Failed password for root from 203.0.113.9 port 4444 ssh2"]
+    forti = (
+        '<189>devid="FG60F" type="traffic" subtype="forward" srcip=192.0.2.44 '
+        'dstip=198.51.100.80 dstport=443 proto=6 action="close" sentbyte=4000 '
+        'rcvdbyte=900000 service="HTTPS" {}'
+    )
+    lines += [
+        forti.format('app="YouTube" appcat="Video/Audio" hostname="video.example.com"'),
+        forti.format('dstinetsvc="Example-Web"'),
+    ]
     records = [
         {"source": "192.0.2.1", "raw": line, "transport": "udp"} for line in lines
     ]
@@ -327,8 +336,21 @@ def test_firewall_lines_flow_from_connector_to_dashboard(client, monkeypatch, tm
 
     summary = client.get("/firewalls/summary?hours=1").json()
     totals = {t["action"]: t["hits"] for t in summary["totals"]}
-    assert totals == {"block": 3, "allow": 3}
+    assert totals == {"block": 3, "allow": 5}
     assert summary["clients"][0]["address"] == "192.0.2.10"
+    # By volume: the client that moved the most bytes, where to, and with what.
+    assert summary["talkers"][0] == {
+        "address": "192.0.2.44",
+        "hits": 2,
+        "bytes": 1808000,
+        "destinations": 1,
+    }
+    assert summary["top_destinations"][0]["address"] == "198.51.100.80"
+    assert summary["destination_names"] == {"198.51.100.80": "Example-Web"}
+    assert summary["applications"] == [
+        {"name": "HTTPS", "source": "service", "hits": 1, "bytes": 904000},
+        {"name": "YouTube", "source": "app", "hits": 1, "bytes": 904000},
+    ]
     assert summary["ports"][0]["port"] == 53
     assert summary["blocked"][0]["port"] == 443
     assert {d["name"] for d in summary["domains"]} == {"example.com", "ads.example.net"}

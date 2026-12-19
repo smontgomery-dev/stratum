@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.48 · 2026-12-19 · `424a74e342a1`
+
+### Features and improvements
+
+- Network-wide shows an Internet traffic panel from the firewall logs: top talkers, top destinations and top applications over the last 24 hours, by volume. It appears once a firewall at the site has sent traffic logs.
+
 ## 2026.12.19.47 · 2026-12-19 · `1d1ac41e942f`
 
 ### Features and improvements

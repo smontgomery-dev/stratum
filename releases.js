@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.48",
+    "date": "2026-12-19",
+    "id": "424a74e342a1",
+    "features": [
+      "Network-wide shows an Internet traffic panel from the firewall logs: top talkers, top destinations and top applications over the last 24 hours, by volume. It appears once a firewall at the site has sent traffic logs."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.47",
     "date": "2026-12-19",
     "id": "1d1ac41e942f",

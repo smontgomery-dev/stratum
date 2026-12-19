@@ -799,6 +799,7 @@ function render() {
   if (page === 'dashboard') {
     overview();
     activity();
+    firewallView.top($('traffic-top'));
   }
   if(page==='ssids') return loadNetworks();
   drawTable();

@@ -130,11 +130,36 @@ def _action(value) -> str:
     return "allow"
 
 
-def _traffic(action, proto, src, dst, sport=None, dport=None, size=0, rule=None):
+def _label(value, limit=60) -> str | None:
+    """A short printable name from a log field, or None."""
+    value = re.sub(r"[^\x20-\x7e]", "", str(value or "")).strip().strip("\"'")
+    if not value or value.lower() in ("unknown", "none", "n/a", "undefined", "-"):
+        return None
+    return value[:limit]
+
+
+def _traffic(
+    action,
+    proto,
+    src,
+    dst,
+    sport=None,
+    dport=None,
+    size=0,
+    rule=None,
+    app=None,
+    service=None,
+    host=None,
+):
     src, dst = _ip(src), _ip(dst)
     if not src or not dst:
         return None
+    # The application the firewall identified, else the service it matched by port.
+    app, service = _label(app), _label(service)
     return {
+        "app": app or service,
+        "app_source": "app" if app else "service" if service else None,
+        "host": (_qname(host) if "." in str(host or "") else None) or _label(host),
         "kind": "traffic",
         "action": _action(action),
         "proto": _proto(proto),
@@ -327,6 +352,7 @@ def _paloalto(body: str):
             f[25],
             _bytes(f[31]),
             rule=f[11],
+            app=f[14],
         )
     if kind == "THREAT" and len(f) > 32:
         return {
@@ -352,6 +378,9 @@ def _fortigate(kv: dict):
             kv.get("dstport"),
             _bytes(kv.get("sentbyte", 0), kv.get("rcvdbyte", 0)),
             rule=kv.get("policyname") or kv.get("policyid"),
+            app=kv.get("app"),
+            service=kv.get("service"),
+            host=kv.get("hostname") or kv.get("dstinetsvc"),
         )
     if kind == "dns" or sub in ("dns", "dns-query", "dns-response"):
         name = _qname(kv.get("qname"))
@@ -725,6 +754,8 @@ def remove(user, uid):
         for table in (
             "firewall_flows",
             "firewall_dns",
+            "firewall_apps",
+            "firewall_names",
             "firewall_leases",
             "firewall_events",
         ):
@@ -781,6 +812,9 @@ def ingest(c, tenant, site, firewall, records):
     flows: Counter = Counter()
     sizes: Counter = Counter()
     queries: Counter = Counter()
+    apps: Counter = Counter()
+    app_sizes: Counter = Counter()
+    names: dict[str, str] = {}
     leases: dict[str, dict] = {}
     found: list[dict] = []
     counts: Counter = Counter()
@@ -805,6 +839,12 @@ def ingest(c, tenant, site, firewall, records):
             # A teardown only adds the byte count to the connection already counted.
             flows[key] += 0 if parsed.get("teardown") else 1
             sizes[key] += parsed["bytes"]
+            if parsed.get("app") and parsed["action"] == "allow":
+                used = (bucket, parsed["app"], parsed["app_source"])
+                apps[used] += 0 if parsed.get("teardown") else 1
+                app_sizes[used] += parsed["bytes"]
+            if parsed.get("host") and len(names) < 2000:
+                names[parsed["dst"]] = parsed["host"]
         elif kind == "dns":
             if parsed.get("reply"):
                 continue  # Unbound logs the query and the reply: count one
@@ -844,6 +884,39 @@ def ingest(c, tenant, site, firewall, records):
             tenant,
             site,
         )
+    for key, hits in apps.items():
+        bucket, app, source = key
+        _upsert(
+            c,
+            "firewall_apps",
+            {"firewall": firewall, "bucket": bucket, "app": app, "source": source},
+            {"hits": hits, "bytes": app_sizes[key]},
+            tenant,
+            site,
+        )
+    for address, name in names.items():
+        if not run(
+            c,
+            """UPDATE firewall_names SET name=:n,last_seen=:s,firewall=:f
+            WHERE tenant=:t AND site=:site AND address=:a""",
+            n=name,
+            s=t,
+            f=firewall,
+            t=tenant,
+            site=site,
+            a=address,
+        ).rowcount:
+            run(
+                c,
+                """INSERT INTO firewall_names(tenant,site,address,name,firewall,last_seen)
+                VALUES(:t,:site,:a,:n,:f,:s)""",
+                n=name,
+                s=t,
+                f=firewall,
+                t=tenant,
+                site=site,
+                a=address,
+            )
     for key, hits in queries.items():
         bucket, client, name, qtype, blocked = key
         _upsert(
@@ -948,6 +1021,8 @@ def prune(c):
     for table, column in (
         ("firewall_flows", "bucket"),
         ("firewall_dns", "bucket"),
+        ("firewall_apps", "bucket"),
+        ("firewall_names", "last_seen"),
         ("firewall_events", "stamp"),
     ):
         run(c, f"DELETE FROM {table} WHERE {column}<:cut", cut=cut)
@@ -1019,6 +1094,40 @@ def summary(user, site="", hours=24, firewall=""):
             FROM firewall_flows f WHERE {scope} AND f.action='allow' GROUP BY f.dst
             ORDER BY SUM(f.hits) DESC LIMIT :limit"""
         )
+        # By volume, for the Network-wide page. Bytes are 0 where the firewall logs
+        # no session sizes, so connections break the tie.
+        out["talkers"] = rows(
+            f"""SELECT f.src AS address,SUM(f.hits) AS hits,SUM(f.bytes) AS bytes,
+            COUNT(DISTINCT f.dst) AS destinations
+            FROM firewall_flows f WHERE {scope} AND f.action='allow' GROUP BY f.src
+            ORDER BY SUM(f.bytes) DESC,SUM(f.hits) DESC LIMIT :limit"""
+        )
+        out["top_destinations"] = rows(
+            f"""SELECT f.dst AS address,SUM(f.hits) AS hits,SUM(f.bytes) AS bytes,
+            COUNT(DISTINCT f.src) AS clients
+            FROM firewall_flows f WHERE {scope} AND f.action='allow' GROUP BY f.dst
+            ORDER BY SUM(f.bytes) DESC,SUM(f.hits) DESC LIMIT :limit"""
+        )
+        where_a, _ = _where(user, site, "a")
+        out["applications"] = rows(
+            f"""SELECT a.app AS name,MIN(a.source) AS source,SUM(a.hits) AS hits,SUM(a.bytes) AS bytes
+            FROM firewall_apps a WHERE {where_a} AND a.bucket>=:since
+            AND (:fw='' OR a.firewall=:fw) GROUP BY a.app
+            ORDER BY SUM(a.bytes) DESC,SUM(a.hits) DESC LIMIT :limit"""
+        )
+        where_n, _ = _where(user, site, "n")
+        shown = {r["address"] for r in out["destinations"] + out["top_destinations"]}
+        out["destination_names"] = {
+            r.address: r.name
+            for r in run(
+                c,
+                f"SELECT n.address,n.name FROM firewall_names n WHERE {where_n}",
+                **{
+                    k: v for k, v in params.items() if k not in ("since", "fw", "limit")
+                },
+            )
+            if r.address in shown
+        }
         out["ports"] = rows(
             f"""SELECT f.proto,f.dport AS port,SUM(f.hits) AS hits,SUM(f.bytes) AS bytes
             FROM firewall_flows f WHERE {scope} AND f.action='allow' GROUP BY f.proto,f.dport

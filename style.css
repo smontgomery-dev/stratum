@@ -261,6 +261,19 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 }
 .metric:hover:not(:disabled) {background:var(--raised);color:var(--text)}
 .metric:focus-visible {outline-offset:-3px;border-radius:8px}
+#traffic-top {margin-bottom:16px}
+#traffic-top .panel-title small {color:var(--muted);margin:0 auto 0 12px}
+.top-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:8px 34px;padding:6px 20px 18px}
+.top-grid h3 {font-size:13px;margin:8px 0 6px;color:var(--secondary)}
+.top-grid p small {color:var(--muted)}
+.top-list {list-style:none;margin:0;padding:0}
+.top-list li {position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:7px 0 9px;border-bottom:1px solid var(--line)}
+.top-list .top-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.top-list b {grid-row:1/3;grid-column:2;align-self:center;font-variant-numeric:tabular-nums}
+.top-list small {color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-list i {position:absolute;left:0;bottom:-1px;height:2px;border-radius:2px;background:var(--accent);animation:top-grow .5s ease both;transform-origin:left}
+@keyframes top-grow {from {transform:scaleX(0)}}
+@media(prefers-reduced-motion:reduce){.top-list i {animation:none}}
 #wireless-tabs {display:flex;align-self:stretch;margin:-14px auto -14px 0;gap:22px}
 #wireless-tabs:not([hidden])~.records-label {display:none}
 #ssid-note {border-top:1px solid var(--line);padding:12px 20px;color:var(--muted);font-size:12px}
