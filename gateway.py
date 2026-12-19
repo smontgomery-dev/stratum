@@ -12,10 +12,12 @@ import asyncssh
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, WebSocketDisconnect
 
+import console_relay
 import db
+import drivers
 import security
 import tenancy
-from drivers import account, permitted, ssh_algorithms, ssh_connect
+from drivers import account, permitted, ssh_connect
 
 
 def digest(value):
@@ -45,15 +47,17 @@ def device(c, user, uid):
 FOREVER = 4102444800
 
 
+def remote(row):
+    """Polled by a site connector: the connector runs SSH (console_relay.py)."""
+    return bool(row["remote"])
+
+
 def unavailable(row):
     """Why the gateway cannot open this device, in fixed text, or None."""
     if os.getenv("STRATUM_CONSOLE", "on") == "off":
         return "The remote console is turned off on this server."
-    if row["remote"] or row["collector"] != os.getenv("COLLECTOR", "local"):
-        return (
-            "This switch's site is polled by a site connector. The remote console "
-            "only reaches switches the Stratum server polls itself."
-        )
+    if not remote(row) and row["collector"] != os.getenv("COLLECTOR", "local"):
+        return "This switch is polled by another Stratum server."
     if not permitted(row["address"]):
         return "The switch address is outside this server's management networks."
     return None
@@ -62,7 +66,7 @@ def unavailable(row):
 def file_grant(user, row):
     """An operator grant from STRATUM_CONSOLE_GRANTS (docs/routing.md)."""
     path = os.getenv("STRATUM_CONSOLE_GRANTS")
-    if not path:
+    if not path or remote(row):
         return None
     try:
         entries = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -117,6 +121,7 @@ def stored_grant(c, user, row):
         "username": account(username)[0],
         "password": password,
         "host_key": found["host_key"],
+        "via": "connector" if remote(row) else "server",
     }
 
 
@@ -132,23 +137,8 @@ def grant(user, row, c=None):
     return stored_grant(c, user, row)
 
 
-async def host_key(address, port=22):
-    """The SSH host key the gateway will be offered, read without logging in."""
-    policy = ssh_algorithms()
-    options = {
-        k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
-    }
-    key = await asyncio.wait_for(
-        asyncssh.get_server_host_key(address, port, config=None, **options), 15
-    )
-    if key is None:
-        raise asyncssh.Error(0, "no host key")
-    return key
-
-
-def known_hosts_line(address, key):
-    kind, blob = key.export_public_key("openssh").decode().split()[:2]
-    return f"{address} {kind} {blob}"
+host_key = drivers.host_key
+known_hosts_line = drivers.known_hosts_line
 
 
 def known_hosts(entry):
@@ -333,6 +323,42 @@ async def pump(ws, proc, uid, key, cookie):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+async def relayed(ws, uid, key, cookie, entry):
+    """A switch at a connector site: the site's connector runs SSH, this relays."""
+    with db.engine.begin() as c:
+        rid, _ = console_relay.request(
+            c,
+            entry["tenant"],
+            entry["site"],
+            "session",
+            {
+                "address": entry["address"],
+                "username": entry["username"],
+                "password": entry["password"],
+                "host_key": entry["host_key"],
+            },
+        )
+    future = console_relay.expect(rid)
+    try:
+        link, finished = await asyncio.wait_for(future, console_relay.LIFETIME)
+    except TimeoutError:
+        await ws.send_json({"error": "The site connector did not answer."})
+        return
+    finally:
+        console_relay.forget(rid)
+    try:
+        frame = json.loads(await asyncio.wait_for(link.recv(), 20))
+        if not isinstance(frame, dict) or not frame.get("ready"):
+            raise PermissionError()
+        await asyncio.to_thread(authorize, uid, key, cookie)
+        await ws.send_json({"ready": True})
+        await pump(ws, console_relay.RemoteProcess(link), uid, key, cookie)
+    except Exception:  # noqa: BLE001 - a closed site link ends the session quietly
+        pass
+    finally:
+        finished.set()
+
+
 async def terminal(ws, uid):
     if not trusted_origin(ws) or not ws.cookies.get("session"):
         await ws.close(code=1008)
@@ -348,6 +374,9 @@ async def terminal(ws, uid):
         key = digest(msg["ticket"])
         entry = await asyncio.to_thread(authorize, uid, key, cookie, True)
         claimed = True
+        if entry.get("via") == "connector":
+            await relayed(ws, uid, key, cookie, entry)
+            return
         async with (
             ssh_connect(
                 entry["address"],

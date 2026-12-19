@@ -29,6 +29,7 @@ import connection_checks
 import connector_address
 import connector_updates
 import connectors
+import console_relay
 import device_pages
 import discovery_scans
 import drivers
@@ -1079,29 +1080,54 @@ def console_access(uid: str, user: ScopedUser):
         }
 
 
-async def console_host_key(c, user, uid):
-    row = gateway.device(c, user, uid)
+async def console_host_key(user, uid):
+    """The switch's SSH host key: (row, known_hosts line, fingerprint, algorithm).
+
+    Read directly, or by the site's connector when a connector polls the switch.
+    """
+    with engine.connect() as c:
+        row = gateway.device(c, user, uid)
     reason = gateway.unavailable(row)
     if reason:
         raise HTTPException(409, reason)
-    try:
-        return row, await gateway.host_key(row["address"])
-    except (OSError, TimeoutError, gateway.asyncssh.Error):
-        raise HTTPException(
-            502, "Could not read the switch's SSH key. Check that SSH is enabled."
-        ) from None
+    unreadable = "Could not read the switch's SSH key. Check that SSH is enabled."
+    if gateway.remote(row):
+        with engine.begin() as c:
+            rid, _ = console_relay.request(
+                c, user["tenant"], row["site"], "key", {"address": row["address"]}
+            )
+        answer = await console_relay.wait_result(rid)
+        if not answer:
+            raise HTTPException(
+                504,
+                "The site connector did not answer. Check that it is connected and up to date.",
+            )
+        try:
+            host, kind, blob = answer["key"].split()
+            if host != row["address"]:
+                raise ValueError()
+            key = gateway.asyncssh.import_public_key(f"{kind} {blob}")
+        except (KeyError, ValueError, TypeError, AttributeError, gateway.asyncssh.KeyImportError):
+            raise HTTPException(502, unreadable) from None
+    else:
+        try:
+            key = await gateway.host_key(row["address"])
+        except (OSError, TimeoutError, gateway.asyncssh.Error):
+            raise HTTPException(502, unreadable) from None
+    return (
+        row,
+        gateway.known_hosts_line(row["address"], key),
+        key.get_fingerprint("sha256"),
+        key.get_algorithm(),
+    )
 
 
 @app.post("/devices/{uid}/console-setup/key")
 async def console_setup_key(uid: str, user: ScopedUser):
     """Read the device's SSH host key (no login) for the administrator to confirm."""
     access.require_admin(user)
-    with engine.connect() as c:
-        _, key = await console_host_key(c, user, uid)
-    return {
-        "fingerprint": key.get_fingerprint("sha256"),
-        "algorithm": key.get_algorithm(),
-    }
+    _, _, fingerprint, algorithm = await console_host_key(user, uid)
+    return {"fingerprint": fingerprint, "algorithm": algorithm}
 
 
 class ConsoleSetup(BaseModel):
@@ -1116,9 +1142,8 @@ class ConsoleSetup(BaseModel):
 async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
     """Trust the confirmed SSH host key and store the console login."""
     access.require_admin(user)
-    with engine.connect() as c:
-        row, key = await console_host_key(c, user, uid)
-    if key.get_fingerprint("sha256") != data.fingerprint:
+    row, line, fingerprint, _ = await console_host_key(user, uid)
+    if fingerprint != data.fingerprint:
         raise HTTPException(
             409, "The switch now presents a different SSH key. Read it again."
         )
@@ -1140,7 +1165,7 @@ async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
             """INSERT INTO console_access(device,host_key,secret,access,actor,stamp)
             VALUES(:i,:k,:s,:a,:actor,:t)""",
             i=uid,
-            k=gateway.known_hosts_line(row["address"], key),
+            k=line,
             s=secret,
             a=data.access,
             actor=user["name"],
@@ -1198,6 +1223,27 @@ class TunnelLink:
 
     async def close(self, code=1000, reason=""):
         await self.ws.close(code, reason)
+
+
+# Connector console streams that arrive through the tunnel are relayed in this process.
+console_relay.LOCAL = True
+
+
+@app.websocket("/stratum/console-relay/{rid}")
+async def console_relay_from_hub(ws: WebSocket, rid: str):
+    """A direct hub forwards a site connector's console stream here (console_relay.py)."""
+    token = ws.headers.get("x-stratum-relay", "")
+    try:
+        with engine.begin() as c:
+            console_relay.verify(c, rid, token)
+    except PermissionError:
+        await ws.close(1008)
+        return
+    await ws.accept()
+    try:
+        await console_relay.arrive(rid, TunnelLink(ws))
+    except PermissionError:
+        await ws.close(1008)
 
 
 @app.websocket("/stratum/connector/v1")

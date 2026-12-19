@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.15",
+    "date": "2026-12-19",
+    "id": "1a09beaeb6c7",
+    "features": [
+      "The Terminal works for switches at sites polled by a site connector: the connector runs SSH and Stratum relays the session."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.14",
     "date": "2026-12-19",
     "id": "4b0f5c415360",

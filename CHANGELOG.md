@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.15 · 2026-12-19 · `1a09beaeb6c7`
+
+### Features and improvements
+
+- The Terminal works for switches at sites polled by a site connector: the connector runs SSH and Stratum relays the session.
+
 ## 2026.12.19.14 · 2026-12-19 · `4b0f5c415360`
 
 ### Features and improvements
