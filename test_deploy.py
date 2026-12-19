@@ -635,6 +635,10 @@ case "$*" in
   "info -f"*) ;;
   info) ;;
   "compose ps --services --status running") printf 'api\\nworker\\n' ;;
+  "compose port api 8000") echo "$(sed -n 's/^STRATUM_LISTEN=//p' "$DOCKER_LOG.listener"):8000" ;;
+  "compose up -d --no-deps"*)
+    [ -n "${FAKE_BIND_FAIL:-}" ] && [ "${STRATUM_LISTEN:-}" = 0.0.0.0 ] && exit 1
+    echo "STRATUM_LISTEN=${STRATUM_LISTEN:-127.0.0.1}" > "$DOCKER_LOG.listener" ;;
   "compose ps -q") echo cid1 ;;
   "compose ps -q api") echo cid1 ;;
   "compose ps --format"*) [ -n "${FAKE_OWN_PORT:-}" ] && echo "127.0.0.1:${FAKE_OWN_PORT}->8000/tcp" ;;
@@ -733,6 +737,40 @@ def ctl(tmp_path):
         "git": lambda *a: git(repo, *a),
         "bin": bin_dir,
     }
+
+
+def test_console_binding_can_be_changed_and_reverted(ctl):
+    before = settings(ctl["repo"])
+    for mode, address in [("all", "0.0.0.0"), ("local", "127.0.0.1")]:
+        result = ctl["run"]("set-listen", mode)
+        assert result.returncode == 0, result.stderr
+        assert settings(ctl["repo"]) == {**before, "STRATUM_LISTEN": address}
+        assert f"{address}:8000" in result.stdout
+    calls = ctl["log"].read_text().splitlines()
+    assert (
+        calls.count("compose up -d --no-deps --no-build --wait --wait-timeout 120 api")
+        == 2
+    )
+
+
+def test_console_binding_failure_keeps_previous_settings(ctl):
+    before = (ctl["repo"] / ".env").read_bytes()
+    failed = ctl["run"]("set-listen", "all", FAKE_BIND_FAIL="1")
+    assert failed.returncode and "Restored" in failed.stderr
+    assert (ctl["repo"] / ".env").read_bytes() == before
+    assert ctl["log"].read_text().count("compose up -d --no-deps") == 2
+
+
+def test_console_binding_does_not_override_managed_endpoints(ctl):
+    for mode, extra in [
+        ("unknown", {}),
+        ("all", {"COMPOSE_FILE": "compose.redundant.yaml"}),
+        ("all", {"COMPOSE_PROFILES": "tunnel"}),
+        ("all", {"STRATUM_PUBLIC_URL": "https://example.invalid"}),
+        ("all", {"STRATUM_LISTEN": "192.0.2.1"}),
+    ]:
+        assert ctl["run"]("set-listen", mode, **extra).returncode != 0
+    assert not ctl["log"].exists()
 
 
 def test_doctor_passes_warns_and_fails(ctl):

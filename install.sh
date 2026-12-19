@@ -488,10 +488,14 @@ if [ -n "$public" ] && grep -q '^COMPOSE_PROFILES=.*tunnel' .env; then
     say "Open $public and sign in. Accounts set up two-step sign-in (an authenticator app) first."
     say "Remote sites: copy the install command from Sites > Connectors. They connect to $public too."
     say "Cloudflare: the tunnel's public hostname must point to http://api:8000 (see docs/cloudflare-tunnel.md)."
+elif grep -Fxq 'STRATUM_LISTEN=0.0.0.0' .env; then
+    port=$(sed -n 's/^STRATUM_PORT=//p' .env | tail -n 1)
+    say "Open http://$(hostname):${port:-8000} or use the server IP. HTTP is unencrypted."
 else
     say "Open http://127.0.0.1:${STRATUM_PORT:-8000} on this machine and sign in."
     login=${SUDO_USER:-$(id -un)}
     say "From another computer, tunnel first: ssh -N -L 8000:127.0.0.1:${STRATUM_PORT:-8000} $login@$(hostname)"
+    say "Trusted lab network only: cd $DIR && sudo ./stratumctl set-listen all"
     say "Before wider access, use --tunnel HOSTNAME (Cloudflare Tunnel) or a TLS reverse proxy (see README)."
 fi
 if grep -q '^CONNECTOR_HOST=.' .env && ! grep -q '^CONNECTOR_TUNNEL=1' .env; then

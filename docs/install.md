@@ -10,7 +10,23 @@ sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates 
 
 Use a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) limited to **smontgomery-dev/stratum → Contents → Read-only** at the hidden GitHub password prompt. Leave the network list blank to explore without polling. Set the first administrator password when prompted.
 
-The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. Only the loopback console is published. See [lab access and recovery](#lab-access-and-recovery) for SSH, resource limits and restart checks.
+The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. The default listener is loopback. See [lab access and recovery](#lab-access-and-recovery) for SSH, resource limits and restart checks.
+
+### Update an installed lab and allow remote access
+
+For a standalone or lab server on a trusted network, run this on the Ubuntu host. The upgrade fetches the configured branch, takes a backup, rebuilds and checks health before the last step publishes the console.
+
+```sh
+cd /opt/stratum && sudo ./stratumctl upgrade && sudo ./stratumctl set-listen all
+```
+
+Open `http://SERVER-IP:8000` from another computer. The final step briefly recreates the API and saves the binding in `.env`. To return to localhost, run `cd /opt/stratum && sudo ./stratumctl set-listen local`.
+
+**Network exposure** — `all` listens on every IPv4 interface. HTTP traffic, including passwords and session cookies, is unencrypted. Restrict access upstream. [Docker port publishing can bypass UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw). Use the HTTPS tunnel or a TLS proxy for internet access.
+
+If GitHub asks for credentials, use your GitHub username and a read-only token at the password prompt. A failed upgrade stops the command before it can change the listener. Do not run `git pull` first. For an already updated server, run `sudo ./stratumctl set-listen all` in the installation folder. If binding fails the CLI attempts to restore the previous listener. Existing TLS or tunnel deployments should keep their configured endpoint.
+
+Check the result with `sudo docker compose port api 8000` from the installation folder. Expect `0.0.0.0:8000` unless you previously selected a custom host port. Use the actual server address in the browser. This setting is independent of the connector service and `MANAGEMENT_CIDRS`.
 
 ### Standard installation
 
@@ -96,7 +112,7 @@ It installs Git and Docker Desktop with winget if they are missing, and starts D
 
 `.env` holds a random 48-character database password and `STRATUM_KEY`, the key that encrypts stored device credentials. Nothing secret is printed. **Back up `.env` together with the database.** Without the key, every device password must be entered again.
 
-The console listens only on the host's loopback address. From another computer, use an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 user@host`). For shared access, put Stratum behind a TLS reverse proxy, set `LOCAL_HTTP=0` and, if the proxy runs elsewhere, `STRATUM_LISTEN` to the address it reaches. Then run `docker compose up -d`.
+The console defaults to the host's loopback address. From another computer, use an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 user@host`). For shared access, put Stratum behind a TLS reverse proxy, set `LOCAL_HTTP=0` and, if the proxy runs elsewhere, `STRATUM_LISTEN` to the address it reaches. Then run `docker compose up -d`.
 
 Run the installer again at any time. It keeps `.env` and the data and restarts the services. Database options are ignored once `.env` exists.
 

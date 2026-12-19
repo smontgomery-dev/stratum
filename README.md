@@ -136,7 +136,19 @@ sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates 
 
 Use a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) limited to **smontgomery-dev/stratum → Contents → Read-only** at the hidden GitHub password prompt. Leave the network list blank to explore without polling. Set the first administrator password when prompted.
 
-The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. Only the loopback console is published. See [lab access and recovery](docs/install.md#lab-access-and-recovery) for SSH, resource limits and restart checks.
+The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. The default listener is loopback. See [lab access and recovery](docs/install.md#lab-access-and-recovery) for SSH, resource limits and restart checks.
+
+### Update an installed lab and allow remote access
+
+For a standalone or lab server on a trusted network, run this on the Ubuntu host. The upgrade fetches the configured branch, takes a backup, rebuilds and checks health before the last step publishes the console.
+
+```sh
+cd /opt/stratum && sudo ./stratumctl upgrade && sudo ./stratumctl set-listen all
+```
+
+Open `http://SERVER-IP:8000` from another computer. The final step briefly recreates the API and saves the binding in `.env`. To return to localhost, run `cd /opt/stratum && sudo ./stratumctl set-listen local`.
+
+**Network exposure** — `all` listens on every IPv4 interface. HTTP traffic, including passwords and session cookies, is unencrypted. Restrict access upstream. [Docker port publishing can bypass UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw). Use the HTTPS tunnel or a TLS proxy for internet access.
 
 ### Standard installation
 

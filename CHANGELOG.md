@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.1 · 2026-12-19 · `03f61aec6063`
+
+### Features and improvements
+
+- Allow network access to an installed console after an upgrade and switch back to localhost without reinstalling.
+
 ## 2026.12.18.9 · 2026-12-18 · `ba880fb135f1`
 
 ### Features and improvements

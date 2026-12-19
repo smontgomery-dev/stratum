@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.1",
+    "date": "2026-12-19",
+    "id": "03f61aec6063",
+    "features": [
+      "Allow network access to an installed console after an upgrade and switch back to localhost without reinstalling."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.18.9",
     "date": "2026-12-18",
     "id": "ba880fb135f1",

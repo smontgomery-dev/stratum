@@ -56,6 +56,7 @@ Usage: ./stratumctl COMMAND
   move-database          Copy all data to an external PostgreSQL database and switch to it
   set-profile NAME on|off
                          Turn an optional service on or off: updater, connectors, backup
+  set-listen all|local   Publish the console on all IPv4 interfaces or loopback only
   set-hub ADDRESS        Let remote sites connect on TCP 443 at this DNS name or IP
   set-tunnel HOSTNAME [--no-start]
                          Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
@@ -108,6 +109,45 @@ set_profile() {
         docker compose stop "$service" >/dev/null 2>&1 || true
         env_set COMPOSE_PROFILES "$current"
         fail "Could not start $service, so $name stays off (COMPOSE_PROFILES=$current). See the output above"
+    fi
+}
+
+# Stage the new binding through Compose before persisting it. On failure
+# Compose reads the original .env again, including any custom bind address.
+start_console() {
+    docker compose up -d --no-deps --no-build --wait --wait-timeout 120 api
+}
+set_listen() {
+    [ "$#" -eq 1 ] || fail "Use ./stratumctl set-listen all|local"
+    case $1 in
+        all) address=0.0.0.0 ;;
+        local) address=127.0.0.1 ;;
+        *) fail "Use ./stratumctl set-listen all|local" ;;
+    esac
+    [ -f .env ] || fail "Install Stratum first"
+    case $(compose_files) in
+        ''|compose.yaml|compose.yaml:compose.lab.yaml) ;;
+        *) fail "This command only supports standalone and lab installations" ;;
+    esac
+    [ -z "${STRATUM_LISTEN+x}" ] || fail "Unset STRATUM_LISTEN in the shell first"
+    if [ "$1" = all ]; then
+        if has_profile tunnel || [ -n "$(setting STRATUM_PUBLIC_URL)" ]; then
+            fail "A public URL or tunnel is configured. Keep console access behind that endpoint"
+        fi
+        say "All IPv4 interfaces will accept unencrypted HTTP. Use only on a trusted network."
+    fi
+    port=$(setting STRATUM_PORT)
+    port=${port:-8000}
+    if STRATUM_LISTEN="$address" start_console &&
+        [ "$(docker compose port api 8000)" = "$address:$port" ] &&
+        env_set STRATUM_LISTEN "$address"; then
+        say "Console listening on $address:$port"
+        if [ "$1" = all ]; then
+            say "Open http://$(hostname):$port or use the server IP. To revert, run sudo ./stratumctl set-listen local"
+        fi
+    else
+        start_console || fail "Could not restore the previous listener. Check docker compose ps"
+        fail "Could not apply the listener. Restored the previous settings"
     fi
 }
 
@@ -1121,6 +1161,7 @@ case ${1:-help} in
     status) status ;;
     move-database) move_database ;;
     set-profile) shift; set_profile "$@" ;;
+    set-listen) shift; set_listen "$@" ;;
     set-hub) shift; set_hub "$@" ;;
     set-tunnel) shift; set_tunnel "$@" ;;
     tunnel) case ${2:-} in off) tunnel_off ;; check) tunnel_check ;; *) fail "Use: ./stratumctl tunnel off" ;; esac ;;

@@ -31,7 +31,7 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
-Installer handoff — [7a01984 passed all 13 checks](https://github.com/smontgomery-dev/stratum/actions/runs/50197703302). The 4 GB lab preset on PR #4 adds a clean Ubuntu VM boot, install and reboot in tests/ubuntu_lab.sh. Check the latest ubuntu-lab job. Standard Ubuntu and lab commands in README.md and docs/install.md must match. Keep codex/one-command available until promotion. No newer Claude deployment work was on origin at pickup.
+Installer handoff — [ad473a1 passed all 14 jobs](https://github.com/smontgomery-dev/stratum/actions/runs/50411813790). For PR #4, tests/ubuntu_lab.sh now installs the parent, upgrades to the tip and checks opt-in external access before and after reboot, then loopback restoration. Use the [upgrade command](../install.md#update-an-installed-lab-and-allow-remote-access). Keep the README and install guide commands in sync.
 
 1. **Merge up.** PRs #1 → #2 → #3 are a linear stack with no conflicts, then `codex/one-command` on top. Until they merge, branch new deployment work from `codex/one-command`.
    PR #1 merges `claude/agent-handoff-tidy` (it contains `claude/deployment-hardening`) into `codex/release-candidate`; it fast-forwards today. After it merges, every new branch starts from `codex/release-candidate`. Run the full checks below on that tip and ask Sam before merging to `main` and tagging. If `codex/release-candidate` moved first, expect conflicts only in the generated `CHANGELOG.md` and `releases.js`; regenerate with the hook and run `python release_notes.py --check`.
