@@ -186,22 +186,22 @@ const firewallView = (() => {
     const names = d.clients_named || {}, places = d.destination_names || {};
     const sized = [...d.talkers, ...d.top_destinations].some(r => r.bytes > 0);
     const value = r => sized ? bytes(r.bytes) : number(r.hits);
-    const list = (rows, label, sub) => {
+    const list = (rows, label, sub, art) => {
       if (!rows.length) return '';
       const most = Math.max(1, ...rows.map(r => sized ? r.bytes : r.hits));
-      return `<ol class="top-list">${rows.slice(0, 8).map(r => `<li><span class="top-name">${label(r)}</span><small>${sub(r)}</small>
+      return `<ol class="top-list">${rows.slice(0, 8).map(r => `<li>${art(r)}<span class="top-name">${label(r)}</span><small>${sub(r)}</small>
         <b>${value(r)}</b><i style="width:${Math.max(2, Math.round(100*(sized ? r.bytes : r.hits)/most))}%"></i></li>`).join('')}</ol>`;
     };
     const named = d.applications.some(a => a.source === 'app');
-    const apps = d.applications.length ? list(d.applications, a => esc(a.name), a => `${number(a.hits)} sessions`) +
+    const apps = d.applications.length ? list(d.applications, a => esc(a.name), a => `${number(a.hits)} sessions`, a => appIcons.app(a.name)) +
         (named ? '' : '<p><small>Named by service and port. For real application names, turn on Application Control on the firewall policy.</small></p>')
       : '<p><small>The firewall logs do not name applications yet. On a FortiGate, add an Application Control profile to the policy and log all sessions.</small></p>';
     box.hidden = false;
     box.innerHTML = `<div class="panel-title"><h2>Internet traffic</h2><small>From firewall logs, last 24 hours${sized ? '' : ', by connections'}</small>
         <button id="top-more">Firewall logs</button></div>
       <div class="top-grid">
-        <div><h3>Top talkers</h3>${list(d.talkers, r => names[r.address] ? esc(names[r.address]) : `<code>${esc(r.address)}</code>`, r => `${names[r.address] ? esc(r.address)+' · ' : ''}${number(r.destinations)} destinations`)}</div>
-        <div><h3>Top destinations</h3>${list(d.top_destinations, r => places[r.address] ? esc(places[r.address]) : `<code>${esc(r.address)}</code>`, r => `${places[r.address] ? esc(r.address)+' · ' : ''}${number(r.clients)} ${r.clients === 1 ? 'client' : 'clients'}`)}</div>
+        <div><h3>Top talkers</h3>${list(d.talkers, r => names[r.address] ? esc(names[r.address]) : `<code>${esc(r.address)}</code>`, r => `${names[r.address] ? esc(r.address)+' · ' : ''}${number(r.destinations)} destinations`, () => appIcons.device())}</div>
+        <div><h3>Top destinations</h3>${list(d.top_destinations, r => places[r.address] ? esc(places[r.address]) : `<code>${esc(r.address)}</code>`, r => `${places[r.address] ? esc(r.address)+' · ' : ''}${number(r.clients)} ${r.clients === 1 ? 'client' : 'clients'}`, r => appIcons.host(places[r.address]))}</div>
         <div><h3>Top applications</h3>${apps}</div>
       </div>`;
     box.querySelector('#top-more').onclick = () => navigate('firewall');

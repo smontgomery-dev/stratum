@@ -259,6 +259,11 @@ def cves_script():
     return FileResponse(ASSETS / "cves.js", media_type="application/javascript")
 
 
+@app.get("/app_icons.js", include_in_schema=False)
+def app_icons_script():
+    return FileResponse(ASSETS / "app_icons.js", media_type="application/javascript")
+
+
 @app.get("/wireless_view.js", include_in_schema=False)
 def wireless_view_script():
     return FileResponse(

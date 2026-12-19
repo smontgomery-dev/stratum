@@ -214,6 +214,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./cves.js",
         "./suspicious.js",
         "./wireless_view.js",
+        "./app_icons.js",
         "./offboard.js",
         "./vendor/xterm.js",
         "./vendor/addon-fit.js",

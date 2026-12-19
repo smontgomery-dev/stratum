@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.51",
+    "date": "2026-12-19",
+    "id": "d0006a761cb0",
+    "features": [
+      "The Internet traffic panel on Network-wide shows a picture beside every application, destination and talker. About 90 known products (Claude, ChatGPT, Plex, OpenVPN, ScreenConnect, Microsoft 365 and more) get a tile in their own colour; protocols such as HTTPS, QUIC and DNS and anything unknown get a picture for their category. The icons are built in, so nothing about your traffic is sent anywhere to look one up."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.50",
     "date": "2026-12-19",
     "id": "d446b9cb0ac1",
