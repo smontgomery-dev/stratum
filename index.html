@@ -193,7 +193,7 @@
           <p id="updated" role="status"></p>
           <div class="actions">
             <button id="reload" aria-label="Refresh console" title="Refresh console"><i data-icon="sync"></i></button>
-            <button id="add" class="primary admin"><i data-icon="plus"></i>Add switch</button>
+            <button id="add" class="primary admin"><i data-icon="plus"></i>Add device</button>
             <button id="create" class="primary" hidden></button>
           </div>
         </div>
@@ -248,7 +248,7 @@
           <div class="intro">
             <h2 id="start-title">Connect your first device</h2>
             <p id="start-text">Monitor switches and wireless controllers by site.</p>
-            <button class="primary" id="first"><i data-icon="plus"></i>Add switch</button>
+            <button class="primary" id="first"><i data-icon="plus"></i>Add device</button>
           </div>
           <div id="checklist">
             <article><i data-icon="pin"></i><h2>Management network</h2>
@@ -319,18 +319,23 @@
   <dialog id="modal" aria-labelledby="enroll-title">
     <form id="enroll" method="post" action="./devices" novalidate>
       <div class="dialog-head">
-        <h2 id="enroll-title">Add switch</h2>
+        <h2 id="enroll-title">Add device</h2>
         <button type="button" class="icon" aria-label="Close enrollment" data-close><i data-icon="close"></i></button>
       </div>
       <div id="enroll-meta"><i data-icon="building"></i><span id="enroll-org"></span></div>
       <ol id="enroll-steps" aria-label="Enrollment progress">
-        <li><span>1</span>Platform</li><li><span>2</span>Connection</li><li><span>3</span>Review</li>
+        <li><span>1</span>Device</li><li><span>2</span>Connection</li><li><span>3</span>Review</li>
       </ol>
       <div id="enroll-success" role="status" hidden></div>
       <input id="platform" name="platform" type="hidden">
       <section id="enroll-choice">
-        <h3>Vendor or network OS</h3>
-        <div id="enroll-vendors" role="group" aria-label="Vendor or network OS">
+        <h3>What are you adding?</h3>
+        <div id="enroll-kinds" role="group" aria-label="Device type">
+          <button type="button" data-kind="switch"><i data-icon="switch"></i><span><b>Switch</b><small>Ports, VLANs, clients and routing</small></span></button>
+          <button type="button" data-kind="controller"><i data-icon="wifi"></i><span><b>Wireless controller</b><small>Access points, SSIDs and wireless clients</small></span></button>
+        </div>
+        <h3>Vendor</h3>
+        <div id="enroll-vendors" role="group" aria-label="Vendor">
           <button type="button" data-vendor="cisco">Cisco</button>
           <button type="button" data-vendor="arista">Arista</button>
           <button type="button" data-vendor="dell">Dell</button>
@@ -339,14 +344,13 @@
           <button type="button" data-vendor="sonic">SONiC</button>
           <button type="button" data-vendor="ubiquiti">Ubiquiti</button>
         </div>
-        <h3>Switch platform</h3>
-        <div id="enroll-profiles" role="group" aria-label="Switch platform"></div>
+        <h3>Platform</h3>
+        <div id="enroll-profiles" role="group" aria-label="Platform"></div>
       </section>
       <section id="enroll-connection" hidden>
-        <label hidden id="controller-type-field">Controller platform<select id="controller-type"><option value="c9800">Cisco Catalyst 9800</option><option value="unifi">Ubiquiti UniFi Network</option><option value="aos8">Aruba Mobility · ArubaOS 8</option></select></label>
         <div id="enroll-profile"></div>
         <div class="pair">
-          <label><span id="enroll-name">Switch name</span>
+          <label><span id="enroll-name">Device name</span>
             <input name="name" maxlength="64" required autocapitalize="none" spellcheck="false" placeholder="core-sw-01" autocomplete="off">
           </label>
           <label>Management IPv4

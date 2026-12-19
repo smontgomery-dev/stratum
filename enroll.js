@@ -1,6 +1,7 @@
 'use strict';
 
-// The platform key is also the poller's driver key. The controller has a separate entry point.
+// One wizard for every device: choose what it is, its vendor and platform, then the
+// connection. The platform key is also the poller's driver key.
 const enroll = (() => {
   const profiles={
     nxos:{vendor:'cisco',name:'Cisco Nexus',os:'NX-OS',protocol:'NX-API',example:'dc1-leaf-01',
@@ -21,13 +22,13 @@ const enroll = (() => {
       requirement:'Enable the REST API on the management VRF with https-server vrf mgmt. Keep the default read-only access mode and use an operator account.'},
     aoss:{vendor:'aruba',name:'HPE Aruba Networking',os:'AOS-S (ProCurve)',protocol:'REST API',example:'access-ps-01',
       requirement:'Enable web-management ssl and rest-interface. An operator account reads status, ports, LLDP and MACs. ARP and config backups need a manager account.'},
-    unifi:{vendor:'ubiquiti',name:'Ubiquiti UniFi',os:'UniFi Network',protocol:'Network API',example:'lake-house',
+    unifi:{vendor:'ubiquiti',kind:'both',name:'Ubiquiti UniFi',os:'UniFi Network',protocol:'Network API',example:'lake-house',
       requirement:'Use the UniFi OS console\'s management IP (UniFi Network 9.0 or later; 10.0 or later for SSIDs, WAN names and backups). '+
         'Create an API key in UniFi Network under Settings, Control Plane, Integrations. Enter the UniFi site name, default for a single-site console, or all. '+
         'Test connection shows the console certificate to confirm. Stratum reads, and only restarts or power-cycles PoE from approved plans when device writes are on.'},
-    aos8:{name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
+    aos8:{vendor:'aruba',kind:'controller',name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
       requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
-    c9800:{name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
+    c9800:{vendor:'cisco',kind:'controller',name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, WLAN configuration, AP and client statistics.'}
   };
   const dialog=$('modal'),wizard=$('enroll'),fields=wizard.elements;
@@ -35,8 +36,12 @@ const enroll = (() => {
   const e=escapeText;
   const platform=()=>$('platform').value;
   const profile=()=>profiles[platform()];
-  const controller=()=>!$('controller-type-field').hidden;
-  $('controller-type').onchange=()=>selectPlatform($('controller-type').value);
+  // What is being added: a switch or a wireless controller. A UniFi console is both.
+  let kind='switch';
+  const fits=p=>p.kind==='both'||(p.kind||'switch')===kind;
+  // Dedicated wireless controllers: no Test connection, and they open under Wireless.
+  const controller=()=>profile()?.kind==='controller';
+  const noun=()=>controller()?'controller':unifi()?'console':'switch';
   // A UniFi console is read with an API key and a UniFi site name.
   const unifi=()=>platform()==='unifi';
   const portOf=(id,p)=>id==='ios'?22:p.port||443;
@@ -76,7 +81,7 @@ const enroll = (() => {
     $('test-result').replaceChildren();
     $('test-result').hidden=true;
     $('enroll-back').disabled=$('save').disabled=busy;
-    checkState('',demo?'Preview a simulated switch':'Check access before adding');
+    checkState('',demo?'Preview a simulated device':'Check access before adding');
   }
   function showTest(result) {
     const box=$('test-result');
@@ -153,10 +158,17 @@ const enroll = (() => {
     }
     $('platform').value=key;
     const item=profile();
+    if (!fits(item)) kind=item.kind||'switch';
+    for (const b of $('enroll-kinds').querySelectorAll('button')) {
+      b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
+      // The offline demo simulates switches only.
+      b.hidden=demo && b.dataset.kind==='controller';
+    }
     for (const b of $('enroll-vendors').querySelectorAll('button')) {
       b.setAttribute('aria-pressed',String(b.dataset.vendor===item.vendor));
+      b.hidden=!Object.values(profiles).some(p=>p.vendor===b.dataset.vendor && fits(p));
     }
-    const options=Object.entries(profiles).filter(([,p])=>p.vendor && p.vendor===item.vendor);
+    const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p));
     $('enroll-profiles').innerHTML=options.map(([id,p])=>
       `<button type="button" aria-pressed="${id===key}" data-profile="${id}">
         <span class="enroll-radio"></span><span>${e(p.name)} <b>${e(p.os)}</b></span>
@@ -169,32 +181,32 @@ const enroll = (() => {
     fields.username.placeholder=unifi()?'default':'Monitoring account';
     if (unifi() && !fields.username.value) fields.username.value='default';
     $('enroll-name').textContent=controller()?'Controller name':unifi()?'Console name':'Switch name';
+    fields.name.setAttribute('aria-label',$('enroll-name').textContent);
     $('enroll-profile').innerHTML=icon(controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
     message('enroll-error');
   }
   function review() {
-    const rows=[[unifi()?'Console':'Switch',fields.name.value],['Management IP',fields.address.value],
+    const rows=[[controller()?'Controller':unifi()?'Console':'Switch',fields.name.value],['Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push([unifi()?'UniFi site':'Read-only account',fields.username.value]);
     if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
-    else if (!demo && $('unifi-pin').value) rows.push(['Switch certificate',$('unifi-pin').value]);
+    else if (!demo && $('unifi-pin').value) rows.push(['Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
-    $('enroll-result').textContent=demo?'This simulated switch will be available until the page reloads.':
-      'Stratum will save the switch and queue its first read-only poll. Remote console access requires a separate grant.';
+    $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
+      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(controller()?' It appears under Wireless with its access points and SSIDs.':unifi()?'':' Administrators can open its remote console from the device page.');
   }
   function show(next,focus=true) {
     step=next;
     mask();
     message('enroll-error');
     message('enroll-success');
-    $('enroll-steps').hidden=controller();
     $('enroll-choice').hidden=step!==0;
     $('enroll-connection').hidden=step!==1;
     $('enroll-review').hidden=step!==2;
-    $('enroll-back').hidden=controller()||step===0;
-    $('enroll-title').textContent=controller()?'Add wireless controller':unifi()?'Add UniFi console':'Add switch';
+    $('enroll-back').hidden=step===0;
+    $('enroll-title').textContent=step===0?'Add device':controller()?'Add wireless controller':unifi()?'Add UniFi console':'Add switch';
     $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
     $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
       if (i===step) li.setAttribute('aria-current','step');
@@ -202,16 +214,16 @@ const enroll = (() => {
       li.classList.toggle('done',i<step);
       li.firstElementChild.innerHTML=i<step?icon('check'):String(i+1);
     });
-    $('save').innerHTML=controller()?'Save and poll':step===2?(demo?(unifi()?'Add simulated console':'Add simulated switch'):unifi()?'Add console and poll':'Add switch and poll'):
+    $('save').innerHTML=step===2?(demo?'Add simulated '+noun():'Add '+noun()+' and poll'):
       (step===0?'Continue':'Review')+icon('right');
     if (step===1) updateSite();
     if (step!==2) $('enroll-summary').replaceChildren();
     $('connection-test').hidden=controller()||step===0||(step===2&&!tested);
-    $('test-connection').hidden=step!==1;
+    $('test-connection').hidden=controller()||step!==1;
     if (step===2) review();
     dialog.scrollTop=0;
     if (focus) {
-      const target=step===0?$('enroll-vendors').querySelector('[aria-pressed=true]'):step===1?fields.name:$('save');
+      const target=step===0?$('enroll-kinds').querySelector('[aria-pressed=true]'):step===1?fields.name:$('save');
       target.focus({preventScroll:true});
     }
   }
@@ -245,10 +257,19 @@ const enroll = (() => {
     }
     return true;
   }
+  $('enroll-kinds').onclick=event=>{
+    const b=event.target.closest('[data-kind]');
+    if (!b || b.dataset.kind===kind) return;
+    kind=b.dataset.kind;
+    // Keep the vendor when it makes this kind of device, else start at the first one that does.
+    const keys=Object.keys(profiles).filter(k=>fits(profiles[k]));
+    selectPlatform(keys.find(k=>profiles[k].vendor===profile().vendor) || keys[0]);
+    $('enroll-kinds').querySelector('[aria-pressed=true]').focus({preventScroll:true});
+  };
   $('enroll-vendors').onclick=event=>{
     const b=event.target.closest('[data-vendor]');
     if (b && profile().vendor!==b.dataset.vendor)
-      selectPlatform(Object.keys(profiles).find(k=>profiles[k].vendor===b.dataset.vendor));
+      selectPlatform(Object.keys(profiles).find(k=>profiles[k].vendor===b.dataset.vendor && fits(profiles[k])));
   };
   $('enroll-profiles').onclick=event=>{
     const b=event.target.closest('[data-profile]');
@@ -286,9 +307,9 @@ const enroll = (() => {
     if (step===0) return show(1);
     if (step===1) {
       if (!validate()) return;
-      if (!controller()) return show(2);
+      return show(2);
     }
-    const data=account(form('enroll')),another=!controller()&&$('enroll-another').checked;
+    const data=account(form('enroll')),another=$('enroll-another').checked,wireless=controller();
     lock(true);
     try {
       const result=demo?window.demoEnroll(data,tenant):await api('devices',data);
@@ -296,13 +317,13 @@ const enroll = (() => {
       fields.password.value='';
       fields.username.value='';
       $('site').value='';
-      navigate(controller()?'wireless':'devices');
+      navigate(wireless?'wireless':'devices');
       await sync();
       if (another) {
         clearTest();
         fields.name.value=fields.address.value='';
         show(1);
-        message('enroll-success',data.name+' added. Enter the next switch or go back to change platform.');
+        message('enroll-success',data.name+' added. Enter the next device or go back to change its type.');
       } else {
         dialog.close();
         if (devices.some(d=>d.id===result.id)) await inspect(result.id);
@@ -316,21 +337,21 @@ const enroll = (() => {
   };
   // A discovered device fills in what it advertised. The operator still picks the
   // platform first, then confirms the address and tests access before anything is saved.
-  return function openEnrollment(wireless=wirelessView(),found=null) {
-    if (busy || (demo?wireless:!admin||!enrollmentEnabled)) return;
+  return function openEnrollment(wireless=false,found=null) {
+    if (busy || (!demo && (!admin||!enrollmentEnabled))) return;
     wizard.reset();
-    $('controller-type-field').hidden=!wireless;
+    kind=wireless && !demo?'controller':'switch';
     clearTest();
     for (const el of wizard.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
     fields.site.value=currentUser.scope || found?.site || $('site').value || '';
     fields.site.readOnly=!!currentUser.scope;
     $('enroll-auth').hidden=fields.username.disabled=fields.password.disabled=demo;
-    selectPlatform(wireless?'c9800':profiles[found?.platform]?.vendor?found.platform:'nxos');
+    selectPlatform(kind==='controller'?'c9800':profiles[found?.platform]?.vendor?found.platform:'nxos');
     if (found) {
       fields.name.value=found.name || '';
       fields.address.value=found.address || '';
     }
-    show(wireless?1:0,false);
+    show(0,false);
     if (found) message('enroll-success','From discovery: '+[found.name,found.address||'address not confirmed'].join(' · ')+'. Choose the platform and check each field.');
     dialog.showModal();
   };

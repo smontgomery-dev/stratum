@@ -329,7 +329,7 @@ const discovery = (() => {
         c.state==='expired' ? 'This advertisement is no longer current, so it cannot be added from here.' :
         'Resolve the conflict first. The wizard opens without an address so nothing is assumed.'}</p>`;
     $('discovered-add').hidden = !canAdd(c);
-    $('discovered-add').textContent = preview() ? 'Add as simulated switch' : 'Add switch';
+    $('discovered-add').textContent = preview() ? 'Add as simulated switch' : 'Add device';
     dialog.showModal();
   }
   $('discovered-add').onclick = () => {

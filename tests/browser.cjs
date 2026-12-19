@@ -334,13 +334,21 @@ with tempfile.TemporaryDirectory() as folder:
     await page.getByText('enroll',{exact:true}).waitFor();
     await page.click('nav [data-page=wireless]');
     await page.getByText('No controllers in this view').waitFor();
+    // Devices is the one place to add anything, controllers included.
+    assert(await page.isHidden('#add'));
+    await page.click('#to-devices');
     await page.click('#add');
-    await page.selectOption('#controller-type','aos8');
-    assert.match(await page.innerText('#enroll-profile'),/4343/);
-    await page.selectOption('#controller-type','unifi');
-    assert.equal(await page.innerText('#enroll-secret-label'),'API key');
-    await page.selectOption('#controller-type','c9800');
+    await page.click('#enroll-kinds [data-kind=controller]');
     assert.equal(await page.locator('#platform').inputValue(),'c9800');
+    await page.click('#enroll-vendors [data-vendor=aruba]');
+    assert.match(await page.innerText('#enroll-profiles'),/4343/);
+    await page.click('#enroll-vendors [data-vendor=ubiquiti]');
+    await page.click('#save');
+    assert.equal(await page.innerText('#enroll-secret-label'),'API key');
+    await page.click('#enroll-back');
+    await page.click('#enroll-vendors [data-vendor=cisco]');
+    assert.equal(await page.locator('#platform').inputValue(),'c9800');
+    await page.click('#save');
     assert(await page.isHidden('#test-connection'));
     await shot('enroll-controller');
     await page.fill('#enroll [name=name]','lab-wlc');

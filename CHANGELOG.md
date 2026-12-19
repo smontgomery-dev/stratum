@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.39 · 2026-12-19 · `b471a60bcdbd`
+
+### Features and improvements
+
+- Add switch is now Add device: choose Switch or Wireless controller, then the vendor, the platform, the connection and a review. Wireless controllers (Catalyst 9800, Aruba Mobility, UniFi) follow the same three steps as switches.
+- Devices is the one place to add a device. The Wireless pages no longer have an add button; an empty Wireless page links to Devices.
+
 ## 2026.12.19.38 · 2026-12-19 · `40df4a8b7e7f`
 
 ### Features and improvements

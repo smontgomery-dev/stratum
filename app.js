@@ -682,7 +682,8 @@ function drawTable() {
     $('clear').onclick = () => { $('state').value = $('search').value = '';drawTable();writeRoute() };
   } else if (page === 'wireless') {
     $('list').innerHTML = empty('wifi','No controllers in this view',admin && enrollmentEnabled
-      ? 'Add a Catalyst 9800, UniFi console or Aruba Mobility controller.' : 'Controllers will appear here after enrollment.');
+      ? 'Add a Catalyst 9800, UniFi console or Aruba Mobility controller with Add device on the Devices page.' : 'Controllers will appear here after enrollment.',admin && enrollmentEnabled ? '<button id="to-devices">Go to Devices</button>' : '');
+    if ($('to-devices')) $('to-devices').onclick = () => navigate('devices');
   } else if (page==='ssids') {
     $('list').innerHTML=empty('wifi','No configured SSIDs to show','Select a site with a reporting wireless controller.');
   } else if (page === 'aps') {
@@ -703,9 +704,9 @@ function welcome() {
     $('start-text').textContent = 'An administrator can enroll the first device. The console will refresh automatically.';
     return;
   }
-  $('start-title').textContent = enrollmentEnabled ? 'Connect your first switch' : 'Set up device access';
+  $('start-title').textContent = enrollmentEnabled ? 'Connect your first device' : 'Set up device access';
   $('start-text').textContent = enrollmentEnabled
-    ? 'Choose a switch platform and site to start monitoring. Add controllers from Wireless.'
+    ? 'Add a switch or a wireless controller: choose what it is, its platform and its site.'
     : 'Enrollment is off until you specify which management networks Stratum can reach.';
   $('network-info').classList.toggle('blocked',!enrollmentEnabled);
   $('network-info').innerHTML = enrollmentEnabled
@@ -772,7 +773,7 @@ function render() {
     $('aps-count').title = current.length===controllers.length ? 'Current AP join records' : 'Some controller reports are unavailable';
     document.querySelectorAll('#wireless-tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.page===page)));
   }
-  $('add').innerHTML = icon('plus')+(wirelessView() ? 'Add controller' : 'Add switch');
+  $('add').innerHTML = icon('plus')+'Add device';
   $('create').hidden = true;
   if (directory) {
     for (const id of ['records','overview','welcome','add']) $(id).hidden=true;
@@ -784,7 +785,7 @@ function render() {
   $('records').hidden = start;
   $('overview').hidden = start || page !== 'dashboard';
   const demoEnrollment = location.protocol==='file:' && page==='devices';
-  $('add').hidden = start || (!demoEnrollment && (!admin || !enrollmentEnabled)) || page === 'audit';
+  $('add').hidden = start || (!demoEnrollment && (!admin || !enrollmentEnabled)) || page === 'audit' || wirelessView();
   if (start) return welcome();
   if (page === 'dashboard') {
     overview();
@@ -1534,7 +1535,7 @@ function matches() {
   const commands = Object.entries(titles).filter(([key])=>accessible(key))
     .map(([page,title])=>({title,run:()=>navigate(page)}));
   if (admin && enrollmentEnabled) commands.push(
-    {title:'Add switch',run:()=>enroll(false)},
+    {title:'Add device',run:()=>enroll(false)},
     {title:'Add wireless controller',run:()=>enroll(true)}
   );
   commands.push({title:'Refresh console',run:sync});
