@@ -52,11 +52,11 @@ const enroll = (() => {
     if (!unifi()) {
       // A switch certificate confirmed in Test connection is stored after the login.
       const pin=$('unifi-pin').dataset.pin;
-      data.username=data.username.replace(/;pin=[0-9a-f]{64}$/,'')+(pin&&platform()!=='ios'?';pin='+pin:'');
+      data.username=(data.username||'').replace(/;pin=[0-9a-f]{64}$/,'')+(pin&&platform()!=='ios'?';pin='+pin:'');
       return data;
     }
     const port=Number($('unifi-port').value)||443,pin=$('unifi-pin').dataset.pin;
-    data.username=data.username.split(';')[0].trim()+(pin?';pin='+pin:'')+(port!==443?';port='+port:'');
+    data.username=(data.username||'').split(';')[0].trim()+(pin?';pin='+pin:'')+(port!==443?';port='+port:'');
     return data;
   }
   function showPin(pin) {

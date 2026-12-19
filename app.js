@@ -66,6 +66,7 @@ const navigationIcons = {
   vlans: '<path class="steel" d="M1 2h14v3H1zm0 4.5h14v3H1zM1 11h14v3H1z"/><circle class="gold" cx="3.5" cy="3.5" r=".9"/><circle class="leaf" cx="3.5" cy="8" r=".9"/><circle class="gold" cx="3.5" cy="12.5" r=".9"/>',
   clients: '<path class="steel" d="M1 3h10v7H1z"/><path class="wire cut" d="M0 12h12"/><path class="leaf" d="M11 6h5v10h-5z"/><circle class="gold" cx="13.5" cy="14" r=".8"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
+  suspicious: '<circle class="steel" cx="6.5" cy="4" r="3"/><path class="steel" d="M0 14a6.5 6.5 0 0 1 11-4.7V14z"/><circle class="gold" cx="11.5" cy="11" r="3.2"/><circle class="cut" cx="11.5" cy="11" r="1.7"/><path class="wire" d="m13.8 13.3 2 2"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
@@ -95,7 +96,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -817,7 +818,7 @@ function navigate(next,filter='',view={}) {
     else b.removeAttribute('aria-current');
   });
   revealPage();
-  if (['security','acls','cves'].includes(page)) $('title').textContent='Security';
+  if (['security','acls','cves','suspicious'].includes(page)) $('title').textContent='Security';
   const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
   const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};

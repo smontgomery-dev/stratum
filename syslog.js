@@ -10,7 +10,7 @@ const syslogView = (() => {
     neighbor_down:'Routing neighbor down', neighbor_up:'Routing neighbor up', err_disabled:'Port err-disabled',
     mac_flap:'MAC address flapping', duplex_mismatch:'Duplex mismatch', hardware:'Hardware or environment',
     stp_change:'Spanning tree change', auth_failure:'Failed sign-ins on device', config_change:'Configuration changed',
-    resource:'CPU or memory pressure', duplicate_address:'Duplicate IP address', redundancy:'Redundancy state change',
+    resource:'CPU or memory pressure', duplicate_address:'Duplicate IP address', client_security:'Client security violation', redundancy:'Redundancy state change',
     device_restart:'Device restarted', log_spike:'Unusual log volume', other_error:'Other error', info:'Informational'};
   const toneClass = {critical:'error', warning:'partial', info:'stale'};
   const sevNames = ['Emergency','Alert','Critical','Error','Warning','Notice','Info','Debug'];

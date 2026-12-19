@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 import db
 import recommendations
+import suspicious
 from db import now, run, vault
 from tenancy import audit, log, require_admin, scope
 
@@ -521,6 +522,7 @@ def payload(c, user, site, include_configs):
         "devices": devices,
         "issues_7_days": issues,
         "syslog_counts_7_days": logs,
+        "suspicious_clients": suspicious.summary(c, user, site),
     }
     if include_configs:
         configs, total = {}, 0
@@ -558,7 +560,10 @@ def _system_user(tenant):
     }
 
 
-def start(user, x: Run, background=True):
+KINDS = {"site": "AI review", "clients": "AI review of suspicious clients"}
+
+
+def start(user, x: Run, background=True, kind="site"):
     require_admin(user)
     with db.engine.begin() as c:
         settings = run(
@@ -574,14 +579,18 @@ def start(user, x: Run, background=True):
             raise HTTPException(409, "Save the organization's AI connection first")
         if run(
             c,
-            "SELECT 1 FROM ai_reports WHERE tenant=:t AND site=:s AND state='running' AND stamp>:cut",
+            """SELECT 1 FROM ai_reports WHERE tenant=:t AND site=:s AND state='running'
+            AND stamp>:cut AND kind=:k""",
             t=user["tenant"],
             s=x.site,
+            k=kind,
             cut=now() - conn["timeout"] - 120,
         ).first():
             raise HTTPException(409, "A review of this site is already running")
-        uid = _create(c, user["tenant"], x.site, "manual", user["name"], conn["model"])
-        audit(c, user, "AI review requested", x.site, x.site)
+        uid = _create(
+            c, user["tenant"], x.site, "manual", user["name"], conn["model"], kind
+        )
+        audit(c, user, KINDS[kind] + " requested", x.site, x.site)
     if background:
         threading.Thread(target=execute, args=(uid,), daemon=True).start()
     else:
@@ -589,12 +598,13 @@ def start(user, x: Run, background=True):
     return {"id": uid}
 
 
-def _create(c, tenant, site, origin, actor, model):
+def _create(c, tenant, site, origin, actor, model, kind="site"):
     uid = secrets.token_hex(12)
     run(
         c,
-        """INSERT INTO ai_reports(id,tenant,site,stamp,origin,actor,model,state)
-        VALUES(:id,:t,:s,:now,:o,:a,:m,'running')""",
+        """INSERT INTO ai_reports(id,tenant,site,stamp,origin,actor,model,state,kind)
+        VALUES(:id,:t,:s,:now,:o,:a,:m,'running',:k)""",
+        k=kind,
         id=uid,
         t=tenant,
         s=site,
@@ -613,7 +623,11 @@ def execute(uid):
     """Build the site's data, ask the AI server, store the answer. Never raises."""
     with db.engine.connect() as c:
         row = (
-            run(c, "SELECT tenant,site,actor,origin FROM ai_reports WHERE id=:i", i=uid)
+            run(
+                c,
+                "SELECT tenant,site,actor,origin,kind FROM ai_reports WHERE id=:i",
+                i=uid,
+            )
             .mappings()
             .first()
         )
@@ -636,20 +650,33 @@ def execute(uid):
         if not conn:
             raise RuntimeError("The AI connection was removed")
         user = _system_user(row["tenant"])
+        clients = row["kind"] == "clients"
         with db.engine.connect() as c:
-            data, report = payload(
-                c, user, row["site"], bool(site_row and site_row.configs)
-            )
-        score, count = report["overall"]["score"], len(report["findings"])
+            if clients:
+                data = suspicious.payload(c, user, row["site"])
+                count = len(data["findings"])
+            else:
+                data, report = payload(
+                    c, user, row["site"], bool(site_row and site_row.configs)
+                )
+                score, count = report["overall"]["score"], len(report["findings"])
         body = {
             "model": conn["model"],
             "stream": False,
             "temperature": 0.2,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {
+                    "role": "system",
+                    "content": suspicious.SYSTEM_PROMPT if clients else SYSTEM_PROMPT,
+                },
                 {
                     "role": "user",
-                    "content": "Review this site.\n\n```json\n"
+                    "content": (
+                        "Review these suspicious clients."
+                        if clients
+                        else "Review this site."
+                    )
+                    + "\n\n```json\n"
                     + json.dumps(data, default=str)
                     + "\n```",
                 },
@@ -698,7 +725,8 @@ def execute(uid):
         log(
             c,
             row["actor"] or "scheduler",
-            "AI review " + ("failed" if error else "completed"),
+            KINDS.get(row["kind"], "AI review")
+            + (" failed" if error else " completed"),
             row["site"],
             row["tenant"],
             row["site"],
@@ -707,16 +735,18 @@ def execute(uid):
             r.id
             for r in run(
                 c,
-                "SELECT id FROM ai_reports WHERE tenant=:t AND site=:s ORDER BY stamp DESC",
+                """SELECT id FROM ai_reports WHERE tenant=:t AND site=:s AND kind=:k
+                ORDER BY stamp DESC""",
                 t=row["tenant"],
                 s=row["site"],
+                k=row["kind"],
             )
         ][REPORTS_KEPT:]
         for stale in old:
             run(c, "DELETE FROM ai_reports WHERE id=:i", i=stale)
 
 
-def reports(user, site=""):
+def reports(user, site="", kind="site"):
     require_admin(user)
     with db.engine.begin() as c:
         # A run interrupted by a restart never finishes on its own.
@@ -729,10 +759,11 @@ def reports(user, site=""):
         )
         rows = run(
             c,
-            """SELECT id,site,stamp,origin,actor,model,state,sent_bytes,score,findings,error,finished
+            """SELECT id,site,stamp,origin,actor,model,state,sent_bytes,score,findings,error,finished,kind
             FROM ai_reports WHERE tenant=:tenant AND (:scope='' OR site=:scope) AND (:site='' OR site=:site)
-            ORDER BY stamp DESC LIMIT 100""",
+            AND kind=:kind ORDER BY stamp DESC LIMIT 100""",
             site=site,
+            kind=kind,
             **scope(user),
         ).mappings()
         return {"reports": [dict(r) for r in rows]}
@@ -763,7 +794,7 @@ def report(user, uid):
     return out
 
 
-def preview(user, site):
+def preview(user, site, kind="site"):
     """Exactly what a run would send, for an admin to inspect before enabling."""
     require_admin(user)
     with db.engine.connect() as c:
@@ -780,6 +811,11 @@ def preview(user, site):
             t=user["tenant"],
             s=site,
         ).scalar()
+        if kind == "clients":
+            return {
+                "system": suspicious.SYSTEM_PROMPT,
+                "data": suspicious.payload(c, user, site),
+            }
         data, _ = payload(c, dict(user, scope=user["scope"]), site, bool(configs))
     return {"system": SYSTEM_PROMPT, "data": data}
 

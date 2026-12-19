@@ -666,11 +666,18 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('organizations-list');
     assert.equal(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollTop),0);
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
-      b.title && b.querySelector('.object-icon path,.illustrated,.security-shield'))));
+      b.title && b.querySelector('.object-icon path,.illustrated,.security-shield,.cves-bug'))));
     assert.equal(await page.locator('#sidebar .illustrated').count(),22);
     assert(await page.locator('#sidebar .illustrated').evaluateAll(icons=>
-      new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===23 &&
+      new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
+    // Security › Suspicious clients renders simulated findings and the shared tab bar.
+    await page.click('nav [data-page=suspicious]');
+    await page.waitForSelector('#suspect-body details[data-finding]');
+    assert.equal(await page.innerText('#title'),'Security');
+    assert.deepEqual(await page.locator('.security-tabs button').allInnerTexts(),['Port security','ACLs','CVEs','Suspicious clients']);
+    await page.click('nav [data-page=organizations]');
+    await page.waitForSelector('#directory .org-table tbody tr');
     // The current organization opens its overview: every site with its health.
     await page.click('#directory [data-org="demo"].org-link');
     await page.waitForSelector('#directory .org-link[data-site="Central DC"]');

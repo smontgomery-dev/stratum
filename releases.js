@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.29",
+    "date": "2026-12-19",
+    "id": "222c1bb84944",
+    "features": [
+      "Security → Suspicious clients flags access ports and wired clients that behave oddly: repeated unplugging, many MAC addresses on one port, one MAC on two ports, one IP answered by two MACs, MAC flapping, and port security, DHCP snooping, ARP inspection or 802.1X violations.",
+      "Administrators can ask the organization's own AI server to review a site's suspicious clients, and mark findings as expected."
+    ],
+    "fixes": [
+      "The offline demo's Add switch › Test connection works again (enroll.js no longer reads a username field the demo hides)."
+    ]
+  },
+  {
     "version": "2026.12.19.28",
     "date": "2026-12-19",
     "id": "b23a9bafe0c6",

@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.29 · 2026-12-19 · `222c1bb84944`
+
+### Features and improvements
+
+- Security → Suspicious clients flags access ports and wired clients that behave oddly: repeated unplugging, many MAC addresses on one port, one MAC on two ports, one IP answered by two MACs, MAC flapping, and port security, DHCP snooping, ARP inspection or 802.1X violations.
+- Administrators can ask the organization's own AI server to review a site's suspicious clients, and mark findings as expected.
+
+### Bug fixes
+
+- The offline demo's Add switch › Test connection works again (enroll.js no longer reads a username field the demo hides).
+
 ## 2026.12.19.28 · 2026-12-19 · `b23a9bafe0c6`
 
 ### Features and improvements

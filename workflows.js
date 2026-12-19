@@ -364,7 +364,7 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
     root.dataset.security=signature;
     root.innerHTML=`<section id="security-view" class="op-box">
       <div class="security-tabs"><button data-page="security" aria-pressed="${!acl}">Port security</button>
-      ${admin||preview()?'<button data-page="acls" aria-pressed="'+acl+'">ACLs</button>':''}<button data-page="cves" aria-pressed="false">CVEs</button></div>
+      ${admin||preview()?'<button data-page="acls" aria-pressed="'+acl+'">ACLs</button>':''}<button data-page="cves" aria-pressed="false">CVEs</button><button data-page="suspicious" aria-pressed="false">Suspicious clients</button></div>
       <div class="security-tools">
         <select id="security-device" aria-label="Switch">${acl?'':'<option value="">All switches</option>'}${options(switches.map(d=>[d.id,d.name]),'')}</select>
         ${acl?'<select id="security-version" aria-label="Backup version"></select><button id="read-acls">View ACLs</button>'+(admin?'<button id="new-acl" type="button">New ACL</button>':''):
