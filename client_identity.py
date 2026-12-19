@@ -8,14 +8,14 @@ opened in a drill-down (``detail``).
 
 Sources
 -------
-- The DHCP/DNS agent (``stratum-dhcp-agent.ps1``) on a Windows DHCP or DNS
-  server. It reads leases (``Get-DhcpServerv4Lease``), the vendor and user class
-  each client sent (the DHCP audit log) and A records (``Get-DnsServerResourceRecord``).
-  It reports either straight to Stratum over HTTPS (``POST /dhcp/report`` with
-  the server's own token, ``report``), or as syslog over TLS to the site
-  connector (``split``), where the sender must be the server's registered
-  address. Each server is registered under Clients › DHCP and DNS servers, and
-  its token is stored only as a SHA-256 hash.
+- The DHCP/DNS role of the Windows connector MSI (``dhcp_role.py``) on a
+  Windows DHCP or DNS server. It reads leases, the vendor and user class each
+  client sent (the DHCP audit log) and A records, and pushes them to the site
+  connector on its own network, which relays them in its hub exchange
+  (``message["dhcp"]``, handled by ``exchange``). An administrator creates a
+  one-time setup code (``add``); the agent pairs through the connector and gets
+  a secret that the hub stores only as a SHA-256 hash and hands to the site's
+  connectors as that hash, so they can check the agent themselves.
 - Relayed DHCP packets (``stratum-dhcp-packet`` records): a connector that
   receives a copy of client DHCP requests (an extra ``ip helper-address``)
   forwards them base64-encoded. ``packet`` reads option 55 (the parameter
@@ -47,13 +47,12 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 import db
 from db import now, run
 
-AGENT_VERSION = "1.0.0"
-REPORT_BYTES = 8_000_000  # one HTTPS report, at most
 LEASE_LIMIT = 20000  # leases in one report
 NAME_LIMIT = 50000  # DNS names in one report
 NAME_DAYS = 3  # a DNS name not reported again for this long is dropped
 IDENTITY_DAYS = 30  # a client not seen for this long is dropped
-TOKEN_PREFIX = "sdhcp_"
+PAIR_HOURS = 24  # a setup code works this long
+REPORTS_PER_EXCHANGE = 200
 
 _MAC = re.compile(r"^[0-9a-f]{12}$")
 _HOSTNAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}$")
@@ -362,7 +361,6 @@ def make_packet(mac, *, kind=1, hostname=None, prl=(), vendor=None, requested=No
 class Server(BaseModel):
     site: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=64, pattern=r"^[\w .()/-]{1,64}$")
-    address: str = Field(min_length=7, max_length=15)
 
 
 def _scope(user, site):
@@ -374,71 +372,97 @@ def _digest(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def _new_token() -> tuple[str, str, str]:
-    raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    return raw, _digest(raw), raw[-4:]
+def _connectors(c, tenant, site) -> list[dict]:
+    """The site's connectors with their LAN address and agent-link certificate
+    fingerprint (the TLS certificate their receiver reports), best first."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives.serialization import Encoding
+
+    rows = run(
+        c,
+        """SELECT s.id,s.name,s.lan_address,s.last_seen,r.status FROM site_connectors s
+        LEFT JOIN syslog_receivers r ON r.name=s.id
+        WHERE s.tenant=:t AND s.site=:s AND s.lan_address IS NOT NULL AND s.revoked IS NULL
+        ORDER BY s.last_seen DESC""",
+        t=tenant,
+        s=site,
+    ).mappings()
+    out = []
+    for r in rows:
+        try:
+            pem = json.loads(r["status"] or "{}").get("certificate")
+            der = x509.load_pem_x509_certificate(pem.encode()).public_bytes(
+                Encoding.DER
+            )
+            fp = hashlib.sha256(der).hexdigest()
+        except Exception:  # noqa: BLE001 - no receiver status yet
+            fp = None
+        out.append(
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "address": r["lan_address"],
+                "fingerprint": fp,
+            }
+        )
+    return out
+
+
+def _setup(c, tenant, site, code) -> dict:
+    import dhcp_role
+
+    found = _connectors(c, tenant, site)
+    pins = {x["fingerprint"] for x in found if x["fingerprint"]}
+    # One pinned fingerprint only when every connector shares it; otherwise the
+    # agent pins the one it reaches first.
+    pin = (
+        pins.pop() if len(pins) == 1 and all(x["fingerprint"] for x in found) else None
+    )
+    return {
+        "code": code,
+        "setup": dhcp_role.setup_code(code, [x["address"] for x in found], pin, site)
+        if found
+        else None,
+        "connectors": [{k: x[k] for k in ("name", "address")} for x in found],
+    }
+
+
+def _new_code() -> str:
+    return "-".join(secrets.token_hex(3).upper() for _ in range(4))
 
 
 def add(user, data: Server):
-    from drivers import permitted
+    """A DHCP/DNS agent slot at a site, with a one-time setup code."""
     from tenancy import audit, require_admin
 
     require_admin(user)
     _scope(user, data.site)
-    address = ip_text(data.address)
-    if not address:
-        raise HTTPException(
-            422, "Enter the server's IPv4 address, for example 10.0.0.10."
-        )
     with db.engine.begin() as c:
-        site = run(
+        if not run(
             c,
-            """SELECT s.networks,o.networks AS parent FROM sites s JOIN organizations o ON o.id=s.tenant
-            WHERE s.tenant=:t AND s.name=:s""",
+            "SELECT 1 FROM sites WHERE tenant=:t AND name=:s",
             t=user["tenant"],
             s=data.site,
-        ).first()
-        if not site:
-            raise HTTPException(404, "Site unavailable")
-        if not (
-            site.networks
-            and permitted(address, site.networks)
-            and permitted(address, site.parent or site.networks)
-        ):
-            raise HTTPException(
-                422,
-                f"{address} is not inside this site's management networks. Add the "
-                "server's address (or a /32 for it) under Site settings first, so the "
-                "site connector accepts its messages.",
-            )
-        if run(
-            c,
-            "SELECT 1 FROM dhcp_servers WHERE tenant=:t AND site=:s AND address=:a",
-            t=user["tenant"],
-            s=data.site,
-            a=address,
         ).first():
-            raise HTTPException(
-                409, "A DHCP or DNS server with this address is already added."
-            )
+            raise HTTPException(404, "Site unavailable")
         uid = secrets.token_hex(12)
-        raw, digest, hint = _new_token()
+        code = _new_code()
         run(
             c,
-            """INSERT INTO dhcp_servers(id,tenant,site,name,address,token_hash,token_hint,created,actor)
-            VALUES(:i,:t,:s,:n,:a,:h,:hint,:now,:actor)""",
+            """INSERT INTO dhcp_servers(id,tenant,site,name,address,token_hash,token_hint,created,actor,pair_expires)
+            VALUES(:i,:t,:s,:n,'',:h,:hint,:now,:actor,:exp)""",
             i=uid,
             t=user["tenant"],
             s=data.site,
             n=data.name.strip(),
-            a=address,
-            h=digest,
-            hint=hint,
+            h=_digest("pair:" + code),
+            hint=code[-4:],
             now=now(),
             actor=user["name"],
+            exp=now() + PAIR_HOURS * 3600,
         )
-        audit(c, user, "add DHCP/DNS server", f"{data.name} {address}", data.site)
-    return {"id": uid, "token": raw}
+        audit(c, user, "add DHCP/DNS agent", data.name, data.site)
+        return {"id": uid, **_setup(c, user["tenant"], data.site, code)}
 
 
 def _owned(c, user, uid):
@@ -451,27 +475,29 @@ def _owned(c, user, uid):
         scope=user["scope"] or "",
     ).first()
     if not row:
-        raise HTTPException(404, "DHCP or DNS server unavailable")
+        raise HTTPException(404, "DHCP/DNS agent unavailable")
     return row
 
 
-def new_token(user, uid):
-    """Replace a server's token. The old one stops working at once."""
+def new_code(user, uid):
+    """A new setup code. The agent's current secret stops working at once."""
     from tenancy import audit, require_admin
 
     require_admin(user)
-    raw, digest, hint = _new_token()
+    code = _new_code()
     with db.engine.begin() as c:
         row = _owned(c, user, uid)
         run(
             c,
-            "UPDATE dhcp_servers SET token_hash=:h,token_hint=:hint WHERE id=:i",
-            h=digest,
-            hint=hint,
+            """UPDATE dhcp_servers SET token_hash=:h,token_hint=:hint,pair_expires=:exp,
+            paired=NULL WHERE id=:i""",
+            h=_digest("pair:" + code),
+            hint=code[-4:],
+            exp=now() + PAIR_HOURS * 3600,
             i=uid,
         )
-        audit(c, user, "replace DHCP/DNS agent token", row.name, row.site)
-    return {"id": uid, "token": raw}
+        audit(c, user, "new DHCP/DNS agent setup code", row.name, row.site)
+        return {"id": uid, **_setup(c, user["tenant"], row.site, code)}
 
 
 def remove(user, uid):
@@ -483,7 +509,7 @@ def remove(user, uid):
         run(c, "DELETE FROM client_dns_names WHERE server=:i", i=uid)
         run(c, "DELETE FROM client_identities WHERE source=:i", i=uid)
         run(c, "DELETE FROM dhcp_servers WHERE id=:i", i=uid)
-        audit(c, user, "remove DHCP/DNS server", f"{row.name} {row.address}", row.site)
+        audit(c, user, "remove DHCP/DNS agent", row.name, row.site)
     return True
 
 
@@ -500,11 +526,13 @@ def listing(user, site=""):
 
     require_admin(user)
     where, params = _where(user, site, "d")
+    t = now()
     with db.engine.connect() as c:
         rows = run(
             c,
-            f"""SELECT d.id,d.site,d.name,d.address,d.token_hint,d.created,d.actor,d.last_seen,
-            d.via,d.agent,d.leases,d.names,d.scopes,d.problem FROM dhcp_servers d
+            f"""SELECT d.id,d.site,d.name,d.address,d.hostname,d.created,d.actor,d.last_seen,
+            d.agent,d.leases,d.names,d.scopes,d.problem,d.paired,d.pair_expires,
+            s.name AS connector FROM dhcp_servers d LEFT JOIN site_connectors s ON s.id=d.connector
             WHERE {where} ORDER BY d.site,d.name""",
             **params,
         ).mappings()
@@ -512,9 +540,22 @@ def listing(user, site=""):
         for r in rows:
             item = dict(r)
             item["scopes"] = json.loads(item["scopes"] or "[]")
-            item["current"] = bool(r["last_seen"] and r["last_seen"] > now() - 900)
+            item["current"] = bool(r["last_seen"] and r["last_seen"] > t - 900)
+            item["state"] = (
+                ("reporting" if item["current"] else "quiet")
+                if r["paired"]
+                else "waiting"
+                if (r["pair_expires"] or 0) > t
+                else "expired"
+            )
             servers.append(item)
-    return {"servers": servers, "agent_version": AGENT_VERSION}
+    import dhcp_role
+
+    return {
+        "servers": servers,
+        "agent_version": dhcp_role.VERSION,
+        "port": dhcp_role.PORT,
+    }
 
 
 # ------------------------------------------------------------------ intake
@@ -549,43 +590,112 @@ class Report(BaseModel):
         return [s for s in (ip_text(v) for v in value) if s][:4096]
 
 
-def authenticate(raw: str):
-    """The DHCP server row a token belongs to, or None."""
-    raw = (raw or "").strip()
-    if not raw.startswith(TOKEN_PREFIX) or len(raw) > 100:
-        return None
-    with db.engine.connect() as c:
-        return (
-            run(
-                c,
-                "SELECT id,tenant,site,name,address FROM dhcp_servers WHERE token_hash=:h",
-                h=_digest(raw),
+def _agents(c, tenant, site) -> dict:
+    rows = run(
+        c,
+        """SELECT id,token_hash FROM dhcp_servers WHERE tenant=:t AND site=:s
+        AND paired IS NOT NULL ORDER BY id""",
+        t=tenant,
+        s=site,
+    ).all()
+    listing = [{"id": r.id, "hash": r.token_hash} for r in rows]
+    digest = _digest(json.dumps(listing, separators=(",", ":")))
+    return {"digest": digest, "list": listing}
+
+
+def exchange(c, remote, payload) -> dict:
+    """message["dhcp"] from a site connector (dhcp_role.Listener.outgoing): agent
+    reports and pairings. Returns jobs["dhcp"]."""
+    if not isinstance(payload, dict):
+        return {}
+    tenant, site = remote["tenant"], remote["site"]
+    reply: dict = {}
+    t = now()
+    paired = []
+    for item in (payload.get("pair") or [])[:10]:
+        if not isinstance(item, dict):
+            continue
+        nonce = str(item.get("nonce") or "")[:32]
+        code = str(item.get("code") or "").strip().upper()[:64]
+        row = run(
+            c,
+            """SELECT id,name FROM dhcp_servers WHERE tenant=:t AND site=:s AND token_hash=:h
+            AND paired IS NULL AND pair_expires>:now""",
+            t=tenant,
+            s=site,
+            h=_digest("pair:" + code),
+            now=t,
+        ).first()
+        if not row:
+            paired.append(
+                {
+                    "nonce": nonce,
+                    "error": "Stratum did not accept this setup code. It may be used, "
+                    "expired (codes last 24 hours) or for another site. Create a new one "
+                    "under Sites › Connectors.",
+                }
             )
-            .mappings()
-            .first()
+            continue
+        secret = secrets.token_urlsafe(32)
+        address = ip_text(item.get("address")) or ""
+        run(
+            c,
+            """UPDATE dhcp_servers SET token_hash=:h,token_hint=:hint,paired=:now,pair_expires=NULL,
+            connector=:conn,address=:a,hostname=:host,agent=:v,problem=NULL WHERE id=:i""",
+            h=_digest(secret),
+            hint=secret[-4:],
+            now=t,
+            conn=remote["id"],
+            a=address,
+            host=_printable(item.get("host"), 64),
+            v=_printable(item.get("agent"), 32),
+            i=row.id,
         )
+        paired.append(
+            {"nonce": nonce, "id": row.id, "secret": secret, "name": row.name}
+        )
+    if paired:
+        reply["paired"] = paired
+    reports = payload.get("reports") or []
+    if reports:
+        known = {
+            r.id: dict(r._mapping)
+            for r in run(
+                c,
+                """SELECT id,tenant,site,name FROM dhcp_servers WHERE tenant=:t AND site=:s
+                AND paired IS NOT NULL""",
+                t=tenant,
+                s=site,
+            )
+        }
+        merged: dict[str, Report] = {}
+        where: dict[str, str] = {}
+        for item in reports[:REPORTS_PER_EXCHANGE]:
+            if not isinstance(item, dict) or item.get("id") not in known:
+                continue
+            agent = item["id"]
+            try:
+                part = Report.model_validate(
+                    {k: v for k, v in item.items() if k not in ("id", "address")}
+                )
+            except ValidationError:
+                continue
+            held = merged.setdefault(agent, Report(agent=part.agent))
+            held.leases.extend(part.leases)
+            held.names.extend(part.names)
+            if part.scopes or part.problem is not None or "problem" in item:
+                held.scopes = part.scopes or held.scopes
+                held.problem = part.problem
+            where[agent] = ip_text(item.get("address")) or ""
+        for agent, data in merged.items():
+            ingest(c, known[agent], data, remote["id"], where[agent])
+    agents = _agents(c, tenant, site)
+    if payload.get("digest") != agents["digest"] or paired:
+        reply["agents"] = agents
+    return {"dhcp": reply} if reply else {}
 
 
-def report(server, body: bytes) -> dict:
-    """Store one HTTPS report from the agent. ``server`` comes from authenticate()."""
-    if len(body) > REPORT_BYTES:
-        raise HTTPException(413, "Report too large. Update the agent.")
-    try:
-        data = Report.model_validate_json(body)
-    except ValidationError as exc:
-        where = sorted({".".join(str(p) for p in e["loc"][:1]) for e in exc.errors()})
-        raise HTTPException(
-            422,
-            "The agent's report was not understood ("
-            + ", ".join(where)
-            + "). Update the agent.",
-        ) from None
-    with db.engine.begin() as c:
-        counts = ingest(c, server, data, via="https")
-    return {"ok": True, **counts, "agent_version": AGENT_VERSION}
-
-
-def ingest(c, server, data: Report, via: str) -> dict:
+def ingest(c, server, data: Report, connector: str, address: str = "") -> dict:
     t = now()
     leases = []
     for lease in data.leases:
@@ -608,7 +718,6 @@ def ingest(c, server, data: Report, via: str) -> dict:
             }
         )
     stored = store(c, server["tenant"], server["site"], server["id"], leases, t)
-    names = 0
     seen = set()
     rows = []
     for item in data.names:
@@ -617,25 +726,29 @@ def ingest(c, server, data: Report, via: str) -> dict:
             seen.add((ip, name))
             rows.append({"ip": ip, "name": name})
     if rows:
-        names = _names(c, server["tenant"], server["site"], server["id"], rows, t)
+        _names(c, server["tenant"], server["site"], server["id"], rows, t)
     fields = {
         "t": t,
-        "v": via,
+        "conn": connector,
         "a": _printable(data.agent, 32),
-        "p": _printable(data.problem, 300),
+        "addr": address,
         "i": server["id"],
     }
-    sets = "last_seen=:t,via=:v,agent=COALESCE(:a,agent),problem=:p"
-    if data.leases or data.scopes:
-        sets += ",leases=:l,scopes=:sc"
-        fields.update(l=len(leases), sc=json.dumps(data.scopes[:200]))
-    if data.names:
-        sets += ",names=:n"
-        fields["n"] = names
+    sets = "last_seen=:t,via='connector',connector=:conn,agent=COALESCE(:a,agent),address=COALESCE(NULLIF(:addr,''),address)"
+    if data.scopes or data.problem is not None:
+        sets += ",scopes=:sc,problem=:p"
+        fields.update(sc=json.dumps(data.scopes[:200]), p=_printable(data.problem, 300))
     run(c, f"UPDATE dhcp_servers SET {sets} WHERE id=:i", **fields)
+    run(
+        c,
+        """UPDATE dhcp_servers SET
+        leases=(SELECT COUNT(*) FROM client_identities WHERE source=:i),
+        names=(SELECT COUNT(*) FROM client_dns_names WHERE server=:i) WHERE id=:i""",
+        i=server["id"],
+    )
     if secrets.randbelow(100) == 0:
         prune(c)
-    return {"leases": stored, "names": names}
+    return {"leases": stored, "names": len(rows)}
 
 
 def _chunks(items: list, size=500) -> Iterable[list]:
@@ -687,7 +800,11 @@ def store(c, tenant, site, source, leases: list[dict], t) -> int:
             category=found["category"],
             confidence=found["confidence"],
             evidence=json.dumps(found["evidence"]),
-            source=source,
+            # A relayed packet adds detail; the agent that leases the address
+            # stays the source.
+            source=old["source"]
+            if old and source == "packet" and old.get("source") not in (None, "packet")
+            else source,
             last_seen=t,
         )
         (updates if old else inserts).append(row)
@@ -779,68 +896,33 @@ def _names(c, tenant, site, server, rows, t) -> int:
     return len(rows)
 
 
-_SYSLOG = re.compile(
-    r"^<\d{1,3}>1 \S+ \S+ (stratum-dhcp(?:-packet)?) \S+ \S+ (?:-|\[.*?\]) ?(.*)$",
-    re.DOTALL,
+_PACKET = re.compile(
+    r"^<\d{1,3}>1 \S+ \S+ stratum-dhcp-packet \S+ \S+ (?:-|\[.*?\]) ?(.*)$", re.DOTALL
 )
 
 
 def split(c, remote, records):
-    """Take the DHCP agent's and relayed DHCP packet records out of a connector's
-    syslog batch. Returns the rest for the switch syslog store."""
-    mine, rest = [], []
+    """Take relayed client DHCP packets out of a connector's syslog batch. Returns
+    the rest for the switch syslog store."""
+    packets, rest = [], []
     for record in records:
         raw = record.get("raw") if isinstance(record, dict) else None
         match = (
-            _SYSLOG.match(raw)
-            if isinstance(raw, str) and "stratum-dhcp" in raw[:120]
+            _PACKET.match(raw)
+            if isinstance(raw, str) and "stratum-dhcp-packet" in raw[:120]
             else None
         )
-        if match:
-            mine.append((record, match[1], match[2]))
-        else:
+        if not match:
             rest.append(record)
-    if not mine:
-        return records
-    try:
-        servers = {
-            r.address: dict(r._mapping)
-            for r in run(
-                c,
-                "SELECT id,tenant,site,name,address FROM dhcp_servers WHERE tenant=:t AND site=:s",
-                t=remote["tenant"],
-                s=remote["site"],
-            )
-        }
-    except Exception:  # noqa: BLE001 - before migration 065
-        return rest
-    reports: dict[str, Report] = {}
-    packets = []
-    for record, kind, body in mine:
-        source = ip_text(record.get("source"))
-        if kind == "stratum-dhcp-packet":
-            try:
-                found = packet(base64.b64decode(body.strip(), validate=True)[:1500])
-            except ValueError:
-                found = None
-            if found:
-                packets.append(found)
             continue
-        server = servers.get(source or "")
-        if not server:
-            continue  # only registered servers may report leases and names
         try:
-            part = Report.model_validate_json(body.strip()[:8192])
-        except ValidationError:
-            continue
-        held = reports.setdefault(server["id"], Report(agent=part.agent))
-        held.leases.extend(part.leases)
-        held.names.extend(part.names)
-        held.scopes.extend(part.scopes)
-        held.problem = part.problem or held.problem
-    by_id = {s["id"]: s for s in servers.values()}
-    for uid, data in reports.items():
-        ingest(c, by_id[uid], data, via="connector")
+            found = packet(base64.b64decode(match[1].strip(), validate=True)[:1500])
+        except ValueError:
+            found = None
+        if found:
+            packets.append(found)
+    if len(rest) == len(records):
+        return records
     if packets:
         store(c, remote["tenant"], remote["site"], "packet", packets, now())
     return rest
@@ -901,7 +983,7 @@ def identities(user, site=""):
                     dns[key] = r.name
             servers = run(
                 c,
-                f"SELECT COUNT(*) FROM dhcp_servers d WHERE {where.replace('i.', 'd.')}",
+                f"SELECT COUNT(*) FROM dhcp_servers d WHERE {where.replace('i.', 'd.')} AND d.paired IS NOT NULL",
                 **params,
             ).scalar()
         except Exception:  # noqa: BLE001 - before migration 065

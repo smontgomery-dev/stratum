@@ -1,14 +1,18 @@
 """DHCP/DNS identities and the client drill-down (2026-12-19): fingerprints, DHCP
-packet parsing, the server registry and its tokens, agent reports over HTTPS and
-through the site connector, and what admins and viewers can read. Addresses are
+packet parsing, the DHCP/DNS role of the connector (dhcp_role.py: setup codes,
+collector, agent link to the on-site connector) and the hub side, and what
+admins and viewers can read. Addresses are
 documentation ranges only."""
 
+import asyncio
 import base64
-import json
+import hashlib
+import ssl
 
 import pytest
 
 import client_identity as ci
+import dhcp_role
 from test_app import login
 from test_connectors import EMPTY, PAIR, SITE, prepare
 
@@ -118,126 +122,276 @@ def site(client):
     ).is_success
 
 
-def add_server(client, address="192.0.2.5"):
-    answer = client.post(
-        "/dhcp-servers", json={"site": SITE, "name": "dc01", "address": address}
-    )
-    assert answer.is_success, answer.text
-    return answer.json()
+LEASES = [
+    {
+        "ip": "192.0.2.50",
+        "mac": "aabbccddee10",
+        "hostname": "DESKTOP-AB12CD3",
+        "state": "Active",
+        "expires": 4102444800,
+        "scope": "192.0.2.0",
+        "vendor_class": "MSFT 5.0",
+    },
+    {
+        "ip": "192.0.2.51",
+        "mac": "aabbccddee11",
+        "hostname": "Pixel-7",
+        "state": "Active",
+        "vendor_class": "android-dhcp-14",
+    },
+    {"ip": "192.0.2.52", "mac": "not-a-mac", "hostname": "skipped"},
+]
+NAMES = [
+    {"name": "desktop-ab12cd3.corp.example.", "ip": "192.0.2.50"},
+    {"name": "bad name", "ip": "192.0.2.50"},
+]
 
 
-def report(client, token, body, **headers):
-    return client.post(
-        "/dhcp/report",
-        content=json.dumps(body),
-        headers={
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json",
-            **headers,
-        },
-    )
+class Site:
+    """The hub, one paired site connector with an agent-link listener, and the
+    exchange loop between them (what connector.py does every few seconds)."""
+
+    def __init__(self, client, monkeypatch, tmp_path):
+        import connector_hub as hub
+        import connector_pki
+        import connectors
+        import site_receiver
+        from test_tunnel import site_folder
+
+        monkeypatch.setenv("CONNECTOR_HOST", "hub.example.net")
+        connector_pki.hub_folder()
+        prepare(client)
+        self.client, self.hub = client, hub
+        code = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()[
+            "code"
+        ]
+        _, fingerprint = site_folder(tmp_path, connector_pki)
+        self.session = connectors.authenticate(fingerprint, code)
+        cert, key = tmp_path / "agent-cert.pem", tmp_path / "agent-key.pem"
+        site_receiver.make_certificate(cert, key)
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(cert, key)
+        self.pem = cert.read_text()
+        # The connector tells the hub its LAN address and its receiver certificate.
+        self.exchange({"intake": {"certificate": self.pem}})
+
+    def exchange(self, extra=None, listener=None):
+        # Like connector.py, every exchange reports the connector's LAN address.
+        message = dict(EMPTY, lan="192.0.2.30", **(extra or {}))
+        sent = listener.outgoing() if listener else None
+        if sent is not None:
+            message["dhcp"] = sent
+        jobs = self.hub.exchange(self.session, message)
+        if listener:
+            listener.delivered(sent)
+            listener.apply(jobs.get("dhcp"))
+        return jobs
 
 
-LEASES = {
-    "agent": "1.0.0",
-    "scopes": ["192.0.2.0"],
-    "leases": [
-        {
-            "ip": "192.0.2.50",
-            "mac": "AA-BB-CC-DD-EE-10",
-            "hostname": "DESKTOP-AB12CD3",
-            "state": "Active",
-            "expires": 4102444800,
-            "scope": "192.0.2.0",
-            "vendor_class": "MSFT 5.0",
-        },
-        {
-            "ip": "192.0.2.51",
-            "mac": "aabbccddee11",
-            "hostname": "Pixel-7",
-            "state": "Active",
-            "vendor_class": "android-dhcp-14",
-        },
-        {"ip": "192.0.2.52", "mac": "not-a-mac", "hostname": "skipped"},
-    ],
-    "names": [
-        {"name": "desktop-ab12cd3.corp.example.", "ip": "192.0.2.50"},
-        {"name": "bad name", "ip": "192.0.2.50"},
-    ],
-}
+async def relay(site, listener, done):
+    while not done.is_set():
+        site.exchange(listener=listener)
+        await asyncio.sleep(0.05)
 
 
-def test_registry_and_tokens(client):
-    site(client)
-    for bad in (
-        {"site": SITE, "name": "far", "address": "198.51.100.5"},  # outside the site
-        {"site": SITE, "name": "<b>", "address": "192.0.2.6"},
-        {"site": SITE, "name": "v6", "address": "2001:db8::1"},
-    ):
-        assert client.post("/dhcp-servers", json=bad).status_code == 422
-    server = add_server(client)
-    assert server["token"].startswith("sdhcp_")
+class FakeServer:
+    """PowerShell answers for a Windows DHCP and DNS server."""
+
+    def __init__(self, leases=LEASES, names=NAMES):
+        self.leases, self.names = leases, names
+
+    def __call__(self, script):
+        if "DhcpServer" in script:
+            return {
+                "dhcp": True,
+                "scopes": ["192.0.2.0"],
+                "leases": self.leases,
+                "audit": None,
+            }
+        return {"dns": True, "names": self.names}
+
+
+def test_agent_pairs_and_reports_through_the_site_connector(
+    client, monkeypatch, tmp_path
+):
+    site = Site(client, monkeypatch, tmp_path)
+    # Adding an agent gives a one-time setup code naming the connector and its pin.
+    added = client.post("/dhcp-servers", json={"site": SITE, "name": "dc01"}).json()
+    setup = dhcp_role.read_setup_code(added["setup"])
+    assert setup["a"] == ["192.0.2.30"] and setup["c"] == added["code"]
+    assert setup["f"] == dhcp_role.fingerprint(ssl.PEM_cert_to_DER_cert(site.pem))
+    assert client.get("/dhcp-servers").json()["servers"][0]["state"] == "waiting"
+
+    async def scenario():
+        listener = dhcp_role.Listener(site.context)
+        await listener.start("127.0.0.1", 0)
+        monkeypatch.setattr(dhcp_role, "PORT", listener.port)
+        done = asyncio.Event()
+        loop = asyncio.create_task(relay(site, listener, done))
+        state = tmp_path / "agent"
+        try:
+            # A wrong code is refused in plain words.
+            bad = dhcp_role.setup_code("0000-0000", ["127.0.0.1"], setup["f"], SITE)
+            with pytest.raises(
+                dhcp_role.AgentError, match="did not accept this setup code"
+            ):
+                await asyncio.to_thread(dhcp_role.pair, bad, "DC01", None)
+            # A pinned fingerprint that does not match is refused before anything is sent.
+            wrong = dhcp_role.setup_code(added["code"], ["127.0.0.1"], "0" * 64, SITE)
+            with pytest.raises(
+                dhcp_role.AgentError, match="not the one Stratum expects"
+            ):
+                await asyncio.to_thread(dhcp_role.pair, wrong, "DC01", None)
+            good = dhcp_role.setup_code(added["code"], ["127.0.0.1"], setup["f"], SITE)
+            config = await asyncio.to_thread(dhcp_role.pair, good, "DC01", state)
+            assert config["id"] == added["id"] and config["name"] == "dc01"
+            # The code works once.
+            with pytest.raises(dhcp_role.AgentError):
+                await asyncio.to_thread(dhcp_role.pair, good, "DC01", None)
+            saved = dhcp_role.load_config(state)
+            assert saved["secret"] == config["secret"]
+            collector = dhcp_role.Collector(
+                state, run=FakeServer(), classes=lambda *_: {}
+            )
+            status = await asyncio.to_thread(dhcp_role.run_once, saved, collector)
+            assert status["ok"] and status["leases"] == 2 and status["names"] == 2
+            for _ in range(40):
+                if not listener.reports:
+                    break
+                await asyncio.sleep(0.05)
+            # A second run sends only what changed.
+            again = await asyncio.to_thread(dhcp_role.run_once, saved, collector)
+            assert again["ok"] and again["leases"] == 0
+            # An agent with a wrong secret is refused.
+            forged = dict(saved, secret="nope")
+            refused = await asyncio.to_thread(dhcp_role.run_once, forged, collector)
+            assert (
+                not refused["ok"] and "does not know this agent" in refused["problem"]
+            )
+            await asyncio.sleep(0.2)
+        finally:
+            done.set()
+            await loop
+            listener.close()
+
+    asyncio.run(scenario())
+
+    listing = client.get("/dhcp-servers").json()["servers"][0]
+    assert listing["state"] == "reporting" and listing["connector"] == "branch-2"
     assert (
-        client.post(
-            "/dhcp-servers",
-            json={"site": SITE, "name": "again", "address": "192.0.2.5"},
-        ).status_code
-        == 409
+        listing["hostname"] == "DC01"
+        and listing["leases"] == 2
+        and listing["names"] == 1
     )
-    listing = client.get("/dhcp-servers").json()["servers"]
-    assert [s["name"] for s in listing] == ["dc01"]
-    assert listing[0]["token_hint"] == server["token"][-4:]
-    assert "token_hash" not in listing[0] and server["token"] not in json.dumps(listing)
-    # A wrong token, no token or the console header missing are refused.
-    assert report(client, "sdhcp_wrong-token-1234567890", LEASES).status_code == 401
-    assert client.post("/dhcp/report", json=LEASES).status_code == 401
-    assert (
-        report(client, server["token"], LEASES, **{"X-Stratum": ""}).status_code == 403
-    )
-    assert report(client, server["token"], LEASES).is_success
-    # A new token replaces the old one at once.
-    fresh = client.post(f"/dhcp-servers/{server['id']}/token").json()["token"]
-    assert report(client, server["token"], LEASES).status_code == 401
-    assert report(client, fresh, LEASES).is_success
-    # Viewers cannot manage servers.
+    known = {
+        i["mac"]: i for i in client.get("/clients/identities").json()["identities"]
+    }
+    desk = known["aa:bb:cc:dd:ee:10"]
+    assert desk["ip"] == "192.0.2.50" and desk["dns"] == "desktop-ab12cd3.corp.example"
+    assert desk["os"] == "Windows" and desk["active"]
+    assert known["aa:bb:cc:dd:ee:11"]["os"] == "Android 14"
+
+    # A new setup code stops the old secret at once.
+    uid = listing["id"]
+    assert client.post(f"/dhcp-servers/{uid}/code").json()["setup"]
+    jobs = site.exchange({"dhcp": {"digest": None}})
+    assert jobs["dhcp"]["agents"]["list"] == []
+    # Viewers cannot manage agents; removing one removes what it reported.
     login(client, "viewer")
     assert client.get("/dhcp-servers").status_code == 403
-    assert client.post(f"/dhcp-servers/{server['id']}/remove").status_code == 403
+    assert client.post(f"/dhcp-servers/{uid}/remove").status_code == 403
+    login(client)
+    assert client.post(f"/dhcp-servers/{uid}/remove").is_success
+    assert client.get("/clients/identities").json() == {"identities": [], "servers": 0}
 
 
-def test_https_report_fills_clients_and_drill_down(client):
-    site(client)
-    server = add_server(client)
-    answer = report(client, server["token"], LEASES)
-    assert answer.json()["leases"] == 2 and answer.json()["names"] == 1
-    # Malformed reports are refused with a plain reason, not stored.
-    bad = report(client, server["token"], {"leases": "nope"})
-    assert bad.status_code == 422 and "leases" in bad.json()["detail"]
-
-    known = client.get("/clients/identities?site=" + SITE).json()
-    assert known["servers"] == 1
-    by_mac = {i["mac"]: i for i in known["identities"]}
-    desk = by_mac["aa:bb:cc:dd:ee:10"]
-    assert desk["ip"] == "192.0.2.50" and desk["hostname"] == "DESKTOP-AB12CD3"
-    assert desk["dns"] == "desktop-ab12cd3.corp.example"
-    assert desk["os"] == "Windows" and desk["category"] == "computer" and desk["active"]
-    assert by_mac["aa:bb:cc:dd:ee:11"]["os"] == "Android 14"
-
-    # A later report with a new IP keeps the vendor class and recomputes nothing away.
-    moved = {
-        "leases": [{"ip": "192.0.2.60", "mac": "aa:bb:cc:dd:ee:10", "state": "Active"}]
+def test_hub_only_takes_reports_for_its_own_agents(client, monkeypatch, tmp_path):
+    site = Site(client, monkeypatch, tmp_path)
+    added = client.post("/dhcp-servers", json={"site": SITE, "name": "dc01"}).json()
+    pair = {
+        "nonce": "n1",
+        "code": added["code"].lower(),
+        "host": "DC01",
+        "address": "192.0.2.5",
+        "agent": "2.0.0",
     }
-    assert report(client, server["token"], moved).is_success
+    answer = site.exchange({"dhcp": {"pair": [pair]}})["dhcp"]
+    paired = answer["paired"][0]
+    assert paired["id"] == added["id"] and paired["secret"]
+    assert answer["agents"]["list"] == [
+        {
+            "id": added["id"],
+            "hash": hashlib.sha256(paired["secret"].encode()).hexdigest(),
+        }
+    ]
+    digest = answer["agents"]["digest"]
+    # The list travels only when it changed.
+    assert "dhcp" not in site.exchange({"dhcp": {"digest": digest}})
+    reports = [
+        {
+            "id": added["id"],
+            "address": "192.0.2.5",
+            "agent": "2.0.0",
+            "scopes": ["192.0.2.0"],
+            "leases": LEASES[:1],
+            "problem": None,
+        },
+        {"id": "someone-else", "leases": [{"ip": "192.0.2.99", "mac": "aabbccddee99"}]},
+        {"id": added["id"], "leases": "not a list"},
+    ]
+    site.exchange({"dhcp": {"digest": digest, "reports": reports}})
+    known = client.get("/clients/identities").json()["identities"]
+    assert [i["mac"] for i in known] == ["aa:bb:cc:dd:ee:10"]
+    # A relayed DHCP request adds option 55: Windows 10 or 11.
+    raw = base64.b64encode(
+        ci.make_packet(
+            "aa:bb:cc:dd:ee:10", kind=3, prl=WINDOWS_11, requested="192.0.2.50"
+        )
+    ).decode()
+    site.exchange(
+        {
+            "syslog": [
+                {
+                    "source": "192.0.2.1",
+                    "raw": f"<134>1 - - stratum-dhcp-packet - - - {raw}",
+                    "transport": "udp",
+                }
+            ]
+        }
+    )
     detail = client.post(
         "/clients/detail", json={"site": SITE, "mac": "aa:bb:cc:dd:ee:10"}
     ).json()
-    identity = detail["identity"]
-    assert detail["ip"] == "192.0.2.60" and identity["vendor_class"] == "MSFT 5.0"
-    assert identity["hostname"] == "DESKTOP-AB12CD3" and identity["server"] == "dc01"
-    assert identity["evidence"] and identity["category_label"] == "Computer"
-    assert detail["traffic"]["totals"] == [] and detail["suspicious"] == []
+    assert (
+        detail["identity"]["os"] == "Windows 10 or 11"
+        and detail["identity"]["server"] == "dc01"
+    )
+    assert detail["identity"]["prl"] == ",".join(map(str, WINDOWS_11))
+    # Viewers: shortened MACs, lookups by IP only.
+    login(client, "viewer")
+    assert (
+        client.post(
+            "/clients/detail", json={"site": SITE, "mac": "aa:bb:cc:dd:ee:10"}
+        ).status_code
+        == 422
+    )
+    view = client.post(
+        "/clients/detail", json={"site": SITE, "ip": "192.0.2.50"}
+    ).json()
+    assert view["identity"]["mac"].startswith("••")
 
-    # Firewall traffic and DNS lookups for the client's IP show up in its drill-down.
+
+def test_drill_down_traffic(client, monkeypatch, tmp_path):
+    site = Site(client, monkeypatch, tmp_path)
+    added = client.post("/dhcp-servers", json={"site": SITE, "name": "dc01"}).json()
+    pair = {
+        "nonce": "n1",
+        "code": added["code"],
+        "host": "DC01",
+        "address": "192.0.2.5",
+    }
+    site.exchange({"dhcp": {"pair": [pair]}})
+    site.exchange({"dhcp": {"reports": [{"id": added["id"], "leases": LEASES[:1]}]}})
     import db
 
     with db.engine.begin() as c:
@@ -248,7 +402,7 @@ def test_https_report_fills_clients_and_drill_down(client):
             db.run(
                 c,
                 """INSERT INTO firewall_flows(tenant,site,firewall,bucket,src,dst,dport,proto,action,hits,bytes)
-                VALUES('default',:s,'fw',:b,'192.0.2.60',:d,:p,'tcp',:a,:h,:y)""",
+                VALUES('default',:s,'fw',:b,'192.0.2.50',:d,:p,'tcp',:a,:h,:y)""",
                 s=SITE,
                 b=db.now() - db.now() % 600,
                 d=dst,
@@ -260,97 +414,95 @@ def test_https_report_fills_clients_and_drill_down(client):
         db.run(
             c,
             """INSERT INTO firewall_dns(tenant,site,firewall,bucket,client,name,qtype,blocked,hits)
-            VALUES('default',:s,'fw',:b,'192.0.2.60','updates.example.com','A',0,4)""",
+            VALUES('default',:s,'fw',:b,'192.0.2.50','updates.example.com','A',0,4)""",
             s=SITE,
             b=db.now() - db.now() % 600,
         )
     detail = client.post(
-        "/clients/detail", json={"site": SITE, "ip": "192.0.2.60"}
+        "/clients/detail", json={"site": SITE, "ip": "192.0.2.50"}
     ).json()
-    totals = {t["action"]: t["hits"] for t in detail["traffic"]["totals"]}
-    assert totals == {"allow": 5, "block": 2}
+    assert {t["action"]: t["hits"] for t in detail["traffic"]["totals"]} == {
+        "allow": 5,
+        "block": 2,
+    }
     assert detail["traffic"]["destinations"][0]["address"] == "198.51.100.7"
     assert detail["lookups"][0]["name"] == "updates.example.com"
     assert detail["identity"]["hostname"] == "DESKTOP-AB12CD3"
 
-    # Viewers: shortened MACs, lookups by IP only, no MAC-addressed reads.
-    login(client, "viewer")
-    seen = client.get("/clients/identities?site=" + SITE).json()["identities"]
-    assert all(i["mac"].startswith("••") for i in seen)
-    view = client.post(
-        "/clients/detail", json={"site": SITE, "mac": "aa:bb:cc:dd:ee:10"}
+
+def test_setup_codes_and_collector(tmp_path):
+    code = dhcp_role.setup_code("AB12-CD34", ["192.0.2.30"], "ab" * 32, SITE)
+    assert dhcp_role.read_setup_code(code)["a"] == ["192.0.2.30"]
+    for bad in (
+        "",
+        "sdhcp_old-token",
+        "stratum-dhcp:!!!",
+        dhcp_role.setup_code("x", [], None, SITE),
+    ):
+        with pytest.raises(ValueError):
+            dhcp_role.read_setup_code(bad)
+    clock = [1_000_000.0]
+    server = FakeServer()
+    collector = dhcp_role.Collector(
+        tmp_path,
+        run=server,
+        clock=lambda: clock[0],
+        classes=lambda *_: {
+            "aabbccddee11": {"vendor_class": "android-dhcp-14", "user_class": None}
+        },
     )
-    assert view.status_code == 422
-    view = client.post(
-        "/clients/detail", json={"site": SITE, "ip": "192.0.2.60"}
-    ).json()
+    first = collector.reports()
     assert (
-        view["identity"]["mac"].startswith("••") and view["identity"]["os"] == "Windows"
+        first[0]["scopes"] == ["192.0.2.0"]
+        and sum(len(r.get("leases") or []) for r in first) == 2
     )
+    assert sum(len(r.get("names") or []) for r in first) == 2
+    collector.commit()
+    # Nothing changed: only the heading report, no leases and no names.
+    clock[0] += 120
+    assert [len(r["leases"]) for r in collector.reports()] == [0]
+    collector.commit()
+    # One lease changes: only it is sent. Progress survives a restart.
+    server.leases = [dict(LEASES[0], ip="192.0.2.60"), LEASES[1]]
+    clock[0] += 120
+    restarted = dhcp_role.Collector(
+        tmp_path, run=server, clock=lambda: clock[0], classes=lambda *_: {}
+    )
+    sent = [l for r in restarted.reports() for l in r.get("leases") or []]
+    assert [l["ip"] for l in sent] == ["192.0.2.60", "192.0.2.51"]  # class changed too
+    # Not committed (not delivered): sent again next time.
+    clock[0] += 120
+    assert len([l for r in restarted.reports() for l in r.get("leases") or []]) == 2
+    # After an hour, everything again.
+    restarted.commit()
+    clock[0] += 3600
+    assert len([l for r in restarted.reports() for l in r.get("leases") or []]) == 2
 
-    # Removing the server removes what it reported.
-    login(client)
-    assert client.post(f"/dhcp-servers/{server['id']}/remove").is_success
-    assert client.get("/clients/identities?site=" + SITE).json() == {
-        "identities": [],
-        "servers": 0,
-    }
+    # PowerShell failing is reported, not raised.
+    def broken(script):
+        raise RuntimeError("PowerShell could not read DHCP or DNS: access denied")
+
+    clock[0] += 3600
+    head = dhcp_role.Collector(
+        tmp_path / "x", run=broken, clock=lambda: clock[0]
+    ).reports()[0]
+    assert "access denied" in head["problem"]
 
 
-def test_reports_through_the_site_connector(client, monkeypatch, tmp_path):
-    import connector_hub as hub
-    import connector_pki
-    import connectors
-    from test_tunnel import site_folder
+def test_audit_log_classes(tmp_path):
+    import time as clock
 
-    monkeypatch.setenv("CONNECTOR_HOST", "hub.example.net")
-    connector_pki.hub_folder()
-    prepare(client)
-    add_server(client)
-    code = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()["code"]
-    _, fingerprint = site_folder(tmp_path, connector_pki)
-    session = connectors.authenticate(fingerprint, code)
-
-    def line(body, app="stratum-dhcp"):
-        return f"<134>1 2026-12-19T18:00:00.000Z dc01 {app} - report - {body}"
-
-    agent = json.dumps({"agent": "1.0.0", "leases": LEASES["leases"][:1]})
-    names = json.dumps({"agent": "1.0.0", "names": LEASES["names"][:1]})
-    spoofed = json.dumps({"leases": [{"ip": "192.0.2.99", "mac": "aa:bb:cc:dd:ee:99"}]})
-    packet = base64.b64encode(
-        ci.make_packet(
-            "aa:bb:cc:dd:ee:10", kind=3, prl=WINDOWS_11, requested="192.0.2.50"
-        )
-    ).decode()
-    records = [
-        {"source": "192.0.2.5", "raw": line(agent), "transport": "tls"},
-        {"source": "192.0.2.5", "raw": line(names), "transport": "tls"},
-        # Leases from an address that is not a registered DHCP server are dropped.
-        {"source": "192.0.2.20", "raw": line(spoofed), "transport": "tls"},
-        # A relayed client request adds its parameter request list (option 55).
-        {
-            "source": "192.0.2.1",
-            "raw": line(packet, "stratum-dhcp-packet"),
-            "transport": "udp",
-        },
-        {
-            "source": "192.0.2.20",
-            "raw": "<187>%LINK-3-UPDOWN: Interface Gi1/0/1, changed state to down",
-            "transport": "udp",
-        },
+    day = clock.strftime("%a", clock.localtime())
+    header = "ID,Date,Time,Description,IP Address,Host Name,MAC Address,User Name, TransactionID, QResult,Probationtime, CorrelationID,Dhcid,VendorClass(Hex),VendorClass(ASCII),UserClass(Hex),UserClass(ASCII),RelayAgentInformation,DnsRegError."
+    lines = [
+        header,
+        "10,12/19/26,10:00:00,Assign,192.0.2.50,desk.corp.example,AABBCCDDEE10,,1,0,,,,0x4D53465420352E30,MSFT 5.0,,,,0",
+        "11,12/19/26,10:05:00,Renew,192.0.2.51,pixel,AABBCCDDEE11,,2,0,,,,,android-dhcp-14,,,,0",
+        "24,12/19/26,10:06:00,Database cleanup begin,,,,,0,6,,,,,,,,,0",
     ]
-    hub.exchange(session, dict(EMPTY, syslog=records))
-
-    known = {
-        i["mac"]: i for i in client.get("/clients/identities").json()["identities"]
+    (tmp_path / f"DhcpSrvLog-{day}.log").write_text("\n".join(lines))
+    found = dhcp_role.audit_classes(str(tmp_path))
+    assert found == {
+        "aabbccddee10": {"vendor_class": "MSFT 5.0", "user_class": None},
+        "aabbccddee11": {"vendor_class": "android-dhcp-14", "user_class": None},
     }
-    assert set(known) == {"aa:bb:cc:dd:ee:10"}
-    desk = known["aa:bb:cc:dd:ee:10"]
-    assert desk["dns"] == "desktop-ab12cd3.corp.example"
-    # Vendor class from the agent plus option 55 from the packet: Windows 10 or 11.
-    assert desk["os"] == "Windows 10 or 11" and desk["confidence"] >= 85
-    servers = client.get("/dhcp-servers").json()["servers"]
-    assert servers[0]["via"] == "connector" and servers[0]["current"]
-    # Agent lines never reach switch syslog; the switch's line does.
-    messages = client.get("/syslog/messages?severity=7").json()["messages"]
-    assert [m["source"] for m in messages] == ["192.0.2.20"]

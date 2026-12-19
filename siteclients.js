@@ -186,15 +186,14 @@ const siteClients = (() => {
     if (data.total>data.shown) out.push(`Wireless list shows the first ${formatCount(data.shown)} of ${formatCount(data.total)}.`);
     if (!admin && !preview() && data.wireless) out.push('MAC addresses are shortened for viewers.');
     const servers = data.dhcp?.servers || 0;
-    if (servers) out.push(`IP addresses, names and device types also come from ${servers} DHCP or DNS ${servers===1?'server':'servers'}.`);
-    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables, '+(servers ? 'the DHCP server' : 'your DHCP server once added (DHCP and DNS servers above)')+' and the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway.');
+    if (servers) out.push(`IP addresses, names and device types also come from ${servers} DHCP/DNS ${servers===1?'agent':'agents'}.`);
+    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables, '+(servers ? 'the DHCP server' : 'a DHCP/DNS agent once installed (Sites › Connectors)')+' and the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway.');
     return out.join(' ');
   }
   function draw() {
     const root = view();
     if (!scoped().length) {
-      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','Clients appear after switches or wireless controllers are enrolled and polled.',
-        admin && !preview() ? `<button id="sclient-dhcp">${icon('configure')}DHCP and DNS servers</button>` : '')}</div>`;
+      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','Clients appear after switches or wireless controllers are enrolled and polled.')}</div>`;
       return;
     }
     const all = data?.rows || [];
@@ -208,8 +207,7 @@ const siteClients = (() => {
     const site = $('site').value;
     const showSite = !site;
     const html = `<section class="panel wclients site-clients">
-      <div class="panel-title"><h2>${objectIcon('clients')} ${esc(site ? 'Clients at '+site : 'Clients at every site')}</h2>
-        ${admin && !preview() ? `<button id="sclient-dhcp" title="Windows DHCP and DNS servers that report leases and names">${icon('configure')}DHCP and DNS servers</button>` : ''}</div>
+      <div class="panel-title"><h2>${objectIcon('clients')} ${esc(site ? 'Clients at '+site : 'Clients at every site')}</h2></div>
       <div class="wclient-stats">${stats.map(([k,label,n])=>`<button class="metric" data-skind="${k}" aria-pressed="${!!k && state.kind===k}"><span>${esc(label)}</span><strong>${formatCount(data ? n : null)}</strong></button>`).join('')}</div>
       <div class="wclient-tools">
         <div class="field filter">${icon('search')}<input id="sclient-search" type="search" maxlength="120" autocomplete="off"
@@ -269,7 +267,6 @@ const siteClients = (() => {
     if (field) { state[field] = e.target.value; start = 0; draw() }
   });
   view().addEventListener('click',e=>{
-    if (e.target.closest('#sclient-dhcp')) { clientDetail.manage(); return }
     // A client's name, its MAC or anywhere else on its row opens the drill-down.
     const row = !e.target.closest('button,a,input,select,label') && !getSelection().toString() ? e.target.closest('.wclient-list tbody tr') : null;
     const drill = (e.target.closest('[data-drill]') || row?.querySelector('[data-drill]'))?.dataset.drill;

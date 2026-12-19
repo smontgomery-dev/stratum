@@ -2,7 +2,7 @@
 
 // Client drill-down (Network → Clients, click a client) and the DHCP and DNS
 // servers that fill in IP addresses, host names and device types
-// (client_identity.py, stratum-dhcp-agent.ps1).
+// (client_identity.py, dhcp_role.py).
 // The drill-down asks the server with POST so MAC and IP addresses stay out of URLs.
 const clientDetail = (() => {
   const esc = escapeText;
@@ -120,7 +120,7 @@ const clientDetail = (() => {
       fact('Last reported',id?.last_seen ? ago(id.last_seen) : null)
     ].join('');
     parts.push(section('Identity',`<dl class="drill-facts">${ident}</dl>`,
-      data && !id?.hostname && !id?.state ? 'The DHCP server has not reported this client. Add the site’s DHCP or DNS server under DHCP and DNS servers on the Clients page to fill in names, leases and device types.' : ''));
+      data && !id?.hostname && !id?.state ? 'The DHCP server has not reported this client. Install a DHCP/DNS agent (Sites › Connectors) on the site’s DHCP or DNS server to fill in names, leases and device types.' : ''));
 
     if (id?.evidence?.length) {
       parts.push(section('Why Stratum thinks this is '+(id.os || 'this device'),
@@ -184,17 +184,21 @@ const clientDetail = (() => {
   });
   panel.addEventListener('close',()=>{ generation++; current = null });
 
-  // ---------------------------------------------------------- DHCP and DNS servers
+  // ---------------------------------------------------------- DHCP/DNS agents
+  // The DHCP/DNS role of the Windows connector MSI. The connectors screen opens this
+  // with clientDetail.manage(): add an agent, copy its one-time setup code, and see
+  // which agents report through which site connector.
 
   const dialog = $('dhcp-servers');
   const area = $('dhcp-servers-body');
   let servers = null, issued = null;
   const sites = () => locations.map(s=>s.name).filter(Boolean).sort(collator.compare);
+  const states = {reporting:['online','Reporting'],quiet:['pending','Quiet'],waiting:['pending','Waiting for setup'],expired:['error','Setup code expired']};
 
   async function manage() {
     issued = null;
     dialog.showModal();
-    area.innerHTML = '<p role="status">Reading DHCP and DNS servers…</p>';
+    area.innerHTML = '<p role="status">Reading DHCP/DNS agents…</p>';
     await reload();
   }
   async function reload() {
@@ -206,60 +210,51 @@ const clientDetail = (() => {
     }
     drawServers();
   }
-  function command(server,token) {
-    const hub = location.origin;
-    return {
-      https:`.\\stratum-dhcp-agent.ps1 -Install -Hub ${hub} -Token ${token}`,
-      connector:`.\\stratum-dhcp-agent.ps1 -Install -Connector <site connector IP>`
-    };
-  }
   function drawServers() {
     const list = servers?.servers || [];
     const site = $('site').value;
     const choices = site ? [site] : sites();
-    const rows = list.map(s=>[
-      `<b>${esc(s.name)}</b><small class="mono">${esc(s.address)}</small>`,
-      esc(s.site),
-      s.last_seen ? `<span class="badge ${s.current?'online':'pending'}">${s.current?'Reporting':'Quiet'}</span> <small>${ago(s.last_seen)}${s.via ? ' · '+esc(s.via==='https'?'HTTPS':'through the connector') : ''}</small>` : '<span class="badge pending">Waiting for the agent</span>',
-      `${formatCount(s.leases)} ${s.leases===1?'lease':'leases'} · ${formatCount(s.names)} ${s.names===1?'name':'names'}${s.problem ? `<small class="warn-text">${esc(s.problem)}</small>` : ''}`,
-      `<div class="drill-row-actions"><button data-dhcp-token="${esc(s.id)}">New token</button><button class="danger" data-dhcp-remove="${esc(s.id)}">Remove</button></div>`
-    ]);
-    const tokenBox = issued ? (() => {
-      const lines = command(issued,issued.token);
-      return `<div class="dhcp-issued" role="status"><b>Install the agent on ${esc(issued.name)}</b>
-        <p>Copy this token now. Stratum keeps only a hash of it and cannot show it again.</p>
-        <label>Token<input readonly class="mono" value="${esc(issued.token)}" data-select></label>
-        <label>Report over HTTPS (works through Cloudflare Tunnel)<input readonly class="mono" value="${esc(lines.https)}" data-select></label>
-        <label>Or through the site connector (TLS syslog, TCP 6514; no token needed)<input readonly class="mono" value="${esc(lines.connector)}" data-select></label>
-        <small>Run in an elevated PowerShell on the DHCP or DNS server, in the folder where you saved the agent. Windows Server 2016 or later.</small></div>`;
-    })() : '';
+    const rows = list.map(s=>{
+      const [tone,label] = states[s.state] || states.waiting;
+      const where = [s.hostname,s.address,s.connector ? 'through '+s.connector : null].filter(Boolean).join(' · ');
+      return [
+        `<b>${esc(s.name)}</b><small>${esc(where || 'Not paired yet')}</small>`,
+        esc(s.site),
+        `<span class="badge ${tone}">${esc(label)}</span>${s.last_seen ? ` <small>${ago(s.last_seen)}${s.agent ? ' · agent '+esc(s.agent) : ''}</small>` : ''}`,
+        `${formatCount(s.leases)} ${s.leases===1?'lease':'leases'} · ${formatCount(s.names)} ${s.names===1?'name':'names'}${s.problem ? `<small class="warn-text">${esc(s.problem)}</small>` : ''}`,
+        `<div class="drill-row-actions"><button data-dhcp-code="${esc(s.id)}">New setup code</button><button class="danger" data-dhcp-remove="${esc(s.id)}">Remove</button></div>`
+      ];
+    });
+    const tokenBox = issued ? (issued.setup ? `<div class="dhcp-issued" role="status"><b>Set up ${esc(issued.name)}</b>
+        <p>Install the Stratum Site Connector MSI on the DHCP or DNS server, choose <b>DHCP/DNS agent</b> and paste this setup code. It works once, for 24 hours.</p>
+        <label>Setup code<input readonly class="mono" value="${esc(issued.setup)}" data-select></label>
+        <small>The agent sends to ${esc(issued.connectors.map(c=>c.name+' ('+c.address+')').join(', '))} on TCP ${esc(servers?.port || 6516)}. Nothing goes from the server to Stratum directly.</small></div>` :
+      `<div class="dhcp-issued" role="alert"><b>No site connector to pair through</b>
+        <p>${esc(issued.name)} was added, but this site has no connected site connector with a known LAN address. Install and pair a site connector first, then choose New setup code.</p></div>`) : '';
     area.innerHTML = `${tokenBox}
-      <p>Stratum reads leases, client vendor classes and DNS A records from Windows DHCP and DNS servers, so Clients shows every client’s IP address, host name and likely device type. The agent only reads; it never changes DHCP or DNS.</p>
-      <div class="drill-actions"><a class="dhcp-download" href="./dhcp-servers/agent.ps1" download>${icon('download')}Download the agent (PowerShell)</a></div>
-      ${rows.length ? table(['Server','Site','Status','Reported',''],rows) : '<p class="drill-empty">No DHCP or DNS servers added yet.</p>'}
+      <p>A DHCP/DNS agent is the Stratum Site Connector MSI installed on a Windows DHCP or DNS server in the DHCP/DNS role. It reads leases, client vendor classes and DNS names and sends them to the site connector, so Clients shows every client’s IP address, host name and likely device type. It only reads, and updates itself with the connector.</p>
+      ${rows.length ? table(['Agent','Site','Status','Reported',''],rows) : '<p class="drill-empty">No DHCP/DNS agents yet.</p>'}
       <form id="dhcp-add" class="dhcp-add">
-        <h3>Add a server</h3>
+        <h3>Add a DHCP/DNS agent</h3>
         <label>Name<input name="name" required maxlength="64" pattern="[\\w .()/-]{1,64}" placeholder="dc01"></label>
-        <label>IPv4 address<input name="address" required maxlength="15" placeholder="10.0.0.10" inputmode="decimal"></label>
         ${choices.length>1 ? `<label>Site<select name="site">${choices.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>` : `<input type="hidden" name="site" value="${esc(choices[0] || '')}">`}
         <p class="drill-message" id="dhcp-add-error" role="alert" hidden></p>
-        <div class="actions"><button class="primary" type="submit">Add and create token</button></div>
+        <div class="actions"><button class="primary" type="submit">Add and create setup code</button></div>
       </form>`;
   }
   dialog.addEventListener('submit',async e=>{
     if (e.target.id!=='dhcp-add') return;
     e.preventDefault();
     const form = new FormData(e.target);
-    const data = {name:String(form.get('name')).trim(),address:String(form.get('address')).trim(),site:String(form.get('site') || '')};
+    const data = {name:String(form.get('name')).trim(),site:String(form.get('site') || '')};
     const error = $('dhcp-add-error');
     const button = e.target.querySelector('button[type=submit]');
     button.disabled = true;
     try {
       if (!data.site) throw Error('Choose a site first.');
       const answer = await api('dhcp-servers',data);
-      issued = {...data,id:answer.id,token:answer.token};
+      issued = {...data,...answer};
       await reload();
-      siteClients.refresh?.();
     } catch(err) {
       error.hidden = false;
       error.textContent = err.message;
@@ -270,15 +265,15 @@ const clientDetail = (() => {
   dialog.addEventListener('click',async e=>{
     const field = e.target.closest('[data-select]');
     if (field) field.select();
-    const renew = e.target.closest('[data-dhcp-token]')?.dataset.dhcpToken;
+    const renew = e.target.closest('[data-dhcp-code]')?.dataset.dhcpCode;
     const drop = e.target.closest('[data-dhcp-remove]')?.dataset.dhcpRemove;
     const server = (servers?.servers || []).find(s=>s.id===(renew || drop));
     if (!server) return;
     e.target.closest('button').disabled = true;
     try {
       if (renew) {
-        const answer = await api('dhcp-servers/'+encodeURIComponent(renew)+'/token',{});
-        issued = {...server,token:answer.token};
+        const answer = await api('dhcp-servers/'+encodeURIComponent(renew)+'/code',{});
+        issued = {...server,...answer};
       } else {
         await api('dhcp-servers/'+encodeURIComponent(drop)+'/remove',{});
         if (issued?.id===drop) issued = null;

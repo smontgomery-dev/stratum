@@ -418,7 +418,7 @@ def use_recovery(stored: list, code: str):
 
 # ------------------------------------------------------ Cloudflare Access
 
-ACCESS_EXEMPT = ("/stratum/", "/health", "/dhcp/report")
+ACCESS_EXEMPT = ("/stratum/", "/health")
 _jwks: dict[str, tuple[float, dict]] = {}
 
 
