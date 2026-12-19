@@ -46,6 +46,7 @@ from connector_link import (
     WIRE_LOG,
     HubIdentity,
     fetch_certificate,
+    file_proof,
     tls,
     tunnel_server,
 )
@@ -352,6 +353,10 @@ def rotate(c, remote, identity, message):
             raise ValueError()
         if remote.get("next_issued") and now() - remote["next_issued"] < 30:
             return {}  # one signature per request
+        if not connectors.rotation_due(remote, now()):
+            # Only when the hub asked: a copied key must not be able to rotate
+            # itself a new certificate at will and lock the real site out.
+            return {}
         return {"renewed": connectors.renew(c, remote, request)}
     if connectors.rotation_due(remote, now()):
         return {"rotate": True}
@@ -690,6 +695,14 @@ def tunnel_download(path: str, headers):
         )
     body, kind = site_install.file(name)
     return 200, body, kind
+
+
+def tunnel_proof(path: str, headers, body: bytes) -> dict:
+    """Headers that let a paired site check a download came from this hub unchanged."""
+    stamp = headers.get("x-stratum-time", "")
+    if not headers.get("x-stratum-cert") or not stamp.isdigit():
+        return {}
+    return file_proof(tunnel_identity(), path, stamp, body)
 
 
 def server_context(folder, enrollment=False):

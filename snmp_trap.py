@@ -144,12 +144,21 @@ def password_key(password: str, hash_fn) -> bytes:
     return hash_fn((data * (1048576 // len(data) + 1))[:1048576]).digest()
 
 
+_stretched: dict[tuple[str, str], bytes] = {}
+
+
 def localized_key(password: str, auth: str, engine: bytes) -> bytes:
     key = (password, auth, engine)
     cached = _keys.get(key)
     if cached is None:
         hash_fn = AUTH[auth][0]
-        ku = password_key(password, hash_fn)
+        # The megabyte-long step depends only on the password, so do it once:
+        # a flood of made-up engine IDs then costs one small hash each.
+        ku = _stretched.get((password, auth))
+        if ku is None:
+            if len(_stretched) > 16:
+                _stretched.clear()
+            ku = _stretched[(password, auth)] = password_key(password, hash_fn)
         cached = hash_fn(ku + engine + ku).digest()
         if len(_keys) > 512:
             _keys.clear()

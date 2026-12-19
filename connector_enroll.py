@@ -34,9 +34,10 @@ from connector_link import (
     TunnelRefused,
     access_headers,
     active_identity,
+    check_file,
     fetch_headers,
     harden,
-    issued_by,
+    is_hub,
     public_context,
     tls,
     tunnel_client,
@@ -158,8 +159,8 @@ async def exchange(host, port, code, pin, request_pem):
                     "The hub's certificate authority does not match the install token. "
                     "Nothing was sent. Check the address, or create a new command."
                 )
-            if not leaf_der or not issued_by(
-                x509.load_der_x509_certificate(leaf_der), ca
+            if not leaf_der or not is_hub(
+                x509.load_der_x509_certificate(leaf_der), ca, host
             ):
                 raise Failed(
                     "The hub's certificate was not issued by its authority. Nothing was sent."
@@ -284,17 +285,26 @@ def fetch(host, folder, out, names, port=PORT):
             raise Failed(f"Unknown file {name}")
         path = f"/stratum/site/{name}"
         request = urllib.request.Request(f"https://{host}:{port}{path}")
-        if tunnel_mode():
-            for key, value in {
-                **fetch_headers(folder, path),
-                **access_headers(),
-            }.items():
-                request.add_header(key, value)
+        signed = fetch_headers(folder, path) if tunnel_mode() else {}
+        for key, value in {**signed, **(access_headers() if signed else {})}.items():
+            request.add_header(key, value)
         try:
             with opener.open(request, timeout=60) as response:
                 data = response.read(64 * 1024 * 1024)
+                answer = response.headers
         except OSError as exc:
             raise Failed(f"Could not download {name} ({type(exc).__name__})") from None
+        if signed:
+            # Only the proxy's certificate protected this download, and install.sh
+            # runs as root: the hub this site paired with must have signed the file.
+            try:
+                check_file(folder, host, path, signed["X-Stratum-Time"], data, answer)
+            except TunnelRefused:
+                raise Failed(
+                    f"{name} was not signed by the Stratum server this site is paired "
+                    "with. Nothing was changed. Update the Stratum server, or check "
+                    f"for a proxy changing downloads from {host}."
+                ) from None
         (Path(out) / name).write_bytes(data)
 
 

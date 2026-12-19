@@ -354,6 +354,30 @@ def test_sites_pair_and_connect_through_tunnel(client, monkeypatch, tmp_path):
                 connector_enroll.fetch, HOST, site, out, ["install.sh"], port
             )
             assert b"TRANSPORT=tunnel" in (out / "install.sh").read_bytes()
+            # The hub signed that file for that request. A proxy that changes the
+            # script, replays it for another request or strips the proof is refused.
+            import connector_hub
+            import connector_link
+
+            script = (out / "install.sh").read_bytes()
+            path = "/stratum/site/install.sh"
+            asked = connector_link.fetch_headers(site, path)
+            stamp = asked["X-Stratum-Time"]
+            proof = connector_hub.tunnel_proof(
+                path, {k.lower(): v for k, v in asked.items()}, script
+            )
+            connector_link.check_file(site, HOST, path, stamp, script, proof)
+            for wrong in (
+                (HOST, path, stamp, script + b"\nrm -rf /\n", proof),
+                (HOST, path, str(int(stamp) + 1), script, proof),
+                (HOST, "/stratum/site/install.ps1", stamp, script, proof),
+                ("other.example.net", path, stamp, script, proof),
+                (HOST, path, stamp, script, {}),
+                (HOST, path, stamp, script, {**proof, "X-Stratum-Proof": "AAAA"}),
+            ):
+                with pytest.raises(connector_link.TunnelRefused):
+                    connector_link.check_file(site, *wrong)
+            assert connector_hub.tunnel_proof(path, {}, script) == {}
             forged = {
                 "X-Stratum-Cert": "AAAA",
                 "X-Stratum-Time": "1",

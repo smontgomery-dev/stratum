@@ -7,7 +7,7 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"

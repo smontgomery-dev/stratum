@@ -124,6 +124,10 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
     # A bad request is refused and reported; the session goes on.
     with db.engine.begin() as c:
         db.run(c, "UPDATE site_connectors SET next_issued=NULL")
+    # A renewal nobody asked for is ignored: a copied key cannot rotate at will.
+    assert "renewed" not in hub.exchange(fresh, dict(asks, renew=csr))
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_connectors SET rotate_requested=1")
     refused = hub.exchange(fresh, dict(asks, renew="-----BEGIN NONSENSE-----"))
     assert refused["renewed"] == {"error": "The certificate request was refused."}
     assert client.get(STATUS).json()["connectors"][0]["rotation"]["state"] == "problem"

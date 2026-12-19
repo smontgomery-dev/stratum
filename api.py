@@ -1496,7 +1496,12 @@ def site_download(name: str, request: Request):
     status, body, kind = connector_hub.tunnel_download(
         "/stratum/site/" + name, request.headers
     )
-    return Response(body, status_code=status, media_type=kind)
+    proof = (
+        connector_hub.tunnel_proof("/stratum/site/" + name, request.headers, body)
+        if status == 200
+        else {}
+    )
+    return Response(body, status_code=status, media_type=kind, headers=proof)
 
 
 @app.post("/vpc/preview")
@@ -2338,7 +2343,7 @@ WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
 # The version of the installer shipped beside this file. Keep in step with
 # windows/installer.py VERSION and rebuild the MSI (python windows/build.py) when
 # either changes: test_connector_downloads compares all three.
-WINDOWS_CONNECTOR_VERSION = "0.6.0"
+WINDOWS_CONNECTOR_VERSION = "0.6.1"
 DOCKER_CONNECTOR = "stratum-site-connector.zip"
 
 

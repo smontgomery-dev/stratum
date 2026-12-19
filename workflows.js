@@ -428,7 +428,7 @@ const connectorWizard=(()=>{
   async function where(){
     stop();
     let packages={};
-    try{packages=preview()?{windows:'demo',windows_version:'0.6.0',tunnel:false}:await api('connectors/downloads')}catch{packages={}}
+    try{packages=preview()?{windows:'demo',windows_version:'0.6.1',tunnel:false}:await api('connectors/downloads')}catch{packages={}}
     if(!packages.windows&&x.os==='app')x.os='linux';
     const choice=([k,[name,text]])=>k==='app'&&(!packages.windows||x.manual)?'':
       `<label class="inline wizard-choice"><input type="radio" name="os" value="${k}" ${x.os===k?'checked':''} required><span><b>${name}${k==='app'&&packages.windows_version?' · '+esc(packages.windows_version):''}</b><small>${text}</small></span></label>`;

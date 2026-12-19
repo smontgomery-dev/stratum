@@ -87,7 +87,20 @@ A second full review of the hub (every API route, tenancy, sessions, single sign
 
 ### Site connector findings (handed to the connector work)
 
-Reviewed without changes, because the connector is being reworked separately:
+Reviewed by the audit without changes. Status after the connector work of 19 December (Windows connector 0.6.1):
+
+| # | Status |
+|---|---|
+| 1 | **Fixed.** The hub signs every file a paired site fetches (path, the site's timestamp and the file's SHA-256, with the hub key from the CA the site pinned at pairing). The site refuses a file without a valid signature before anything runs. A site built before this fix gains the check the first time it is rebuilt. |
+| 2 | **Fixed.** Pairing now also requires the hub certificate to be a current server certificate that names the hub address. |
+| 3 | Open. Needs a decision on where a site-side ceiling would be set. |
+| 4 | Open. The first download of an install is made by `curl` before any key exists; the code is single-use and expires in an hour. |
+| 5 | **Fixed.** The hub signs a renewal only when a rotation is due or an administrator asked for one. |
+| 6 | **Fixed.** The expensive password step is done once per password, so each unknown engine ID costs one small hash; senders are already rate-limited and limited to the management networks. |
+| 7 | Open. |
+| 8 | Partly fixed: removing the app or a remote uninstall now removes the keys (0.6.0), the service path is quoted and the `Site` folder is closed to standard users, and an over-long TCP syslog frame closes that connection cleanly. Open: firewall rule profile, images pinned by digest, keys written before `chmod`. |
+
+The findings as written by the audit:
 
 1. *High, tunnel mode:* the rebuild path downloads and runs `install.sh` / `install.ps1` as root/administrator over plain public TLS (Cloudflare or a TLS-inspecting proxy could replace it). Sign the install files with the release key or fetch them over the secure channel.
 2. *Medium-high, direct mode:* pairing accepts any certificate from the hub's CA as the hub (no server-auth usage or hostname check), so another site's connector certificate could pose as the hub.

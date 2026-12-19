@@ -233,6 +233,22 @@ def _host_matches(cert, host: str) -> bool:
     return host in names(cert)
 
 
+def is_hub(leaf, ca, host: str) -> bool:
+    """True when leaf is a current server certificate for host issued by ca.
+
+    A site's own certificate comes from the same CA, so the issuer alone is not
+    enough: without the usage and name checks any paired site could pose as the hub."""
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+
+    return (
+        issued_by(leaf, ca)
+        and _current(leaf)
+        and _end_entity(leaf)
+        and _usage(leaf, ExtendedKeyUsageOID.SERVER_AUTH)
+        and _host_matches(leaf, host)
+    )
+
+
 def _load_key(path):
     from cryptography.hazmat.primitives import serialization
 
@@ -549,6 +565,53 @@ def fetch_certificate(identity: HubIdentity, path: str, headers, moment: int):
     except (TunnelRefused, ValueError, UnicodeDecodeError):
         return None
     return None
+
+
+# The answer to a signed fetch is signed too. install.sh from a rebuild runs as
+# root, and through a tunnel only the proxy's public certificate protects the
+# download, so the hub signs each file for the request that asked for it: the
+# path, the site's own timestamp and the SHA-256 of the body. The site checks the
+# hub certificate against the CA it pinned when it paired, exactly as for the link.
+
+
+def file_proof(identity: HubIdentity, path: str, stamp: str, body: bytes) -> dict:
+    signature = _sign(
+        identity.key,
+        _digest(b"file", path.encode(), stamp.encode(), hashlib.sha256(body).digest()),
+    )
+    return {
+        "X-Stratum-Hub": _b64(identity.leaf_pem.encode("ascii")),
+        "X-Stratum-Proof": _b64(signature),
+    }
+
+
+def check_file(folder, host: str, path: str, stamp: str, body: bytes, headers):
+    """Raise TunnelRefused unless the paired hub signed exactly this file for this request."""
+    from cryptography import x509
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+
+    try:
+        pem = _unb64(headers.get("X-Stratum-Hub") or "", limit=PROOF_LIMIT)
+        signature = _unb64(headers.get("X-Stratum-Proof") or "", limit=2048)
+        leaf = x509.load_pem_x509_certificate(pem)
+        saved = x509.load_pem_x509_certificates((Path(folder) / "ca.pem").read_bytes())
+    except (ValueError, OSError):
+        raise TunnelRefused("hub") from None
+    if not (
+        any(issued_by(leaf, ca) for ca in saved)
+        and _current(leaf)
+        and _end_entity(leaf)
+        and _usage(leaf, ExtendedKeyUsageOID.SERVER_AUTH)
+        and _host_matches(leaf, host)
+        and _verify(
+            leaf.public_key(),
+            signature,
+            _digest(
+                b"file", path.encode(), stamp.encode(), hashlib.sha256(body).digest()
+            ),
+        )
+    ):
+        raise TunnelRefused("hub")
 
 
 # ---------------------------------------------------------------------------

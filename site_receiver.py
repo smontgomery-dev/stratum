@@ -363,6 +363,7 @@ class Intake:
                 ConnectionError,
                 ssl.SSLError,
                 asyncio.IncompleteReadError,
+                asyncio.LimitOverrunError,
                 ValueError,
             ):
                 pass

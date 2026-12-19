@@ -1,6 +1,6 @@
 # Site connector: protocols, dependencies and security review
 
-What the site connector (Windows app and Docker) talks to, with what, and what was checked. Reviewed 2026-12-19 against Windows connector 0.6.0.
+What the site connector (Windows app and Docker) talks to, with what, and what was checked. Reviewed 2026-12-19 against Windows connector 0.6.1.
 
 ## How a connector proves itself to the server
 

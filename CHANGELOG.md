@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.63 · 2026-12-19 · `ae706893a424`
+
+### Bug fixes
+
+- Security: when a site behind Cloudflare Tunnel is rebuilt, the install files it downloads are now signed by the Stratum server and checked before anything runs. Before, only the public certificate of the tunnel protected a script that runs as root.
+- Security: pairing a connector directly now also checks that the server's certificate is a server certificate for the address in the setup code, not just any certificate from the same authority (Windows connector 0.6.1).
+- Security: the server signs a new connector certificate only when a rotation is due or an administrator asked for one, so a copied key cannot rotate itself at will.
+- A flood of SNMP traps with made-up engine IDs can no longer use up the connector's CPU, and an over-long TCP syslog line no longer logs an error.
+
 ## 2026.12.19.62 · 2026-12-19 · `6036283acc2d`
 
 ### Features and improvements
