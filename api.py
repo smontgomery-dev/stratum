@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -97,7 +98,7 @@ app = FastAPI(
 )
 ASSETS = Path(__file__).resolve().parent
 SAFE_METHODS = ("GET", "HEAD")
-SAML_ACS = "/auth/saml/duo/acs"
+SAML_ACS = re.compile(r"^/auth/saml/[a-z0-9][a-z0-9-]{1,31}/acs$")
 
 
 @app.middleware("http")
@@ -105,12 +106,12 @@ async def protect(request: Request, call_next):
     # Every state change needs the console's custom header (a cross-site form or
     # fetch cannot send it without a CORS preflight, which is never granted) and
     # must not come from another origin.
-    # The one exception is Duo's SAML response, which the identity provider's
+    # The one exception is a SAML response (Duo, Microsoft and so on), which the identity provider's
     # page posts from its own origin. It carries a signed assertion bound to a
     # sign-in this browser started (sso.py) and changes nothing by itself.
     if (
         request.method not in SAFE_METHODS
-        and request.url.path != SAML_ACS
+        and not SAML_ACS.match(request.url.path)
         and (request.headers.get("x-stratum") != "1" or security.cross_site(request))
     ):
         return Response(status_code=403)
@@ -296,6 +297,11 @@ def workflow_styles():
 @app.get("/settings.js", include_in_schema=False)
 def settings_script():
     return FileResponse(ASSETS / "settings.js", media_type="application/javascript")
+
+
+@app.get("/signin_setup.js", include_in_schema=False)
+def signin_setup_script():
+    return FileResponse(ASSETS / "signin_setup.js", media_type="application/javascript")
 
 
 @app.get("/sso.js", include_in_schema=False)
@@ -695,6 +701,11 @@ def account(holder: AccountHolder):
             .one()
         )
         required = mfa_required(c, holder["name"])
+        method = (
+            sso.connection(sso.read(c)[0], row["sso_provider"])
+            if row["sso_provider"]
+            else None
+        )
     return {
         "name": holder["name"],
         "mfa": bool(row["mfa_secret"]),
@@ -706,6 +717,7 @@ def account(holder: AccountHolder):
         "idle_minutes": security.idle_seconds() // 60,
         # Accounts from single sign-on have no Stratum password or authenticator.
         "sso": row["sso_provider"],
+        "sso_label": (method or {}).get("label", "single sign-on"),
     }
 
 
@@ -1901,7 +1913,9 @@ def download_connector(filename: str, user: ScopedUser):
         return Response(
             connector_zip(),
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'},
+            headers={
+                "Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'
+            },
         )
     raise HTTPException(404, "Connector package unavailable.")
 
@@ -2411,7 +2425,7 @@ def _continue(request, handle):
 
 
 @app.get("/auth/sso/{provider}/start", include_in_schema=False)
-def sso_start(provider: Literal["duo", "entra"], request: Request):
+def sso_start(provider: str, request: Request):
     if security.throttle(security.client_ip(request)):
         return _sso_page(
             request, "Too many attempts", "Wait a minute, then try again.", 429
@@ -2420,31 +2434,27 @@ def sso_start(provider: Literal["duo", "entra"], request: Request):
         with engine.begin() as c:
             if provider not in {p["id"] for p in sso.enabled(c)}:
                 raise sso.SignInError("This sign-in option is turned off.")
-            target, browser = (
-                sso.duo_start(c, request)
-                if provider == "duo"
-                else sso.entra_start(c, request)
-            )
+            target, browser = sso.start(c, request, provider)
     except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return _sso_failed(request, provider, _reason(exc))
+        return _sso_failed(request, provider[:32], _reason(exc))
     response = Response(status_code=302, headers={"Location": target})
     cookie(response, sso.COOKIE, browser, sso.FLOW_SECONDS)
     return response
 
 
-@app.get("/auth/oidc/entra/callback", include_in_schema=False)
-def entra_callback(request: Request):
+@app.get("/auth/oidc/{provider}/callback", include_in_schema=False)
+def oidc_callback(provider: str, request: Request):
     params = dict(request.query_params)
     try:
         with engine.begin() as c:
-            handle = sso.entra_callback(c, request, params)
+            handle = sso.oidc_callback(c, request, provider, params)
     except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return _sso_failed(request, "entra", _reason(exc))
+        return _sso_failed(request, provider[:32], _reason(exc))
     return _continue(request, handle)
 
 
-@app.post(SAML_ACS, include_in_schema=False)
-async def duo_acs(request: Request):
+@app.post("/auth/saml/{provider}/acs", include_in_schema=False)
+async def saml_acs(provider: str, request: Request):
     from urllib.parse import parse_qs
 
     body = await request.body()
@@ -2456,18 +2466,25 @@ async def duo_acs(request: Request):
 
     def check():
         with engine.begin() as c:
-            return sso.duo_callback(c, request, form)
+            return sso.saml_callback(c, request, provider, form)
 
     try:
         handle = await asyncio.to_thread(check)
     except sso.SignInError as exc:
-        return _sso_failed(request, "duo", exc)
+        return _sso_failed(request, provider[:32], exc)
     return _continue(request, handle)
 
 
-@app.get("/auth/saml/duo/metadata", include_in_schema=False)
-def duo_metadata(request: Request):
-    return Response(sso.sp_metadata(request), media_type="application/samlmetadata+xml")
+@app.get("/auth/saml/{provider}/metadata", include_in_schema=False)
+def saml_metadata(provider: str, request: Request):
+    with engine.connect() as c:
+        item = sso.connection(sso.read(c)[0], provider)
+    if not item or item["protocol"] != "saml":
+        raise HTTPException(404)
+    return Response(
+        sso.sp_metadata(request, provider),
+        media_type="application/samlmetadata+xml",
+    )
 
 
 @app.get("/auth/sso/finish", include_in_schema=False)
@@ -2511,37 +2528,12 @@ def save_sso_settings(data: sso.Settings, user: ScopedUser, request: Request):
 
 
 @app.post("/settings/authentication/test/{provider}")
-def test_sso(provider: Literal["duo", "entra"], user: ScopedUser, request: Request):
-    """Check what can be checked without a person signing in."""
+def test_sso(provider: str, user: ScopedUser, request: Request):
+    """Check what can be checked without a person signing in. A SAML method with
+    a metadata URL reads it again and keeps the certificate current."""
     require_admin(user, platform=True)
-    with engine.connect() as c:
-        config, secret, _ = sso.read(c)
-    item = config[provider]
-    ok, missing = sso.ready(provider, item, secret)
-    if not ok:
-        return {"ok": False, "detail": missing}
-    if provider == "duo":
-        info = sso.certificate_info(item["certificate"])
-        days = (info["expires"] - now()) // 86400
-        if days < 0:
-            return {
-                "ok": False,
-                "detail": "Duo's certificate has expired. Paste the new one.",
-            }
-        return {
-            "ok": True,
-            "detail": f"Certificate valid for {days} more days. Use Sign in with "
-            f"{item['label']} in a private window to finish the test.",
-        }
-    try:
-        sso.discovery(item["tenant_id"])
-    except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return {"ok": False, "detail": str(_reason(exc))}
-    return {
-        "ok": True,
-        "detail": "Microsoft recognized the tenant. Use Sign in with "
-        f"{item['label']} in a private window to finish the test.",
-    }
+    with engine.begin() as c:
+        return sso.check(c, provider, user["name"])
 
 
 def _reason(exc):

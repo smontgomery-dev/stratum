@@ -211,13 +211,14 @@ async function connect() {
 }
 // Single sign-on buttons (Settings → Authentication). The password form stays as
 // the break-glass path for local accounts.
+const microsoftMark = '<svg class="ms-mark" viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M0 0h10v10H0z"/><path fill="#7fba00" d="M11 0h10v10H11z"/><path fill="#00a4ef" d="M0 11h10v10H0z"/><path fill="#ffb900" d="M11 11h10v10H11z"/></svg>';
 async function signInOptions() {
   let options;
   try { options = await api('auth/providers') } catch { return }
   const list = options?.providers || [];
   const box = $('sso-options');
   box.hidden = !list.length;
-  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${icon(p.id==='entra' ? 'building' : 'shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
+  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${p.vendor==='entra' ? microsoftMark : icon('shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
 $('reveal').onclick = () => {
@@ -2351,7 +2352,7 @@ function renderAccount(info) {
   if (info.sso) {
     // Passwords, two-step sign-in and access come from the identity provider.
     $('account-body').innerHTML = `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
-      <p>You signed in with ${info.sso==='entra' ? 'Microsoft Entra ID' : 'Duo'}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
+      <p>You signed in with ${escapeText(info.sso_label || 'single sign-on')}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
     return;
   }
   let html = `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;

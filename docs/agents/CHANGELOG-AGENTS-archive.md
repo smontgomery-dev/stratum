@@ -2,6 +2,64 @@
 
 Older entries moved unchanged from CHANGELOG-AGENTS.md, newest first. Do not read in full: `grep -n` for the file, migration, branch or feature you touch. New archive moves go at the top, below this note.
 
+## 2026-12-18 · Codex · Check connector links separately from public console assets
+
+- Branch `codex/one-command` · base `d557d13` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Check connector links separately from public console assets" -- CHANGELOG-AGENTS.md`).
+- API and data — No runtime changes. The asset test checks both download URLs under `/console/` and requires HTTP 401 without a session.
+- Migrations — None. Next free 045.
+- Checks — Local asset and connector download tests passed, Ruff clean. On d557d13 the [Linux SQLite job](https://github.com/smontgomery-dev/stratum/actions/runs/50418922113) passed the POSIX mode check and failed only the public asset assertion corrected here. All three images, the Ubuntu upgrade and both recovery jobs passed. Full suites rerun on push.
+- Next — Check PR #4 for the new Linux results. Keep protected links separate from the public asset list.
+- Watch — This follow-up changes tests and release records only. The Windows MSI is unchanged.
+
+## 2026-12-18 · Codex · Download Windows and Docker connectors from Sites
+
+- Branch `codex/one-command` · base `12510c0` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Download Windows and Docker connectors from Sites" -- CHANGELOG-AGENTS.md`).
+- API and data — Platform-admin GET `/connectors/downloads` and `/connectors/download/{filename}` serve SHA-256 values and two fixed packages. Direct TLS gets the bundled x64 MSI. Docker ZIP uses the CLI allowlist. No pairing, auth or DB changes.
+- Feature — Download the Windows service installer or Docker connector package from Sites and verify its checksum before pairing.
+- Migrations — None. Next free 045.
+- Checks — Windows service and in-place upgrade [passed](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671). Local connector tests 17 passed, 1 skipped. Browser downloads, 20 switch layouts, loopback install, 97 route smoke, Ruff, mypy, Compose and Helm passed. Local deployment suite hit a Unix mode assertion on Windows. Linux, PostgreSQL, container and HA checks deferred to PR #4.
+- Next — Verify Linux CI and plan MSI code signing. See docs/agents/NEXT.md for MSI refresh.
+- Watch — The checked-in 0.4.0 MSI adds 24 MB. Tunnel hubs use Docker only. No GUI password reset was added.
+
+## 2026-12-18 · Codex · Publish the lab console on all IPv4 interfaces after an upgrade
+
+- Branch `codex/one-command` · base `ad473a1` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Publish the lab console on all IPv4 interfaces after an upgrade" -- CHANGELOG-AGENTS.md`).
+- API and data — Standalone and lab CLI only. set-listen all|local stages the API binding, verifies it and saves STRATUM_LISTEN to .env. No database, authentication or monitoring changes.
+- Feature — Allow network access to an installed console after an upgrade and switch back to localhost without reinstalling.
+- Migrations — None. Next free 045.
+- Checks — Bash syntax, Ruff, Compose and Helm passed. Ubuntu VM upgrades the parent, tests outside HTTP and reboots in CI on push. Live server not modified.
+- Next — See README and docs/install.md. Pull with sudo ./stratumctl upgrade then run sudo ./stratumctl set-listen all. Check the PR #4 VM result.
+- Watch — All IPv4 interfaces serve cleartext HTTP. Use only on a trusted lab network. Other installations keep their saved binding.
+
+## 2026-12-18 · Codex · Match the browser login request in the Ubuntu reboot check
+
+- Branch `codex/one-command` · base `df44e2d` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Match the browser login request in the Ubuntu reboot check" -- CHANGELOG-AGENTS.md`).
+- API and data — CI only. Send the existing X-Stratum header with the same-origin VM login request. Application authentication unchanged.
+- Migrations — None. Next free 045.
+- Checks — Job 155537848943 passed Docker setup, limits, database and reboot checksum on 4 GB. Idle snapshot API 87 MiB, worker 83 MiB, DB 43 MiB. Missing request header correctly returned 403. Repeat the whole VM on push.
+- Next — Verify login on the new run and retain the private Git mirror for CI.
+- Watch — Idle numbers exclude user device load and build peaks. One-liner in README, lab branch codex/one-command.
+
+## 2026-12-18 · Codex · Run every lab assertion before and after reboot
+
+- Branch `codex/one-command` · base `510d3f3` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Run every lab assertion before and after reboot" -- CHANGELOG-AGENTS.md`).
+- API and data — CI only. Consume the SSH script before running Compose so a child process cannot swallow the remaining checks. No API or data changes.
+- Migrations — None. Next free 045.
+- Checks — Shell syntax, mypy (18 files) and Edge passed. VM job 155535813125 installed Docker 29.10.2 and started three healthy services but skipped saving the settings checksum. Rerun on push.
+- Next — Check ubuntu-lab in PR #4 for the checksum, login and memory measurements.
+- Watch — Do not record credentials in CI. The deployment branch remains codex/one-command.
+
+## 2026-12-18 · Codex · Install a local PostgreSQL lab on a 4 GB Ubuntu test host
+
+- Branch `codex/one-command` · base `7a01984` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install a local PostgreSQL lab on a 4 GB Ubuntu test host" -- CHANGELOG-AGENTS.md`).
+- API and data — New install.sh --lab, compose.lab.yaml, doctor checks and isolated Ubuntu boot test. No application or schema changes. Includes Claude 64cf9e5.
+- Feature — Install a 4 GB Ubuntu lab from one command with PostgreSQL, two polling slots, memory limits and rotated logs.
+- Fix — SSH access hints now use the original sudo user.
+- Migrations — None. Next free 045.
+- Checks — Ruff, shell syntax, both Compose configs, Helm lint and templates, switch layouts passed. VM, database and failover CI run on push.
+- Next — See PR #4 ubuntu-lab job for install, reboot and login evidence.
+- Watch — CI mirrors the private checkout. Test real GitHub access separately. This preset is for a small inventory.
+
 ## 2026-12-17 · Codex · Replay the confirmed sign-in code across clock boundaries in tests
 
 - Branch `codex/one-command` · base `71c726c` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Replay the confirmed sign-in code across clock boundaries in tests" -- CHANGELOG-AGENTS.md`).
