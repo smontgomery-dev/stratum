@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.13",
+    "date": "2026-12-19",
+    "id": "01d7366c7191",
+    "features": [
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
+    ],
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses."
+    ]
+  },
+  {
     "version": "2026.12.19.12",
     "date": "2026-12-19",
     "id": "cf422b74e2ff",

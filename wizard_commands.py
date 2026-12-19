@@ -187,6 +187,56 @@ def port_policy(kind, platform, fields, ports):
     return lines
 
 
+MAC = re.compile(
+    r"(?:[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}|[0-9A-Fa-f]{12})"
+)
+
+
+def secure_mac(value):
+    """A unicast, non-zero MAC in colon form, from colon, dash, dotted or bare hex."""
+    digits = re.sub(r"[.:-]", "", value or "").lower()
+    require(
+        MAC.fullmatch(value or "") and int(digits, 16) and not int(digits[:2], 16) & 1,
+        "Enter one unicast MAC address, such as 00:11:22:33:44:55 or 0011.2233.4455.",
+    )
+    return ":".join(digits[i : i + 2] for i in range(0, 12, 2))
+
+
+def port_security_lines(platform, port, action, mac, source="static", voice=False):
+    """Fixed secure-address lines for one interface (IOS XE and NX-OS).
+
+    IOS XE: switchport port-security mac-address [sticky] H.H.H [vlan voice]
+    NX-OS:  switchport port-security mac-address [sticky] E.E.E
+    The address is bound to the port's access VLAN unless voice is set (IOS XE only).
+    """
+    require(
+        platform in ("iosxe", "nxos"), "Port security plans cover IOS XE and NX-OS."
+    )
+    require(action in ("add", "remove"), "Choose add or remove.")
+    require(
+        source in ("static", "sticky"),
+        "Only static and sticky addresses can be removed.",
+    )
+    require(action == "remove" or source == "static", "New addresses are static.")
+    require(
+        platform == "iosxe" or not (voice or source == "sticky"),
+        "Voice VLAN and sticky addresses are planned on IOS XE only.",
+    )
+    digits = secure_mac(mac).replace(":", "")
+    dotted = ".".join(digits[i : i + 4] for i in range(0, 12, 4))
+    name = port
+    if platform == "nxos":
+        name = re.sub(r"^Eth(?=\d)", "Ethernet", name, flags=re.IGNORECASE)
+    line = (
+        ("no " if action == "remove" else "")
+        + "switchport port-security mac-address "
+        + ("sticky " if source == "sticky" else "")
+        + dotted
+        + (" vlan voice" if voice else "")
+    )
+    return [name, " " + line]
+
+
 def compile_lines(k, platform, f, ports, p):
     nx = platform == "nxos"
     lines = []
@@ -206,6 +256,27 @@ def compile_lines(k, platform, f, ports, p):
         lines = port_policy(k, platform, f, ports)
         one(ports[0])
         return lines
+    if k == "port_security":
+        require(len(ports) == 1, "Choose one switch port.")
+        # Compiled from the fields alone so a site connector reproduces the same lines.
+        require(
+            set(f) <= {"action", "mac", "voice", "source"}
+            and f.get("voice", "") in ("", "yes")
+            and f.get("source", "static") in ("static", "sticky"),
+            "Check the port security fields.",
+        )
+        head, line = port_security_lines(
+            platform,
+            ports[0],
+            f.get("action", ""),
+            f.get("mac", ""),
+            f.get("source", "static"),
+            f.get("voice") == "yes",
+        )
+        if nx and f.get("action") == "remove":
+            # NX-OS deploys a full candidate file; ChangeGuard verifies added lines only.
+            return []
+        return [one(head), line]
     if k == "routing":
         peer = p["neighbor"]
         group = "ST" + peer.replace(".", "_")

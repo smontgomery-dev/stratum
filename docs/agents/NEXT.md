@@ -9,6 +9,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
 | `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Fresh Ubuntu uses the [README one-liner](../../README.md#install-with-one-command) with a read-only GitHub token. Keep codex/one-command available until the documented branch changes. The stratum-linux package remains available. |
 | `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
+| `claude/port-security-macs` | see `git log -1` | Open PR into `codex/one-command`. Port panel **Add MAC** / **Remove** (ChangeGuard intent `port_security`; lines to paste outside C9300 17.12 / N9K 10.3) and IOS XE 26.1/26.2 table reads (MAC, neighbors, secure MACs). See the top CHANGELOG-AGENTS entry. |
 | `claude/windows-tunnel` | see `git log -1` | Windows app (MSI 0.5.0) pairs and runs through Cloudflare Tunnel with an `https://` setup code; MSI offered in tunnel mode. PR into `codex/one-command`. |
 | `claude/connector-public-hub` | see `git log -1` | Hub aliases (public name plus LAN IP), setup code per name, bare code hidden. Merged into `codex/one-command`. |
 | `claude/connector-setup-updates` | merged (PR #5) | **Merged into `codex/one-command`.** Connector setup readiness, hub heartbeat, console-added management networks (`/state/management-networks`), `stratumctl setup`, `set-networks`, `updates on` with a stored read-only token, and upgrade prompting for it. Sam's lab server needs this merged, then `upgrade` and `setup`. See the top CHANGELOG-AGENTS entry. |
@@ -34,6 +35,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ```
 
 ## Work queue (in order)
+
+Port security MACs — `claude/port-security-macs` (open PR). After merge and upgrade, Sam's C9200 on 26.2 should show its MAC table and secure MACs on the next poll. ChangeGuard is not qualified on C9200 or 26.x, so MAC changes there are lines to paste; qualifying it needs a lab switch (archive rollback timer and `configure confirm`).
 
 Self-signed switch certificates — `claude/switch-cert-pin` pins a switch's HTTPS certificate by SHA-256 fingerprint (device page **Trust this certificate**, or Test connection). Sam's Catalyst `mtx-coreswitch-01` needs it merged into `codex/one-command`, an upgrade, then one click. Design and limits: [administration.md](../administration.md#switches-with-a-self-signed-certificate) and the top CHANGELOG-AGENTS entry. Open: a browser check of both trust screens.
 

@@ -548,8 +548,11 @@ def xe_security_error(row):
 
 # Releases whose published YANG (YangModels/yang vendor/cisco/xe) carries every
 # path and leaf Catalyst.normalize reads: interfaces, matm, lldp, cdp and arp
-# oper data from 16.12, psecure-oper from 17.6. See docs/compatibility-matrix.md.
-XE_TABLES = r"^(?:16\.12|17\.(?:[3-9]|1[0-8]))(?:\.|$)"
+# oper data from 16.12, psecure-oper from 17.6. The 26.1.1 and 26.2.1 trees (the
+# release after 17.18) only add leaves to these models. See docs/compatibility-matrix.md.
+XE_TABLES = r"^(?:16\.12|17\.(?:[3-9]|1[0-8])|26\.[12])(?:\.|$)"
+# The subset that publishes Cisco-IOS-XE-psecure-oper.
+XE_SECURE = r"^(?:17\.(?:[6-9]|1[0-8])|26\.[12])(?:\.|$)"
 
 
 class Catalyst(StructuredMonitor):
@@ -758,6 +761,14 @@ class Catalyst(StructuredMonitor):
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code in (401, 429):
                     break
+                if (
+                    key == "secure"
+                    and exc.response.status_code == 404
+                    and re.match(XE_SECURE, str(result.get("release")))
+                ):
+                    # RESTCONF answers 404 for an empty operational container. On releases
+                    # that publish psecure-oper this means no port has a secure address.
+                    tables[key] = {"psecure-state": []}
             except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
                 continue
         result.update(self.normalize(tables, result["ports"]))
