@@ -755,7 +755,11 @@ def load(c) -> Index:
         v=VT_CACHE,
     ).all()
     s, _ = state(c)
-    key = (tuple((r.name, r.fetched) for r in rows), tuple(s["disabled"]))
+    key = (
+        id(db.engine),
+        tuple((r.name, r.fetched) for r in rows),
+        tuple(s["disabled"]),
+    )
     if _cache["key"] == key and _cache["index"] is not None:
         return _cache["index"]
     feeds, vt = {}, {}

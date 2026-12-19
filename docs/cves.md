@@ -11,7 +11,13 @@
 | NVD CVE API 2.0 (NIST) | CVEs whose applicability statement includes the running release (`cpeName` with `isVulnerable`), CVSS score, weakness, vendor advisory links, fixed releases when NVD lists a version range | `services.nvd.nist.gov` |
 | CISA Known Exploited Vulnerabilities | Exploited in the wild, CISA due date, required action, known ransomware use | `www.cisa.gov` |
 | FIRST EPSS | Probability of exploitation in the next 30 days | `api.first.org` |
-| Cisco PSIRT openVuln (optional) | Cisco's own advisories for an IOS XE, IOS, NX-OS, ASA or FTD release: advisory ID, SIR, first fixed releases, and CVEs NVD has not analysed yet | `id.cisco.com`, `apix.cisco.com` |
+| Cisco security advisories (CSAF, public) | Every advisory from the last 5 years (`STRATUM_CISCO_CSAF_YEARS`) for IOS XE (incl. Catalyst 9800), IOS, NX-OS, ASA and FTD: the exact releases Cisco lists as affected per CVE, the advisory ID and score. Each advisory is downloaded once and kept compact. | `www.cisco.com/.well-known/csaf/` |
+| Palo Alto Networks advisories (public) | Advisories that affect each PAN-OS release in use, as CVE records | `security.paloaltonetworks.com` |
+| Cisco PSIRT openVuln (optional, key) | Cisco's own advisories for an IOS XE, IOS, NX-OS, ASA or FTD release: advisory ID, SIR, first fixed releases, and CVEs NVD has not analysed yet | `id.cisco.com`, `apix.cisco.com` |
+
+**No key is needed for any of this.** Every default source is open and keyless; an NVD key only makes refreshes faster and a Cisco openVuln client only adds first-fixed releases.
+
+**Releases newer than NVD's product dictionary.** NVD answers a `cpeName` query for a release it has no dictionary entry for (a brand-new IOS XE or FortiOS release) with nothing. When that happens Stratum asks again with `virtualMatchString` and the release as both ends of a version range, and keeps only CVEs whose vulnerable criteria include the release (a range around it, or the exact release). The device then says it was matched by version ranges, so a zero is a real zero. Cisco's CSAF lists new releases by name as soon as an advisory covers them.
 
 Only the vendor, product and release leave the server (for example `cpe:2.3:o:cisco:ios_xe:17.9.4a`). Device names, addresses, sites and configurations are never sent. Raw responses are not stored; each CVE is reduced to the fields above (`threat_intel.compact`).
 
@@ -62,11 +68,13 @@ The worker refreshes once a day. Platform administrators can choose **Refresh no
 | `STRATUM_THREAT_INTEL` | `1` | `0` turns every outbound call off and hides Refresh now. |
 | `STRATUM_THREAT_INTEL_HOURS` | `24` | Daily refresh interval. |
 | `STRATUM_NVD_API_KEY` | empty | Overrides the key saved in the app. |
-| `STRATUM_NVD_URL`, `STRATUM_KEV_URL`, `STRATUM_EPSS_URL` | public endpoints | Internal mirrors for servers without internet access. |
+| `STRATUM_NVD_URL`, `STRATUM_KEV_URL`, `STRATUM_EPSS_URL`, `STRATUM_CISCO_CSAF_URL`, `STRATUM_PAN_URL` | public endpoints | Internal mirrors for servers without internet access. |
+| `STRATUM_CISCO_CSAF` | `1` | `0` skips Cisco's CSAF advisories. |
+| `STRATUM_CISCO_CSAF_YEARS` | `5` | Years of Cisco advisories kept (up to 250 new ones are downloaded per refresh). |
 
-### Cisco PSIRT advisories (optional)
+### Cisco openVuln (optional)
 
-Under **NVD and Cisco PSIRT settings** a platform administrator can save a Cisco openVuln API client ID and secret (free: register an app at developer.cisco.com with the "Cisco PSIRT openVuln API"). The refresh then asks `apix.cisco.com/security/advisories/v2/OSType/{iosxe|ios|nxos|asa|ftd}?version=` for each Cisco release in use. Only the OS type and release are sent. Cisco's advisory ID, SIR and **First fixed (Cisco)** releases are added to the matching CVEs, the first fixed releases feed the plan's release step, and CVEs that only Cisco lists so far are added with Cisco's score. The client is encrypted with the installation key. `STRATUM_CISCO_PSIRT_ID` and `STRATUM_CISCO_PSIRT_SECRET` override it; `STRATUM_PSIRT_URL` and `STRATUM_PSIRT_TOKEN_URL` point at mirrors.
+Under **Optional: faster refresh and Cisco fixed releases** a platform administrator can save a Cisco openVuln API client ID and secret (free: register an app at developer.cisco.com with the "Cisco PSIRT openVuln API"). The refresh then asks `apix.cisco.com/security/advisories/v2/OSType/{iosxe|ios|nxos|asa|ftd}?version=` for each Cisco release in use. Only the OS type and release are sent. Cisco's advisory ID, SIR and **First fixed (Cisco)** releases are added to the matching CVEs, the first fixed releases feed the plan's release step, and CVEs that only Cisco lists so far are added with Cisco's score. The client is encrypted with the installation key. `STRATUM_CISCO_PSIRT_ID` and `STRATUM_CISCO_PSIRT_SECRET` override it; `STRATUM_PSIRT_URL` and `STRATUM_PSIRT_TOKEN_URL` point at mirrors.
 
 Data is stored in the `threat_intel` table (migration 052): one row per queried release, the KEV and EPSS subsets for matched CVEs, the first-seen dates and the refresh state.
 
@@ -74,5 +82,6 @@ Data is stored in the `threat_intel` table (migration 052): one row per queried 
 
 - NVD sometimes lags vendor advisories by days, and some Cisco records enumerate releases instead of ranges, so **Fixed in (NVD)** can be empty. The plan then links the vendor's tool (Cisco Software Checker and the other vendors' advisory pages).
 - A switch that reports only a train (`17.12`) cannot be matched until the driver reports the full release.
-- Palo Alto, Fortinet and WatchGuard advisories come through NVD only. Their PSIRT pages are linked from each plan.
+- Fortinet and WatchGuard advisories come through NVD (Fortinet publishes version ranges, so new FortiOS releases are covered by the range check). Their PSIRT pages are linked from each plan.
+- Cisco's CSAF has no fixed release numbers; the plan links the Cisco Software Checker, or use the optional openVuln client.
 - Simulated data only so far. A real refresh against NVD, CISA and FIRST has not been run from a Stratum server.

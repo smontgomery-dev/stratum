@@ -5,6 +5,14 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060 and 063 (063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Merge: CVEs from open, keyless sources
+
+- Branch `claude/project-thread-1x687q` · merge of `919581f` (cloud threads) into the dev-server line.
+- Fix — Switches and firewalls on releases newer than NVD's product list showed no CVEs because NVD answered nothing for them. Stratum now asks again by version range, and the device says how it was matched, so a zero means no published CVE affects that release.
+- Feature — The CVEs page checks Cisco's public security advisories (CSAF) for IOS XE, Catalyst 9800, IOS, NX-OS, ASA and FTD, and Palo Alto's public advisories for PAN-OS, with no account or key. The NVD key and Cisco openVuln client moved into a collapsed optional section.
+- How — Merge commit only: both sides' entries follow below unchanged. The generated release files are rebuilt from this side's history, so the lines above repeat the merged features for the public notes.
+- Checks — pytest test_threat_intel, test_app and node --check cves.js after the merge.
+
 ## 2026-12-19 · Claude · Merge: FortiGate routing over the REST API
 
 - Branch `claude/project-thread-1x687q` · merge of `2281f14` (cloud threads) into the dev-server line.
@@ -34,6 +42,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - How — Merge commit only: both sides' entries follow below unchanged. The generated release files are rebuilt from this side's history, so the lines above repeat the merged features for the public notes.
 - Migrations — 063 comes with the merge.
 - Checks — pytest test_meraki, test_firewall_vendors, test_registry, test_snmp_query, test_app, test_console_setup and test_changeguard after the merge.
+## 2026-12-19 · Claude · CVEs with open, keyless sources and true zeros for new releases
+
+- Branch `claude/threat-intel-keyless` · base `2281f14` (`claude/project-thread-1x687q`) · tip is the commit adding this entry; merged into `claude/project-thread-1x687q`. Sam wants the CVEs page on open-source threat intel without API keys, and the dev server showed 0 CVEs for a C9200 on IOS XE 26.2, a 9800 on 17.18 and a FortiGate on 8.0.3.
+- Fix — Switches and firewalls on releases newer than NVD's product list showed no CVEs because NVD answered nothing for them. Stratum now asks again by version range, and the device says how it was matched, so a zero means no published CVE affects that release.
+- Feature — The CVEs page checks Cisco's public security advisories (CSAF) for IOS XE, Catalyst 9800, IOS, NX-OS, ASA and FTD, and Palo Alto's public advisories for PAN-OS, with no account or key. The NVD key and Cisco openVuln client moved into a collapsed optional section.
+- How — threat_intel.py: `_nvd_get` (backoff 30/60/90 s on 403/429/503), `fetch_nvd_range` (`virtualMatchString` + versionStart/End = release) filtered by `covers` (`_vkey` ordering; a bare `*` without a range is not trusted); `nvd:<cpe>` bodies carry `by: release|range`. `refresh_csaf` reads the yearly directory listings at www.cisco.com/.well-known/csaf/<year>/, downloads each new advisory once (up to 250 per refresh, 30 MB cap), `parse_csaf` keeps per CVE the affected releases per family token (`CSAF_FAMILIES`), stored in one row `cisco_csaf` and cached in-process by its stamp. `fetch_pan` stores `pan:<release>` from /api/v1/products/PAN-OS/<release>/advisories. `_scan` merges both; device `note` from `_how`.
+- API and data — `/cves` `state.sources` gains `csaf`, `csaf_documents`, `pan`. No migration (existing `threat_intel` rows).
+- Checks — test_threat_intel (+ range fallback with exact/range/open criteria, version order, CSAF parse and match incl. a 26.2.1 release with no advisory, cached advisories not refetched, PAN-OS records), test_threat_feeds, test_suspicious, test_app. Not run: live downloads (this container cannot reach NVD, cisco.com or Palo Alto), PostgreSQL.
+- Next — After deploy, Refresh now as platform admin. The first refresh downloads up to 250 Cisco advisories (several minutes); later ones fetch only new ones. Check the three devices' notes on the Switches tab.
+- Watch — Cisco's CSAF lists no fixed releases. Device release strings must be full (17.18.1, 26.2.1); a train alone still shows "Needs the full release".
 
 ## 2026-12-19 · Claude · Cisco Meraki: Dashboard API, syslog and alerts
 

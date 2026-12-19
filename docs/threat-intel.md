@@ -4,7 +4,7 @@ Stratum uses public threat intelligence in two places. Both are read-only, both 
 
 | Where | What is checked | Sources | Details |
 |---|---|---|---|
-| Security › CVEs | The firmware each switch and firewall runs | NVD, CISA KEV, FIRST EPSS, Cisco PSIRT openVuln (optional) | [cves.md](cves.md) |
+| Security › CVEs | The firmware each switch and firewall runs | NVD, CISA KEV, FIRST EPSS, Cisco CSAF advisories, Palo Alto advisories (all keyless); Cisco openVuln optional | [cves.md](cves.md) |
 | Security › Suspicious clients | Where clients and managed devices connect to and what they look up, from firewall syslog | Spamhaus DROP, abuse.ch Feodo Tracker, URLhaus and ThreatFox, Emerging Threats, VirusTotal (optional) | below |
 
 ## Threat feeds (`threat_feeds.py`)
