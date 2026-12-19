@@ -36,6 +36,7 @@ BUNDLE = (
     "events.py",
     "site_receiver.py",
     "snmp_trap.py",
+    "dhcp_role.py",
     "requirements-connector.txt",
     "Dockerfile.connector",
     "compose.connector.yaml",

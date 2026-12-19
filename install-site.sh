@@ -167,6 +167,18 @@ if ! grep -q '^INTAKE_UDP_PUBLISH=' .env; then
     umask "$old"
 fi
 
+# DHCP/DNS agents on this site's Windows servers push to TCP 6516 (TLS).
+if ! grep -q '^AGENT_PUBLISH=' .env; then
+    old=$(umask); umask 077
+    if command -v ss >/dev/null 2>&1 && [ -n "$(ss -Hltn "sport = :6516" 2>/dev/null)" ]; then
+        say "Port 6516 is in use on this host. Free it, then set AGENT_PUBLISH=0.0.0.0:6516 in $DIR/.env"
+        say "AGENT_PUBLISH=127.0.0.1:" >> .env
+    else
+        say "AGENT_PUBLISH=0.0.0.0:6516" >> .env
+    fi
+    umask "$old"
+fi
+
 step "Starting the connector"
 compose up -d --force-recreate
 sleep 5

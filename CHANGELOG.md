@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.74 · 2026-12-19 · `d83ea8832cdf`
+
+### Features and improvements
+
+- Site connectors now listen for DHCP/DNS agents on TCP 6516 (TLS) and relay their pairing, leases and DNS names to Stratum. Connectors get this with their next automatic update.
+
 ## 2026.12.19.73 · 2026-12-19 · `abf34ae4b4c7`
 
 ### Features and improvements

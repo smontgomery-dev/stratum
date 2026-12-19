@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.74",
+    "date": "2026-12-19",
+    "id": "d83ea8832cdf",
+    "features": [
+      "Site connectors now listen for DHCP/DNS agents on TCP 6516 (TLS) and relay their pairing, leases and DNS names to Stratum. Connectors get this with their next automatic update."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.73",
     "date": "2026-12-19",
     "id": "abf34ae4b4c7",

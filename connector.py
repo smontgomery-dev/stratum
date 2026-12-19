@@ -37,6 +37,10 @@ try:
 except ImportError:  # installs from before syslog intake; the hub copes without it
     site_receiver = None  # type: ignore[assignment]
 try:
+    import dhcp_role
+except ImportError:  # installs from before the DHCP/DNS agent link
+    dhcp_role = None  # type: ignore[assignment]
+try:
     import site_guard
 except ImportError:  # older installed runtimes can still receive monitoring updates
     site_guard = None  # type: ignore[assignment]
@@ -828,6 +832,7 @@ async def channel(
     runtime=None,
     intake=None,
     ident=None,
+    agents=None,
 ):
     ident = Path(ident or folder)
     rotation = Rotation(folder, runtime)
@@ -922,6 +927,10 @@ async def channel(
                 if rotation.request:
                     message["renew"] = rotation.request
             message["config"] = CONFIG["digest"]
+            # DHCP/DNS agents of this site: their reports and pairings (dhcp_role.py).
+            relayed = agents.outgoing() if agents is not None and not leaving else None
+            if relayed:
+                message["dhcp"] = relayed
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
             if not isinstance(jobs, dict):
@@ -963,6 +972,9 @@ async def channel(
                 intake.delivered(len(batch))
                 intake.configure_snmp(jobs.pop("snmp", None))
             del batch
+            if relayed:
+                agents.delivered(relayed)
+                agents.apply(jobs.pop("dhcp", None))
             if guard:
                 guard.pulse(jobs.pop("guard_lease", None))
                 if "guard" in message and message["guard"] != "busy":
@@ -1077,6 +1089,66 @@ def validate(host, cidrs):
     return ",".join(map(str, networks))
 
 
+AGENT_RELEASE: dict = {}
+
+
+def agent_release(runtime):
+    """(release code, signed bundle) of the release this connector runs, for its
+    DHCP/DNS agents, or None. The bundle is the hub's own offer: the agent checks
+    the hub's signature before it installs anything."""
+    if runtime is None or not runtime.version or runtime.mode == "trial":
+        return None
+    version = runtime.version
+    if AGENT_RELEASE.get("version") != version:
+        import base64
+        import zlib
+
+        folder = Path(runtime.state) / "releases" / version
+        try:
+            manifest = json.loads((folder / "manifest.json").read_text("utf-8"))
+            bundle = {
+                "manifest": manifest,
+                "signature": (folder / "signature").read_text("ascii").strip(),
+                "key": base64.b64encode(runtime.key()).decode(),
+                "files": {
+                    name: base64.b64encode(
+                        zlib.compress((folder / name).read_bytes(), 9)
+                    ).decode()
+                    for name in manifest["files"]
+                },
+            }
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        AGENT_RELEASE.clear()
+        AGENT_RELEASE.update(version=version, bundle=bundle)
+    return version, AGENT_RELEASE["bundle"]
+
+
+async def agent_listener(intake, runtime):
+    """Listen for this site's DHCP/DNS agents on TCP 6516, or None when it cannot."""
+    if dhcp_role is None or site_receiver is None:
+        return None
+    if os.getenv("CONNECTOR_AGENTS", "on") == "off":
+        return None
+    try:
+        # The receiver's certificate: the one Stratum puts in agent setup codes.
+        context = (intake or site_receiver.Intake()).tls_context()
+        listener = dhcp_role.Listener(
+            ssl_context=context,
+            accept=site_receiver.inside,
+            release=lambda: agent_release(runtime),
+        )
+        port = int(os.getenv("CONNECTOR_AGENT_PORT", "") or dhcp_role.PORT)
+        return await listener.start("0.0.0.0", port)
+    except (OSError, ssl.SSLError, ValueError) as exc:
+        note(
+            "connector.agents.unavailable",
+            "DHCP/DNS agents cannot reach this connector: TCP 6516 could not be opened.",
+            reason=type(exc).__name__,
+        )
+        return None
+
+
 async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
     folder = Path(folder)
     if marker(folder, runtime).exists():
@@ -1097,6 +1169,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
     if site_receiver is not None and site_receiver.enabled():
         intake = await site_receiver.Intake().start()
         tune_intake(intake)
+    agents = await agent_listener(intake, runtime)
     try:
         while True:
             connected = asyncio.Event()
@@ -1116,6 +1189,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     runtime,
                     intake,
                     ident,
+                    agents,
                 )
             except Uninstalled:
                 if runtime is not None:
@@ -1211,6 +1285,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
     finally:
         if intake is not None:
             intake.close()
+        if agents is not None:
+            agents.close()
         for task in pending.values():
             task.cancel()
         await asyncio.gather(*pending.values(), return_exceptions=True)

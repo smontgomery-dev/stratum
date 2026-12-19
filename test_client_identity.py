@@ -506,3 +506,36 @@ def test_audit_log_classes(tmp_path):
         "aabbccddee10": {"vendor_class": "MSFT 5.0", "user_class": None},
         "aabbccddee11": {"vendor_class": "android-dhcp-14", "user_class": None},
     }
+
+
+def test_connector_offers_its_signed_release_to_agents(tmp_path):
+    """The bundle an agent gets is the hub's own signed offer, rebuilt from disk."""
+    import base64
+    import json
+    import zlib
+    from types import SimpleNamespace
+
+    import connector
+
+    folder = tmp_path / "releases" / "abc123"
+    folder.mkdir(parents=True)
+    (folder / "dhcp_role.py").write_bytes(b"VERSION = '9'\n")
+    (folder / "manifest.json").write_text(
+        json.dumps({"version": "abc123", "files": {"dhcp_role.py": "hash"}})
+    )
+    (folder / "signature").write_text("c2ln\n")
+    runtime = SimpleNamespace(
+        version="abc123", mode="current", state=tmp_path, key=lambda: b"k" * 32
+    )
+    connector.AGENT_RELEASE.clear()
+    code, bundle = connector.agent_release(runtime)
+    assert code == "abc123" and bundle["signature"] == "c2ln"
+    assert base64.b64decode(bundle["key"]) == b"k" * 32
+    packed = base64.b64decode(bundle["files"]["dhcp_role.py"])
+    assert zlib.decompress(packed) == b"VERSION = '9'\n"
+    # Nothing is offered from the installed base or while a release is on trial.
+    runtime.mode = "trial"
+    assert connector.agent_release(runtime) is None
+    runtime.mode, runtime.version = "installed", None
+    assert connector.agent_release(runtime) is None
+    assert "dhcp_role" in __import__("connector_runtime").EXTRA
