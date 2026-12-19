@@ -138,6 +138,28 @@ def ssh_connect(*args, **kwargs):
     return asyncssh.connect(*args, **ssh_algorithms(), **kwargs)
 
 
+async def host_key(address, port=22):
+    """The SSH host key a device offers, read without logging in, under the same
+    algorithm policy as ssh_connect. The remote console pins it (gateway.py)."""
+    import asyncssh
+
+    policy = ssh_algorithms()
+    options = {
+        k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
+    }
+    key = await asyncio.wait_for(
+        asyncssh.get_server_host_key(address, port, config=None, **options), 15
+    )
+    if key is None:
+        raise asyncssh.Error(0, "no host key")
+    return key
+
+
+def known_hosts_line(address, key):
+    kind, blob = key.export_public_key("openssh").decode().split()[:2]
+    return f"{address} {kind} {blob}"
+
+
 # A switch whose HTTPS certificate no CA bundle verifies, such as the self-signed
 # certificate every Catalyst ships with, is trusted by its SHA-256 fingerprint. The
 # administrator confirms the fingerprint once and it is stored after the login as

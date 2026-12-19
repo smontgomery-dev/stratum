@@ -2,18 +2,18 @@ const stratumReleases = [
   {
     "version": "2026.12.19.16",
     "date": "2026-12-19",
-    "id": "88a7fb0885cc",
+    "id": "dc96155f5c0a",
     "features": [
-      "Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it."
+      "Maintenance update · Console, Service, Documentation"
     ],
     "fixes": []
   },
   {
     "version": "2026.12.19.15",
     "date": "2026-12-19",
-    "id": "88bba1668d08",
+    "id": "1a09beaeb6c7",
     "features": [
-      "Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it."
+      "The Terminal works for switches at sites polled by a site connector: the connector runs SSH and Stratum relays the session."
     ],
     "fixes": []
   },

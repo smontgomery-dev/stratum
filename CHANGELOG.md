@@ -2,17 +2,17 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.19.16 · 2026-12-19 · `88a7fb0885cc`
+## 2026.12.19.16 · 2026-12-19 · `dc96155f5c0a`
 
 ### Features and improvements
 
-- Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it.
+- Maintenance update · Console, Service, Documentation
 
-## 2026.12.19.15 · 2026-12-19 · `88bba1668d08`
+## 2026.12.19.15 · 2026-12-19 · `1a09beaeb6c7`
 
 ### Features and improvements
 
-- Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it.
+- The Terminal works for switches at sites polled by a site connector: the connector runs SSH and Stratum relays the session.
 
 ## 2026.12.19.14 · 2026-12-19 · `4b0f5c415360`
 
