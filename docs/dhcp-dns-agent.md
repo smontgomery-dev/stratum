@@ -69,8 +69,10 @@ and installs it (the bundle is signed by the hub and checked before install).
    `clientDetail.manage()`), enter a name and choose **Add**. Stratum shows a one-time
    **setup code**. It works once, for 24 hours; Stratum keeps only its SHA-256 hash.
 3. On the DHCP or DNS server (Windows Server 2016 or later, with the DHCP Server and/or
-   DNS Server role), run the Stratum Site Connector MSI, choose **DHCP/DNS agent** and
-   paste the setup code. The installer pairs at once and shows the result in plain words.
+   DNS Server role), run the Stratum Site Connector MSI (0.7.0 or later). On the first
+   page of the guided setup choose **Set up the DHCP/DNS agent instead** and paste the
+   setup code. Pasting it on the connector's setup-code page works too. The setup pairs
+   at once and shows the result in plain words.
 4. The agent shows as **Reporting** with its lease and name counts.
 
 **New setup code** replaces the agent's secret at once (run setup again on the server
@@ -146,9 +148,18 @@ connector exchange and answers go back as `jobs["dhcp"]`.
 
 ## Connector and installer work
 
-`dhcp_role.py` is complete and tested; wiring it into `connector.py`, the Windows
-service and the MSI (role choice, firewall rule, tray status, Sites › Connectors button
-and download) belongs to the connector work. See NEXT.md.
+| Part | Where | What it does |
+|---|---|---|
+| Listener | `connector.agent_listener`, `connector.agent_release` | Every site connector listens on TCP 6516 with the receiver's certificate, accepts only addresses inside the site's networks and offers agents the signed release it runs itself. `CONNECTOR_AGENTS=off` turns it off. |
+| Docker | `compose.connector.yaml`, `install-site.sh` | Publishes `AGENT_PUBLISH` (set to `0.0.0.0:6516` when the port is free). |
+| MSI 0.7.0 | `windows/installer.py` | Inbound Windows Firewall rule for TCP 6516 on connector hosts. On an upgrade the service account of a paired agent is set again. |
+| Setup | `windows/site_setup.py` `pair_agent`, `windows/site_menu.py` `apply_agent` | Pairs with `dhcp_role.pair` into the protected `Site` folder, then runs the service as **LocalSystem**, because LocalService cannot read the DHCP and DNS server roles. Saving a connector profile later switches back to LocalService. One role per computer. |
+| Service | `windows/site_service.py` `agent_work` | When `Site\dhcp-agent.json` exists the service runs the agent loop instead of the connector: `Collector` and `run_once` every two minutes. An update offered by the connector is verified against the pinned release key by `connector_runtime.Runtime.stage`, runs on trial and is rolled back if it fails to start. |
+| Tray | `windows/site_status.py` | **Reporting**, **Starting**, **Cannot reach the site connector**, **Not paired**. It shows fixed words only, never the contents of `dhcp-agent-status.json`. |
+| Removal | MSI | Uninstalling the app removes the `Site` folder with `dhcp-agent.json`, the collector state and the status. |
+
+A connector installed from an MSI before 0.7.0 listens after its automatic update, but
+Windows Firewall blocks TCP 6516 until the MSI is upgraded.
 
 ## Tested
 
@@ -156,5 +167,8 @@ and download) belongs to the connector work. See NEXT.md.
 setup codes, the collector (changes only, hourly full sends, restarts), the audit log
 reader, pairing through a real `Listener` and the hub exchange (wrong code, wrong pin,
 one-time codes, forged secrets, new codes), reports only for the connector's own site,
-drill-down and viewer masking. Not yet run on a Windows DHCP server: the cmdlets, the
-audit log, DPAPI and the MSI role need a pilot on Sam's server.
+drill-down and viewer masking. On a Windows 11 PC without the DHCP role: the service's
+agent loop against a real `Listener` over TLS on loopback (unpaired, paired, report
+relayed, secret stored with DPAPI, clean stop) and MSI 0.7.0 installed over 0.6.1 on a
+paired connector. Not yet run on a Windows DHCP server: the cmdlets, the audit log, the
+LocalSystem switch and an agent update need a pilot on Sam's server.

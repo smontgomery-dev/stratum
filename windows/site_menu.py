@@ -19,7 +19,9 @@ from site_service import (
     check_inputs,
     config,
     save,
+    save_agent,
     service_identity,
+    set_account,
 )
 
 import connector
@@ -66,7 +68,18 @@ def apply(host, networks, source, code, routing, settings=SETTINGS, transport=No
         if was_running:
             start()
         raise
+    set_account(False)
     start()
+
+
+def apply_agent(code, settings=SETTINGS):
+    """Pair this server as a DHCP/DNS agent and run the service in that role."""
+    sid = service_identity()
+    config = save_agent(settings, sid, code)
+    stop()
+    set_account(True)
+    start()
+    return config
 
 
 def show():

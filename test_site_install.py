@@ -478,3 +478,35 @@ def test_hub_aliases_share_one_certificate_and_code(client, monkeypatch):
         {"host": "hub.example.net", "code": f"hub.example.net {token}"},
         {"host": "192.0.2.10", "code": f"192.0.2.10 {token}"},
     ]
+
+
+def test_setup_pairs_a_dhcp_dns_agent(monkeypatch):
+    """The DHCP/DNS agent role: a clear sentence for a wrong code, the pairing
+    result on success and the agent's own sentence on failure."""
+    import dhcp_role
+
+    _pairing, site_setup = windows_modules(monkeypatch)
+    calls = []
+
+    def apply(code):
+        calls.append(code)
+        return {"name": "DC01", "site": "HQ"}
+
+    with pytest.raises(ValueError, match="not a DHCP/DNS agent setup code"):
+        site_setup.pair_agent("stratum.example.net ABC", apply)
+    assert not calls
+    code = dhcp_role.setup_code("ABCD-EFGH", ["10.0.0.5"], None, "HQ")
+    assert site_setup.pair_agent(f"  {code}\n", apply) == ("DC01", "HQ")
+    assert calls == [code]
+
+    def refuse(_code):
+        raise dhcp_role.AgentError("Stratum did not accept this setup code.")
+
+    with pytest.raises(dhcp_role.AgentError) as failed:
+        site_setup.pair_agent(code, refuse)
+    assert site_setup.agent_problem(failed.value) == (
+        "Stratum did not accept this setup code."
+    )
+    assert "administrator" in site_setup.agent_problem(PermissionError())
+    # Anything else never shows its own text.
+    assert "secret" not in site_setup.agent_problem(RuntimeError("secret detail"))

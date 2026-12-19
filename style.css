@@ -2177,6 +2177,8 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .secure-entries code {font:12px var(--mono);color:var(--text)}
 .secure-entries span:nth-of-type(2) {text-transform:capitalize}
 .managed .secure-entries>div {grid-template-columns:minmax(130px,1fr) minmax(66px,1fr) minmax(56px,auto) auto}
+.dhcp-agent-entry {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+.dhcp-agent-entry small {color:var(--secondary);flex:1;min-width:220px}
 #secure-add {font-size:12px;min-height:28px;padding:4px 10px}
 .secure-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .secure-actions button {font-size:12px;min-height:28px;padding:4px 10px}

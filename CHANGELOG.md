@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.76 · 2026-12-19 · `e53180f46826`
+
+### Features and improvements
+
+- The Windows app can now be a DHCP/DNS agent: on a Windows DHCP or DNS server choose Set up the DHCP/DNS agent instead, paste the setup code from Stratum, and it reports leases and names through the site connector (Windows connector 0.7.0).
+- Sites › Connectors has an Add DHCP/DNS agent button, and the agent's setup code comes with a download link for the installer.
+
+### Bug fixes
+
+- The Windows connector opens TCP 6516 in Windows Firewall so DHCP/DNS agents can reach it.
+
 ## 2026.12.19.75 · 2026-12-19 · `c8da0d4f77e7`
 
 ### Features and improvements

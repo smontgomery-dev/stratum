@@ -30,6 +30,8 @@ OPTIONAL = ("devices.pem", "known_hosts", "release.pub", "guard-grants.json")
 # Signed connector updates from the hub. Only this folder is writable by the service.
 UPDATES = "updates"
 PROFILE = "connection.json"
+# Present when this computer is a DHCP/DNS agent instead of a site connector.
+AGENT = "dhcp-agent.json"
 INTAKE_PORTS = "udp=514,tls=6514,snmp=162"
 
 
@@ -71,6 +73,51 @@ def service_identity():
         win32service.CloseServiceHandle(manager)
     sid, _, _ = win32security.LookupAccountName(None, "NT SERVICE\\" + SERVICE)
     return win32security.ConvertSidToStringSid(sid)
+
+
+def set_account(system):
+    """Run the service as LocalSystem (DHCP/DNS agent: it reads the DHCP and DNS
+    server roles) or as LocalService (site connector)."""
+    manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+    try:
+        handle = win32service.OpenService(
+            manager, SERVICE, win32service.SERVICE_CHANGE_CONFIG
+        )
+        try:
+            win32service.ChangeServiceConfig(
+                handle,
+                win32service.SERVICE_NO_CHANGE,
+                win32service.SERVICE_NO_CHANGE,
+                win32service.SERVICE_NO_CHANGE,
+                None,
+                None,
+                0,
+                None,
+                "LocalSystem" if system else "NT AUTHORITY\\LocalService",
+                "",
+                None,
+            )
+        finally:
+            win32service.CloseServiceHandle(handle)
+    finally:
+        win32service.CloseServiceHandle(manager)
+
+
+def save_agent(root, sid, code, pair=None):
+    """Pair this server as a DHCP/DNS agent. Returns the pairing (name, site).
+
+    Raises dhcp_role.AgentError with a sentence that is safe to show."""
+    import dhcp_role
+
+    root.mkdir(exist_ok=True)
+    secure(root, sid)
+    updates_folder(root, sid)
+    config = (pair or dhcp_role.pair)(code, state=root)
+    (root / "status").write_text("agent-starting", encoding="ascii")
+    secure(root / "status", sid, "FW")
+    # One role per computer: a connector profile here stops being used.
+    (root / PROFILE).unlink(missing_ok=True)
+    return config
 
 
 def updates_folder(root, sid):
@@ -133,6 +180,8 @@ def save(root, sid, host, networks, source, code, routing, transport=None):
             if path.is_file():
                 (stage / name).write_bytes(path.read_bytes())
         tls(stage, server=False)
+        # One role per computer: saving a connector profile ends the agent role.
+        (root / AGENT).unlink(missing_ok=True)
         data = {
             "host": host,
             "networks": ranges,
@@ -221,6 +270,64 @@ async def work(root):
     await runtime.serve(profile["host"], root, notify=lambda value: state(root, value))
 
 
+def agent_work(root, stop, every=None):
+    """The DHCP/DNS agent role: report to the site connector until stopped.
+
+    Updates come from the connector as the hub's signed release. The launcher
+    checks the signature, runs the new code on trial and goes back if it fails."""
+    import importlib
+
+    import connector_runtime
+
+    runtime = connector_runtime.Runtime(
+        root / UPDATES, kind="windows", pinned=root / "release.pub"
+    )
+    declined = None
+    while not stop.is_set():
+        version, mode = runtime.choose()
+        runtime.version, runtime.mode, runtime.healthy_at = version, mode, None
+        try:
+            runtime.activate(version)
+            role = importlib.import_module("dhcp_role")
+        except Exception:  # a broken release goes back and never logs its text
+            if mode != "trial":
+                raise
+            runtime.drop("trial.json")
+            runtime.reject(version, "The update failed to start and was rolled back.")
+            continue
+        collector = role.Collector(root)
+        staged = []
+
+        def install(bundle, staged=staged):
+            nonlocal declined
+            if runtime.stage(bundle):
+                staged.append(True)
+            else:
+                manifest = bundle.get("manifest") if isinstance(bundle, dict) else None
+                declined = (manifest or {}).get("version")
+
+        while not stop.is_set() and not staged:
+            config = role.load_config(root)
+            if config is None:
+                status = {"ok": False, "problem": "Not paired.", "at": int(time.time())}
+                state(root, "agent-unpaired")
+            else:
+                status = role.run_once(
+                    config, collector, declined or version or "installed", install
+                )
+                state(root, "agent" if status["ok"] else "agent-waiting")
+                if status["ok"]:
+                    runtime.healthy()
+            try:
+                (root / "dhcp-agent-status.json").write_text(
+                    json.dumps(status), encoding="utf-8"
+                )
+            except OSError:
+                pass
+            if not staged:
+                stop.wait(every or role.EVERY)
+
+
 class SiteService(win32serviceutil.ServiceFramework):
     _svc_name_ = SERVICE
     _svc_display_name_ = DISPLAY
@@ -250,7 +357,8 @@ class SiteService(win32serviceutil.ServiceFramework):
             state(SETTINGS, "stopped")
 
     def SvcDoRun(self):
-        if not (SETTINGS / PROFILE).is_file():
+        agent = (SETTINGS / AGENT).is_file()
+        if not agent and not (SETTINGS / PROFILE).is_file():
             return
         # An unexpected failure must not leave the site dark until someone logs
         # in: say so, wait, and start again. Stopping the service ends the wait.
@@ -258,7 +366,11 @@ class SiteService(win32serviceutil.ServiceFramework):
         while not self.stop.is_set():
             started = time.monotonic()
             try:
-                asyncio.run(self.serve())
+                if agent:
+                    agent_work(SETTINGS, self.stop)
+                    state(SETTINGS, "stopped")
+                else:
+                    asyncio.run(self.serve())
                 return
             except (OSError, ValueError, KeyError) as problem:
                 # Unreadable or incomplete settings. Saving them restarts the service.
@@ -308,7 +420,9 @@ def main():
         from site_setup import show as guided
 
         # First run opens the guided setup. Either view can hand over to the other.
-        view = "menu" if (SETTINGS / PROFILE).is_file() else "setup"
+        # The DHCP/DNS agent role has no advanced settings: always the guided setup.
+        agent = (SETTINGS / AGENT).is_file()
+        view = "menu" if (SETTINGS / PROFILE).is_file() and not agent else "setup"
         while view:
             view = guided() if view == "setup" else show()
 

@@ -226,7 +226,8 @@ const clientDetail = (() => {
       ];
     });
     const tokenBox = issued ? (issued.setup ? `<div class="dhcp-issued" role="status"><b>Set up ${esc(issued.name)}</b>
-        <p>Install the Stratum Site Connector MSI on the DHCP or DNS server, choose <b>DHCP/DNS agent</b> and paste this setup code. It works once, for 24 hours.</p>
+        <p>Install the Stratum Site Connector on the DHCP or DNS server, choose <b>Set up the DHCP/DNS agent instead</b> on its first page and paste this setup code. It works once, for 24 hours.</p>
+        <p><a class="button" href="./connectors/download/Stratum-Site-Connector-x64.msi" download>Download Windows installer</a></p>
         <label>Setup code<input readonly class="mono" value="${esc(issued.setup)}" data-select></label>
         <small>The agent sends to ${esc(issued.connectors.map(c=>c.name+' ('+c.address+')').join(', '))} on TCP ${esc(servers?.port || 6516)}. Nothing goes from the server to Stratum directly.</small></div>` :
       `<div class="dhcp-issued" role="alert"><b>No site connector to pair through</b>

@@ -49,6 +49,26 @@ STATES = {
         "Removed from Stratum",
         "This connector was uninstalled from Stratum and no longer connects. You can remove the app from this computer.",
     ),
+    "agent": (
+        "connected",
+        "Reporting",
+        "Sending DHCP leases and DNS names to the site connector.",
+    ),
+    "agent-starting": (
+        "waiting",
+        "Starting",
+        "Paired. The first report goes out within two minutes.",
+    ),
+    "agent-waiting": (
+        "waiting",
+        "Cannot reach the site connector",
+        "The agent tries again every two minutes. Check that the site connector is running and that TCP 6516 is open to it.",
+    ),
+    "agent-unpaired": (
+        "attention",
+        "Not paired",
+        "Open setup and paste a DHCP/DNS agent setup code from Stratum.",
+    ),
     "retrying": (
         "waiting",
         "Reconnecting",

@@ -151,6 +151,33 @@ class Setup:
             self.stage = None
 
 
+AGENT_PREFIX = "stratum-dhcp:"
+
+
+def pair_agent(text, apply=None):
+    """Pair this server as a DHCP/DNS agent. Returns (name, site).
+
+    Raises ValueError or dhcp_role.AgentError, both with text safe to show."""
+    import dhcp_role
+
+    dhcp_role.read_setup_code(text)  # a clear sentence before anything changes
+    if apply is None:
+        from site_menu import apply_agent as apply
+    config = apply(text.strip())
+    return config.get("name") or "This server", config.get("site") or ""
+
+
+def agent_problem(error):
+    """A failure of the agent pairing as one sentence."""
+    import dhcp_role
+
+    if isinstance(error, (ValueError, dhcp_role.AgentError)) and str(error):
+        return str(error)
+    if isinstance(error, PermissionError):
+        return "Windows did not allow the change. Run setup as an administrator."
+    return "Pairing did not finish. Check that the site connector is running, then try again."
+
+
 class NeedNetworks(Exception):
     """The site has no management networks in Stratum yet."""
 
@@ -337,6 +364,65 @@ def show():
         state["next"] = lambda: go(1)
         extra.configure(text="Use my own certificates", command=advanced)
         extra.pack(side="right", padx=8)
+        # The other role of this app, for a Windows DHCP or DNS server.
+        label(content, "Is this a Windows DHCP or DNS server?", 10, DIM).pack(
+            anchor="w", pady=(18, 4)
+        )
+        button(content, "Set up the DHCP/DNS agent instead", agent).pack(anchor="w")
+
+    def agent(text=""):
+        clear()
+        back.configure(text="Back", command=lambda: go(0))
+        back.pack(side="left")
+        heading(
+            "Set up the DHCP/DNS agent",
+            "Run this on a Windows DHCP or DNS server. In Stratum, open Sites, then "
+            "Connectors, choose Add DHCP/DNS agent and copy the setup code. The agent "
+            "sends leases and names to the site connector at this site, never to the internet.",
+        )
+        box = field(content, text, lines=4)
+        box.focus_set()
+
+        def done(error, result):
+            if error:
+                say(agent_problem(error), RED)
+                return
+            agent_done(*result)
+
+        def submit():
+            value = box.get("1.0", "end")
+            say("Pairing through the site connector. This can take a minute…")
+            background(lambda: pair_agent(value), done)
+
+        forward.configure(text="Pair")
+        state["next"] = submit
+
+    def agent_done(name, site):
+        clear()
+        back.pack_forget()
+        heading(
+            "This server is paired",
+            "The first report goes out within two minutes. The Stratum icon in the "
+            "notification area shows the agent's state at any time.",
+        )
+        card = tk.Frame(
+            content,
+            bg=PANEL,
+            padx=16,
+            pady=12,
+            highlightbackground=LINE,
+            highlightthickness=1,
+        )
+        card.pack(fill="x")
+        label(card, "●  DHCP/DNS agent", 11, GREEN, True).pack(anchor="w")
+        for title, value in (("Name", name), ("Site", site)):
+            if value:
+                row = tk.Frame(card, bg=PANEL)
+                row.pack(fill="x", pady=1)
+                label(row, title, 9, DIM, width=11).pack(side="left")
+                label(row, value, 9, FG, wrap=330).pack(side="left")
+        forward.configure(text="Finish")
+        state["next"] = close
 
     def advanced():
         outcome["value"] = "menu"
@@ -387,6 +473,11 @@ def show():
         box.focus_set()
 
         def submit():
+            pasted = box.get("1.0", "end").strip()
+            if pasted.startswith(AGENT_PREFIX):
+                # A DHCP/DNS agent code pasted here: take the agent path.
+                agent(pasted)
+                return
             try:
                 parsed = site_pairing.read_code(box.get("1.0", "end"))
             except ValueError as exc:

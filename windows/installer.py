@@ -7,7 +7,7 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
@@ -15,7 +15,12 @@ EXE = "StratumConnector.exe"
 
 
 # Inbound rules for the syslog and trap listeners: (key, protocol, ports).
-FIREWALL = (("Udp", "UDP", "514,162"), ("Tls", "TCP", "6514"))
+# TCP 6516 is where this site's DHCP/DNS agents push to the connector.
+FIREWALL = (
+    ("Udp", "UDP", "514,162"),
+    ("Tls", "TCP", "6514"),
+    ("Agents", "TCP", "6516"),
+)
 # Executable in a directory (34), deferred (1024), as LocalSystem (2048),
 # ignoring the exit code (64): deleting a rule that is not there fails.
 NETSH = 34 + 1024 + 2048 + 64
@@ -80,6 +85,18 @@ def service_actions():
             (
                 f"[System64Folder]sc.exe failure {SERVICE} reset= 86400"
                 " actions= restart/5000/restart/30000/restart/60000"
+            ),
+        ),
+        # A DHCP/DNS agent reads the DHCP and DNS server roles, which LocalService
+        # cannot. An upgrade re-registers the service, so set the account again
+        # where this computer is paired as an agent.
+        (
+            "AgentAccount",
+            NETSH,
+            "System64Folder",
+            (
+                '[System64Folder]cmd.exe /c if exist "[SiteRoot]Site\\dhcp-agent.json" '
+                f"sc.exe config {SERVICE} obj= LocalSystem"
             ),
         ),
         # Also when it exits with an error without crashing.
@@ -286,6 +303,7 @@ def package(payload, destination):
     )
     execute.append(("SvcRecover", "NOT REMOVE", 5860))
     execute.append(("SvcRecoverFlag", "NOT REMOVE", 5861))
+    execute.append(("AgentAccount", "NOT REMOVE", 5862))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,

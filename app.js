@@ -2057,6 +2057,8 @@ async function downloadConnectors() {
 
 function manageConnectors(site) {
   const modal = $('connectors'), form = $('pair-connector'), list = $('connector-list');
+  // DHCP/DNS agents pair through this site's connector: their dialog lives in clientdetail.js.
+  $('add-dhcp-agent').onclick = () => { modal.close(); clientDetail.manage() };
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
   let timer, pairing, generation = 0, connectorState = [];
   function clearCode() {
