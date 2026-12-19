@@ -102,6 +102,8 @@ def feeds(calls, *, fail_epss=False, nvd_status=200):
                     "vulnerabilities": [{"cve": c} for c in page],
                 },
             )
+        if request.url.host == "www.cisco.com":
+            return httpx.Response(200, text="<html>Index of CSAF</html>")
         if request.url.host == "www.cisa.gov":
             return httpx.Response(
                 200,
@@ -458,3 +460,304 @@ def test_cisco_psirt_advisories(client, monkeypatch):
         "/cves/settings", json={"auto": True, "psirt_id": "", "psirt_secret": ""}
     ).is_success
     assert client.get("/cves").json()["state"]["psirt"] is False
+
+
+def ranged(cid, **bounds):
+    cve = nvd_cve(cid, 7.5, summary="SNMP crash")
+    match = cve["configurations"][0]["nodes"][0]["cpeMatch"][0]
+    match.pop("versionEndExcluding", None)
+    match.update(bounds)
+    return cve
+
+
+def test_new_release_matched_by_version_range_when_nvd_has_no_entry(client):
+    """A release newer than NVD's CPE dictionary is a true zero only after a range check."""
+    login(client)
+    uid = enroll(client)
+    set_release(client, uid, "17.18.1")
+    exact = nvd_cve("CVE-2026-1000", 9.8)
+    exact["configurations"][0]["nodes"][0]["cpeMatch"][0]["criteria"] = (
+        "cpe:2.3:o:cisco:ios_xe:17.18.1:*:*:*:*:*:*:*"
+    )
+    other = nvd_cve("CVE-2026-1001", 9.8)
+    other["configurations"][0]["nodes"][0]["cpeMatch"][0]["criteria"] = (
+        "cpe:2.3:o:cisco:ios_xe:17.12.4:*:*:*:*:*:*:*"
+    )
+    range_items = [
+        ranged(
+            "CVE-2026-1002",
+            versionStartIncluding="17.15.1",
+            versionEndExcluding="17.18.2",
+        ),
+        ranged("CVE-2026-1003", versionEndExcluding="17.18.1"),  # fixed in 17.18.1
+        ranged("CVE-2026-1004"),  # "every version" without a range: not trusted alone
+        exact,
+        other,
+    ]
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        q = parse_qs(urlsplit(str(request.url)).query, keep_blank_values=True)
+        if request.url.host == "services.nvd.nist.gov":
+            if "cpeName" in q:
+                return httpx.Response(404)
+            assert q["virtualMatchString"] == ["cpe:2.3:o:cisco:ios_xe"]
+            assert q["versionStart"] == q["versionEnd"] == ["17.18.1"]
+            return httpx.Response(
+                200,
+                json={
+                    "resultsPerPage": 5,
+                    "startIndex": 0,
+                    "totalResults": 5,
+                    "vulnerabilities": [{"cve": c} for c in range_items],
+                },
+            )
+        if request.url.host == "www.cisco.com":
+            return httpx.Response(200, text="")
+        if request.url.host == "www.cisa.gov":
+            return httpx.Response(200, json={"vulnerabilities": []})
+        if request.url.host == "api.first.org":
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(404)
+
+    result = threat_intel.run_due(httpx.MockTransport(handler), lambda s: None)
+    assert result["matched"] == 2 and not result["errors"]
+    data = client.get("/cves").json()
+    assert sorted(f["id"] for f in data["findings"]) == [
+        "CVE-2026-1000",
+        "CVE-2026-1002",
+    ]
+    [device] = data["devices"]
+    assert device["state"] == "scanned" and "version ranges" in device["note"]
+
+
+def test_version_order():
+    k = threat_intel._vkey
+    assert k("17.9.4a") < k("17.9.10") < k("17.10.1") < k("26.2.1")
+    assert k("7.4.3") < k("8.0.3")
+    assert threat_intel.norm_release("17.09.04a") == "17.9.4a"
+    assert threat_intel.norm_release("10.3(4a)") == "10.3(4a)"
+
+
+CSAF_DOC = {
+    "document": {
+        "title": "Cisco IOS XE Software Wireless Controller Denial of Service",
+        "tracking": {
+            "id": "cisco-sa-wlc-test",
+            "initial_release_date": "2026-09-24T16:00:00Z",
+        },
+        "references": [
+            {
+                "category": "self",
+                "url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-wlc-test",
+            }
+        ],
+    },
+    "product_tree": {
+        "branches": [
+            {
+                "category": "vendor",
+                "name": "Cisco",
+                "branches": [
+                    {
+                        "category": "product_family",
+                        "name": "Cisco IOS XE Software",
+                        "branches": [
+                            {
+                                "category": "product_version",
+                                "name": "17.18",
+                                "branches": [
+                                    {
+                                        "category": "service_pack",
+                                        "name": "17.18.1",
+                                        "product": {
+                                            "name": "17.18.1",
+                                            "product_id": "CSAFPID-1",
+                                        },
+                                    }
+                                ],
+                            },
+                            {
+                                "category": "product_version",
+                                "name": "26.2",
+                                "branches": [
+                                    {
+                                        "category": "service_pack",
+                                        "name": "26.2.1",
+                                        "product": {
+                                            "name": "26.2.1",
+                                            "product_id": "CSAFPID-2",
+                                        },
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "category": "product_family",
+                        "name": "Cisco Webex Meetings",
+                        "product": {
+                            "name": "Cisco Webex Meetings",
+                            "product_id": "CSAFPID-9",
+                        },
+                    },
+                ],
+            }
+        ]
+    },
+    "vulnerabilities": [
+        {
+            "cve": "CVE-2026-2000",
+            "product_status": {"known_affected": ["CSAFPID-1", "CSAFPID-9"]},
+            "scores": [
+                {
+                    "cvss_v3": {"baseScore": 8.6, "baseSeverity": "HIGH"},
+                    "products": ["CSAFPID-1"],
+                }
+            ],
+        },
+        {"cve": "CVE-2026-2001", "product_status": {"known_affected": ["CSAFPID-9"]}},
+    ],
+}
+
+
+def test_cisco_csaf_and_palo_alto_advisories_need_no_key(client, monkeypatch):
+    login(client)
+    wlc = enroll(client)
+    set_release(client, wlc, "17.18.1")
+    c9200 = enroll(client, name="c9200", address="192.0.2.21")
+    set_release(client, c9200, "26.02.01")
+    monkeypatch.delenv("STRATUM_CISCO_PSIRT_ID", raising=False)
+    monkeypatch.delenv("STRATUM_NVD_API_KEY", raising=False)
+    compact = threat_intel.parse_csaf(CSAF_DOC)
+    assert compact["id"] == "cisco-sa-wlc-test" and [
+        v["cve"] for v in compact["vulns"]
+    ] == ["CVE-2026-2000"]
+    assert compact["vulns"][0]["families"] == {"ios xe": ["17.18.1"]}
+    pan_calls = []
+
+    def handler(request):
+        host, path = request.url.host, request.url.path
+        assert (
+            "apiKey" not in request.headers and "Authorization" not in request.headers
+        )
+        if host == "www.cisco.com":
+            if path.endswith("/2026/"):
+                return httpx.Response(
+                    200,
+                    text='<a href="cisco-sa-wlc-test.json">x</a> <a href="cisco-sa-wlc-test.json.asc">s</a>',
+                )
+            if path.endswith("/2026/cisco-sa-wlc-test.json"):
+                return httpx.Response(200, json=CSAF_DOC)
+            return httpx.Response(200, text="")
+        if host == "services.nvd.nist.gov":
+            return httpx.Response(
+                200,
+                json={
+                    "resultsPerPage": 0,
+                    "startIndex": 0,
+                    "totalResults": 0,
+                    "vulnerabilities": [],
+                },
+            )
+        if host == "security.paloaltonetworks.com":
+            pan_calls.append(path)
+            return httpx.Response(404)
+        if host == "www.cisa.gov":
+            return httpx.Response(
+                200,
+                json={
+                    "vulnerabilities": [
+                        {
+                            "cveID": "CVE-2026-2000",
+                            "dueDate": "2026-12-30",
+                            "requiredAction": "Patch",
+                        }
+                    ]
+                },
+            )
+        if host == "api.first.org":
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(threat_intel.datetime, "datetime", _Now)
+    result = threat_intel.run_due(httpx.MockTransport(handler), lambda s: None)
+    assert result["csaf"] == 1, result
+    data = client.get("/cves").json()
+    [f] = data["findings"]
+    assert (
+        f["id"] == "CVE-2026-2000"
+        and f["kev"]
+        and f["advisory"]["id"] == "cisco-sa-wlc-test"
+    )
+    assert f["devices"] == [wlc]
+    by_id = {d["id"]: d for d in data["devices"]}
+    assert by_id[c9200]["state"] == "scanned" and by_id[c9200]["cves"] == []
+    assert "Cisco advisories" in by_id[c9200]["note"]
+    assert data["state"]["sources"]["csaf_documents"] == 1
+    # Downloaded advisories are kept: the next refresh fetches only the index.
+    assert client.post("/cves/refresh").is_success
+    seen = []
+
+    def again(request):
+        seen.append(request.url.path)
+        return handler(request)
+
+    threat_intel.run_due(httpx.MockTransport(again), lambda s: None)
+    assert not [p for p in seen if p.endswith("cisco-sa-wlc-test.json")]
+    assert pan_calls == []  # no PAN-OS in use
+
+    # PAN-OS: Palo Alto's public advisories by release.
+    fw = enroll(client, name="pa-1", address="192.0.2.30")
+    import db
+
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET platform='panos' WHERE id=:i", i=fw)
+    set_release(client, fw, "11.1.2-h3")
+    record = {
+        "cveMetadata": {"cveId": "CVE-2026-0316"},
+        "containers": {
+            "cna": {
+                "title": "PAN-OS: Stored XSS",
+                "datePublic": "2026-10-14T16:00:00.000Z",
+                "descriptions": [
+                    {
+                        "lang": "en",
+                        "value": "A stored cross-site scripting vulnerability in the web interface.",
+                    }
+                ],
+                "metrics": [
+                    {
+                        "cvssV4_0": {
+                            "baseScore": 4.8,
+                            "baseSeverity": "MEDIUM",
+                            "vectorString": "CVSS:4.0/AV:N",
+                        }
+                    }
+                ],
+                "references": [
+                    {"url": "https://security.paloaltonetworks.com/CVE-2026-0316"}
+                ],
+            }
+        },
+    }
+
+    def pan(request):
+        if request.url.host == "security.paloaltonetworks.com":
+            assert request.url.path == "/api/v1/products/PAN-OS/11.1.2-h3/advisories"
+            return httpx.Response(200, json={"success": True, "data": [record]})
+        return handler(request)
+
+    assert client.post("/cves/refresh").is_success
+    threat_intel.run_due(httpx.MockTransport(pan), lambda s: None)
+    data = client.get("/cves").json()
+    pa = next(f for f in data["findings"] if f["id"] == "CVE-2026-0316")
+    assert pa["devices"] == [fw] and pa["score"] == 4.8
+    assert pa["refs"][0]["url"] == "https://security.paloaltonetworks.com/CVE-2026-0316"
+
+
+class _Now(threat_intel.datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return threat_intel.datetime.datetime(2026, 12, 19, tzinfo=tz)

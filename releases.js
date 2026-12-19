@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.68",
+    "date": "2026-12-19",
+    "id": "e10a3af336e2",
+    "features": [
+      "The CVEs page checks Cisco's public security advisories (CSAF) for IOS XE, Catalyst 9800, IOS, NX-OS, ASA and FTD, and Palo Alto's public advisories for PAN-OS, with no account or key. The NVD key and Cisco openVuln client moved into a collapsed optional section."
+    ],
+    "fixes": [
+      "Switches and firewalls on releases newer than NVD's product list showed no CVEs because NVD answered nothing for them. Stratum now asks again by version range, and the device says how it was matched, so a zero means no published CVE affects that release."
+    ]
+  },
+  {
     "version": "2026.12.19.67",
     "date": "2026-12-19",
     "id": "ce4d7e10f391",

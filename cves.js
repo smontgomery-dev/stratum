@@ -26,7 +26,9 @@ const cveView = (() => {
       `CISA KEV ${src.kev ? date(src.kev) : 'not yet'}`,
       `FIRST EPSS ${src.epss ? date(src.epss) : 'not yet'}`,
     ];
-    if (s.psirt) parts.push(`Cisco PSIRT ${src.psirt ? date(src.psirt) : 'not yet'}`);
+    if (src.csaf) parts.push(`Cisco advisories (CSAF, ${formatCount(src.csaf_documents)}) ${date(src.csaf)}`);
+    if (src.pan) parts.push(`Palo Alto advisories ${date(src.pan)}`);
+    if (s.psirt) parts.push(`Cisco openVuln ${src.psirt ? date(src.psirt) : 'not yet'}`);
     return parts.join(' · ');
   }
 
@@ -202,21 +204,22 @@ const cveView = (() => {
       <div id="cve-tab">${state.tab==='findings' ? findingsTab(d) : state.tab==='devices' ? devicesTab(d) : plansTab(d)}</div>
       <p class="view-note">${icon('shield')}<span>Matched by release from ${esc(sources(d.state))}. NVD cannot see configuration, so confirm each affected feature before treating a switch as exposed.
         Priority policy: ${d.policy.map(p=>`${esc(p.label)} ${esc(p.name)} within ${p.days} days`).join(' · ')}. Only vendor, product and release are sent to NVD.</span></p>` +
-      (platformAdmin ? `<details class="cve-settings"><summary>NVD and Cisco PSIRT settings</summary>
+      (platformAdmin ? `<details class="cve-settings"><summary>Optional: faster refresh and Cisco fixed releases</summary>
+        <p><small>Nothing here is needed. Every source above is open and keyless: NVD, CISA KEV, FIRST EPSS, Cisco's public CSAF advisories and Palo Alto's public advisories.</small></p>
         <form id="cve-key" class="op-row">
           <label>NVD API key <input name="key" type="password" autocomplete="off" maxlength="100" ${d.state.api_key_env?'disabled':''}
-            placeholder="${d.state.api_key_env ? 'Set on the server (STRATUM_NVD_API_KEY)' : d.state.api_key ? 'Saved. Enter a new key to replace it.' : 'Optional, free from nvd.nist.gov'}"></label>
+            placeholder="${d.state.api_key_env ? 'Set on the server (STRATUM_NVD_API_KEY)' : d.state.api_key ? 'Saved. Enter a new key to replace it.' : 'Not needed'}"></label>
           ${d.state.api_key_env ? '' : `<button class="primary">Save key</button>${d.state.api_key ? '<button type="button" id="cve-key-remove">Remove key</button>' : ''}`}
           <small role="status"></small>
         </form>
-        <p><small>Without a key NVD allows about five queries every 30 seconds, so a refresh takes roughly 6 seconds per release in use. The key is encrypted at rest and never shown again. ${link('https://nvd.nist.gov/developers/request-an-api-key','Request a key')}</small></p>
+        <p><small>Without a key Stratum stays inside NVD's public limit of about five queries every 30 seconds, so a refresh takes roughly 6 seconds per release in use. A free key only makes it faster. The key is encrypted at rest and never shown again. ${link('https://nvd.nist.gov/developers/request-an-api-key','Request a key')}</small></p>
         <form id="cve-psirt" class="op-row">
           <label>Cisco PSIRT client ID <input name="id" autocomplete="off" maxlength="100" ${d.state.psirt_env?'disabled':''} placeholder="${d.state.psirt_env ? 'Set on the server' : d.state.psirt ? 'Saved' : 'Optional'}"></label>
           <label>Client secret <input name="secret" type="password" autocomplete="off" maxlength="200" ${d.state.psirt_env?'disabled':''}></label>
           ${d.state.psirt_env ? '' : `<button class="primary">Save</button>${d.state.psirt ? '<button type="button" id="cve-psirt-remove">Remove</button>' : ''}`}
           <small role="status"></small>
         </form>
-        <p><small>Optional. With a free Cisco openVuln API client, Cisco releases (IOS XE, IOS, NX-OS, ASA, FTD) are also checked against Cisco's own advisories, which list the first fixed release and often appear before NVD has analysed a CVE. Only the OS type and release are sent. ${link('https://developer.cisco.com/docs/psirt/getting-started/','Register a client')}</small></p>
+        <p><small>Not needed: Cisco's public CSAF advisories are already checked. A Cisco openVuln API client only adds the first fixed release for each advisory. Only the OS type and release are sent. ${link('https://developer.cisco.com/docs/psirt/getting-started/','Register a client')}</small></p>
       </details>` : '');
     bind(root, d);
   }

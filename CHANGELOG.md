@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.68 · 2026-12-19 · `e10a3af336e2`
+
+### Features and improvements
+
+- The CVEs page checks Cisco's public security advisories (CSAF) for IOS XE, Catalyst 9800, IOS, NX-OS, ASA and FTD, and Palo Alto's public advisories for PAN-OS, with no account or key. The NVD key and Cisco openVuln client moved into a collapsed optional section.
+
+### Bug fixes
+
+- Switches and firewalls on releases newer than NVD's product list showed no CVEs because NVD answered nothing for them. Stratum now asks again by version range, and the device says how it was matched, so a zero means no published CVE affects that release.
+
 ## 2026.12.19.67 · 2026-12-19 · `ce4d7e10f391`
 
 ### Features and improvements

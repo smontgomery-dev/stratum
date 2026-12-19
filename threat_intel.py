@@ -357,35 +357,121 @@ def _host(url):
     return httpx.URL(url).host
 
 
-def fetch_nvd(client, cpe, sleep=time.sleep, key=""):
-    """Every CVE NVD lists as affecting this CPE name, compacted."""
+def _nvd_get(client, url, headers, sleep):
+    """GET with NVD's rolling rate limit handled: back off and retry up to three times."""
+    response = client.get(url, headers=headers)
+    for wait in (30, 60, 90):
+        if response.status_code not in (403, 429, 503):
+            break
+        sleep(wait)
+        response = client.get(url, headers=headers)
+    return response
+
+
+def _nvd_pages(client, query, sleep, key):
     headers = {"apiKey": key} if key else {}
     base = os.getenv("STRATUM_NVD_URL", NVD_URL)
-    parts = cpe.split(":")
-    vendor, product = parts[3], parts[4]
-    found, start = [], 0
+    start = 0
     while True:
-        url = (
-            f"{base}?cpeName={quote(cpe, safe=':*')}&isVulnerable&noRejected"
-            f"&resultsPerPage=2000&startIndex={start}"
-        )
-        response = client.get(url, headers=headers)
-        if response.status_code in (403, 429, 503):
-            sleep(30)  # NVD's rolling rate limit; one retry.
-            response = client.get(url, headers=headers)
+        url = f"{base}?{query}&resultsPerPage=2000&startIndex={start}"
+        response = _nvd_get(client, url, headers, sleep)
         if response.status_code == 404:
-            return []  # NVD answers 404 for a CPE name nothing refers to.
+            return  # NVD answers 404 for a CPE name its dictionary does not have.
         response.raise_for_status()
         body = response.json()
         for item in body.get("vulnerabilities") or []:
             cve = item.get("cve") or {}
             if cve.get("id") and cve.get("vulnStatus") != "Rejected":
-                found.append(compact(cve, vendor, product))
+                yield cve
         total = int(body.get("totalResults") or 0)
         start += int(body.get("resultsPerPage") or 0) or 2000
         if start >= total:
-            return found
+            return
         sleep(0.7 if key else 6.5)
+
+
+def fetch_nvd(client, cpe, sleep=time.sleep, key=""):
+    """Every CVE NVD lists as affecting this CPE name, compacted."""
+    parts = cpe.split(":")
+    vendor, product = parts[3], parts[4]
+    query = f"cpeName={quote(cpe, safe=':*')}&isVulnerable&noRejected"
+    return [compact(c, vendor, product) for c in _nvd_pages(client, query, sleep, key)]
+
+
+def _vkey(version):
+    """A sortable key for release strings: 17.9.4a < 17.9.10 < 17.10.1."""
+    out = []
+    for token in re.findall(r"\d+|[a-z]+", str(version).lower()):
+        out.append((0, int(token)) if token.isdigit() else (1, token))
+    return tuple(out)
+
+
+def _unescape(value):
+    return re.sub(r"\\(.)", r"\1", value)
+
+
+def covers(cve, vendor, product, version):
+    """True when a vulnerable match criterion for this product includes the release.
+
+    Used for releases NVD's CPE dictionary does not list yet: version ranges still
+    apply, exact versions must equal the release, and an open "*" without a range
+    (every version) is not trusted on its own."""
+    needle = f":{vendor}:{product}:"
+    want = _vkey(version)
+    for config in cve.get("configurations") or []:
+        for node in config.get("nodes") or []:
+            for m in node.get("cpeMatch") or []:
+                criteria = m.get("criteria", "")
+                if not m.get("vulnerable") or needle not in criteria:
+                    continue
+                exact = (
+                    _unescape(criteria.split(":")[5])
+                    if criteria.count(":") >= 5
+                    else "*"
+                )
+                if exact not in ("*", "-"):
+                    if _vkey(exact) == want:
+                        return True
+                    continue
+                bounds = [
+                    m.get(k)
+                    for k in (
+                        "versionStartIncluding",
+                        "versionStartExcluding",
+                        "versionEndIncluding",
+                        "versionEndExcluding",
+                    )
+                ]
+                if not any(bounds):
+                    continue
+                si, se, ei, ee = (_vkey(b) if b else None for b in bounds)
+                if (
+                    (si and want < si)
+                    or (se and want <= se)
+                    or (ei and want > ei)
+                    or (ee and want >= ee)
+                ):
+                    continue
+                return True
+    return False
+
+
+def fetch_nvd_range(client, cpe, sleep=time.sleep, key=""):
+    """CVEs whose version ranges include the release, for releases too new for NVD's
+    CPE dictionary (a cpeName query then answers 404 or nothing)."""
+    parts = cpe.split(":")
+    part, vendor, product = parts[2], parts[3], parts[4]
+    version = _unescape(parts[5])
+    query = (
+        f"virtualMatchString={quote(f'cpe:2.3:{part}:{vendor}:{product}', safe=':')}"
+        f"&versionStart={quote(version)}&versionStartType=including"
+        f"&versionEnd={quote(version)}&versionEndType=including&noRejected"
+    )
+    return [
+        compact(c, vendor, product)
+        for c in _nvd_pages(client, query, sleep, key)
+        if covers(c, vendor, product, version)
+    ]
 
 
 def fetch_kev(client, wanted):
@@ -417,6 +503,298 @@ def fetch_epss(client, ids):
                 out[row["cve"]] = [float(row["epss"]), float(row["percentile"])]
             except (KeyError, TypeError, ValueError):
                 continue
+    return out
+
+
+# ---- Vendor advisories, keyless ------------------------------------------------------
+
+CSAF_URL = "https://www.cisco.com/.well-known/csaf"
+PAN_URL = "https://security.paloaltonetworks.com/api/v1/products/PAN-OS"
+CSAF = "cisco_csaf"
+# Product family names in Cisco's CSAF documents, by platform (matched as substrings of
+# the lowercased family name).
+CSAF_FAMILIES = {
+    "iosxe": "ios xe",
+    "c9800": "ios xe",
+    "ios": "ios software",
+    "nxos": "nx-os",
+    "asa": "adaptive security appliance",
+    "ftd": "threat defense",
+}
+CSAF_TOKENS = sorted(set(CSAF_FAMILIES.values()))
+CSAF_PER_REFRESH = 250  # new advisories downloaded in one refresh, at most
+CSAF_MAX_BYTES = 30 * 1024 * 1024
+
+
+def csaf_enabled():
+    return os.getenv("STRATUM_CISCO_CSAF", "1") != "0"
+
+
+def csaf_hits(docs, platform, release):
+    """[(advisory, vulnerability)] in Cisco CSAF documents that list this release."""
+    token = CSAF_FAMILIES.get(platform)
+    version, _ = cpe_version(platform, release) if token else (None, "")
+    if not version:
+        return []
+    want = norm_release(version)
+    return [
+        (doc, v)
+        for doc in docs.values()
+        for v in doc.get("vulns") or []
+        if want in (v.get("families") or {}).get(token, ())
+    ]
+
+
+def csaf_matches(docs, platform, release):
+    return {v["cve"] for _, v in csaf_hits(docs, platform, release)}
+
+
+def csaf_years():
+    try:
+        return max(1, min(15, int(os.getenv("STRATUM_CISCO_CSAF_YEARS", "5"))))
+    except ValueError:
+        return 5
+
+
+def norm_release(value):
+    """17.09.04a -> 17.9.4a, lowercase, for comparing Cisco release names."""
+    return re.sub(r"(?<!\d)0+(?=\d)", "", str(value).strip().lower())
+
+
+def _token(family):
+    name = str(family or "").lower()
+    if "ios xe" in name:
+        return "ios xe"
+    for token in CSAF_TOKENS:
+        if token in name:
+            return token
+    return None
+
+
+def parse_csaf(doc):
+    """The affected releases per CVE and product family in one Cisco CSAF document."""
+    document = doc.get("document") or {}
+    tracking = document.get("tracking") or {}
+    products: dict[str, tuple] = {}
+
+    def walk(branches, family):
+        for b in branches or []:
+            if not isinstance(b, dict):
+                continue
+            name = str(b.get("name") or "")
+            if b.get("category") in ("product_family", "product_name"):
+                family = name
+            product = b.get("product")
+            if isinstance(product, dict) and product.get("product_id"):
+                token = _token(family)
+                if token:
+                    version = (
+                        name
+                        if b.get("category")
+                        in ("service_pack", "product_version", "patch_level")
+                        else str(product.get("name") or name)
+                    )
+                    products[product["product_id"]] = (token, norm_release(version))
+            walk(b.get("branches"), family)
+
+    walk((doc.get("product_tree") or {}).get("branches"), None)
+    url = next(
+        (
+            r.get("url")
+            for r in document.get("references") or []
+            if r.get("category") == "self"
+            and str(r.get("url", "")).startswith("https://")
+            and "csaf" not in str(r.get("url", "")).lower()
+        ),
+        None,
+    ) or next(
+        (
+            r.get("url")
+            for r in document.get("references") or []
+            if str(r.get("url", "")).startswith("https://sec.cloudapps.cisco.com/")
+        ),
+        "",
+    )
+    vulns = []
+    for v in doc.get("vulnerabilities") or []:
+        cve = v.get("cve")
+        if not isinstance(cve, str) or not _CVE.match(cve):
+            continue
+        families: dict[str, set] = {}
+        for pid in (v.get("product_status") or {}).get("known_affected") or []:
+            hit = products.get(pid)
+            if hit:
+                families.setdefault(hit[0], set()).add(hit[1])
+        if not families:
+            continue
+        score = severity = None
+        for sc in v.get("scores") or []:
+            cvss = sc.get("cvss_v3") or sc.get("cvss_v4") or {}
+            if cvss.get("baseScore") is not None:
+                score, severity = float(cvss["baseScore"]), cvss.get("baseSeverity")
+                break
+        vulns.append(
+            {
+                "cve": cve,
+                "score": score,
+                "severity": str(severity or "").upper() or None,
+                "families": {k: sorted(x) for k, x in families.items()},
+            }
+        )
+    return {
+        "id": str(tracking.get("id") or "")[:80],
+        "title": str(document.get("title") or "")[:SUMMARY],
+        "url": str(url or "")[:400],
+        "published": str(tracking.get("initial_release_date") or "")[:10],
+        "vulns": vulns,
+    }
+
+
+def _download(client, url, limit):
+    with client.stream("GET", url) as response:
+        response.raise_for_status()
+        data = b""
+        for chunk in response.iter_bytes():
+            data += chunk
+            if len(data) > limit:
+                raise ValueError("Download larger than the limit")
+    return data
+
+
+def fetch_csaf_index(client, year):
+    base = os.getenv("STRATUM_CISCO_CSAF_URL", CSAF_URL)
+    text = _download(client, f"{base}/{year}/", 8 * 1024 * 1024).decode(
+        "utf-8", "replace"
+    )
+    return sorted(
+        set(re.findall(r'href="(?:[^"]*/)?(cisco-sa-[A-Za-z0-9_-]+\.json)"', text))
+    )
+
+
+def refresh_csaf(client, sleep=time.sleep):
+    """Download Cisco advisories not seen yet. Returns (documents, new, errors)."""
+    with db.engine.connect() as c:
+        body, _ = _get(c, CSAF)
+    docs = (body or {}).get("docs", {})
+    base = os.getenv("STRATUM_CISCO_CSAF_URL", CSAF_URL)
+    this_year = datetime.datetime.now(datetime.UTC).year
+    errors, new = [], 0
+    for year in range(this_year, this_year - csaf_years(), -1):
+        try:
+            names = fetch_csaf_index(client, year)
+        except (httpx.HTTPError, ValueError) as exc:
+            errors.append(_error("Cisco CSAF", base, exc))
+            continue
+        for name in names:
+            key = f"{year}/{name}"
+            if key in docs or new >= CSAF_PER_REFRESH:
+                continue
+            if new:
+                sleep(0.3)
+            try:
+                doc = json.loads(_download(client, f"{base}/{key}", CSAF_MAX_BYTES))
+                compacted = parse_csaf(doc)
+            except (httpx.HTTPError, ValueError, AttributeError) as exc:
+                errors.append(_error("Cisco CSAF", base, exc))
+                if len(errors) > 5:
+                    break
+                continue
+            # Advisories about other products are remembered (so they are not fetched
+            # again) without their contents.
+            docs[key] = (
+                compacted
+                if compacted["vulns"]
+                else {"id": compacted["id"], "vulns": []}
+            )
+            new += 1
+    with db.engine.begin() as c:
+        _put(c, CSAF, {"docs": docs})
+    return len(docs), new, errors[:3]
+
+
+def pan_version(platform, release):
+    if platform != "panos":
+        return None
+    m = re.match(
+        r"^(?:pan-os\s*)?(\d+\.\d+\.\d+(?:-h\d+)?)", str(release or "").strip().lower()
+    )
+    return m[1] if m else None
+
+
+def fetch_pan(client, version):
+    """Palo Alto's public advisories for one PAN-OS release (CVE JSON 5 records)."""
+    base = os.getenv("STRATUM_PAN_URL", PAN_URL)
+    response = client.get(f"{base}/{quote(version)}/advisories")
+    if response.status_code == 404:
+        return []
+    response.raise_for_status()
+    out = []
+    for item in response.json().get("data") or []:
+        cve_id = ((item or {}).get("cveMetadata") or {}).get("cveId")
+        cna = ((item or {}).get("containers") or {}).get("cna") or {}
+        if not isinstance(cve_id, str) or not _CVE.match(cve_id):
+            continue
+        score = severity = vector = label = None
+        for metric in cna.get("metrics") or []:
+            for key, name in (
+                ("cvssV4_0", "4.0"),
+                ("cvssV3_1", "3.1"),
+                ("cvssV3_0", "3.0"),
+            ):
+                m = metric.get(key)
+                if m and m.get("baseScore") is not None:
+                    score, severity, vector, label = (
+                        float(m["baseScore"]),
+                        m.get("baseSeverity"),
+                        m.get("vectorString"),
+                        name,
+                    )
+                    break
+            if score is not None:
+                break
+        summary = (
+            next(
+                (
+                    d.get("value")
+                    for d in cna.get("descriptions") or []
+                    if str(d.get("lang", "")).startswith("en")
+                ),
+                "",
+            )
+            or cna.get("title")
+            or ""
+        )
+        cwe = next(
+            (
+                d.get("cweId")
+                for p in cna.get("problemTypes") or []
+                for d in p.get("descriptions") or []
+                if str(d.get("cweId", "")).startswith("CWE-")
+            ),
+            None,
+        )
+        refs = [
+            {"url": str(r["url"])[:400], "tags": ["Vendor Advisory"]}
+            for r in cna.get("references") or []
+            if str(r.get("url", "")).startswith("https://")
+        ][:3]
+        out.append(
+            {
+                "id": cve_id,
+                "published": str(cna.get("datePublic") or "")[:10],
+                "modified": "",
+                "summary": str(summary)[:SUMMARY],
+                "score": score,
+                "severity": str(severity or "").upper() or None,
+                "cvss": label,
+                "vector": vector,
+                "cwe": cwe,
+                "refs": refs,
+                "fixed": [],
+                "through": [],
+                "vendor": "paloaltonetworks",
+            }
+        )
     return out
 
 
@@ -592,15 +970,51 @@ def refresh(transport=None, sleep=time.sleep):
         for i, cpe in enumerate(queries):
             if i:
                 sleep(0.7 if key else 6.5)
+            by = "release"
             try:
                 records = fetch_nvd(client, cpe, sleep, key)
+                if not records:
+                    # Nothing for this exact release: often a release newer than NVD's
+                    # CPE dictionary. Ask again by version range so it is a true zero.
+                    sleep(0.7 if key else 6.5)
+                    records = fetch_nvd_range(client, cpe, sleep, key)
+                    by = "range"
             except (httpx.HTTPError, ValueError) as exc:
                 failed += 1
                 errors.append(_error("NVD", os.getenv("STRATUM_NVD_URL", NVD_URL), exc))
                 continue
             matched.update(r["id"] for r in records)
             with db.engine.begin() as c:
-                _put(c, "nvd:" + cpe, {"records": records})
+                _put(c, "nvd:" + cpe, {"records": records, "by": by})
+        sources = {}
+        if csaf_enabled() and any(p in CSAF_FAMILIES for p, _ in pairs):
+            try:
+                total, _new, csaf_errors = refresh_csaf(client, sleep)
+                sources["csaf"] = total
+                errors.extend(csaf_errors)
+            except (httpx.HTTPError, ValueError) as exc:
+                errors.append(
+                    _error(
+                        "Cisco CSAF", os.getenv("STRATUM_CISCO_CSAF_URL", CSAF_URL), exc
+                    )
+                )
+        pan = sorted({v for p, r in pairs if (v := pan_version(p, r))})
+        for i, v in enumerate(pan[:MAX_QUERIES]):
+            if i:
+                sleep(1)
+            try:
+                records = fetch_pan(client, v)
+            except (httpx.HTTPError, ValueError) as exc:
+                errors.append(
+                    _error(
+                        "Palo Alto advisories",
+                        os.getenv("STRATUM_PAN_URL", PAN_URL),
+                        exc,
+                    )
+                )
+                continue
+            with db.engine.begin() as c:
+                _put(c, "pan:" + v, {"records": records})
         psirt = 0
         creds = psirt_credentials()
         if creds:
@@ -640,13 +1054,17 @@ def refresh(transport=None, sleep=time.sleep):
         with db.engine.connect() as c:
             for name, _ in run(
                 c,
-                "SELECT name,fetched FROM threat_intel WHERE name LIKE 'nvd:%' OR name LIKE 'psirt:%'",
+                "SELECT name,fetched FROM threat_intel WHERE name LIKE 'nvd:%' OR name LIKE 'psirt:%' OR name LIKE 'pan:%'",
             ):
                 body, _ = _get(c, name)
                 matched.update(r["id"] for r in body.get("records", []))
                 for a in body.get("advisories", []):
                     matched.update(a["cves"])
-        sources = {}
+            csaf, _ = _get(c, CSAF)
+            for platform, release in pairs:
+                matched.update(
+                    csaf_matches((csaf or {}).get("docs", {}), platform, release)
+                )
         if matched:
             try:
                 kev = fetch_kev(client, matched)
@@ -869,6 +1287,9 @@ def _add_days(start, days):
     return (base + datetime.timedelta(days=days)).isoformat()
 
 
+_csaf_cache: dict = {"stamp": None, "docs": {}}
+
+
 def _load(c):
     cache = {}
     for row in run(
@@ -876,10 +1297,23 @@ def _load(c):
     ):
         body = json.loads(row.body)
         cache[row.name[4:]] = (body.get("records", []), row.fetched)
+        if body.get("by") == "range":
+            cache["by:" + row.name[4:]] = ((), row.fetched)
     for row in run(
         c, "SELECT name,body,fetched FROM threat_intel WHERE name LIKE 'psirt:%'"
     ):
         cache[row.name] = (json.loads(row.body).get("advisories", []), row.fetched)
+    for row in run(
+        c, "SELECT name,body,fetched FROM threat_intel WHERE name LIKE 'pan:%'"
+    ):
+        cache[row.name] = (json.loads(row.body).get("records", []), row.fetched)
+    stamp = run(c, "SELECT fetched FROM threat_intel WHERE name=:n", n=CSAF).scalar()
+    key = (id(db.engine), stamp)
+    if stamp and _csaf_cache["stamp"] != key:
+        body, _ = _get(c, CSAF)
+        _csaf_cache.update(stamp=key, docs=(body or {}).get("docs", {}))
+    if stamp:
+        cache["csaf"] = (_csaf_cache["docs"], stamp)
     kev, kev_at = _get(c, KEV)
     epss, epss_at = _get(c, EPSS)
     seen, _ = _get(c, SEEN)
@@ -894,6 +1328,23 @@ def _load(c):
     )
 
 
+def _how(cache, platform, release):
+    """How a scanned release was matched, shown beside the device."""
+    names, _ = cpe_names(platform, release)
+    parts = []
+    if any("by:" + n in cache for n in names):
+        parts.append(
+            "NVD has no entry for this exact release yet, so it was matched by version ranges"
+        )
+    if platform in CSAF_FAMILIES and "csaf" in cache:
+        parts.append(f"checked against {len(cache['csaf'][0])} Cisco advisories too")
+    pv = pan_version(platform, release)
+    if pv and "pan:" + pv in cache:
+        parts.append("checked against Palo Alto's advisories too")
+    text = "; ".join(parts)
+    return text[:1].upper() + text[1:] + "." if text else ""
+
+
 def _scan(cache, platform, release):
     """(state, {cve id: record}) for one release."""
     names, reason = cpe_names(platform, release)
@@ -901,12 +1352,55 @@ def _scan(cache, platform, release):
         return reason, {}
     v = psirt_version(platform, release)
     advisories = cache.get(f"psirt:{PSIRT_OS[platform]}:{v}") if v else None
-    if not all(n in cache for n in names) and advisories is None:
+    pv = pan_version(platform, release)
+    pan = cache.get("pan:" + pv) if pv else None
+    csaf = csaf_hits(cache["csaf"][0], platform, release) if "csaf" in cache else []
+    vendor_data = advisories is not None or pan is not None or bool(csaf)
+    if not all(n in cache for n in names) and not vendor_data:
         return "pending", {}
     out = {}
     for n in names:
         for r in (cache.get(n) or ((),))[0]:
             out.setdefault(r["id"], r)
+    for r in (pan or ((),))[0]:
+        if r["id"] in out:
+            merged = dict(out[r["id"]])
+            merged["refs"] = (
+                r["refs"] + [x for x in merged["refs"] if x not in r["refs"]]
+            )[:4]
+            out[r["id"]] = merged
+        else:
+            out[r["id"]] = r
+    for doc, vuln in csaf:
+        cid = vuln["cve"]
+        r = dict(
+            out.get(cid)
+            or {
+                "id": cid,
+                "published": doc.get("published", ""),
+                "summary": doc.get("title", ""),
+                "score": vuln.get("score"),
+                "severity": vuln.get("severity"),
+                "cvss": None,
+                "vector": None,
+                "cwe": None,
+                "refs": [],
+                "fixed": [],
+                "through": [],
+                "vendor": "cisco",
+            }
+        )
+        r["advisory"] = {
+            "id": doc.get("id"),
+            "url": doc.get("url"),
+            "sir": r.get("advisory", {}).get("sir")
+            or (vuln.get("severity") or "").title(),
+        }
+        if doc.get("url") and doc["url"] not in [x["url"] for x in r["refs"]]:
+            r["refs"] = [{"url": doc["url"], "tags": ["Vendor Advisory"]}, *r["refs"]][
+                :4
+            ]
+        out[cid] = r
     for a in (advisories or ((),))[0]:
         for cid in a["cves"]:
             r = dict(
@@ -967,9 +1461,9 @@ def report(user, site=""):
             site=site,
             **scope(user),
         ).all()
-    nvd_at = max(
-        (v[1] for k, v in cache.items() if not k.startswith("psirt:")), default=0
-    )
+    nvd_at = max((v[1] for k, v in cache.items() if k.startswith("cpe:")), default=0)
+    pan_at = max((v[1] for k, v in cache.items() if k.startswith("pan:")), default=0)
+    csaf_at = cache["csaf"][1] if "csaf" in cache else 0
     psirt_at = max(
         (v[1] for k, v in cache.items() if k.startswith("psirt:")), default=0
     )
@@ -988,7 +1482,9 @@ def report(user, site=""):
             "model": latest.get("model"),
             "version": release,
             "state": status_ if status_ in ("scanned", "pending") else "unsupported",
-            "note": "" if status_ in ("scanned", "pending") else status_,
+            "note": status_
+            if status_ not in ("scanned", "pending")
+            else _how(cache, d.platform, release),
             "cves": sorted(matched),
         }
         devices.append(device)
@@ -1085,6 +1581,9 @@ def report(user, site=""):
                 "kev_version": kev_version,
                 "epss": epss_at or None,
                 "psirt": psirt_at or None,
+                "csaf": csaf_at or None,
+                "csaf_documents": len(cache["csaf"][0]) if "csaf" in cache else 0,
+                "pan": pan_at or None,
             },
             "psirt": bool(psirt_credentials()),
             "psirt_env": bool(os.getenv("STRATUM_CISCO_PSIRT_ID")),
@@ -1341,7 +1840,7 @@ def _next_steps(findings, devices, plans, s, on):
         out.append(
             {
                 "tone": "stale",
-                "text": "Add a free NVD API key in NVD settings below so refreshes run about ten times faster.",
+                "text": "Optional: a free NVD API key (settings below) makes refreshes about ten times faster. Without one they still complete.",
             }
         )
     if s.get("finished") and not findings and not pending:
