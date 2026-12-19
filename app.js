@@ -2235,6 +2235,7 @@ function editor(title,help,fields,submit,confirm='Save') {
   $('manage-help').textContent=help;
   $('apply').textContent=confirm;
   $('editor-fields').innerHTML=fields;
+  $('editor-fields').querySelectorAll('[data-networks]').forEach(networkDraw);
   message('editor-error');
   $('editor').onsubmit=async e=>{
     e.preventDefault();
@@ -2250,6 +2251,104 @@ function editor(title,help,fields,submit,confirm='Save') {
   $('manage').showModal();
 }
 $('manage').onclose = () => { $('editor-fields').replaceChildren();$('editor').onsubmit=null };
+// Management networks as a list with a guided "Add network" dropdown instead of a
+// comma-separated text box. The hidden input carries what the form submits.
+const networkSizes = [[8,'16.7 million'],[12,'1 million'],[16,'65,534'],[20,'4,094'],[21,'2,046'],[22,'1,022'],[23,'510'],[24,'254'],[25,'126'],[26,'62'],[27,'30'],[28,'14'],[29,'6'],[30,'2'],[32,'1']];
+function networkParse(text,bits) {
+  const typed = String(text || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\s*\/\s*(\d{1,2}))?$/);
+  if (!typed) return null;
+  const parts = typed.slice(1,5).map(Number), len = typed[5]===undefined ? Number(bits) : Number(typed[5]);
+  if (parts.some(p=>p>255) || !Number.isInteger(len) || len<1 || len>32) return null;
+  const address = parts.reduce((n,p)=>n*256+p,0), size = 2**(32-len), start = Math.floor(address/size)*size;
+  const dotted = n => [24,16,8,0].map(s=>Math.floor(n/2**s)%256).join('.');
+  const hosts = len>=31 ? size : size-2;
+  return {cidr:dotted(start)+'/'+len,len,start,size,moved:start!==address,typed:dotted(address),
+    first:dotted(len>=31 ? start : start+1),last:dotted(len>=31 ? start+size-1 : start+size-2),hosts};
+}
+function networkField(value,empty) {
+  return `<div class="net-field" data-networks data-empty="${escapeText(empty)}">
+    <span class="net-label">Management networks</span>
+    <input type="hidden" name="networks" value="${escapeText(value ?? '')}">
+    <div class="net-list" data-held="${escapeText(value ?? '')}"></div>
+    <button type="button" class="net-open" data-net="open" aria-expanded="false">${icon('plus')}<span>Add network</span></button>
+    <div class="net-drop"><div class="net-drop-inner">
+      <div class="net-row"><label>Network address<input data-net="address" placeholder="10.42.10.0" inputmode="decimal" maxlength="18" autocomplete="off" spellcheck="false"></label>
+      <label>Size<select data-net="size">${networkSizes.map(([n,count])=>`<option value="${n}" ${n===24?'selected':''}>/${n} · ${count} ${count==='1'?'address':'addresses'}</option>`).join('')}</select></label></div>
+      <p class="net-preview" role="status">Type any address in the network. Stratum works out where it starts.</p>
+      <div class="net-actions"><button type="button" data-net="cancel">Cancel</button><button type="button" class="primary" data-net="add" disabled>Add network</button></div>
+    </div></div>
+  </div>`;
+}
+function networkDraw(box) {
+  const list = box.querySelector('.net-list');
+  const held = list.dataset.held.split(/[,;\s]+/).filter(Boolean);
+  const chips = held.map(cidr=>{
+    const net = networkParse(cidr);
+    return `<span class="net-chip"><b class="mono">${escapeText(cidr)}</b><small>${net ? escapeText(net.len===32 ? 'One address' : net.first+' to '+net.last) : 'Not a network'}</small>
+      <button type="button" data-net="remove" data-value="${escapeText(cidr)}" aria-label="Remove ${escapeText(cidr)}">${icon('close')}</button></span>`;
+  }).join('') || `<span class="muted">${escapeText(box.dataset.empty)}</span>`;
+  if (list.dataset.html!==chips) { list.dataset.html = chips; list.innerHTML = chips }
+  // A valid network still in the dropdown is saved too, so Save never drops it.
+  const pending = box.classList.contains('adding') ? networkPending(box) : null;
+  box.querySelector('input[name=networks]').value = [...held,...(pending?.ok ? [pending.net.cidr] : [])].join(', ');
+}
+function networkPending(box) {
+  const text = box.querySelector('[data-net=address]').value;
+  const net = networkParse(text,box.querySelector('[data-net=size]').value);
+  const held = box.querySelector('.net-list').dataset.held.split(/[,;\s]+/).filter(Boolean).map(c=>networkParse(c)).filter(Boolean);
+  const clash = net && held.find(h=>net.start<h.start+h.size && h.start<net.start+net.size);
+  return {text,net,clash,ok:!!net && !clash};
+}
+function networkPreview(box) {
+  const p = networkPending(box), out = box.querySelector('.net-preview');
+  const slash = p.text.match(/\/\s*(\d{1,2})\s*$/);
+  if (slash && networkSizes.some(([n])=>n===Number(slash[1]))) box.querySelector('[data-net=size]').value = slash[1];
+  out.className = 'net-preview'+(p.ok ? ' good' : p.text.trim() ? ' bad' : '');
+  out.innerHTML = !p.text.trim() ? 'Type any address in the network. Stratum works out where it starts.' :
+    !p.net ? 'Enter an IPv4 address such as 10.42.10.0.' :
+    p.clash ? `<b class="mono">${escapeText(p.net.cidr)}</b> overlaps <b class="mono">${escapeText(p.clash.cidr)}</b>, which is already in the list.` :
+    `<b class="mono">${escapeText(p.net.cidr)}</b> · ${escapeText(p.net.len===32 ? 'one address' : p.net.first+' to '+p.net.last+' · '+formatCount(p.net.hosts)+' addresses')}`+
+      (p.net.moved ? `<br>${escapeText(p.net.typed)} is an address inside this network, so it is added as ${escapeText(p.net.cidr)}.` : '');
+  box.querySelector('[data-net=add]').disabled = !p.ok;
+  networkDraw(box);
+}
+function networkOpen(box,open) {
+  box.classList.toggle('adding',open);
+  box.querySelector('[data-net=open]').setAttribute('aria-expanded',String(open));
+  const address = box.querySelector('[data-net=address]');
+  if (open) setTimeout(()=>address.focus(),60); else address.value = '';
+  networkPreview(box);
+}
+function networkAdd(box) {
+  const p = networkPending(box);
+  if (!p.ok) return;
+  const list = box.querySelector('.net-list');
+  list.dataset.held = [...list.dataset.held.split(/[,;\s]+/).filter(Boolean),p.net.cidr].join(', ');
+  networkOpen(box,false);
+}
+$('editor-fields').addEventListener('click',e=>{
+  const act = e.target.closest('[data-net]'), box = e.target.closest('[data-networks]');
+  if (!act || !box) return;
+  const what = act.dataset.net;
+  if (what==='open') networkOpen(box,!box.classList.contains('adding'));
+  else if (what==='cancel') networkOpen(box,false);
+  else if (what==='add') networkAdd(box);
+  else if (what==='remove') {
+    const list = box.querySelector('.net-list');
+    list.dataset.held = list.dataset.held.split(/[,;\s]+/).filter(c=>c && c!==act.dataset.value).join(', ');
+    networkPreview(box);
+  }
+});
+$('editor-fields').addEventListener('input',e=>{
+  const box = e.target.closest('[data-networks]');
+  if (box && e.target.closest('[data-net]')) networkPreview(box);
+});
+$('editor-fields').addEventListener('keydown',e=>{
+  const box = e.target.closest('[data-networks]');
+  if (!box || e.key!=='Enter' || !e.target.closest('[data-net=address],[data-net=size]')) return;
+  e.preventDefault();  // Enter adds the network, it does not save the whole form
+  networkAdd(box);
+});
 function field(label,key,value='',attributes='') {
   return `<label>${label}<input name="${key}" value="${escapeText(value)}" ${attributes}></label>`;
 }
@@ -2263,8 +2362,8 @@ function editOrg(row) {
     field('Organization name','name',row?.name,'required maxlength="80"')+
     field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
     '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
-    field('Management networks','networks',row?.networks,'placeholder="IPv4 CIDRs, comma separated"')+
-    '<small>IPv4 networks such as 10.42.50.0/24, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup). Leave empty to allow only platform administrators to enroll devices.</small>',
+    networkField(row?.networks,'No networks yet. Only platform administrators can enroll devices.')+
+    '<small>The networks this organization\'s devices live in, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup).</small>',
     async data=>{
       const result=await api(row?'organizations/current':'organizations',data);
       if(!row) switchTenant(result.id);
@@ -2279,8 +2378,8 @@ function editSite(row) {
     field('Location','location',row?.location,'maxlength="160" placeholder="City, building or campus"')+
     field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
     '<small>Group sites with short words. People can be given access to every site with a tag.</small>'+
-    field('Management networks','networks',row?.networks,'placeholder="Optional IPv4 CIDRs"')+
-    '<small>Site admins can enroll only within these networks. Leave blank for organization-level enrollment.</small>'+copy,
+    networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
+    '<small>Site admins can enroll devices, and the site connector accepts syslog, only within these networks.</small>'+copy,
     async data=>{
       if (!data.copy_alerts) delete data.copy_alerts;
       await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),data);

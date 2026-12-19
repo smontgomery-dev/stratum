@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.37",
+    "date": "2026-12-19",
+    "id": "da133e929a16",
+    "features": [
+      "Management networks in Edit site and Edit organization are a list with an Add network dropdown: type any address in the network, choose its size, see the range it covers, and add it. Overlaps with a network already in the list are refused before saving."
+    ],
+    "fixes": [
+      "Entering an address inside a network (10.42.10.10/24) no longer fails with \"Invalid field: networks\". It is saved as the network (10.42.10.0/24), and an entry that is wrong is named in the error."
+    ]
+  },
+  {
     "version": "2026.12.19.36",
     "date": "2026-12-19",
     "id": "f1572e39963b",

@@ -58,7 +58,7 @@ class Site(BaseModel):
     @field_validator("networks")
     @classmethod
     def validate_networks(cls, value):
-        return ", ".join(str(n) for n in ranges(value))
+        return ", ".join(str(n) for n in entered_networks(value))
 
 
 class Organization(Site):
@@ -118,6 +118,25 @@ def ranges(csv):
     return [
         ipaddress.IPv4Network(item.strip()) for item in csv.split(",") if item.strip()
     ]
+
+
+def entered_networks(text):
+    """Networks as a person types them: commas or spaces, an address inside the
+    network (10.42.10.10/24 means 10.42.10.0/24), or one address for a /32. The
+    error names the entry that is wrong."""
+    found = []
+    for item in re.split(r"[,;\s]+", text.strip()):
+        if not item:
+            continue
+        try:
+            network = ipaddress.IPv4Network(item, strict=False)
+        except ValueError:
+            raise ValueError(
+                f"{item[:40]} is not an IPv4 network. Enter it like 10.42.10.0/24."
+            ) from None
+        if network not in found:
+            found.append(network)
+    return found
 
 
 def log(c, actor, action, subject="", tenant=None, site=None):

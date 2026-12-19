@@ -207,3 +207,24 @@ def test_partial_identity(monkeypatch):
     report = asyncio.run(monitor.collect(device["address"], "tester", "fixture-secret"))
     assert report["status"] == "partial" and report["hostname"] == "edge-lab"
     assert report["model"] is report["serial"] is report["release"] is None
+
+
+def test_networks_are_read_as_people_type_them(client):
+    login(client)
+    assert client.post(
+        "/organizations/current", json={"name": "Test", "networks": "192.0.2.0/24"}
+    ).is_success
+    # An address inside the network, spaces instead of commas, and a repeat.
+    typed = "192.0.2.10/26 192.0.2.64/26,  192.0.2.0/26"
+    assert client.post("/sites", json={"name": "West", "networks": typed}).is_success
+    import db
+
+    with db.engine.connect() as c:
+        stored = db.run(c, "SELECT networks FROM sites WHERE name='West'").scalar()
+    assert stored == "192.0.2.0/26, 192.0.2.64/26"
+    # The entry that is wrong is named.
+    bad = client.post(
+        "/sites", json={"name": "East", "networks": "192.0.2.128/26, ten"}
+    )
+    assert bad.status_code == 422
+    assert bad.json()["detail"].startswith("ten is not an IPv4 network")

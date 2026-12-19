@@ -2500,11 +2500,20 @@ def update_settings(data: updates.Preferences, user: ScopedUser):
     return updates.save_preferences(user, data)
 
 
+def invalid_text(error):
+    """What was wrong with a request, in the validator's own words when it has
+    them (they are written in this repository), else the field's name."""
+    said = str(error.get("msg", ""))
+    if error.get("type") == "value_error" and said.startswith("Value error, "):
+        return said.removeprefix("Value error, ")[:200]
+    return "Invalid field: " + str(error["loc"][-1])
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
     return JSONResponse(
         status_code=422,
-        content={"detail": "Invalid field: " + str(exc.errors()[0]["loc"][-1])},
+        content={"detail": invalid_text(exc.errors()[0])},
     )
 
 
