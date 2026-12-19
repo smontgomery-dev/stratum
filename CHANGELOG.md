@@ -2,18 +2,47 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.19.14 · 2026-12-19 · `5013b5595cd3`
+## 2026.12.19.17 · 2026-12-19 · `eb8081ffdc09`
 
 ### Features and improvements
 
-- Maintenance update · Console, Service, Documentation
+- Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it.
 
-## 2026.12.19.13 · 2026-12-19 · `a2cf6da2d72b`
+### Bug fixes
+
+- The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead.
+
+## 2026.12.19.16 · 2026-12-19 · `d42451b48668`
 
 ### Features and improvements
 
-- Settings › Authentication has a guided setup for single sign-on: Microsoft 365 as an enterprise application (SAML) or app registration, Duo, Okta, Google Workspace, or any SAML 2.0 or OpenID Connect provider, with every value to copy shown and the provider's metadata read for you.
-- Several sign-in methods can be on at once, and Microsoft 365 certificate changes are picked up from the metadata URL automatically.
+- Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it.
+
+### Bug fixes
+
+- The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead.
+
+## 2026.12.19.15 · 2026-12-19 · `cc65c89e7484`
+
+### Features and improvements
+
+- Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it.
+
+### Bug fixes
+
+- The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead.
+
+## 2026.12.19.14 · 2026-12-19 · `4b0f5c415360`
+
+### Features and improvements
+
+- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
+
+## 2026.12.19.13 · 2026-12-19 · `71d49fd5816e`
+
+### Features and improvements
+
+- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
 
 ## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
 

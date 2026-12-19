@@ -91,8 +91,8 @@ Stratum handles these automatically:
 
 ## Clients
 
-- **Wireless clients** appear under **Wireless → Clients** with name, IP, MAC, access point, and (when the legacy read works) SSID, channel, band and signal. Encrypted at rest like Catalyst 9800 clients.
-- **Wired clients** appear under **Wired clients** for the switch or gateway they connect through, with the switch port and VLAN when the legacy read works, otherwise **Connected to this switch**. Encrypted at rest.
+- **Wireless clients** appear under **Clients** (Wireless) with name, IP, MAC, access point, and (when the legacy read works) SSID, channel, band and signal. Encrypted at rest like Catalyst 9800 clients.
+- **Wired clients** appear under **Clients** (Wired) for the switch or gateway they connect through, with the switch port and VLAN when the legacy read works, otherwise **Connected to this switch**. Encrypted at rest.
 
 ## Wizards and actions
 

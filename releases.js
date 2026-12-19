@@ -1,20 +1,52 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.17",
+    "date": "2026-12-19",
+    "id": "eb8081ffdc09",
+    "features": [
+      "Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it."
+    ],
+    "fixes": [
+      "The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead."
+    ]
+  },
+  {
+    "version": "2026.12.19.16",
+    "date": "2026-12-19",
+    "id": "d42451b48668",
+    "features": [
+      "Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it."
+    ],
+    "fixes": [
+      "The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead."
+    ]
+  },
+  {
+    "version": "2026.12.19.15",
+    "date": "2026-12-19",
+    "id": "cc65c89e7484",
+    "features": [
+      "Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it."
+    ],
+    "fixes": [
+      "The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead."
+    ]
+  },
+  {
     "version": "2026.12.19.14",
     "date": "2026-12-19",
-    "id": "5013b5595cd3",
+    "id": "4b0f5c415360",
     "features": [
-      "Maintenance update · Console, Service, Documentation"
+      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
     ],
     "fixes": []
   },
   {
     "version": "2026.12.19.13",
     "date": "2026-12-19",
-    "id": "a2cf6da2d72b",
+    "id": "71d49fd5816e",
     "features": [
-      "Settings › Authentication has a guided setup for single sign-on: Microsoft 365 as an enterprise application (SAML) or app registration, Duo, Okta, Google Workspace, or any SAML 2.0 or OpenID Connect provider, with every value to copy shown and the provider's metadata read for you.",
-      "Several sign-in methods can be on at once, and Microsoft 365 certificate changes are picked up from the metadata URL automatically."
+      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
     ],
     "fixes": []
   },

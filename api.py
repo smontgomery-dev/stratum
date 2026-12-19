@@ -259,11 +259,6 @@ def discovery_script():
     return FileResponse(ASSETS / "discovery.js", media_type="application/javascript")
 
 
-@app.get("/clients.js", include_in_schema=False)
-def clients_script():
-    return FileResponse(ASSETS / "clients.js", media_type="application/javascript")
-
-
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")

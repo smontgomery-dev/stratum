@@ -280,8 +280,8 @@ const refreshClient = (() => {
     const value = e.target.closest('button')?.dataset.hours;
     if (value) { hours = Number(value); plot() }
   };
-  // The AP drawer and the Wireless clients page open the same client panel.
-  for (const view of ['clients-view','site-clients-view']) $(view).addEventListener('click',e => {
+  // The AP drawer and the Clients page open the same client panel.
+  $('site-clients-view').addEventListener('click',e => {
     const button = e.target.closest('[data-station]');
     if (button) open(button);
   });

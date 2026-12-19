@@ -1737,9 +1737,14 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
 /* Site clients: wired and wireless together */
 .site-clients .panel-title h2 {display:flex;align-items:center;gap:8px}
 .site-clients .metric[aria-pressed=true] {background:var(--soft,rgba(127,127,127,.08))}
-.client-kind {display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap}
-.client-kind svg {width:15px;height:15px}
-.client-kind.wireless svg {color:var(--accent)}
+.conn {display:inline-flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap;color:var(--muted)}
+.conn svg {width:26px;height:26px;padding:4px;border-radius:8px;flex:none}
+.conn.wired svg {color:var(--green);background:color-mix(in srgb,var(--green) 14%,transparent)}
+.conn.wireless svg {color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.conn.wireless.fair svg,.conn.wireless.weak svg {color:var(--yellow);background:color-mix(in srgb,var(--yellow) 14%,transparent)}
+.site-clients tr:has(.client-open) {cursor:pointer}
+.site-clients .client-open>span {min-width:0}
+.site-clients button.mono {font-family:var(--mono);font-size:12px}
 .client-where {display:flex;flex-direction:column;min-width:0}
 .client-where small {color:var(--muted)}
 
