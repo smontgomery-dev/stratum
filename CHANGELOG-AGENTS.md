@@ -17,6 +17,20 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — Console for connector sites would need SSH carried over the connector link (connector code, coordinate with that work).
 - Watch — The browser must use the HTTPS origin Stratum knows (`STRATUM_CONSOLE_ORIGIN` or the public URL); a LAN `http://` address cannot open the console.
 
+## 2026-12-19 · Claude · Simplify the Settings update tab and make in-app updates dependable
+
+- Branch `claude/simple-updates-tab` · base `8003a76` (`codex/one-command` after PR #9) · tip is the commit adding this entry. Sam asked for a simpler Updates tab that works every time.
+- Problems found — During a build (minutes) the updater wrote no heartbeat, so the page said "updater not running" mid-update and refused requests. Services were stopped for the whole build. A failed fetch kept offering a stale update, and a failed update hid itself ("up to date"). Git errors reached the page raw. The updater never ran its own new code after an update. "Check now" looked like it did nothing until the next slow refresh.
+- updater.py — Background heartbeat thread writes `/state/update/heartbeat` every 5 s (updates.py takes the newer of it and status.json). Update order is now check → download → build (old version keeps running) → stop → backup → start → health → verify; a failed build resets the code, rebuilds the old images and stops nothing. Rollbacks follow the same order. `explain()` turns token, missing-branch and offline Git errors into one sentence with the fix; a failed check clears `available`. `checking` flag while fetching. After any outcome the updater checks again. When an update changes `updater.py`, `system_backup.py` or `Dockerfile.updater`, a short-lived `<project>-updater-restart` helper container recreates the updater on its new image (never fails the update). On start the updater keeps the last run and checks once. Status adds `folder`.
+- Console (settings.js, style.css) — Updates tab is one status card (up to date / available / updating with live steps / could not check / off with a copyable `stratumctl updates on` command), the last run folded to one line (opens by itself on failure, with a plain-words outcome), two auto-saving selects, and rollback folded into "Roll back to an earlier version". "How your data is kept" panel and Save button removed. The page reloads itself when the running commit changes. Failed state label is "Failed, nothing changed".
+- Feature — Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away.
+- Fix — Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.
+- Fix — A failed update is offered again instead of showing "up to date", and the updater restarts on its own new code after an update that changes it.
+- API and data — `GET /system/update` adds `checking` and `folder`; `enabled` also reads the heartbeat file. No new routes.
+- Migrations — None. Next free 045.
+- Checks — pytest (test_updater.py: build-first order, failed build changes nothing, refused fetch explained, heartbeat, updater restart, restart keeps last run), full pytest, Ruff. Real Docker Compose lab (SQLite, local Git origin, lab-only updater image because the sandbox cannot reach the Alpine mirror): installed, `stratumctl updates on`, three updates through the page in a browser (about 55 s each, including one that restarted the updater), a failed build (nothing stopped), and a release failing `update_check.py` that restored the backup and previous version by itself. Not run: PostgreSQL, a real GitHub token, the Alpine updater image. `tests/browser.cjs` stops at the Sites connector step (`#connector-name`) on this base before reaching Settings, before and after this change; its Settings section passes when run alone.
+- Next — Codex: please run `tests/browser.cjs` end to end once the connector thread lands, and check the Alpine `Dockerfile.updater` image on the release-candidate CI. The first upgrade onto this branch must use `sudo ./stratumctl upgrade` so the updater image is rebuilt; after that the updater refreshes itself.
+- Watch — Touches `updater.py` and `settings.js` (coordination files). No connector files changed. CHANGELOG-AGENTS entries from 2026-12-17 moved to the archive (log was over 25 KB).
 ## 2026-12-19 · Claude · One command to turn on the remote console for a switch
 
 - Branch `claude/console-grant` · base `8003a76` (`codex/one-command` after PR #9) · tip is the commit adding this entry. Sam's Catalyst came online and the Terminal said an administrator must grant SSH access, which needed a hand-written grant file.
@@ -55,7 +69,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-19 · Claude · Windows site connector through Cloudflare Tunnel
 
-- Branch `claude/windows-tunnel` · base `21f4b9e` (`codex/one-command` after PR #6) · tip is the commit adding this entry. Sam publishes Stratum at a Cloudflare-proxied name, which ends TLS at Cloudflare, so the Windows app (direct mutual TLS only) could not pair. Docker sites already had tunnel mode.
+- Branch `claude/windows-tunnel` · base `8003a76` (`codex/one-command` after PR #9) · tip is the commit adding this entry. Sam publishes Stratum at a Cloudflare-proxied name, which ends TLS at Cloudflare, so the Windows app (direct mutual TLS only) could not pair. Docker sites already had tunnel mode.
 - API and data — In tunnel mode `site_install.commands()` now returns `app` = `https://HOST CODE.PIN` and `apps` with that one entry. `/connectors/downloads` and the MSI download no longer hide the MSI in tunnel mode.
 - Windows app (MSI 0.5.0) — `site_pairing.read_code` reads an optional `https://` as transport `tunnel` (`Code.transport`); `transport_env()` sets `CONNECTOR_TRANSPORT` for one pairing or probe. `Setup.run(..., transport=)` pairs, probes and saves with it; `site_service.save(..., transport=None)` stores `"transport"` in `connection.json` (None keeps the current one) and `work()` exports it for the service. `site_menu.apply` takes `transport=` after `settings`, so existing positional callers are unchanged. The bare-code error now says to paste the whole setup code.
 - Feature — The Windows site connector pairs and runs through Cloudflare Tunnel: paste the setup code that starts with https://.
@@ -164,137 +178,3 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Next — See PR #4 ubuntu-lab job for install, reboot and login evidence.
 - Watch — CI mirrors the private checkout. Test real GitHub access separately. This preset is for a small inventory.
 
-## 2026-12-17 · Codex · Replay the confirmed sign-in code across clock boundaries in tests
-
-- Branch `codex/one-command` · base `71c726c` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Replay the confirmed sign-in code across clock boundaries in tests" -- CHANGELOG-AGENTS.md`).
-- API and data — Test only, no authentication changes. Archived three older handoff entries unchanged. No API or data changes.
-- Migrations — None. Next free 045.
-- Checks — Run 50196171805 passed all 11 deployment jobs including the direct Ubuntu install, private .env at setup and edit, and SQLite. PostgreSQL regenerated a code during its replay test. Corrected test and Ruff passed locally, full CI reruns on push.
-- Next — See PR #4 for final results. Use the README Ubuntu command from codex/one-command.
-- Watch — Existing 30-second TOTP window and replay protections remain unchanged.
-
-## 2026-12-17 · Codex · Keep installer settings private under inherited directory permissions
-
-- Branch `codex/one-command` · base `9ad644d` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Keep installer settings private under inherited directory permissions" -- CHANGELOG-AGENTS.md`).
-- API and data — install.sh and stratumctl create private temporary files before writing. No schema or API changes.
-- Fix — Protect new settings and profile edits when the install directory grants broad access by default.
-- Migrations — None. Next free 045.
-- Checks — Shell syntax passed. Ubuntu CI at 9ad644d installed dependencies but stopped on mode 666. New CI asserts 600 on startup and after a profile edit. Both database suites run on push.
-- Next — See PR #4 for fresh Ubuntu evidence. The previous test-only commit generated maintenance notes 2026.12.18.4.
-- Watch — Use a local Linux filesystem with hard links. Existing .env permissions are still checked.
-
-## 2026-12-17 · Codex · Align the disposable Ubuntu clone mirror with the installer user
-
-- Branch `codex/one-command` · base `6f64257` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Align the disposable Ubuntu clone mirror with the installer user" -- CHANGELOG-AGENTS.md`).
-- API and data — CI only. Ubuntu bootstrap runs against an isolated root-owned Git mirror. No product, API or data changes.
-- Migrations — None. Next free 045.
-- Checks — Bash syntax passed. Previous Ubuntu CI failed before setup because upload-pack rejected the mounted mirror owner. Run the full matrix again on push.
-- Next — Check ubuntu-install in the latest PR #4 run. Release notes unchanged for this test-only correction.
-- Watch — Keep the disposable mirror separate from the checkout with --no-hardlinks.
-
-## 2026-12-17 · Codex · Install directly from the private repository on fresh Ubuntu servers
-
-- Branch `codex/one-command` · base `03e169b` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install directly from the private repository on fresh Ubuntu servers" -- CHANGELOG-AGENTS.md`).
-- API and data — Documentation and isolated Ubuntu CI only. Existing installer, data and monitoring defaults unchanged.
-- Feature — Paste a single command on Ubuntu Server to install Git, download Stratum and start setup. Enter your read-only token at the hidden GitHub prompt.
-- Migrations — None. Next free 045.
-- Checks — GitHub branch lookup, Bash syntax, Ruff, mypy, switch layouts, Compose and Helm passed. Previous 03e169b CI 12/12. New Ubuntu bootstrap, Docker and both databases run on push.
-- Next — See PR #4 and tests/ubuntu_install.sh. Keep the README and install guide command identical. Test an interactive token prompt on staging.
-- Watch — Uses codex/one-command until promotion. CI mirrors the checked-out SHA without private credentials and checks clean Ubuntu dependencies separately from Docker startup.
-
-## 2026-12-17 · Codex · Explain the Docker Compose version needed for each installation
-
-- Branch `codex/one-command` · base `9792025` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Explain the Docker Compose version needed for each installation" -- CHANGELOG-AGENTS.md`).
-- API and data — Installer diagnostics and isolated host fixtures only. No API or data changes.
-- Fix — When automatic updates require elevated privileges, show the current Docker Compose version and the minimum for standalone or HA setup.
-- Migrations — None. Next free 045.
-- Checks — Shell syntax and Ruff passed. Run 50190082578 passed installer, Docker image, recovery and failover jobs. The old Compose message failed the SQLite suite. Both suites rerun on push.
-- Next — Check the latest Release candidate checks on PR #4 and use its stratum-linux artifact.
-- Watch — The clean Ubuntu dependency test runs separately from the two full Docker starts.
-
-## 2026-12-17 · Codex · Install Stratum and its Linux dependencies from a single release file
-
-- Branch `codex/one-command` · base `64cf9e5` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install Stratum and its Linux dependencies from a single release file" -- CHANGELOG-AGENTS.md`).
-- API and data — Installer only, based on Claude 64cf9e5. No API or schema changes. Reviewed the separate animation branch 6e76843 without merging it.
-- Feature — Install Stratum from one Linux release file without GitHub access on the host, including Docker, Git, Compose and Buildx.
-- Feature — Use the same installer for a standalone server or a routed HA host with its assigned bundle.
-- Migrations — None. Next free 045.
-- Checks — Shell syntax, Ruff, mypy (18), JS syntax, 20 switch layouts, Edge HA wizard, Compose, Helm lint/templates passed. Clean Ubuntu bootstrap, image starts, both databases and failover run in CI after push.
-- Next — Rehearse on the target Linux distribution and use the same artifact on all HA machines.
-- Watch — Fresh installations only. Existing deployments use stratumctl upgrade.
-
-## 2026-12-17 · Claude · Verify a clean deployment end to end and fix the first upgrade
-
-- Branch `claude/deploy-verify` · base `e23b68e` (`codex/redundant-ha`, which stacks PR #1 → #2 → #3; no conflicts between Codex and Claude) · tip is the commit adding this entry.
-- API and data — `system_backup.py applied` and `restore --allow-older` (upgrade rollback only). stratumctl and install.sh only; no HTTP or schema change.
-- Fix — `./stratumctl upgrade` works after a `git pull` and on installs from before it existed: it upgrades from the release the database runs and rolls back there.
-- Fix — A failed upgrade restores the previous images instead of rebuilding them on hosts with Docker's containerd image store.
-- Fix — The first backup on a new install reports its name correctly, and upgrades no longer stop on it.
-- Fix — The installer stops with clear steps when volumes from an earlier installation would reject its new password and key.
-- Fix — Doctor checks ports on minimal Linux hosts without ss or netstat.
-- Migrations — None. Next free 045.
-- Checks — Docker 29.9 lab (containerd store, Compose 5.7): fresh `install.sh` (PostgreSQL+hub, SQLite), 44 migrations on first start, admin, site connector paired via the console's command, backup/verify/restore/`--with-code`, 29c6d93 → tip after `git pull` (success and injected rollback; data, key, sessions and connector kept; connector auto-updated), normal upgrade rollback, SQLite upgrade, API image smoke (95 routes), connector and updater images, `tests/ha_failover.py` passed. Full SQLite suite, Ruff, shellcheck. Not run here: routed/redundant labs (sandbox blocks Debian/Alpine mirrors; Alpine base swapped for an Ubuntu stand-in locally), PostgreSQL suite; CI covers both.
-- Next — Merge PR #1 → #2 → #3 in order, then this branch. Then NEXT.md item 2.
-- Watch — Upgrades from `main` (abff8ed, 009 migrations, no stratumctl) follow the same path but were not exercised. CI runners use the classic image store, so they would not have caught the rollback image loss.
-
-## 2026-12-17 · Codex · Support routed failover with two servers and a small witness
-
-- Branch `codex/redundant-ha` · base `74da032` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Support routed failover with two servers and a small witness" -- CHANGELOG-AGENTS.md`).
-- API and data — POST /system/ha/plan accepts routed hosts with no VIP. Two DB/proxy hosts and an etcd-only voter. Direct connector retries DNS answers before session start. Archived older entries unchanged.
-- Feature — Set up high availability across routed networks with two Docker hosts and a small voting VM. No floating address is required.
-- Migrations — None. Next free 045.
-- Checks — 12 tests each on SQLite and PostgreSQL, both setup paths in the browser, mypy, Ruff and Compose passed. Prior 10 CI jobs passed at 74da032. New routed Docker drill and full suites on push.
-- Next — Rehearse routed host loss and endpoint failover on staging.
-- Watch — Use health-checked DNS for clients that do not try multiple addresses. A lone writer runs without a synchronous copy until its peer returns.
-
-## 2026-12-17 · Codex · Guide administrators through HA setup in Settings
-
-- Branch `codex/redundant-ha` · base `1c216e7` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Guide administrators through HA setup in Settings" -- CHANGELOG-AGENTS.md`).
-- API and data — Platform-only POST /system/ha/plan validates public deployment inputs. No device access, persistent changes or credential generation in the console.
-- Feature — Open Settings → HA setup to validate the three hosts, review roles and copy setup commands.
-- Migrations — None. Next free 045.
-- Checks — 11 focused tests on each engine, browser, Ruff, shell and Compose checks passed. First Docker lab passed VIP loss, DB promotion and rejoin. Added complete host outage check. Full CI on push.
-- Next — Perform the staged LAN checks in docs/ha.md.
-- Watch — Host reachability alone does not guarantee floating address support.
-
-## 2026-12-17 · Codex · Add a redundant PostgreSQL and floating edge preset
-
-- Branch `codex/redundant-ha` · base `8c1562a` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Add a redundant PostgreSQL and floating edge preset" -- CHANGELOG-AGENTS.md`).
-- API and data — New opt-in Linux Compose deployment. Existing single-host and edge installs remain unchanged.
-- Feature — Set up redundant PostgreSQL and a floating console and connector address across three Docker hosts.
-- Migrations — None. Next free 045.
-- Checks — Generated fixture bundles and validated all three Compose configurations, Ruff and shell syntax. Docker failover and full suites on push.
-- Next — Validate the deployment on the intended network. Keep private bundles off GitHub.
-- Watch — Fresh installations only. Existing state requires a planned migration.
-
-## 2026-12-17 · Codex · Exercise PostgreSQL partitions on Linux and Windows
-
-- Branch `codex/production-polish` · base `56c8b9c` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Exercise PostgreSQL partitions on Linux and Windows" -- CHANGELOG-AGENTS.md`).
-- API and data — Test-only change. Route fixture traffic through a loopback relay to either the Linux pgserver socket or Windows TCP endpoint.
-- Migrations — None. Next free 045.
-- Checks — Ruff and all 15 PostgreSQL cluster/HA tests passed locally. On 56c8b9c SQLite 646 passed, all image, fleet, failover and both Docker rollback labs passed. Local pg_dump/psql passed writer fallback and active/locked lease refusal. Full Linux rerun on push.
-- Next — Keep the two recovery jobs green and rehearse off-host restores on staging.
-- Watch — The application pair still needs an independently redundant database and edge for full-site resilience.
-
-## 2026-12-17 · Codex · Keep backup tools on the PostgreSQL writer and guard HA restores
-
-- Branch `codex/production-polish` · base `e38f03a` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Keep backup tools on the PostgreSQL writer and guard HA restores" -- CHANGELOG-AGENTS.md`).
-- API and data — Docker maintenance commands, PostgreSQL recovery and browser coverage for fixes-only releases. No schema or HTTP API changes.
-- Fix — Backup and restore tools follow the configured PostgreSQL host list and writer preference.
-- Fix — HA admin and status commands use the node service. A failed standby upgrade keeps incompatible code stopped on a newer shared schema.
-- Fix — A restore stops before replacing a shared database while a failover node holds its lease.
-- Migrations — None. Next free 045.
-- Checks — Ruff, mypy, JS, browser, switch layouts, shell and two isolated PostgreSQL tests passed. Prior run passed SQLite recovery, fleet, HA and images. Pinned Compose 2.40.3 for the fleet rehearsal after runner 2.38 failed doctor. Full Linux checks on push.
-- Next — Rehearse restoring off-host and upgrading a staging pair.
-- Watch — Keep both HA nodes stopped for a restore.
-
-## 2026-12-17 · Codex · Protect restores and rehearse Docker upgrade rollback
-
-- Branch `codex/production-polish` · base `4e13ea4` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Protect restores and rehearse Docker upgrade rollback" -- CHANGELOG-AGENTS.md`).
-- API and data — Compose recovery and release checks only. No device, API or schema changes.
-- Fix — Restoring the latest backup keeps your selection when the safety copy is created. Damaged backups and mismatched installation keys are checked before shutdown.
-- Fix — PostgreSQL backup verification refuses a populated target instead of clearing it.
-- Migrations — None. Next free 045.
-- Checks — Ruff, shell syntax, Compose config and Helm lint/templates passed. Windows pytest hit Linux-only fcntl, permissions and pruning errors. Both Linux suites, images and Docker labs run on push.
-- Next — Check the recovery job on this branch before merging.
-- Watch — Stacked on the open handoff PR. No live systems involved.
