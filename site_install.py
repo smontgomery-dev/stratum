@@ -152,8 +152,18 @@ def commands(code):
         "windows": windows,
         "transport": "tunnel" if tunnel() else "tls",
     }
-    if not tunnel():
-        # The Windows app's guided setup takes the address and token as one paste.
-        # It pairs over direct mutual TLS only, so a tunnel hub leaves it out.
+    # The Windows app's guided setup takes the address and token as one paste.
+    if tunnel():
+        # https:// tells the app to pair and run through the tunnel, where the
+        # hub proves its key inside the channel instead of by TLS.
+        result["app"] = f"https://{host} {token}"
+        result["apps"] = [{"host": host, "code": result["app"]}]
+    else:
         result["app"] = f"{host} {token}"
+        # The same code works at every name in the hub certificate, for example
+        # the public name off site and the LAN address next to the server.
+        result["apps"] = [
+            {"host": name, "code": f"{name} {token}"}
+            for name in [host, *connector_pki.aliases()]
+        ]
     return result

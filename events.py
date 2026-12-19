@@ -101,15 +101,22 @@ CATALOG: dict[str, Event] = {
     "auth.password.changed": Event(1206, "auth", I, "Password changed"),
     "auth.sessions.revoked": Event(1207, "auth", I, "Sessions revoked"),
     "auth.sso.failed": Event(1208, "auth", W, "Single sign-on refused"),
+    "auth.token.rejected": Event(1209, "security", W, "API token refused"),
     "audit.change": Event(1300, "audit", I, "Configuration change in Stratum"),
     # Monitoring
     "poll.failed": Event(1400, "poll", W, "Device poll failed"),
     "poll.recovered": Event(1401, "poll", I, "Device poll recovered"),
     "poll.worker.failed": Event(1402, "poll", E, "Polling worker error"),
     "check.failed": Event(1403, "poll", W, "Connection test worker error"),
+    "poll.restarted": Event(1404, "poll", W, "Device restarted"),
     "alert.delivered": Event(1500, "alert", I, "Alert delivered"),
     "alert.failed": Event(1501, "alert", W, "Alert delivery failed"),
     "alert.evaluation.failed": Event(1502, "alert", E, "Alert evaluation failed"),
+    "alert.webhook.delivered": Event(1503, "alert", I, "Status webhook delivered"),
+    "alert.webhook.failed": Event(1504, "alert", W, "Status webhook delivery failed"),
+    "alert.webhook.unavailable": Event(
+        1505, "alert", E, "Status webhook evaluation failed"
+    ),
     # Site connectors (hub side and site side)
     "connector.connected": Event(1600, "connector", I, "Site connector connected"),
     "connector.disconnected": Event(
@@ -138,6 +145,22 @@ CATALOG: dict[str, Event] = {
         1611, "connector", I, "Site connector uninstall requested"
     ),
     "connector.uninstalled": Event(1612, "connector", W, "Site connector uninstalled"),
+    "connector.certificate.rotated": Event(
+        1613, "security", I, "Connector certificate rotated"
+    ),
+    "connector.certificate.reverted": Event(
+        1614, "security", W, "Rotated connector certificate refused"
+    ),
+    "connector.link.blocked": Event(
+        1615, "connector", E, "Proxy in front of the hub blocked the connector"
+    ),
+    "connector.hub.renewed": Event(1616, "security", I, "Hub certificate renewed"),
+    "connector.hub.renewal_failed": Event(
+        1617, "security", E, "Hub certificate renewal failed"
+    ),
+    "connector.config.applied": Event(
+        1618, "connector", I, "Connector settings from Stratum applied"
+    ),
     # Syslog and SNMP trap intake
     "syslog.listener.started": Event(1700, "syslog", I, "Syslog listener started"),
     "syslog.listener.failed": Event(
@@ -160,7 +183,9 @@ CATALOG: dict[str, Event] = {
     # Cluster health: failover, replication and degraded service (cluster.py, ha.py)
     "cluster.failover": Event(1900, "cluster", W, "Active node changed"),
     "cluster.demoted": Event(1901, "cluster", W, "Node gave up the active role"),
-    "cluster.standby.unavailable": Event(1902, "cluster", E, "Standby node unavailable"),
+    "cluster.standby.unavailable": Event(
+        1902, "cluster", E, "Standby node unavailable"
+    ),
     "cluster.standby.recovered": Event(1903, "cluster", I, "Standby node ready again"),
     "cluster.degraded": Event(1904, "cluster", E, "Service degraded"),
     "cluster.recovered": Event(1905, "cluster", I, "Service recovered"),

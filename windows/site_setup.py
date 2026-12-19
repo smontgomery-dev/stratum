@@ -64,17 +64,18 @@ class Setup:
         self.paired = None
         self.done = set()
 
-    def apply(self, *args):
+    def apply(self, *args, **options):
         if self._apply:
-            return self._apply(*args)
+            return self._apply(*args, **options)
         from site_menu import apply
 
-        return apply(*args)
+        return apply(*args, **options)
 
-    def probe(self, host, folder):
-        if self._probe:
-            return self._probe(host, folder)
-        return asyncio.run(connector.probe(host, folder))
+    def probe(self, host, folder, transport="tls"):
+        with site_pairing.transport_env(transport):
+            if self._probe:
+                return self._probe(host, folder)
+            return asyncio.run(connector.probe(host, folder))
 
     def status(self):
         if self._status:
@@ -95,11 +96,21 @@ class Setup:
                 self.stage = Path(tempfile.mkdtemp(prefix="pairing-", dir=self.home))
         return self.stage
 
-    def run(self, host, secret, routing, networks=None, progress=lambda step: None):
+    def run(
+        self,
+        host,
+        secret,
+        routing,
+        networks=None,
+        progress=lambda step: None,
+        transport="tls",
+    ):
         """Returns the final status code. Raises with a message safe to show."""
         if "pair" not in self.done:
             progress("pair")
-            self.paired = self.method.pair(host, secret, self.folder())
+            self.paired = self.method.pair(
+                host, secret, self.folder(), transport=transport
+            )
             self.done.add("pair")
         if networks:
             self.paired.networks = connector.validate(host, networks)
@@ -107,11 +118,13 @@ class Setup:
             raise NeedNetworks()
         if "test" not in self.done:
             progress("test")
-            self.probe(host, self.stage)
+            self.probe(host, self.stage, transport)
             self.done.add("test")
         if "save" not in self.done:
             progress("save")
-            self.apply(host, self.paired.networks, self.stage, "", routing)
+            self.apply(
+                host, self.paired.networks, self.stage, "", routing, transport=transport
+            )
             self.done.add("save")
             self.cleanup()
         progress("confirm")
@@ -335,6 +348,11 @@ def show():
 
         def submit():
             host = entry.get().strip().lower()
+            # https:// marks a hub published through Cloudflare Tunnel, as the
+            # Connectors page of a tunnel hub shows it.
+            tunnel = host.startswith("https://")
+            host = host.removeprefix("https://").rstrip("/")
+            state["transport"] = "tunnel" if tunnel else "tls"
             state["host"] = host
             say(f"Checking {host} on TCP {PORT}…" if host else "")
             background(
@@ -359,18 +377,6 @@ def show():
         )
         box = field(content, state["secret"], lines=4)
         box.focus_set()
-        routing = tk.BooleanVar(value=state.get("routing", False))
-        tk.Checkbutton(
-            content,
-            text="Also collect read-only routing data",
-            variable=routing,
-            selectcolor=BG,
-            bg=BG,
-            activebackground=BG,
-            fg=FG,
-            activeforeground=FG,
-            font=font(10),
-        ).pack(anchor="w", pady=(12, 0))
 
         def submit():
             try:
@@ -380,7 +386,9 @@ def show():
                 return
             if parsed.host and parsed.host != state["host"]:
                 state["host"] = parsed.host
-            state["secret"], state["routing"] = parsed.secret, routing.get()
+            if parsed.transport:
+                state["transport"] = parsed.transport
+            state["secret"], state["routing"] = parsed.secret, True
             go(3)
 
         forward.configure(text="Connect")
@@ -428,9 +436,10 @@ def show():
                 lambda: setup.run(
                     state["host"],
                     state["secret"],
-                    state.get("routing", False),
+                    state.get("routing", True),
                     typed,
                     progress,
+                    state.get("transport", "tls"),
                 ),
                 finished,
             )

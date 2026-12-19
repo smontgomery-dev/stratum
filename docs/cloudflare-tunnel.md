@@ -50,6 +50,16 @@ A browser session cannot use the connector channel, and a connector key cannot s
 
 Turn it off with `./stratumctl tunnel off`.
 
+### You already run cloudflared
+
+If your own cloudflared (on another machine, or outside Stratum's Compose project) already publishes the console, do not start a second one. Run:
+
+```sh
+cd /opt/stratum && sudo ./stratumctl set-tunnel stratum.example.net --own-cloudflared
+```
+
+Use the console's public hostname, or another hostname whose Cloudflare service points at the same place. It needs no token and starts no container: it sets `CONNECTOR_TUNNEL=1`, `CONNECTOR_HOST` and `CONNECTOR_BIND=127.0.0.1`, keeps `STRATUM_PUBLIC_URL` if it is set, restarts Stratum, and checks that `https://HOST/stratum/connector/v1` answers through Cloudflare. `tunnel off` restores the direct hub.
+
 ### Cloudflare settings that matter
 
 - **SSL/TLS:** the edge serves HTTPS. Use **Always Use HTTPS** and a minimum TLS version of 1.2.
@@ -74,6 +84,12 @@ Stratum's own sign-in still applies after Duo. With `set-sso`, its built-in two-
 
 In **Sites → Connectors**, the install command now targets `https://stratum.example.net` and uses normal public certificate checks (no `-k` and no key pin, because the site sees Cloudflare's certificate). The downloaded script is still verified against the SHA-256 embedded in the command, and the script verifies the bundle's SHA-256, so what runs is exactly what the console showed.
 
+### Windows app through the tunnel
+
+MSI 0.5.0 and later pair through the tunnel. In **Sites → Connectors** choose **Create setup code**, pick the **Windows app** tab and **Copy setup code**. On a tunnel hub the code starts with `https://` and the tunnel hostname. Paste it into the app's guided setup; the app pairs, tests and runs over the same channel as Docker sites. Older MSIs pair over direct TLS only: install 0.5.0 over them.
+
+The app cannot send a Cloudflare Access service token, so if Access protects the hostname, give `/stratum/` a **Bypass** policy (or no Access application) and keep the WAF and Bot Fight Mode skip for that path.
+
 ### Why not mutual TLS through the tunnel?
 
 Direct connectors authenticate with client certificates in the TLS handshake. Cloudflare terminates TLS at its edge, so the hub never sees the site's certificate and the site never sees the hub's. Cloudflare's own mTLS for client certificates needs an Enterprise plan or Cloudflare-issued certificates, and it would still end at Cloudflare.
@@ -87,6 +103,15 @@ Stratum keeps the same certificates and keys and moves the proof inside the WebS
 5. Inside the channel, the site sends its certificate and a signature by its key over the transcript. The hub checks the certificate against its CA and looks up its fingerprint exactly as it does for mutual TLS (paired, not revoked, one site).
 
 Pairing works the same way: the hub proves its key before the site sends the one-time code and its certificate request, and the code travels encrypted. Paired sites fetch updated install files with a request signed by their key (valid five minutes) instead of a client certificate.
+
+### Keeping the link healthy through Cloudflare
+
+- **Keepalive:** the connector talks to the hub every 1.5 seconds and sends WebSocket pings every 20 seconds, well inside Cloudflare's 100-second idle limit. When Cloudflare restarts an edge and drops the WebSocket, the connector reconnects within seconds with a fresh key exchange.
+- **Large messages:** inside the encrypted channel, messages larger than 512 KiB (a big routing table, a software image stream, a busy syslog batch) are split into records and joined again on the other side. Each record is encrypted and authenticated in order, so a relay cannot drop, reorder or splice them. Hubs and connectors from before this release keep using single records with each other.
+- **Clear diagnostics:** when Cloudflare refuses the connection, the connector's own log (`docker compose logs` at the site, or the Windows status panel) says why: `cloudflare-blocked` (Bot Fight Mode or a WAF challenge; add the skip rule for `/stratum/`), `cloudflare-origin` (Cloudflare could not reach Stratum: 502 to 504, 520 to 524 or 530; check `cloudflared` and the API), `no-connector-path` (404: tunnel mode is off on the server; run `./stratumctl set-tunnel HOSTNAME`, with `--own-cloudflared` if you run cloudflared yourself) or `refused` (401/403 from Access: check the service token or the Bypass policy), as event `connector.link.blocked`.
+- **Handshake limit:** the server works on at most 64 new tunnel handshakes at a time (`CONNECTOR_HANDSHAKES`) and asks the rest to retry, so a burst of reconnects after an outage cannot starve the console.
+- **Certificates:** each connection re-proves the site's current certificate, and sessions last at most 12 hours. [Rotation](connectors.md#certificate-rotation) works the same through the tunnel and the direct hub.
+- **Proxies:** a site behind an HTTP proxy sets `CONNECTOR_PROXY` (see [connectors](connectors.md#outbound-proxy)). The tunnel channel's own checks do not depend on the proxy.
 
 ### Trade-offs
 
@@ -104,7 +129,7 @@ What is not covered: the console itself, like any site behind Cloudflare, is dec
 
 ### Moving existing sites
 
-Sites paired with the direct hub keep their certificate. To move one, set the hub behind the tunnel, then on the site run `sudo sh /opt/stratum-site/install.sh` once while the direct hub is still reachable. The new script switches the site to `CONNECTOR_TRANSPORT=tunnel`. Sites with operator-managed certificates and the Windows MSI still need the direct hub.
+Sites paired with the direct hub keep their certificate. To move one, set the hub behind the tunnel, then on the site run `sudo sh /opt/stratum-site/install.sh` once while the direct hub is still reachable. The new script switches the site to `CONNECTOR_TRANSPORT=tunnel`. Sites with operator-managed certificates still need the direct hub. A Windows app moves by running **Guided setup** again with a new setup code.
 
 ## Limits
 

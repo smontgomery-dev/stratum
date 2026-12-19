@@ -18,7 +18,7 @@ Migration 006 creates vPC change and lock tables. It enables guided plans and re
 
 Open **Organization** or **Site** below the logo. The tabs list only authorized organizations and sites. Search by name or location, then click a result or use the arrow keys and Enter. Changing organization opens that organization’s dashboard. Selecting a site retains the current monitoring view. From an organization-wide management page, selecting a site opens its dashboard. The compact header and phone layout also provide selectors.
 
-Choose an **organization** and then a **site** in the desktop header. Use the building and pin buttons in compact navigation or the mobile drawer. The picker searches by name or location. Site pages like Dashboard, Monitoring, Devices, Wireless and Routing show only the selected site. For a wider view, use these sidebar pages.
+Choose an **organization** and then a **site** in the desktop header. Use the building and pin buttons in compact navigation or the mobile drawer. The picker searches by name or location. Site pages like Network-wide, Monitoring, Devices, Wireless and Routing show only the selected site. For a wider view, use these sidebar pages.
 
 - **Overview → Organizations** lists every organization you can open with its status, sites, devices online / needing attention / offline, connectors, firmware off target, administrators and site tags. It is the landing page when you have more than one organization.
 - **Overview → Sites** lists every site in the organization with its health, tags and collection path, and has **Create site**.
@@ -107,7 +107,35 @@ All hardware and firmware combinations require lab validation. The platform sele
 
 HTTPS profiles use port 443. Ensure the management IP is in the certificate subject alternative names. For private PKI in Compose, mount the PEM bundle by placing it at trust/devices.pem and setting DEVICE_CA=/trust/devices.pem in .env. For classic IOS, provide a verified OpenSSH known_hosts file in trust/known_hosts. Validate keys independently before granting trust. For other deployments, mount read-only files and set DEVICE_CA and DEVICE_KNOWN_HOSTS to the worker paths. The older NX_CA setting remains the fallback CA bundle. Never commit trust files.
 
+### Switches with a self-signed certificate
+
+Most switches ship with a self-signed HTTPS certificate (on Catalyst IOS XE it is the built-in `TP-self-signed-…` certificate), and it rarely names the management IP, so no `DEVICE_CA` bundle can verify it. Stratum then stops before sending anything: the poll shows **Certificate not trusted** with the certificate's SHA-256 fingerprint, and Test connection shows the same before the password is sent.
+
+1. Open `https://<management IP>` (port 3443 for Junos, 4343 for Aruba Mobility) in a browser on the same network, view the certificate and compare its SHA-256 fingerprint with the one Stratum shows.
+2. Choose **Trust this certificate and poll again** on the device page, or **Trust this certificate and test again** while adding the switch. Administrators only; each trust is audited as `trust certificate`.
+
+Every later connection compares the presented certificate with that pin right after the TLS handshake, before the password is written, and refuses a different one (**Certificate changed since it was trusted**). Regenerating the switch certificate, or replacing the switch, needs one more confirmation. The pin is stored with the encrypted account as `<login>;pin=<sha256>`, travels unchanged to site connectors, and never reaches the device: HTTPS and SSH logins use the login alone. A certificate that `DEVICE_CA` already verifies needs no pin. Classic IOS (SSH) uses `known_hosts` instead. **Connection refused on port 443** means HTTPS or the API is off on the switch (on IOS XE: `ip http secure-server` and `restconf`).
+
 Use a dedicated least-privilege device account. Restrict worker egress to the correct management networks. Sample counts cover reported interfaces, including logical interfaces when returned by a vendor. The UI displays unavailable data and partial polls separately from successful polls. No profile sends configuration changes.
+
+## Clients at a site
+
+**Network → Clients** is the one place for clients. It lists every client at the selected site, wired and wireless, in one table with its connection (an Ethernet cable icon for wired, a Wi-Fi icon whose arcs follow the signal for wireless), name, **IP address**, **MAC address** and what it connects to (switch and port with VLAN, or access point with SSID, band, channel and signal). It replaces the separate Wired clients page and the Clients tab under Wireless; old links to either open Clients already filtered to wired or wireless. With no site chosen it lists every site and adds a Site column. Open it from the sidebar, from **Clients** on a row in **Sites**, or from **Site settings**.
+
+- Wired rows come from the switches' latest MAC tables, wireless rows from the controllers' latest station reports. Nothing new is polled or stored. The note under the filters names each switch that adds no wired clients and why (no current poll, or its last poll returned no MAC table), and says when a controller has not reported yet.
+- Each MAC appears once. A station that a controller reports is listed as wireless, even though its MAC is also learned on the access point's switch port. A wired MAC seen on several ports keeps its most direct sighting; the **Connected to** cell says when that sighting is only through an uplink, trunk or shared port.
+- Wired IP addresses come from the switch ARP tables and can be blank, for example when the gateway is not a managed switch. Filter **No IP reported** to find them.
+- Search by name, IP, MAC (any format), switch, port, VLAN, access point or SSID. Filter wired or wireless (or click the Wired and Wireless tiles), filter by SSID, and sort by name, IP, MAC, connection or weakest signal. Select a wired connection to open the switch port, a wireless client for its signal history, or an access point for its drawer.
+- Wired rows need an administrator account. Viewers see wireless clients only, with shortened MACs.
+
+## VLANs at a site
+
+**Network → VLANs** lists every VLAN at the selected site with its subnets and the clients on it, wired and wireless. Open it from the sidebar, from **VLANs** on a row in **Sites**, or from **Site settings**. Select a VLAN to list its clients with IP address, MAC address and connection.
+
+- A client's VLAN is the VLAN its MAC was learned on in a switch MAC table (the same reports as **Clients**). Wireless controllers do not report a VLAN, so a wireless station takes the VLAN its MAC was learned on by a monitored switch (the access point port in local switching, or the controller's uplink in central switching). Otherwise it takes the VLAN whose gateway subnet holds its IP address. Stations with neither are grouped under **VLAN not reported**, with their SSIDs.
+- **Gateway** subnets come from connected routes on VLAN interfaces (`Vlan105`, `irb.105`, `BVI105`) in each switch's latest routing snapshot, so they appear only where routing collection is on. Several switches with the same gateway subnet (HSRP, VRRP, vPC) share one line.
+- Client addresses outside every gateway subnet of their VLAN add a /24 marked **From client addresses**. It is a guide only; the real mask may be different.
+- Nothing new is polled or stored. Wired clients need an administrator account, like Wired clients; viewers see wireless clients only.
 
 ## Wired clients and site links
 
@@ -115,7 +143,7 @@ See [multivendor discovery](operations.md#multivendor-wired-discovery) for relea
 
 **Network diagram** draws one site at a time. Each matched cable is its own curved line, so links between core and access layers can be followed one by one. The bar above the drawing turns layers on and off: **Clients**, **APs**, **Port labels** (shows port names on every link) and **Discovered**. It also holds zoom and **Fit**. Hover a device to highlight its links and see its port names. The legend and the source of the links sit below the drawing, so nothing covers it.
 
-**Wired clients** lists the latest dynamic unicast forwarding entries for the selected organization and site. Search by MAC (plain, dotted, hyphenated or colon-separated), IP, LLDP or CDP name, VLAN, switch or interface. **Network diagram → Clients** highlights matching switches at a site. Select a result to open the switch face at that interface when it is present in the port inventory. Switch detail also supports MAC search and shows up to 50 records for a selected port. Use Wired clients for the complete list.
+**Clients** (filtered to wired) lists the latest dynamic unicast forwarding entries for the selected organization and site, one row per MAC at its most direct sighting. Search by MAC (plain, dotted, hyphenated or colon-separated), IP, LLDP or CDP name, VLAN, switch or interface. **Network diagram → Clients** highlights matching switches at a site. Select a result to open the switch face at that interface when it is present in the port inventory. Switch detail also supports MAC search and shows up to 50 records for a selected port. Use Clients for the complete list.
 
 In **Devices**, select a switch and use the port filter to find neighbors, learned MACs, multiple addresses or a reported empty table. Missing tables do not qualify as empty. Search matches advertised names, roles, platforms and management addresses as well as the visible client records. The neighbor card is separate from the learned MAC table. A name is assigned to a learned MAC only when the advertised source address and local port match and the name is unambiguous. An enrolled same-site neighbor links to its switch and to the advertised remote port when that port can be matched.
 
@@ -140,6 +168,7 @@ Use a read-only monitoring identity with access to the relevant RESTCONF operati
 | [lldp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-lldp-oper.yang) | `lldp-entries` | Peer name, source MAC, ports, management address and enabled capabilities such as telephone, bridge or access point |
 | [cdp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-cdp-oper.yang) | `cdp-neighbor-details` | Neighbor links, advertised platform and source port MAC when available |
 | [arp](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-arp-oper.yang) | `arp-data` | IP only when a single address matches that MAC on a VLAN interface with the same VLAN number |
+| [native](https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/17121/Cisco-IOS-XE-switch.yang) | `native/interface` | Only `switchport mode` (trunk or access) and the access VLAN from `switchport-config/switchport`, so trunks show as **trunk** and the site-wide VLAN wizard knows which uplinks to extend. Nothing else from the configuration is kept |
 
 Optional reads run on Catalyst switches reporting 17.12 or a 17.12 patch release with port data. Each has a four-second limit and an 8 MiB decoded limit within a 23-second collection budget. MAC reports above 30,000 normalized entries are unavailable. Missing tables leave the corresponding fields unavailable. Check supported models, permissions, deployment limits and switch load before enabling a large site. An empty MAC table means the switch reported no matching entries. Other switch platforms do not yet collect wired clients.
 

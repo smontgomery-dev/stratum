@@ -123,6 +123,8 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 
 ## AI review (optional)
 
+> Once a platform administrator saves a shared server under **Settings → Local AI**, that server is used for every organization and the per-organization connection below is no longer used. See [local-ai.md](local-ai.md).
+
 An organization can connect its own AI server, for example Ollama, or Ollama behind Open WebUI. An administrator can then turn review on for individual sites. A review sends one site's data to the server's chat completion API and stores the answer as a report. **The AI only advises.** Its answer is shown as text. It never becomes a change plan or a wizard, and nothing is run on a device.
 
 ### Setting it up

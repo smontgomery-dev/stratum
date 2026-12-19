@@ -165,7 +165,7 @@ window.demoTerminal=function(term,d) {
     if (platform==='c9800') {
       const lab = hostname.startsWith('lab');
       const count = lab ? 1 : 7;
-      return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),
+      return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),uptime_seconds:Math.floor(86400*41+stamp%86400),
         ports:null,joined_aps:count,clients:lab ? 0 : 120+Math.floor(stamp/120)%9,neighbors};
     }
     const juniper = platform==='junos', dell = platform==='os10', cx = platform==='aoscx', procurve = platform==='aoss';
@@ -209,7 +209,7 @@ window.demoTerminal=function(term,d) {
     const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',aoscx:'FL.10.13.1050',aoss:'WC.16.11.0018',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
     return {stamp,status,model,hostname,serial:platform==='sonic'&&!model||dell?null:'SIM-'+(index+1),
-      release:versions[platform],ports,neighbors,learned_count:ports?.reduce((s,p)=>s+p.mac_count,0)};
+      release:versions[platform],uptime_seconds:dell||procurve?null:Math.floor(86400*(3+index*11)+stamp%86400),ports,neighbors,learned_count:ports?.reduce((s,p)=>s+p.mac_count,0)};
   }
   // Simulated UniFi Network site: a gateway, two switches and three APs, one offline.
   function unifiSample(stamp,status) {
@@ -250,7 +250,7 @@ window.demoTerminal=function(term,d) {
       const up = byId.get(m.uplink);
       return {id:console.id+'-'+m.id,parent:console.id,platform:'unifi-device',address:m.address,name:m.name,site:console.site,
         due:console.due,until_at:0,latest:{stamp:console.latest.stamp,status:m.state==='online'?'online':'error',
-          reason:m.state==='online'?undefined:'Offline in UniFi',model:m.model,hostname:m.name,serial:null,release:m.firmware,
+          reason:m.state==='online'?undefined:'Offline in UniFi',model:m.model,hostname:m.name,serial:null,release:m.firmware,uptime_seconds:m.uptime??null,
           ports:(m.ports||[]).map(p=>({port:p.port,state:p.state==='up'?'connected':'notconnect',speed:speed(p.speed_mbps),
             vlan:null,description:null,rx_bps:null,tx_bps:null,connector:p.connector,max_speed:speed(p.max_mbps),
             poe:p.poe?.enabled?p.poe:null})),
@@ -358,6 +358,69 @@ window.demoTerminal=function(term,d) {
         can_connect:true,sites:sites.map((s,i)=>({site:s,enabled:i===0,schedule:i===0?'weekly':'off',hour:6,weekday:0,configs:false,due:i===0?Math.floor(Date.now()/1000)+86400*3:null}))};
     }
     if (route==='recommendations/ai/reviews') return {reports:[]};
+    // Simulated Security › Suspicious clients (rules from suspicious.py).
+    if (route==='suspicious') {
+      const params=new URLSearchParams(query);
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>d.latest.ports && !params.get('site')||params.get('site')===d.site).filter(d=>d.latest.ports);
+      const rules={port_replug:['Port unplugged and replugged repeatedly','Someone may be swapping devices on this port, or moving a cable between machines. A failing cable, NIC or docking station looks the same.','Check what is plugged in. If it is a hot desk dock or a sleeping PC, mark it as expected.'],
+        many_macs:['Many MAC addresses on one access port','More devices than a desk port should carry: an unmanaged switch, hub, wireless router, VM host or a MAC flooding tool.','Find out what is behind the port. Limit it with port security (maximum MACs) or move it to a trunk if it is a sanctioned switch.'],
+        mac_two_ports:['Same MAC address on two access ports','One address seen on two desk ports at once points to a cloned or spoofed MAC, or a loop between two wall ports.','Compare the two ports\' devices. A spoofed MAC usually tries to borrow another device\'s network access.'],
+        ip_two_macs:['One IP address claimed by several MAC addresses','Two devices answering for one address is ARP spoofing (a man-in-the-middle) or an address conflict.','Check which MAC owns the address in DHCP. Turn on dynamic ARP inspection on the VLAN if it is not on.'],
+        security_logs:['Security violations logged on the port','The switch logged port security, DHCP snooping, ARP inspection, IP source guard, storm control or 802.1X failures for this port.','Open the port\'s syslog messages. A rogue DHCP server or failed 802.1X logins from one port need a look.'],
+        err_disabled_security:['Port shut by a security feature','BPDU guard, port security, DHCP snooping, ARP inspection or storm control error-disabled the port. BPDU guard means a switch was plugged into a desk port.','Find the device that triggered it before bouncing the port.'],
+        random_mac:['Randomized or locally administered MAC on a wired port','Randomized MACs on cable are unusual. They come from VMs, containers, some phones tethering, or tools that hide the real hardware.','Usually harmless (VMs). Worth knowing on a port that also shows other signals.'],
+        after_hours:['Plugged in after hours','A device connected to an access port at night, site local time.','Check whether someone was on site. Cleaning staff or a scheduled wake-on-LAN are common reasons.']};
+      const mac=(a,b)=>['00','1b','21',a,b,'4e'].join(':');
+      const desk=(d,j)=>d.latest.ports.filter(p=>p.vlan!=='trunk')[j]||d.latest.ports[0];
+      const make=(rule,severity,d,j,extra)=>{const p=desk(d,j);const [title,why,check]=rules[rule];
+        return {id:rule+':'+d.id+':'+p.port,rule,severity,title,why,check,device:d.id,device_name:d.name,site:d.site,port:p.port,macs:[],ips:[],last:end-600*(j+1),
+          evidence:[],clients:[{mac:mac('3c',String(10+j)),ip:'10.20.'+(100+j)+'.41',name:'desk-'+(j+11),vlan:Number(p.vlan)||100}],clients_total:1,signals_on_port:1,expected:null,...extra}};
+      const [a,b,c]=rows;
+      const all=!a?[]:[
+        make('many_macs','medium',a,4,{count:11,evidence:[{label:'MAC addresses now',value:11},{label:'VLAN',value:'101'}],clients_total:11,signals_on_port:2,
+          clients:Array.from({length:8},(_,k)=>({mac:mac('a0',(k+16).toString(16)),ip:k<3?'10.20.101.'+(60+k):null,name:k===0?'tp-link-ap':null,vlan:101}))}),
+        make('port_replug','medium',a,4,{count:9,evidence:[{label:'Unplugged in 24 hours',value:9},{label:'Unplugged in 7 days',value:14},{label:'Seen by',value:'syslog and polling'}],signals_on_port:2}),
+        make('mac_two_ports','high',b||a,2,{macs:['00:1b:21:3c:7e:02'],count:2,evidence:[{label:'Seen on',value:`${(b||a).name} ${desk(b||a,2).port}, ${(c||a).name} ${desk(c||a,6).port}`}]}),
+        make('ip_two_macs','high',a,7,{ips:['10.20.100.1'],macs:['00:1b:21:3c:7e:11','00:50:56:9a:01:22'],count:2,evidence:[{label:'MAC addresses',value:2}]}),
+        make('security_logs','high',c||a,9,{count:23,macs:['00:1b:21:44:19:af'],evidence:[{label:'Type',value:'DHCP snooping'},{label:'In 24 hours',value:12},{label:'Messages in 7 days',value:23}]}),
+        make('err_disabled_security','high',a,12,{evidence:[{label:'Reason',value:'bpduguard'},{label:'State',value:'still shut'}]}),
+        make('random_mac','low',b||a,5,{macs:['02:42:ac:11:00:02'],count:1}),
+        make('after_hours','low',a,1,{count:2,evidence:[{label:'Last plugged in',value:'Thu 17 Dec 02:14 (America/New_York)'},{label:'Night plug-ins in 7 days',value:2}]}),
+        make('port_replug','low',b||a,8,{count:4,evidence:[{label:'Unplugged in 24 hours',value:4},{label:'Unplugged in 7 days',value:21},{label:'Seen by',value:'polling only (quick replugs between polls are missed)'}],
+          expected:{actor:'admin',stamp:end-86400*2,note:'Hot desk dock'}})];
+      const live=all.filter(f=>!f.expected);
+      return {generated:end,version:'2026-12-19',findings:all,counts:{high:live.filter(f=>f.severity==='high').length,medium:live.filter(f=>f.severity==='medium').length,low:live.filter(f=>f.severity==='low').length},
+        expected:all.length-live.length,watched:{switches:rows.length,access_ports:rows.reduce((n,d)=>n+d.latest.ports.filter(p=>p.vlan!=='trunk').length,0)},time_zone:true,
+        thresholds:{replug_24h:{low:4,medium:8,high:20},macs_per_port:{low:4,medium:8,high:32},ips_per_mac:8,night:'22:00-06:00 site time'},
+        rules:Object.fromEntries(Object.entries(rules).map(([k,[title,why,check]])=>[k,{title,why,check}]))};
+    }
+    if (route==='suspicious/ai') {
+      const sites=[...new Set(window.previewData('inventory',tenant).devices.map(d=>d.site))];
+      return {connected:true,model:'llama3.1:70b',sites:Object.fromEntries(sites.map((s,i)=>[s,i===0])),
+        reports:[{id:'demo-clients-1',site:sites[0],stamp:end-1800,origin:'manual',actor:'admin',model:'llama3.1:70b',state:'done',findings:8,kind:'clients'}]};
+    }
+    if (route==='recommendations/ai/reviews/demo-clients-1') {
+      const site=window.previewData('inventory',tenant).devices[0].site;
+      return {id:'demo-clients-1',site,stamp:end-1800,model:'llama3.1:70b',findings:8,state:'done',kind:'clients',advice:
+`## Summary
+Two findings look deliberate rather than accidental. The rest are most likely docks and VMs.
+
+## Most suspicious
+1. **DHCP offers from a desk port** (security_logs). 23 DHCP snooping drops in 7 days from one MAC means a device is acting as a DHCP server. Benign case: a home router someone brought in. Check: look up 00:1b:21:44:19:af and walk to the port.
+2. **Gateway 10.20.100.1 claimed by two MACs** (ip_two_macs). One of them is a VMware OUI on an access VLAN. That is the classic ARP spoofing pattern. Check: compare with the router's own MAC; if 00:50:56:9a:01:22 is not yours, shut the port.
+3. **Same MAC on two desk ports** (mac_two_ports). Check whether both ports have a link light at the same time.
+
+## Likely benign
+- 02:42:ac:11:00:02 is a Docker bridge address, normal on a developer machine.
+- The replugs on the hot desk port are already marked expected.
+
+## Hardening
+- Turn on DHCP snooping and dynamic ARP inspection on VLANs 100 and 101.
+- Limit access ports to 3 MACs with port security; the 11-MAC port has a TP-Link access point behind it.
+
+## Data gaps
+- No 802.1X data, so the identity behind each MAC is unknown.`};
+    }
     // Simulated issues and traffic for the Monitoring page.
     if (route==='issues' || route==='talkers' || route.startsWith('issues/')) {
       const params=new URLSearchParams(query);
@@ -410,6 +473,35 @@ window.demoTerminal=function(term,d) {
       }).filter(c=>c.device_name).sort((a,b)=>b.rx+b.tx-a.rx-a.tx);
       const total=clients.reduce((t,c)=>({rx:t.rx+c.rx,tx:t.tx+c.tx}),{rx:0,tx:0});
       return {hours,clients:clients.slice(0,25),total,client_count:clients.length,reporting_devices:new Set(clients.map(c=>c.device)).size};
+    }
+    // Simulated CVE matches and scheduled tasks for the NOC dashboard. The CVEs and
+    // Scheduled tasks pages say they need the server and do not read these.
+    if (route==='cves' || route==='restarts' || route==='software/jobs') {
+      const params=new URLSearchParams(query);
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>!params.get('site')||params.get('site')===d.site);
+      const pick=platform=>rows.find(d=>d.platform===platform);
+      if (route==='cves') {
+        const today=new Date().toISOString().slice(0,10), shift=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+        const nx=pick('nxos'), xe=pick('iosxe');
+        const findings=[
+          nx && {id:'CVE-2026-20143',priority:1,priority_label:'P1',score:8.6,kev:{due:shift(-2)},overdue:true,deadline:shift(-2),releases:['nxos '+nx.latest.release],devices:[nx.id]},
+          xe && {id:'CVE-2026-20188',priority:2,priority_label:'P2',score:7.7,kev:null,overdue:false,deadline:shift(12),releases:['iosxe '+xe.latest.release],devices:[xe.id]},
+          nx && {id:'CVE-2026-20111',priority:3,priority_label:'P3',score:5.3,kev:null,overdue:false,deadline:shift(60),releases:['nxos '+nx.latest.release],devices:[nx.id]}
+        ].filter(Boolean);
+        return {enabled:true,state:{finished:end-3600},findings,plans:[],next_steps:[],policy:[],
+          devices:rows.filter(d=>!['c9800','unifi'].includes(d.platform)).map(d=>({id:d.id,state:'scanned',cves:findings.filter(f=>f.devices.includes(d.id)).map(f=>f.id)})),today};
+      }
+      const local=at=>{const t=new Date(at*1000);return {local:new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,16),abbr:''}};
+      if (route==='restarts') {
+        const d=rows.find(x=>x.platform==='iosxe') || rows[0];
+        if (!d) return [];
+        const at=end+3600*5;
+        return [{id:1,device:d.id,device_name:d.name,site:d.site,at,...local(at),state:'scheduled',reason:'Monthly maintenance window'}];
+      }
+      const d=rows.filter(x=>x.platform==='iosxe')[1];
+      if (!d) return [];
+      const at=end+86400+3600*3;
+      return [{id:2,device:d.id,device_name:d.name,site:d.site,at,...local(at),state:'staged',image:{version:'17.15.3',filename:'cat9k_iosxe.17.15.03.SPA.bin'}}];
     }
     // Simulated accounts. The demo user is a viewer, so this list shows only in screenshots and tests.
     const person = (username,access,sites=[],tags=[]) => ({username,access,sites:sites.map(([site,privilege])=>({site,privilege})),

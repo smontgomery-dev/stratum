@@ -12,21 +12,23 @@ Choose **Settings → HA setup → Routed networks** in the platform organizatio
 
 ### Install the routed pair
 
-1. Use fresh checkouts of the same release. Existing installations need a staged migration with their original database, vault key and connector identity. Do not overwrite an existing .env or point an empty deployment at existing sites.
-2. Run the generated command **once** on a trusted Docker machine.
+1. Copy the same verified [stratum.run](install.md) to all three fresh hosts. Existing installations need a staged migration with their original database, vault key and connector identity. Do not overwrite an existing .env or point an empty deployment at existing sites.
+2. Run the generated command **once** on A. The installer prepares Docker and its dependencies on each host.
 
    ```sh
-   ./stratumctl ha-init --nodes 10.71.1.11,10.71.2.12,10.71.3.13 --host hub.example.net --networks 10.40.0.0/16
+   sudo sh stratum.run --ha-init --nodes 10.71.1.11,10.71.2.12,10.71.3.13 --host hub.example.net --networks 10.40.0.0/16
    ```
 
-3. Securely transfer `.env` (mode 0600) and `cluster-ca.pem` from each `ha-secrets/a`, `b` or `c` folder to its matching checkout. Back up the original bundles encrypted offline. The internal certificates last five years. Schedule a coordinated replacement before expiry. Do not share Compose config output.
-4. Start C, then start A and B in parallel with the same command on each machine.
+3. Leave `/opt/stratum/ha-secrets/a` on A. Securely transfer `/opt/stratum/ha-secrets/b` to `/secure/b` on B and `c` to `/secure/c` on C. Include the hidden `.env` (mode 0600) and `cluster-ca.pem`. Back up the original bundles encrypted offline. The internal certificates last five years. Schedule a coordinated replacement before expiry. Do not share Compose config output.
+4. Start C, then start A and B in parallel. Run one command per machine.
 
    ```sh
-   ./stratumctl ha-start
+   sudo sh stratum.run --ha-bundle /secure/c                    # C
+   sudo sh stratum.run --ha-bundle /opt/stratum/ha-secrets/a    # A
+   sudo sh stratum.run --ha-bundle /secure/b                    # B
    ```
 
-5. On A, run `./stratumctl admin`. Check **Settings → Cluster** for one active app, one standby and one streaming replica. Verify the witness with `docker compose ps` on C. Test both proxies and a site connection before changing production DNS.
+5. On A, run `cd /opt/stratum && sudo ./stratumctl admin`. Check **Settings → Cluster** for one active app, one standby and one streaming replica. Verify the witness with `docker compose ps` on C. Test both proxies and a site connection before changing production DNS.
 
 ### Two routed endpoints
 

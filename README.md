@@ -30,7 +30,11 @@ Command references include [Catalyst VLAN trunks](https://www.cisco.com/c/en/us/
 
 ## Security
 
-**Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Dashboard warnings and switch-face indicators remain visible.
+**Security → Suspicious clients** flags access ports and wired clients that behave oddly: repeated unplugging, many MAC addresses on one port, one MAC on two ports, one IP answered by two MACs, MAC flapping and port security, DHCP snooping, ARP inspection or 802.1X violations. Your own AI server can review them (see [Suspicious clients](docs/suspicious-clients.md)).
+
+**Security → CVEs** matches each switch's release against NVD, CISA's known-exploited catalog and EPSS, then lists next steps and a patching plan per release with remediation steps (see [CVEs and patching plans](docs/cves.md)).
+
+**Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Network-wide warnings and switch-face indicators remain visible.
 
 **Security → ACLs** lets administrators select a switch and backup version, then search recognized rules. The view reads the encrypted, redacted backup through the same permissions and audit trail as version history. It recognizes common named and numbered CLI access lists and selected IOS XE native ACL structures. It does not infer effective policy, show live hit counters or apply changes. If there are no versions, schedule a capture in **Config backups**. An empty result can also indicate an unsupported configuration format.
 
@@ -74,7 +78,7 @@ Choose **Devices → Add switch**, select Cisco, Arista, Dell, HPE Aruba, Junipe
 
 ## Find a wired client and watch traffic
 
-Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Wired clients** searches all switches in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
+Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Clients** searches all switches and controllers in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
 
 To try [shared-port discovery](docs/port-discovery.png), choose **East DC → Devices → dc2-core-01 → Gi1/0/12**. The simulated phone advertises its identity. Select **Trace MAC** beside the second address to compare [same-site sightings](docs/mac-sightings.png) and open the other switchport.
 
@@ -122,17 +126,47 @@ Select a **connected client** for hostname, IP address, current AP, SSID and sig
 
 Use **Sites → Connectors** to pair a trusted remote collector with the full installation. The optional hub accepts outbound site connections over mutual TLS. The site service needs no inbound port or database access. It handles scheduled read-only monitoring and the Add switch connection test. Creating the first code pauses local collection for that site until it pairs or you restore its polling worker.
 
-Run `python package_connector.py` to build `dist/stratum-site-connector.zip` for a site host. The bundle includes the site service, optional ChangeGuard executor, dependencies list, deployment files and guides. Provision keys separately. See the [setup guide and network diagram](docs/connectors.md) and [pairing screen](docs/connector.png). The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
+Platform administrators can open **Sites → Download connector** before creating a site. Choose **Windows x64** for the service and tray app or **Docker** for build files and guides. Tunnel deployments use Docker. [Downloading](docs/connectors.md#download-a-connector) leaves polling unchanged. The CLI equivalent for the ZIP is `python package_connector.py`. The central Compose profile and Helm hub are disabled by default. Upgrade all workers before assigning remote sites.
 
 ## Install with one command
 
-On Linux or macOS with Docker and Git:
+### 4 GB test machine
 
-    curl -fsSL https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.sh | sudo sh
+On a fresh Ubuntu Server 24.04 host with sudo and internet access, paste this line for a small local lab. Plan for two virtual CPUs and a 24 GB disk.
 
-On Windows with Docker Desktop, in PowerShell: `irm https://raw.githubusercontent.com/smontgomery-dev/stratum/main/install.ps1 | iex`
+```sh
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh --lab'
+```
 
-It installs Git and Docker if needed, then sets up the full Compose stack with bundled PostgreSQL, persistent volumes and generated secrets, then asks for the first administrator password. Add `--sqlite` for SQLite, `--external-db` for your own PostgreSQL or `--updater` for in-app updates. Add `--hub stratum.example.net` to let remote sites connect, then copy each site's one-line install (Linux, Raspberry Pi or Windows) from **Sites → Connectors**. See [one-line site install](docs/connectors.md#one-line-site-install). Run `./stratumctl move-database` later to move to an external database. While the repository is private, clone it and run `sh install.sh` instead. See the [install guide](docs/install.md).
+Use a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) limited to **smontgomery-dev/stratum → Contents → Read-only** at the hidden GitHub password prompt. Leave the network list blank to explore without polling. Set the first administrator password when prompted.
+
+The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. The default listener is loopback. See [lab access and recovery](docs/install.md#lab-access-and-recovery) for SSH, resource limits and restart checks.
+
+### Update an installed lab and allow remote access
+
+For a standalone or lab server on a trusted network, run this on the Ubuntu host. The upgrade fetches the configured branch, takes a backup, rebuilds and checks health before the last step publishes the console.
+
+```sh
+cd /opt/stratum && sudo ./stratumctl upgrade && sudo ./stratumctl set-listen all
+```
+
+Open `http://SERVER-IP:8000` from another computer. The final step briefly recreates the API and saves the binding in `.env`. To return to localhost, run `cd /opt/stratum && sudo ./stratumctl set-listen local`.
+
+**Network exposure** — `all` listens on every IPv4 interface. HTTP traffic, including passwords and session cookies, is unencrypted. Restrict access upstream. [Docker port publishing can bypass UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw). Use the HTTPS tunnel or a TLS proxy for internet access.
+
+### Standard installation
+
+Paste this line into a fresh **Ubuntu Server 24.04** terminal with sudo and internet access. It installs from the private `codex/one-command` branch into `/opt/stratum`.
+
+```sh
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh'
+```
+
+At the GitHub password prompt, paste a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) restricted to **smontgomery-dev/stratum → Contents → Read-only**. Git hides your input. Keep the token out of the command. You can revoke it after installation.
+
+The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL, generates private settings, waits for healthy services and prompts for the first administrator. Open http://127.0.0.1:8000 on the host.
+
+If setup stops **after cloning**, resume with `sudo /opt/stratum/install.sh`. For upgrades use the procedure below. See the [install guide](docs/install.md) for options, the alternative private package and Windows. For two servers and a witness, use **Settings → HA setup** and the [HA guide](docs/ha.md).
 
 ## Upgrade, back up and restore
 
@@ -147,7 +181,11 @@ Run these from the install folder. Each command checks prerequisites first with 
 
 Restore checks the selected files, installation key and migration compatibility before stopping the app. It keeps the selected name through the safety backup. Use `backup verify` for a full trial restore. The [Docker recovery checks](tests/compose_recovery.sh) exercise both SQLite and fleet PostgreSQL on disposable GitHub runners.
 
-`upgrade` records the running images, stops Stratum (the database stays up), takes a backup and verifies it, fast-forwards the checkout to `STRATUM_UPDATE_BRANCH`, rebuilds and starts it so the API applies new migrations, then runs `update_check.py` and confirms no account, site, device or audit row was lost. If any step fails, it restores the backup and the previous code and images and starts them again.
+`upgrade` records the running images, stops Stratum (the database stays up), takes a backup and verifies it, fast-forwards the checkout to `STRATUM_UPDATE_BRANCH`, rebuilds and starts it so the API applies new migrations, then runs `update_check.py` and confirms no account, site, device or audit row was lost. If any step fails, it restores the backup and the previous code and images and starts them again. The previous images keep a `stratum-rollback` tag during the upgrade, because Docker's containerd image store deletes an image once a rebuild takes its name.
+
+**Installations from before `./stratumctl upgrade`** (or after a `git pull` without upgrading): run `git pull`, then `./stratumctl upgrade`. It finds the commit whose migrations match the running database, records that release in the backup and rolls back to it if the upgrade fails.
+
+`./stratumctl install` refuses to write new settings next to `stratum_data` or `stratum_pgdata` volumes left by an earlier installation, because a new password and key cannot open them. Put that installation's `.env` back, or remove the volumes to start over.
 
 Backups go to `./backups` (`STRATUM_BACKUP_DIR`), one folder each, readable only by the folder's owner. Each holds the database (a SQLite copy or `pg_dump`), the vault key, the connector CA, hub certificate and update signing key, the hub and SSH trust folders, the fleet database password and a copy of `.env`, with SHA-256 checksums and a manifest of the release, migrations and row counts. `backup verify` restores into a temporary SQLite file or a throwaway PostgreSQL container on an internal network, then compares migrations and row counts with the manifest and decrypts a stored credential with the backup's key. Copy backups off the host; they hold every secret of the installation.
 
@@ -229,6 +267,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check monitor.js
     node --check ap.js
     node --check visuals.js
+    node --check switch_models.js
     node --check demo.js
     node --check tests/browser.cjs
     node tests/switch_face.cjs

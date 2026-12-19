@@ -1,4 +1,9 @@
-"""Outbound-only site service. No listener, database or interactive console."""
+"""Outbound-only site service. No listener or database.
+
+The remote console for this site's switches runs here (console_work): the hub asks
+for a switch's SSH host key or a terminal, and a terminal is relayed over a second
+outbound connection to the hub. See console_relay.py on the server.
+"""
 
 import asyncio
 import json
@@ -8,13 +13,18 @@ import random
 import re
 import socket
 import ssl
+import time
 import weakref
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from ipaddress import IPv4Network
 from pathlib import Path
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed, WebSocketException
+from websockets.exceptions import (
+    ConnectionClosed,
+    InvalidStatus,
+    WebSocketException,
+)
 
 import config_reader
 
@@ -30,6 +40,8 @@ try:
     import site_guard
 except ImportError:  # older installed runtimes can still receive monitoring updates
     site_guard = None  # type: ignore[assignment]
+import connector_link
+import drivers
 from connector_link import (
     MAX_RESULT,
     PATH,
@@ -41,7 +53,16 @@ from connector_link import (
     tunnel_client,
     tunnel_mode,
 )
-from drivers import ConnectionMonitor, observe, permitted, run_unifi_action
+from drivers import (
+    ConnectionMonitor,
+    firmware_step,
+    observe,
+    permitted,
+    read_clock,
+    restart,
+    run_unifi_action,
+    save_startup,
+)
 
 PERIOD = 1.5
 PORT = 443
@@ -60,6 +81,21 @@ SCAN_PORTS = {
 SCAN_WIDTH = 32
 SCAN_SECONDS = 840
 LIMITS = {"poll": 60, "check": 22, "scan": 900, "action": 30}
+# A poll that also checks the clock or restarts the device gets the longer lease the
+# hub grants it (connector_hub.LONG_POLL).
+LONG_POLL = 150
+
+
+def limit(kind, job):
+    if (
+        kind == "poll"
+        and isinstance(job, dict)
+        and (job.get("restart") or job.get("clock"))
+    ):
+        return LONG_POLL
+    return LIMITS[kind]
+
+
 # Hub replies stay small, except a signed code update (compressed, about 100 KiB).
 MAX_REPLY = 2 * 1024 * 1024
 # A staged release is confirmed after this many exchanges with the hub.
@@ -69,6 +105,7 @@ REJECTED = ("Authentication failed", "Access denied")
 
 
 async def execute(kind, job):
+    received = time.time()
     try:
         address = job["address"]
         if not permitted(address):
@@ -77,14 +114,34 @@ async def execute(kind, job):
         if kind == "check":
             monitor = ConnectionMonitor(job["platform"])
             return await asyncio.wait_for(monitor.collect(address, *account), 14)
+        # The server decides whether routing is read (on unless it sets
+        # STRATUM_ROUTING=0) and sends the SSH host key it trusts for this device.
         result = await observe(
             job["platform"],
             address,
             account,
-            job["routing"] and os.getenv("STRATUM_ROUTING") == "1",
+            bool(job.get("routing")),
+            host_key=job.get("host_key"),
         )
+        if job.get("save") and result.get("status") != "error":
+            # Before the backup read, so a backup taken now matches startup.
+            result["_save"] = await save_startup(job["platform"], address, account)
         if job.get("backup"):
             await config_reader.capture(job["platform"], address, account, result)
+        if result.get("status") != "error":
+            # The job carries the server's time, so a wrong clock on this host
+            # does not count against the device.
+            if isinstance(job.get("clock"), dict):
+                clock = dict(job["clock"], received=received)
+                result["_clock"] = await read_clock(
+                    job["platform"], address, account, clock
+                )
+            if isinstance(job.get("restart"), dict):
+                # Last: the device goes down.
+                order = dict(job["restart"], received=received)
+                result["_restart"] = await restart(
+                    job["platform"], address, account, order
+                )
         return result
     except Exception:  # noqa: BLE001 - never send vendor responses or exception text to the hub
         return {"status": "error", "reason": "Monitoring unavailable"}
@@ -171,6 +228,247 @@ async def perform(kind, job):
 
 
 POLL_SLOTS = ("poll", "poll2", "poll3", "poll4")
+# Host keys read for the remote console, reported in the next exchange.
+CONSOLE_RESULTS: list = []
+CONSOLE_SESSIONS: set = set()
+MAX_CONSOLES = 4
+
+
+async def console_key(job):
+    try:
+        if not permitted(job["address"]):
+            raise PermissionError()
+        key = await drivers.host_key(job["address"])
+        CONSOLE_RESULTS.append(
+            {"id": job["id"], "key": drivers.known_hosts_line(job["address"], key)}
+        )
+    except Exception:  # noqa: BLE001 - report a fixed failure, never device text
+        CONSOLE_RESULTS.append({"id": job["id"], "error": "unreadable"})
+
+
+async def console_session(host, port, context, folder, job):
+    """One terminal: SSH to the switch (pinned host key), relayed to the hub."""
+    import asyncssh
+
+    if not permitted(job["address"]):
+        return
+    async with outbound(host, port, context, folder) as ws:
+        await ws.send(f"console:{job['id']}:{job['token']}")
+        if await asyncio.wait_for(ws.recv(), 8) != "console":
+            return
+        try:
+            async with (
+                drivers.ssh_connect(
+                    job["address"],
+                    port=22,
+                    username=job["username"],
+                    password=job["password"],
+                    known_hosts=asyncssh.import_known_hosts(job["host_key"] + "\n"),
+                    config=None,
+                    agent_path=None,
+                    client_keys=None,
+                    preferred_auth="password",
+                    connect_timeout=8,
+                    login_timeout=8,
+                ) as session,
+                session.create_process(
+                    term_type="xterm-256color",
+                    term_size=(100, 28),
+                    stderr=asyncssh.STDOUT,
+                    encoding="utf-8",
+                    errors="replace",
+                ) as proc,
+            ):
+                await ws.send(json.dumps({"ready": True}))
+
+                async def down():
+                    while True:
+                        frame = json.loads(await ws.recv())
+                        if frame.get("resize"):
+                            cols, rows = frame["resize"]
+                            proc.change_terminal_size(
+                                max(20, min(300, int(cols))),
+                                max(4, min(100, int(rows))),
+                            )
+                        elif isinstance(frame.get("data"), str):
+                            proc.stdin.write(frame["data"][:8192])
+                            await proc.stdin.drain()
+
+                async def up():
+                    while True:
+                        block = await proc.stdout.read(8192)
+                        if not block:
+                            return
+                        await ws.send(json.dumps({"data": block}))
+
+                tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
+                try:
+                    await asyncio.wait(
+                        tasks, return_when=asyncio.FIRST_COMPLETED, timeout=1800
+                    )
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            with suppress(Exception):
+                await ws.send(json.dumps({"closed": True}))
+
+
+def console_work(host, port, context, folder, job):
+    """Start a console job from the hub without holding up the exchange."""
+    if not isinstance(job, dict) or len(CONSOLE_SESSIONS) >= MAX_CONSOLES:
+        return
+    if job.get("kind") == "key":
+        work = console_key(job)
+    elif job.get("kind") == "session":
+        work = console_session(host, port, context, folder, job)
+    else:
+        return
+
+    async def guarded():
+        with suppress(Exception):
+            await asyncio.wait_for(work, 1900)
+
+    task = asyncio.create_task(guarded())
+    CONSOLE_SESSIONS.add(task)
+    task.add_done_callback(CONSOLE_SESSIONS.discard)
+
+
+# The launcher's writable state folder (Docker /state, Windows Site\\updates,
+# native CONNECTOR_STATE), or None when run without the launcher.
+STATE: dict = {"path": None}
+
+
+# Software updates (software_updates.py on the server): one step at a time. Reports go
+# back in the next exchanges; the image comes over its own authenticated stream.
+SOFTWARE: dict = {"task": None, "reports": []}
+SOFTWARE_KEEP = 14 * 86400
+
+
+def software_report(item):
+    """Queue a report; a newer progress line replaces an unsent older one."""
+    reports = SOFTWARE["reports"]
+    if "progress" in item:
+        reports[:] = [
+            r for r in reports if not ("progress" in r and r["id"] == item["id"])
+        ]
+    reports.append(item)
+    del reports[:-8]
+
+
+def software_message():
+    task = SOFTWARE["task"]
+    return {
+        "busy": task is not None and not task.done(),
+        "reports": SOFTWARE["reports"][:4],
+    }
+
+
+async def download_image(host, port, context, folder, job, report):
+    """The image for a stage step, from the hub, checked against its SHA-256.
+    Cached by hash so several switches at the site share one download."""
+    import hashlib
+    import shutil
+
+    if not re.fullmatch(r"[0-9a-f]{64}", str(job.get("sha256"))) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.bin", str(job.get("filename"))
+    ):
+        return None
+    # The launcher's state folder: the install folder is read-only to the service
+    # on Docker and Windows.
+    cache = Path(STATE["path"] or folder) / "software"
+    place = cache / job["sha256"]
+    final = place / job["filename"]
+    if (place / "verified").is_file() and final.is_file():
+        return final
+    place.mkdir(parents=True, exist_ok=True)
+    # Older downloads nobody used for two weeks.
+    for other in cache.iterdir():
+        with suppress(OSError):
+            if other != place and time.time() - other.stat().st_mtime > SOFTWARE_KEEP:
+                shutil.rmtree(other, ignore_errors=True)
+    partial = place / (job["filename"] + ".part")
+    offset = partial.stat().st_size if partial.is_file() else 0
+    size = int(job["size"])
+    if offset > size:
+        partial.unlink()
+        offset = 0
+    if shutil.disk_usage(place).free < size - offset + 256 * 1024 * 1024:
+        return None
+    async with outbound(host, port, context, folder) as ws:
+        await ws.send(f"software:{job['id']}:{offset}")
+        header = json.loads(await asyncio.wait_for(ws.recv(), 15))
+        if header.get("size") != size or header.get("offset") != offset:
+            return None
+        with partial.open("ab") as out:
+            received = offset
+            while True:
+                frame = await asyncio.wait_for(ws.recv(), 120)
+                if isinstance(frame, str):
+                    if json.loads(frame).get("done"):
+                        break
+                    return None
+                out.write(frame)
+                received += len(frame)
+                if received > size:
+                    return None
+                report("download", received, size)
+    if partial.stat().st_size != size:
+        return None
+
+    def digest():
+        sha = hashlib.sha256()
+        with partial.open("rb") as source:
+            while block := source.read(4 * 1024 * 1024):
+                sha.update(block)
+        return sha.hexdigest()
+
+    if await asyncio.to_thread(digest) != job["sha256"]:
+        partial.unlink()
+        return None
+    os.replace(partial, final)
+    (place / "verified").write_text(job["sha256"])
+    return final
+
+
+async def software_step(host, port, context, folder, job):
+    job = dict(job, received=time.time())
+    lease = job["id"]
+    last = [0.0]
+
+    def report(step, done, total):
+        moment = time.monotonic()
+        if moment - last[0] < 3 and done < total:
+            return
+        last[0] = moment
+        software_report({"id": lease, "progress": [step, int(done), int(total)]})
+
+    try:
+        path = None
+        if job.get("step") == "stage":
+            try:
+                path = await download_image(host, port, context, folder, job, report)
+            except Exception:  # noqa: BLE001 - reported as a fixed code
+                path = None
+            if path is None:
+                software_report({"id": lease, "result": {"code": "download"}})
+                return
+        result = await firmware_step(job, path, report)
+    except Exception:  # noqa: BLE001 - never send device or exception text
+        result = {"code": "failed"}
+    software_report({"id": lease, "result": result})
+
+
+def software_work(host, port, context, folder, job):
+    if not isinstance(job, dict) or not permitted(str(job.get("address", ""))):
+        return
+    task = SOFTWARE["task"]
+    if task is not None and not task.done():
+        return
+    SOFTWARE["task"] = asyncio.create_task(
+        software_step(host, port, context, folder, job)
+    )
 
 
 def poll_message(pending):
@@ -191,21 +489,36 @@ def expire(pending, kind, reference):
         del pending[kind]
 
 
+def proxy_address():
+    """An HTTP proxy the site must use to reach the internet (CONNECTOR_PROXY),
+    for example http://proxy.example.net:3128. Off unless set."""
+    value = os.getenv("CONNECTOR_PROXY", "").strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"https?://[^\s/]+(:\d{1,5})?/?", value):
+        raise ValueError("Set CONNECTOR_PROXY to http://HOST:PORT")
+    return value
+
+
 @asynccontextmanager
 async def outbound(host, port, context, folder=None):
     """Try the next routed proxy only before a direct session is established."""
-    if tunnel_mode():
+    if tunnel_mode() or proxy_address():
         async with _dial(host, host, port, context, folder) as ws:
             yield ws
         return
-    records = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    records = await asyncio.get_running_loop().getaddrinfo(
+        host, port, type=socket.SOCK_STREAM
+    )
     addresses = list(dict.fromkeys(record[4][0] for record in records))
     if not addresses:
         raise OSError("No connector endpoint")
     async with AsyncExitStack() as stack:
         for i, address in enumerate(addresses):
             try:
-                ws = await stack.enter_async_context(_dial(host, address, port, context, folder))
+                ws = await stack.enter_async_context(
+                    _dial(host, address, port, context, folder)
+                )
                 break
             except ssl.SSLCertVerificationError:
                 raise
@@ -219,31 +532,95 @@ async def outbound(host, port, context, folder=None):
 @asynccontextmanager
 async def _dial(host, address, port, context, folder):
     """The hub link. Direct: mutual TLS. Tunnel: public TLS to the proxy, then the
-    end-to-end channel from connector_link, so the proxy only relays ciphertext."""
-    # A preconnected socket fixes the destination, including during HTTP redirects.
-    sock = await asyncio.to_thread(socket.create_connection, (address, port), 8)
-    try:
+    end-to-end channel from connector_link, so the proxy only relays ciphertext.
+
+    Through an HTTP proxy (CONNECTOR_PROXY) the proxy only sees a CONNECT to the
+    hub's name; TLS and the channel run end to end through it."""
+    proxy = proxy_address()
+    options = {
+        "ssl": context,
+        "server_hostname": host,
+        "compression": None,
+        "logger": WIRE_LOG,
+        "open_timeout": 15 if proxy else 10,
+        "close_timeout": 3,
+        "max_size": MAX_REPLY,
+        # Cloudflare closes idle WebSockets; the exchange runs every 1.5 s and the
+        # pings keep console and download streams alive between frames.
+        "ping_interval": 20,
+        "ping_timeout": 20,
+        "user_agent_header": "StratumConnector",
+        "additional_headers": access_headers() if tunnel_mode() else None,
+    }
+    sock = None
+    if proxy:
+        options["proxy"] = proxy
+    else:
+        # A preconnected socket fixes the destination, including during HTTP redirects.
+        sock = await asyncio.to_thread(socket.create_connection, (address, port), 8)
         sock.setblocking(False)
-        async with connect(
-            f"wss://{host}:{port}{PATH}",
-            sock=sock,
-            server_hostname=host,
-            ssl=context,
-            proxy=None,
-            compression=None,
-            logger=WIRE_LOG,
-            open_timeout=10,
-            close_timeout=3,
-            max_size=MAX_REPLY,
-            additional_headers=access_headers() if tunnel_mode() else None,
-        ) as ws:
+        options.update(sock=sock, proxy=None)
+    try:
+        async with connect(f"wss://{host}:{port}{PATH}", **options) as ws:
             if tunnel_mode():
                 secured, _ = await tunnel_client(ws, host, "site", folder=folder)
                 yield secured
             else:
                 yield ws
     finally:
-        sock.close()
+        if sock is not None:
+            sock.close()
+
+
+def refusal(error):
+    """What a refused WebSocket upgrade means, in words an operator can act on.
+
+    Through Cloudflare the hub never sees the request when the edge blocks it,
+    so the response headers tell which part of Cloudflare answered."""
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None)
+    headers = getattr(response, "headers", None) or {}
+
+    def header(name):
+        try:
+            return str(headers.get(name) or "").lower()
+        except Exception:  # noqa: BLE001 - a malformed response is just unknown
+            return ""
+
+    cloudflare = bool(header("cf-ray")) or header("server") == "cloudflare"
+    if header("cf-mitigated") == "challenge" or (cloudflare and status == 403):
+        return (
+            "cloudflare-blocked",
+            (
+                "Cloudflare blocked the connector (Bot Fight Mode, a WAF rule or an "
+                "Access policy). Skip them for the path /stratum/ on the tunnel hostname."
+            ),
+        )
+    if cloudflare and status in (502, 503, 504, 520, 521, 522, 523, 524, 530):
+        return (
+            "cloudflare-origin",
+            (
+                "Cloudflare could not reach Stratum. Check that cloudflared is running "
+                "and its public hostname points at api:8000."
+            ),
+        )
+    if status == 404:
+        return (
+            "no-connector-path",
+            (
+                "The hub address answered without the connector path. Turn on tunnel "
+                "mode on the server (./stratumctl set-tunnel) or check the address."
+            ),
+        )
+    if status in (401, 403):
+        return (
+            "refused",
+            (
+                "A proxy in front of the hub refused the connector. If Cloudflare "
+                "Access protects the hostname, bypass it for /stratum/."
+            ),
+        )
+    return ("unexpected", f"The hub address answered HTTP {status}.")
 
 
 def context_for(folder):
@@ -268,16 +645,190 @@ ROLES = {"active": "connected", "standby": "standby"}
 INTAKE_STATUS_EVERY = 40
 
 
+class Rotated(Exception):
+    """A new certificate is stored. Reconnect with it now."""
+
+
+class Rekey(Exception):
+    """The hub ended the session on schedule. Reconnect at once, quietly."""
+
+
+# Site settings the hub sends (networks, firewalls), applied without a restart.
+CONFIG: dict = {"digest": None, "firewalls": set()}
+CONFIG_FILE = "site-config.json"
+# Firewalls log every connection: they get a far larger share of the intake.
+FIREWALL_RATE = 2000
+FIREWALL_BURST = 20000
+FIREWALL_BATCH = 2000
+
+
+def _networks(value):
+    """Pushed management networks, checked like MANAGEMENT_CIDRS."""
+    if not isinstance(value, str) or len(value) > 4096:
+        raise ValueError()
+    networks = [IPv4Network(n.strip()) for n in value.split(",") if n.strip()]
+    if not networks or any(n.prefixlen < 8 for n in networks):
+        raise ValueError()
+    return ",".join(map(str, networks))
+
+
+def apply_config(data, intake=None, save=True):
+    """Apply settings from the hub. Only what is listed here can change; anything
+    else in the message is ignored. Bad values leave the current settings."""
+    if not isinstance(data, dict):
+        return False
+    digest = data.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return False
+    try:
+        networks = _networks(data.get("networks"))
+        listed = data.get("firewalls") or []
+        if not isinstance(listed, list) or len(listed) > 64:
+            return False
+        if not all(isinstance(a, str) for a in listed):
+            return False
+        hosts = [IPv4Network(a) for a in listed]
+        if any(h.prefixlen != 32 for h in hosts):
+            return False
+        firewalls = {str(h.network_address) for h in hosts}
+    except ValueError:
+        return False
+    os.environ["MANAGEMENT_CIDRS"] = networks
+    CONFIG.update(digest=digest, firewalls=firewalls)
+    if intake is not None:
+        tune_intake(intake)
+    if save and STATE["path"]:
+        with suppress(OSError):
+            target = Path(STATE["path"]) / CONFIG_FILE
+            temporary = target.with_name("." + CONFIG_FILE + ".tmp")
+            temporary.write_text(
+                json.dumps(
+                    {
+                        "digest": digest,
+                        "networks": networks,
+                        "firewalls": sorted(firewalls),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            os.replace(temporary, target)
+    return True
+
+
+def load_config():
+    """The last settings the hub sent, so a restart without the hub keeps them."""
+    if not STATE["path"]:
+        return
+    with suppress(OSError, ValueError):
+        saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
+        apply_config(saved, save=False)
+
+
+def tune_intake(intake):
+    """Give configured firewalls a larger syslog allowance than switches."""
+    buckets = getattr(intake, "buckets", None)
+    if site_receiver is None or not isinstance(buckets, dict):
+        return
+    base = getattr(site_receiver, "Bucket", None)
+    if base is None:
+        return
+
+    class Firewall(base):
+        def __init__(self):
+            super().__init__()
+            self.tokens = float(FIREWALL_BURST)
+
+        def take(self):
+            moment = time.monotonic()
+            self.tokens = min(
+                FIREWALL_BURST, self.tokens + (moment - self.at) * FIREWALL_RATE
+            )
+            self.at = moment
+            if self.tokens >= 1:
+                self.tokens -= 1
+                return True
+            return False
+
+    for address in CONFIG["firewalls"]:
+        if not isinstance(buckets.get(address), Firewall):
+            buckets[address] = Firewall()
+
+
+def batch_size():
+    return FIREWALL_BATCH if CONFIG["firewalls"] else None
+
+
+class Rotation:
+    """One certificate rotation at a time: the key waits here for its certificate."""
+
+    def __init__(self, folder, runtime):
+        self.folder = Path(folder)
+        self.state = runtime.state if runtime is not None else None
+        self.writable = bool(
+            runtime is not None and getattr(runtime, "writable", False)
+        )
+        self.key = None
+        self.request = None
+        self.problem = None
+
+    def report(self, ident):
+        if not self.writable:
+            return None
+        value = {"rotate": 1, "expires": connector_link.identity_expires(ident)}
+        if self.problem:
+            value["problem"] = self.problem
+        return value
+
+    async def start(self):
+        if self.key is None:
+            self.key, self.request = await asyncio.to_thread(
+                connector_link.rotation_request
+            )
+
+    def finish(self, granted):
+        """Store the hub's certificate for the waiting key. True when stored."""
+        key, self.key, self.request = self.key, None, None
+        if key is None or not isinstance(granted, dict):
+            return False
+        if granted.get("error"):
+            self.problem = str(granted["error"])[:120]
+            return False
+        try:
+            connector_link.store_identity(
+                self.folder, self.state, key, granted.get("cert"), granted.get("ca")
+            )
+        except (TunnelRefused, ValueError, OSError, TypeError):
+            self.problem = "The rotated certificate could not be stored."
+            return False
+        self.problem = None
+        return True
+
+
 async def channel(
-    host, port, context, folder, pending, connected, notify, runtime=None, intake=None
+    host,
+    port,
+    context,
+    folder,
+    pending,
+    connected,
+    notify,
+    runtime=None,
+    intake=None,
+    ident=None,
 ):
-    async with outbound(host, port, context, folder) as ws:
-        path = folder / "pairing-code"
+    ident = Path(ident or folder)
+    rotation = Rotation(folder, runtime)
+    async with outbound(host, port, context, ident) as ws:
+        path = Path(folder) / "pairing-code"
         code = path.read_text(encoding="ascii").strip() if path.is_file() else ""
         await ws.send(code or "resume")
         del code
         if await asyncio.wait_for(ws.recv(), 8) != "paired":
             raise PermissionError()
+        if runtime is not None:
+            # The hub took this certificate: a rotated one is now the only one.
+            with suppress(OSError):
+                connector_link.confirm_identity(runtime.state)
         note(
             "connector.connected",
             "Connected to the Stratum hub.",
@@ -338,14 +889,53 @@ async def channel(
             batch = []
             if intake is not None and not leaving:
                 # Syslog and SNMP traps from this site's devices, inside the channel.
-                batch = intake.peek()
+                size = batch_size()
+                batch = intake.peek(size) if size else intake.peek()
                 if batch:
                     message["syslog"] = batch
                 if exchanges % INTAKE_STATUS_EVERY == 0:
+                    tune_intake(intake)
                     message["intake"] = intake.status()
                     message["snmp_digest"] = intake.snmp_digest
+            reported = CONSOLE_RESULTS[:4]
+            if reported:
+                message["console"] = reported
+            software = software_message()
+            message["software"] = software
+            # Certificate rotation and pushed settings (hubs from 2026-12-19 on).
+            identity = rotation.report(ident)
+            if identity:
+                message["identity"] = identity
+                if rotation.request:
+                    message["renew"] = rotation.request
+            message["config"] = CONFIG["digest"]
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if not isinstance(jobs, dict):
+                raise TypeError()
+            if "config" in jobs:
+                apply_config(jobs.pop("config"), intake)
+            if jobs.pop("rotate", None) is True and rotation.writable:
+                await rotation.start()
+            if "renewed" in jobs and rotation.request is not None:
+                if rotation.finish(jobs.pop("renewed")):
+                    note(
+                        "connector.certificate.rotated",
+                        "Stored a new connector certificate. Reconnecting with it.",
+                        level=logging.INFO,
+                    )
+                    rotated = True
+                else:
+                    rotated = False
+            else:
+                rotated = False
+            del CONSOLE_RESULTS[: len(reported)]
+            # Delivered: drop exactly the reports this exchange carried.
+            for item in software["reports"]:
+                with suppress(ValueError):
+                    SOFTWARE["reports"].remove(item)
+            software_work(host, port, context, ident, jobs.pop("software", None))
+            console_work(host, port, context, ident, jobs.pop("console", None))
             if jobs.get("uninstalled"):
                 raise Uninstalled()
             if jobs.pop("uninstall", None) and not leaving:
@@ -399,13 +989,16 @@ async def channel(
                             slot = next(k for k in POLL_SLOTS if k not in pending)
                         pending[slot] = asyncio.create_task(perform(kind, jobs[kind]))
                         asyncio.get_running_loop().call_later(
-                            LIMITS[kind],
+                            limit(kind, jobs[kind]),
                             expire,
                             pending,
                             slot,
                             weakref.ref(pending[slot]),
                         )
             del jobs, message, report
+            if rotated:
+                # Jobs in hand keep running and report on the next session.
+                raise Rotated()
             await asyncio.sleep(PERIOD)
 
 
@@ -425,6 +1018,11 @@ def marker(folder, runtime):
 
 def decommission(folder, runtime):
     """Leave this install inert: mark it, and remove the pairing where the folder allows."""
+    if runtime is not None:
+        # Rotated keys live in the writable state folder: always removable.
+        connector_link.forget_identity(runtime.state)
+        with suppress(OSError):
+            (Path(runtime.state) / CONFIG_FILE).unlink(missing_ok=True)
     path = marker(folder, runtime)
     with suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -467,6 +1065,7 @@ def validate(host, cidrs):
 
 
 async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
+    folder = Path(folder)
     if marker(folder, runtime).exists():
         notify("uninstalled")
         note(
@@ -474,17 +1073,25 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             "This connector was uninstalled from Stratum. Remove it from this host.",
         )
         return await stay_down(runtime)
+    state = runtime.state if runtime is not None else None
+    STATE["path"] = state
+    # Networks the hub sent last time replace the ones from the install.
+    load_config()
     validate(host, os.getenv("MANAGEMENT_CIDRS", ""))
-    context = context_for(folder)
     pending: dict[str, asyncio.Task] = {}
     delay = 1
     intake = None
     if site_receiver is not None and site_receiver.enabled():
         intake = await site_receiver.Intake().start()
+        tune_intake(intake)
     try:
         while True:
             connected = asyncio.Event()
+            quick = False
+            # The certificate to present: a rotated one when there is one.
+            ident = connector_link.active_identity(folder, state)
             try:
+                context = context_for(ident)
                 await channel(
                     host,
                     port,
@@ -495,6 +1102,7 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     notify,
                     runtime,
                     intake,
+                    ident,
                 )
             except Uninstalled:
                 if runtime is not None:
@@ -507,14 +1115,31 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     "Uninstalled from Stratum. The pairing is revoked. Remove this connector from the host.",
                 )
                 break
+            except Rotated:
+                quick = True
             except ConnectionClosed as error:
-                notify(
-                    "rejected" if error.rcvd and error.rcvd.code == 1008 else "retrying"
-                )
+                code = error.rcvd.code if error.rcvd else None
+                if code == 1000 and connected.is_set():
+                    # Session renewal: fresh keys, same certificate, no state change.
+                    quick = True
+                elif code == 1008 and revert_identity(state, connected):
+                    quick = True
+                else:
+                    notify("rejected" if code == 1008 else "retrying")
+                    note(
+                        "connector.link.down",
+                        "Hub closed the connection. Check the pairing and service status.",
+                        code=code,
+                    )
+            except InvalidStatus as error:
+                reason, text = refusal(error)
+                notify("retrying")
                 note(
-                    "connector.link.down",
-                    "Hub closed the connection. Check the pairing and service status.",
-                    code=error.rcvd.code if error.rcvd else None,
+                    "connector.link.blocked",
+                    text,
+                    level=logging.ERROR,
+                    reason=reason,
+                    retry_seconds=delay,
                 )
             except (ssl.SSLCertVerificationError, TunnelRefused):
                 notify("certificate")
@@ -523,7 +1148,22 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                     "Hub certificate verification failed. Check DNS, clock and CA.",
                     level=logging.ERROR,
                 )
-            except (OSError, WebSocketException, ValueError, TimeoutError) as exc:
+            except PermissionError:
+                if revert_identity(state, connected):
+                    quick = True
+                else:
+                    notify("rejected")
+                    note(
+                        "connector.link.down",
+                        "The hub refused this connector. Check the pairing in Sites, Connectors.",
+                    )
+            except (
+                OSError,
+                WebSocketException,
+                ValueError,
+                TypeError,
+                TimeoutError,
+            ) as exc:
                 notify("retrying")
                 note(
                     "connector.link.down",
@@ -535,6 +1175,10 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
                 if task := pending.pop("guard", None):
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
+            if quick:
+                delay = 1
+                await asyncio.sleep(0.2 + random.random() * 0.5)
+                continue
             if connected.is_set():
                 delay = 1
             await asyncio.sleep(delay + random.random())
@@ -545,6 +1189,22 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         for task in pending.values():
             task.cancel()
         await asyncio.gather(*pending.values(), return_exceptions=True)
+
+
+def revert_identity(state, connected):
+    """A rotated certificate the hub refused before it ever worked: use the last one."""
+    if state is None or connected.is_set():
+        return False
+    try:
+        reverted = connector_link.revert_identity(state)
+    except OSError:
+        return False
+    if reverted:
+        note(
+            "connector.certificate.reverted",
+            "The hub refused the new certificate. Using the previous one.",
+        )
+    return reverted
 
 
 if __name__ == "__main__":

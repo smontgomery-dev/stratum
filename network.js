@@ -61,6 +61,7 @@ async function routingPage() {
   $('route-refresh').disabled=!device || device.until_at>now() || !device.due;
   if ($('peer-panel').open && $('peer-panel').dataset.device!==device?.id) $('peer-panel').close();
   $('route-data').hidden=$('route-metrics').hidden=!device || !s.snapshot;
+  if (!device) $('route-trust').hidden=true;
   if (!device) return message('route-message','No switches in this site. Select a different site or add a switch in Devices.');
   if (!s.snapshot) message('route-message','Loading routing tables…');
   let result,issue;
@@ -75,12 +76,43 @@ async function routingPage() {
   routeOptions('route-vrf',[...vrfs.add('default')].sort((a,b)=>a==='default'?-1:b==='default'?1:a.localeCompare(b)).map(v=>[v,v]),$('route-vrf').value);
   routeOptions('route-protocol',[['','All protocols'],...[...routingProtocols,'Connected','Local'].map(v=>[v,v])],$('route-protocol').value);
   $('route-data').hidden=$('route-metrics').hidden=false;
-  message('route-message',issue || (result?.stamp ?
+  routeTrust(device,result?.ssh);
+  message('route-message',issue || (result?.stamp && !result?.ssh ?
     (routingDemo?'Simulated routes':'Last routing poll')+' · '+date(result.stamp)+' · '+device.address :
-    result?.supported?'No current routing snapshot. Enable routing collection on the poller and request a fresh device poll.':
-    'No collection profile for this platform or release. Review the release in Devices.'));
+    !result?.supported?'No collection profile for this platform or release. Review the release in Devices.':
+    result.enabled===false?'Routing reads are turned off on this server (STRATUM_ROUTING=0).':
+    result.ssh?(result.ssh.changed?'The switch\'s SSH key changed since it was trusted. Compare it below before Stratum logs in again.':
+      'Routing is read over SSH. Confirm the switch\'s SSH key once, below.'):
+    'No routing snapshot yet. It appears after the next poll.'));
   drawRouting();
 }
+function routeTrust(device,ssh) {
+  $('route-trust').hidden=!ssh;
+  if (!ssh) return;
+  $('route-trust').dataset.device=device.id;
+  $('route-trust-reason').textContent=ssh.changed?'This switch now presents a different SSH key from the one trusted earlier.':
+    'Stratum reads routing tables over SSH and logs in only to a switch whose SSH key you have confirmed.';
+  $('route-trust-kind').textContent=ssh.algorithm+' key fingerprint';
+  $('route-trust-fingerprint').textContent=ssh.fingerprint;
+  $('route-trust-button').dataset.fingerprint=ssh.fingerprint;
+  $('route-trust-button').hidden=!admin;
+  $('route-trust-button').disabled=false;
+  $('route-trust-admin').hidden=admin;
+}
+$('route-trust-button').onclick=async()=>{
+  const button=$('route-trust-button'),uid=$('route-trust').dataset.device;
+  if (!admin || !uid) return;
+  button.disabled=true;
+  try {
+    await api('devices/'+uid+'/ssh-key',{fingerprint:button.dataset.fingerprint});
+    $('route-trust').hidden=true;
+    await sync();
+    if (activeRouter()?.id===uid) message('route-message','SSH key trusted. Routing tables appear after the next poll.');
+  } catch(error) {
+    message('route-message',error.message);
+    button.disabled=false;
+  }
+};
 $('route-refresh').onclick=async()=>{
   const d=activeRouter();
   if (!d || !admin || routingDemo) return;

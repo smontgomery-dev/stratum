@@ -87,7 +87,7 @@ The first group was found by replaying recorded or reference output through the 
 Release qualification was widened where the reference or recorded shapes match. The pattern is shared by tables, routing and backups:
 
 - NX-OS 9.3 and 10.1–10.5
-- IOS XE 16.12 and 17.3–17.18
+- IOS XE 16.12, 17.3–17.18, 26.1 and 26.2 (26.x models checked against YangModels 2611/2621 on 2026-12-19: only added leaves)
 - EOS 4.20–4.35
 - OS10 10.4–10.6
 - SONiC 2023–2025 May/November releases

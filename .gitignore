@@ -13,6 +13,7 @@ dist/stratum-site-connector.zip
 dist/Stratum-Site-Connector-x64.msi
 .env.before-move
 .env.next
+.env.tmp.*
 guard-grants.json
 dist/connector-*/
 ha-secrets/
@@ -22,3 +23,5 @@ node-b.env
 edge.env
 backups/
 .upgrade-images
+dist/stratum.run
+dist/stratum.run.sha256

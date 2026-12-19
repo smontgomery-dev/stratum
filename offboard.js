@@ -234,7 +234,39 @@ const offboardView = (() => {
     };
   }
 
+  // ---------------------------------------------------------------- quick delete
+
+  // Remove a device and its history in one step. The Delete button unlocks after a
+  // 10-second countdown so a stray click cannot remove a device.
+  function remove(d) {
+    const kind = isController(d) ? 'controller' : 'switch';
+    open('Delete '+d.name, `<p>${esc(d.name)} · ${esc(d.address)} · ${esc(platforms[d.platform]||d.platform)} · ${esc(d.site)}</p>
+      <ul class="offboard-notes"><li>The ${kind}, its poll history and its stored credentials are deleted permanently.</li>
+        <li>Nothing is changed on the device. Use Offboard instead to keep an archive or to get removal lines to paste on it.</li></ul>
+      <div class="actions"><button type="button" data-close-offboard>Cancel</button><button type="button" class="danger primary" id="delete-go" disabled></button></div>`);
+    const go = $('delete-go');
+    let left = 10;
+    const tick = () => {
+      if (!go.isConnected || !dialog().open) return clearInterval(timer);
+      go.textContent = left > 0 ? 'Delete in '+left+'s' : 'Delete '+kind;
+      go.disabled = left > 0;
+      if (left-- <= 0) clearInterval(timer);
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+    go.onclick = async () => {
+      go.disabled = true;
+      try {
+        await api('devices/'+d.id+'/offboard',{history:'delete',snmp:'keep',confirm:d.name});
+        $('detail').close();
+        open(d.name+' deleted', `<p>${esc(d.name)} is no longer in Stratum.</p>
+          <div class="actions"><button type="button" class="primary" data-close-offboard>Done</button></div>`);
+        sync();
+      } catch (err) { fail(err.message); go.disabled = false }
+    };
+  }
+
   document.addEventListener('click', e => { if (e.target.closest('[data-close-offboard]')) dialog().close() });
-  return {offboard, replace, page};
+  return {offboard, replace, remove, page};
 })();
 operationsPages.offboarded = offboardView.page;

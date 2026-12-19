@@ -1,6 +1,6 @@
 # Syslog and SNMP traps
 
-Stratum receives syslog and SNMPv3 traps from your network devices and turns them into findings: flapping ports and routing neighbors, err-disabled ports, MAC flaps, hardware and environment faults, failed sign-ins, configuration changes, restarts and unusual log volume. Open **Monitor → Syslog and traps**.
+Stratum receives syslog and SNMPv3 traps from your network devices and turns them into findings: flapping ports and routing neighbors, err-disabled ports, MAC flaps, hardware and environment faults, failed sign-ins, configuration changes, restarts and unusual log volume. Open **Monitor → Syslog and traps**. Firewalls use the same receivers; see [firewall insight](firewall.md) for traffic, DNS and DHCP from firewall syslog.
 
 ## How it flows
 

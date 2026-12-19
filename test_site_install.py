@@ -338,13 +338,16 @@ def test_setup_code_parsing(monkeypatch):
     token = "A" * 43 + "." + "f" * 64
     assert site_pairing.read_code(token) == site_pairing.Code(None, token)
     pasted = site_pairing.read_code(f"  Hub.Example.NET {token}\n")
-    assert pasted == site_pairing.Code("hub.example.net", token)
+    assert pasted == site_pairing.Code("hub.example.net", token, "tls")
+    # https:// is a hub published through Cloudflare Tunnel.
+    tunnel = site_pairing.read_code(f"https://Stratum.Example.NET/ {token}")
+    assert tunnel == site_pairing.Code("stratum.example.net", token, "tunnel")
     # The whole Linux or Windows command works too.
     command = f"... && sudo sh stratum-site.sh hub.example.net {token}"
     assert site_pairing.read_code(command).host == "hub.example.net"
-    with pytest.raises(ValueError, match="older pairing code"):
+    with pytest.raises(ValueError, match="only the one-time code"):
         site_pairing.read_code("A" * 43)
-    for bad in ("", "hello", token[:-1], "https://hub " + token):
+    for bad in ("", "hello", token[:-1], "http://hub " + token, "https:// " + token):
         with pytest.raises(ValueError):
             site_pairing.read_code(bad)
 
@@ -365,8 +368,8 @@ def test_windows_guided_setup_pairs_on_loopback(client, monkeypatch, tmp_path):
             port = server.sockets[0].getsockname()[1]
 
             class Loopback(site_pairing.InstallCode):
-                def pair(self, host, secret, folder):
-                    return super().pair(host, secret, folder, port)
+                def pair(self, host, secret, folder, transport="tls"):
+                    return super().pair(host, secret, folder, port, transport)
 
             async def probe(host, stage):
                 async with connector.outbound(
@@ -375,8 +378,9 @@ def test_windows_guided_setup_pairs_on_loopback(client, monkeypatch, tmp_path):
                     await ws.send("probe")
                     assert await ws.recv() == "ready"
 
-            def apply(host, networks, stage, code, routing):
+            def apply(host, networks, stage, code, routing, transport):
                 assert code == "" and (stage / "key.pem").is_file()
+                assert transport == "tls"
                 saved.append((host, networks, routing))
 
             # A wrong fingerprint stops before the code is used.
@@ -422,13 +426,13 @@ def test_setup_asks_for_networks_when_the_site_has_none(monkeypatch, tmp_path):
     site_pairing, site_setup = windows_modules(monkeypatch)
 
     class Empty:
-        def pair(self, host, secret, folder):
+        def pair(self, host, secret, folder, transport):
             return site_pairing.Paired("branch-1", "")
 
     saved = []
     setup = site_setup.Setup(
         Empty(),
-        apply=lambda *args: saved.append(args[1]),
+        apply=lambda *args, transport: saved.append(args[1]),
         probe=lambda *args: None,
         status=lambda: "connected",
         home=tmp_path,
@@ -440,3 +444,37 @@ def test_setup_asks_for_networks_when_the_site_has_none(monkeypatch, tmp_path):
         setup.run("hub.example.net", "x", False, "not-a-network")
     assert setup.run("hub.example.net", "x", False, "192.0.2.0/25") == "connected"
     assert saved == ["192.0.2.0/25"]
+
+
+def test_hub_aliases_share_one_certificate_and_code(client, monkeypatch):
+    """A public name for remote sites and the LAN address next to the server."""
+    import connector_pki
+    import site_install
+
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "0")
+    monkeypatch.setenv("CONNECTOR_HOST", "Hub.Example.NET")
+    monkeypatch.setenv("CONNECTOR_ALIASES", "192.0.2.10, hub.example.net,192.0.2.10")
+    assert connector_pki.aliases() == ["192.0.2.10"]
+    folder = connector_pki.hub_folder()
+    leaf = x509.load_pem_x509_certificate((folder / "cert.pem").read_bytes())
+    names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert names.get_values_for_type(x509.DNSName) == ["hub.example.net"]
+    assert [str(ip) for ip in names.get_values_for_type(x509.IPAddress)] == [
+        "192.0.2.10"
+    ]
+    # Dropping the alias issues a narrower certificate.
+    before = (folder / "key.pem").read_bytes()
+    monkeypatch.setenv("CONNECTOR_ALIASES", "")
+    connector_pki.hub_folder()
+    assert (folder / "key.pem").read_bytes() != before
+    monkeypatch.setenv("CONNECTOR_ALIASES", "192.0.2.10")
+    connector_pki.hub_folder()
+
+    (connector_pki.root() / "enrollment").write_text("hub.example.net\n")
+    install = site_install.commands("x" * 43)
+    token = f"{'x' * 43}.{connector_pki.pin()}"
+    assert install["app"] == f"hub.example.net {token}"
+    assert install["apps"] == [
+        {"host": "hub.example.net", "code": f"hub.example.net {token}"},
+        {"host": "192.0.2.10", "code": f"192.0.2.10 {token}"},
+    ]

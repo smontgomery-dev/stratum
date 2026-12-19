@@ -4,18 +4,30 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from functools import lru_cache
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import unquote
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+)
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
@@ -24,27 +36,38 @@ import alerts
 import backups
 import changeguard
 import compliance
+import config_save
 import connection_checks
 import connector_address
 import connector_updates
 import connectors
+import console_relay
 import device_pages
 import discovery_scans
+import drivers
 import events
+import firewall_logs
 import firmware
 import gateway
 import issues
+import lan_ai
 import log_destinations
 import offboard
+import package_connector
 import platforms
+import read_api
+import reboots
 import recommendations
 import routing
 import security
 import site_install
+import software_updates
 import sso
+import suspicious
 import syslog_intake
 import talkers
 import tenancy as access
+import threat_intel
 import unifi_actions
 import updates
 import vpc
@@ -60,6 +83,8 @@ def prepare_tunnel():
 
     if not connector_hub.tunnel_enabled():
         return
+    with suppress(Exception), engine.begin() as c:
+        connector_hub.connector_updates.remember(c)  # name releases by Stratum version
     try:
         folder = connector_hub.connector_pki.hub_folder()
         connector_hub.record_certificate(folder)
@@ -94,7 +119,7 @@ app = FastAPI(
 )
 ASSETS = Path(__file__).resolve().parent
 SAFE_METHODS = ("GET", "HEAD")
-SAML_ACS = "/auth/saml/duo/acs"
+SAML_ACS = re.compile(r"^/auth/saml/[a-z0-9][a-z0-9-]{1,31}/acs$")
 
 
 @app.middleware("http")
@@ -102,12 +127,12 @@ async def protect(request: Request, call_next):
     # Every state change needs the console's custom header (a cross-site form or
     # fetch cannot send it without a CORS preflight, which is never granted) and
     # must not come from another origin.
-    # The one exception is Duo's SAML response, which the identity provider's
+    # The one exception is a SAML response (Duo, Microsoft and so on), which the identity provider's
     # page posts from its own origin. It carries a signed assertion bound to a
     # sign-in this browser started (sso.py) and changes nothing by itself.
     if (
         request.method not in SAFE_METHODS
-        and request.url.path != SAML_ACS
+        and not SAML_ACS.match(request.url.path)
         and (request.headers.get("x-stratum") != "1" or security.cross_site(request))
     ):
         return Response(status_code=403)
@@ -228,6 +253,21 @@ def issues_script():
     return FileResponse(ASSETS / "issues.js", media_type="application/javascript")
 
 
+@app.get("/cves.js", include_in_schema=False)
+def cves_script():
+    return FileResponse(ASSETS / "cves.js", media_type="application/javascript")
+
+
+@app.get("/suspicious.js", include_in_schema=False)
+def suspicious_script():
+    return FileResponse(ASSETS / "suspicious.js", media_type="application/javascript")
+
+
+@app.get("/cves.png", include_in_schema=False)
+def cves_icon():
+    return FileResponse(ASSETS / "cves.png", media_type="image/png")
+
+
 @app.get("/recommendations.js", include_in_schema=False)
 def recommendations_script():
     return FileResponse(
@@ -255,9 +295,19 @@ def discovery_script():
     return FileResponse(ASSETS / "discovery.js", media_type="application/javascript")
 
 
-@app.get("/clients.js", include_in_schema=False)
-def clients_script():
-    return FileResponse(ASSETS / "clients.js", media_type="application/javascript")
+@app.get("/siteclients.js", include_in_schema=False)
+def site_clients_script():
+    return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/schedules.js", include_in_schema=False)
+def schedules_script():
+    return FileResponse(ASSETS / "schedules.js", media_type="application/javascript")
+
+
+@app.get("/vlans.js", include_in_schema=False)
+def site_vlans_script():
+    return FileResponse(ASSETS / "vlans.js", media_type="application/javascript")
 
 
 @app.get("/operations.js", include_in_schema=False)
@@ -275,6 +325,11 @@ def syslog_script():
     return FileResponse(ASSETS / "syslog.js", media_type="application/javascript")
 
 
+@app.get("/firewall.js", include_in_schema=False)
+def firewall_script():
+    return FileResponse(ASSETS / "firewall.js", media_type="application/javascript")
+
+
 @app.get("/offboard.js", include_in_schema=False)
 def offboard_script():
     return FileResponse(ASSETS / "offboard.js", media_type="application/javascript")
@@ -290,9 +345,24 @@ def workflow_styles():
     return FileResponse(ASSETS / "workflows.css", media_type="text/css")
 
 
+@app.get("/local_ai.js", include_in_schema=False)
+def local_ai_script():
+    return FileResponse(ASSETS / "local_ai.js", media_type="application/javascript")
+
+
+@app.get("/local_ai.css", include_in_schema=False)
+def local_ai_style():
+    return FileResponse(ASSETS / "local_ai.css", media_type="text/css")
+
+
 @app.get("/settings.js", include_in_schema=False)
 def settings_script():
     return FileResponse(ASSETS / "settings.js", media_type="application/javascript")
+
+
+@app.get("/signin_setup.js", include_in_schema=False)
+def signin_setup_script():
+    return FileResponse(ASSETS / "signin_setup.js", media_type="application/javascript")
 
 
 @app.get("/sso.js", include_in_schema=False)
@@ -334,6 +404,13 @@ def access_point_script():
 @app.get("/visuals.js", include_in_schema=False)
 def visuals():
     return FileResponse(ASSETS / "visuals.js", media_type="application/javascript")
+
+
+@app.get("/switch_models.js", include_in_schema=False)
+def switch_models():
+    return FileResponse(
+        ASSETS / "switch_models.js", media_type="application/javascript"
+    )
 
 
 @app.get("/style.css", include_in_schema=False)
@@ -687,6 +764,11 @@ def account(holder: AccountHolder):
             .one()
         )
         required = mfa_required(c, holder["name"])
+        method = (
+            sso.connection(sso.read(c)[0], row["sso_provider"])
+            if row["sso_provider"]
+            else None
+        )
     return {
         "name": holder["name"],
         "mfa": bool(row["mfa_secret"]),
@@ -698,6 +780,7 @@ def account(holder: AccountHolder):
         "idle_minutes": security.idle_seconds() // 60,
         # Accounts from single sign-on have no Stratum password or authenticator.
         "sso": row["sso_provider"],
+        "sso_label": (method or {}).get("label", "single sign-on"),
     }
 
 
@@ -905,7 +988,7 @@ def inventory(request: Request, user: ScopedUser):
         sites = (
             run(
                 c,
-                """SELECT name,location,networks,tags,
+                """SELECT name,location,networks,tags,timezone,
               EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=sites.tenant AND r.site=sites.name) AS remote,
               (SELECT COUNT(*) FROM site_connectors a WHERE a.tenant=sites.tenant AND a.site=sites.name
                   AND a.session_id IS NOT NULL AND a.revoked IS NULL AND a.last_seen>:cut) AS connected
@@ -945,12 +1028,17 @@ def inventory(request: Request, user: ScopedUser):
         "sites": [
             dict(s)
             if user["role"] == "admin" and s in current
-            else {"name": s.name, "location": s.location, "tags": s.tags}
+            else {
+                "name": s.name,
+                "location": s.location,
+                "tags": s.tags,
+                "timezone": s.timezone,
+            }
             for s in sites
         ],
         "networks": org_nets if user["role"] == "admin" and not user["scope"] else "",
         "enrollment_enabled": bool(
-            os.getenv("MANAGEMENT_CIDRS", "").strip()
+            drivers.server_networks()
             and (
                 user["platform_admin"]
                 or (org_nets and (not user["scope"] or current[0].networks))
@@ -1035,12 +1123,15 @@ def route_view(uid: str, user: ScopedUser):
             .mappings()
             .first()
         )
+        ssh = routing_ssh(c, uid, sample) if profile else None
         if not row or row["stamp"] != sample.get("stamp") or not profile:
             return {
                 "stamp": None,
                 "tables": {},
                 "previous": {},
                 "supported": bool(profile),
+                "enabled": routing.enabled(),
+                "ssh": ssh,
             }
         if now() > (target["due"] or row["stamp"] + 120) + 60:
             raise HTTPException(409, "Routing data is stale. Request a fresh poll.")
@@ -1050,15 +1141,190 @@ def route_view(uid: str, user: ScopedUser):
             "previous": json.loads(row["previous_view"] or "{}"),
             "previous_stamp": row["previous_stamp"],
             "supported": True,
+            "enabled": routing.enabled(),
+            "ssh": ssh,
         }
+
+
+def routing_ssh(c, uid, sample):
+    """The SSH host key waiting for confirmation before routing reads, or None.
+
+    ``changed`` is true when a different key was confirmed earlier.
+    """
+    offered = drivers.ssh_key_line(sample.get("ssh_key"))
+    if not offered:
+        return None
+    try:
+        fingerprint = drivers.ssh_fingerprint(offered)
+    except (ValueError, drivers.asyncssh.KeyImportError):
+        return None
+    return {
+        "fingerprint": fingerprint,
+        "algorithm": offered.split()[0],
+        "changed": bool(routing.host_key(c, uid)),
+    }
+
+
+class SshKeyTrust(BaseModel):
+    fingerprint: str = Field(max_length=120)
+
+
+@app.post("/devices/{uid}/ssh-key")
+def trust_ssh_key(uid: str, data: SshKeyTrust, user: ScopedUser):
+    """Trust the SSH host key the latest poll was offered, for routing reads, then poll."""
+    access.require_admin(user)
+    with engine.begin() as c:
+        row = (
+            run(
+                c,
+                """SELECT site,latest FROM devices WHERE id=:i
+                AND parent IS NULL AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+        if not row:
+            raise HTTPException(404, "Device not found")
+        offered = drivers.ssh_key_line(json.loads(row["latest"] or "{}").get("ssh_key"))
+        if not offered or drivers.ssh_fingerprint(offered) != data.fingerprint:
+            raise HTTPException(
+                409,
+                "The switch now presents a different SSH key. Poll again and compare.",
+            )
+        run(c, "UPDATE devices SET ssh_key=:k,due=0 WHERE id=:i", k=offered, i=uid)
+        audit(c, user, "trust SSH key", uid, row["site"])
+    return {"fingerprint": data.fingerprint}
 
 
 @app.get("/devices/{uid}/access")
 def console_access(uid: str, user: ScopedUser):
     access.require_admin(user)
     with engine.connect() as c:
-        entry = gateway.grant(user, gateway.device(c, user, uid))
-        return {"access": entry["access"] if entry else None}
+        row = gateway.device(c, user, uid)
+        entry = gateway.grant(user, row, c)
+        configured = bool(
+            run(c, "SELECT 1 FROM console_access WHERE device=:i", i=uid).first()
+        )
+        return {
+            "access": entry["access"] if entry else None,
+            # Why the device page cannot set up a console for this device, or None.
+            "setup": gateway.unavailable(row),
+            "configured": configured,
+            "monitoring_login": row["platform"] != "unifi-device",
+        }
+
+
+async def console_host_key(user, uid):
+    """The switch's SSH host key: (row, known_hosts line, fingerprint, algorithm).
+
+    Read directly, or by the site's connector when a connector polls the switch.
+    """
+    with engine.connect() as c:
+        row = gateway.device(c, user, uid)
+    reason = gateway.unavailable(row)
+    if reason:
+        raise HTTPException(409, reason)
+    unreadable = "Could not read the switch's SSH key. Check that SSH is enabled."
+    if gateway.remote(row):
+        with engine.begin() as c:
+            rid, _ = console_relay.request(
+                c, user["tenant"], row["site"], "key", {"address": row["address"]}
+            )
+        answer = await console_relay.wait_result(rid)
+        if not answer:
+            raise HTTPException(
+                504,
+                "The site connector did not answer. Check that it is connected and up to date.",
+            )
+        try:
+            host, kind, blob = answer["key"].split()
+            if host != row["address"]:
+                raise ValueError()
+            key = gateway.asyncssh.import_public_key(f"{kind} {blob}")
+        except (
+            KeyError,
+            ValueError,
+            TypeError,
+            AttributeError,
+            gateway.asyncssh.KeyImportError,
+        ):
+            raise HTTPException(502, unreadable) from None
+    else:
+        try:
+            key = await gateway.host_key(row["address"])
+        except (OSError, TimeoutError, gateway.asyncssh.Error):
+            raise HTTPException(502, unreadable) from None
+    return (
+        row,
+        gateway.known_hosts_line(row["address"], key),
+        key.get_fingerprint("sha256"),
+        key.get_algorithm(),
+    )
+
+
+@app.post("/devices/{uid}/console-setup/key")
+async def console_setup_key(uid: str, user: ScopedUser):
+    """Read the device's SSH host key (no login) for the administrator to confirm."""
+    access.require_admin(user)
+    _, _, fingerprint, algorithm = await console_host_key(user, uid)
+    return {"fingerprint": fingerprint, "algorithm": algorithm}
+
+
+class ConsoleSetup(BaseModel):
+    fingerprint: str = Field(max_length=120)
+    access: Literal["observe", "configure"] = "configure"
+    # Empty: use the monitoring account for SSH as well.
+    username: str = Field(default="", max_length=100)
+    password: SecretStr = Field(default=SecretStr(""), max_length=512)
+
+
+@app.post("/devices/{uid}/console-setup")
+async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
+    """Trust the confirmed SSH host key and store the console login."""
+    access.require_admin(user)
+    row, line, fingerprint, _ = await console_host_key(user, uid)
+    if fingerprint != data.fingerprint:
+        raise HTTPException(
+            409, "The switch now presents a different SSH key. Read it again."
+        )
+    username, password = data.username.strip(), data.password.get_secret_value()
+    if bool(username) != bool(password):
+        raise HTTPException(422, "Enter both the SSH username and password.")
+    if not username and row["platform"] == "unifi-device":
+        raise HTTPException(422, "Enter the device's SSH login.")
+    secret = (
+        vault().encrypt(json.dumps([username, password]).encode()).decode()
+        if username
+        else None
+    )
+    with engine.begin() as c:
+        gateway.device(c, user, uid)
+        run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
+        run(
+            c,
+            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp)
+            VALUES(:i,:k,:s,:a,:actor,:t)""",
+            i=uid,
+            k=line,
+            s=secret,
+            a=data.access,
+            actor=user["name"],
+            t=now(),
+        )
+        audit(c, user, "console access set " + data.access, uid, row["site"])
+    return {"access": data.access}
+
+
+@app.post("/devices/{uid}/console-setup/remove")
+def console_remove(uid: str, user: ScopedUser):
+    access.require_admin(user)
+    with engine.begin() as c:
+        row = gateway.device(c, user, uid)
+        run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
+        audit(c, user, "console access removed", uid, row["site"])
+    return True
 
 
 class ConsoleAccess(BaseModel):
@@ -1099,6 +1365,27 @@ class TunnelLink:
 
     async def close(self, code=1000, reason=""):
         await self.ws.close(code, reason)
+
+
+# Connector console streams that arrive through the tunnel are relayed in this process.
+console_relay.LOCAL = True
+
+
+@app.websocket("/stratum/console-relay/{rid}")
+async def console_relay_from_hub(ws: WebSocket, rid: str):
+    """A direct hub forwards a site connector's console stream here (console_relay.py)."""
+    token = ws.headers.get("x-stratum-relay", "")
+    try:
+        with engine.begin() as c:
+            console_relay.verify(c, rid, token)
+    except PermissionError:
+        await ws.close(1008)
+        return
+    await ws.accept()
+    try:
+        await console_relay.arrive(rid, TunnelLink(ws))
+    except PermissionError:
+        await ws.close(1008)
 
 
 @app.websocket("/stratum/connector/v1")
@@ -1262,6 +1549,50 @@ def enroll(data: Device, user: ScopedUser):
     return {"id": uid}
 
 
+class CertificateTrust(BaseModel):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@app.post("/devices/{uid}/certificate")
+def trust_certificate(uid: str, data: CertificateTrust, user: ScopedUser):
+    """Pin the self-signed certificate the latest poll reported, then poll again."""
+    access.require_admin(user)
+    with engine.begin() as c:
+        row = (
+            run(
+                c,
+                """SELECT site,platform,secret,latest FROM devices WHERE id=:i
+                AND parent IS NULL AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+        if not row:
+            raise HTTPException(404, "Device not found")
+        if row["platform"] not in drivers.PINNABLE:
+            raise HTTPException(422, "This platform does not use certificate pins")
+        if json.loads(row["latest"] or "{}").get("fingerprint") != data.fingerprint:
+            raise HTTPException(
+                409,
+                "The device now reports a different certificate. Poll again and compare.",
+            )
+        username, password = json.loads(vault().decrypt(row["secret"].encode()))
+        secret = (
+            vault()
+            .encrypt(
+                json.dumps(
+                    [drivers.with_pin(username, data.fingerprint), password]
+                ).encode()
+            )
+            .decode()
+        )
+        run(c, "UPDATE devices SET secret=:k,due=0 WHERE id=:i", k=secret, i=uid)
+        audit(c, user, "trust certificate", uid, row["site"])
+    return {"fingerprint": data.fingerprint}
+
+
 @app.post("/devices/{uid}/refresh")
 def refresh(uid: str, user: ScopedUser):
     access.require_admin(user)
@@ -1420,6 +1751,36 @@ def recommendation_criteria(user: ScopedUser):
     return recommendations.criteria()
 
 
+@app.get("/settings/local-ai")
+def local_ai_settings(user: ScopedUser):
+    return lan_ai.settings(user)
+
+
+@app.post("/settings/local-ai/discover")
+def local_ai_discover(data: lan_ai.Server, user: ScopedUser):
+    return lan_ai.probe(user, data, discover=True)
+
+
+@app.post("/settings/local-ai/test")
+def local_ai_test(data: lan_ai.Server, user: ScopedUser):
+    return lan_ai.probe(user, data)
+
+
+@app.post("/settings/local-ai/save")
+def local_ai_save(data: lan_ai.Server, user: ScopedUser):
+    return lan_ai.save(user, data)
+
+
+@app.post("/settings/local-ai/pause")
+def local_ai_pause(data: lan_ai.Pause, user: ScopedUser):
+    return lan_ai.manage(user, data)
+
+
+@app.post("/settings/local-ai/remove")
+def local_ai_remove(data: lan_ai.Input, user: ScopedUser):
+    return lan_ai.manage(user, data)
+
+
 @app.get("/recommendations/ai")
 def ai_settings(user: ScopedUser):
     return ai_review.view(user)
@@ -1446,8 +1807,8 @@ def ai_site(data: ai_review.SiteSettings, user: ScopedUser):
 
 
 @app.get("/recommendations/ai/preview")
-def ai_preview(site: str, user: ScopedUser):
-    return ai_review.preview(user, site)
+def ai_preview(site: str, user: ScopedUser, task: ai_review.Task = "review"):
+    return ai_review.preview(user, site, task)
 
 
 @app.post("/recommendations/ai/reviews", status_code=202)
@@ -1463,6 +1824,47 @@ def ai_review_list(user: ScopedUser, site: str = ""):
 @app.get("/recommendations/ai/reviews/{uid}")
 def ai_review_read(uid: str, user: ScopedUser):
     return ai_review.report(user, uid)
+
+
+@app.get("/suspicious")
+def suspicious_clients(user: ScopedUser, site: str = ""):
+    """Access ports and wired clients that behave oddly (Security › Suspicious clients)."""
+    return suspicious.evaluate(user, site)
+
+
+@app.post("/suspicious/expected")
+def suspicious_expected(data: suspicious.Expected, user: ScopedUser):
+    return suspicious.mark_expected(user, data)
+
+
+@app.post("/suspicious/expected/reset")
+def suspicious_watch_again(data: suspicious.Reset, user: ScopedUser):
+    return suspicious.reset_expected(user, data)
+
+
+@app.post("/suspicious/ai", status_code=202)
+def suspicious_ai_review(data: ai_review.Run, user: ScopedUser):
+    return ai_review.start(user, data, kind="clients")
+
+
+@app.get("/suspicious/ai")
+def suspicious_ai_reviews(user: ScopedUser, site: str = ""):
+    view = ai_review.view(user)
+    central = view["central"]
+    conn = view["connection"] or (
+        central if central and central["enabled"] and central["revision"] else None
+    )
+    return {
+        "connected": bool(conn),
+        "model": (conn or {}).get("model"),
+        "sites": {s["site"]: s["enabled"] for s in view["sites"]},
+        "reports": ai_review.reports(user, site, kind="clients")["reports"],
+    }
+
+
+@app.get("/suspicious/ai/preview")
+def suspicious_ai_preview(site: str, user: ScopedUser):
+    return ai_review.preview(user, site, kind="clients")
 
 
 @app.get("/wireless/ssids")
@@ -1682,7 +2084,87 @@ def save_site(data: Site, user: ScopedUser, original: str | None = None):
 
 @app.get("/connectors")
 def list_connectors(site: str, user: ScopedUser):
-    return connectors.status(user, site)
+    result = connectors.status(user, site)
+    return {**result, "setup": connector_setup(user)}
+
+
+def connector_hub_heartbeat():
+    return 30  # connector_hub.HEARTBEAT_SECONDS, without importing the hub here
+
+
+def connector_setup(user):
+    """What pairing a site still needs, so the console can say how to finish."""
+    with engine.connect() as c:
+        org = run(
+            c, "SELECT networks FROM organizations WHERE id=:t", t=user["tenant"]
+        ).scalar_one_or_none()
+        beat = run(c, "SELECT updated FROM hub_status WHERE name='hub'").scalar()
+    alive = bool(beat) and now() - beat < 3 * connector_hub_heartbeat()
+    if site_install.tunnel():
+        # Sites reach the API through the tunnel; there is no separate hub.
+        hub = "ready" if site_install.enabled() else "starting"
+    elif not os.getenv("CONNECTOR_HOST", "").strip():
+        hub = "off"
+    elif not alive:
+        hub = "down"
+    elif site_install.enabled():
+        hub = "ready"
+    else:
+        # Running with operator certificates: codes work, one-line installs do not.
+        hub = "manual"
+    return {
+        "server_networks": drivers.server_networks(),
+        "organization_networks": org or "",
+        "hub": hub,
+    }
+
+
+# Site-independent artifacts. Never include a pairing code, hub key or site profile.
+WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
+DOCKER_CONNECTOR = "stratum-site-connector.zip"
+
+
+@lru_cache(maxsize=1)
+def connector_zip() -> bytes:
+    return package_connector.bundle()
+
+
+@lru_cache(maxsize=1)
+def windows_checksum():
+    with (ASSETS / WINDOWS_CONNECTOR).open("rb") as installer:
+        return hashlib.file_digest(installer, "sha256").hexdigest()
+
+
+@app.get("/connectors/downloads")
+def connector_downloads(user: ScopedUser):
+    access.require_admin(user, platform=True)
+    tunnel = site_install.tunnel()
+    installer = ASSETS / WINDOWS_CONNECTOR
+    return {
+        "tunnel": tunnel,
+        "windows": windows_checksum() if installer.is_file() else None,
+        "docker": hashlib.sha256(connector_zip()).hexdigest(),
+    }
+
+
+@app.get("/connectors/download/{filename}")
+def download_connector(filename: str, user: ScopedUser):
+    access.require_admin(user, platform=True)
+    if filename == WINDOWS_CONNECTOR:
+        path = ASSETS / WINDOWS_CONNECTOR
+        if path.is_file():
+            return FileResponse(
+                path, filename=WINDOWS_CONNECTOR, media_type="application/octet-stream"
+            )
+    if filename == DOCKER_CONNECTOR:
+        return Response(
+            connector_zip(),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'
+            },
+        )
+    raise HTTPException(404, "Connector package unavailable.")
 
 
 @app.post("/connectors")
@@ -1751,6 +2233,12 @@ def patch_site_connectors(data: connector_updates.Patch, user: ScopedUser):
 @app.post("/connectors/{uid}/update")
 def request_connector_update(uid: str, user: ScopedUser):
     return connector_updates.request(user, uid)
+
+
+@app.post("/connectors/{uid}/rotate")
+def request_connector_rotation(uid: str, user: ScopedUser):
+    """Swap this connector's key and certificate at its next check-in."""
+    return connectors.request_rotation(user, uid)
 
 
 @app.post("/connectors/local")
@@ -2003,6 +2491,16 @@ def schedule_versions(uid: str, data: backups.Schedule, user: ScopedUser):
     return backups.schedule(user, uid, data)
 
 
+@app.get("/devices/{uid}/save-config")
+def save_config_status(uid: str, user: ScopedUser):
+    return config_save.status(user, uid)
+
+
+@app.post("/devices/{uid}/save-config")
+def save_config(uid: str, user: ScopedUser):
+    return config_save.request(user, uid)
+
+
 @app.get("/devices/{uid}/backups/{vid}/acls")
 def backup_acls(uid: str, vid: str, user: ScopedUser):
     return backups.access_lists(user, uid, vid)
@@ -2028,6 +2526,87 @@ def change_alerts(data: alerts.Rule, user: ScopedUser):
     return alerts.save(user, data)
 
 
+@app.get("/timezones")
+def timezones(user: ScopedUser):
+    return reboots.zone_list()
+
+
+@app.post("/sites/{site}/timezone")
+def site_timezone(site: str, data: reboots.TimeZone, user: ScopedUser):
+    return reboots.set_zone(user, site, data)
+
+
+@app.get("/devices/{uid}/restart")
+def restart_status(uid: str, user: ScopedUser):
+    return reboots.status(user, uid)
+
+
+@app.post("/devices/{uid}/restart")
+def restart_schedule(uid: str, data: reboots.Schedule, user: ScopedUser):
+    return reboots.schedule(user, uid, data)
+
+
+@app.post("/devices/{uid}/clock")
+def clock_check(uid: str, user: ScopedUser):
+    return reboots.request_clock(user, uid)
+
+
+@app.post("/restarts/{sid}/cancel")
+def restart_cancel(sid: str, user: ScopedUser):
+    return reboots.cancel(user, sid)
+
+
+@app.get("/restarts")
+def restart_list(user: ScopedUser, site: str = ""):
+    return reboots.site_view(user, site)
+
+
+@app.get("/software/images")
+def software_images(user: ScopedUser):
+    return software_updates.images(user)
+
+
+@app.post("/software/uploads")
+def software_upload(data: software_updates.Upload, user: ScopedUser):
+    return software_updates.begin_upload(user, data)
+
+
+@app.put("/software/uploads/{uid}")
+async def software_chunk(uid: str, offset: int, request: Request, user: ScopedUser):
+    return await software_updates.receive_chunk(user, uid, offset, request)
+
+
+@app.post("/software/uploads/{uid}/finish")
+async def software_finish(uid: str, data: software_updates.Finish, user: ScopedUser):
+    # Hashing a large image takes seconds; keep it off the event loop.
+    return await asyncio.to_thread(software_updates.finish_upload, user, uid, data)
+
+
+@app.post("/software/images/{iid}/delete")
+def software_delete(iid: str, user: ScopedUser):
+    return software_updates.delete_image(user, iid)
+
+
+@app.get("/devices/{uid}/software")
+def software_status(uid: str, user: ScopedUser):
+    return software_updates.status(user, uid)
+
+
+@app.post("/devices/{uid}/software")
+def software_schedule(uid: str, data: software_updates.Plan, user: ScopedUser):
+    return software_updates.schedule(user, uid, data)
+
+
+@app.post("/software/jobs/{jid}/cancel")
+def software_cancel(jid: str, user: ScopedUser):
+    return software_updates.cancel(user, jid)
+
+
+@app.get("/software/jobs")
+def software_jobs(user: ScopedUser, site: str = ""):
+    return software_updates.site_view(user, site)
+
+
 @app.get("/firmware")
 def firmware_view(user: ScopedUser):
     return firmware.inventory(user)
@@ -2036,6 +2615,22 @@ def firmware_view(user: ScopedUser):
 @app.post("/firmware")
 def firmware_target(data: firmware.Target, user: ScopedUser):
     return firmware.set_target(user, data)
+
+
+@app.get("/cves")
+def cve_exposure(user: ScopedUser, site: str = ""):
+    """Switch releases matched against NVD, CISA KEV and EPSS, with patching plans."""
+    return threat_intel.report(user, site)
+
+
+@app.post("/cves/refresh")
+def cve_refresh(user: ScopedUser):
+    return threat_intel.request_refresh(user)
+
+
+@app.post("/cves/settings")
+def cve_settings(data: threat_intel.Settings, user: ScopedUser):
+    return threat_intel.save_settings(user, data)
 
 
 @app.get("/compliance")
@@ -2106,6 +2701,36 @@ def syslog_summary(user: ScopedUser, site: str = "", hours: int = 24):
 @app.get("/syslog/status")
 def syslog_status(user: ScopedUser):
     return syslog_intake.status(user)
+
+
+# ------------------------------------------------------------ firewall syslog
+
+
+@app.get("/firewalls")
+def firewall_list(user: ScopedUser, site: str = ""):
+    return firewall_logs.listing(user, site)
+
+
+@app.post("/firewalls")
+def firewall_add(data: firewall_logs.Firewall, user: ScopedUser):
+    return firewall_logs.add(user, data)
+
+
+@app.post("/firewalls/{uid}/remove")
+def firewall_remove(uid: str, user: ScopedUser):
+    return firewall_logs.remove(user, uid)
+
+
+@app.get("/firewalls/summary")
+def firewall_summary(
+    user: ScopedUser, site: str = "", hours: int = 24, firewall: str = ""
+):
+    return firewall_logs.summary(user, site=site, hours=hours, firewall=firewall)
+
+
+@app.get("/firewalls/leases")
+def firewall_leases(user: ScopedUser, site: str = ""):
+    return firewall_logs.leases(user, site)
 
 
 @app.post("/syslog/snmp")
@@ -2190,7 +2815,7 @@ def _continue(request, handle):
 
 
 @app.get("/auth/sso/{provider}/start", include_in_schema=False)
-def sso_start(provider: Literal["duo", "entra"], request: Request):
+def sso_start(provider: str, request: Request):
     if security.throttle(security.client_ip(request)):
         return _sso_page(
             request, "Too many attempts", "Wait a minute, then try again.", 429
@@ -2199,31 +2824,27 @@ def sso_start(provider: Literal["duo", "entra"], request: Request):
         with engine.begin() as c:
             if provider not in {p["id"] for p in sso.enabled(c)}:
                 raise sso.SignInError("This sign-in option is turned off.")
-            target, browser = (
-                sso.duo_start(c, request)
-                if provider == "duo"
-                else sso.entra_start(c, request)
-            )
+            target, browser = sso.start(c, request, provider)
     except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return _sso_failed(request, provider, _reason(exc))
+        return _sso_failed(request, provider[:32], _reason(exc))
     response = Response(status_code=302, headers={"Location": target})
     cookie(response, sso.COOKIE, browser, sso.FLOW_SECONDS)
     return response
 
 
-@app.get("/auth/oidc/entra/callback", include_in_schema=False)
-def entra_callback(request: Request):
+@app.get("/auth/oidc/{provider}/callback", include_in_schema=False)
+def oidc_callback(provider: str, request: Request):
     params = dict(request.query_params)
     try:
         with engine.begin() as c:
-            handle = sso.entra_callback(c, request, params)
+            handle = sso.oidc_callback(c, request, provider, params)
     except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return _sso_failed(request, "entra", _reason(exc))
+        return _sso_failed(request, provider[:32], _reason(exc))
     return _continue(request, handle)
 
 
-@app.post(SAML_ACS, include_in_schema=False)
-async def duo_acs(request: Request):
+@app.post("/auth/saml/{provider}/acs", include_in_schema=False)
+async def saml_acs(provider: str, request: Request):
     from urllib.parse import parse_qs
 
     body = await request.body()
@@ -2235,18 +2856,25 @@ async def duo_acs(request: Request):
 
     def check():
         with engine.begin() as c:
-            return sso.duo_callback(c, request, form)
+            return sso.saml_callback(c, request, provider, form)
 
     try:
         handle = await asyncio.to_thread(check)
     except sso.SignInError as exc:
-        return _sso_failed(request, "duo", exc)
+        return _sso_failed(request, provider[:32], exc)
     return _continue(request, handle)
 
 
-@app.get("/auth/saml/duo/metadata", include_in_schema=False)
-def duo_metadata(request: Request):
-    return Response(sso.sp_metadata(request), media_type="application/samlmetadata+xml")
+@app.get("/auth/saml/{provider}/metadata", include_in_schema=False)
+def saml_metadata(provider: str, request: Request):
+    with engine.connect() as c:
+        item = sso.connection(sso.read(c)[0], provider)
+    if not item or item["protocol"] != "saml":
+        raise HTTPException(404)
+    return Response(
+        sso.sp_metadata(request, provider),
+        media_type="application/samlmetadata+xml",
+    )
 
 
 @app.get("/auth/sso/finish", include_in_schema=False)
@@ -2276,6 +2904,16 @@ def sso_finish(request: Request, flow: str = ""):
     return response
 
 
+@app.get("/settings/device-writes")
+def device_writes(user: ScopedUser):
+    return config_save.setting(user)
+
+
+@app.post("/settings/device-writes")
+def save_device_writes(data: config_save.Setting, user: ScopedUser):
+    return config_save.save_setting(user, data)
+
+
 @app.get("/settings/authentication")
 def sso_settings(user: ScopedUser, request: Request):
     require_admin(user, platform=True)
@@ -2290,37 +2928,12 @@ def save_sso_settings(data: sso.Settings, user: ScopedUser, request: Request):
 
 
 @app.post("/settings/authentication/test/{provider}")
-def test_sso(provider: Literal["duo", "entra"], user: ScopedUser, request: Request):
-    """Check what can be checked without a person signing in."""
+def test_sso(provider: str, user: ScopedUser, request: Request):
+    """Check what can be checked without a person signing in. A SAML method with
+    a metadata URL reads it again and keeps the certificate current."""
     require_admin(user, platform=True)
-    with engine.connect() as c:
-        config, secret, _ = sso.read(c)
-    item = config[provider]
-    ok, missing = sso.ready(provider, item, secret)
-    if not ok:
-        return {"ok": False, "detail": missing}
-    if provider == "duo":
-        info = sso.certificate_info(item["certificate"])
-        days = (info["expires"] - now()) // 86400
-        if days < 0:
-            return {
-                "ok": False,
-                "detail": "Duo's certificate has expired. Paste the new one.",
-            }
-        return {
-            "ok": True,
-            "detail": f"Certificate valid for {days} more days. Use Sign in with "
-            f"{item['label']} in a private window to finish the test.",
-        }
-    try:
-        sso.discovery(item["tenant_id"])
-    except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return {"ok": False, "detail": str(_reason(exc))}
-    return {
-        "ok": True,
-        "detail": "Microsoft recognized the tenant. Use Sign in with "
-        f"{item['label']} in a private window to finish the test.",
-    }
+    with engine.begin() as c:
+        return sso.check(c, provider, user["name"])
 
 
 def _reason(exc):
@@ -2330,3 +2943,204 @@ def _reason(exc):
         "Stratum could not reach the identity provider. Check outbound HTTPS from the "
         "server, then try again."
     )
+
+
+# ------------------------------------------------- read-only API v1 (read_api.py)
+# Other applications read Stratum here with Authorization: Bearer <token>. Only
+# GET routes live under /api/v1, and the protect middleware refuses every other
+# method without the console's header, so a token can never change anything.
+bearer = HTTPBearer(auto_error=False, description="API token from Settings › API access")
+v1 = APIRouter(prefix="/api/v1", tags=["v1"])
+
+
+def reader(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+):
+    if credentials is None:
+        # The console's own session works too, in the selected organization.
+        return active(request, who(request))
+    user = read_api.authenticate(credentials.credentials.strip())
+    if user:
+        return user
+    ip = security.client_ip(request)
+    events.emit("auth.token.rejected", ip=ip)
+    if security.throttle(ip):
+        raise HTTPException(429, "Too many attempts", headers={"Retry-After": "60"})
+    raise HTTPException(
+        401,
+        "API token invalid, expired or revoked",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+Reader = Annotated[dict, Depends(reader)]
+
+
+def _site_filter(user, site):
+    if site and user["scope"] and site != user["scope"]:
+        raise HTTPException(404, "Site unavailable")
+    if site and user.get("sites") is not None and site not in user["sites"]:
+        raise HTTPException(404, "Site unavailable")
+    return site or ""
+
+
+@v1.get("/summary", response_model=read_api.Summary)
+def v1_summary(user: Reader, site: str | None = None):
+    """Every device in the token's scope, with status and stale computed by Stratum."""
+    site = _site_filter(user, site)
+    with engine.connect() as c:
+        t, items = read_api.devices(c, user["tenant"], user["scope"], site)
+    return {
+        "generated": t,
+        "organization": user["tenant"],
+        "site": site or user["scope"] or None,
+        "stale_after_seconds": read_api.STALE_GRACE,
+        "totals": read_api.totals(items),
+        "devices": items,
+    }
+
+
+@v1.get("/sites", response_model=read_api.Sites)
+def v1_sites(user: Reader):
+    with engine.connect() as c:
+        rows = (
+            run(
+                c,
+                """SELECT name,location,tags FROM sites
+                WHERE tenant=:tenant AND (:scope='' OR name=:scope) ORDER BY name""",
+                **scope(user),
+            )
+            .mappings()
+            .all()
+        )
+        _, items = read_api.devices(c, user["tenant"], user["scope"])
+    if user.get("sites") is not None:
+        rows = [r for r in rows if r["name"] in user["sites"]]
+    return {
+        "organization": user["tenant"],
+        "sites": [
+            dict(
+                r,
+                location=r["location"] or None,
+                tags=r["tags"] or None,
+                totals=read_api.totals([d for d in items if d["site"] == r["name"]]),
+            )
+            for r in rows
+        ],
+    }
+
+
+@v1.get("/devices/{uid}", response_model=read_api.DeviceDetail)
+def v1_device(uid: str, user: Reader):
+    with engine.connect() as c:
+        row = (
+            run(
+                c,
+                """SELECT id,name,site,platform,due,latest FROM devices
+                WHERE id=:i AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+    if not row or (user.get("sites") is not None and row["site"] not in user["sites"]):
+        raise HTTPException(404, "Device unavailable")
+    latest = read_api._latest(row["latest"])
+
+    def text(value):
+        return None if value in (None, "") else str(value)
+
+    interfaces = [
+        {
+            "port": str(p["port"]),
+            "state": str(p.get("state") or ""),
+            "speed": text(p.get("speed")),
+            "description": text(p.get("description")),
+            "vlan": p.get("vlan") if isinstance(p.get("vlan"), int) else text(p.get("vlan")),
+        }
+        for p in latest.get("ports") or []
+        if isinstance(p, dict) and p.get("port")
+    ]
+    return read_api.describe_device(row, now()) | {"interfaces": interfaces}
+
+
+@v1.get("/token", response_model=read_api.Caller)
+def v1_caller(user: Reader):
+    """Who is calling and what it can read."""
+    return {
+        "kind": "token" if user.get("token") else "session",
+        "name": user.get("token_name") or user["name"],
+        "organization": user["tenant"],
+        "site": user["scope"] or None,
+        "expires": user.get("expires"),
+    }
+
+
+@lru_cache(maxsize=1)
+def v1_schema():
+    return get_openapi(
+        title="Stratum read API",
+        version="1.0.0",
+        summary="Read-only monitoring data for other applications.",
+        description=(
+            "Send `Authorization: Bearer <token>`. Tokens are created in Settings › "
+            "API access and are limited to one organization or site. Fields may be "
+            "added within v1; none are renamed or removed without /api/v2."
+        ),
+        routes=v1.routes,
+    )
+
+
+@v1.get("/openapi.json", include_in_schema=False)
+def v1_openapi(user: Reader):
+    return v1_schema()
+
+
+app.include_router(v1)
+
+
+@app.get("/settings/api-access")
+def api_access(user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.connect() as c:
+        return read_api.listing(c)
+
+
+@app.post("/settings/api-tokens")
+def create_api_token(data: read_api.NewToken, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        return read_api.create_token(c, user, data)
+
+
+@app.post("/settings/api-tokens/{token_id}/revoke")
+def revoke_api_token(token_id: str, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        read_api.revoke_token(c, user, token_id)
+        return read_api.listing(c)
+
+
+@app.post("/settings/api-webhooks")
+def create_api_webhook(data: read_api.NewWebhook, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        return read_api.create_webhook(c, user, data)
+
+
+@app.post("/settings/api-webhooks/{hook_id}/delete")
+def delete_api_webhook(hook_id: str, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        read_api.delete_webhook(c, user, hook_id)
+        return read_api.listing(c)
+
+
+@app.post("/settings/api-webhooks/{hook_id}/test")
+def test_api_webhook(hook_id: str, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        read_api.test_webhook(c, user, hook_id)
+        return read_api.listing(c)

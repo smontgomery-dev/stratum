@@ -1,9 +1,12 @@
 """Isolated controller, temporary PKI and a loopback-only WAN with simulated devices."""
 
 import asyncio
+import hashlib
+import io
 import json
 import os
 import ssl
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -33,6 +36,57 @@ def prepare(client):
     pairing = client.post("/connectors", json=PAIR)
     assert pairing.is_success
     return pairing.json()
+
+
+def test_connector_downloads(client, monkeypatch):
+    import package_connector
+    import site_install
+
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "0")
+    catalog = "/connectors/downloads"
+    prefix = "/connectors/download/"
+    windows = prefix + "Stratum-Site-Connector-x64.msi"
+    docker = prefix + "stratum-site-connector.zip"
+    for path in (catalog, windows, docker):
+        assert client.get(path).status_code == 401
+    login(client)
+    info = client.get(catalog).json()
+    assert (
+        info["windows"]
+        == "4b8af0e0134e0e4d7aeb4d92111e36b34233fe924f8f303ba412a7aec874d66e"
+    )
+    for path, kind in ((windows, "windows"), (docker, "docker")):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert "no-store" in response.headers["cache-control"]
+        assert (
+            response.headers["content-disposition"]
+            == f'attachment; filename="{path.removeprefix(prefix)}"'
+        )
+        assert hashlib.sha256(response.content).hexdigest() == info[kind]
+    assert response.content == package_connector.bundle()
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        assert set(archive.namelist()) == set(site_install.BUNDLE) | {
+            ".dockerignore",
+            "README.md",
+            "docs/connectors.md",
+            "docs/changeguard.md",
+            "docs/connector.png",
+            "docs/windows-connector.md",
+            "docs/windows-connector.png",
+            "docs/windows-tray.png",
+            "docs/windows-tray-states.png",
+        }
+        assert archive.read(".dockerignore") == site_install.DOCKERIGNORE
+    assert client.get(prefix + "db.py").status_code == 404
+    # Through Cloudflare Tunnel both packages still work: the app pairs over it.
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "1")
+    assert client.get(catalog).json() == dict(info, tunnel=True)
+    assert client.get(windows).is_success
+    assert client.get(docker).is_success
+    login(client, "viewer")
+    for path in (catalog, windows, docker):
+        assert client.get(path).status_code == 403
 
 
 def test_assignment(client):
@@ -336,6 +390,8 @@ def test_remote_controller_and_routes(client, monkeypatch):
     monkeypatch.setenv("STRATUM_ROUTING", "1")
     identity = connectors.authenticate("lab", pairing["code"])
     job = hub.exchange(identity, EMPTY)["poll"]
+    # No SSH key confirmed yet; the connector then offers the one it is shown.
+    assert job["routing"] is True and job["host_key"] is None
     tables = dict.fromkeys(routing.NX)
     tables["BGP"] = routing.normalize(
         "BGP", "192.0.2.2 4 64512 501 500 145 0 0 00:12:34 30"

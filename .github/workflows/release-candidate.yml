@@ -2,12 +2,50 @@ name: Release candidate checks
 on:
   workflow_dispatch:
   push:
-    branches: [codex/release-candidate, codex/production-polish, codex/redundant-ha]
+    branches: [codex/release-candidate, codex/production-polish, codex/redundant-ha, codex/one-command]
 
 permissions:
   contents: read
 
 jobs:
+  ubuntu-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install the previous lab release, upgrade, verify external access and reboot
+        run: bash tests/ubuntu_lab.sh
+
+  ubuntu-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Exercise the documented Ubuntu one-liner and start the stack
+        run: bash tests/ubuntu_install.sh
+
+  installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Package and verify the private Linux installer
+        run: bash tests/installer.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stratum-linux
+          path: |
+            dist/stratum.run
+            dist/stratum.run.sha256
+          if-no-files-found: error
+
   routed:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

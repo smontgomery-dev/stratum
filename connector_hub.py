@@ -17,19 +17,26 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 import backups
+import config_save
 import connection_checks as checks
 import connector_address
 import connector_pki
 import connector_release
 import connector_updates
 import connectors
+import console_relay
 import db
 import discovery_scans
+import drivers
 import events
+import firewall_logs
 import guard_remote
 import poll
+import reboots
 import remote_results
+import routing
 import site_install
+import software_updates
 import syslog_intake
 import unifi_actions
 from connector_link import (
@@ -51,6 +58,10 @@ def allowed(remote, address):
         and permitted(address, remote["networks"])
         and permitted(address, remote["parent"])
     )
+
+
+# Matches connector.LONG_POLL.
+LONG_POLL = 150
 
 
 def claim_poll(c, remote, capacity=1):
@@ -85,6 +96,16 @@ def claim_poll(c, remote, capacity=1):
         )
         return None
     username, password = json.loads(db.vault().decrypt(row["secret"].encode()))
+    clock = reboots.clock_job(c, row["id"])
+    order = reboots.claim(c, row["id"])
+    if clock or order:
+        # Room for the clock read, a save and the restart after the poll itself.
+        run(
+            c,
+            "UPDATE devices SET until_at=:u WHERE id=:i",
+            u=now() + LONG_POLL,
+            i=row["id"],
+        )
     return {
         "id": row["lease"],
         "platform": row["platform"],
@@ -92,7 +113,14 @@ def claim_poll(c, remote, capacity=1):
         "username": username,
         "password": password,
         "backup": backups.due(c, row["id"]),
-        "routing": os.getenv("STRATUM_ROUTING") == "1",
+        "save": config_save.claim(c, row["id"]),
+        "routing": routing.enabled(),
+        # The confirmed SSH host key for routing reads; older connectors ignore it.
+        "host_key": drivers.ssh_key_line(routing.host_key(c, row["id"])),
+        # A device clock check and a scheduled restart; older connectors ignore both and
+        # the restart is reported as needing a connector update.
+        "clock": clock,
+        "restart": order,
     }
 
 
@@ -171,14 +199,27 @@ def accept(c, remote, kind, report):
     if device and allowed(remote, device["address"]):
         payload = dict(report["result"])
         config = payload.pop("_config", None)
+        saved = payload.pop("_save", None)
+        clock = payload.pop("_clock", None)
+        restarted = payload.pop("_restart", None)
         result = remote_results.normalize(
             payload,
             device["platform"],
-            routing_enabled=os.getenv("STRATUM_ROUTING") == "1",
+            routing_enabled=routing.enabled(),
         )
         if backups.due(c, device["id"]):
             result["_config"] = config
             device = dict(device, backup=True)
+        if config_save.sending(c, device["id"]):
+            # Only a fixed outcome code is accepted; older connectors send none.
+            result["_save"] = saved if isinstance(saved, str) else None
+            device = dict(device, save=True)
+        if reboots.clock_pending(c, device["id"]):
+            result["_clock"] = clock if isinstance(clock, dict) else None
+            device = dict(device, clock=True)
+        if reboots.sending(c, device["id"]):
+            result["_restart"] = restarted if isinstance(restarted, dict) else None
+            device = dict(device, restart=True)
         poll.record(device, result, connection=c)
         connectors.delivered(c, remote["id"])
 
@@ -194,6 +235,7 @@ def exchange(identity, message):
             return {"uninstalled": True}
         info = connector_updates.record(c, remote, message.get("version"))
         remote["session"] = identity["session"]
+        rotation = rotate(c, remote, identity, message)
         guarded = guard_remote.heartbeat(c, remote, message, info)
         update = None if guarded else connector_updates.offer(c, remote, info)
         # A standby still delivers results for leases it already holds, but claims
@@ -242,6 +284,26 @@ def exchange(identity, message):
                 job = claim(c, remote)
             if job:
                 jobs[kind] = job
+        # Remote console: host keys read at the site, and one new request.
+        for report in (message.get("console") or [])[:4]:
+            console_relay.accept(c, remote, report)
+        if not standby:
+            console = console_relay.claim(c, remote, allowed)
+            if console:
+                jobs["console"] = console
+        # Software updates: one long step at a time. Older connectors send no
+        # "software" key and are never given one.
+        software = message.get("software")
+        if isinstance(software, dict):
+            software_updates.accept_remote(c, remote, software.get("reports"))
+            if not standby and not leaving and software.get("busy") is False:
+                step = software_updates.claim_remote(c, remote)
+                if step and allowed(remote, step["address"]):
+                    jobs["software"] = step
+                elif step:
+                    software_updates.finish(
+                        c, step["id"], {"code": "unreachable"}, owner=remote["id"]
+                    )
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)
         if remote["role"] != "shared":
@@ -249,12 +311,51 @@ def exchange(identity, message):
             jobs["role"] = remote["role"]
         if update:
             jobs["update"] = update
+        jobs.update(rotation)
+        if "config" in message:
+            # Connectors from 2026-12-19 on report the settings they run with.
+            config = site_config(c, remote)
+            if message["config"] != config["digest"]:
+                jobs["config"] = config
         if leaving:
             # Older connectors ignore this key; the console then offers Forget.
             jobs["uninstall"] = True
         # Syslog and SNMP traps received at the site (site_receiver.py).
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
         return jobs
+
+
+def rotate(c, remote, identity, message):
+    """Certificate rotation for this exchange: ask for a request, or sign one."""
+    report = message.get("identity")
+    if not identity.get("rotate") or not isinstance(report, dict):
+        return {}
+    if report.get("rotate") != 1:
+        return {}
+    connectors.report_rotation(c, remote, report)
+    request = message.get("renew")
+    if isinstance(request, str):
+        if len(request) > 8192:
+            raise ValueError()
+        if remote.get("next_issued") and now() - remote["next_issued"] < 30:
+            return {}  # one signature per request
+        return {"renewed": connectors.renew(c, remote, request)}
+    if connectors.rotation_due(remote, now()):
+        return {"rotate": True}
+    return {}
+
+
+def site_config(c, remote):
+    """Settings the site applies without a restart. The digest lets a connector
+    report what it runs, so the settings travel only when they change."""
+    config = {
+        "networks": remote["networks"],
+        "firewalls": firewall_logs.addresses(c, remote["tenant"], remote["site"]),
+    }
+    digest = hashlib.sha256(
+        json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {**config, "digest": digest}
 
 
 def intake_allowed(remote, address):
@@ -336,16 +437,85 @@ class Closed(Exception):
     """The site went away (any WebSocket implementation)."""
 
 
-async def converse(ws, certificate: bytes, expires: int):
-    """A paired site's session, after its certificate was proven (TLS or tunnel)."""
+async def console_stream(ws, certificate: bytes, hello: str):
+    _, rid, token = hello.split(":", 2)
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+
+    def check():
+        with db.engine.begin() as c:
+            remote = console_relay.connector(c, fingerprint)
+            # The API consumes the token when the hub forwards the stream.
+            console_relay.verify(
+                c, rid, token, remote["id"], consume=console_relay.LOCAL
+            )
+
+    await asyncio.to_thread(check)
+    await ws.send("console")
+    if console_relay.LOCAL:
+        await console_relay.arrive(rid, ws)
+    else:
+        await console_relay.forward(rid, token, ws)
+
+
+SOFTWARE_FRAME = 1024 * 1024
+
+
+async def software_stream(ws, certificate: bytes, hello: str):
+    """Send an image to the connector holding its stage step, from an offset so an
+    interrupted download resumes. Header frame first, then binary frames."""
+    _, lease, start = hello.split(":", 2)
+    offset = int(start) if start.isdecimal() else 0
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+
+    def check():
+        with db.engine.begin() as c:
+            return software_updates.stream_check(c, fingerprint, lease)
+
+    image = await asyncio.to_thread(check)
+    if not image or offset > image["size"]:
+        raise PermissionError()
+    path = software_updates.path_of(image)
+    await ws.send(
+        json.dumps({"size": image["size"], "sha256": image["sha256"], "offset": offset})
+    )
+    with path.open("rb") as source:
+        source.seek(offset)
+        while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
+            await ws.send(block)
+    await ws.send(json.dumps({"done": True}))
+
+
+# A session lasts at most this long, then the site reconnects at once. Each
+# connection has fresh keys (TLS or the tunnel's X25519), checks the certificate
+# and registration again, and picks up a rotated hub certificate.
+SESSION_SECONDS = 12 * 3600
+
+
+async def converse(ws, certificate: bytes, expires: int, rotate: bool = False):
+    """A paired site's session, after its certificate was proven (TLS or tunnel).
+
+    rotate is True when the hub issued the site's certificate itself, so it can
+    issue the next one."""
     identity = None
     try:
         hello = await asyncio.wait_for(ws.recv(), 5)
         if not isinstance(hello, str) or len(hello) > 128:
             raise PermissionError()
+        # The first use of a rotated certificate makes it the only valid one.
+        await asyncio.to_thread(
+            connectors.promote, hashlib.sha256(certificate).hexdigest()
+        )
         if hello == "probe":
             # Mutual authentication already succeeded. No registration, lease or metadata.
             await ws.send("ready")
+            return
+        if hello.startswith("console:"):
+            # A console stream for a switch at this site (console_relay.py).
+            await console_stream(ws, certificate, hello)
+            return
+        if hello.startswith("software:"):
+            # A software image for a stage step this connector holds.
+            await software_stream(ws, certificate, hello)
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,
@@ -353,12 +523,14 @@ async def converse(ws, certificate: bytes, expires: int):
             hello if hello != "resume" else "",
             int(expires),
         )
+        identity["rotate"] = rotate
         await ws.send("paired")
         events.emit(
             "connector.connected",
             connector=identity.get("uid"),
         )
-        while now() < expires:
+        until = min(int(expires), now() + SESSION_SECONDS)
+        while now() < until:
             data = await asyncio.wait_for(ws.recv(), 12)
             jobs = await asyncio.to_thread(exchange, identity, json.loads(data))
             await ws.send(json.dumps(jobs))
@@ -407,7 +579,7 @@ async def handle(ws):
             await enroll(ws)
             return
         expires = ssl.cert_time_to_seconds(peer.getpeercert()["notAfter"])
-        await converse(ws, certificate, int(expires))
+        await converse(ws, certificate, int(expires), BUILT_IN["ca"])
 
     await guarded(ws, work())
 
@@ -421,6 +593,10 @@ def tunnel_enabled() -> bool:
 
 
 _identity: dict[str, tuple] = {}
+# Unauthenticated tunnel handshakes in progress (each costs the hub a signature).
+HANDSHAKES = asyncio.Semaphore(int(os.getenv("CONNECTOR_HANDSHAKES") or 64))
+# Whether this hub issued its sites' certificates (and so can rotate them).
+BUILT_IN = {"ca": False}
 
 
 def tunnel_identity():
@@ -431,6 +607,11 @@ def tunnel_identity():
     if cached and cached[0] == stamp:
         return cached[1]
     identity = HubIdentity(folder)
+    if cached:
+        # Renewed while running: the console shows the new expiry.
+        with suppress(Exception):
+            record_certificate(folder)
+        events.emit("connector.hub.renewed", transport="tunnel")
     _identity[str(folder)] = (stamp, identity)
     return identity
 
@@ -439,8 +620,13 @@ async def tunnel(ws):
     """Serve one site over the tunnel transport. ws has send, recv and close."""
 
     async def work():
-        identity = await asyncio.to_thread(tunnel_identity)
-        channel, mode, cert = await tunnel_server(ws, identity)
+        if HANDSHAKES.locked():
+            # Too many unauthenticated handshakes at once: refuse before signing.
+            await ws.close(1013, "Try again later")
+            return
+        async with HANDSHAKES:
+            identity = await asyncio.to_thread(tunnel_identity)
+            channel, mode, cert = await tunnel_server(ws, identity)
         if mode == "enroll":
             await grant(channel)
             return
@@ -450,6 +636,7 @@ async def tunnel(ws):
             channel,
             cert.public_bytes(serialization.Encoding.DER),
             int(cert.not_valid_after_utc.timestamp()),
+            True,
         )
 
     await guarded(ws, work())
@@ -480,11 +667,16 @@ def tunnel_download(path: str, headers):
     return 200, body, kind
 
 
-def listener(host, port, folder, enrollment=False):
+def server_context(folder, enrollment=False):
     context = tls(folder, server=True)
     if enrollment:
         # A certificate is still required for everything except pairing and downloads.
         context.verify_mode = ssl.CERT_OPTIONAL
+    return context
+
+
+def listener(host, port, folder, enrollment=False, context=None):
+    context = context or server_context(folder, enrollment)
     return serve(
         handle,
         host,
@@ -524,6 +716,7 @@ async def main():
     events.emit("system.started", transport="tunnel" if tunnel_enabled() else "mtls")
     folder = os.getenv("CONNECTOR_TLS", "connector-secrets/hub")
     enrollment = connector_pki.automatic(folder)
+    BUILT_IN["ca"] = enrollment
     marker = connector_pki.root() / "enrollment"
     if enrollment:
         # No operator certificates: use the built-in CA and one-line site pairing.
@@ -534,13 +727,82 @@ async def main():
     record_certificate(folder)
     if connector_release.enabled():
         connector_release.signing_key()  # create or load it before sites connect
+    try:
+        with db.engine.begin() as c:
+            connector_updates.remember(c)  # name this release by its Stratum version
+    except Exception:  # noqa: BLE001 - a naming record never stops the hub
+        logging.getLogger(__name__).warning(
+            "Could not record the connector release name"
+        )
+    context = server_context(folder, enrollment)
     async with listener(
         os.getenv("HUB_BIND", "0.0.0.0"),
         int(os.getenv("HUB_PORT", "8443")),
         folder,
         enrollment,
+        context,
     ) as hub:
-        await hub.serve_forever()
+        beat = asyncio.create_task(heartbeat())
+        renew = asyncio.create_task(renewal(context, folder, enrollment))
+        try:
+            await hub.serve_forever()
+        finally:
+            beat.cancel()
+            renew.cancel()
+
+
+HEARTBEAT_SECONDS = 30
+RENEWAL_SECONDS = 3600
+
+
+def reload_certificate(context, folder, enrollment):
+    """Renew the built-in hub certificate when due, and load a changed one.
+
+    Returns True when the listener now serves a new certificate. New handshakes
+    use it at once; connected sites keep their session until it is renewed."""
+    if enrollment:
+        folder = str(connector_pki.hub_folder())
+    cert, key = Path(folder) / "cert.pem", Path(folder) / "key.pem"
+    stamp = (cert.stat().st_mtime_ns, key.stat().st_mtime_ns)
+    known = _loaded.get(id(context))
+    _loaded[id(context)] = stamp
+    if known is None or known == stamp:
+        return False  # first look (the context was built from these files) or unchanged
+    context.load_cert_chain(cert, key, password=lambda: b"")
+    record_certificate(folder)
+    events.emit("connector.hub.renewed", transport="mtls")
+    return True
+
+
+_loaded: dict[int, tuple] = {}
+
+
+async def renewal(context, folder, enrollment):
+    while True:
+        try:
+            await asyncio.to_thread(reload_certificate, context, folder, enrollment)
+        except Exception as exc:  # noqa: BLE001 - keep serving the current certificate
+            events.emit(
+                "connector.hub.renewal_failed",
+                "Hub certificate renewal failed. The current certificate stays in use.",
+                error=type(exc).__name__,
+            )
+        await asyncio.sleep(RENEWAL_SECONDS)
+
+
+def beat_once():
+    with db.engine.begin() as c:
+        run(c, "UPDATE hub_status SET updated=:t WHERE name='hub'", t=now())
+
+
+async def heartbeat():
+    """Let the console tell a running hub from one that stopped or never started."""
+    while True:
+        try:
+            await asyncio.to_thread(beat_once)
+        except Exception:  # a missed beat only shows the hub as down
+            logging.getLogger(__name__).warning("Hub heartbeat failed", exc_info=True)
+        await asyncio.sleep(HEARTBEAT_SECONDS)
 
 
 if __name__ == "__main__":

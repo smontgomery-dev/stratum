@@ -1,7 +1,8 @@
 """Build the transferable site bundle from an explicit list. Never collect credentials."""
 
+from io import BytesIO
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 FILES = (
@@ -22,7 +23,6 @@ FILES = (
     "requirements-connector.txt",
     "Dockerfile.connector",
     "compose.connector.yaml",
-    ".dockerignore",
     "docs/connectors.md",
     "docs/changeguard.md",
     "docs/connector.png",
@@ -33,12 +33,21 @@ FILES = (
 )
 
 
-def build(destination):
-    destination.parent.mkdir(exist_ok=True)
-    with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
+def bundle() -> bytes:
+    """Build the same allow-listed ZIP for the console and the command line."""
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        # Stable metadata keeps the displayed checksum valid across API workers.
+        def add(name, data):
+            info = ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED)
+
         for name in FILES:
-            archive.write(ROOT / name, name)
-        archive.writestr(
+            add(name, (ROOT / name).read_bytes())
+        add(".dockerignore", "**\n!*.py\n!requirements-connector.txt\n")
+        add(
             "README.md",
             """# Stratum site connector
 
@@ -54,6 +63,12 @@ After provisioning the site files and setting CONNECTOR_HOST and MANAGEMENT_CIDR
 Confirm the connection in Sites and delete the temporary pairing-code file.
 """,
         )
+    return output.getvalue()
+
+
+def build(destination):
+    destination.parent.mkdir(exist_ok=True)
+    destination.write_bytes(bundle())
 
 
 if __name__ == "__main__":

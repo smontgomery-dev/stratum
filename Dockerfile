@@ -4,18 +4,22 @@ COPY redundancy.py ha_setup.py ./
 COPY requirements.txt requirements-connector.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state /run/stratum-db && chown stratum /state /run/stratum-db
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
-COPY compliance.py firmware.py alerts.py backups.py config_reader.py unifi_members.py unifi_actions.py platforms.py acl.py ./
+COPY compliance.py firmware.py alerts.py read_api.py backups.py config_reader.py config_save.py unifi_members.py unifi_actions.py platforms.py acl.py ./
 COPY workflows.js workflows.css workflows.py commands.js ./
-COPY events.py log_destinations.py syslog_intake.py syslog.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
+COPY events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py firewall.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
 COPY api.py db.py fleet_init.py ha.py security.py sso.py sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
-COPY recommendations.py lifecycle.py ai_review.py recommendations.js device_pages.py cluster.py ./
+COPY recommendations.py lifecycle.py ai_review.py recommendations.js suspicious.py suspicious.js threat_intel.py cves.js cves.png device_pages.py cluster.py ./
+COPY lan_ai.py lan_provider.py local_ai.js local_ai.css ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
 # What remote sites download from the hub (site_install.py).
 COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 ./
-COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js discovery.js clients.js routing.py gateway.py ./
-COPY visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
+# Platform admin downloads. Only the connector guides pass .dockerignore.
+COPY package_connector.py Stratum-Site-Connector-x64.msi ./
+COPY docs/ ./docs/
+COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js signin_setup.js discovery.js siteclients.js vlans.js schedules.js reboots.py software_updates.py routing.py gateway.py console_grants.py console_relay.py ./
+COPY switch_models.js visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
 ENV STATE=/state PYTHONDONTWRITEBYTECODE=1
 USER 10001
 # Behind Cloudflare Tunnel, security.py reads the client address from trusted proxies only.

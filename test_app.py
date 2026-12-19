@@ -111,6 +111,7 @@ def test_web(client):
             "/appearance.js",
             "/app.js",
             "/visuals.js",
+            "/switch_models.js",
             "/ap.js",
             "/vpc.js",
             "/network.js",
@@ -119,8 +120,11 @@ def test_web(client):
             "/operations.js",
             "/monitor.js",
             "/discovery.js",
-            "/clients.js",
+            "/siteclients.js",
+            "/vlans.js",
+            "/schedules.js",
             "/settings.js",
+            "/signin_setup.js",
         )
     )
     assert client.get("/style.css").status_code == 200
@@ -165,6 +169,16 @@ def test_relative_assets(client, monkeypatch, tmp_path):
     page = client.get("/index.html").text
     assert page == client.get("/").text
     assets = set(re.findall(r'(?:src|href)="(\./[^"]+)"', page))
+    # Download links must resolve below the console prefix and require sign-in.
+    downloads = set(re.findall(r'<a href="(\./[^"]+)" download\b', page))
+    assert downloads == {
+        "./connectors/download/Stratum-Site-Connector-x64.msi",
+        "./connectors/download/stratum-site-connector.zip",
+    }
+    for path in downloads:
+        assert urljoin("/console/", path) == "/console/" + path[2:]
+        assert client.get(path[1:]).status_code == 401
+    assets -= downloads
     css = client.get("/style.css").text
     assets.update(re.findall(r'url\("([^"]+)"\)', css))
     assert assets == {
@@ -183,19 +197,28 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./operations.js",
         "./monitor.js",
         "./discovery.js",
-        "./clients.js",
+        "./siteclients.js",
+        "./vlans.js",
+        "./schedules.js",
         "./settings.js",
+        "./signin_setup.js",
+        "./local_ai.js",
+        "./local_ai.css",
         "./workflows.css",
         "./workflows.js",
         "./commands.js",
         "./syslog.js",
+        "./firewall.js",
         "./issues.js",
         "./recommendations.js",
+        "./cves.js",
+        "./suspicious.js",
         "./offboard.js",
         "./vendor/xterm.js",
         "./vendor/addon-fit.js",
         "./vendor/xterm.css",
         "./visuals.js",
+        "./switch_models.js",
         "./fabric.svg",
         "./inter.woff2",
     }

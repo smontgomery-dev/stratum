@@ -94,8 +94,10 @@ def test_two_step_sign_in(client):
     assert (
         client.post("/account/mfa/confirm", json={"code": "000000"}).status_code == 422
     )
+    confirmed_at = time.time()
+    confirmation_code = security.totp(secret, confirmed_at)
     confirmed = client.post(
-        "/account/mfa/confirm", json={"code": security.totp(secret)}
+        "/account/mfa/confirm", json={"code": confirmation_code}
     ).json()
     recovery = confirmed["recovery"]
     assert len(recovery) == 10
@@ -106,9 +108,9 @@ def test_two_step_sign_in(client):
     # The password alone is not enough now.
     first = sign_in(client)
     assert first.status_code == 401 and first.json()["mfa"] is True
-    # The code used to confirm cannot be replayed.
-    assert sign_in(client, code=security.totp(secret)).status_code == 401
-    later = security.totp(secret, time.time() + security.STEP)
+    # Replay the exact code even if the clock rolled to the next step.
+    assert sign_in(client, code=confirmation_code).status_code == 401
+    later = security.totp(secret, confirmed_at + security.STEP)
     assert sign_in(client, code=later).is_success
     client.post("/logout")
     security.reset_throttle()

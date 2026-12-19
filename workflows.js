@@ -47,6 +47,7 @@ const startWorkflow=(()=>{
     port_vlan:['ports','Port VLANs','',true],
     port_vxlan:['topology','VXLAN attachment','',true],
     description:['configure','Port description','',true], // Launched from a selected interface.
+    port_security:['shield','Port security MAC','',true], // Launched from a selected interface.
     profile:['ports','Port profile','Roll out access or voice settings to edge ports.'],
     setup:['switch','Switch setup for Stratum','Turn on the API, LLDP, syslog, NTP and optional SNMP so every dashboard view fills in. All vendors.'],
     // Replaced by Switch setup. Kept so earlier approvals keep their title.
@@ -107,7 +108,7 @@ const startWorkflow=(()=>{
           return buildPlan(d.platform==='nxos','Neighbor discovery','',{...plan.intent.fields,scope}).join('\n');
         }).join('\n');
       }
-      return `<article><b>${esc(d.name)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${commands?'<details><summary>Switch configuration</summary><pre>'+esc(commands)+'</pre></details>':''}
+      return `<article><b>${esc(d.name)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${commands?'<details><summary>Switch configuration</summary><pre>'+esc(commands)+'</pre></details>':''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}
         ${bgp?.external?`<div class="guard-peer"><b>${esc(bgp.label)} · configure separately</b><p>Local IP ${esc(bgp.neighbor)} · local AS ${bgp.remote_as}<br>Neighbor ${esc(bgp.source)} · remote AS ${bgp.asn}</p>Enable IPv4 unicast and verify inbound and outbound policy before applying the switch plan.</div>`:''}<span>Rollback · ${esc(d.rollback)}</span></article>`
     }).join('');
   }
@@ -153,6 +154,35 @@ const startWorkflow=(()=>{
       input.select();
       form.querySelector('[data-cancel]').onclick=()=>$('guide').close();
     }
+    // Add one static secure MAC, or remove a listed static or sticky one, on the selected port.
+    function editPortSecurity(){
+      const d=preset.device,p=preset.port,e=preset.entry,remove=!!e;
+      x.members={[d.id]:[p.port]};
+      const xe=d.platform==='iosxe';
+      // An address on another VLAN than the access VLAN is on the voice VLAN, as on the server.
+      const voice=e&&xe&&/^\d+$/.test(String(p.vlan??''))&&String(e.vlan)!==String(p.vlan);
+      const target=`<div class="description-target">${icon('shield')}<div>
+        <strong>${esc(d.name)} · ${esc(p.port)}</strong><small>${esc(d.site)} · ${esc(d.address)} · ${p.vlan!=null?'VLAN '+esc(p.vlan):'VLAN unknown'}</small></div></div>`;
+      const body=remove?
+        `<p>Remove <code>${esc(e.mac)}</code> (${esc(e.type)}, VLAN ${esc(e.vlan)}) from this port's allowed addresses. A device that uses it can be blocked or shut the port down.</p>`:
+        field('mac','MAC address',null,x.fields.mac||'')+
+        (xe?`<label class="inline"><input type="checkbox" name="voice" value="yes" ${x.fields.voice==='yes'?'checked':''}> On the voice VLAN (an IP phone)</label>`:'')+
+        '<p>Use 00:11:22:33:44:55, 00-11-22-33-44-55 or 0011.2233.4455. The switch adds it as a static secure address on this port. Ports allow one address unless their maximum is raised.</p>';
+      const form=panel(title,target+body+
+        `<footer><button type="button" data-cancel>Cancel</button>${action(remove?'Review removal':'Review change',true)}</footer>`,async values=>{
+        if(preview())throw Error('Sign in to plan changes against a current poll.');
+        if(remove)x.fields={action:'remove',mac:e.mac,source:e.type,...(voice?{voice:'yes'}:{})};
+        else{
+          const mac=(values.mac||'').trim();
+          if(!/^(?:[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|[0-9a-f]{12})$/i.test(mac))throw Error('Enter one MAC address, such as 00:11:22:33:44:55.');
+          x.fields={action:'add',mac,...(values.voice==='yes'?{voice:'yes'}:{})};
+        }
+        const plan=await api('change-plans',x);
+        if($('guide').open && form.isConnected)review(plan);
+      });
+      if(form.elements.mac){form.elements.mac.maxLength=17;form.elements.mac.focus()}
+      form.querySelector('[data-cancel]').onclick=()=>$('guide').close();
+    }
     function scope(){
       const form=panel(title,heading(1,'Choose scope')+(bootstrap?field('site','New site name',null,x.site):field('site','Site',locations.map(s=>s.name),x.site))+
         (kind==='routing'?field('mode','Connection',['Two switches','External peer'],mode)+'<p id="peer-help"></p>':'')+
@@ -188,6 +218,7 @@ const startWorkflow=(()=>{
     function details(){
       if(preset.reviewed){$('guide').close();return preset.back()}
       if(kind==='description')return editDescription();
+      if(kind==='port_security')return editPortSecurity();
       const input=(key,label,items=null,def='',optional=false)=>field(key,label,items,x.fields[key]??def,optional);
       const vlan=input('vlan','VLAN ID · 1–4094');
       const names=devices.filter(d=>Object.hasOwn(x.members,d.id)).map(d=>esc(d.name));
@@ -317,6 +348,7 @@ const startWorkflow=(()=>{
     }
     if(preset.reviewed){Object.assign(x,preset.reviewed.intent);review(preset.reviewed)}
     else if(kind==='description')editDescription();
+    else if(kind==='port_security')editPortSecurity();
     else scope()
   }
   return start;
@@ -332,7 +364,7 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
     root.dataset.security=signature;
     root.innerHTML=`<section id="security-view" class="op-box">
       <div class="security-tabs"><button data-page="security" aria-pressed="${!acl}">Port security</button>
-      ${admin||preview()?'<button data-page="acls" aria-pressed="'+acl+'">ACLs</button>':''}</div>
+      ${admin||preview()?'<button data-page="acls" aria-pressed="'+acl+'">ACLs</button>':''}<button data-page="cves" aria-pressed="false">CVEs</button><button data-page="suspicious" aria-pressed="false">Suspicious clients</button></div>
       <div class="security-tools">
         <select id="security-device" aria-label="Switch">${acl?'':'<option value="">All switches</option>'}${options(switches.map(d=>[d.id,d.name]),'')}</select>
         ${acl?'<select id="security-version" aria-label="Backup version"></select><button id="read-acls">View ACLs</button>'+(admin?'<button id="new-acl" type="button">New ACL</button>':''):

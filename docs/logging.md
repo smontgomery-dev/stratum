@@ -83,14 +83,19 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1206 | `auth.password.changed` | auth | info | Password changed |
 | 1207 | `auth.sessions.revoked` | auth | info | Sessions revoked |
 | 1208 | `auth.sso.failed` | auth | warning | Single sign-on refused |
+| 1209 | `auth.token.rejected` | security | warning | API token refused |
 | 1300 | `audit.change` | audit | info | Configuration change in Stratum |
 | 1400 | `poll.failed` | poll | warning | Device poll failed |
 | 1401 | `poll.recovered` | poll | info | Device poll recovered |
 | 1402 | `poll.worker.failed` | poll | error | Polling worker error |
 | 1403 | `check.failed` | poll | warning | Connection test worker error |
+| 1404 | `poll.restarted` | poll | warning | Device restarted |
 | 1500 | `alert.delivered` | alert | info | Alert delivered |
 | 1501 | `alert.failed` | alert | warning | Alert delivery failed |
 | 1502 | `alert.evaluation.failed` | alert | error | Alert evaluation failed |
+| 1503 | `alert.webhook.delivered` | alert | info | Status webhook delivered |
+| 1504 | `alert.webhook.failed` | alert | warning | Status webhook delivery failed |
+| 1505 | `alert.webhook.unavailable` | alert | error | Status webhook evaluation failed |
 | 1600 | `connector.connected` | connector | info | Site connector connected |
 | 1601 | `connector.disconnected` | connector | info | Site connector disconnected |
 | 1602 | `connector.rejected` | security | warning | Site connector rejected |
@@ -104,6 +109,12 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1610 | `connector.tunnel.unavailable` | connector | warning | Connector tunnel unavailable |
 | 1611 | `connector.uninstall` | connector | info | Site connector uninstall requested |
 | 1612 | `connector.uninstalled` | connector | warning | Site connector uninstalled |
+| 1613 | `connector.certificate.rotated` | security | info | Connector certificate rotated |
+| 1614 | `connector.certificate.reverted` | security | warning | Rotated connector certificate refused |
+| 1615 | `connector.link.blocked` | connector | error | Proxy in front of the hub blocked the connector |
+| 1616 | `connector.hub.renewed` | security | info | Hub certificate renewed |
+| 1617 | `connector.hub.renewal_failed` | security | error | Hub certificate renewal failed |
+| 1618 | `connector.config.applied` | connector | info | Connector settings from Stratum applied |
 | 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
 | 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
 | 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |

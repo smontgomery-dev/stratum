@@ -1,5 +1,6 @@
 """One-line install (install.sh, stratumctl) and moving to another database."""
 
+import functools
 import os
 import re
 import shutil
@@ -213,13 +214,17 @@ def sandbox(tmp_path):
         f"""\
         echo "$*" >> '{log.as_posix()}'
         case "$*" in
-          "compose version --short") echo 2.29.1 ;;
+          "compose version --short") echo "${{FAKE_COMPOSE:-2.29.1}}" ;;
+          *site_install.enabled*) exit 0 ;;
           "compose exec -T api python -c"*) exit 1 ;;
+          "volume inspect "*) [ -n "${{FAKE_VOLUMES:-}}" ] && exit 0; exit 1 ;;
           *"system_backup.py probe"*) echo '{{"engine": "postgresql", "ok": true, "version": 170002}}' ;;
         esac
         exit 0
     """,
     )
+    # Never install packages or plugins on the test host, even in a root container.
+    stub(bin_dir, "id", 'if [ "$1" = -u ]; then echo 1000; else echo tester; fi\n')
     # Host checks in ./stratumctl doctor see a quiet, synchronized host.
     stub(bin_dir, "ss", "exit 0\n")
     stub(bin_dir, "timedatectl", "echo yes\n")
@@ -231,7 +236,7 @@ def sandbox(tmp_path):
         [ "$1" = clone ] || exit 0
         for last; do :; done
         mkdir -p "$last/.git"
-        cp '{(HERE / "compose.yaml").as_posix()}' '{(HERE / "stratumctl").as_posix()}' "$last/"
+        cp '{(HERE / "compose.yaml").as_posix()}' '{(HERE / "compose.lab.yaml").as_posix()}' '{(HERE / "stratumctl").as_posix()}' "$last/"
     """,
     )
     env = {
@@ -261,6 +266,31 @@ def run_install(sandbox, *args):
         timeout=60,
     )
     return done, target
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux HA installer")
+def test_install_witness_preserves_existing_bundle(sandbox):
+    root, env, log = sandbox
+    env["FAKE_COMPOSE"] = "2.40.3"
+    stub(root / "bin", "ip", 'echo "1: ens0 inet 192.0.2.3/24"\n')
+    bundle = root / "c"
+    bundle.mkdir()
+    (bundle / "cluster-ca.pem").write_text("fixture")
+    config = "COMPOSE_FILE=compose.witness.yaml\nHA_BIND=192.0.2.3\n"
+    source = bundle / ".env"
+    source.write_text(config.replace(".3", ".4"))
+    args = ("--ha-bundle", str(bundle))
+    rejected, target = run_install(sandbox, *args)
+    assert rejected.returncode and not (target / ".env").exists()
+    source.write_text(config)
+    for _ in range(2):
+        result, _ = run_install(sandbox, *args)
+        assert result.returncode == 0, result.stderr
+    source.write_text(config + "CHANGED=1\n")
+    conflict, _ = run_install(sandbox, *args)
+    assert conflict.returncode and "differs" in conflict.stderr
+    assert (target / ".env").read_text() == config
+    assert log.read_text().count("compose up -d --build --wait") == 2
 
 
 def settings(target):
@@ -295,6 +325,76 @@ def test_install_writes_bundled_postgres_settings_once(sandbox):
     assert again.returncode == 0, again.stderr
     assert settings(target) == values
     assert "move-database" in again.stdout
+
+
+def test_lab_installs_once_without_exposing_services(sandbox):
+    result, target = run_install(sandbox, "--lab", "--networks", "192.0.2.0/24")
+    assert result.returncode == 0, result.stderr
+    values = settings(target)
+    assert values["COMPOSE_PROFILES"] == "postgres"
+    assert values["COMPOSE_FILE"] == "compose.yaml:compose.lab.yaml"
+    assert values["COMPOSE_PARALLEL_LIMIT"] == "1"
+    assert values["STRATUM_POLL_CONCURRENCY"] == "2"
+    assert values["CONNECTOR_HOST"] == ""
+    assert values["MANAGEMENT_CIDRS"] == "192.0.2.0/24"
+    assert (
+        "Lab service limits" in result.stdout
+        or "RAM for the lab" in result.stdout
+        or "Cannot read the memory size" in result.stdout
+    )
+    saved = (target / ".env").read_bytes()
+    again, _ = run_install(sandbox)
+    assert again.returncode == 0 and "Lab preset" in again.stdout
+    assert (target / ".env").read_bytes() == saved
+
+
+def test_lab_does_not_convert_existing_installation(sandbox):
+    result, target = run_install(sandbox, "--sqlite")
+    assert result.returncode == 0
+    saved = (target / ".env").read_bytes()
+    result, _ = run_install(sandbox, "--lab")
+    assert result.returncode != 0 and "fresh installation" in result.stderr
+    assert (target / ".env").read_bytes() == saved
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--sqlite",),
+        ("--hub", "test.invalid"),
+        ("--tunnel", "test.invalid"),
+        ("--updater",),
+        ("--dependencies-only",),
+    ],
+)
+def test_lab_rejects_conflicting_options(sandbox, args):
+    result, target = run_install(sandbox, "--lab", *args)
+    assert result.returncode != 0 and "--lab" in result.stderr
+    assert not (target / ".env").exists()
+
+
+def test_install_refuses_volumes_from_an_earlier_installation(sandbox):
+    tmp_path, env, _ = sandbox
+    done = subprocess.run(
+        [
+            BASH,
+            (HERE / "install.sh").as_posix(),
+            "--dir",
+            (tmp_path / "stratum").as_posix(),
+            "--no-admin",
+            "--networks",
+            "10.0.0.0/8",
+        ],
+        env={**env, "FAKE_VOLUMES": "1"},
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode != 0 and "earlier Stratum installation" in done.stdout
+    assert "docker volume rm stratum_data stratum_pgdata" in done.stdout
+    assert not (tmp_path / "stratum" / ".env").exists()
 
 
 def test_install_with_sqlite_and_updater(sandbox):
@@ -344,6 +444,18 @@ def test_old_compose_is_refused(sandbox):
     )
     done, _ = run_install(sandbox)
     assert done.returncode != 0 and "too old" in done.stderr
+    assert "2.17.0" in done.stderr and "2.20.2" in done.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux HA installer")
+def test_ha_needs_recent_compose_before_installing(sandbox):
+    root, env, _ = sandbox
+    stub(root / "bin", "ip", "exit 0\n")
+    done, target = run_install(sandbox, "--dependencies-only")
+    assert done.returncode != 0 and "2.40.0" in done.stderr
+    env["FAKE_COMPOSE"] = "v5.8.1"
+    done, target = run_install(sandbox, "--dependencies-only")
+    assert done.returncode == 0 and not target.exists()
 
 
 def test_stratumctl_profiles_keep_other_settings(sandbox):
@@ -378,6 +490,7 @@ def test_a_profile_that_cannot_start_is_left_off(sandbox):
         case "$*" in
           "compose version --short") echo 2.29.1 ;;
           "compose exec -T api python -c"*) exit 1 ;;
+          "volume inspect "*) exit 1 ;;
           "compose up"*) grep -q '^COMPOSE_PROFILES=.*updater' .env && exit 1 ;;
         esac
         exit 0
@@ -452,6 +565,48 @@ def test_tunnel_off_restores_direct_access(sandbox):
     assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
 
 
+def test_tunnel_with_own_cloudflared(sandbox):
+    """Sam's case: a cloudflared outside Compose already publishes the console."""
+    done, target = run_install(
+        sandbox, "--networks", "10.0.0.0/8", "--hub", "hub.example.net"
+    )
+    assert done.returncode == 0, done.stderr
+    before = settings(target)
+    stub(sandbox[0] / "bin", "curl", "printf 403\n")
+    ctl = (target / "stratumctl").as_posix()
+    run = functools.partial(
+        subprocess.run, env=sandbox[1], capture_output=True, text=True, check=False
+    )
+    on = run(
+        [BASH, ctl, "set-tunnel", "https://Stratum.Example.NET", "--own-cloudflared"]
+    )
+    assert on.returncode == 0, on.stderr
+    assert (
+        "Windows app (0.5.0 or later) now connect through stratum.example.net"
+        in on.stdout
+    )
+    assert "https://stratum.example.net" in on.stdout
+    values = settings(target)
+    assert values["CONNECTOR_TUNNEL"] == "1"
+    assert values["CONNECTOR_HOST"] == "stratum.example.net"
+    assert values["CONNECTOR_BIND"] == "127.0.0.1"
+    # No token asked for and no second cloudflared started.
+    assert "CLOUDFLARE_TUNNEL_TOKEN" not in values
+    assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
+    # A Cloudflare error page is reported with what to check.
+    stub(sandbox[0] / "bin", "curl", "printf 530\n")
+    again = run([BASH, ctl, "set-tunnel", "stratum.example.net", "--own-cloudflared"])
+    assert again.returncode == 0 and "answered 530" in again.stdout
+    assert "/stratum/" in again.stdout
+    bad = run([BASH, ctl, "set-tunnel", "stratum.example.net", "--own"])
+    assert bad.returncode != 0 and "--own-cloudflared" in bad.stderr
+    off = run([BASH, ctl, "tunnel", "off"])
+    assert off.returncode == 0, off.stderr
+    values = settings(target)
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert values["CONNECTOR_TUNNEL"] == "0"
+
+
 def test_tunnel_that_keeps_restarting_is_reported(sandbox):
     done, target = run_install(sandbox, "--networks", "10.0.0.0/8")
     assert done.returncode == 0, done.stderr
@@ -498,11 +653,151 @@ def test_stratumctl_set_hub(sandbox):
     values = settings(target)
     assert values["CONNECTOR_HOST"] == "192.0.2.10"
     assert values["COMPOSE_PROFILES"] == "connectors"
+    # A public name with the LAN address as a second name for the same hub.
+    done = subprocess.run(
+        [BASH, ctl, "set-hub", "hub.example.net", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert values["CONNECTOR_ALIASES"] == "192.0.2.10"
+    assert "(also 192.0.2.10)" in done.stdout
+    subprocess.run([BASH, ctl, "set-hub", "192.0.2.10"], env=sandbox[1], check=True)
+    assert settings(target)["CONNECTOR_ALIASES"] == ""
     bad = subprocess.run(
         [BASH, ctl, "set-hub", "a b"], env=sandbox[1], capture_output=True, check=False
     )
     assert bad.returncode != 0
     assert settings(target)["CONNECTOR_HOST"] == "192.0.2.10"
+
+
+def test_set_hub_refuses_a_busy_port_and_reverts_a_failed_start(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "10.0.0.0/8")
+    assert done.returncode == 0, done.stderr
+    ctl = (target / "stratumctl").as_posix()
+    bin_dir = sandbox[0] / "bin"
+    # Another program listens on 443: nothing changes.
+    stub(bin_dir, "ss", "echo 'LISTEN 0 511 0.0.0.0:443 0.0.0.0:*'\n")
+    busy = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert busy.returncode != 0 and "TCP 443 is used by another program" in busy.stderr
+    assert settings(target)["CONNECTOR_HOST"] == ""
+    # The hub cannot start: CONNECTOR_HOST goes back and the profile stays off.
+    stub(bin_dir, "ss", "exit 0\n")
+    stub(
+        bin_dir,
+        "docker",
+        """\
+        case "$*" in
+          "compose up"*) grep -q '^COMPOSE_PROFILES=.*connectors' .env && exit 1 ;;
+        esac
+        exit 0
+    """,
+    )
+    failed = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode != 0 and "did not start" in failed.stderr
+    values = settings(target)
+    assert (
+        values["CONNECTOR_HOST"] == ""
+        and "connectors" not in values["COMPOSE_PROFILES"]
+    )
+
+
+def test_stratumctl_set_networks(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "")
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["MANAGEMENT_CIDRS"] == ""
+    ctl = (target / "stratumctl").as_posix()
+    done = subprocess.run(
+        [BASH, ctl, "set-networks", "10.42.50.0/24, 10.42.60.0/24"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["MANAGEMENT_CIDRS"] == "10.42.50.0/24,10.42.60.0/24"
+    assert "compose up -d --wait" in sandbox[2].read_text()
+    for bad in ("10.42.50.0/33", "0.0.0.0", "a,b"):
+        refused = subprocess.run(
+            [BASH, ctl, "set-networks", bad],
+            env=sandbox[1],
+            capture_output=True,
+            check=False,
+        )
+        assert refused.returncode != 0
+    assert settings(target)["MANAGEMENT_CIDRS"] == "10.42.50.0/24,10.42.60.0/24"
+
+
+def test_stratumctl_updates_on_and_private_repository(sandbox):
+    done, target = run_install(sandbox, "--lab")
+    assert done.returncode == 0, done.stderr
+    ctl = (target / "stratumctl").as_posix()
+    # The repository can be read without a stored token: turn the updater on.
+    done = subprocess.run(
+        [BASH, ctl, "updates", "on"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["COMPOSE_PROFILES"].split(",")[-1] == "updater"
+    assert "Update now" in done.stdout
+    subprocess.run([BASH, ctl, "updates", "off"], env=sandbox[1], check=True)
+    assert "updater" not in settings(target)["COMPOSE_PROFILES"]
+
+    # A private repository without a token needs a terminal to enter one,
+    # and nothing changes without it.
+    stub(sandbox[0] / "bin", "git", '[ "$1" = ls-remote ] && exit 128; exit 0\n')
+    done = subprocess.run(
+        [BASH, ctl, "updates", "on"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "terminal" in done.stderr
+    assert "updater" not in settings(target)["COMPOSE_PROFILES"]
+
+
+def test_cloudflare_addresses_are_recognised():
+    text = (HERE / "stratumctl").read_text()
+    functions = "\n".join(
+        re.search(rf"^{name}\(\) {{.*?^}}", text, re.MULTILINE | re.DOTALL).group(0)
+        for name in ("in_cidrs",)
+    )
+    ranges = re.search(r'^CLOUDFLARE_V4="(.*)"', text, re.MULTILINE).group(1)
+    for address, inside in (
+        ("104.21.3.4", True),
+        ("172.67.1.1", True),
+        ("188.114.97.1", True),
+        ("10.10.10.254", False),
+        ("8.8.8.8", False),
+    ):
+        done = subprocess.run(
+            [BASH, "-c", f'{functions}\nin_cidrs {address} "{ranges}"'], check=False
+        )
+        assert (done.returncode == 0) == inside, address
 
 
 def test_missing_docker_needs_sudo_to_install(sandbox):
@@ -524,13 +819,19 @@ case "$*" in
   "info -f"*) ;;
   info) ;;
   "compose ps --services --status running") printf 'api\\nworker\\n' ;;
+  "compose port api 8000") echo "$(sed -n 's/^STRATUM_LISTEN=//p' "$DOCKER_LOG.listener"):8000" ;;
+  "compose up -d --no-deps"*)
+    [ -n "${FAKE_BIND_FAIL:-}" ] && [ "${STRATUM_LISTEN:-}" = 0.0.0.0 ] && exit 1
+    echo "STRATUM_LISTEN=${STRATUM_LISTEN:-127.0.0.1}" > "$DOCKER_LOG.listener" ;;
   "compose ps -q") echo cid1 ;;
   "compose ps -q api") echo cid1 ;;
   "compose ps --format"*) [ -n "${FAKE_OWN_PORT:-}" ] && echo "127.0.0.1:${FAKE_OWN_PORT}->8000/tcp" ;;
   "inspect -f {{.Config.Image}} {{.Image}} cid1") echo "stratum-api sha256:old" ;;
   "inspect -f {{.Image}} cid1") echo sha256:old ;;
   *"system_backup.py probe"*) echo "${FAKE_PROBE:-}" ;;
-  *"system_backup.py create"*) echo 20261217-000000.000000001-pre ;;
+  *"system_backup.py create"*) echo "release $STRATUM_RELEASE" >> "$DOCKER_LOG"; echo 20261217-000000.000000001-pre ;;
+  *"system_backup.py applied"*) [ -n "${FAKE_APPLIED:-}" ] && printf '%s\n' $FAKE_APPLIED ;;
+  "compose build backup") echo "#1 building the backup tools" ;;
   *"system_backup.py list"*) echo "20261216-manual  manual  sqlite" ;;
   *"system_backup.py check-restore"*)
     [ -f 002.sql ] && [ -n "${FAKE_TARGET_CHECK:-}" ] && exit "$FAKE_TARGET_CHECK"
@@ -622,6 +923,40 @@ def ctl(tmp_path):
     }
 
 
+def test_console_binding_can_be_changed_and_reverted(ctl):
+    before = settings(ctl["repo"])
+    for mode, address in [("all", "0.0.0.0"), ("local", "127.0.0.1")]:
+        result = ctl["run"]("set-listen", mode)
+        assert result.returncode == 0, result.stderr
+        assert settings(ctl["repo"]) == {**before, "STRATUM_LISTEN": address}
+        assert f"{address}:8000" in result.stdout
+    calls = ctl["log"].read_text().splitlines()
+    assert (
+        calls.count("compose up -d --no-deps --no-build --wait --wait-timeout 120 api")
+        == 2
+    )
+
+
+def test_console_binding_failure_keeps_previous_settings(ctl):
+    before = (ctl["repo"] / ".env").read_bytes()
+    failed = ctl["run"]("set-listen", "all", FAKE_BIND_FAIL="1")
+    assert failed.returncode and "Restored" in failed.stderr
+    assert (ctl["repo"] / ".env").read_bytes() == before
+    assert ctl["log"].read_text().count("compose up -d --no-deps") == 2
+
+
+def test_console_binding_does_not_override_managed_endpoints(ctl):
+    for mode, extra in [
+        ("unknown", {}),
+        ("all", {"COMPOSE_FILE": "compose.redundant.yaml"}),
+        ("all", {"COMPOSE_PROFILES": "tunnel"}),
+        ("all", {"STRATUM_PUBLIC_URL": "https://example.invalid"}),
+        ("all", {"STRATUM_LISTEN": "192.0.2.1"}),
+    ]:
+        assert ctl["run"]("set-listen", mode, **extra).returncode != 0
+    assert not ctl["log"].exists()
+
+
 def test_doctor_passes_warns_and_fails(ctl):
     done = ctl["run"]("doctor")
     assert done.returncode == 0, done.stdout + done.stderr
@@ -688,7 +1023,11 @@ def test_doctor_passes_warns_and_fails(ctl):
 
 
 def docker_calls(ctl):
-    return ctl["log"].read_text().splitlines()
+    # "compose build" alone (every service) is told apart from "compose build backup".
+    return [
+        c + "\n" if c == "compose build" else c
+        for c in ctl["log"].read_text().splitlines()
+    ]
 
 
 def test_upgrade_backs_up_then_keeps_a_healthy_version(ctl):
@@ -697,15 +1036,19 @@ def test_upgrade_backs_up_then_keeps_a_healthy_version(ctl):
     assert ctl["git"]("rev-parse", "HEAD") == ctl["second"]
     calls = docker_calls(ctl)
     order = [
-        next(i for i, c in enumerate(calls) if c.startswith(p))
+        next(i for i, c in enumerate(calls) if p in c)
         for p in (
+            "compose build backup",
             "compose stop api worker",
-            "compose run",
-            "compose build",
+            "system_backup.py create",
+            "compose build\n",
             "compose up -d --wait",
         )
     ]
     assert order == sorted(order)
+    # Build output never leaks into the captured backup name.
+    assert "#1 building" not in done.stdout.split("Upgraded to")[-1]
+    assert "The backup from before is 20261217-000000.000000001-pre." in done.stdout
     create = next(c for c in calls if "system_backup.py create" in c)
     assert "--kind pre-upgrade" in create
     assert any(
@@ -735,18 +1078,58 @@ def test_failed_upgrade_restores_backup_and_previous_image(ctl):
     assert any(c.startswith("compose up -d --wait") for c in calls[restore[0] :])
 
 
+def test_upgrade_after_git_pull_starts_from_the_running_release(ctl):
+    # "git pull" without restarting: the database still matches the first commit.
+    ctl["git"]("pull", "-q", "--ff-only")
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["second"]
+    done = ctl["run"]("upgrade", FAKE_APPLIED="001.sql", FAKE_CHECK="3")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"database still matches {ctl['first'][:7]}" in done.stdout
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["second"]
+    calls = docker_calls(ctl)
+    assert f"release {ctl['first']}" in calls
+    assert any("system_backup.py kept" in c for c in calls)
+
+
+def test_failed_upgrade_after_git_pull_returns_to_the_running_release(ctl):
+    ctl["git"]("pull", "-q", "--ff-only")
+    done = ctl["run"](
+        "upgrade", FAKE_APPLIED="001.sql", FAKE_CHECK="3", FAKE_NEW_BROKEN="1"
+    )
+    assert done.returncode != 0 and "rolled back" in done.stderr
+    assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
+    calls = docker_calls(ctl)
+    # The older backup is restored with this checkout's tools, before the code goes back.
+    restore = next(
+        i for i, c in enumerate(calls) if "system_backup.py restore --allow-older" in c
+    )
+    tag = calls.index("image tag sha256:old stratum-api")
+    assert restore < tag
+    assert any(c.startswith("compose up -d --wait") for c in calls[tag:])
+    # The previous images were held by a second tag and released again.
+    assert "image tag sha256:old stratum-rollback:old" in calls
+    assert "image rm stratum-rollback:old" in calls
+
+
 @pytest.mark.parametrize("target_check", ["0", "3"])
 def test_ha_peer_never_restarts_old_code_on_a_newer_schema(ctl, target_check):
     done = ctl["run"](
-        "upgrade", "--yes", "--skip-doctor", STRATUM_HA_NODE="node-b",
-        FAKE_CHECK="4", FAKE_TARGET_CHECK=target_check, FAKE_NEW_BROKEN="1",
+        "upgrade",
+        "--yes",
+        "--skip-doctor",
+        STRATUM_HA_NODE="node-b",
+        FAKE_CHECK="4",
+        FAKE_TARGET_CHECK=target_check,
+        FAKE_NEW_BROKEN="1",
     )
     assert done.returncode != 0 and "node is stopped" in done.stderr
     assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
     calls = docker_calls(ctl)
     assert sum("system_backup.py check-restore" in c for c in calls) == 2
     assert not any("system_backup.py restore" in c for c in calls)
-    assert sum(c.startswith("compose up -d --wait") for c in calls) == int(target_check == "0")
+    assert sum(c.startswith("compose up -d --wait") for c in calls) == int(
+        target_check == "0"
+    )
 
 
 def test_upgrade_stops_before_changes_when_checks_fail(ctl):
@@ -763,7 +1146,7 @@ def test_upgrade_stops_before_changes_when_checks_fail(ctl):
     done = ctl["run"]("upgrade", FAKE_CHECK="3")
     assert done.returncode != 0 and "does not match the migrations" in done.stderr
     assert ctl["git"]("rev-parse", "HEAD") == ctl["first"]
-    assert not any(c.startswith("compose build") for c in docker_calls(ctl))
+    assert "compose build\n" not in docker_calls(ctl)
 
 
 def test_restore_latest_keeps_selection_across_safety_backup(ctl):

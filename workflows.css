@@ -132,3 +132,53 @@
 .acl-deny code{color:var(--red)}
 .acl-remark code{color:var(--muted);font-style:italic}
 textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10rem}
+
+/* CVEs (cves.js) inside the Security view. */
+#cve-body{padding:4px 18px 18px}
+#cve-body .cve-tools{justify-content:space-between;margin-top:12px}
+#cve-body .cve-tools p{margin:0}
+#cve-body .cve-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#cve-body .cve-tiles{margin:14px 0 16px}
+#cve-body .cve-next ol{margin:6px 0 0;padding-left:20px;display:grid;gap:6px}
+#cve-body .cve-next li::marker{color:var(--muted)}
+#cve-body .cve-next li.error::marker,#cve-body b.error{color:var(--red)}
+#cve-body .cve-next li.partial::marker,#cve-body b.partial{color:var(--orange)}
+#cve-body .cve-next li.online::marker{color:var(--green)}
+#cve-body .cve-tabs{margin:20px 0 4px}
+#cve-body summary.op-row{gap:10px 14px}
+#cve-body summary.op-row>b{color:var(--text)}
+#cve-body .cve-plan-body h3{font-size:14px;margin:16px 0 6px}
+#cve-body .cve-steps,#cve-body .cve-waves{margin:0;padding-left:20px;display:grid;gap:7px}
+#cve-body .cve-steps ul{margin:6px 0 0;padding-left:18px}
+#cve-body .cve-life{display:flex;gap:8px;color:var(--orange)}
+#cve-body .cve-life svg{width:16px;flex:none;margin-top:3px}
+#cve-body .settings-facts{margin:10px 0}
+#cve-body #cve-filter{margin-top:14px}
+#cve-body #cve-filter input[type=search]{flex:1;min-width:200px}
+#cve-body .view-note{margin-top:18px}
+@media(max-width:740px){#cve-body{padding:4px 12px 12px}#cve-body .cve-tools{align-items:flex-start}#cve-body .cve-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#cve-body .cve-tiles .op-box{padding:12px}}
+#cve-body a{display:inline}
+#cve-body .cve-settings{margin-top:14px}#cve-body .cve-settings form{margin-top:10px;align-items:flex-end}
+
+/* Suspicious clients (suspicious.js) inside the Security view. */
+#suspect-body{padding:4px 18px 18px}
+#suspect-body>.op-grid{margin:14px 0 16px}
+#suspect-body summary.op-row{gap:10px 14px}
+#suspect-body summary.op-row>b{color:var(--text)}
+#suspect-body summary.op-row>small:last-child{margin-left:auto}
+#suspect-body details.suspect.expected{opacity:.7}
+#suspect-body details.suspect h4{font-size:13px;margin:12px 0 4px}
+#suspect-body details.suspect code{font-size:12px}
+#suspect-body .settings-facts{margin:10px 0}
+#suspect-body #suspect-filter{margin-top:14px;align-items:flex-end}
+#suspect-body #suspect-filter input[type=search]{flex:1;min-width:200px}
+#suspect-body .suspect-ai{margin:16px 0 0}
+#suspect-body .suspect-ai h2{display:flex;align-items:center;gap:8px;font-size:15px}
+#suspect-body .suspect-ai h2 svg{width:18px}
+#suspect-body .suspect-ai .ai-report{border-top:1px solid var(--line);margin-top:12px;padding-top:6px}
+#suspect-body .view-note{margin-top:18px}
+#suspect-body b.error{color:var(--red)}#suspect-body b.partial{color:var(--orange)}
+#sidebar #suspect-count{color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+@media(max-width:740px){#security-view .security-tabs{flex-wrap:nowrap;overflow-x:auto;gap:18px;scrollbar-width:none}#security-view .security-tabs button{flex:none;white-space:nowrap}
+  #suspect-body{padding:4px 12px 12px}#suspect-body>.op-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#suspect-body>.op-grid .op-box{padding:12px}
+  #suspect-body details.suspect :is(th,td):nth-child(4){display:none}}

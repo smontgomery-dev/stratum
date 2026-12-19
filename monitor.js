@@ -434,6 +434,8 @@ const monitor = (() => {
       <input type="search" placeholder="Filter by interface or description" aria-label="Filter interfaces">
       <div class="pin-list"></div>
       <label class="pin-check"><input name="rank" type="checkbox" ${prefs.rank===false?'':'checked'}>Show busiest ports</label>
+      <fieldset class="noc-panels"><legend>Panels</legend>${Object.entries(panelNames).map(([k,label])=>
+        `<label class="pin-check"><input name="panel" type="checkbox" value="${k}" ${hidden(prefs).has(k)?'':'checked'}>${label}</label>`).join('')}</fieldset>
       <small>Saved in this browser for your account, organization and site filter.</small>
       <div class="actions"><button type="button">Cancel</button><button class="primary">Save dashboard</button></div>`;
     const select=form.elements.device, search=form.querySelector('[type=search]'), list=form.querySelector('.pin-list');
@@ -464,13 +466,187 @@ const monitor = (() => {
       dialog.close();
       if (scope!==key()) return;
       const config={id:select.value,title:form.elements.title.value.trim(),rank:form.elements.rank.checked,
-        pins:[...list.querySelectorAll(':checked')].map(input=>input.value)};
+        pins:[...list.querySelectorAll(':checked')].map(input=>input.value),
+        hide:[...form.querySelectorAll('[name=panel]:not(:checked)')].map(input=>input.value)};
       const value=JSON.stringify(config);
       preference.set('noc.'+scope,value);
       temporary.set(scope,value);
       noc();
     };
     dialog.showModal();
+  }
+
+
+  // Fleet panels under the switch: status, top clients, issues, devices to check,
+  // upcoming restarts and updates, and CVE exposure. Each reads an existing API.
+  const panelNames={summary:'Status summary',clients:'Top clients',issues:'Active issues',
+    attention:'Devices needing attention',maintenance:'Upcoming maintenance',cves:'Vulnerability exposure'};
+  const hidden=prefs=>new Set(Array.isArray(prefs.hide)?prefs.hide:[]);
+  const extras={key:'',at:{},data:{},window:'now'};
+  const OPEN_TASKS=['scheduled','sending','sent','down','staging','staged','activating','reloading','committing'];
+  const RECENT_RESTART=86400;
+  function bytes(n) {
+    if (!Number.isFinite(n)) return '—';
+    const i=n>=1e15?5:n>=1e12?4:n>=1e9?3:n>=1e6?2:n>=1e3?1:0;
+    return Number((n/1000**i).toPrecision(3))+' '+['B','KB','MB','GB','TB','PB'][i];
+  }
+  const plural=(n,word)=>`${formatCount(n)} ${word}${n===1?'':'s'}`;
+  function until(stamp) {
+    const s=stamp-now();
+    if (s<=0) return 'now';
+    return 'in '+(s<3600?Math.max(1,Math.round(s/60))+' min':s<86400?Math.round(s/3600)+' h':Math.round(s/86400)+' d');
+  }
+  async function loadExtras(scope,off) {
+    if (extras.key!==scope) Object.assign(extras,{key:scope,at:{},data:{}});
+    const site=$('site').value, q=site?'site='+encodeURIComponent(site):'';
+    const hours=extras.window==='day'?24:1;
+    const want=k=>!off.has(k) || (k!=='clients' && !off.has('summary'));
+    const sources={
+      issues:[want('issues') || want('attention'),refreshEvery,()=>api('issues?hours=24'+(q?'&'+q:''))],
+      ['talkers'+hours]:[want('clients'),refreshEvery,()=>api(`talkers?hours=${hours}${q?'&'+q:''}`)],
+      cves:[want('cves'),300000,()=>api('cves'+(q?'?'+q:''))],
+      restarts:[want('maintenance'),60000,()=>api('restarts'+(q?'?'+q:''))],
+      jobs:[want('maintenance'),60000,()=>api('software/jobs'+(q?'?'+q:''))]
+    };
+    const due=Object.entries(sources).filter(([k,[needed,every]])=>needed && !(Date.now()-(extras.at[k]||0)<every-1000));
+    await Promise.all(due.map(async([k,[,,read]])=>{
+      extras.at[k]=Date.now();
+      try { extras.data[k]=await read() }
+      catch (e) { if (!extras.data[k] || extras.data[k].error) extras.data[k]={error:e.message} }
+    }));
+    if (extras.key!==scope) return null;
+    return {...extras.data,talkers:extras.data['talkers'+hours]};
+  }
+  const failed=x=>!x || x.error;
+  function section(name,title,body,tools='') {
+    return `<section class="panel noc-panel noc-${name}" aria-label="${esc(title)}"><div class="traffic-head"><h2>${esc(title)}</h2>${tools}</div>${body}</section>`;
+  }
+  const quiet=(text)=>`<p class="noc-empty">${esc(text)}</p>`;
+  function attention(rows) {
+    const t=now();
+    return rows.flatMap(d=>{
+      const state=status(d);
+      if (['stale','error'].includes(state)) return [{d,tone:'error',rank:0,what:state==='stale'?'Not polled on time':'Poll failing',
+        when:d.latest.stamp?'Last answer '+ago(d.latest.stamp)+' ago':'Never answered'}];
+      if (state==='partial') return [{d,tone:'partial',rank:1,what:'Partial poll',when:d.latest.reason||'Some reads failed'}];
+      const up=d.latest.uptime_seconds;
+      if (fresh(d) && Number.isInteger(up) && up<RECENT_RESTART && d.latest.stamp) {
+        return [{d,tone:'partial',rank:2,what:'Restarted',when:ago(d.latest.stamp-up)+' ago',at:d.latest.stamp-up}];
+      }
+      return [];
+    }).sort((a,b)=>a.rank-b.rank || (b.at||0)-(a.at||0) || a.d.name.localeCompare(b.d.name));
+  }
+  function clientsPanel(x) {
+    const mode=extras.window;
+    const tabs=`<div class="segmented" role="group" aria-label="Top clients window">${[['now','Right now'],['hour','1 hour'],['day','24 hours']]
+      .map(([k,l])=>`<button data-window="${k}" aria-pressed="${mode===k}">${l}</button>`).join('')}</div>`;
+    if (failed(x)) return section('clients','Top clients',quiet(x?.error||'Loading clients…'),tabs);
+    const nowRate=c=>(c.rx_bps??0)+(c.tx_bps??0);
+    const list=(mode==='now'?x.clients.filter(c=>c.rx_bps!=null||c.tx_bps!=null).sort((a,b)=>nowRate(b)-nowRate(a)):x.clients).slice(0,10);
+    const value=c=>mode==='now'?nowRate(c):c.rx+c.tx;
+    const top=list.length?value(list[0]):0;
+    const rows=list.map((c,i)=>{
+      const name=c.name || (c.kind==='shared'?`${c.clients} clients`:c.ip || c.mac || 'Unknown client');
+      const where=c.kind==='wireless'?[c.ap?'AP '+c.ap:null,c.ssid].filter(Boolean).join(' · '):[c.port?shortPort(c.port):null,c.vlan?'VLAN '+c.vlan:null].filter(Boolean).join(' · ');
+      const ids=[c.ip,c.mac].filter(Boolean).filter(v=>v!==name).join(' · ');
+      const width=top?Math.max(2,Math.round(100*value(c)/top)):0;
+      const split=mode==='now'?`${rate(c.tx_bps)} ↓ · ${rate(c.rx_bps)} ↑`:`${bytes(c.tx)} ↓ · ${bytes(c.rx)} ↑`;
+      return `<li><span class="talker-rank">${i+1}</span>
+        <div class="talker-who"><b>${icon(c.kind==='wireless'?'wifi':'plug')}<span>${esc(name)}</span>${c.kind==='shared'?'<em>Shared port</em>':''}</b><small>${esc(ids||'—')}</small></div>
+        <button class="talker-where" data-device="${esc(c.device)}"${c.kind!=='wireless'&&c.port?` data-interface="${esc(c.port)}"`:''}><span>${esc(c.device_name)}</span><small>${esc(where||c.site)}</small></button>
+        <div class="talker-volume"><strong>${mode==='now'?rate(nowRate(c)):bytes(c.rx+c.tx)}</strong>
+          <span class="talker-bar" aria-hidden="true"><i style="width:${width}%"></i></span><small>${split}</small></div></li>`;
+    }).join('');
+    const summary=x.clients.length?`<p class="noc-sub">${mode==='now'?'Current rate at the last poll, among the busiest clients of the past hour':`${bytes(x.total.rx+x.total.tx)} measured · ${plural(x.client_count,'client')}`} · Download ↓ is toward the client</p>`:'';
+    return section('clients','Top clients',rows?`${summary}<ol class="talker-list noc-talkers">${rows}</ol>`:
+      quiet(x.clients.length?'No client is moving traffic right now.':'No client traffic measured yet. It appears after two polls of a switch that reports port rates or a Catalyst 9800.'),tabs);
+  }
+  function issuesPanel(x) {
+    const open=`<button class="link" data-page="monitoring">All issues</button>`;
+    if (failed(x)) return section('issues','Active issues',quiet(x?.error||'Loading issues…'),open);
+    const names={device_down:'Device unreachable',link_down:'Link down',port_flap:'Port flapping',err_disabled:'Port error-disabled',
+      neighbor_down:'Routing neighbor down',route_flap:'Routing neighbor flapping',hardware:'Hardware fault',mac_flap:'MAC address flapping'};
+    const active=x.issues.filter(i=>i.closed==null).sort((a,b)=>(a.severity==='critical'?0:1)-(b.severity==='critical'?0:1) || b.opened-a.opened);
+    const rows=active.slice(0,8).map(i=>`<li class="${i.severity==='critical'?'error':'partial'}"><span class="health-dot" aria-hidden="true"></span>
+      <div><b>${esc(names[i.kind]||i.title||i.kind)}</b>${i.subject?` <code>${esc(i.subject)}</code>`:''}<small>${esc('Since '+ago(i.opened)+' ago'+(i.detail?' · '+i.detail:''))}</small></div>
+      <button class="talker-where" data-device="${esc(i.device)}"${['link_down','port_flap','err_disabled'].includes(i.kind)?` data-interface="${esc(i.subject)}"`:''}><span>${esc(i.device_name)}</span><small>${esc(i.site)}</small></button></li>`).join('');
+    const more=active.length>8?`<p class="noc-sub">${formatCount(active.length-8)} more in Monitoring</p>`:'';
+    return section('issues','Active issues',rows?`<ul class="noc-list">${rows}</ul>${more}`:quiet('No active issues. Flaps, links down and hardware faults appear here.'),open);
+  }
+  function attentionPanel(rows) {
+    const list=attention(rows);
+    const items=list.slice(0,8).map(a=>`<li class="${a.tone}"><span class="health-dot" aria-hidden="true"></span>
+      <div><b>${esc(a.what)}</b><small>${esc(a.when)}</small></div>
+      <button class="talker-where" data-device="${esc(a.d.id)}"><span>${esc(a.d.name)}</span><small>${esc(a.d.site)}</small></button></li>`).join('');
+    const more=list.length>8?`<p class="noc-sub">${formatCount(list.length-8)} more</p>`:'';
+    return section('attention','Devices needing attention',items?`<ul class="noc-list">${items}</ul>${more}`:
+      quiet('Every device answered its last poll, and none restarted in the past 24 hours.'));
+  }
+  function tasks(x) {
+    const restarts=Array.isArray(x.restarts)?x.restarts:[], jobs=Array.isArray(x.jobs)?x.jobs:[];
+    return [...restarts.map(r=>({...r,kind:'Restart',what:r.reason||'Scheduled restart'})),
+      ...jobs.map(j=>({...j,kind:'Software update',what:j.image?.version?'To '+j.image.version:'Software update'}))]
+      .filter(t=>OPEN_TASKS.includes(t.state)).sort((a,b)=>a.at-b.at);
+  }
+  function localTime(t) {
+    if (!t.local) return date(t.at);
+    const [day,time]=t.local.split('T');
+    return new Date(day+'T'+time).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+(t.abbr?' '+t.abbr:'');
+  }
+  function maintenancePanel(x) {
+    const open=`<button class="link" data-page="tasks">Scheduled tasks</button>`;
+    if (failed(x.restarts) && failed(x.jobs)) return section('maintenance','Upcoming maintenance',quiet(x.restarts?.error||'Loading scheduled tasks…'),open);
+    const list=tasks(x);
+    const items=list.slice(0,6).map(t=>`<li class="${t.at<=now()?'partial':'online'}"><span class="health-dot" aria-hidden="true"></span>
+      <div><b>${esc(t.kind)} ${esc(until(t.at))}</b><small>${esc(localTime(t)+' · '+t.what)}</small></div>
+      <button class="talker-where" data-device="${esc(t.device)}"><span>${esc(t.device_name||devices.find(d=>d.id===String(t.device))?.name||'Device')}</span><small>${esc(t.site)}</small></button></li>`).join('');
+    return section('maintenance','Upcoming maintenance',items?`<ul class="noc-list">${items}</ul>`:quiet('No restarts or software updates scheduled.'),open);
+  }
+  function cvesPanel(x) {
+    const open=`<button class="link" data-page="cves">Open CVEs</button>`;
+    if (failed(x)) return section('cves','Vulnerability exposure',quiet(x?.error||'Loading CVE matches…'),open);
+    if (!x.enabled && !x.findings.length) return section('cves','Vulnerability exposure',quiet('CVE matching is turned off on this server.'),open);
+    const kev=x.findings.filter(f=>f.kev).length, p1=x.findings.filter(f=>f.priority===1).length;
+    const overdue=x.findings.filter(f=>f.overdue).length;
+    const hit=x.devices.filter(d=>d.state==='scanned' && d.cves?.length).length;
+    const worst=x.findings.slice(0,3).map(f=>`<li class="${f.priority===1?'error':'partial'}"><span class="health-dot" aria-hidden="true"></span>
+      <div><b>${esc(f.id)}${f.kev?' <em class="noc-kev">Known exploited</em>':''}</b><small>${esc([f.priority_label,f.score!=null?'CVSS '+f.score:null,f.releases?.join(', ')].filter(Boolean).join(' · '))}</small></div>
+      <small class="noc-due">${f.overdue?'Overdue':'Due '+esc(f.deadline||'—')}</small></li>`).join('');
+    const facts=`<div class="noc-facts">
+      <div class="${kev?'error':''}"><strong>${formatCount(kev)}</strong><span>Known exploited</span></div>
+      <div class="${p1?'error':''}"><strong>${formatCount(p1)}</strong><span>P1 findings</span></div>
+      <div class="${overdue?'partial':''}"><strong>${formatCount(overdue)}</strong><span>Past deadline</span></div>
+      <div class="${hit?'partial':''}"><strong>${formatCount(hit)}</strong><span>Affected switches</span></div></div>`;
+    return section('cves','Vulnerability exposure',facts+(worst?`<ul class="noc-list">${worst}</ul>`:quiet(x.state?.finished?'No published CVE matches a release in this scope.':'Nothing scanned yet.')),open);
+  }
+  function summaryStrip(rows,x) {
+    const t=(label,value,tone,hint)=>`<div class="health-metric ${tone}"><span>${esc(label)}</span><strong>${value}</strong><small>${esc(hint)}</small></div>`;
+    const states=rows.map(status);
+    const up=states.filter(s=>s==='online').length, partial=states.filter(s=>s==='partial').length;
+    const down=states.filter(s=>['stale','error'].includes(s)).length;
+    const s=failed(x.issues)?null:x.issues.summary;
+    const talk=failed(x.talkers)?null:x.talkers;
+    const busiest=talk?.clients.filter(c=>c.rx_bps!=null).sort((a,b)=>(b.rx_bps+b.tx_bps)-(a.rx_bps+a.tx_bps))[0];
+    const c=failed(x.cves)?null:x.cves, kev=c?c.findings.filter(f=>f.kev).length:null;
+    const next=(failed(x.restarts)&&failed(x.jobs))?null:tasks(x)[0];
+    const restarted=rows.filter(d=>fresh(d)&&Number.isInteger(d.latest.uptime_seconds)&&d.latest.uptime_seconds<RECENT_RESTART).length;
+    return `<section class="panel noc-summary" aria-label="Status summary"><div class="health-metrics">
+      ${t('Devices up',`${formatCount(up+partial)}<small> / ${formatCount(rows.length)}</small>`,down?'error':partial?'partial':'online',
+        [down?formatCount(down)+' not answering':null,partial?formatCount(partial)+' partial':null,restarted?formatCount(restarted)+' restarted in 24 h':null].filter(Boolean).join(' · ')||'All answering')}
+      ${t('Active issues',s?formatCount(s.active):'—',s?.critical?'error':s?.warning?'partial':s?'online':'',s?`${formatCount(s.critical)} critical · ${formatCount(s.warning)} warning`:'Unavailable')}
+      ${t(extras.window==='day'?'Client traffic · 24 h':'Client traffic · 1 h',talk?bytes(talk.total.rx+talk.total.tx):'—','',talk?plural(talk.client_count,'client')+' measured':'Unavailable')}
+      ${t('Busiest client now',busiest?rate(busiest.rx_bps+busiest.tx_bps):'—','',busiest?(busiest.name||busiest.ip||busiest.mac||'Unknown client'):'No current rates')}
+      ${t('Exploited CVEs',kev==null?'—':formatCount(kev),kev?'error':c?'online':'',c?plural(c.findings.length,'matched CVE'):'Unavailable')}
+      ${t('Next maintenance',next?esc(until(next.at)):'None','',next?`${next.kind} · ${next.device_name||''}`:'Nothing scheduled')}
+    </div></section>`;
+  }
+  function fleetPanels(rows,x,off) {
+    if (!x) return '';
+    const show=k=>!off.has(k);
+    const side=[show('issues')?issuesPanel(x.issues):'',show('attention')?attentionPanel(rows):''].join('');
+    const lower=[show('maintenance')?maintenancePanel(x):'',show('cves')?cvesPanel(x.cves):''].join('');
+    return `${show('clients')||side?`<div class="noc-grid${show('clients')?'':' single'}">${show('clients')?clientsPanel(x.talkers):''}${side?`<div class="noc-stack">${side}</div>`:''}</div>`:''}
+      ${lower?`<div class="noc-pair">${lower}</div>`:''}`;
   }
 
   const temporary=new Map();
@@ -501,9 +677,12 @@ const monitor = (() => {
       body.innerHTML=`<div class="panel discovery-note">${switches.length?'Saved switch unavailable. Choose a switch in Customize.':'No switches in this scope.'}</div>`;
       return;
     }
+    const off=hidden(prefs), rows=scoped();
     let history=[],error=false;
-    try { history=(await api('devices/'+d.id+'/history')||[]).slice(0,60).reverse() }
-    catch { error=true }
+    const [, fleet]=await Promise.all([
+      api('devices/'+d.id+'/history').then(h=>{history=(h||[]).slice(0,60).reverse()},()=>{error=true}),
+      Object.keys(panelNames).every(k=>off.has(k))?null:loadExtras(scope,off)
+    ]);
     if (id!==lastBoard || scope!==key() || page!=='noc') return;
     const current=fresh(d)?d.latest:null;
     const sum=total(current);
@@ -526,6 +705,7 @@ const monitor = (() => {
        <span class="load-bar"><i style="width:${100*(p[rx]||0)/(traffic(busy[0])||1)}%"></i><i style="width:${100*(p[tx]||0)/(traffic(busy[0])||1)}%"></i></span>
        <span>${pair(p)}</span></button>`).join('');
     body.innerHTML=`${temporary.has(scope) && preference.get(storage)!==temporary.get(scope)?'<p class="alert">Storage unavailable. This layout lasts until reload.</p>':''}
+      ${fleet && !off.has('summary')?summaryStrip(rows,fleet):''}
       <section class="panel traffic"><div class="traffic-head"><button class="ap-link" data-device="${esc(d.id)}">${esc(d.name)}</button>${badge(status(d))}
       <small>Last poll ${date(d.latest.stamp)}</small></div>
       ${issue || error?`<p class="rate-issue">${issue} ${error?'Traffic history unavailable.':''}</p>`:''}
@@ -535,10 +715,12 @@ const monitor = (() => {
         ${chart(samples,true)}</div></section>
       ${cards?`<section class="pin-grid" aria-label="Pinned interfaces">${cards}</section>`:''}
       ${prefs.rank!==false && ranking?`<section class="panel ranking"><div class="traffic-head"><h2>Busiest ports</h2><small>RX / TX · ranked by combined rate</small></div>${ranking}</section>`:''}
+      ${fleetPanels(rows,fleet,off)}
       <p class="board-note">${history.length} polls · Local time · Each direction sums physical ports separately. Forwarded traffic can appear in both.</p>`;
+    body.querySelectorAll('[data-window]').forEach(b=>b.onclick=()=>{extras.window=b.dataset.window;noc()});
     bindTrend(body.querySelector('.traffic-grid'),samples);
     body.querySelectorAll('.pin-card').forEach((card,i)=>bindTrend(card,traces[i]));
   }
 
-  return {clients,diagram,explain,forDevice,identity,includesPort,matches,port,noc,pair,wall};
+  return {clients,diagram,explain,forDevice,identity,includesPort,matches,port,noc,pair,tag,valid,wall};
 })();

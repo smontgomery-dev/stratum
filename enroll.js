@@ -49,9 +49,14 @@ const enroll = (() => {
   const pinText=p=>p.match(/../g).join(':').toUpperCase();
   function account(data) {
     delete data.unifi_port;
-    if (!unifi()) return data;
+    if (!unifi()) {
+      // A switch certificate confirmed in Test connection is stored after the login.
+      const pin=$('unifi-pin').dataset.pin;
+      data.username=(data.username||'').replace(/;pin=[0-9a-f]{64}$/,'')+(pin&&platform()!=='ios'?';pin='+pin:'');
+      return data;
+    }
     const port=Number($('unifi-port').value)||443,pin=$('unifi-pin').dataset.pin;
-    data.username=data.username.split(';')[0].trim()+(pin?';pin='+pin:'')+(port!==443?';port='+port:'');
+    data.username=(data.username||'').split(';')[0].trim()+(pin?';pin='+pin:'')+(port!==443?';port='+port:'');
     return data;
   }
   function showPin(pin) {
@@ -77,11 +82,12 @@ const enroll = (() => {
     const box=$('test-result');
     tested=true;
     box.hidden=false;
-    if (result.status==='error' && unifi() && result.fingerprint && !$('unifi-pin').dataset.pin) {
-      // First contact with a UniFi console: confirm its self-signed certificate. No API key was sent.
-      checkState('partial','Confirm the console certificate');
+    if (result.status==='error' && result.fingerprint && !$('unifi-pin').dataset.pin) {
+      // First contact with a self-signed certificate: confirm it. No key or password was sent.
+      const port=unifi()?Number($('unifi-port').value):portOf(platform(),profile());
+      checkState('partial',unifi()?'Confirm the console certificate':'Confirm the switch certificate');
       box.innerHTML=`<p>${e(result.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code>`+
-        `<p>Open https://${e(fields.address.value)}${Number($('unifi-port').value)===443?'':':'+e($('unifi-port').value)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`+
+        `<p>Open https://${e(fields.address.value)}${port===443?'':':'+e(port)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`+
         '<button type="button" class="primary" id="unifi-trust">Trust this certificate and test again</button>';
       $('unifi-trust').onclick=()=>{showPin(result.fingerprint);$('test-connection').click()};
     } else if (result.status==='error') {
@@ -90,7 +96,7 @@ const enroll = (() => {
     } else {
       const partial=result.status==='partial';
       checkState(result.status,demo?'Simulated identity':partial?'Connected · Partial identity':'Connection verified');
-      if (unifi() && result.fingerprint) showPin(result.fingerprint);
+      if (result.fingerprint) showPin(result.fingerprint);
       box.innerHTML='<dl>'+(unifi()?[['Console',result.hostname],['UniFi Network',result.release],['Certificate',result.fingerprint&&pinText(result.fingerprint)]]:
         [['Model',result.model],['Serial number',result.serial],['Software version',result.release]])
         .map(([k,v])=>`<div><dt>${k}</dt><dd>${e(v||'Unavailable')}</dd></div>`).join('')+'</dl>';
@@ -173,6 +179,7 @@ const enroll = (() => {
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push([unifi()?'UniFi site':'Read-only account',fields.username.value]);
     if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
+    else if (!demo && $('unifi-pin').value) rows.push(['Switch certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated switch will be available until the page reloads.':
       'Stratum will save the switch and queue its first read-only poll. Remote console access requires a separate grant.';

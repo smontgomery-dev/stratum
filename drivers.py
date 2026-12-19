@@ -9,6 +9,8 @@ import logging
 import os
 import re
 import ssl
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import ClassVar, Protocol
 from urllib.parse import unquote
@@ -25,15 +27,48 @@ class Monitor(Protocol):
     async def collect(self, address: str, username: str, password: str) -> dict: ...
 
 
+def networks_file() -> Path:
+    """Management networks a platform administrator allowed in the console.
+
+    Central services share this file in the state volume. Site connectors never
+    have it and keep using their own MANAGEMENT_CIDRS.
+    """
+    return Path(os.getenv("STATE", "state")) / "management-networks"
+
+
+_added = {"key": None, "value": ""}
+
+
+def added_networks() -> str:
+    path = networks_file()
+    try:
+        info = path.stat()
+    except OSError:
+        return ""
+    key = (str(path), info.st_mtime_ns, info.st_size)
+    if _added["key"] != key:
+        try:
+            text = path.read_text(encoding="ascii")
+        except (OSError, UnicodeDecodeError):
+            return ""
+        _added.update(key=key, value=",".join(text.split()))
+    return _added["value"]
+
+
+def server_networks() -> str:
+    """MANAGEMENT_CIDRS from the environment plus networks added in the console."""
+    return ",".join(
+        n for n in (os.getenv("MANAGEMENT_CIDRS", "").strip(), added_networks()) if n
+    )
+
+
 def permitted(address, networks=None):
     ip = ipaddress.IPv4Address(address)
     return not (
         ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
     ) and any(
         ip in ipaddress.ip_network(s.strip())
-        for s in (
-            os.getenv("MANAGEMENT_CIDRS", "") if networks is None else networks
-        ).split(",")
+        for s in (server_networks() if networks is None else networks).split(",")
         if s.strip()
     )
 
@@ -97,10 +132,70 @@ def ssh_algorithms() -> dict:
 
 
 def ssh_connect(*args, **kwargs):
-    """asyncssh.connect with the algorithm policy above."""
+    """asyncssh.connect with the algorithm policy above. A certificate pin stays local."""
     import asyncssh
 
+    if "username" in kwargs:
+        kwargs["username"] = account(kwargs["username"])[0]
     return asyncssh.connect(*args, **ssh_algorithms(), **kwargs)
+
+
+async def host_key(address, port=22):
+    """The SSH host key a device offers, read without logging in, under the same
+    algorithm policy as ssh_connect. The remote console pins it (gateway.py)."""
+    import asyncssh
+
+    policy = ssh_algorithms()
+    options = {
+        k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
+    }
+    key = await asyncio.wait_for(
+        asyncssh.get_server_host_key(address, port, config=None, **options), 15
+    )
+    if key is None:
+        raise asyncssh.Error(0, "no host key")
+    return key
+
+
+def known_hosts_line(address, key):
+    kind, blob = key.export_public_key("openssh").decode().split()[:2]
+    return f"{address} {kind} {blob}"
+
+
+# A switch whose HTTPS certificate no CA bundle verifies, such as the self-signed
+# certificate every Catalyst ships with, is trusted by its SHA-256 fingerprint. The
+# administrator confirms the fingerprint once and it is stored after the login as
+# ``<login>;pin=<sha256>``, the form UniFi already uses. The stored account travels
+# unchanged to site connectors. Only the login reaches the device; the pin selects
+# the pinned transport below (see "Certificate pinning").
+ACCOUNT_PIN = re.compile(r";pin=([0-9a-f]{64})$")
+# HTTPS platforms that accept a pin. Classic IOS uses SSH; UniFi keeps its own
+# site;pin=;port= field.
+PINNABLE = frozenset(
+    ("nxos", "eos", "iosxe", "sonic", "junos", "os10", "aoscx", "aoss", "c9800", "aos8")
+)
+PORTS = {"junos": 3443, "aos8": 4343, "ios": 22}
+
+
+def account(username):
+    """The device login and the confirmed certificate pin, or None."""
+    text = str(username or "")
+    found = ACCOUNT_PIN.search(text)
+    return (text[: found.start()], found.group(1)) if found else (text, None)
+
+
+def with_pin(username, pin):
+    """The stored account with a newly confirmed pin in place of any earlier one."""
+    return f"{account(username)[0]};pin={pin}"
+
+
+def device_trust(transport, pin):
+    """The transport and TLS settings for one device connection."""
+    if pin and transport is None:
+        return pinned_transport(pin), pin_context()
+    return transport, ssl.create_default_context(
+        cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
+    )
 
 
 class HttpsMonitor:
@@ -113,16 +208,82 @@ class HttpsMonitor:
     def client(self, address, username, password):
         if not permitted(address):
             raise PermissionError()
+        login, pin = account(username)
+        transport, verify = device_trust(self.transport, pin)
         return httpx.AsyncClient(
             base_url=f"https://{address}",
-            verify=ssl.create_default_context(
-                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
-            ),
-            auth=(username, password),
+            verify=verify,
+            auth=(login, password),
             trust_env=False,
             timeout=8,
-            transport=self.transport,
+            transport=transport,
         )
+
+
+# Twenty years. Anything longer is a counter or clock problem, not an uptime.
+UPTIME_MAX = 20 * 365 * 86400
+
+
+def uptime_seconds(value):
+    """Whole seconds since the device last started, or None when not plausible."""
+    if isinstance(value, bool):
+        return None
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return seconds if 0 <= seconds <= UPTIME_MAX else None
+
+
+def uptime_since(booted, current=None):
+    """Uptime from a boot moment in Unix seconds, against the device or poller clock."""
+    try:
+        booted = float(booted)
+        current = time.time() if current is None else float(current)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return uptime_seconds(current - booted) if booted > 0 else None
+
+
+def yang_moment(value):
+    """A YANG date-and-time string as Unix seconds."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value.strip()).timestamp()
+    except ValueError:
+        return None
+
+
+UPTIME_TEXT = re.compile(
+    r"(\d+)\s+(year|week|day|hour|minute|second)s?\b", re.IGNORECASE
+)
+UPTIME_UNITS = {
+    "year": 365 * 86400,
+    "week": 7 * 86400,
+    "day": 86400,
+    "hour": 3600,
+    "minute": 60,
+    "second": 1,
+}
+
+
+def uptime_text(value):
+    """'1 year, 2 weeks, 3 days, 4 hours, 5 minutes' as seconds."""
+    parts = UPTIME_TEXT.findall(value or "")
+    if not parts:
+        return None
+    return uptime_seconds(sum(int(n) * UPTIME_UNITS[unit.lower()] for n, unit in parts))
+
+
+def nxos_uptime(v):
+    """NX-API show version: kern_uptm_days/hrs/mins/secs (kernel uptime)."""
+    keys = ("kern_uptm_days", "kern_uptm_hrs", "kern_uptm_mins", "kern_uptm_secs")
+    values = [uptime_seconds(v.get(k)) for k in keys]
+    if any(x is None for x in values):
+        return None
+    days, hours, minutes, seconds = values
+    return uptime_seconds(days * 86400 + hours * 3600 + minutes * 60 + seconds)
 
 
 def nxos_release(value):
@@ -158,6 +319,7 @@ class Nexus(HttpsMonitor):
             ),
             "serial": v.get("proc_board_id"),
             "hostname": v.get("host_name"),
+            "uptime_seconds": nxos_uptime(v),
         }
 
     async def collect(self, address: str, username: str, password: str) -> dict:
@@ -234,6 +396,7 @@ class StructuredMonitor(HttpsMonitor):
                 "release": None,
                 "serial": None,
                 "hostname": None,
+                "uptime_seconds": None,
                 "ports": None,
                 "status": "online",
             }
@@ -285,6 +448,8 @@ class Arista(StructuredMonitor):
             "release": v.get("version"),
             # vEOS and cEOS report an empty serial number.
             "serial": v.get("serialNumber") or None,
+            # Seconds since boot (float), EOS show version.
+            "uptime_seconds": uptime_seconds(v.get("uptime")),
         }
 
     async def interfaces(self, client):
@@ -338,11 +503,22 @@ async def ios_xe_identity(client):
     ]
     # Multiple chassis may indicate a stack. Don't attribute a member serial to the stack.
     unit = chassis[0] if len(chassis) == 1 else {}
+    # boot-time and current-time both come from the device clock, so the
+    # difference is right even when the device and poller clocks disagree.
+    system = await optional(
+        client,
+        hardware + "device-hardware-data/device-hardware/device-system-data",
+        hardware + "device-system-data",
+    )
+    system = system if isinstance(system, dict) else {}
+    booted = yang_moment(system.get("boot-time"))
+    current = yang_moment(system.get("current-time"))
     return {
         "hostname": name,
         "release": release,
         "model": unit.get("part-number"),
         "serial": unit.get("serial-number"),
+        "uptime_seconds": uptime_since(booted, current) if booted and current else None,
     }
 
 
@@ -477,8 +653,48 @@ def xe_security_error(row):
 
 # Releases whose published YANG (YangModels/yang vendor/cisco/xe) carries every
 # path and leaf Catalyst.normalize reads: interfaces, matm, lldp, cdp and arp
-# oper data from 16.12, psecure-oper from 17.6. See docs/compatibility-matrix.md.
-XE_TABLES = r"^(?:16\.12|17\.(?:[3-9]|1[0-8]))(?:\.|$)"
+# oper data from 16.12, psecure-oper from 17.6. The 26.1.1 and 26.2.1 trees (the
+# release after 17.18) only add leaves to these models. See docs/compatibility-matrix.md.
+XE_TABLES = r"^(?:16\.12|17\.(?:[3-9]|1[0-8])|26\.[12])(?:\.|$)"
+# The subset that publishes Cisco-IOS-XE-psecure-oper.
+XE_SECURE = r"^(?:17\.(?:[6-9]|1[0-8])|26\.[12])(?:\.|$)"
+
+
+def switchports(config, ports):
+    """Mark IOS XE trunks and access VLANs from the native interface configuration.
+
+    Only `switchport mode` and `switchport access vlan` are read, from
+    switchport-config/switchport (16.12 and later) or switchport (older trees).
+    A port without an explicit mode is left as the port poll reported it.
+    """
+    if not isinstance(config, dict):
+        return
+    names = {xe_port(p["port"]): p for p in ports}
+    for kind, rows in config.items():
+        if not isinstance(rows, list) or not re.fullmatch(r"[A-Za-z-]+", str(kind)):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            target = names.get(xe_port(f"{kind}{row.get('name')}"))
+            if target is None:
+                continue
+            sw = (row.get("switchport-config") or {}).get("switchport") or row.get(
+                "switchport"
+            )
+            if not isinstance(sw, dict):
+                continue
+            mode = sw.get("Cisco-IOS-XE-switch:mode") or {}
+            if not isinstance(mode, dict):
+                continue
+            if "trunk" in mode:
+                target["vlan"] = "trunk"
+            elif "access" in mode:
+                vid = (
+                    (sw.get("Cisco-IOS-XE-switch:access") or {}).get("vlan") or {}
+                ).get("vlan")
+                vid = str(vid) if str(vid).isdecimal() else "1"
+                target["vlan"] = vid if 1 <= int(vid) <= 4094 else None
 
 
 class Catalyst(StructuredMonitor):
@@ -489,6 +705,8 @@ class Catalyst(StructuredMonitor):
     LLDP = "Cisco-IOS-XE-lldp-oper:lldp-entries"
     CDP = "Cisco-IOS-XE-cdp-oper:cdp-neighbor-details"
     ARP = "Cisco-IOS-XE-arp-oper:arp-data"
+    # Interface configuration, of which only the switchport mode and access VLAN are kept.
+    SWITCHPORT = "Cisco-IOS-XE-native:native/interface"
 
     async def table(self, client, path):
         async with client.stream(
@@ -687,10 +905,40 @@ class Catalyst(StructuredMonitor):
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code in (401, 429):
                     break
+                if (
+                    key == "secure"
+                    and exc.response.status_code == 404
+                    and re.match(XE_SECURE, str(result.get("release")))
+                ):
+                    # RESTCONF answers 404 for an empty operational container. On releases
+                    # that publish psecure-oper this means no port has a secure address.
+                    tables[key] = {"psecure-state": []}
             except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
                 continue
         result.update(self.normalize(tables, result["ports"]))
         result["_secure"] = secure_entries(tables.get("secure"), result["ports"])
+        try:
+            async with asyncio.timeout_at(
+                min(deadline, asyncio.get_running_loop().time() + 4)
+            ):
+                config = await self.config_table(client)
+        except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+            config = None
+        switchports(config, result["ports"])
+
+    async def config_table(self, client):
+        async with client.stream(
+            "GET",
+            "/restconf/data/" + self.SWITCHPORT,
+            headers={"Accept": "application/yang-data+json"},
+        ) as response:
+            response.raise_for_status()
+            data = bytearray()
+            async for chunk in response.aiter_bytes(65536):
+                if len(data) + len(chunk) > 8 * 1024 * 1024:
+                    return None
+                data.extend(chunk)
+        return json.loads(data)["Cisco-IOS-XE-native:interface"]
 
     async def identity(self, client):
         return await ios_xe_identity(client)
@@ -775,14 +1023,14 @@ class ArubaMobility(HttpsMonitor):
     async def collect(self, address: str, username: str, password: str) -> dict:
         if not permitted(address):
             raise PermissionError()
+        username, pin = account(username)
+        transport, verify = device_trust(self.transport, pin)
         async with httpx.AsyncClient(
             base_url=f"https://{address}:4343/v1/",
-            verify=ssl.create_default_context(
-                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
-            ),
+            verify=verify,
             trust_env=False,
             timeout=6,
-            transport=self.transport,
+            transport=transport,
         ) as client:
             login = await client.post(
                 "api/login", data={"username": username, "password": password}
@@ -958,7 +1206,9 @@ class Catalyst9800(HttpsMonitor):
         deadline = asyncio.get_running_loop().time() + 23
         async with self.client(address, username, password) as client:
             identity = await ios_xe_identity(client)
+            uptime = identity.pop("uptime_seconds", None)
             result = {k: wireless_text(v) for k, v in identity.items()}
+            result["uptime_seconds"] = uptime
             joined = wireless_count(
                 await optional(
                     client,
@@ -999,7 +1249,7 @@ class Catalyst9800(HttpsMonitor):
         if clients is None and (associated is not None or points == []):
             clients = associated or 0
 
-        has_identity = any(result.values())
+        has_identity = any(v for k, v in result.items() if k != "uptime_seconds")
         if not has_identity and joined is None and clients is None and not points:
             raise ValueError("No supported controller responses")
         missing = []
@@ -1052,11 +1302,16 @@ class Sonic(StructuredMonitor):
             and str(row["state"].get("type")).split(":")[-1] == "CHASSIS"
         ]
         unit = chassis[0] if len(chassis) == 1 else {}
+        # OpenConfig boot-time is nanoseconds since the epoch (timeticks64).
+        booted = await optional(
+            client, system + "system/state/boot-time", system + "boot-time"
+        )
         return {
             "hostname": name,
             "model": unit.get("model-name") or unit.get("part-no"),
             "serial": unit.get("serial-no"),
             "release": version or unit.get("software-version"),
+            "uptime_seconds": uptime_since(openconfig_seconds(booted)),
         }
 
     async def interfaces(self, client):
@@ -1079,6 +1334,43 @@ class Sonic(StructuredMonitor):
                 )
             )
         return ports
+
+
+def openconfig_seconds(value):
+    """timeticks64 boot-time in Unix seconds. Older models sent seconds, not nanoseconds."""
+    if isinstance(value, bool):
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    # Unix seconds stay below 1e11 until the year 5138; scale ns, us or ms down.
+    while seconds > 1e11:
+        seconds /= 1e3
+    return seconds
+
+
+def junos_uptime(reply):
+    """get-system-uptime-information: system-booted-time/time-length junos:seconds.
+
+    Dual routing engines and Virtual Chassis answer per member. Report one value
+    only when there is one member, as for model and serial.
+    """
+    try:
+        if "system-uptime-information" in reply:
+            members = reply["system-uptime-information"]
+        else:
+            items = reply["multi-routing-engine-results"][0][
+                "multi-routing-engine-item"
+            ]
+            members = [i["system-uptime-information"][0] for i in items]
+        if len(members) != 1:
+            return None
+        booted = members[0]["system-booted-time"][0]
+        length = booted["time-length"][0]
+        return uptime_seconds((length.get("attributes") or {}).get("junos:seconds"))
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None
 
 
 def junos_value(node, key):
@@ -1149,7 +1441,17 @@ class Junos(StructuredMonitor):
             if len(models) == 1 and len(members) == 1
             else None,
             "serial": None,
+            "uptime_seconds": None,
         }
+        try:
+            result["uptime_seconds"] = junos_uptime(
+                await self._rpc(client, "get-system-uptime-information")
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+        except (ValueError, TypeError):
+            pass
         try:
             inventory = await self._rpc(client, "get-chassis-inventory")
             chassis = inventory["chassis-inventory"][0]["chassis"]
@@ -1242,6 +1544,8 @@ class DellOS10(StructuredMonitor):
             "model": os10_text(software.get("sw-platform")),
             # The service tag is not part of this response. Leave it unavailable.
             "serial": None,
+            # No documented OS10 REST uptime leaf has been verified yet.
+            "uptime_seconds": None,
         }
 
     async def interfaces(self, client):
@@ -1401,7 +1705,7 @@ class ArubaSession(StructuredMonitor):
     async def client(self, address, username, password):
         async with super().client(address, username, password) as session:
             session.auth = None
-            await self.login(session, username, password)
+            await self.login(session, account(username)[0], password)
             try:
                 yield session
             finally:
@@ -1476,7 +1780,9 @@ class ArubaCX(ArubaSession):
 
     async def identity(self, client):
         system = await self._get(
-            client, "/system", attributes="hostname,platform_name,software_version"
+            client,
+            "/system",
+            attributes="hostname,platform_name,software_version,boot_time",
         )
         if not isinstance(system, dict):
             raise TypeError("System unavailable")
@@ -1491,6 +1797,8 @@ class ArubaCX(ArubaSession):
             "model": aruba_text(info.get("product_name"))
             or aruba_text(system.get("platform_name")),
             "serial": aruba_text(info.get("serial_number")),
+            # boot_time is Unix seconds on the switch clock.
+            "uptime_seconds": uptime_since(system.get("boot_time")),
         }
 
     @staticmethod
@@ -1663,6 +1971,9 @@ class ArubaOS(ArubaSession):
             "release": aruba_text(status.get("firmware_version")),
             "model": aruba_text(status.get("product_model")),
             "serial": aruba_text(status.get("serial_number")),
+            # REST v7 /system/status has no uptime. "show uptime" needs a manager
+            # account through /cli, so it stays unavailable.
+            "uptime_seconds": None,
         }
 
     async def interfaces(self, client):
@@ -1804,6 +2115,12 @@ class ClassicCatalyst:
                     break
         if not any(result.values()):
             raise ValueError("Unrecognized IOS version output")
+        # "<hostname> uptime is 1 year, 2 weeks, 3 days, 4 hours, 5 minutes".
+        # A stack prints this once for the system, then per-member lines.
+        lines = set(re.findall(r"^\S+ uptime is (.+)$", output, re.MULTILINE))
+        result["uptime_seconds"] = (
+            uptime_text(next(iter(lines))) if len(lines) == 1 else None
+        )
         return result
 
     @staticmethod
@@ -2001,7 +2318,18 @@ class ConnectionMonitor(HttpsMonitor):
             return failure(
                 "Address outside the collector's permitted management networks."
             )
-        except (httpx.RequestError, OSError):
+        except (httpx.RequestError, OSError) as exc:
+            problem = await certificate_problem(self.platform, address, exc)
+            if problem.get("fingerprint"):
+                # The handshake failed, so the password was never sent.
+                reason = (
+                    "The switch certificate changed. Compare the new fingerprint before Stratum sends the password."
+                    if problem["reason"] == CHANGED
+                    else "The switch uses a certificate Stratum cannot verify, such as a self-signed one. Compare its fingerprint before Stratum sends the password."
+                )
+                return {**empty, **problem, "reason": reason}
+            if problem["reason"].startswith("Connection refused"):
+                return failure(problem["reason"])
             return failure(
                 "Connection failed. Check reachability and the collector's trust settings."
             )
@@ -2040,13 +2368,69 @@ class ConnectionMonitor(HttpsMonitor):
         return {**fields, "status": "online" if complete else "partial"}
 
 
+# Routing over SSH trusts the switch's host key the way HTTPS trusts a certificate
+# pin: an administrator confirms the key once (Routing page or Terminal setup) and
+# the server stores it with the device. The key travels to site connectors in the
+# poll job, so no known_hosts file is needed on either side. A device with no
+# confirmed key, or a changed one, is offered back as ``ssh_key`` to confirm.
+SSH_KEY = re.compile(
+    r"^(?:ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa|rsa-sha2-(?:256|512))"
+    r" [A-Za-z0-9+/]{16,4096}={0,3}$"
+)
+
+
+def ssh_key_line(value):
+    """The ``<kind> <base64>`` part of a public key or known_hosts line, or None."""
+    parts = str(value or "").split()
+    for i in range(len(parts) - 1):
+        line = f"{parts[i]} {parts[i + 1]}"
+        if SSH_KEY.match(line):
+            return line
+    return None
+
+
+def ssh_fingerprint(line):
+    """The SHA256:… fingerprint OpenSSH and the Terminal setup show for a key line."""
+    return asyncssh.import_public_key(line).get_fingerprint("sha256")
+
+
+def ssh_trust(line):
+    """asyncssh trust for exactly one confirmed host key, or None."""
+    line = ssh_key_line(line)
+    if not line:
+        return None
+    try:
+        return ([asyncssh.import_public_key(line)], [], [])
+    except (asyncssh.KeyImportError, ValueError):
+        return None
+
+
+async def ssh_offer(address, port=22, timeout=6):
+    """The host key a device presents, read without logging in, as ``kind base64``."""
+    policy = ssh_algorithms()
+    options = {
+        k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
+    }
+    try:
+        key = await asyncio.wait_for(
+            asyncssh.get_server_host_key(address, port, config=None, **options),
+            timeout,
+        )
+    except (OSError, TimeoutError, asyncssh.Error):
+        return None
+    return ssh_key_line(key.export_public_key("openssh").decode()) if key else None
+
+
 class RoutingMonitor(HttpsMonitor):
     """Supplemental read-only monitor. Only the release profile chooses commands."""
 
-    def __init__(self, platform, release, transport=None):
+    def __init__(self, platform, release, transport=None, host_key=None):
         super().__init__(transport)
         self.platform = platform
         self.commands = routing.profile(platform, release)
+        self.host_key = host_key
+        # The host key to confirm when SSH reads could not verify the device.
+        self.offer = None
 
     async def read(self, client, command):
         if self.platform == "nxos":
@@ -2104,41 +2488,51 @@ class RoutingMonitor(HttpsMonitor):
                             except (KeyError, ValueError, IndexError, TypeError):
                                 continue
                 else:
-                    hosts = os.getenv("DEVICE_KNOWN_HOSTS")
-                    if not hosts or not Path(hosts).is_file():
+                    trusted = ssh_trust(self.host_key)
+                    if trusted is None:
+                        hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+                        trusted = hosts if hosts and Path(hosts).is_file() else None
+                    if trusted is None:
+                        self.offer = await ssh_offer(address)
                         return report
-                    async with ssh_connect(
-                        address,
-                        port=22,
-                        username=username,
-                        password=password,
-                        known_hosts=hosts,
-                        config=None,
-                        agent_path=None,
-                        client_keys=None,
-                        preferred_auth="password",
-                        login_timeout=6,
-                    ) as session:
-                        for key, command in self.commands.items():
-                            async with (
-                                asyncio.timeout(5),
-                                session.create_process(
-                                    command, encoding="utf-8", stderr=asyncssh.DEVNULL
-                                ) as proc,
-                            ):
-                                blocks = []
-                                length = 0
-                                while block := await proc.stdout.read(65536):
-                                    length += len(block)
-                                    if length > 4194304:
-                                        break
-                                    blocks.append(block)
-                                else:
-                                    await proc.wait_closed()
-                                    if proc.exit_status == 0:
-                                        report[key] = routing.normalize(
-                                            key, "".join(blocks)
-                                        )
+                    try:
+                        async with ssh_connect(
+                            address,
+                            port=22,
+                            username=username,
+                            password=password,
+                            known_hosts=trusted,
+                            config=None,
+                            agent_path=None,
+                            client_keys=None,
+                            preferred_auth="password",
+                            login_timeout=6,
+                        ) as session:
+                            for key, command in self.commands.items():
+                                async with (
+                                    asyncio.timeout(5),
+                                    session.create_process(
+                                        command,
+                                        encoding="utf-8",
+                                        stderr=asyncssh.DEVNULL,
+                                    ) as proc,
+                                ):
+                                    blocks = []
+                                    length = 0
+                                    while block := await proc.stdout.read(65536):
+                                        length += len(block)
+                                        if length > 4194304:
+                                            break
+                                        blocks.append(block)
+                                    else:
+                                        await proc.wait_closed()
+                                        if proc.exit_status == 0:
+                                            report[key] = routing.normalize(
+                                                key, "".join(blocks)
+                                            )
+                    except asyncssh.HostKeyNotVerifiable:
+                        # Refused before login. Offer the presented key to confirm.
+                        self.offer = await ssh_offer(address)
         except (TimeoutError, asyncssh.Error, httpx.HTTPError, OSError):
             pass
         return report
@@ -2673,10 +3067,15 @@ def pin_display(pin):
 
 
 def pin_context():
-    """No chain or hostname checks: the pin replaces both."""
+    """No chain or hostname checks: the pin replaces both.
+
+    Security level 1 also accepts the 1024-bit RSA keys of older built-in switch
+    certificates. The pin compares the exact certificate, so the key cannot be swapped.
+    """
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
+    ctx.set_ciphers("DEFAULT:@SECLEVEL=1")
     return ctx
 
 
@@ -2820,6 +3219,52 @@ def untrusted(exc):
         if seen is None:
             break
     return "certificate verify failed" in str(exc).lower()
+
+
+def _refused(exc):
+    seen = exc
+    for _ in range(6):
+        if isinstance(seen, ConnectionRefusedError):
+            return True
+        seen = seen.__cause__ or seen.__context__
+        if seen is None:
+            return False
+    return False
+
+
+UNTRUSTED = "Certificate not trusted. Compare its SHA-256 fingerprint and trust it on the device page."
+# IOS XE answers HTTPS (the web UI) but returns no RESTCONF data when restconf is
+# off or the account is below privilege 15.
+RESTCONF_EMPTY = "RESTCONF returned no data. Enable restconf on the device and use a privilege 15 account."
+CHANGED = "Certificate changed since it was trusted. Compare the new fingerprint and trust it again."
+
+
+async def certificate_problem(platform, address, exc):
+    """Why an HTTPS connection failed, in fixed text.
+
+    An untrusted or changed certificate is read once more, without sending
+    anything, so the administrator can compare and confirm its fingerprint.
+    """
+    port = PORTS.get(platform, 443)
+    changed = isinstance(exc, PinMismatch)
+    if platform in PINNABLE and (changed or untrusted(exc)):
+        try:
+            found = await certificate_fingerprint(address, port)
+        except (OSError, TimeoutError, ssl.SSLError):
+            found = None
+        return {
+            "status": "error",
+            "reason": CHANGED if changed else UNTRUSTED,
+            "fingerprint": found,
+        }
+    if _refused(exc):
+        return {
+            "status": "error",
+            "reason": f"Connection refused on port {port}. Check that "
+            + ("SSH is" if port == 22 else "HTTPS and the device API are")
+            + " enabled.",
+        }
+    return {"status": "error", "reason": "Connection or TLS failure"}
 
 
 class UniFi:
@@ -3633,7 +4078,12 @@ DRIVERS: dict[str, type[Monitor]] = {
 
 
 async def observe(
-    platform, address, credentials, with_routing, driver: Monitor | None = None
+    platform,
+    address,
+    credentials,
+    with_routing,
+    driver: Monitor | None = None,
+    host_key=None,
 ):
     """The same bounded monitoring path runs on either side of the WAN."""
     try:
@@ -3646,14 +4096,16 @@ async def observe(
         result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
     except (TimeoutError, httpx.TimeoutException):
         result = {"status": "error", "reason": "Timeout"}
-    except httpx.RequestError:
-        result = {"status": "error", "reason": "Connection or TLS failure"}
+    except (httpx.RequestError, PinMismatch) as e:
+        result = await certificate_problem(platform, address, e)
     except PermissionError:
         result = {"status": "error", "reason": "Outside permitted ranges"}
     except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples
         result = {
             "status": "error",
-            "reason": "Check credentials, platform and API support",
+            "reason": RESTCONF_EMPTY
+            if platform in ("iosxe", "c9800")
+            else "Check credentials, platform and API support",
         }
     if (
         platform in DiscoveryMonitor.PROFILES
@@ -3673,8 +4125,979 @@ async def observe(
         and result["status"] in ("online", "partial")
     ):
         try:
-            monitor = RoutingMonitor(platform, result.get("release"))
+            monitor = RoutingMonitor(platform, result.get("release"), host_key=host_key)
             result["_routing"] = await monitor.collect(address, *credentials)
+            if monitor.offer:
+                result["ssh_key"] = monitor.offer
         except Exception:  # noqa: BLE001 - preserve the device poll when optional reads fail
             logging.getLogger(__name__).warning("Routing observations unavailable")
     return result
+
+
+# ---------------------------------------------------------------- save to startup
+# One fixed, documented save call per platform (see config_save.py for references).
+# Lives here because site connectors ship this module: a connector release may only
+# replace its fixed module set (connector_runtime.MODULES). Returns an outcome code,
+# never device text, so the hub can trust nothing but the code.
+
+SAVE_TIMEOUT = 20
+SAVE_NOT_NEEDED = ("junos", "unifi", "unifi-device")
+SAVE_CODES = (
+    "saved",
+    "not_needed",
+    "refused",
+    "unconfirmed",
+    "unreachable",
+    "outside",
+    "unsupported",
+)
+
+
+async def _save_nxos(addr, username, password, transport):
+    async with HttpsMonitor(transport).client(addr, username, password) as client:
+        r = await client.post(
+            "/ins",
+            json={
+                "ins_api": {
+                    "version": "1.0",
+                    "type": "cli_show_ascii",
+                    "chunk": "0",
+                    "sid": "1",
+                    "input": "copy running-config startup-config",
+                    "output_format": "json",
+                }
+            },
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+        out = r.json()["ins_api"]["outputs"]["output"]
+        code = str(out.get("code"))
+        if code in ("401", "403"):
+            raise PermissionError()
+        if code != "200" or re.search(
+            r"(?i)\b(?:fail|error|denied)", str(out.get("body") or "")
+        ):
+            raise ValueError()
+
+
+async def _save_eos(addr, username, password, transport):
+    async with HttpsMonitor(transport).client(addr, username, password) as client:
+        cmds = ["enable", "copy running-config startup-config"]
+        r = await client.post(
+            "/command-api",
+            json={
+                "jsonrpc": "2.0",
+                "method": "runCmds",
+                "id": 1,
+                "params": {"version": 1, "cmds": cmds, "format": "text"},
+            },
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+        reply = r.json()
+        if reply.get("error"):
+            message = str(reply["error"].get("message") or "")
+            if re.search(r"(?i)authoriz|privilege|denied", message):
+                raise PermissionError()
+            raise ValueError()
+        if len(reply.get("result") or []) != len(cmds):
+            raise ValueError()
+
+
+async def _save_iosxe(addr, username, password, transport):
+    async with HttpsMonitor(transport).client(addr, username, password) as client:
+        r = await client.post(
+            "/restconf/operations/cisco-ia:save-config",
+            headers={
+                "Accept": "application/yang-data+json",
+                "Content-Type": "application/yang-data+json",
+            },
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+        if r.status_code == 204 or not r.content:
+            return
+        result = str((r.json().get("cisco-ia:output") or {}).get("result") or "")
+        if not re.search(r"(?i)success", result):
+            raise ValueError()
+
+
+async def _save_ios(addr, username, password, transport):
+    async with ssh_connect(
+        addr,
+        username=username,
+        password=password,
+        known_hosts=os.environ["DEVICE_KNOWN_HOSTS"],
+        config=None,
+        agent_path=None,
+        client_keys=None,
+        preferred_auth="password",
+    ) as session:
+        output = await session.run(
+            "write memory", check=True, timeout=SAVE_TIMEOUT, encoding="utf-8"
+        )
+        if "[OK]" not in str(output.stdout):
+            raise ValueError()
+
+
+async def _save_aoscx(addr, username, password, transport):
+    driver = ArubaCX(transport)
+    async with driver.client(addr, username, password) as client:
+        r = await client.put(
+            f"{driver.API}/fullconfigs/startup-config?from={driver.API}/fullconfigs/running-config",
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+
+
+async def _save_aoss(addr, username, password, transport):
+    driver = ArubaOS(transport)
+    async with driver.client(addr, username, password) as client:
+        await driver.cli(client, "write memory")
+
+
+SAVE_CALLS = {
+    "nxos": _save_nxos,
+    "eos": _save_eos,
+    "iosxe": _save_iosxe,
+    "c9800": _save_iosxe,
+    "ios": _save_ios,
+    "aoscx": _save_aoscx,
+    "aoss": _save_aoss,
+}
+
+
+async def save_startup(platform, addr, account, transport=None):
+    """Save running to startup. Returns one of SAVE_CODES and never raises."""
+    if platform in SAVE_NOT_NEEDED:
+        return "not_needed"
+    if platform not in SAVE_CALLS:
+        return "unsupported"
+    if not permitted(addr):
+        return "outside"
+    username, password = account
+    try:
+        await asyncio.wait_for(
+            SAVE_CALLS[platform](addr, username, password, transport),
+            SAVE_TIMEOUT + 5,
+        )
+    except PermissionError:
+        return "refused"
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status in (401, 403):
+            return "refused"
+        if status is None and not isinstance(exc, (ValueError, KeyError, TypeError)):
+            return "unreachable"
+        return "unconfirmed"
+    return "saved"
+
+
+# ---------------------------------------------------------------- Clock checks and restarts
+# Scheduled restarts and software installs run on the side that polls the device (the
+# central worker or the site connector), so the code lives here: a connector release can
+# replace only connector_runtime.MODULES. The server decides when; this side reads the
+# device clock, refuses when it is wrong, and sends one fixed, documented call.
+#
+# The device clock is compared with Stratum's clock. A connector's own clock may be off,
+# so the job carries the server's time when it was handed out and the poller measures its
+# own offset from that ("skew"). Results are fixed codes; device replies are never kept.
+#
+# Vendor references (checked 2026-12-19):
+# - IOS XE / Catalyst 9800 clock: Cisco-IOS-XE-device-hardware-oper
+#   device-hardware-data/device-hardware/device-system-data/current-time ("Current time
+#   on device in UTC"). NTP: Cisco-IOS-XE-ntp-oper ntp-status-info/ntp-associations,
+#   peer-selection-status ntp-peer-sys-peer marks the server the clock follows.
+# - Other HTTPS APIs: the HTTP Date header, which RFC 9110 section 6.6.1 requires from an
+#   origin server that has a clock (nginx on NX-OS, EOS; AOS-CX; Junos REST).
+# - IOS XE restart: RESTCONF RPC Cisco-IOS-XE-rpc:reload {force, reason}.
+# - NX-OS: NX-API cli_conf "terminal dont-ask ; reload" (the cisco.nxos nxos_reboot module).
+# - EOS: eAPI "reload now" ("now: the reset begins immediately without a confirmation
+#   prompt", EOS Switch Booting Commands).
+# - AOS-CX: POST /boot?image=<primary|secondary> (pyaoscx Device.boot_firmware), always
+#   the image the switch is running now, read from GET /firmware.
+# - Junos REST API: POST /rpc/request-reboot ("request system reboot").
+CLOCK_LIMIT = 120
+CLOCK_CODES = ("ok", "clock", "ntp", "unread")
+RESTART_CODES = (
+    "sent",
+    "clock",
+    "ntp",
+    "unread",
+    "refused",
+    "unreachable",
+    "failed",
+    "image",
+    "save_failed",
+    "unsupported",
+)
+RESTARTS = ("nxos", "eos", "iosxe", "c9800", "aoscx", "junos")
+YANG_JSON = {
+    "Accept": "application/yang-data+json",
+    "Content-Type": "application/yang-data+json",
+}
+XE_CLOCK = "/restconf/data/Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware/device-system-data/current-time"
+XE_NTP = "/restconf/data/Cisco-IOS-XE-ntp-oper:ntp-oper-data/ntp-status-info"
+XE_RELOAD = "/restconf/operations/Cisco-IOS-XE-rpc:reload"
+XE_SAVE = "/restconf/operations/cisco-ia:save-config"
+NTP_SELECTED = ("ntp-peer-sys-peer", "ntp-peer-pps-peer")
+
+
+def http_date(response):
+    """The device's clock from a reply's Date header, as a Unix time, or None."""
+    import email.utils
+
+    try:
+        value = email.utils.parsedate_to_datetime(response.headers.get("date", ""))
+    except (TypeError, ValueError, IndexError):
+        return None
+    return value.timestamp() if value and value.tzinfo else None
+
+
+def yang_time(value):
+    """A yang:date-and-time string as a Unix time, or None."""
+    from datetime import datetime
+
+    try:
+        moment = datetime.fromisoformat(str(value).strip())
+    except ValueError:
+        return None
+    return moment.timestamp() if moment.tzinfo else None
+
+
+def clock_verdict(clock):
+    """ok, clock (more than CLOCK_LIMIT seconds off), ntp (configured, not synchronized)
+    or unread. NTP that is not configured is allowed when the clock itself is right."""
+    if not isinstance(clock, dict) or not isinstance(clock.get("offset"), (int, float)):
+        return "unread"
+    if abs(clock["offset"]) > CLOCK_LIMIT:
+        return "clock"
+    if clock.get("ntp") == "unsynced":
+        return "ntp"
+    return "ok"
+
+
+def _skew(job):
+    """How far this poller's clock is ahead of the server's, from the job's stamp."""
+    server = job.get("server") if isinstance(job, dict) else None
+    received = job.get("received") if isinstance(job, dict) else None
+    if not isinstance(server, (int, float)) or not isinstance(received, (int, float)):
+        return 0.0
+    return float(received) - float(server)
+
+
+def _offset(device_time, read_at, job):
+    """Device clock minus Stratum's clock, in seconds, rounded to 0.1 s. read_at is
+    this poller's time.time() when the reply arrived."""
+    if device_time is None:
+        return None
+    return round(device_time - (read_at - _skew(job)), 1)
+
+
+async def _xe_ntp(client):
+    try:
+        r = await client.get(XE_NTP, headers=YANG_JSON)
+    except httpx.HTTPError:
+        return "unknown"
+    if r.status_code in (204, 404):
+        return "none"
+    if r.status_code >= 400:
+        return "unknown"
+    try:
+        info = r.json().get("Cisco-IOS-XE-ntp-oper:ntp-status-info") or {}
+    except ValueError:
+        return "unknown"
+    peers = info.get("ntp-associations") or []
+    if not peers:
+        return "none"
+    if any(p.get("peer-selection-status") in NTP_SELECTED for p in peers):
+        return "synced"
+    return "unsynced"
+
+
+async def _clock_xe(client):
+    import time
+
+    r = await client.get(XE_CLOCK, headers=YANG_JSON)
+    at = time.time()
+    r.raise_for_status()
+    value = None
+    with contextlib.suppress(ValueError, AttributeError):
+        value = yang_time(
+            r.json().get("Cisco-IOS-XE-device-hardware-oper:current-time")
+        )
+    return (value if value is not None else http_date(r)), at, await _xe_ntp(client)
+
+
+async def _clock_nxos(client):
+    import time
+
+    r = await client.post(
+        "/ins",
+        json={
+            "ins_api": {
+                "version": "1.0",
+                "type": "cli_show",
+                "chunk": "0",
+                "sid": "1",
+                "input": "show clock",
+                "output_format": "json",
+            }
+        },
+    )
+    at = time.time()
+    r.raise_for_status()
+    return http_date(r), at, "unknown"
+
+
+async def _clock_eos(client):
+    import time
+
+    r = await client.post(
+        "/command-api",
+        json={
+            "jsonrpc": "2.0",
+            "method": "runCmds",
+            "id": 1,
+            "params": {"version": 1, "cmds": ["show clock"], "format": "json"},
+        },
+    )
+    at = time.time()
+    r.raise_for_status()
+    value = None
+    with contextlib.suppress(ValueError, KeyError, IndexError, TypeError):
+        utc = r.json()["result"][0].get("utcTime")
+        value = float(utc) if isinstance(utc, (int, float)) else None
+    return (value if value is not None else http_date(r)), at, "unknown"
+
+
+async def _clock_get(client, path):
+    import time
+
+    r = await client.get(path, headers={"Accept": "application/json"})
+    at = time.time()
+    r.raise_for_status()
+    return http_date(r), at, "unknown"
+
+
+def _restart_session(platform, address, username, password, transport):
+    if platform in ("iosxe", "c9800"):
+        return Catalyst(transport).client(address, username, password)
+    if platform == "nxos":
+        return Nexus(transport).client(address, username, password)
+    if platform == "eos":
+        return Arista(transport).client(address, username, password)
+    if platform == "junos":
+        return Junos(transport).client(address, username, password)
+    if platform == "aoscx":
+        return ArubaCX(transport).client(address, username, password)
+    raise LookupError(platform)
+
+
+async def _read_clock(platform, client):
+    if platform in ("iosxe", "c9800"):
+        return await _clock_xe(client)
+    if platform == "nxos":
+        return await _clock_nxos(client)
+    if platform == "eos":
+        return await _clock_eos(client)
+    if platform == "junos":
+        return await _clock_get(client, "/rpc/get-system-uptime-information")
+    if platform == "aoscx":
+        return await _clock_get(client, ArubaCX.API + "/firmware")
+    raise LookupError(platform)
+
+
+def _clock_report(device_time, at, ntp, job):
+    report = {"offset": _offset(device_time, at, job), "ntp": ntp}
+    report["verdict"] = clock_verdict(report)
+    return report
+
+
+async def read_clock(platform, address, account, job=None, transport=None):
+    """{"offset", "ntp", "verdict"} for a device, or {"verdict": "unread", "error"}."""
+    if platform not in RESTARTS:
+        return {"verdict": "unread", "error": "unsupported"}
+    if not permitted(address):
+        return {"verdict": "unread", "error": "unreachable"}
+    username, password = account
+    try:
+        async with asyncio.timeout(25):
+            async with _restart_session(
+                platform, address, username, password, transport
+            ) as client:
+                return _clock_report(*await _read_clock(platform, client), job or {})
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        return {
+            "verdict": "unread",
+            "error": "refused" if code in (401, 403) else "failed",
+        }
+    except Exception:  # noqa: BLE001 - fixed outcomes only
+        return {"verdict": "unread", "error": "unreachable"}
+
+
+async def _aoscx_image(client):
+    r = await client.get(
+        ArubaCX.API + "/firmware", headers={"Accept": "application/json"}
+    )
+    r.raise_for_status()
+    info = r.json()
+    booted = str(info.get("booted_image") or "").lower()
+    if booted in ("primary", "secondary"):
+        return booted
+    current = info.get("current_version")
+    primary, secondary = info.get("primary_version"), info.get("secondary_version")
+    if current and current == primary:
+        return "primary"
+    if current and current == secondary:
+        return "secondary"
+    return None
+
+
+async def _send_restart(platform, client):
+    """Send the one restart call. A dropped connection after sending counts as sent."""
+    if platform in ("iosxe", "c9800"):
+        request = client.post(
+            XE_RELOAD,
+            headers=YANG_JSON,
+            json={
+                "Cisco-IOS-XE-rpc:input": {
+                    "force": True,
+                    "reason": "Stratum scheduled restart",
+                }
+            },
+            timeout=20,
+        )
+    elif platform == "nxos":
+        request = client.post(
+            "/ins",
+            json={
+                "ins_api": {
+                    "version": "1.0",
+                    "type": "cli_conf",
+                    "chunk": "0",
+                    "sid": "1",
+                    "input": "terminal dont-ask ; reload",
+                    "output_format": "json",
+                }
+            },
+            timeout=20,
+        )
+    elif platform == "eos":
+        request = client.post(
+            "/command-api",
+            json={
+                "jsonrpc": "2.0",
+                "method": "runCmds",
+                "id": 1,
+                "params": {"version": 1, "cmds": ["enable", "reload now"]},
+            },
+            timeout=20,
+        )
+    elif platform == "junos":
+        request = client.post(
+            "/rpc/request-reboot", headers={"Accept": "application/json"}, timeout=20
+        )
+    elif platform == "aoscx":
+        image = await _aoscx_image(client)
+        if image is None:
+            return "image"
+        request = client.post(
+            ArubaCX.API + "/boot", params={"image": image}, timeout=20
+        )
+    else:
+        return "unsupported"
+    try:
+        r = await request
+    except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ReadError):
+        return "sent"
+    if r.status_code in (401, 403):
+        return "refused"
+    if r.status_code >= 400:
+        return "failed"
+    if platform == "eos":
+        with contextlib.suppress(ValueError):
+            error = r.json().get("error")
+            if error:
+                message = str(error.get("message") or "")
+                return (
+                    "refused"
+                    if re.search(r"(?i)authoriz|privilege|denied", message)
+                    else "failed"
+                )
+    if platform == "nxos":
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            out = r.json()["ins_api"]["outputs"]["output"]
+            outputs = out if isinstance(out, list) else [out]
+            if any(str(o.get("code")) in ("401", "403") for o in outputs):
+                return "refused"
+            if any(str(o.get("code")) not in ("200", "") for o in outputs):
+                return "failed"
+    return "sent"
+
+
+async def _save_before_restart(platform, client):
+    """Save running to startup in the same session. True when the device confirmed."""
+    if platform in ("iosxe", "c9800"):
+        r = await client.post(XE_SAVE, headers=YANG_JSON, timeout=30)
+        if r.status_code >= 400:
+            return False
+        if r.status_code == 204 or not r.content:
+            return True
+        with contextlib.suppress(ValueError, AttributeError):
+            result = str((r.json().get("cisco-ia:output") or {}).get("result") or "")
+            return bool(re.search(r"(?i)success", result))
+        return False
+    if platform == "nxos":
+        r = await client.post(
+            "/ins",
+            json={
+                "ins_api": {
+                    "version": "1.0",
+                    "type": "cli_show_ascii",
+                    "chunk": "0",
+                    "sid": "1",
+                    "input": "copy running-config startup-config",
+                    "output_format": "json",
+                }
+            },
+            timeout=60,
+        )
+        if r.status_code >= 400:
+            return False
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            out = r.json()["ins_api"]["outputs"]["output"]
+            return str(out.get("code")) == "200" and not re.search(
+                r"(?i)\b(?:fail|error|denied)", str(out.get("body") or "")
+            )
+        return False
+    if platform == "eos":
+        r = await client.post(
+            "/command-api",
+            json={
+                "jsonrpc": "2.0",
+                "method": "runCmds",
+                "id": 1,
+                "params": {
+                    "version": 1,
+                    "cmds": ["enable", "copy running-config startup-config"],
+                    "format": "text",
+                },
+            },
+            timeout=60,
+        )
+        with contextlib.suppress(ValueError):
+            reply = r.json()
+            return r.status_code < 400 and not reply.get("error")
+        return False
+    if platform == "aoscx":
+        path = "/fullconfigs/startup-config?from={api}/fullconfigs/running-config"
+        r = await client.put(ArubaCX.API + path.format(api=ArubaCX.API), timeout=60)
+        return r.status_code < 400
+    # Junos commits are already persistent.
+    return True
+
+
+async def restart(platform, address, account, job, transport=None):
+    """Read the clock, refuse if it is wrong, save if asked, then restart.
+
+    Returns {"code": one of RESTART_CODES, "clock": {...}}. Never raises."""
+    if platform not in RESTARTS:
+        return {"code": "unsupported", "clock": {}}
+    if not permitted(address):
+        return {"code": "unreachable", "clock": {}}
+    username, password = account
+    clock: dict = {}
+    try:
+        async with asyncio.timeout(90):
+            async with _restart_session(
+                platform, address, username, password, transport
+            ) as client:
+                clock = _clock_report(*await _read_clock(platform, client), job)
+                if clock["verdict"] != "ok":
+                    return {"code": clock["verdict"], "clock": clock}
+                if job.get("save") and not await _save_before_restart(platform, client):
+                    return {"code": "save_failed", "clock": clock}
+                return {"code": await _send_restart(platform, client), "clock": clock}
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        return {"code": "refused" if code in (401, 403) else "failed", "clock": clock}
+    except (httpx.ConnectError, httpx.ConnectTimeout, OSError, TimeoutError):
+        return {"code": "unreachable", "clock": clock}
+    except Exception:  # noqa: BLE001 - fixed outcomes only
+        return {"code": "failed", "clock": clock}
+
+
+# ---------------------------------------------------------------- IOS XE software install
+# Catalyst 9000 switches in install mode. The image is copied to the switch and added
+# ahead of time ("staged"), so the maintenance window only has to activate it. Activation
+# uses the install auto-abort timer: if Stratum cannot confirm the new release in time
+# (for example because the switch lost its uplink), the switch rolls back to the release
+# it ran before on its own. Stratum commits only after the switch is back on the new
+# release.
+#
+# References (checked 2026-12-19 against YangModels vendor/cisco/xe 17121 to 2621):
+# - Cisco-IOS-XE-install-rpc: install {uuid, path} (= install add), activate {uuid, path,
+#   auto-abort-timer-val 30..1200 min}, install-commit {uuid}.
+# - Cisco-IOS-XE-install-oper: install-oper-data/install-oper and install-oper-hist keyed by
+#   op-uuid with op-status (install-op-succ, install-op-fail, ...); install-location-information
+#   oper-state boot-mode and sys-activity, install-version-state-info.
+# - Cisco-IOS-XE-platform-software-oper: cisco-platform-software/q-filesystem partitions
+#   (total-size, used-size in kilobytes) and image-files (full-path, file-size in bytes).
+# - The image travels by SCP over the switch's SSH (ip scp server enable), pinned to the
+#   host key the administrator confirmed, and is checked with "verify /md5".
+XE_INSTALL_INFO = "/restconf/data/Cisco-IOS-XE-install-oper:install-oper-data/install-location-information"
+XE_INSTALL_OPS = "/restconf/data/Cisco-IOS-XE-install-oper:install-oper-data"
+XE_FILESYSTEM = "/restconf/data/Cisco-IOS-XE-platform-software-oper:cisco-platform-software/q-filesystem"
+XE_INSTALL = "/restconf/operations/Cisco-IOS-XE-install-rpc:"
+INSTALL_FAILED = (
+    "install-op-fail",
+    "install-op-fail-revert",
+    "install-op-dep-fail",
+    "install-op-timeout",
+    "install-op-sts-cancel",
+)
+# Free flash needed: the image itself plus room for install add to expand its packages.
+INSTALL_SPACE = 1.2
+INSTALL_MARGIN = 100 * 1024 * 1024
+STAGE_CODES = (
+    "staged",
+    "bundle",
+    "busy",
+    "space",
+    "ssh_key",
+    "scp",
+    "copy",
+    "verify",
+    "add",
+    "refused",
+    "unreachable",
+    "failed",
+)
+ACTIVATE_CODES = (*RESTART_CODES, "busy", "missing")
+COMMIT_CODES = ("committed", "refused", "unreachable", "failed")
+IMAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.bin$")
+
+
+def release_numbers(value):
+    """(17, 12, 4) from "17.12.04", "17.12.4a" or "Version 17.12.04.0.1234"."""
+    found = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{1,2})", str(value or ""))
+    return tuple(int(n) for n in found.groups()) if found else None
+
+
+async def _yang_get(client, path, timeout=20):
+    r = await client.get(path, headers=YANG_JSON, timeout=timeout)
+    if r.status_code in (204, 404):
+        return {}
+    r.raise_for_status()
+    return r.json() if r.content else {}
+
+
+async def xe_software(client):
+    """Install mode, activity, free flash and image files of an IOS XE switch."""
+    info = await _yang_get(client, XE_INSTALL_INFO)
+    places = info.get("Cisco-IOS-XE-install-oper:install-location-information") or []
+    modes, busy, versions = set(), False, []
+    for place in places:
+        state = place.get("oper-state") or {}
+        mode = str(state.get("boot-mode") or "")
+        if mode:
+            modes.add(mode.replace("install-boot-mode-", ""))
+        if str(state.get("sys-activity") or "install-no-activity") != (
+            "install-no-activity"
+        ):
+            busy = True
+        for item in place.get("install-version-state-info") or []:
+            versions.append(
+                {
+                    "version": str(item.get("version") or ""),
+                    "state": str(item.get("version-state") or "").replace(
+                        "install-version-state-", ""
+                    ),
+                }
+            )
+    data = await _yang_get(client, XE_FILESYSTEM)
+    members = data.get("Cisco-IOS-XE-platform-software-oper:q-filesystem") or []
+    free, total, files = None, None, {}
+    for member in members:
+        for part in member.get("partitions") or []:
+            if str(part.get("name") or "").rstrip(":") not in ("flash", "bootflash"):
+                continue
+            size = int(part.get("total-size") or 0) * 1024
+            left = size - int(part.get("used-size") or 0) * 1024
+            free = left if free is None else min(free, left)
+            total = size if total is None else min(total, size)
+        for image in member.get("image-files") or []:
+            name = str(image.get("full-path") or "").split(":")[-1].lstrip("/")
+            if name:
+                files[name] = int(image.get("file-size") or 0)
+    return {
+        "mode": "install"
+        if modes == {"install"}
+        else "bundle"
+        if "bundle" in modes
+        else "unknown",
+        "busy": busy,
+        "free": free,
+        "total": total,
+        "files": files,
+        "versions": versions,
+    }
+
+
+def needed_space(size, present):
+    """Bytes of free flash a stage needs."""
+    return int(size * INSTALL_SPACE + INSTALL_MARGIN + (0 if present else size))
+
+
+async def _install_op(client, uid, deadline, settle=None):
+    """Wait for an install operation by uuid: "ok", "failed", or None at the deadline.
+    With settle, return None as soon as that many seconds pass with the op still running."""
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    while loop.time() < deadline:
+        try:
+            data = await _yang_get(client, XE_INSTALL_OPS, timeout=30)
+        except (httpx.HTTPStatusError, ValueError):
+            data = {}
+        root = data.get("Cisco-IOS-XE-install-oper:install-oper-data") or {}
+        for op in [
+            *(root.get("install-oper") or []),
+            *(root.get("install-oper-hist") or []),
+        ]:
+            if op.get("op-uuid") != uid:
+                continue
+            status = str(op.get("op-status") or "")
+            if status == "install-op-succ":
+                return "ok"
+            if status in INSTALL_FAILED:
+                return "failed"
+        if settle is not None and loop.time() - started >= settle:
+            return None
+        await asyncio.sleep(10)
+    return None
+
+
+async def _install_rpc(client, name, body):
+    r = await client.post(
+        XE_INSTALL + name,
+        headers=YANG_JSON,
+        json={"Cisco-IOS-XE-install-rpc:input": body},
+        timeout=60,
+    )
+    if r.status_code in (401, 403):
+        raise PermissionError()
+    r.raise_for_status()
+
+
+def _xe_ssh(address, username, password, host_key):
+    trusted = ssh_trust(host_key)
+    if trusted is None:
+        raise LookupError("ssh_key")
+    return ssh_connect(
+        address,
+        port=22,
+        username=username,
+        password=password,
+        known_hosts=trusted,
+        config=None,
+        agent_path=None,
+        client_keys=None,
+        preferred_auth="password",
+        login_timeout=15,
+        keepalive_interval=30,
+    )
+
+
+async def _md5_on_switch(session, filename, md5):
+    command = f"verify /md5 flash:{filename} {md5}"
+    async with asyncio.timeout(30 * 60):
+        result = await session.run(command, check=False, encoding="utf-8")
+    text = str(result.stdout or "")
+    return bool(re.search(r"(?i)verified", text)) and md5.lower() in text.lower()
+
+
+def _stage_done(code, **extra):
+    return dict(extra, code=code)
+
+
+async def xe_stage(address, account, job, path, progress=None, transport=None):
+    """Copy the image to flash, check its MD5 and add it with install add.
+
+    job: {"filename", "md5", "size", "version", "host_key"}. progress(step, done, total)
+    is called as work proceeds. Returns {"code": one of STAGE_CODES, ...}. Never raises."""
+    report = progress or (lambda *a: None)
+    filename, md5, size = job["filename"], job["md5"].lower(), int(job["size"])
+    if not IMAGE_NAME.match(filename) or not re.fullmatch(r"[0-9a-f]{32}", md5):
+        return _stage_done("failed")
+    if not permitted(address):
+        return _stage_done("unreachable")
+    username, password = account
+    try:
+        async with Catalyst(transport).client(address, username, password) as client:
+            report("check", 0, 1)
+            software = await xe_software(client)
+            if software["mode"] == "bundle":
+                return _stage_done("bundle")
+            if software["busy"]:
+                return _stage_done("busy")
+            present = software["files"].get(filename) == size
+            need = needed_space(size, present)
+            if software["free"] is not None and software["free"] < need:
+                return _stage_done("space", free=software["free"], need=need)
+            if not present:
+                report("copy", 0, size)
+                try:
+                    async with _xe_ssh(
+                        address, username, password, job.get("host_key")
+                    ) as session:
+                        await asyncssh.scp(
+                            str(path),
+                            (session, "flash:" + filename),
+                            block_size=256 * 1024,
+                            progress_handler=lambda _s, _d, done, total: report(
+                                "copy", done, total
+                            ),
+                        )
+                except LookupError:
+                    return _stage_done("ssh_key")
+                except (asyncssh.SFTPError, asyncssh.ChannelOpenError) as exc:
+                    text = str(getattr(exc, "reason", "") or exc)
+                    if re.search(r"(?i)space|full", text):
+                        return _stage_done("space", free=software["free"], need=need)
+                    return _stage_done("scp")
+                except asyncssh.PermissionDenied:
+                    return _stage_done("refused")
+                except asyncssh.HostKeyNotVerifiable:
+                    return _stage_done("ssh_key")
+            report("verify", 0, 1)
+            try:
+                async with _xe_ssh(
+                    address, username, password, job.get("host_key")
+                ) as session:
+                    if not await _md5_on_switch(session, filename, md5):
+                        return _stage_done("verify")
+            except LookupError:
+                return _stage_done("ssh_key")
+            except asyncssh.PermissionDenied:
+                return _stage_done("refused")
+            except asyncssh.HostKeyNotVerifiable:
+                return _stage_done("ssh_key")
+            target = release_numbers(job.get("version"))
+            if any(
+                release_numbers(v["version"]) == target
+                and v["state"] not in ("invalid", "unknown")
+                for v in software["versions"]
+            ):
+                report("add", 1, 1)
+                return _stage_done("staged", already=True)
+            report("add", 0, 1)
+            uid = "stratum-add-" + job.get("id", "")[:24]
+            await _install_rpc(
+                client, "install", {"uuid": uid, "path": "flash:" + filename}
+            )
+            loop = asyncio.get_running_loop()
+            outcome = await _install_op(client, uid, loop.time() + 45 * 60)
+            if outcome != "ok":
+                return _stage_done("add")
+            report("add", 1, 1)
+            return _stage_done("staged")
+    except PermissionError:
+        return _stage_done("refused")
+    except httpx.HTTPStatusError as exc:
+        return _stage_done(
+            "refused" if exc.response.status_code in (401, 403) else "failed"
+        )
+    except (httpx.ConnectError, httpx.ConnectTimeout, OSError, TimeoutError):
+        return _stage_done("unreachable")
+    except Exception:  # noqa: BLE001 - fixed outcomes only
+        return _stage_done("failed")
+
+
+async def xe_activate(address, account, job, transport=None):
+    """Check the clock, save the configuration and activate the staged image with the
+    auto-abort timer. The switch reloads. Returns {"code", "clock"}. Never raises."""
+    if not permitted(address):
+        return {"code": "unreachable", "clock": {}}
+    username, password = account
+    clock: dict = {}
+    try:
+        async with Catalyst(transport).client(address, username, password) as client:
+            clock = _clock_report(*await _clock_xe(client), job)
+            if clock["verdict"] != "ok":
+                return {"code": clock["verdict"], "clock": clock}
+            software = await xe_software(client)
+            if software["busy"]:
+                return {"code": "busy", "clock": clock}
+            if software["files"].get(job["filename"]) != int(job["size"]):
+                return {"code": "missing", "clock": clock}
+            if not await _save_before_restart("iosxe", client):
+                return {"code": "save_failed", "clock": clock}
+            uid = "stratum-activate-" + job.get("id", "")[:24]
+            minutes = min(1200, max(30, int(job.get("abort_minutes") or 60)))
+            try:
+                await _install_rpc(
+                    client,
+                    "activate",
+                    {
+                        "uuid": uid,
+                        "path": "flash:" + job["filename"],
+                        "auto-abort-timer-val": minutes,
+                    },
+                )
+            except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ReadError):
+                return {"code": "sent", "clock": clock}
+            loop = asyncio.get_running_loop()
+            try:
+                outcome = await _install_op(client, uid, loop.time() + 90, settle=60)
+            except (httpx.HTTPError, OSError):
+                # The switch went down to reload.
+                return {"code": "sent", "clock": clock}
+            return {"code": "failed" if outcome == "failed" else "sent", "clock": clock}
+    except PermissionError:
+        return {"code": "refused", "clock": clock}
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        return {"code": "refused" if code in (401, 403) else "failed", "clock": clock}
+    except (httpx.ConnectError, httpx.ConnectTimeout, OSError, TimeoutError):
+        return {"code": "unreachable", "clock": clock}
+    except Exception:  # noqa: BLE001 - fixed outcomes only
+        return {"code": "failed", "clock": clock}
+
+
+async def xe_commit(address, account, job, transport=None):
+    """Commit the activated release so the auto-abort timer stops. {"code"}."""
+    if not permitted(address):
+        return {"code": "unreachable"}
+    username, password = account
+    try:
+        async with Catalyst(transport).client(address, username, password) as client:
+            uid = "stratum-commit-" + job.get("id", "")[:24]
+            await _install_rpc(client, "install-commit", {"uuid": uid})
+            loop = asyncio.get_running_loop()
+            outcome = await _install_op(client, uid, loop.time() + 10 * 60)
+            return {"code": "committed" if outcome == "ok" else "failed"}
+    except PermissionError:
+        return {"code": "refused"}
+    except httpx.HTTPStatusError as exc:
+        return {
+            "code": "refused" if exc.response.status_code in (401, 403) else "failed"
+        }
+    except (httpx.ConnectError, httpx.ConnectTimeout, OSError, TimeoutError):
+        return {"code": "unreachable"}
+    except Exception:  # noqa: BLE001 - fixed outcomes only
+        return {"code": "failed"}
+
+
+async def firmware_step(job, path=None, progress=None, transport=None):
+    """Run one software install step handed out by the server (central or connector)."""
+    account = [job["username"], job["password"]]
+    step = job.get("step")
+    if step == "stage":
+        return await xe_stage(job["address"], account, job, path, progress, transport)
+    if step == "activate":
+        return await xe_activate(job["address"], account, job, transport)
+    if step == "commit":
+        return await xe_commit(job["address"], account, job, transport)
+    return {"code": "failed"}

@@ -1,0 +1,335 @@
+"""Remote console for switches at connector sites (console_relay.py, connector.py)."""
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+
+import asyncssh
+import pytest
+
+import connector
+import connector_hub as hub
+import connectors
+import console_relay
+import db
+import gateway
+from test_app import device
+from test_connectors import EMPTY, prepare
+
+KEY = asyncssh.generate_private_key("ssh-ed25519")
+LINE = (
+    f"{device['address']} ssh-ed25519 "
+    + KEY.export_public_key("openssh").decode().split()[1]
+)
+
+
+def paired(client):
+    pairing = prepare(client)
+    identity = connectors.authenticate("cert1", pairing["code"])
+    uid = next(
+        d["id"]
+        for d in client.get("/inventory").json()["devices"]
+        if d["address"] == device["address"]
+    )
+    return identity, uid
+
+
+def site_answers(identity, monkeypatch):
+    """The connector's next exchanges: claim the key request, then report the key."""
+    original = console_relay.wait_result
+
+    async def wait(rid, timeout=console_relay.LIFETIME):
+        jobs = hub.exchange(identity, dict(EMPTY))
+        job = jobs["console"]
+        assert job == {"id": rid, "kind": "key", "address": device["address"]}
+        hub.exchange(identity, dict(EMPTY, console=[{"id": rid, "key": LINE}]))
+        return await original(rid, 2)
+
+    monkeypatch.setattr(console_relay, "wait_result", wait)
+
+
+def test_host_key_is_read_by_the_site_connector(client, monkeypatch):
+    identity, uid = paired(client)
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status["setup"] is None and status["access"] is None
+    site_answers(identity, monkeypatch)
+    key = client.post(f"/devices/{uid}/console-setup/key", json={}).json()
+    assert key == {
+        "fingerprint": KEY.get_fingerprint("sha256"),
+        "algorithm": "ssh-ed25519",
+    }
+    done = client.post(
+        f"/devices/{uid}/console-setup", json={"fingerprint": key["fingerprint"]}
+    )
+    assert done.is_success
+    with db.engine.connect() as c:
+        assert db.run(c, "SELECT host_key FROM console_access").scalar() == LINE
+    assert client.get(f"/devices/{uid}/access").json()["access"] == "configure"
+
+
+def test_unanswered_key_request_times_out(client, monkeypatch):
+    _, uid = paired(client)
+
+    async def nothing(rid, timeout=0):
+        return None
+
+    monkeypatch.setattr(console_relay, "wait_result", nothing)
+    reply = client.post(f"/devices/{uid}/console-setup/key", json={})
+    assert reply.status_code == 504 and "site connector" in reply.json()["detail"]
+
+
+def test_requests_stay_with_their_site_and_networks(client):
+    identity, _ = paired(client)
+    with db.engine.begin() as c:
+        console_relay.request(
+            c, "default", "elsewhere", "key", {"address": "192.0.2.20"}
+        )
+        outside, _ = console_relay.request(
+            c, "default", device["site"], "key", {"address": "192.0.2.200"}
+        )
+    # Another site's request is not offered; an address outside the site's networks is refused.
+    assert "console" not in hub.exchange(identity, dict(EMPTY))
+    with db.engine.connect() as c:
+        result = db.run(
+            c, "SELECT result FROM console_relays WHERE id=:i", i=outside
+        ).scalar()
+    assert json.loads(result) == {"error": "outside"}
+
+
+def test_session_token_is_checked_and_used_once(client):
+    identity, _ = paired(client)
+    with db.engine.begin() as c:
+        rid, token = console_relay.request(
+            c,
+            "default",
+            device["site"],
+            "session",
+            {
+                "address": device["address"],
+                "username": "netops",
+                "password": "console-only",
+                "host_key": LINE,
+            },
+        )
+    job = hub.exchange(identity, dict(EMPTY))["console"]
+    assert job["token"] == token and job["host_key"] == LINE
+    with db.engine.begin() as c:
+        remote = console_relay.connector(c, "cert1")
+        with pytest.raises(PermissionError):
+            console_relay.verify(c, rid, "wrong", remote["id"])
+        with pytest.raises(PermissionError):
+            console_relay.verify(c, rid, token, "another-connector")
+        console_relay.verify(c, rid, token, remote["id"])
+        with pytest.raises(PermissionError):
+            console_relay.verify(c, rid, token, remote["id"])
+    with db.engine.connect() as c:
+        stored = db.run(c, "SELECT request FROM console_relays WHERE id=:i", i=rid)
+        assert "console-only" not in stored.scalar()
+
+
+class Link:
+    """A websockets-style connection made of two queues."""
+
+    def __init__(self, inbox, outbox):
+        self.inbox, self.outbox = inbox, outbox
+
+    async def recv(self):
+        frame = await self.inbox.get()
+        if frame is None:
+            raise ConnectionError()
+        return frame
+
+    async def send(self, frame):
+        await self.outbox.put(frame)
+
+
+def test_terminal_is_relayed_through_the_site(client, monkeypatch):
+    identity, uid = paired(client)
+    site_answers(identity, monkeypatch)
+    fingerprint = KEY.get_fingerprint("sha256")
+    client.post(f"/devices/{uid}/console-setup", json={"fingerprint": fingerprint})
+    seen = []
+
+    def expect(rid):
+        # Stand in for the connector: answer "ready", echo a prompt for each input.
+        future = asyncio.get_running_loop().create_future()
+        to_site, to_api = asyncio.Queue(), asyncio.Queue()
+
+        async def site():
+            jobs = await asyncio.to_thread(hub.exchange, identity, dict(EMPTY))
+            seen.append(jobs["console"])
+            await to_api.put(json.dumps({"ready": True}))
+            while True:
+                frame = json.loads(await to_site.get())
+                seen.append(frame)
+                if "data" in frame:
+                    await to_api.put(json.dumps({"data": "switch# "}))
+
+        task = asyncio.ensure_future(site())
+        future.set_result((Link(to_api, to_site), asyncio.Event()))
+        future.add_done_callback(lambda _: None)
+        expect.task = task
+        return future
+
+    monkeypatch.setattr(console_relay, "expect", expect)
+    ticket = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+    ws = f"wss://test/devices/{uid}/console"
+    with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
+        stream.send_json(ticket.json())
+        assert stream.receive_json() == {"ready": True}
+        stream.send_json({"data": "show clock\r"})
+        assert stream.receive_json() == {"data": "switch# "}
+    job = seen[0]
+    assert job["kind"] == "session" and job["host_key"] == LINE
+    # The monitoring login, without its certificate pin.
+    assert job["username"] == device["username"]
+    assert {"data": "show clock\r"} in seen
+
+
+def test_hub_hands_the_stream_to_the_waiting_terminal(client, monkeypatch):
+    identity, _ = paired(client)
+    with db.engine.begin() as c:
+        rid, token = console_relay.request(
+            c,
+            "default",
+            device["site"],
+            "session",
+            {
+                "address": device["address"],
+                "username": "u",
+                "password": "p",
+                "host_key": LINE,
+            },
+        )
+    hub.exchange(identity, dict(EMPTY))
+    monkeypatch.setattr(console_relay, "LOCAL", True)
+    sent = []
+
+    class Site:
+        async def send(self, frame):
+            sent.append(frame)
+
+    async def scenario():
+        waiting = console_relay.expect(rid)
+        stream = asyncio.create_task(
+            hub.console_stream(Site(), b"cert1-der", f"console:{rid}:{token}")
+        )
+        link, finished = await asyncio.wait_for(waiting, 5)
+        assert isinstance(link, Site) and sent == ["console"]
+        finished.set()
+        await asyncio.wait_for(stream, 5)
+
+    monkeypatch.setattr(
+        console_relay, "connector", lambda c, f: {"id": console_relay_owner(rid)}
+    )
+    asyncio.run(scenario())
+
+
+def console_relay_owner(rid):
+    with db.engine.connect() as c:
+        return db.run(
+            c, "SELECT claimed_by FROM console_relays WHERE id=:i", i=rid
+        ).scalar()
+
+
+# ------------------------------------------------------------- connector side
+
+
+class Server(asyncssh.SSHServer):
+    def begin_auth(self, username):
+        return True
+
+    def password_auth_supported(self):
+        return True
+
+    def validate_password(self, username, password):
+        return (username, password) == ("netops", "console-only")
+
+
+async def shell(process):
+    process.stdout.write("switch# ")
+    async for line in process.stdin:
+        process.stdout.write(f"echo {line.strip()}\r\nswitch# ")
+
+
+def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
+    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: True)
+
+    async def scenario(pin):
+        server = await asyncssh.listen(
+            "127.0.0.1",
+            0,
+            server_host_keys=[KEY],
+            server_factory=Server,
+            process_factory=shell,
+        )
+        port = server.sockets[0].getsockname()[1]
+        to_site, from_site = asyncio.Queue(), asyncio.Queue()
+        await to_site.put("console")
+
+        @asynccontextmanager
+        async def outbound(host, port_, context, folder=None):
+            yield Link(to_site, from_site)
+
+        monkeypatch.setattr(connector, "outbound", outbound)
+        real = connector.drivers.ssh_connect
+        monkeypatch.setattr(
+            connector.drivers,
+            "ssh_connect",
+            lambda address, **kw: real(address, **{**kw, "port": port}),
+        )
+        job = {
+            "id": "r1",
+            "kind": "session",
+            "address": "127.0.0.1",
+            "username": "netops",
+            "password": "console-only",
+            "host_key": pin,
+            "token": "t" * 43,
+        }
+        session = asyncio.create_task(
+            connector.console_session("hub", 443, None, None, job)
+        )
+        try:
+            assert (
+                await asyncio.wait_for(from_site.get(), 5) == "console:r1:" + "t" * 43
+            )
+            first = json.loads(await asyncio.wait_for(from_site.get(), 10))
+            if first.get("closed"):
+                return first
+            assert first == {"ready": True}
+            await to_site.put(json.dumps({"data": "show clock\n"}))
+            output = ""
+            while "echo show clock" not in output:
+                output += json.loads(await asyncio.wait_for(from_site.get(), 5))["data"]
+            await to_site.put(None)
+            await asyncio.wait_for(session, 5)
+            return output
+        finally:
+            session.cancel()
+            server.close()
+
+    blob = KEY.export_public_key("openssh").decode().split()[1]
+    assert "echo show clock" in asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {blob}"))
+    # A different pinned key: the login is never sent and the stream closes.
+    other = asyncssh.generate_private_key("ssh-ed25519")
+    wrong = other.export_public_key("openssh").decode().split()[1]
+    assert asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {wrong}")) == {"closed": True}
+
+
+def test_connector_reports_host_keys(monkeypatch):
+    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: True)
+
+    async def host_key(address, port=22):
+        return KEY
+
+    monkeypatch.setattr(connector.drivers, "host_key", host_key)
+    connector.CONSOLE_RESULTS.clear()
+    asyncio.run(connector.console_key({"id": "k1", "address": device["address"]}))
+    assert connector.CONSOLE_RESULTS == [{"id": "k1", "key": LINE}]
+    connector.CONSOLE_RESULTS.clear()
+    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: False)
+    asyncio.run(connector.console_key({"id": "k2", "address": "203.0.113.9"}))
+    assert connector.CONSOLE_RESULTS == [{"id": "k2", "error": "unreadable"}]
+    connector.CONSOLE_RESULTS.clear()
+    assert gateway.remote({"remote": 1})

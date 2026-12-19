@@ -11,6 +11,7 @@ const icons = {
   vpc:'M2 4h7v5H2zM15 4h7v5h-7zM9 6.5h6M5 9v5l7 4 7-4V9M9 17v4h6v-4',
   wifi: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01',
   down: 'M6 9l6 6 6-6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   flask: 'M9 3h6M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3m-6 11h8',
   bars: 'M4 20V10h3v10zm7 0V4h3v16zm7 0V8h3v12z',
   sort: 'm8 9 4-4 4 4m-8 6 4 4 4-4',
@@ -55,6 +56,7 @@ const icons = {
 };
 // Small filled object symbols for navigation and inventory. Keep action icons outlined.
 const navigationIcons = {
+  firewall:'<path class="steel" d="M1 2h14v12H1z"/><path class="cut" d="M2 3h12v10H2z"/><path fill="#ce5952" d="M2 3h5v3H2zm7 0h5v3H9zM5 7h6v3H5zM2 10h5v3H2zm7 0h5v3H9z"/>',
   acls:'<path class="steel" d="M1 1h14v14H1z"/><path class="cut" d="M2 2h12v12H2z"/><path class="wire" d="M7 5h5M7 8h5M7 11h5"/><path class="leaf" d="M3 4h2v2H3zm0 3h2v2H3z"/><path fill="#ce5952" d="M3 10h2v2H3z"/>',
   backups: '<path class="gold" d="M1 2h5l2 2h7v10H1z"/><path class="wire cut" d="M8 12V6L5.5 8.5M8 6l2.5 2.5"/>',
   alerts: '<path class="gold" d="M1 12c4-4 0-9 6-10V0h2v2c6 1 2 6 6 10z"/><path class="steel" d="M6 13h4a2 2 0 0 1-4 0"/>',
@@ -62,7 +64,11 @@ const navigationIcons = {
   offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
   members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
   audit: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M8 4v4l3 2"/>',
+  vlans: '<path class="steel" d="M1 2h14v3H1zm0 4.5h14v3H1zM1 11h14v3H1z"/><circle class="gold" cx="3.5" cy="3.5" r=".9"/><circle class="leaf" cx="3.5" cy="8" r=".9"/><circle class="gold" cx="3.5" cy="12.5" r=".9"/>',
+  clients: '<path class="steel" d="M1 3h10v7H1z"/><path class="wire cut" d="M0 12h12"/><path class="leaf" d="M11 6h5v10h-5z"/><circle class="gold" cx="13.5" cy="14" r=".8"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
+  suspicious: '<circle class="steel" cx="6.5" cy="4" r="3"/><path class="steel" d="M0 14a6.5 6.5 0 0 1 11-4.7V14z"/><circle class="gold" cx="11.5" cy="11" r="3.2"/><circle class="cut" cx="11.5" cy="11" r="1.7"/><path class="wire" d="m13.8 13.3 2 2"/>',
+  tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
 const illustratedIcons = new Set(["dashboard","organizations","locations","monitoring","noc","devices","interfaces","wireless","wired","routing","diagram","wizards","recommendations","commands","syslog","health","inventory","firmware","site","settings","release","polling","account"]);
@@ -80,10 +86,18 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
   .replaceAll('"','&quot;').replaceAll("'",'&#39;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
+// Uptime as the device reported it at the last poll, with the restart moment.
+function uptimeText(v){
+  const s=v?.uptime_seconds;
+  if (!Number.isInteger(s) || s<0 || !v.stamp) return '—';
+  const d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60);
+  const span=d ? `${d} day${d===1?'':'s'} ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+  return span+' · restarted '+date(v.stamp-s);
+}
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',firewall:'Firewall',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -209,13 +223,14 @@ async function connect() {
 }
 // Single sign-on buttons (Settings → Authentication). The password form stays as
 // the break-glass path for local accounts.
+const microsoftMark = '<svg class="ms-mark" viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M0 0h10v10H0z"/><path fill="#7fba00" d="M11 0h10v10H11z"/><path fill="#00a4ef" d="M0 11h10v10H0z"/><path fill="#ffb900" d="M11 11h10v10H11z"/></svg>';
 async function signInOptions() {
   let options;
   try { options = await api('auth/providers') } catch { return }
   const list = options?.providers || [];
   const box = $('sso-options');
   box.hidden = !list.length;
-  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${icon(p.id==='entra' ? 'building' : 'shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
+  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${p.vendor==='entra' ? microsoftMark : icon('shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
 $('reveal').onclick = () => {
@@ -704,7 +719,6 @@ function render() {
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
   $('routing-view').hidden=page!=='routing';
-  $('wired-view').hidden=page!=='wired';
   $('noc-view').hidden=page!=='noc';
   $('health-view').hidden=page!=='health';
   $('monitoring-view').hidden=page!=='monitoring';
@@ -712,8 +726,11 @@ function render() {
   if (page!=='monitoring') $('monitoring-view').replaceChildren();
   $('diagram-view').hidden=page!=='diagram';
   $('settings-view').hidden=page!=='settings';
+  if (page!=='settings' && $('local-ai-root')) { $('settings-view').replaceChildren(); delete $('settings-view').dataset.html; }
   $('discovered-view').hidden=page!=='discovered';
-  $('clients-view').hidden=page!=='clients';
+  $('site-clients-view').hidden=page!=='site-clients';
+  $('vlans-view').hidden=page!=='vlans';
+  $('tasks-view').hidden=page!=='tasks';
   healthIndicator();
   const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
   $('security-count').hidden=!lockCount;
@@ -721,15 +738,16 @@ function render() {
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
-  if (operation || ['monitoring','noc','wired','health','diagram','settings','discovered','clients'].includes(page)) {
+  if (operation || ['monitoring','noc','health','diagram','settings','discovered','site-clients','vlans','tasks'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (operation) return showOperation();
     if (page==='monitoring') return issuesView.page();
     if (page==='noc') return monitor.noc();
-    if (page==='wired') return monitor.clients($('wired-view'));
     if (page==='discovered') return discovery.page();
-    if (page==='clients') return wirelessClients.page();
+    if (page==='site-clients') return siteClients.page();
+    if (page==='vlans') return siteVlans.page();
+    if (page==='tasks') return scheduled.page();
     return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : settingsPage();
   }
   if (page==='routing') {
@@ -772,6 +790,11 @@ function render() {
   drawTable();
 }
 function navigate(next,filter='',view={}) {
+  // Wired clients and Wireless › Clients moved into Clients. Old links open it filtered.
+  if (next==='wired' || next==='clients') {
+    siteClients.preset(next==='wired' ? 'wired' : 'wireless');
+    next = 'site-clients';
+  }
   if (!accessible(next)) return;
   if (next!=='noc') monitor.wall(false);
   if(next!==page)$('port-switch').value='';
@@ -788,7 +811,7 @@ function navigate(next,filter='',view={}) {
     $('site').value = pickSite($('site').value);
   }
   $('site').parentElement.hidden = $('site').disabled;
-  const section = wirelessView() || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
+  const section = wirelessView() ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
@@ -797,9 +820,7 @@ function navigate(next,filter='',view={}) {
     else b.removeAttribute('aria-current');
   });
   revealPage();
-  // The title text keeps the section on wireless tabs, such as Wireless clients.
-  if (page==='clients') $('title').textContent = titles.clients;
-  if (page==='security'||page==='acls') $('title').textContent='Security';
+  if (['security','acls','cves','suspicious'].includes(page)) $('title').textContent='Security';
   const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
   const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};
@@ -823,7 +844,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
-  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans','tasks',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
@@ -850,6 +871,10 @@ function applyRoute(route=readRoute()) {
     // Sign-in lands on Monitoring (what the switches raised, who uses the most traffic)
     // once a device exists. Before that, the dashboard shows the first-switch steps.
     // Accounts with more than one organization start at the list of organizations.
+    if (['wired','clients'].includes(route.page)) {
+      siteClients.preset(route.page==='wired' ? 'wired' : 'wireless');
+      route.page = 'site-clients';
+    }
     const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page :
       !route.page && currentUser.organizations.filter(o=>o.access!=='none').length > 1 ? 'organizations' :
       devices.length ? 'monitoring' : 'dashboard';
@@ -962,15 +987,21 @@ function portSecurity(p,report,d) {
   const fresh = ['online','partial'].includes(status(d));
   const entries = report.secure.get(p.port) || [];
   const count = fresh ? p.secure_count : null;
+  // Administrators add and remove static addresses on IOS XE and NX-OS access ports.
+  const trunk = String(p.vlan).toLowerCase()==='trunk' || p.mode==='trunk' || p.uplink;
+  const manage = (admin || preview()) && fresh && !d.parent && ['iosxe','nxos'].includes(d.platform) && !trunk;
   const message = !fresh ? 'Waiting for a current poll.' :
     count==null ? 'Secure MAC table unavailable.' :
-    count===0 ? 'No secure addresses reported.' :
+    count===0 ? 'No secure addresses on this port.' :
     !(admin || preview()) ? 'Administrator access required to view addresses.' :
     !entries.length ? 'Address report unavailable. Waiting for the next poll.' : '';
   const label = p.security_locked ? (fresh?'Security lockout':'Last reported locked') : 'Port security';
-  const rows = entries.map(e=>`<div><code>${escapeText(e.mac)}</code><span>VLAN ${escapeText(e.vlan)}</span><span>${escapeText(e.type)}</span></div>`).join('');
-  return `<section class="secure-panel${p.security_locked?' locked':''}">
-    <div class="secure-head">${icon('shield')}<b>${label}</b><span>Allowed MACs${count==null?'':' · '+formatCount(count)}</span></div>
+  const removable = e => manage && (e.type==='static' || (e.type==='sticky' && d.platform==='iosxe'));
+  const rows = entries.map(e=>`<div><code>${escapeText(e.mac)}</code><span>VLAN ${escapeText(e.vlan)}</span><span>${escapeText(e.type)}</span>${
+    removable(e)?`<button type="button" class="secure-remove" data-secure-remove="${escapeText(e.mac)}" aria-label="Remove ${escapeText(e.mac)}">Remove</button>`:manage?'<i></i>':''}</div>`).join('');
+  return `<section class="secure-panel${p.security_locked?' locked':''}${manage?' managed':''}">
+    <div class="secure-head">${icon('shield')}<b>${label}</b><span>Allowed MACs${count==null?'':' · '+formatCount(count)}</span>${
+      manage?`<button type="button" id="secure-add">${icon('plus')}Add MAC</button>`:''}</div>
     ${p.security_locked?'<p>The switch disabled this port after a port-security violation.</p>':''}
     ${message?`<p>${message}</p>`:`<div class="secure-entries">${rows}</div>`}
   </section>`;
@@ -1061,6 +1092,11 @@ function showPorts(list,history,saved,requested,model,wired) {
     if($('edit-vlan'))$('edit-vlan').onclick=()=>configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Access VLAN');
     const edit=$('edit-description');
     if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
+    if($('secure-add'))$('secure-add').onclick=()=>startWorkflow('port_security',{device:d,port:p,site:d.site,fields:{action:'add'}});
+    for(const b of info.querySelectorAll('[data-secure-remove]')){
+      const entry=(wired?.secure.get(p.port)||[]).find(e=>e.mac===b.dataset.secureRemove);
+      b.onclick=()=>startWorkflow('port_security',{device:d,port:p,site:d.site,entry});
+    }
     if (scroll) info.querySelector('.port-current').scrollIntoView({block:'nearest'});
     steps();
     writeRoute();
@@ -1115,6 +1151,22 @@ function showPorts(list,history,saved,requested,model,wired) {
   if (saved.focus) search.focus({preventScroll:true});
 }
 
+// A switch with a self-signed HTTPS certificate: compare its fingerprint, then pin it.
+function trustBox(d) {
+  const v = d.latest, port = {junos:3443,aos8:4343}[d.platform];
+  const pin = v.fingerprint.match(/../g).join(':').toUpperCase();
+  return `<div class="trust-certificate"><p>${escapeText(v.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${escapeText(pin)}</code>
+    <p>To compare, open https://${escapeText(d.address)}${port?':'+port:''} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
+    ${admin ? `<button type="button" class="primary" data-trust="${escapeText(v.fingerprint)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
+}
+$('device-report').addEventListener('click', async event => {
+  const button = event.target.closest('button[data-trust]');
+  if (!button) return;
+  button.disabled = true;
+  try { await api('devices/'+($('poll').dataset.target||selected)+'/certificate',{fingerprint:button.dataset.trust}); await sync() }
+  catch (e) {message('detail-error',e.message);button.disabled=false}
+});
+
 let faceSize;
 function switchReport(d,history) {
   const v = d.latest;
@@ -1129,20 +1181,27 @@ function switchReport(d,history) {
     </div>
     ${switchFace.render(d)}
     <div id="port-info" aria-live="polite">Select a port to see discovered devices and link history.</div></div>
-    ` : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
+    ` : v.status==='error' && v.fingerprint ? trustBox(d) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
   return [(list?.length?'':'<h3>Interfaces</h3>')+board,
     (list?.length?'<div id="port-list"></div>':'')+'<h3>Recent polls</h3>'+log];
 }
+function controllerLog(history) {
+  return history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
+    date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
+  ])) : '<p>Waiting for the first poll.</p>';
+}
 function controllerReport(d,history,networks) {
+  const log = controllerLog(history);
   const config=currentUser.monitor_only?'':'<h3>Configured SSIDs</h3>'+(networks?.length?
     table(['SSID','State','Profile','Controller site'],networks.map(r=>['<strong class="ssid-name">'+escapeText(r.ssid)+'</strong>',wlanBadge(r),escapeText(r.profile),escapeText(r.site||d.site)])):
     '<p>'+(networks?'No SSIDs configured.':'SSID configuration unavailable.')+'</p>');
   const v = d.latest;
   const aps = v.access_points?.slice().sort((a,b)=>Number(a.joined===true)-Number(b.joined===true));
   const note = status(d)==='stale' ? 'Last reported values. The next poll is overdue.' : v.reason;
+  if (v.status==='error' && v.fingerprint && !v.unifi) return trustBox(d)+'<h3>Recent polls</h3>'+log;
   const summary = `<div class="radio-summary">
     <div>Joined APs<strong>${formatCount(v.joined_aps)}</strong></div>
     <div>Clients<strong>${formatCount(v.clients)}</strong></div>
@@ -1150,9 +1209,7 @@ function controllerReport(d,history,networks) {
   const list = aps?.length ? table(['Access point','Address','Join status'],
     aps.map(p=>[apLink(d,p),escapeText(p.address),apBadge(p)]))
     : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
-  const log = history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
-    date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
-  ])) : '<p>Waiting for the first poll.</p>';
+
   if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
   return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (d.platform==='aos8'?config:summary + config +
@@ -1214,6 +1271,65 @@ function unifiReport(v) {
     (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+`</div><p class="uports-legend"><span class="uport up">${switchFace.glyph('live')}</span>Up<span class="uport down">${switchFace.glyph('down')}</span>Down<span class="uport up poe">${switchFace.glyph('live')}</span>Up with PoE</p>` : '') +
     (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
 }
+// Save running config to startup. The server sends one fixed save call on the
+// switch's next poll, centrally or by the site connector (config_save.py); OS10,
+// SONiC and ArubaOS 8 get the command instead.
+const saveStartup = (() => {
+  const manual = {os10:'write memory', sonic:'sudo config save -y', aos8:'write memory'};
+  let watching = '', watchTimer = 0;
+  const sends = d => (platformRegistry[d.platform]?.capabilities || []).includes('save_config');
+  function say(text, tone = '', command = '') {
+    const el = $('save-state');
+    el.className = tone;
+    el.replaceChildren(text);
+    if (command) {
+      const code = document.createElement('code');
+      code.textContent = command;
+      el.append(' ', code, ' in the Remote console.');
+    }
+    el.hidden = !text;
+  }
+  function render(d, view) {
+    if (selected !== d.id) return;
+    const last = view?.last, pending = ['queued','sending'].includes(last?.state);
+    $('switch-save').disabled = pending;
+    if (pending) say(last.state === 'sending' ? 'Saving to startup now…' : 'Saving to startup on this poll…');
+    else if (last?.state === 'saved') say('Saved to startup '+date(last.finished)+' by '+last.actor+'.', 'saved');
+    else if (last?.state === 'failed') say('Save to startup failed. '+last.reason, 'failed');
+    else say('');
+  }
+  async function refresh(d) {
+    try { const view = await api('devices/'+d.id+'/save-config'); render(d, view); return view }
+    catch { return null }
+  }
+  function watch(d) {
+    clearTimeout(watchTimer);
+    watching = d.id;
+    const started = Date.now();
+    const step = async () => {
+      if (watching !== d.id || selected !== d.id || !$('detail').open) return;
+      const view = await refresh(d);
+      if (['queued','sending'].includes(view?.last?.state) && Date.now() - started < 180000) watchTimer = setTimeout(step, 3000);
+    };
+    watchTimer = setTimeout(step, 3000);
+  }
+  function show(d) {
+    const button = $('switch-save');
+    if (watching !== d.id) { clearTimeout(watchTimer); watching = ''; say('') }
+    button.hidden = !admin || !!d.parent || location.protocol==='file:' || !(sends(d) || manual[d.platform]);
+    if (button.hidden) return;
+    button.disabled = false;
+    if (sends(d)) refresh(d).then(view => { if (['queued','sending'].includes(view?.last?.state)) watch(d) });
+    button.onclick = async () => {
+      if (manual[d.platform]) return say((platforms[d.platform]||d.platform)+' has no API save that Stratum has verified. Run', '', manual[d.platform]);
+      button.disabled = true;
+      say('Saving to startup on this poll…');
+      try { render(d, await api('devices/'+d.id+'/save-config', {})); watch(d) }
+      catch (err) { button.disabled = false; say(err.message, 'failed') }
+    };
+  }
+  return {show};
+})();
 async function inspect(id,requested) {
   if (selected && selected!==id) {
     closeTerminal();
@@ -1253,7 +1369,11 @@ async function inspect(id,requested) {
   // Offboard and Replace remove or rewrite the record. UniFi members go with their console.
   $('offboard').hidden = $('replace-hardware').hidden = !admin || !!d.parent || location.protocol==='file:';
   $('offboard').onclick = () => offboardView.offboard(d);
+  $('delete-device').hidden = !admin || !!d.parent || location.protocol==='file:';
+  $('delete-device').onclick = () => offboardView.remove(d);
   $('replace-hardware').onclick = () => offboardView.replace(d);
+  saveStartup.show(d);
+  scheduled.detailStatus(d);
   if (d.parent) $('move').hidden = $('switch-config').hidden = true;
   $('poll').dataset.target = timing.id;
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +
@@ -1266,7 +1386,7 @@ async function inspect(id,requested) {
     const list = v.ports;
     const facts = {'Status':labels[status(d)],'Platform':platforms[d.platform],'Release':v.release,
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
-      'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
+      'Serial':v.serial,'Hostname':v.hostname,'Uptime':uptimeText(v),'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
@@ -1469,7 +1589,7 @@ function accessible(next) {
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
-  if (['wired','clients','ssids'].includes(next) && currentUser.monitor_only) return false;
+  if (['site-clients','vlans','ssids'].includes(next) && currentUser.monitor_only) return false;
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;
@@ -1705,6 +1825,8 @@ function drawOrgOverview() {
     const h = health.get(s.name);
     const connector = s.remote ? (s.connected ? `<span class="badge online">${s.connected} connected</span>` : '<span class="badge stale">Waiting</span>') : '<span class="muted">Local worker</span>';
     const actions = [`<button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>`];
+    if (accessible('site-clients')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="clients">Clients</button>`);
+    if (accessible('vlans')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="vlans">VLANs</button>`);
     if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
     if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
@@ -1715,11 +1837,14 @@ function drawOrgOverview() {
   })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
     locations.length ? 'Try another name, location or tag.' : canEdit ? 'Create a site for each location you monitor.' : 'Ask your administrator to create a site.');
   const focused = document.activeElement?.id === 'site-search';
+  const downloads = platformAdmin && location.protocol !== 'file:'
+    ? `<button id="org-downloads">${icon('download')}Download connector</button>` : '';
   $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
       ['Needs attention',total('issues'),'attention'],['Connectors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites</h2><span>${formatCount(rows.length)} of ${formatCount(locations.length)}</span></div>
-      <div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${body}</section>`;
+      ${downloads}<div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${body}</section>`;
+  if (downloads) $('org-downloads').onclick = downloadConnectors;
   $('site-search').value = siteQuery;
   if (focused) { $('site-search').focus(); $('site-search').setSelectionRange(siteQuery.length,siteQuery.length) }
   $('site-search').oninput = e => { siteQuery = e.target.value; drawOrgOverview() };
@@ -1729,6 +1854,8 @@ function drawOrgOverview() {
     const row = locations.find(s=>s.name===button.dataset.site);
     switch (button.dataset.do) {
       case 'open': chooseSite(row.name); navigate('dashboard'); break;
+      case 'clients': chooseSite(row.name); navigate('site-clients'); break;
+      case 'vlans': chooseSite(row.name); navigate('vlans'); break;
       case 'edit': editSite(row); break;
       case 'connectors': manageConnectors(row); break;
       case 'remove': editor('Remove site','Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
@@ -1754,17 +1881,19 @@ function drawSiteSettings() {
     ['Collection',row.remote ? (row.connected ? row.connected+' connector'+(row.connected===1?'':'s')+' connected' : 'Waiting for a site connector') : 'Local polling worker'],
     ['Devices',`${formatCount(h.local.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
     ['Your access',escapeText(roleName())]];
-  const links = [['dashboard','Dashboard'],['devices','Devices'],['diagram','Network diagram']];
+  const links = [['dashboard','Network-wide'],['devices','Devices'],['site-clients','Clients'],['vlans','VLANs'],['diagram','Network diagram']];
   if (accessible('members')) links.push(['members','Administrators']);
   $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another in the site selector.</p>
     <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
       <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
+        ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
         ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button>' : ''}</div></section>`;
   $('directory').onclick = e => {
     const go = e.target.closest('[data-go]')?.dataset.go;
     if (!go) return;
     if (go==='connectors') return manageConnectors(row);
+    if (go==='site-ai') return recommendationsView.siteAI(row.name);
     if (go==='members') peopleSite = row.name;
     navigate(go);
   };
@@ -1787,6 +1916,25 @@ function nextName(names) {
   return '';
 }
 
+async function downloadConnectors() {
+  const modal = $('downloads'), status = $('downloads-status');
+  $('connector-downloads').hidden = true;
+  $('connector-downloads').querySelector('details').open = false;
+  status.textContent = 'Checking available packages…';
+  modal.showModal();
+  try {
+    const packages = await api('connectors/downloads');
+    if (!modal.open || !packages) return;
+    $('download-msi').hidden = $('windows-hash').hidden = !packages.windows;
+    $('windows-hash').querySelector('code').textContent = packages.windows || '';
+    $('docker-hash').textContent = packages.docker;
+    status.textContent = packages.windows ? 'Choose a package for the remote site computer.'
+      + (packages.tunnel ? ' Both connect through your Cloudflare Tunnel.' : '')
+      : 'The Windows installer is unavailable on this server. Docker is available for Windows too.';
+    $('connector-downloads').hidden = false;
+  } catch (err) { status.textContent = err.message; }
+}
+
 function manageConnectors(site) {
   const modal = $('connectors'), form = $('pair-connector'), list = $('connector-list');
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
@@ -1801,17 +1949,30 @@ function manageConnectors(site) {
   }
   // One-line site installs carry the pairing code, so they are shown once like the code.
   function showInstall(install,expires) {
+    // The same code works at each hub name: off site and next to the server.
+    const hosts = install.apps || (install.app ? [{host:install.host, code:install.app}] : []);
+    const choice = $('install-host');
+    choice.innerHTML = hosts.map((h,i)=>`<option value="${i}">${escapeText(i===0
+      ? 'Anywhere, through '+h.host : 'On the server’s network, through '+h.host)}</option>`).join('');
     const pick = os => {
-      $('install-command').value = install[os];
+      $('install-host-label').hidden = os!=='app' || hosts.length<2;
+      $('install-command').value = os==='app' && hosts.length ? hosts[Number(choice.value)||0].code : install[os];
       $('copy-install').textContent = os==='app' ? 'Copy setup code' : 'Copy command';
       $('install-help').textContent = ({
         app:'Install the Stratum Site Connector MSI on the site computer and paste this into its guided setup.',
         windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.',
         linux:'Paste into a terminal (it uses sudo). Installs Docker if needed, pairs and starts the connector.'
-      })[os] + ' Works once, until ' + date(expires) + '.';
+      })[os] + ' Works once, until ' + date(expires) + '.'
+        + (hosts.length===1 && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hosts[0].host)
+          ? ' '+hosts[0].host+' is a private address, so this works only from networks that can reach the server directly. For sites elsewhere, see docs/connectors.md#reach-the-hub-from-other-sites.' : '');
       $('install-os').querySelectorAll('[data-os]').forEach(b=>b.setAttribute('aria-selected',b.dataset.os===os));
     };
     $('install-os').onclick = e => { const b = e.target.closest('[data-os]'); if (b) pick(b.dataset.os) };
+    choice.onchange = () => pick('app');
+    // The bare one-time code is only for manual installs: the Windows app needs
+    // the whole setup code above, so keep the bare code out of the way.
+    $('show-manual').hidden = false;
+    $('show-manual').onclick = () => { $('connector-code').hidden = false; $('show-manual').hidden = true };
     $('copy-install').onclick = async () => {
       $('install-command').select();
       try { await navigator.clipboard.writeText($('install-command').value); $('copy-install').textContent = 'Copied' }
@@ -1829,7 +1990,37 @@ function manageConnectors(site) {
         <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
     return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
   }
-  function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[]}) {
+  // Pairing needs a site network and a running hub. Say which is missing and
+  // fix the site network right here instead of a dead end. A platform
+  // administrator's network is allowed on the server as it is saved.
+  function readiness(setup, remote) {
+    const box = $('connector-setup');
+    if (!setup) { box.hidden = true; return true; }
+    const network = !!site.networks, hub = ['ready','manual'].includes(setup.hub);
+    const mark = (step, done, text, tone) => {
+      const li = box.querySelector(`[data-step="${step}"]`);
+      const badge = li.querySelector('.badge');
+      badge.className = 'badge ' + (done ? 'online' : tone || 'pending');
+      badge.textContent = done ? 'Done' : tone === 'error' ? 'Not running' : 'To do';
+      li.querySelector('small').textContent = text;
+    };
+    mark('site', network, network ? site.networks
+      : 'The IPv4 network of the switches this connector will poll, such as 10.42.50.0/24.'
+        + (setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''));
+    mark('hub', hub, {
+      ready: 'Connectors dial this server on TCP 443.',
+      manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
+      starting: 'Starting. This takes a few seconds after Stratum starts.',
+      down: 'It is set up but not running, so connectors cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
+      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.'
+    }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
+    const networkForm = $('site-network');
+    networkForm.hidden = network;
+    box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting';
+    box.hidden = network && hub && (setup.hub === 'ready' || remote);
+    return network && hub;
+  }
+  function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[],setup}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
       available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
       blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
@@ -1848,7 +2039,16 @@ function manageConnectors(site) {
       const valid = c.certificate_expires ? (c.certificate==='expired' ? ' · expired ' : ' · valid until ')+day(c.certificate_expires) : '';
       const cert = c.fingerprint ? `<details><summary>Certificate SHA-256${escapeText(valid)}</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
       const certWarn = {expired:['error','Certificate expired'],expiring:['partial','Certificate expires '+day(c.certificate_expires)]}[c.certificate];
-      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="Pair a connector with a renewed certificate, then revoke this one.">${escapeText(certWarn[1])}</span>` : '';
+      const rot = c.rotation;
+      const selfRenewing = rot && rot.state !== 'manual';
+      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="${selfRenewing ? 'It gets a new certificate as soon as it connects.' : 'Pair a connector with a renewed certificate, then revoke this one.'}">${escapeText(certWarn[1])}</span>` : '';
+      const rotation = rot ? `<span class="version">${escapeText({
+          automatic:`Certificate rotates every ${rot.every_days} days`+(rot.issued ? ' · current since '+day(rot.issued) : '')+(rot.next ? ' · next '+day(rot.next) : ''),
+          rotating:'Certificate rotation in progress',
+          problem:'Certificate rotation failed: '+(rot.problem || 'unknown problem')+'. It keeps its current certificate and tries again.',
+          manual:'Certificate does not rotate: update or reinstall this connector to turn rotation on.'}[rot.state])}</span>` : '';
+      const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
+        ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this connector's key and certificate now">Rotate certificate</button>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
@@ -1863,8 +2063,8 @@ function manageConnectors(site) {
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${cert}${leaving}</div>
-        <div class="actions-row">${update}${prefer}${uninstall}${forget}</div></article>`;
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${rotation}${cert}${leaving}</div>
+        <div class="actions-row">${update}${rotate}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
@@ -1893,10 +2093,12 @@ function manageConnectors(site) {
     $('backup-help').hidden = !backup;
     const field = $('connector-name');
     if (backup && !field.value && document.activeElement !== field) field.value = nextName(connectors.map(c=>c.name));
-    $('connector-help').textContent = !site.networks ? 'Edit this site and assign a management network before pairing.' :
+    const ready = readiness(setup, remote);
+    $('connector-help').textContent = !ready ? 'Finish the steps below, then name the connector and create its setup code here.' :
       remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Start the hub and prepare a client certificate first. Creating a code moves monitoring to this site. Polling pauses until a connector pairs.';
-    form.hidden = !site.networks || !!activeCode;
+      'Name the connector and create a setup code. Paste it into the Windows app, or run the command on Linux. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
+    $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
+    form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
   }
   async function refresh() {
@@ -1926,7 +2128,7 @@ function manageConnectors(site) {
           ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
           : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
         if (result.install) showInstall(result.install,result.expires);
-        $('connector-code').hidden=false;
+        $('connector-code').hidden=!!result.install;
         form.reset();
       }
     } catch(err) {
@@ -1939,14 +2141,37 @@ function manageConnectors(site) {
     }
   }
   $('connector-site').textContent=[site.name,site.networks].filter(Boolean).join(' · ');
+  $('site-downloads').hidden = location.protocol === 'file:';
+  $('site-downloads').onclick = downloadConnectors;
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=true;
+  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=$('connector-setup').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
     change('connectors',{site:site.name,name:$('connector-name').value.trim()});
+  };
+  $('site-network-value').value='';
+  $('site-network').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button');
+    const networks=$('site-network-value').value.replace(/\s+/g,'');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      await api('sites?original='+encodeURIComponent(site.name),
+        {name:site.name,location:site.location||'',tags:site.tags||'',networks});
+      site={...site,networks};
+      $('connector-site').textContent=[site.name,site.networks].filter(Boolean).join(' · ');
+      clearTimeout(timer);
+      refresh();
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
+  };
+  $('copy-setup').onclick=async()=>{
+    try { await navigator.clipboard.writeText($('setup-command').textContent); $('copy-setup').textContent='Copied' }
+    catch { message('connector-error','Select the command and copy it with your keyboard.') }
   };
   $('copy-code').onclick=async()=>{
     code.select();
@@ -1967,6 +2192,8 @@ function manageConnectors(site) {
   list.onclick=e=>{
     const upgrade=e.target.closest('[data-update]');
     if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
+    const rotateNow=e.target.closest('[data-rotate]');
+    if (rotateNow) return change('connectors/'+rotateNow.dataset.rotate+'/rotate',{});
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
     const others = id => connectorState.filter(c=>c.fingerprint && c.id!==id && !c.uninstall);
@@ -2031,7 +2258,7 @@ function editOrg(row) {
     field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
     '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
     field('Management networks','networks',row?.networks,'placeholder="IPv4 CIDRs, comma separated"')+
-    '<small>Use a subset of MANAGEMENT_CIDRS. Leave empty to allow only platform administrators to enroll devices.</small>',
+    '<small>IPv4 networks such as 10.42.50.0/24, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup). Leave empty to allow only platform administrators to enroll devices.</small>',
     async data=>{
       const result=await api(row?'organizations/current':'organizations',data);
       if(!row) switchTenant(result.id);
@@ -2229,7 +2456,7 @@ function renderAccount(info) {
   if (info.sso) {
     // Passwords, two-step sign-in and access come from the identity provider.
     $('account-body').innerHTML = `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
-      <p>You signed in with ${info.sso==='entra' ? 'Microsoft Entra ID' : 'Duo'}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
+      <p>You signed in with ${escapeText(info.sso_label || 'single sign-on')}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
     return;
   }
   let html = `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;

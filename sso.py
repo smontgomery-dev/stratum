@@ -1,13 +1,20 @@
-"""Single sign-on: Duo as a SAML 2.0 identity provider and Microsoft Entra ID
-(Azure AD) through OpenID Connect.
+"""Single sign-on through SAML 2.0 or OpenID Connect identity providers, such
+as Microsoft 365 (Entra ID, as an enterprise application or app registration),
+Duo, Okta and Google Workspace.
+
+Each sign-in method is a *connection* with its own id, which appears in its
+addresses (/auth/saml/<id>/acs, /auth/oidc/<id>/callback) and in
+users.sso_provider. Settings saved before connections existed (one Duo and one
+Entra slot) are read as connections ``duo`` and ``entra``, so their addresses
+and accounts are unchanged.
 
 How a sign-in runs
 ------------------
 1. The sign-in page links to /auth/sso/<provider>/start. Stratum records a
    short-lived flow (sso_flows) and sets a SameSite=Strict cookie that binds
    the flow to this browser, then redirects to the identity provider.
-2. The identity provider returns to the callback (Entra: GET with a code;
-   Duo: POST of a signed SAML response). That request comes from another site,
+2. The identity provider returns to the callback (OpenID Connect: GET with a
+   code; SAML: POST of a signed SAML response). That request comes from another site,
    so the browser does not send Strict cookies. Stratum verifies the answer
    against the flow (state, nonce, PKCE, InResponseTo) and stores the verified
    identity on the flow, then answers with a small page that continues to
@@ -46,13 +53,34 @@ import security
 from db import now, run
 from tenancy import RANK, log
 
-PROVIDERS = {"duo": "saml", "entra": "oidc"}
 FLOW_SECONDS = 600
 SKEW = 180
 COOKIE = "stratum_sso"
 UNUSABLE_DIGEST = "sso!"  # never equals a computed scrypt digest
 USERNAME = re.compile(r"[^\w.@-]")
 GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+# Connection ids appear in URLs (/auth/saml/<id>/acs) and users.sso_provider.
+CONNECTION_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
+CLAIM = re.compile(r"^[\w.:/#-]{1,256}$")
+MAX_CONNECTIONS = 12
+# What a connection's vendor changes: default button label, and for Microsoft the
+# claim names Entra ID uses and the tenant-based OpenID configuration.
+VENDORS = {
+    "entra": "Microsoft",
+    "duo": "Duo",
+    "okta": "Okta",
+    "google": "Google",
+    "other": "single sign-on",
+}
+MS_GROUPS = "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups"
+MS_ROLES = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+MS_GROUPS_LINK = "http://schemas.microsoft.com/claims/groups.link"
+DISPLAY_ATTRIBUTES = (
+    "displayName",
+    "Display Name",
+    "http://schemas.microsoft.com/identity/claims/displayname",
+    "name",
+)
 # Tests replace this with httpx.MockTransport.
 transport: httpx.BaseTransport | None = None
 
@@ -61,7 +89,7 @@ transport: httpx.BaseTransport | None = None
 
 
 class Mapping(BaseModel):
-    """One identity provider group (or Entra app role) and the access it gives."""
+    """One identity provider group (or app role) and the access it gives."""
 
     group: str = Field(min_length=1, max_length=256)
     level: Literal["platform", "organization", "site", "tag"]
@@ -75,70 +103,124 @@ class Mapping(BaseModel):
         return value.strip()
 
 
-class Duo(BaseModel):
+class Connection(BaseModel):
+    """One way to sign in: a SAML 2.0 or OpenID Connect identity provider."""
+
+    id: str = Field(min_length=2, max_length=32)
+    protocol: Literal["saml", "oidc"]
+    vendor: Literal["entra", "duo", "okta", "google", "other"] = "other"
     enabled: bool = False
-    label: str = Field(default="Duo", min_length=1, max_length=40)
+    label: str = Field(default="", max_length=40)
+    # SAML 2.0
     idp_entity_id: str = Field(default="", max_length=512)
     sso_url: str = Field(default="", max_length=1024)
-    certificate: str | None = Field(default=None, max_length=20000)
-    metadata_xml: str | None = Field(default=None, max_length=200000)
+    certificate: str | None = Field(default=None, max_length=40000)
+    metadata_xml: str | None = Field(default=None, max_length=400000)
+    metadata_url: str = Field(default="", max_length=1024)
     username_attribute: str = Field(default="", max_length=256)
-    groups_attribute: str = Field(default="groups", max_length=256)
-    mappings: list[Mapping] = Field(default_factory=list, max_length=200)
-
-
-class Entra(BaseModel):
-    enabled: bool = False
-    label: str = Field(default="Microsoft", min_length=1, max_length=40)
+    groups_attribute: str = Field(default="", max_length=600)
+    # OpenID Connect
     tenant_id: str = Field(default="", max_length=255)
-    client_id: str = Field(default="", max_length=64)
+    issuer: str = Field(default="", max_length=512)
+    client_id: str = Field(default="", max_length=255)
     client_secret: SecretStr | None = Field(default=None, max_length=2048)
-    username_claim: Literal["preferred_username", "email", "upn"] = "preferred_username"
+    username_claim: str = Field(default="preferred_username", max_length=128)
+    groups_claim: str = Field(default="groups", max_length=128)
+    scopes: str = Field(default="openid profile email", max_length=300)
     mappings: list[Mapping] = Field(default_factory=list, max_length=200)
+
+    @field_validator(
+        "id",
+        "label",
+        "idp_entity_id",
+        "sso_url",
+        "metadata_url",
+        "username_attribute",
+        "groups_attribute",
+        "issuer",
+        "username_claim",
+        "groups_claim",
+        "scopes",
+    )
+    @classmethod
+    def strip(cls, value):
+        return value.strip()
 
 
 class Settings(BaseModel):
-    duo: Duo = Field(default_factory=Duo)
-    entra: Entra = Field(default_factory=Entra)
+    connections: list[Connection] = Field(
+        default_factory=list, max_length=MAX_CONNECTIONS
+    )
     # Who may still sign in with a Stratum password while SSO is on.
     local: Literal["everyone", "admins"] = "everyone"
 
 
-def _blank() -> tuple[dict, dict]:
-    config = Settings().model_dump(mode="json")
-    config["duo"].pop("metadata_xml")
-    config["entra"].pop("client_secret")
-    return config, {}
+def blank(cid: str, protocol: str, vendor: str = "other") -> dict:
+    """A stored connection with every default filled in."""
+    item = Connection.model_validate(
+        {"id": cid, "protocol": protocol, "vendor": vendor}
+    ).model_dump(mode="json", exclude={"metadata_xml", "client_secret"})
+    item["label"] = VENDORS.get(vendor, "single sign-on")
+    item["groups_attribute"] = (
+        f"{MS_GROUPS}, {MS_ROLES}" if vendor == "entra" else "groups"
+    )
+    return item
+
+
+def _upgrade(stored: dict, secret: dict) -> tuple[list[dict], dict]:
+    """Settings saved before connections (one Duo and one Entra slot)."""
+    if "connections" in stored:
+        return stored["connections"], secret.get("client_secret", {})
+    out = []
+    duo = stored.get("duo") or {}
+    if any(duo.get(k) for k in ("enabled", "idp_entity_id", "certificate", "mappings")):
+        out.append(blank("duo", "saml", "duo") | duo)
+    entra = stored.get("entra") or {}
+    if any(entra.get(k) for k in ("enabled", "tenant_id", "client_id", "mappings")):
+        out.append(blank("entra", "oidc", "entra") | entra)
+    secrets_ = {}
+    if secret.get("entra_client_secret"):
+        secrets_["entra"] = secret["entra_client_secret"]
+    return out, secrets_
 
 
 def read(c) -> tuple[dict, dict, dict]:
-    """(config, secrets, meta) with defaults filled in."""
+    """(config, client secrets by connection id, meta) with defaults filled in."""
     row = (
         run(c, "SELECT config,secret,updated,actor FROM sso_settings WHERE name='sso'")
         .mappings()
         .first()
     )
-    config, secret = _blank()
+    config: dict[str, Any] = {"connections": [], "local": "everyone"}
+    secret: dict[str, str] = {}
     meta = {"updated": None, "actor": ""}
     if row:
         stored = json.loads(row["config"])
-        for key in ("duo", "entra"):
-            config[key].update(stored.get(key, {}))
+        raw = (
+            json.loads(db.vault().decrypt(row["secret"].encode()))
+            if row["secret"]
+            else {}
+        )
+        items, secret = _upgrade(stored, raw)
+        config["connections"] = [
+            blank(i["id"], i["protocol"], i.get("vendor", "other")) | i for i in items
+        ]
         config["local"] = stored.get("local", "everyone")
-        if row["secret"]:
-            secret = json.loads(db.vault().decrypt(row["secret"].encode()))
         meta = {"updated": row["updated"], "actor": row["actor"]}
     return config, secret, meta
 
 
+def connection(config: dict, cid: str) -> dict | None:
+    return next((i for i in config["connections"] if i["id"] == cid), None)
+
+
 def enabled(c) -> list[dict]:
     config, secret, _ = read(c)
-    out = []
-    for provider in PROVIDERS:
-        item = config[provider]
-        if item["enabled"] and ready(provider, item, secret)[0]:
-            out.append({"id": provider, "label": item["label"]})
-    return out
+    return [
+        {"id": i["id"], "label": i["label"], "vendor": i["vendor"]}
+        for i in config["connections"]
+        if i["enabled"] and ready(i, secret)[0]
+    ]
 
 
 def local_policy(c) -> str:
@@ -149,17 +231,20 @@ def local_policy(c) -> str:
     return "everyone"
 
 
-def ready(provider, item, secret) -> tuple[bool, str]:
-    """Whether a provider has everything it needs, and what is missing."""
-    if provider == "duo":
+def ready(item: dict, secret: dict) -> tuple[bool, str]:
+    """Whether a connection has everything it needs, and what is missing."""
+    if item["protocol"] == "saml":
         if not item["idp_entity_id"] or not item["sso_url"]:
-            return False, "Enter Duo's Entity ID and Single Sign-On URL."
+            return False, "Enter the identity provider's Entity ID and sign-on URL."
         if not item.get("certificate"):
-            return False, "Paste Duo's signing certificate."
+            return False, "Add the identity provider's signing certificate."
         return True, ""
-    if not item["tenant_id"] or not item["client_id"]:
-        return False, "Enter the directory (tenant) ID and application (client) ID."
-    if not secret.get("entra_client_secret"):
+    if item["vendor"] == "entra":
+        if not item["tenant_id"] or not item["client_id"]:
+            return False, "Enter the directory (tenant) ID and application (client) ID."
+    elif not item["issuer"] or not item["client_id"]:
+        return False, "Enter the issuer URL and client ID."
+    if not secret.get(item["id"]):
         return False, "Enter a client secret."
     return True, ""
 
@@ -172,10 +257,11 @@ def _https(url, what):
 
 
 def certificate_info(pem: str) -> dict:
+    """The first (active) certificate of a PEM bundle."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
 
-    cert = x509.load_pem_x509_certificate(pem.encode())
+    cert = x509.load_pem_x509_certificates(pem.encode())[0]
     expires = cert.not_valid_after_utc
     return {
         "subject": cert.subject.rfc4514_string()[:200],
@@ -184,18 +270,38 @@ def certificate_info(pem: str) -> dict:
     }
 
 
-def normalize_certificate(text: str) -> str:
-    """Accept PEM, or the bare base64 body Duo shows, and return PEM."""
-    body = re.sub(r"-----(BEGIN|END) CERTIFICATE-----|\s", "", text or "")
-    if not body or not re.fullmatch(r"[A-Za-z0-9+/=]+", body):
-        raise HTTPException(422, "The certificate is not valid PEM")
+def _pem(body: str) -> str:
     lines = "\n".join(body[i : i + 64] for i in range(0, len(body), 64))
-    pem = f"-----BEGIN CERTIFICATE-----\n{lines}\n-----END CERTIFICATE-----\n"
+    return f"-----BEGIN CERTIFICATE-----\n{lines}\n-----END CERTIFICATE-----\n"
+
+
+def normalize_certificate(text: str) -> str:
+    """Accept PEM (one or more certificates), or the bare base64 body an identity
+    provider shows, and return PEM."""
+    text = text or ""
+    blocks = re.findall(
+        r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", text, re.DOTALL
+    ) or [text]
+    out = []
+    for block in blocks:
+        body = re.sub(r"\s", "", block)
+        if not body or not re.fullmatch(r"[A-Za-z0-9+/=]+", body):
+            raise HTTPException(422, "The certificate is not valid PEM")
+        out.append(_pem(body))
+    pem = "".join(dict.fromkeys(out))
     try:
         certificate_info(pem)
     except ValueError:
         raise HTTPException(422, "The certificate is not valid PEM") from None
     return pem
+
+
+def certificates(pem: str) -> list[str]:
+    return re.findall(
+        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----\n?",
+        pem or "",
+        re.DOTALL,
+    )
 
 
 MD = "urn:oasis:names:tc:SAML:2.0:metadata"
@@ -214,12 +320,12 @@ def _parser():
 
 
 def read_metadata(xml: str) -> dict:
-    """Entity ID, redirect SSO URL and signing certificate from IdP metadata."""
+    """Entity ID, redirect SSO URL and signing certificates from IdP metadata."""
     from lxml import etree
 
     try:
         root = etree.fromstring(xml.strip().encode(), _parser())
-    except etree.XMLSyntaxError:
+    except (etree.XMLSyntaxError, ValueError):
         raise HTTPException(422, "The metadata is not valid XML") from None
     if root.tag != f"{{{MD}}}EntityDescriptor":
         raise HTTPException(422, "The metadata has no EntityDescriptor")
@@ -231,14 +337,14 @@ def read_metadata(xml: str) -> dict:
         for s in idp.findall(f"{{{MD}}}SingleSignOnService")
         if s.get("Binding") == REDIRECT
     ]
-    cert = None
+    # Every signing certificate: Microsoft lists the next one during a rollover.
+    certs = []
     for key in idp.findall(f"{{{MD}}}KeyDescriptor"):
         if key.get("use") in (None, "signing"):
-            found = key.find(f".//{{{DS}}}X509Certificate")
-            if found is not None and found.text:
-                cert = found.text
-                break
-    if not sso or not cert:
+            for found in key.findall(f".//{{{DS}}}X509Certificate"):
+                if found.text and found.text.strip():
+                    certs.append(_pem(re.sub(r"\s", "", found.text)))
+    if not sso or not certs:
         raise HTTPException(
             422,
             "The metadata needs an HTTP-Redirect sign-on URL and a signing certificate",
@@ -246,8 +352,28 @@ def read_metadata(xml: str) -> dict:
     return {
         "idp_entity_id": root.get("entityID", ""),
         "sso_url": sso[0],
-        "certificate": normalize_certificate(cert),
+        "certificate": normalize_certificate("".join(dict.fromkeys(certs))),
     }
+
+
+def fetch_metadata(url: str) -> dict:
+    """Read IdP metadata from its URL (for example Entra's App Federation
+    Metadata Url). Only HTTPS, no redirects, at most 1 MB."""
+    _https(url, "The metadata URL")
+    try:
+        with _client() as client:
+            response = client.get(url, headers={"Accept": "application/xml"})
+    except httpx.HTTPError:
+        raise HTTPException(
+            422, "Stratum could not reach the metadata URL. Check the address."
+        ) from None
+    if response.status_code != 200:
+        raise HTTPException(
+            422, f"The metadata URL answered HTTP {response.status_code}."
+        )
+    if len(response.content) > 1_000_000:
+        raise HTTPException(422, "The metadata is too large.")
+    return read_metadata(response.text)
 
 
 def check_mappings(c, mappings: list[Mapping]):
@@ -277,56 +403,123 @@ def check_mappings(c, mappings: list[Mapping]):
             raise HTTPException(422, f"Enter a site tag for group {m.group}")
 
 
+def _clean(c, item: Connection, before: dict | None, secret: dict) -> dict:
+    """Validate one connection and return what is stored."""
+    name = item.label or VENDORS[item.vendor]
+    if not CONNECTION_ID.match(item.id):
+        raise HTTPException(422, f"{name}: the id uses a-z, 0-9 and dashes")
+    if before and before["protocol"] != item.protocol:
+        raise HTTPException(
+            422, f"{name}: add a new sign-in method to change its protocol"
+        )
+    stored = blank(item.id, item.protocol, item.vendor)
+    keep = before or {}
+    data = item.model_dump(mode="json", exclude={"metadata_xml", "client_secret"})
+    if item.protocol == "saml":
+        found = None
+        if item.metadata_xml and item.metadata_xml.strip():
+            found = read_metadata(item.metadata_xml)
+        elif item.metadata_url and (
+            item.metadata_url != keep.get("metadata_url") or not keep.get("certificate")
+        ):
+            found = fetch_metadata(item.metadata_url)
+        if found:
+            data |= found
+        else:
+            # Values read earlier stay unless new ones are entered.
+            for key in ("idp_entity_id", "sso_url"):
+                data[key] = data[key] or keep.get(key, "")
+            data["certificate"] = (
+                normalize_certificate(item.certificate)
+                if item.certificate and item.certificate.strip()
+                else keep.get("certificate")
+            )
+        if data["sso_url"]:
+            _https(data["sso_url"], f"{name}: the sign-on URL")
+        if item.metadata_url:
+            _https(item.metadata_url, f"{name}: the metadata URL")
+        for key in ("username_attribute",):
+            if data[key] and not CLAIM.match(data[key]):
+                raise HTTPException(422, f"{name}: the username attribute is not valid")
+        names = [
+            g.strip()
+            for g in (data["groups_attribute"] or stored["groups_attribute"]).split(",")
+            if g.strip()
+        ]
+        if not names or not all(CLAIM.match(g) for g in names):
+            raise HTTPException(422, f"{name}: enter the groups attribute name")
+        data["groups_attribute"] = ", ".join(names)
+    else:
+        tenant_id = item.tenant_id.strip().lower()
+        client_id = item.client_id.strip()
+        if item.vendor == "entra":
+            if tenant_id and not (
+                GUID.match(tenant_id)
+                or re.fullmatch(r"[a-z0-9.-]{3,253}\.[a-z]{2,}", tenant_id)
+            ):
+                raise HTTPException(
+                    422, "Enter the directory (tenant) ID or a verified domain"
+                )
+            if tenant_id in ("common", "organizations", "consumers"):
+                raise HTTPException(
+                    422, "Use your own tenant ID, not a multi-tenant endpoint"
+                )
+            client_id = client_id.lower()
+            if client_id and not GUID.match(client_id):
+                raise HTTPException(422, "The application (client) ID is a GUID")
+        else:
+            tenant_id = ""
+            if item.issuer:
+                _https(item.issuer, f"{name}: the issuer")
+            if client_id and not re.fullmatch(r"[\w.@:/-]{1,255}", client_id):
+                raise HTTPException(422, f"{name}: the client ID is not valid")
+        for key, what in (("username_claim", "username"), ("groups_claim", "groups")):
+            if not CLAIM.match(data[key]):
+                raise HTTPException(422, f"{name}: enter the {what} claim name")
+        scopes = data["scopes"].split()
+        if "openid" not in scopes:
+            scopes.insert(0, "openid")
+        if not all(re.fullmatch(r"[\w.:/-]{1,100}", s) for s in scopes):
+            raise HTTPException(422, f"{name}: the scopes are not valid")
+        data |= {
+            "tenant_id": tenant_id,
+            "client_id": client_id,
+            "issuer": item.issuer.rstrip("/"),
+            "scopes": " ".join(dict.fromkeys(scopes)),
+        }
+        if item.client_secret and item.client_secret.get_secret_value().strip():
+            secret[item.id] = item.client_secret.get_secret_value().strip()
+    check_mappings(c, item.mappings)
+    data["mappings"] = [m.model_dump(mode="json") for m in item.mappings]
+    data["label"] = name
+    stored |= data
+    ok, missing = ready(stored, secret)
+    if stored["enabled"] and not ok:
+        raise HTTPException(422, f"{name}: {missing}")
+    if stored["enabled"] and not stored["mappings"]:
+        raise HTTPException(422, f"{name}: map at least one group to access first")
+    return stored
+
+
 def save(c, user, data: Settings, request) -> dict:
     from tenancy import require_admin
 
     require_admin(user, platform=True)
     config, secret, _ = read(c)
-    before = {p: config[p]["enabled"] for p in PROVIDERS}
-    duo = data.duo
-    if duo.metadata_xml and duo.metadata_xml.strip():
-        found = read_metadata(duo.metadata_xml)
-        duo.idp_entity_id, duo.sso_url = found["idp_entity_id"], found["sso_url"]
-        duo.certificate = found["certificate"]
-    if duo.sso_url:
-        _https(duo.sso_url, "Duo's Single Sign-On URL")
-    certificate = (
-        normalize_certificate(duo.certificate)
-        if duo.certificate and duo.certificate.strip()
-        else config["duo"].get("certificate")
-    )
-    entra = data.entra
-    tenant_id = entra.tenant_id.strip().lower()
-    if tenant_id and not (
-        GUID.match(tenant_id)
-        or re.fullmatch(r"[a-z0-9.-]{3,253}\.[a-z]{2,}", tenant_id)
-    ):
-        raise HTTPException(422, "Enter the directory (tenant) ID or a verified domain")
-    if tenant_id in ("common", "organizations", "consumers"):
-        raise HTTPException(422, "Use your own tenant ID, not a multi-tenant endpoint")
-    client_id = entra.client_id.strip().lower()
-    if client_id and not GUID.match(client_id):
-        raise HTTPException(422, "The application (client) ID is a GUID")
-    if entra.client_secret and entra.client_secret.get_secret_value().strip():
-        secret["entra_client_secret"] = entra.client_secret.get_secret_value().strip()
-    check_mappings(c, duo.mappings)
-    check_mappings(c, entra.mappings)
+    before = {i["id"]: i for i in config["connections"]}
+    ids = [i.id for i in data.connections]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "Two sign-in methods have the same id")
+    labels = [(i.label or VENDORS[i.vendor]).lower() for i in data.connections]
+    if len(set(labels)) != len(labels):
+        raise HTTPException(422, "Give each sign-in method its own button label")
     new: dict[str, Any] = {
-        "duo": duo.model_dump(mode="json", exclude={"metadata_xml"})
-        | {"certificate": certificate, "idp_entity_id": duo.idp_entity_id.strip()},
-        "entra": entra.model_dump(mode="json", exclude={"client_secret"})
-        | {"tenant_id": tenant_id, "client_id": client_id},
+        "connections": [
+            _clean(c, item, before.get(item.id), secret) for item in data.connections
+        ],
         "local": data.local,
     }
-    for provider in PROVIDERS:
-        ok, missing = ready(provider, new[provider], secret)
-        if new[provider]["enabled"] and not ok:
-            raise HTTPException(422, f"{new[provider]['label']}: {missing}")
-        if new[provider]["enabled"] and not new[provider]["mappings"]:
-            raise HTTPException(
-                422,
-                f"{new[provider]['label']}: map at least one group to access first",
-            )
+    secret = {k: v for k, v in secret.items() if k in ids}
     if (
         new["local"] == "admins"
         and not run(
@@ -341,30 +534,59 @@ def save(c, user, data: Settings, request) -> dict:
             "Keep at least one platform administrator with a local password before "
             "limiting password sign-in.",
         )
+    _store(c, new, secret, user["name"])
+    after = {i["id"]: i for i in new["connections"]}
+    changes = []
+    for cid, old in before.items():
+        now_on = after.get(cid, {}).get("enabled", False)
+        if old["enabled"] and not now_on:
+            # Turning a sign-in method off (or removing it) ends the sessions it started.
+            run(
+                c,
+                """DELETE FROM sessions WHERE owner IN
+                (SELECT name FROM users WHERE sso_provider=:p)""",
+                p=cid,
+            )
+        if cid not in after:
+            changes.append(f"{old['label']} removed")
+    changes += [
+        f"{i['label']} {'on' if i['enabled'] else 'off'}" for i in new["connections"]
+    ]
+    log(c, user["name"], "update single sign-on", ", ".join(changes) or "none")
+    return public(c, request)
+
+
+def _store(c, config: dict, secret: dict, actor: str):
     run(c, "DELETE FROM sso_settings WHERE name='sso'")
     run(
         c,
         """INSERT INTO sso_settings(name,config,secret,updated,actor)
         VALUES('sso',:cfg,:s,:t,:a)""",
-        cfg=json.dumps(new),
-        s=db.vault().encrypt(json.dumps(secret).encode()).decode() if secret else None,
+        cfg=json.dumps(config),
+        s=db.vault().encrypt(json.dumps({"client_secret": secret}).encode()).decode()
+        if secret
+        else None,
         t=now(),
-        a=user["name"],
+        a=actor,
     )
-    for provider in PROVIDERS:
-        if before[provider] and not new[provider]["enabled"]:
-            # Turning a provider off ends the sessions it started.
-            run(
-                c,
-                """DELETE FROM sessions WHERE owner IN
-                (SELECT name FROM users WHERE sso_provider=:p)""",
-                p=provider,
-            )
-    summary = ", ".join(
-        f"{new[p]['label']} {'on' if new[p]['enabled'] else 'off'}" for p in PROVIDERS
+
+
+def refresh_metadata(c, cid: str, actor: str) -> tuple[bool, str]:
+    """Read the connection's metadata URL again and store a new certificate or
+    sign-on URL. Returns (changed, detail)."""
+    config, secret, _ = read(c)
+    item = connection(config, cid)
+    if not item or item["protocol"] != "saml" or not item["metadata_url"]:
+        return False, ""
+    found = fetch_metadata(item["metadata_url"])
+    changed = any(item.get(k) != v for k, v in found.items())
+    if changed:
+        item |= found
+        _store(c, config, secret, actor)
+        log(c, actor, "update single sign-on", f"{item['label']} metadata refreshed")
+    return changed, "Read the metadata URL" + (
+        " and saved the new values." if changed else "."
     )
-    log(c, user["name"], "update single sign-on", summary)
-    return public(c, request)
 
 
 def base_url(request) -> str:
@@ -377,29 +599,48 @@ def base_url(request) -> str:
     return f"{'https' if https else 'http'}://{host}"
 
 
-def urls(request) -> dict:
+def urls(request, cid: str = "") -> dict:
+    """The base address, or every address a connection's identity provider needs."""
     base = base_url(request)
+    if not cid:
+        return {"base": base}
     return {
         "base": base,
-        "duo_entity_id": base + "/auth/saml/duo/metadata",
-        "duo_acs": base + "/auth/saml/duo/acs",
-        "duo_login": base + "/auth/sso/duo/start",
-        "entra_redirect": base + "/auth/oidc/entra/callback",
+        "entity_id": f"{base}/auth/saml/{cid}/metadata",
+        "acs": f"{base}/auth/saml/{cid}/acs",
+        "login": f"{base}/auth/sso/{cid}/start",
+        "redirect": f"{base}/auth/oidc/{cid}/callback",
+        "metadata": f"{base}/auth/saml/{cid}/metadata",
     }
 
 
 def public(c, request) -> dict:
     config, secret, meta = read(c)
-    duo = dict(config["duo"])
-    cert = duo.pop("certificate", None)
-    duo["certificate"] = None
-    if cert:
-        try:
-            duo["certificate"] = certificate_info(cert)
-        except ValueError:
-            duo["certificate"] = {"subject": "Unreadable certificate", "expires": 0}
-    entra = dict(config["entra"])
-    entra["has_secret"] = bool(secret.get("entra_client_secret"))
+    items = []
+    for raw in config["connections"]:
+        item = dict(raw)
+        cert = item.pop("certificate", None)
+        item["certificate"] = None
+        if cert:
+            try:
+                item["certificate"] = certificate_info(cert)
+                item["certificate"]["count"] = len(certificates(cert))
+            except ValueError:
+                item["certificate"] = {
+                    "subject": "Unreadable certificate",
+                    "expires": 0,
+                }
+        item["has_secret"] = bool(secret.get(item["id"]))
+        ok, missing = ready(raw, secret)
+        item["status"] = {
+            "ready": ok,
+            "missing": missing,
+            "accounts": run(
+                c, "SELECT COUNT(*) FROM users WHERE sso_provider=:p", p=item["id"]
+            ).scalar_one(),
+        }
+        item["urls"] = urls(request, item["id"])
+        items.append(item)
     organizations = []
     for oid, name in run(c, "SELECT id,name FROM organizations ORDER BY name"):
         sites = run(
@@ -409,10 +650,6 @@ def public(c, request) -> dict:
         organizations.append(
             {"id": oid, "name": name, "sites": [s for s, _ in sites], "tags": tags}
         )
-    counts = {
-        p: run(c, "SELECT COUNT(*) FROM users WHERE sso_provider=:p", p=p).scalar_one()
-        for p in PROVIDERS
-    }
     local_admins = run(
         c,
         "SELECT COUNT(*) FROM users WHERE role='admin' AND sso_provider IS NULL AND digest<>:u",
@@ -436,14 +673,10 @@ def public(c, request) -> dict:
             "python db.py <name> admin so you can still sign in if SSO is unavailable."
         )
     return {
-        "duo": duo,
-        "entra": entra,
+        "connections": items,
         "local": config["local"],
-        "status": {
-            p: {"ready": ready(p, config[p], secret)[0], "accounts": counts[p]}
-            for p in PROVIDERS
-        },
         "urls": base,
+        "https": base["base"].startswith("https://"),
         "organizations": organizations,
         "local_admins": local_admins,
         "warnings": warnings,
@@ -552,7 +785,7 @@ def denied(c, exc: Denied, ip: str):
     log(c, exc.username or "sso", "sso sign-in failed", ip)
 
 
-# ---------------------------------------------------------------- Entra OIDC
+# ------------------------------------------------------------ OpenID Connect
 
 _discovery: dict[str, tuple[float, dict]] = {}
 _jwks: dict[str, tuple[float, dict]] = {}
@@ -562,22 +795,39 @@ def _client():
     return httpx.Client(timeout=10, transport=transport, follow_redirects=False)
 
 
-def discovery(tenant_id: str) -> dict:
-    cached = _discovery.get(tenant_id)
+def discovery_url(item: dict) -> str:
+    if item["vendor"] == "entra":
+        return f"https://login.microsoftonline.com/{item['tenant_id']}/v2.0/.well-known/openid-configuration"
+    return item["issuer"].rstrip("/") + "/.well-known/openid-configuration"
+
+
+def discovery(item: dict) -> dict:
+    url = discovery_url(item)
+    cached = _discovery.get(url)
     if cached and cached[0] > time.monotonic():
         return cached[1]
-    url = f"https://login.microsoftonline.com/{tenant_id}/v2.0/.well-known/openid-configuration"
+    who = item["label"]
     with _client() as client:
         response = client.get(url)
     if response.status_code != 200:
+        if item["vendor"] == "entra":
+            raise SignInError(
+                f"Microsoft did not recognize tenant {item['tenant_id']} "
+                f"(HTTP {response.status_code})."
+            )
         raise SignInError(
-            f"Microsoft did not recognize tenant {tenant_id} (HTTP {response.status_code})."
+            f"{who} has no OpenID configuration at {url} (HTTP {response.status_code})."
         )
     doc = response.json()
     for key in ("authorization_endpoint", "token_endpoint", "jwks_uri", "issuer"):
         if not isinstance(doc.get(key), str) or not doc[key].startswith("https://"):
-            raise SignInError("Microsoft's OpenID configuration is incomplete.")
-    _discovery[tenant_id] = (time.monotonic() + 3600, doc)
+            raise SignInError(f"{who}'s OpenID configuration is incomplete.")
+    if item["vendor"] != "entra" and doc["issuer"].rstrip("/") != item["issuer"]:
+        raise SignInError(
+            f"{who}'s OpenID configuration names issuer {doc['issuer'][:200]}. "
+            "Enter that address as the issuer."
+        )
+    _discovery[url] = (time.monotonic() + 3600, doc)
     return doc
 
 
@@ -610,27 +860,30 @@ def _b64(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def verify_id_token(token: str, jwks_uri: str, issuer: str, audience: str, nonce: str):
+def verify_id_token(
+    token: str, jwks_uri: str, issuer: str, audience: str, nonce: str, who="Microsoft"
+):
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
 
     if not token or token.count(".") != 2 or len(token) > 32768:
-        raise SignInError("Microsoft returned no usable ID token.")
+        raise SignInError(f"{who} returned no usable ID token.")
     head, body, signature = token.split(".")
     try:
         header = json.loads(_b64(head))
         claims = json.loads(_b64(body))
         if header.get("alg") != "RS256":
             raise SignInError(
-                "Microsoft signed the ID token with an unexpected algorithm."
+                f"{who} signed the ID token with an unexpected algorithm. "
+                "Choose RS256 for the application."
             )
         keys = _jwk_keys(jwks_uri)
         key = keys.get(header.get("kid")) or _jwk_keys(jwks_uri, refresh=True).get(
             header.get("kid")
         )
         if key is None:
-            raise SignInError("Microsoft signed the ID token with an unknown key.")
+            raise SignInError(f"{who} signed the ID token with an unknown key.")
         key.verify(
             _b64(signature),
             f"{head}.{body}".encode(),
@@ -653,33 +906,38 @@ def verify_id_token(token: str, jwks_uri: str, issuer: str, audience: str, nonce
     return claims
 
 
-def entra_start(c, request) -> tuple[str, str]:
-    config, _, _ = read(c)
-    entra = config["entra"]
-    doc = discovery(entra["tenant_id"])
+def _scopes(item: dict) -> str:
+    if item["vendor"] == "entra":
+        return "openid profile email User.Read"
+    return item["scopes"]
+
+
+def oidc_start(c, request, item: dict) -> tuple[str, str]:
+    doc = discovery(item)
     verifier = secrets.token_urlsafe(48)
     nonce = secrets.token_urlsafe(24)
-    handle, browser = start_flow(c, "entra", {"verifier": verifier, "nonce": nonce})
+    handle, browser = start_flow(c, item["id"], {"verifier": verifier, "nonce": nonce})
     challenge = (
         base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
         .decode()
         .rstrip("=")
     )
-    query = urlencode(
-        {
-            "client_id": entra["client_id"],
-            "response_type": "code",
-            "redirect_uri": urls(request)["entra_redirect"],
-            "response_mode": "query",
-            "scope": "openid profile email User.Read",
-            "state": handle,
-            "nonce": nonce,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-            "prompt": "select_account",
-        }
-    )
-    return doc["authorization_endpoint"] + "?" + query, browser
+    query = {
+        "client_id": item["client_id"],
+        "response_type": "code",
+        "redirect_uri": urls(request, item["id"])["redirect"],
+        "scope": _scopes(item),
+        "state": handle,
+        "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "prompt": "select_account",
+    }
+    if item["vendor"] == "entra":
+        query["response_mode"] = "query"
+    else:
+        query.pop("prompt")  # not every provider accepts select_account
+    return doc["authorization_endpoint"] + "?" + urlencode(query), browser
 
 
 def _graph_groups(access_token: str) -> list[str]:
@@ -699,33 +957,48 @@ def _graph_groups(access_token: str) -> list[str]:
     return [str(v) for v in response.json().get("value", [])][:2000]
 
 
-def entra_callback(c, request, params: dict) -> str:
+def _listed(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [str(v) for v in value if isinstance(v, str | int)]
+    return []
+
+
+def oidc_callback(c, request, cid: str, params: dict) -> str:
     """Verify the code exchange and record the identity. Returns the flow handle."""
     handle = params.get("state", "")
-    flow = open_flow(c, "entra", handle)
+    flow = open_flow(c, cid, handle)
+    config, secret, _ = read(c)
+    item = connection(config, cid)
+    if not item or item["protocol"] != "oidc" or not item["enabled"]:
+        raise SignInError("This sign-in option is turned off.")
+    who = item["label"]
     if params.get("error"):
         description = str(params.get("error_description", ""))[:300].split("\r")[0]
         raise SignInError(
-            f"Microsoft refused the sign-in: {description or params['error']}"
+            f"{who} refused the sign-in: {description or params['error']}"
         )
-    config, secret, _ = read(c)
-    entra = config["entra"]
-    if not entra["enabled"]:
-        raise SignInError("Microsoft sign-in is turned off.")
-    doc = discovery(entra["tenant_id"])
+    entra = item["vendor"] == "entra"
+    doc = discovery(item)
+    form = {
+        "grant_type": "authorization_code",
+        "code": params.get("code", ""),
+        "redirect_uri": urls(request, cid)["redirect"],
+        "code_verifier": flow["verifier"],
+    }
+    auth = None
+    if entra:
+        form |= {
+            "client_id": item["client_id"],
+            "client_secret": secret.get(cid, ""),
+            "scope": _scopes(item),
+        }
+    else:
+        # client_secret_basic, the OpenID Connect default.
+        auth = httpx.BasicAuth(item["client_id"], secret.get(cid, ""))
     with _client() as client:
-        response = client.post(
-            doc["token_endpoint"],
-            data={
-                "grant_type": "authorization_code",
-                "client_id": entra["client_id"],
-                "client_secret": secret.get("entra_client_secret", ""),
-                "code": params.get("code", ""),
-                "redirect_uri": urls(request)["entra_redirect"],
-                "code_verifier": flow["verifier"],
-                "scope": "openid profile email User.Read",
-            },
-        )
+        response = client.post(doc["token_endpoint"], data=form, auth=auth)
     if response.status_code != 200:
         try:
             reason = response.json().get("error_description", "")
@@ -733,9 +1006,9 @@ def entra_callback(c, request, params: dict) -> str:
             reason = ""
         # Microsoft error descriptions start with an AADSTS code that says what to fix.
         raise SignInError(
-            "Microsoft did not accept the sign-in code. "
+            f"{who} did not accept the sign-in code. "
             + (
-                reason.split("\r")[0][:300]
+                str(reason).split("\r")[0][:300]
                 if reason
                 else f"HTTP {response.status_code}."
             )
@@ -745,41 +1018,48 @@ def entra_callback(c, request, params: dict) -> str:
         tokens.get("id_token", ""),
         doc["jwks_uri"],
         doc["issuer"],
-        entra["client_id"],
+        item["client_id"],
         flow["nonce"],
+        who,
     )
-    if (
-        GUID.match(entra["tenant_id"])
-        and claims.get("tid", "").lower() != entra["tenant_id"]
-    ):
-        raise SignInError("This account belongs to another Microsoft tenant.")
-    groups = [str(g) for g in claims.get("groups") or []]
-    overage = "groups" in (claims.get("_claim_names") or {}) or claims.get("hasgroups")
-    if overage and tokens.get("access_token"):
-        groups = _graph_groups(tokens["access_token"])
-    groups += [str(r) for r in claims.get("roles") or []]
+    if entra:
+        if (
+            GUID.match(item["tenant_id"])
+            and str(claims.get("tid", "")).lower() != item["tenant_id"]
+        ):
+            raise SignInError("This account belongs to another Microsoft tenant.")
+        groups = _listed(claims.get("groups"))
+        overage = "groups" in (claims.get("_claim_names") or {}) or claims.get(
+            "hasgroups"
+        )
+        if overage and tokens.get("access_token"):
+            groups = _graph_groups(tokens["access_token"])
+        groups += _listed(claims.get("roles"))
+        subject = f"{claims.get('tid', '')}/{claims.get('oid') or claims.get('sub')}"
+    else:
+        groups = _listed(claims.get(item["groups_claim"]))
+        subject = f"{claims.get('iss', '')}/{claims.get('sub')}"
     name = (
-        claims.get(entra["username_claim"])
+        claims.get(item["username_claim"])
         or claims.get("preferred_username")
         or claims.get("email")
         or ""
     )
-    subject = f"{claims.get('tid', '')}/{claims.get('oid') or claims.get('sub')}"
     verified(
         c,
-        "entra",
+        cid,
         handle,
         {
             "subject": subject,
             "username": str(name),
             "display": str(claims.get("name", ""))[:120],
-            "groups": groups,
+            "groups": groups[:2000],
         },
     )
     return handle
 
 
-# ------------------------------------------------------------------- Duo SAML
+# ------------------------------------------------------------------ SAML 2.0
 
 
 def _saml_time(value) -> float | None:
@@ -795,31 +1075,40 @@ def saml_instant(at=None) -> str:
     return datetime.fromtimestamp(at or time.time(), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def duo_start(c, request) -> tuple[str, str]:
-    config, _, _ = read(c)
-    duo = config["duo"]
-    places = urls(request)
+def saml_start(c, request, item: dict) -> tuple[str, str]:
+    places = urls(request, item["id"])
     request_id = "_" + uuid.uuid4().hex
-    handle, browser = start_flow(c, "duo", {"request_id": request_id})
+    handle, browser = start_flow(c, item["id"], {"request_id": request_id})
     xml = (
         f'<samlp:AuthnRequest xmlns:samlp="{SAMLP}" xmlns:saml="{SAML}" '
         f'ID="{request_id}" Version="2.0" IssueInstant="{saml_instant()}" '
-        f'Destination="{html.escape(duo["sso_url"], quote=True)}" '
-        f'AssertionConsumerServiceURL="{html.escape(places["duo_acs"], quote=True)}" '
+        f'Destination="{html.escape(item["sso_url"], quote=True)}" '
+        f'AssertionConsumerServiceURL="{html.escape(places["acs"], quote=True)}" '
         'ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST">'
-        f"<saml:Issuer>{html.escape(places['duo_entity_id'])}</saml:Issuer>"
+        f"<saml:Issuer>{html.escape(places['entity_id'])}</saml:Issuer>"
         "</samlp:AuthnRequest>"
     )
     deflated = zlib.compress(xml.encode())[2:-4]  # raw DEFLATE
     query = urlencode(
         {"SAMLRequest": base64.b64encode(deflated).decode(), "RelayState": handle}
     )
-    joiner = "&" if "?" in duo["sso_url"] else "?"
-    return duo["sso_url"] + joiner + query, browser
+    joiner = "&" if "?" in item["sso_url"] else "?"
+    return item["sso_url"] + joiner + query, browser
 
 
-def _verify_signature(document: bytes, certificate: str):
-    """Return the element the IdP signed (Response or Assertion), verified."""
+def start(c, request, cid: str) -> tuple[str, str]:
+    config, _, _ = read(c)
+    item = connection(config, cid)
+    if not item:
+        raise SignInError("This sign-in option is turned off.")
+    if item["protocol"] == "saml":
+        return saml_start(c, request, item)
+    return oidc_start(c, request, item)
+
+
+def _verify_signature(document: bytes, certificate: str, who: str):
+    """Return the elements the IdP signed (Response or Assertion), verified
+    against any of the saved certificates."""
     from signxml import InvalidInput, InvalidSignature, SignatureMethod, XMLVerifier
     from signxml.verifier import SignatureConfiguration
 
@@ -837,17 +1126,19 @@ def _verify_signature(document: bytes, certificate: str):
         # A response and its assertion may both carry a signature (Duo's default).
         expect_references=True,
     )
-    try:
-        results = XMLVerifier().verify(
-            document, x509_cert=certificate, expect_config=config, parser=_parser()
-        )
-    except (InvalidSignature, InvalidInput, ValueError) as exc:
-        raise SignInError(
-            "Duo's SAML signature did not verify. Check that the certificate on "
-            "Settings → Authentication matches the one Duo shows."
-        ) from exc
-    results = results if isinstance(results, list) else [results]
-    return [r.signed_xml for r in results if r.signed_xml is not None]
+    for cert in certificates(certificate) or [certificate]:
+        try:
+            results = XMLVerifier().verify(
+                document, x509_cert=cert, expect_config=config, parser=_parser()
+            )
+        except (InvalidSignature, InvalidInput, ValueError):
+            continue
+        results = results if isinstance(results, list) else [results]
+        return [r.signed_xml for r in results if r.signed_xml is not None]
+    raise SignatureMismatch(
+        f"{who}'s SAML signature did not verify. Check that the certificate on "
+        f"Settings → Authentication matches the one {who} shows."
+    )
 
 
 def _text(element) -> str:
@@ -855,31 +1146,38 @@ def _text(element) -> str:
     return "".join(element.itertext()).strip() if element is not None else ""
 
 
-def read_saml_response(encoded: str, duo: dict, expected_request_id: str, places: dict):
+def read_saml_response(
+    encoded: str, item: dict, expected_request_id: str, places: dict
+):
     """Verify a base64 SAMLResponse and return (subject, attributes)."""
     from lxml import etree
 
+    who = item["label"]
     if not encoded or len(encoded) > 400_000:
-        raise SignInError("Duo sent no SAML response.")
+        raise SignInError(f"{who} sent no SAML response.")
     try:
         document = base64.b64decode(encoded, validate=False)
         outer = etree.fromstring(document, _parser())
     except (ValueError, etree.XMLSyntaxError):
-        raise SignInError("Duo's SAML response could not be read.") from None
+        raise SignInError(f"{who}'s SAML response could not be read.") from None
     if outer.tag != f"{{{SAMLP}}}Response":
-        raise SignInError("Duo's SAML response could not be read.")
+        raise SignInError(f"{who}'s SAML response could not be read.")
     if outer.find(f"{{{SAML}}}EncryptedAssertion") is not None:
         raise SignInError(
-            "Turn off assertion encryption in the Duo application. Stratum accepts "
-            "signed assertions over HTTPS."
+            f"Turn off assertion (token) encryption in the {who} application. Stratum "
+            "accepts signed assertions over HTTPS."
         )
     status = outer.find(f"{{{SAMLP}}}Status/{{{SAMLP}}}StatusCode")
     if (
         status is None
         or status.get("Value") != "urn:oasis:names:tc:SAML:2.0:status:Success"
     ):
-        raise SignInError("Duo did not complete the sign-in.")
-    signed = _verify_signature(document, duo["certificate"])
+        message = _text(outer.find(f"{{{SAMLP}}}Status/{{{SAMLP}}}StatusMessage"))
+        raise SignInError(
+            f"{who} did not complete the sign-in."
+            + (f" {message[:300]}" if message else "")
+        )
+    signed = _verify_signature(document, item["certificate"], who)
     # Read only from what the signature covers, never from the outer document.
     assertions = []
     for element in signed:
@@ -887,17 +1185,17 @@ def read_saml_response(encoded: str, duo: dict, expected_request_id: str, places
             assertions.append(element)
         elif element.tag == f"{{{SAMLP}}}Response":
             assertions += element.findall(f"{{{SAML}}}Assertion")
-            if element.get("Destination") not in (None, places["duo_acs"]):
-                raise SignInError("Duo sent the response to another address.")
+            if element.get("Destination") not in (None, places["acs"]):
+                raise SignInError(f"{who} sent the response to another address.")
             if element.get("InResponseTo") not in (None, expected_request_id):
-                raise SignInError("Duo's response belongs to another sign-in.")
+                raise SignInError(f"{who}'s response belongs to another sign-in.")
     unique = {id(a): a for a in assertions}
     if len(unique) != 1:
-        raise SignInError("Duo's response must carry exactly one signed assertion.")
+        raise SignInError(f"{who}'s response must carry exactly one signed assertion.")
     assertion = next(iter(unique.values()))
     t = time.time()
     issuer = _text(assertion.find(f"{{{SAML}}}Issuer"))
-    if issuer != duo["idp_entity_id"]:
+    if issuer != item["idp_entity_id"]:
         raise SignInError("The assertion came from another identity provider.")
     subject = assertion.find(f"{{{SAML}}}Subject")
     name_id = _text(subject.find(f"{{{SAML}}}NameID")) if subject is not None else ""
@@ -908,10 +1206,10 @@ def read_saml_response(encoded: str, duo: dict, expected_request_id: str, places
                 bearer = confirmation.find(f"{{{SAML}}}SubjectConfirmationData")
     if bearer is None:
         raise SignInError("The assertion has no bearer confirmation.")
-    if bearer.get("Recipient") != places["duo_acs"]:
+    if bearer.get("Recipient") != places["acs"]:
         raise SignInError(
-            "The assertion was issued for another address. Set Duo's ACS URL to "
-            + places["duo_acs"]
+            f"The assertion was issued for another address. Set {who}'s reply (ACS) "
+            "URL to " + places["acs"]
         )
     if bearer.get("InResponseTo") != expected_request_id:
         raise SignInError("The assertion belongs to another sign-in. Start again.")
@@ -925,10 +1223,10 @@ def read_saml_response(encoded: str, duo: dict, expected_request_id: str, places
         if (before and before > t + SKEW) or (after and after < t - SKEW):
             raise SignInError("The assertion is outside its validity window.")
         audiences = [_text(a) for a in conditions.findall(f".//{{{SAML}}}Audience")]
-        if audiences and places["duo_entity_id"] not in audiences:
+        if audiences and places["entity_id"] not in audiences:
             raise SignInError(
-                "The assertion is for another application. Set Duo's Entity ID to "
-                + places["duo_entity_id"]
+                f"The assertion is for another application. Set {who}'s Identifier "
+                "(Entity ID) to " + places["entity_id"]
             )
     attributes: dict[str, list[str]] = {}
     for attribute in assertion.findall(f".//{{{SAML}}}Attribute"):
@@ -941,25 +1239,52 @@ def read_saml_response(encoded: str, duo: dict, expected_request_id: str, places
     return name_id, attributes
 
 
-def duo_callback(c, request, form: dict) -> str:
+class SignatureMismatch(SignInError):
+    """The response did not verify with the saved certificate."""
+
+
+def saml_callback(c, request, cid: str, form: dict) -> str:
     handle = form.get("RelayState", "")
-    flow = open_flow(c, "duo", handle)
+    flow = open_flow(c, cid, handle)
     config, _, _ = read(c)
-    duo = config["duo"]
-    if not duo["enabled"]:
-        raise SignInError("Duo sign-in is turned off.")
-    name_id, attributes = read_saml_response(
-        form.get("SAMLResponse", ""), duo, flow["request_id"], urls(request)
-    )
-    wanted = duo["username_attribute"].strip()
+    item = connection(config, cid)
+    if not item or item["protocol"] != "saml" or not item["enabled"]:
+        raise SignInError("This sign-in option is turned off.")
+    places = urls(request, cid)
+    try:
+        name_id, attributes = read_saml_response(
+            form.get("SAMLResponse", ""), item, flow["request_id"], places
+        )
+    except SignatureMismatch:
+        # The identity provider may have rolled its certificate: read the
+        # metadata URL once and try again with what it publishes now.
+        try:
+            changed = refresh_metadata(c, cid, "sso")[0]
+        except HTTPException:
+            changed = False
+        if not changed:
+            raise
+        item = connection(read(c)[0], cid) or item
+        name_id, attributes = read_saml_response(
+            form.get("SAMLResponse", ""), item, flow["request_id"], places
+        )
+    wanted = item["username_attribute"].strip()
     username = (attributes.get(wanted) or [""])[0] if wanted else name_id
-    groups = attributes.get(duo["groups_attribute"].strip() or "groups", [])
-    display = (attributes.get("displayName") or attributes.get("Display Name") or [""])[
-        0
-    ]
+    groups: list[str] = []
+    for key in (g.strip() for g in item["groups_attribute"].split(",")):
+        groups += attributes.get(key, [])
+    if not groups and MS_GROUPS_LINK in attributes:
+        raise SignInError(
+            "You belong to too many groups for Microsoft to list them in the sign-in. "
+            "In the enterprise application, edit the group claim and choose 'Groups "
+            "assigned to the application', then assign your groups to it."
+        )
+    display = next(
+        (attributes[k][0] for k in DISPLAY_ATTRIBUTES if attributes.get(k)), ""
+    )
     verified(
         c,
-        "duo",
+        cid,
         handle,
         {
             "subject": name_id,
@@ -971,18 +1296,61 @@ def duo_callback(c, request, form: dict) -> str:
     return handle
 
 
-def sp_metadata(request) -> str:
-    places = urls(request)
+def sp_metadata(request, cid: str) -> str:
+    places = urls(request, cid)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
-        f'<md:EntityDescriptor xmlns:md="{MD}" entityID="{html.escape(places["duo_entity_id"], quote=True)}">'
+        f'<md:EntityDescriptor xmlns:md="{MD}" entityID="{html.escape(places["entity_id"], quote=True)}">'
         '<md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" '
         f'protocolSupportEnumeration="{SAMLP}">'
         "<md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat>"
         '<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" '
-        f'Location="{html.escape(places["duo_acs"], quote=True)}" index="0" isDefault="true"/>'
+        f'Location="{html.escape(places["acs"], quote=True)}" index="0" isDefault="true"/>'
         "</md:SPSSODescriptor></md:EntityDescriptor>"
     )
+
+
+def check(c, cid: str, actor: str) -> dict:
+    """What can be checked without a person signing in."""
+    config, secret, _ = read(c)
+    item = connection(config, cid)
+    if not item:
+        raise HTTPException(404, "No such sign-in method")
+    ok, missing = ready(item, secret)
+    if not ok:
+        return {"ok": False, "detail": missing}
+    finish = f"Use Sign in with {item['label']} in a private window to finish the test."
+    if item["protocol"] == "saml":
+        note = ""
+        if item["metadata_url"]:
+            try:
+                note = refresh_metadata(c, cid, actor)[1] + " "
+            except HTTPException as exc:
+                return {"ok": False, "detail": str(exc.detail)}
+            item = connection(read(c)[0], cid) or item
+        info = certificate_info(item["certificate"])
+        days = (info["expires"] - now()) // 86400
+        if days < 0:
+            return {
+                "ok": False,
+                "detail": f"{item['label']}'s certificate has expired. Add the new one.",
+            }
+        return {
+            "ok": True,
+            "detail": f"{note}Certificate valid for {days} more days. {finish}",
+        }
+    try:
+        discovery(item)
+    except SignInError as exc:
+        return {"ok": False, "detail": str(exc)}
+    except (httpx.HTTPError, ValueError):
+        return {"ok": False, "detail": f"Stratum could not reach {item['label']}."}
+    who = (
+        "Microsoft recognized the tenant."
+        if item["vendor"] == "entra"
+        else (f"{item['label']} published its OpenID configuration.")
+    )
+    return {"ok": True, "detail": f"{who} {finish}"}
 
 
 # ------------------------------------------------------------------- access
@@ -1021,10 +1389,10 @@ def account_name(raw: str) -> str:
 def provision(c, provider: str, identity: dict, ip: str) -> str:
     """Create or update the SSO account and its access. Returns the username."""
     config, _, _ = read(c)
-    settings = config[provider]
+    settings = connection(config, provider)
+    if not settings or not settings["enabled"]:
+        raise SignInError("This sign-in option is turned off.")
     label = settings["label"]
-    if not settings["enabled"]:
-        raise SignInError(f"{label} sign-in is turned off.")
     subject = str(identity.get("subject", ""))[:400]
     username = run(
         c,

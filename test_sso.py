@@ -1,6 +1,7 @@
-"""Single sign-on: Duo SAML and Microsoft Entra ID OpenID Connect, group mappings
-and the local break-glass sign-in. Identity providers are simulated: SAML
-responses are signed here with a throwaway key, Entra is an httpx.MockTransport."""
+"""Single sign-on: SAML (Duo, a Microsoft 365 enterprise application) and OpenID
+Connect (Entra app registration, a generic provider), group mappings and the local
+break-glass sign-in. Identity providers are simulated: SAML responses are signed
+here with throwaway keys, HTTP is an httpx.MockTransport."""
 
 import base64
 import datetime as dt
@@ -61,15 +62,21 @@ def sign_in(client, name="admin", password=PASSWORD):
     return client.post("/login", json={"username": name, "password": password})
 
 
-def settings(**overrides):
-    body = {
-        "local": "everyone",
-        "duo": {"enabled": False, "mappings": []},
-        "entra": {"enabled": False, "mappings": []},
+def settings(local="everyone", **methods):
+    """Settings with one connection per keyword: duo (SAML), entra (OIDC), or any
+    other id given as a full connection."""
+    defaults = {
+        "duo": {"protocol": "saml", "vendor": "duo"},
+        "entra": {"protocol": "oidc", "vendor": "entra"},
     }
-    for key, value in overrides.items():
-        body[key] = value if not isinstance(value, dict) else body[key] | value
-    return body
+    connections = []
+    for cid, value in methods.items():
+        connections.append({"id": cid, "mappings": []} | defaults.get(cid, {}) | value)
+    return {"local": local, "connections": connections}
+
+
+def method(info, cid):
+    return next(i for i in info["connections"] if i["id"] == cid)
 
 
 def add_site(client, name, tags=""):
@@ -106,9 +113,9 @@ def start(client, provider):
     return response, query
 
 
-def authn_request_id(query):
+def authn_request_id(query, acs=ACS):
     xml = zlib.decompress(base64.b64decode(query["SAMLRequest"][0]), -15).decode()
-    assert f'AssertionConsumerServiceURL="{ACS}"' in xml
+    assert f'AssertionConsumerServiceURL="{acs}"' in xml
     return xml.split('ID="', 1)[1].split('"', 1)[0]
 
 
@@ -120,6 +127,9 @@ def saml_response(
     sign_response=True,
     audience=SP,
     recipient=ACS,
+    issuer=IDP,
+    groups_name="groups",
+    extra="",
 ):
     from lxml import etree
     from signxml import XMLSigner
@@ -134,7 +144,12 @@ def saml_response(
 
     aid, rid = "_" + uuid.uuid4().hex, "_" + uuid.uuid4().hex
     values = "".join(f"<saml:AttributeValue>{g}</saml:AttributeValue>" for g in groups)
-    assertion = f"""<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="{aid}" Version="2.0" IssueInstant="{stamp(0)}"><saml:Issuer>{IDP}</saml:Issuer><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="placeholder"/><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{name_id}</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="{request_id}" NotOnOrAfter="{stamp(300)}" Recipient="{recipient}"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="{stamp(-30)}" NotOnOrAfter="{stamp(300)}"><saml:AudienceRestriction><saml:Audience>{audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AttributeStatement><saml:Attribute Name="groups">{values}</saml:Attribute></saml:AttributeStatement></saml:Assertion>"""
+    statement = (
+        f'<saml:Attribute Name="{groups_name}">{values}</saml:Attribute>'
+        if groups
+        else ""
+    ) + extra
+    assertion = f"""<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="{aid}" Version="2.0" IssueInstant="{stamp(0)}"><saml:Issuer>{issuer}</saml:Issuer><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="placeholder"/><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{name_id}</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="{request_id}" NotOnOrAfter="{stamp(300)}" Recipient="{recipient}"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="{stamp(-30)}" NotOnOrAfter="{stamp(300)}"><saml:AudienceRestriction><saml:Audience>{audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AttributeStatement>{statement}</saml:AttributeStatement></saml:Assertion>"""
 
     def signer():
         return XMLSigner(
@@ -147,7 +162,7 @@ def saml_response(
         etree.fromstring(assertion), key=key, cert=cert, reference_uri="#" + aid
     )
     response = etree.fromstring(
-        f"""<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="{rid}" Version="2.0" IssueInstant="{stamp(0)}" Destination="{ACS}" InResponseTo="{request_id}"><saml:Issuer>{IDP}</saml:Issuer>{'<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="placeholder"/>' if sign_response else ""}<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status></samlp:Response>"""
+        f"""<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="{rid}" Version="2.0" IssueInstant="{stamp(0)}" Destination="{recipient}" InResponseTo="{request_id}"><saml:Issuer>{issuer}</saml:Issuer>{'<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="placeholder"/>' if sign_response else ""}<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status></samlp:Response>"""
     )
     response.append(signed_assertion)
     if sign_response:
@@ -155,10 +170,10 @@ def saml_response(
     return etree.tostring(response)
 
 
-def post_acs(client, document, relay):
-    # Posted by Duo's page: another site, without the console's header.
+def post_acs(client, document, relay, cid="duo"):
+    # Posted by the identity provider's page: another site, without the console's header.
     return client.post(
-        "/auth/saml/duo/acs",
+        f"/auth/saml/{cid}/acs",
         content="SAMLResponse="
         + base64.b64encode(document)
         .decode()
@@ -195,8 +210,7 @@ def test_settings_validate_and_hide_secrets(client, duo_keys):
     assert client.get("/settings/authentication").status_code == 401
     sign_in(client)
     info = client.get("/settings/authentication").json()
-    assert info["urls"]["duo_acs"] == ACS
-    assert info["urls"]["entra_redirect"] == "https://test/auth/oidc/entra/callback"
+    assert info["connections"] == [] and info["urls"]["base"] == "https://test"
     # Turning a provider on needs its settings and at least one mapping.
     bad = client.post("/settings/authentication", json=settings(duo={"enabled": True}))
     assert bad.status_code == 422
@@ -251,15 +265,17 @@ def test_settings_validate_and_hide_secrets(client, duo_keys):
             }
         ),
     ).json()
-    assert saved["entra"]["has_secret"] and "client_secret" not in saved["entra"]
-    assert saved["entra"]["tenant_id"] == TENANT
+    entra = method(saved, "entra")
+    assert entra["has_secret"] and "client_secret" not in entra
+    assert entra["tenant_id"] == TENANT and entra["label"] == "Microsoft"
+    assert entra["urls"]["redirect"] == "https://test/auth/oidc/entra/callback"
     assert "s3cret-value" not in json.dumps(saved)
     # A blank secret keeps the saved one.
     again = client.post(
         "/settings/authentication",
         json=settings(entra={"tenant_id": TENANT, "client_id": CLIENT}),
     ).json()
-    assert again["entra"]["has_secret"]
+    assert method(again, "entra")["has_secret"]
     assert (
         client.post(
             "/settings/authentication", json=settings(entra={"tenant_id": "common"})
@@ -272,10 +288,26 @@ def test_settings_validate_and_hide_secrets(client, duo_keys):
     info = client.post(
         "/settings/authentication", json=settings(duo={"metadata_xml": metadata})
     ).json()
+    duo = method(info, "duo")
     assert (
-        info["duo"]["idp_entity_id"] == IDP
-        and info["duo"]["certificate"]["subject"] == "CN=Duo test"
+        duo["idp_entity_id"] == IDP and duo["certificate"]["subject"] == "CN=Duo test"
     )
+    assert duo["urls"]["acs"] == ACS and duo["urls"]["entity_id"] == SP
+    # A second method may not reuse an id or a button label, and the id is URL-safe.
+    for bad_settings in (
+        {"connections": [{"id": "duo", "protocol": "saml"}] * 2},
+        {"connections": [{"id": "Bad Id", "protocol": "saml"}]},
+        {
+            "connections": [
+                {"id": "a1", "protocol": "saml", "label": "SSO"},
+                {"id": "b2", "protocol": "oidc", "label": "sso"},
+            ]
+        },
+    ):
+        assert (
+            client.post("/settings/authentication", json=bad_settings).status_code
+            == 422
+        )
     assert client.post("/settings/authentication/test/duo").json()["ok"]
     # Only platform administrators.
     client.post("/logout")
@@ -314,7 +346,7 @@ def test_duo_sign_in_maps_groups_to_access(client, duo_keys):
         ],
     )
     assert client.get("/auth/providers").json()["providers"] == [
-        {"id": "duo", "label": "Duo"}
+        {"id": "duo", "label": "Duo", "vendor": "duo"}
     ]
     assert client.get("/auth/saml/duo/metadata").text.count(ACS) == 1
     client.post("/logout")
@@ -328,6 +360,7 @@ def test_duo_sign_in_maps_groups_to_access(client, duo_keys):
     assert me["name"] == "alex@example.net" and me["access"] == "none"
     assert me["sites"] == ["Harbor", "Lab"] and me["monitor_only"]
     assert client.get("/account").json()["sso"] == "duo"
+    assert client.get("/account").json()["sso_label"] == "Duo"
     # The same response cannot be used again.
     replay = post_acs(client, document, "x")
     assert replay.status_code == 400
@@ -635,7 +668,10 @@ def test_break_glass_local_sign_in(client, duo_keys, monkeypatch, tmp_path):
 
     with api.engine.begin() as c:
         run(c, "UPDATE users SET sso_provider='duo',sso_subject='x' WHERE name='admin'")
-    response = client.post("/settings/authentication", json=settings(local="admins"))
+    response = client.post(
+        "/settings/authentication",
+        json=settings(local="admins", duo={"certificate": duo_keys[1]}),
+    )
     assert response.status_code == 409
     with api.engine.begin() as c:
         run(c, "UPDATE users SET sso_provider=NULL,sso_subject=NULL WHERE name='admin'")
@@ -656,3 +692,375 @@ def test_break_glass_local_sign_in(client, duo_keys, monkeypatch, tmp_path):
         "local": "everyone",
     }
     assert sign_in(client, "viewer").is_success
+
+
+# ------------------------------------------- Microsoft 365 enterprise application
+
+MS_TENANT = "22222222-3333-4444-5555-666666666666"
+MS_IDP = f"https://sts.windows.net/{MS_TENANT}/"
+MS_METADATA = (
+    f"https://login.microsoftonline.com/{MS_TENANT}/federationmetadata/2007-06/"
+    "federationmetadata.xml?appid=77777777-8888-9999-aaaa-bbbbbbbbbbbb"
+)
+M365_ACS = "https://test/auth/saml/m365/acs"
+M365_SP = "https://test/auth/saml/m365/metadata"
+MS_GROUPS = "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups"
+GROUP_ID = "9f00aa00-0000-0000-0000-0000000000aa"
+
+
+def entra_metadata(*certs):
+    """Federation metadata shaped like Entra's: WS-Fed role descriptors first,
+    then the SAML IdP with every signing certificate and both bindings."""
+    keys = "".join(
+        '<KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">'
+        f"<X509Data><X509Certificate>{''.join(c.strip().splitlines()[1:-1])}</X509Certificate>"
+        "</X509Data></KeyInfo></KeyDescriptor>"
+        for c in certs
+    )
+    sso = f"https://login.microsoftonline.com/{MS_TENANT}/saml2"
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        f'<EntityDescriptor ID="_x" entityID="{MS_IDP}" xmlns="urn:oasis:names:tc:SAML:2.0:metadata">'
+        '<RoleDescriptor xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+        'xmlns:fed="http://docs.oasis-open.org/wsfed/federation/200706" '
+        'xsi:type="fed:SecurityTokenServiceType" protocolSupportEnumeration="http://docs.oasis-open.org/wsfed/federation/200706"/>'
+        f'<IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">{keys}'
+        f'<SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="{sso}"/>'
+        f'<SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="{sso}"/>'
+        f'<SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="{sso}"/>'
+        "</IDPSSODescriptor></EntityDescriptor>"
+    )
+
+
+@pytest.fixture
+def microsoft(monkeypatch):
+    import sso
+
+    state = {"metadata": "", "fetches": 0}
+
+    def handler(request: httpx.Request):
+        if str(request.url) == MS_METADATA:
+            state["fetches"] += 1
+            return httpx.Response(200, text=state["metadata"])
+        return httpx.Response(404)
+
+    monkeypatch.setattr(sso, "transport", httpx.MockTransport(handler))
+    return state
+
+
+def m365_sign_in(client, keys, **kwargs):
+    response = client.get("/auth/sso/m365/start", follow_redirects=False)
+    assert response.status_code == 302, response.text
+    assert response.headers["location"].startswith(
+        f"https://login.microsoftonline.com/{MS_TENANT}/saml2?SAMLRequest="
+    )
+    query = parse_qs(urlsplit(response.headers["location"]).query)
+    document = saml_response(
+        keys,
+        authn_request_id(query, M365_ACS),
+        audience=M365_SP,
+        recipient=M365_ACS,
+        issuer=MS_IDP,
+        groups_name=MS_GROUPS,
+        **kwargs,
+    )
+    return post_acs(client, document, query["RelayState"][0], "m365")
+
+
+def test_microsoft_365_enterprise_app(client, microsoft):
+    current, upcoming = (
+        keypair("Microsoft Azure Federated SSO Certificate"),
+        keypair("Next certificate"),
+    )
+    microsoft["metadata"] = entra_metadata(current[1], upcoming[1])
+    sign_in(client)
+    m365 = {
+        "id": "m365",
+        "protocol": "saml",
+        "vendor": "entra",
+        "metadata_url": MS_METADATA,
+    }
+    # Saved as a draft first, as the guided setup does: no mappings, still off.
+    info = client.post("/settings/authentication", json=settings(m365=m365)).json()
+    item = method(info, "m365")
+    assert item["idp_entity_id"] == MS_IDP and item["label"] == "Microsoft"
+    assert item["sso_url"] == f"https://login.microsoftonline.com/{MS_TENANT}/saml2"
+    assert item["certificate"]["count"] == 2 and item["status"]["ready"]
+    assert item["groups_attribute"].startswith(MS_GROUPS)
+    assert item["urls"]["acs"] == M365_ACS and item["urls"]["entity_id"] == M365_SP
+    assert item["urls"]["login"] == "https://test/auth/sso/m365/start"
+    assert client.get("/auth/saml/m365/metadata").text.count(M365_ACS) == 1
+    assert client.get("/auth/saml/nothing/metadata").status_code == 404
+    m365 |= {
+        "enabled": True,
+        "label": "Microsoft 365",
+        "groups_attribute": item["groups_attribute"],
+        "mappings": [{"group": GROUP_ID, "level": "platform"}],
+    }
+    saved = client.post("/settings/authentication", json=settings(m365=m365))
+    assert saved.is_success, saved.text
+    assert microsoft["fetches"] == 1  # an unchanged URL is not read again on save
+    check = client.post("/settings/authentication/test/m365").json()
+    assert check["ok"] and "Certificate valid" in check["detail"]
+    client.post("/logout")
+    client.cookies.clear()
+
+    page = m365_sign_in(
+        client,
+        current,
+        name_id="Jordan@Contoso.com",
+        groups=(GROUP_ID,),
+        extra='<saml:Attribute Name="http://schemas.microsoft.com/identity/claims/displayname"><saml:AttributeValue>Jordan</saml:AttributeValue></saml:Attribute>',
+    )
+    client.get(finish_url(page), follow_redirects=False)
+    me = client.get("/inventory").json()["user"]
+    assert me["name"] == "jordan@contoso.com" and me["platform_admin"]
+    assert client.get("/account").json()["sso_label"] == "Microsoft 365"
+
+    # Signed with the second certificate listed in the metadata (a rollover).
+    client.post("/logout")
+    client.cookies.clear()
+    page = m365_sign_in(client, upcoming, groups=(GROUP_ID,))
+    assert page.status_code == 200, page.text
+
+    # Microsoft replaced its certificate: the metadata URL is read again once.
+    newest = keypair("Rolled certificate")
+    microsoft["metadata"] = entra_metadata(newest[1])
+    fetches = microsoft["fetches"]
+    page = m365_sign_in(client, newest, groups=(GROUP_ID,))
+    assert page.status_code == 200, page.text
+    assert microsoft["fetches"] == fetches + 1
+    # A key the metadata does not publish is still refused.
+    page = m365_sign_in(client, keypair("Attacker"), groups=(GROUP_ID,))
+    assert "did not verify" in page.text
+
+    # Too many groups: Entra sends a link instead, and the person is told the fix.
+    page = m365_sign_in(
+        client,
+        newest,
+        groups=(),
+        extra='<saml:Attribute Name="http://schemas.microsoft.com/claims/groups.link"><saml:AttributeValue>https://graph.windows.net/x</saml:AttributeValue></saml:Attribute>',
+    )
+    assert "Groups assigned to the application" in page.text
+
+
+def test_metadata_url_must_work(client, microsoft):
+    sign_in(client)
+    microsoft["metadata"] = "<not xml"
+    bad = client.post(
+        "/settings/authentication",
+        json=settings(
+            m365={"protocol": "saml", "vendor": "entra", "metadata_url": MS_METADATA}
+        ),
+    )
+    assert bad.status_code == 422 and "not valid XML" in bad.json()["detail"]
+    plain = client.post(
+        "/settings/authentication",
+        json=settings(
+            m365={
+                "protocol": "saml",
+                "vendor": "entra",
+                "metadata_url": "http://login.microsoftonline.com/x",
+            }
+        ),
+    )
+    assert plain.status_code == 422 and "https://" in plain.json()["detail"]
+    missing = client.post(
+        "/settings/authentication",
+        json=settings(
+            m365={
+                "protocol": "saml",
+                "vendor": "entra",
+                "metadata_url": MS_METADATA.replace("appid", "app"),
+            }
+        ),
+    )
+    assert missing.status_code == 422 and "HTTP 404" in missing.json()["detail"]
+
+
+# --------------------------------------------------- generic OpenID Connect
+
+
+def test_generic_openid_connect(client, monkeypatch):
+    import sso
+
+    issuer = "https://example.okta.com"
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    numbers = key.public_key().public_numbers()
+
+    def b64int(n):
+        return (
+            base64.urlsafe_b64encode(n.to_bytes((n.bit_length() + 7) // 8))
+            .decode()
+            .rstrip("=")
+        )
+
+    state = {"issuer": issuer, "claims": {}}
+
+    def handler(request: httpx.Request):
+        if request.url.path == "/.well-known/openid-configuration":
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": state["issuer"],
+                    "authorization_endpoint": issuer + "/oauth2/v1/authorize",
+                    "token_endpoint": issuer + "/oauth2/v1/token",
+                    "jwks_uri": issuer + "/oauth2/v1/keys",
+                },
+            )
+        if request.url.path.endswith("/keys"):
+            return httpx.Response(
+                200,
+                json={
+                    "keys": [
+                        {
+                            "kty": "RSA",
+                            "kid": "o1",
+                            "n": b64int(numbers.n),
+                            "e": b64int(numbers.e),
+                        }
+                    ]
+                },
+            )
+        if request.url.path.endswith("/token"):
+            # client_secret_basic, the OpenID Connect default.
+            expected = base64.b64encode(b"0oaclient:okta-secret").decode()
+            assert request.headers["authorization"] == "Basic " + expected
+            assert "client_secret" not in request.content.decode()
+            claims = {
+                "iss": issuer,
+                "aud": "0oaclient",
+                "sub": "00u1",
+                "exp": time.time() + 600,
+                "nonce": state["nonce"],
+                "email": "Riley@Example.org",
+                "groups": ["Stratum Admins"],
+            } | state["claims"]
+            return httpx.Response(200, json={"id_token": jwt(key, claims, kid="o1")})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(sso, "transport", httpx.MockTransport(handler))
+    sso._discovery.clear()
+    sso._jwks.clear()
+    sign_in(client)
+    okta = {
+        "protocol": "oidc",
+        "vendor": "okta",
+        "enabled": True,
+        "issuer": issuer + "/",
+        "client_id": "0oaclient",
+        "client_secret": "okta-secret",
+        "username_claim": "email",
+        "scopes": "profile email",
+        "mappings": [{"group": "stratum admins", "level": "platform"}],
+    }
+    response = client.post("/settings/authentication", json=settings(okta=okta))
+    assert response.is_success, response.text
+    item = method(response.json(), "okta")
+    assert item["issuer"] == issuer and item["scopes"] == "openid profile email"
+    assert client.post("/settings/authentication/test/okta").json()["ok"]
+    client.post("/logout")
+    client.cookies.clear()
+
+    def okta_sign_in():
+        _, query = start(client, "okta")
+        assert query["redirect_uri"] == ["https://test/auth/oidc/okta/callback"]
+        assert query["scope"] == ["openid profile email"]
+        state["nonce"] = query["nonce"][0]
+        return client.get(
+            "/auth/oidc/okta/callback",
+            params={"code": "c", "state": query["state"][0]},
+        )
+
+    client.get(finish_url(okta_sign_in()), follow_redirects=False)
+    me = client.get("/inventory").json()["user"]
+    assert me["name"] == "riley@example.org" and me["platform_admin"]
+
+    # An issuer that does not match the configuration is refused.
+    client.post("/logout")
+    client.cookies.clear()
+    sso._discovery.clear()
+    state["issuer"] = "https://elsewhere.example"
+    refused = client.get("/auth/sso/okta/start", follow_redirects=False)
+    assert refused.status_code == 400 and "names issuer" in refused.text
+
+
+# ------------------------------------------------------ upgrade and removal
+
+
+def test_settings_saved_before_connections_still_work(client, duo_keys):
+    import api
+    import db as stratum_db
+    from db import now, run
+
+    old = {
+        "duo": {
+            "enabled": True,
+            "label": "Duo",
+            "idp_entity_id": IDP,
+            "sso_url": "https://sso-test.sso.duosecurity.com/saml2/sp/DIXXXXXXXX/sso",
+            "certificate": duo_keys[1],
+            "username_attribute": "",
+            "groups_attribute": "groups",
+            "mappings": [
+                {
+                    "group": "net-admins",
+                    "level": "platform",
+                    "tenant": "",
+                    "target": "",
+                    "privilege": "full",
+                }
+            ],
+        },
+        "entra": {
+            "enabled": False,
+            "label": "Microsoft",
+            "tenant_id": TENANT,
+            "client_id": CLIENT,
+            "username_claim": "preferred_username",
+            "mappings": [],
+        },
+        "local": "everyone",
+    }
+    with api.engine.begin() as c:
+        run(
+            c,
+            "INSERT INTO sso_settings(name,config,secret,updated,actor) VALUES('sso',:cfg,:s,:t,'x')",
+            cfg=json.dumps(old),
+            s=stratum_db.vault()
+            .encrypt(json.dumps({"entra_client_secret": "kept"}).encode())
+            .decode(),
+            t=now(),
+        )
+    sign_in(client)
+    info = client.get("/settings/authentication").json()
+    assert [i["id"] for i in info["connections"]] == ["duo", "entra"]
+    assert (
+        method(info, "entra")["has_secret"] and method(info, "duo")["status"]["ready"]
+    )
+    # The Duo application keeps working at the same address.
+    client.post("/logout")
+    client.cookies.clear()
+    page, _, _ = duo_sign_in(client, duo_keys)
+    client.get(finish_url(page), follow_redirects=False)
+    assert client.get("/inventory").json()["user"]["platform_admin"]
+    # Removing a sign-in method ends the sessions it started.
+    client.post("/logout")
+    client.cookies.clear()
+    sign_in(client)
+    other = TestClientFor(client)
+    page, _, _ = duo_sign_in(other, duo_keys)
+    other.get(finish_url(page), follow_redirects=False)
+    assert other.get("/inventory").is_success
+    saved = client.post("/settings/authentication", json=settings()).json()
+    assert saved["connections"] == []
+    assert other.get("/inventory").status_code == 401
+    assert client.get("/auth/saml/duo/metadata").status_code == 404
+
+
+def TestClientFor(client):
+    from fastapi.testclient import TestClient
+
+    import api
+
+    return TestClient(api.app, base_url="https://test", headers={"x-stratum": "1"})

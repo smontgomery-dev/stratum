@@ -391,6 +391,7 @@ def purge(c, uid):
         "client_observations",
         "routing_views",
         "console_sessions",
+        "console_access",
         "wired_reports",
         "backup_jobs",
         "config_versions",
@@ -601,6 +602,8 @@ def replace(user, uid, data: Replace):
             "ap_reports",
             "client_observations",
             "talker_counters",
+            # New hardware has a new SSH host key: confirm it again.
+            "console_access",
         ):
             run(c, f"DELETE FROM {table} WHERE device=:i", i=uid)
         for child in run(c, "SELECT id FROM devices WHERE parent=:i", i=uid).all():
@@ -608,7 +611,7 @@ def replace(user, uid, data: Replace):
         run(
             c,
             """UPDATE devices SET address=:a,secret=:k,platform=:p,latest=NULL,due=0,
-            lease=NULL,until_at=0,remote_owner=NULL WHERE id=:i""",
+            lease=NULL,until_at=0,remote_owner=NULL,ssh_key=NULL WHERE id=:i""",
             a=address,
             k=secret,
             p=platform,
