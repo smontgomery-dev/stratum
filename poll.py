@@ -18,6 +18,7 @@ import connection_checks
 import events
 import issues
 import platforms
+import read_api
 import reboots
 import routing
 import software_updates
@@ -216,6 +217,20 @@ def restarted(c, d, prior, result):
     }
 
 
+def last_success(latest):
+    """When the device last answered a poll, from its stored snapshot."""
+    try:
+        before = json.loads(latest or "{}")
+    except ValueError:
+        return None
+    if before.get("last_ok"):
+        return before["last_ok"]
+    # Snapshots written before last_ok existed.
+    if before.get("status") in ("online", "partial"):
+        return before.get("stamp")
+    return None
+
+
 def record(d, result, *, connection=None):
     t = now()
     due = t + max(30, int(os.getenv("INTERVAL", "120")))
@@ -285,7 +300,6 @@ def record(d, result, *, connection=None):
                     "data": cipher.encrypt(json.dumps(snapshot).encode()).decode(),
                 }
             )
-    payload = json.dumps(result)
     with nullcontext(connection) if connection is not None else engine.begin() as c:
         change = transition(c, d, result)
         prior = (
@@ -293,6 +307,12 @@ def record(d, result, *, connection=None):
             .mappings()
             .first()
         )
+        # The read API reports the last successful poll, which a failed poll keeps.
+        if result.get("status") in ("online", "partial"):
+            result["last_ok"] = t
+        elif prior is not None:
+            result["last_ok"] = last_success(prior["latest"])
+        payload = json.dumps(result)
         if run(
             c,
             "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
@@ -611,6 +631,7 @@ async def main():
     await asyncio.gather(
         heartbeat(),
         alerts.worker(),
+        read_api.worker(),
         connection_checks.worker(),
         ai_worker(),
         history_worker(),

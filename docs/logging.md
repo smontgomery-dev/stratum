@@ -83,6 +83,7 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1206 | `auth.password.changed` | auth | info | Password changed |
 | 1207 | `auth.sessions.revoked` | auth | info | Sessions revoked |
 | 1208 | `auth.sso.failed` | auth | warning | Single sign-on refused |
+| 1209 | `auth.token.rejected` | security | warning | API token refused |
 | 1300 | `audit.change` | audit | info | Configuration change in Stratum |
 | 1400 | `poll.failed` | poll | warning | Device poll failed |
 | 1401 | `poll.recovered` | poll | info | Device poll recovered |
@@ -92,6 +93,9 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1500 | `alert.delivered` | alert | info | Alert delivered |
 | 1501 | `alert.failed` | alert | warning | Alert delivery failed |
 | 1502 | `alert.evaluation.failed` | alert | error | Alert evaluation failed |
+| 1503 | `alert.webhook.delivered` | alert | info | Status webhook delivered |
+| 1504 | `alert.webhook.failed` | alert | warning | Status webhook delivery failed |
+| 1505 | `alert.webhook.unavailable` | alert | error | Status webhook evaluation failed |
 | 1600 | `connector.connected` | connector | info | Site connector connected |
 | 1601 | `connector.disconnected` | connector | info | Site connector disconnected |
 | 1602 | `connector.rejected` | security | warning | Site connector rejected |

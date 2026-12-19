@@ -2239,3 +2239,13 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #software-library .task-upload {margin:14px 19px 18px}
 #software-library td small.block {display:block;margin:2px 0 0}
 #software-library code {font-size:12px}
+/* Settings › API access */
+#api-access .muted {color:var(--muted)}
+#api-access td small {font-size:11.5px}
+#api-access td .mono {word-break:break-all}
+.api-secret {border-color:color-mix(in srgb,var(--orange) 55%,var(--border))}
+.api-secret .update-command code {word-break:break-all}
+.api-secret .writes-body > p:last-child {margin:14px 0 0}
+.api-secret .update-command {margin:0}
+.settings-form.api-new {padding-top:18px;border-top:1px solid var(--border)}
+#api-access .api-actions {display:flex;gap:8px;justify-content:flex-end}

@@ -1,0 +1,968 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Stratum read API",
+    "summary": "Read-only monitoring data for other applications.",
+    "description": "Send `Authorization: Bearer <token>`. Tokens are created in Settings \u203a API access and are limited to one organization or site. Fields may be added within v1; none are renamed or removed without /api/v2.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/summary": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "V1 Summary",
+        "description": "Every device in the token's scope, with status and stale computed by Stratum.",
+        "operationId": "v1_summary_api_v1_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "V1 Sites",
+        "operationId": "v1_sites_api_v1_sites_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sites"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/{uid}": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "V1 Device",
+        "operationId": "v1_device_api_v1_devices__uid__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Uid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/token": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "V1 Caller",
+        "description": "Who is calling and what it can read.",
+        "operationId": "v1_caller_api_v1_token_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Caller"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccessPoints": {
+        "properties": {
+          "joined": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Joined"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "joined",
+          "total"
+        ],
+        "title": "AccessPoints"
+      },
+      "Caller": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "token",
+              "session"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "organization": {
+            "type": "string",
+            "title": "Organization"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "organization",
+          "site",
+          "expires"
+        ],
+        "title": "Caller"
+      },
+      "DeviceDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "switch",
+              "controller"
+            ],
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "partial",
+              "error",
+              "pending"
+            ],
+            "title": "Status",
+            "description": "Result of the last poll. pending: not polled yet."
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "description": "True when the next poll is more than 60 seconds overdue; the other fields are then the last reported values."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why the last poll failed or was partial."
+          },
+          "last_poll": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Poll",
+            "description": "Unix time of the last poll attempt."
+          },
+          "last_ok": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok",
+            "description": "Unix time of the last successful poll."
+          },
+          "next_poll": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Poll",
+            "description": "Unix time the next poll is due."
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          },
+          "uptime_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime Seconds",
+            "description": "Uptime as of last_poll. null when the platform does not report it."
+          },
+          "booted_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booted At",
+            "description": "last_poll minus uptime_seconds."
+          },
+          "ports": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for controllers."
+          },
+          "access_points": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccessPoints"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Controllers only."
+          },
+          "clients": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clients",
+            "description": "Wireless clients. Controllers only."
+          },
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/Interface"
+            },
+            "type": "array",
+            "title": "Interfaces"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "site",
+          "platform",
+          "role",
+          "status",
+          "stale",
+          "reason",
+          "last_poll",
+          "last_ok",
+          "next_poll",
+          "release",
+          "model",
+          "serial",
+          "uptime_seconds",
+          "booted_at",
+          "ports",
+          "access_points",
+          "clients",
+          "interfaces"
+        ],
+        "title": "DeviceDetail"
+      },
+      "DeviceSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "switch",
+              "controller"
+            ],
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "partial",
+              "error",
+              "pending"
+            ],
+            "title": "Status",
+            "description": "Result of the last poll. pending: not polled yet."
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "description": "True when the next poll is more than 60 seconds overdue; the other fields are then the last reported values."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why the last poll failed or was partial."
+          },
+          "last_poll": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Poll",
+            "description": "Unix time of the last poll attempt."
+          },
+          "last_ok": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok",
+            "description": "Unix time of the last successful poll."
+          },
+          "next_poll": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Poll",
+            "description": "Unix time the next poll is due."
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          },
+          "uptime_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime Seconds",
+            "description": "Uptime as of last_poll. null when the platform does not report it."
+          },
+          "booted_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booted At",
+            "description": "last_poll minus uptime_seconds."
+          },
+          "ports": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for controllers."
+          },
+          "access_points": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccessPoints"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Controllers only."
+          },
+          "clients": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clients",
+            "description": "Wireless clients. Controllers only."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "site",
+          "platform",
+          "role",
+          "status",
+          "stale",
+          "reason",
+          "last_poll",
+          "last_ok",
+          "next_poll",
+          "release",
+          "model",
+          "serial",
+          "uptime_seconds",
+          "booted_at",
+          "ports",
+          "access_points",
+          "clients"
+        ],
+        "title": "DeviceSummary"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Interface": {
+        "properties": {
+          "port": {
+            "type": "string",
+            "title": "Port"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "vlan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "port",
+          "state",
+          "speed",
+          "description",
+          "vlan"
+        ],
+        "title": "Interface"
+      },
+      "PortCounts": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "up": {
+            "type": "integer",
+            "title": "Up",
+            "description": "Link up (up or connected)."
+          },
+          "down": {
+            "type": "integer",
+            "title": "Down",
+            "description": "No link, or a fault such as err-disabled."
+          },
+          "disabled": {
+            "type": "integer",
+            "title": "Disabled",
+            "description": "Administratively shut down."
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "up",
+          "down",
+          "disabled"
+        ],
+        "title": "PortCounts"
+      },
+      "SiteSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Totals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "location",
+          "tags",
+          "totals"
+        ],
+        "title": "SiteSummary"
+      },
+      "Sites": {
+        "properties": {
+          "organization": {
+            "type": "string",
+            "title": "Organization"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/SiteSummary"
+            },
+            "type": "array",
+            "title": "Sites"
+          }
+        },
+        "type": "object",
+        "required": [
+          "organization",
+          "sites"
+        ],
+        "title": "Sites"
+      },
+      "Summary": {
+        "properties": {
+          "generated": {
+            "type": "integer",
+            "title": "Generated"
+          },
+          "organization": {
+            "type": "string",
+            "title": "Organization"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          },
+          "stale_after_seconds": {
+            "type": "integer",
+            "title": "Stale After Seconds"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Totals"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceSummary"
+            },
+            "type": "array",
+            "title": "Devices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated",
+          "organization",
+          "site",
+          "stale_after_seconds",
+          "totals",
+          "devices"
+        ],
+        "title": "Summary"
+      },
+      "Totals": {
+        "properties": {
+          "devices": {
+            "type": "integer",
+            "title": "Devices"
+          },
+          "online": {
+            "type": "integer",
+            "title": "Online"
+          },
+          "partial": {
+            "type": "integer",
+            "title": "Partial"
+          },
+          "error": {
+            "type": "integer",
+            "title": "Error"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
+          },
+          "stale": {
+            "type": "integer",
+            "title": "Stale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "devices",
+          "online",
+          "partial",
+          "error",
+          "pending",
+          "stale"
+        ],
+        "title": "Totals"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "description": "API token from Settings \u203a API access",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

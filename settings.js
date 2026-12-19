@@ -10,7 +10,7 @@ const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale
   'rollback failed':['error','Undo failed'],running:['partial','Rolling back']};
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
-const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster'],['writes','Device writes'],['ha','HA setup']];
+const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster'],['writes','Device writes'],['api','API access'],['ha','HA setup']];
 let settingsTab = 'updates', updateInfo = null, allVersions = false, rollbackOpen = false, lastOpen = null, loadedCommit = '', reloading = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
@@ -231,6 +231,101 @@ $('settings-view').addEventListener('change', async e=>{
   settingsPage();
 });
 
+// API access: read-only tokens and status webhooks for other applications (read_api.py).
+let apiInfo = null, apiNote = '', apiRead = 0, apiShown = null, apiDrawn = '';
+const expiryName = d => d ? (d % 365 ? `${d} days` : d===365 ? '1 year' : `${d/365} years`) : 'Never';
+function readApiAccess(force=false) {
+  if (!force && Date.now() - apiRead < 30000) return;
+  apiRead = Date.now();
+  api('settings/api-access').then(data=>{ if (data) { apiInfo = data; apiNote = '' } })
+    .catch(err=>{ apiNote = err.message })
+    .finally(()=>{ if (page==='settings' && settingsTab==='api') settingsPage() });
+}
+const apiScope = x => {
+  const org = apiInfo?.organizations.find(o=>o.id===x.organization)?.name || x.organization;
+  return escapeText(x.site ? `${org} › ${x.site}` : `${org} (all sites)`);
+};
+const apiScopeFields = (prefix,orgs) => `
+      <label>Organization<select name="organization" data-api-org="${prefix}">${orgs.map(o=>`<option value="${escapeText(o.id)}">${escapeText(o.name)}</option>`).join('')}</select></label>
+      <label>Site<select name="site" id="${prefix}-site"><option value="">All sites</option>${(orgs[0]?.sites || []).map(s=>`<option>${escapeText(s)}</option>`).join('')}</select></label>`;
+function apiTab() {
+  if (preview()) return `<section class="panel">${empty('lock','API access needs the Stratum server','')}</section>`;
+  readApiAccess();
+  const a = apiInfo;
+  if (!a) return `<section class="panel">${empty('sync','Loading API access',apiNote)}</section>`;
+  const orgs = a.organizations;
+  const tone = {active:'online',expired:'stale',revoked:'error'};
+  const shown = apiShown ? `<section class="panel api-secret" role="status"><div class="panel-title"><h2>${apiShown.kind==='token' ? 'Copy the new token now' : 'Copy the signing secret now'}</h2></div>
+      <div class="writes-body"><p>${apiShown.kind==='token' ? `This is the only time Stratum shows it. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.` : 'This is the only time Stratum shows it. Check each delivery with it (see the X-Stratum-Signature header in the API guide).'}</p>
+      <div class="update-command"><code class="mono">${escapeText(apiShown.value)}</code><button type="button" data-api-copy="${escapeText(apiShown.value)}">${icon('copy')}<span>Copy</span></button></div>
+      <p><button type="button" id="api-shown-done">I've saved it</button></p></div></section>` : '';
+  const tokens = a.tokens.length ? table(['Name','Reads','Created','Expires','Last used','State',''],a.tokens.map(t=>[
+      `<strong>${escapeText(t.name)}</strong> <span class="mono muted">${escapeText(t.hint)}</span>`, apiScope(t),
+      `${date(t.created)}<br><small class="muted">by ${escapeText(t.creator)}</small>`, t.expires ? date(t.expires) : 'Never',
+      t.used ? whenAgo(t.used) : 'Never', `<span class="badge ${tone[t.state]}">${t.state[0].toUpperCase()+t.state.slice(1)}</span>`,
+      t.state==='active' ? `<button type="button" data-api-revoke="${escapeText(t.id)}">Revoke</button>` : '']))
+    : `<div class="writes-body"><p>No tokens yet.</p></div>`;
+  const hooks = a.webhooks.length ? table(['Name','Address','Watches','Last delivery',''],a.webhooks.map(h=>[
+      `<strong>${escapeText(h.name)}</strong>`, `<span class="mono">${escapeText(h.url)}</span>`, apiScope(h),
+      h.problem ? `<span class="badge error">${escapeText(h.problem)}</span> ${whenAgo(h.failed)}` : h.delivered ? `<span class="badge online">Delivered</span> ${whenAgo(h.delivered)}` : '<span class="muted">Nothing sent yet</span>',
+      `<span class="api-actions"><button type="button" data-api-test="${escapeText(h.id)}">Send test</button><button type="button" data-api-delete="${escapeText(h.id)}">Remove</button></span>`]))
+    : `<div class="writes-body"><p>No webhooks yet.</p></div>`;
+  return `<div id="api-access" class="settings-stack">${shown}
+    <section class="panel"><div class="panel-title"><h2>Read-only API tokens</h2><span class="count">${formatCount(a.tokens.filter(t=>t.state==='active').length)}</span></div>
+      <div class="writes-body"><p>Other applications, such as Colony, read devices, status and counts from <code>/api/v1</code> with a token. A token reads one organization or one site and cannot change anything. Stratum keeps only a hash, so copy it when it is shown. <a href="./api/v1/openapi.json" target="_blank" rel="noopener">API schema</a></p></div>
+      ${tokens}
+      <form id="api-token-form" class="settings-form api-new"><label>Name<input name="name" maxlength="80" required placeholder="Colony"></label>
+      <label>Expires<select name="days">${a.expiry_days.map(d=>`<option value="${d}" ${d===90?'selected':''}>${expiryName(d)}</option>`).join('')}</select></label>
+      ${apiScopeFields('api-token',orgs)}
+      <div class="actions"><button type="submit" class="primary">Create token</button></div></form></section>
+    <section class="panel"><div class="panel-title"><h2>Status webhooks</h2><span class="count">${formatCount(a.webhooks.length)}</span></div>
+      <div class="writes-body"><p>When a device goes from online to poll error, back to online, or becomes stale, Stratum posts a small signed JSON body to the address. Failed deliveries are retried for about half an hour.</p></div>
+      ${hooks}
+      <form id="api-hook-form" class="settings-form api-new"><label>Name<input name="name" maxlength="80" required placeholder="Colony alerts"></label>
+      <label>Address<input name="url" maxlength="500" required placeholder="https://colony.example.net/webhooks/stratum"></label>
+      ${apiScopeFields('api-hook',orgs)}
+      <div class="actions"><button type="submit" class="primary">Add webhook</button></div></form></section>
+    ${apiNote ? `<p class="alert">${escapeText(apiNote)}</p>` : ''}</div>`;
+}
+async function apiAction(path, body={}, after) {
+  try {
+    const result = await api(path, body);
+    if (after) after(result);
+    if (result?.tokens) apiInfo = result; else readApiAccess(true);
+    apiNote = '';
+  } catch (err) { apiNote = err.message }
+  apiDrawn = '';
+  settingsPage();
+}
+$('settings-view').addEventListener('change', e=>{
+  const org = e.target.closest('[data-api-org]');
+  if (!org) return;
+  const sites = apiInfo?.organizations.find(o=>o.id===org.value)?.sites || [];
+  $(`${org.dataset.apiOrg}-site`).replaceChildren(new Option('All sites',''),...sites.map(s=>new Option(s,s)));
+});
+$('settings-view').addEventListener('submit', e=>{
+  const form = e.target;
+  if (!['api-token-form','api-hook-form'].includes(form.id)) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  data.site = data.site || null;
+  if (form.id==='api-token-form') {
+    data.days = Number(data.days);
+    apiAction('settings/api-tokens', data, r=>{ apiShown = {kind:'token', value:r.token} });
+  } else apiAction('settings/api-webhooks', data, r=>{ apiShown = {kind:'webhook', value:r.secret} });
+});
+$('settings-view').addEventListener('click', e=>{
+  const copy = e.target.closest('[data-api-copy]');
+  if (copy) { navigator.clipboard?.writeText(copy.dataset.apiCopy); copy.lastChild.textContent = 'Copied'; return }
+  if (e.target.closest('#api-shown-done')) { apiShown = null; apiDrawn = ''; settingsPage(); return }
+  const revoke = e.target.closest('[data-api-revoke]');
+  if (revoke) { apiAction(`settings/api-tokens/${encodeURIComponent(revoke.dataset.apiRevoke)}/revoke`); return }
+  const test = e.target.closest('[data-api-test]');
+  if (test) { apiAction(`settings/api-webhooks/${encodeURIComponent(test.dataset.apiTest)}/test`); return }
+  const remove = e.target.closest('[data-api-delete]');
+  if (remove) apiAction(`settings/api-webhooks/${encodeURIComponent(remove.dataset.apiDelete)}/delete`);
+});
+
 function clusterTab() {
   if (preview()) return `<section class="panel">${empty('list','Cluster health needs the Stratum server','')}</section>`;
   readCluster();
@@ -443,10 +538,17 @@ $('settings-view').addEventListener('click',async e=>{
 function settingsPage() {
   // Preserve the form, focus and reviewed plan across inventory refreshes.
   if (settingsTab==='ha' && $('ha-setup')) return;
-  if (['logging','authentication','cluster','writes','ha'].includes(settingsTab)) {
+  if (['logging','authentication','cluster','writes','api','ha'].includes(settingsTab)) {
+    if (settingsTab==='api') {
+      // Redraw only when the data changes, so a half-filled form survives refreshes.
+      readApiAccess();
+      const key = JSON.stringify([apiInfo,apiNote,apiShown]);
+      if (key===apiDrawn && $('api-access')) return;
+      apiDrawn = apiInfo ? key : '';
+    }
     const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
       `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
-    draw('settings-view',tabs + (settingsTab==='ha' ? haSetup() : settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : settingsTab==='writes' ? writesTab() : authenticationTab()));
+    draw('settings-view',tabs + (settingsTab==='ha' ? haSetup() : settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : settingsTab==='writes' ? writesTab() : settingsTab==='api' ? apiTab() : authenticationTab()));
     return;
   }
   readUpdates();
@@ -474,6 +576,7 @@ $('settings-view').addEventListener('click',async e=>{
     settingsNote = '';
     if (settingsTab==='logging') readLogging(true);
     if (settingsTab==='cluster') readCluster(true);
+    if (settingsTab==='api') { apiShown = null; apiDrawn = ''; readApiAccess(true) }
     if (settingsTab==='authentication') { authNote = ''; authTests = {}; authView = null; readAuthentication(true) }
     settingsPage();
     $('settings-view').querySelector(`[data-settings-tab="${settingsTab}"]`)?.focus();

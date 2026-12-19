@@ -11,6 +11,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [security.md](security.md) — security model and internet exposure review.
 - [sso.md](sso.md) — Single sign-on: Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 / OpenID Connect provider.
 - [administration.md](administration.md) — organizations, sites, accounts and device onboarding.
+- [read-api.md](read-api.md) — read-only API tokens, `/api/v1/summary`, status webhooks and reaching Stratum from the LAN (schema: [api-v1.openapi.json](api-v1.openapi.json), checked by test_read_api).
 
 ## Site connectors
 - [connectors.md](connectors.md) — outbound site connectors, pairing and redundancy.
