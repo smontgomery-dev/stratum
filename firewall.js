@@ -206,6 +206,70 @@ const firewallView = (() => {
       </div>`;
     box.querySelector('#top-more').onclick = () => navigate('firewall');
   }
-  return {page, top};
+  // Devices: every firewall at the site as a card, whether Stratum polls it over SNMP,
+  // receives its logs, or both. A card opens the device, or its logs when it is not polled.
+  let stripKey = '', stripAt = 0, stripData = null;
+  const recent = t => t && now() - t < 900;
+  async function strip(box) {
+    const key = tenant+'|'+$('site').value;
+    if (key !== stripKey || Date.now()-stripAt > 30000) {
+      stripKey = key; stripAt = Date.now();
+      try { stripData = (await api('firewalls?' + query({}))).firewalls } catch { stripData = [] }
+      if (key !== stripKey || box.dataset.page !== 'devices') return;
+    }
+    const polled = devices.filter(d => isFirewall(d) && (!$('site').value || d.site === $('site').value));
+    const logs = stripData || [];
+    const cards = polled.map(d => ({d, log:logs.find(f => f.address === d.address && f.site === d.site)}))
+      .concat(logs.filter(f => !polled.some(d => d.address === f.address && d.site === f.site)).map(log => ({log})));
+    if (!cards.length) { box.hidden = true; return }
+    box.hidden = false;
+    box.innerHTML = `<div class="fw-strip">${cards.map(({d, log}) => {
+      const up = d && ['online','partial'].includes(status(d)), sending = recent(log?.last_seen);
+      const tone = d ? (up ? 'online' : status(d) === 'pending' ? 'stale' : sending ? 'partial' : 'error') : sending ? 'online' : 'error';
+      const word = d ? (up ? 'Online' : status(d) === 'pending' ? 'First poll pending' : sending ? 'SNMP failing, logs arriving' : 'Not answering')
+        : sending ? 'Receiving logs' : log.last_seen ? 'No logs since '+date(log.last_seen) : 'No logs yet';
+      const h = d?.latest?.health || {};
+      const facts = d && up ? [h.cpu != null && 'CPU '+h.cpu+'%', h.memory != null && 'Memory '+h.memory+'%', h.sessions != null && number(h.sessions)+' sessions'].filter(Boolean).join(' · ')
+        : log ? number(log.messages)+' log lines received' : '';
+      return `<article class="fw-card" tabindex="0" role="button" ${d ? `data-device="${esc(d.id)}"` : `data-logs="${esc(log.id)}"`}>
+        ${objectIcon('firewall')}<div><b>${esc(d?.name || log.name)}</b><small>${esc(vendorNames[d ? d.platform : log.vendor] || (d ? platforms[d.platform] : 'Firewall'))} · ${esc(d?.address || log.address)} · ${esc(d?.site || log.site)}</small>
+        <small>${esc(facts)}</small></div>
+        <span class="badge ${tone}">${esc(word)}</span>
+        ${!d && admin ? `<button data-poll-firewall="${esc(log.id)}">Add SNMP polling</button>` : ''}</article>`;
+    }).join('')}</div>`;
+    const open = card => card.dataset.device ? inspect(card.dataset.device,true) : (state.firewall = card.dataset.logs, navigate('firewall'));
+    for (const card of box.querySelectorAll('.fw-card')) {
+      card.onclick = e => { if (!e.target.closest('button')) open(card) };
+      card.onkeydown = e => { if (e.key === 'Enter' && e.target === card) open(card) };
+    }
+    for (const b of box.querySelectorAll('[data-poll-firewall]')) b.onclick = () => {
+      const f = logs.find(x => x.id === b.dataset.pollFirewall);
+      enroll(false, {platform:f.vendor === 'fortigate' ? 'fortigate' : 'firewall', site:f.site, address:f.address,
+        name:f.name.replace(/[^\w.-]+/g,'-').replace(/^-+|-+$/g,''),
+        note:f.name+' already sends logs. Add its SNMP details so Stratum can also show its health and interfaces.'});
+    };
+  }
+  // The health block in a firewall's device panel.
+  function health(d) {
+    const h = d.latest?.health;
+    const log = (stripData || []).find(f => f.address === d.address && f.site === d.site);
+    const item = (label, value, tone='') => value == null ? '' : `<div class="fw-stat"><small>${label}</small><b class="${tone}">${value}</b></div>`;
+    const load = n => n == null ? '' : n >= 90 ? 'error' : n >= 75 ? 'partial' : '';
+    const stats = h ? item('CPU', h.cpu == null ? null : h.cpu+'%', load(h.cpu)) + item('Memory', h.memory == null ? null : h.memory+'%', load(h.memory)) +
+      item('Disk', h.disk == null ? null : h.disk+'%', load(h.disk)) + item('Sessions', h.sessions == null ? null : number(h.sessions)) +
+      item('New sessions', h.session_rate == null ? null : number(h.session_rate)+' /s') + item('VPN tunnels up', h.tunnels == null ? null : number(h.tunnels)) +
+      item('High availability', h.ha ? ({standalone:'Standalone','active-active':'Active-active','active-passive':'Active-passive'})[h.ha] : null) : '';
+    const logs = log ? `<p class="report-note">${recent(log.last_seen) ? 'Receiving its logs' : log.last_seen ? 'Last log '+date(log.last_seen) : 'No logs received yet'} · ${number(log.messages)} lines.
+      <button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button></p>` : '';
+    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + logs;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-firewall-logs]');
+    if (!b) return;
+    state.firewall = b.dataset.firewallLogs;
+    $('detail').close();
+    navigate('firewall');
+  });
+  return {page, top, strip, health};
 })();
 operationsPages.firewall = firewallView.page;

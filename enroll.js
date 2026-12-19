@@ -28,6 +28,10 @@ const enroll = (() => {
         'Test connection shows the console certificate to confirm. Stratum reads, and only restarts or power-cycles PoE from approved plans when device writes are on.'},
     aos8:{vendor:'aruba',kind:'controller',name:'Aruba Mobility',os:'ArubaOS 8',protocol:'JSON API',port:4343,example:'campus-mc-01',
       requirement:'Allow read-only SSID profile access on the local controller node. AP and client telemetry are unavailable.'},
+    fortigate:{vendor:'fortinet',kind:'firewall',name:'Fortinet FortiGate',os:'FortiOS',protocol:'SNMP',port:161,example:'edge-fw-01',
+      requirement:'Create a read-only SNMPv3 user on the FortiGate (System, SNMP: security level Authentication and Private, SHA-256 and AES, queries enabled) and tick SNMP under Administrative Access on the interface that faces the site connector. Stratum only reads: CPU, memory, sessions, uptime and interfaces.'},
+    firewall:{vendor:'other',kind:'firewall',name:'Other firewall',os:'Any vendor',protocol:'SNMP',port:161,example:'edge-fw-01',
+      requirement:'Allow read-only SNMP from the site connector. SNMPv3 with authentication and AES privacy is recommended. Stratum reads the name, uptime, processor load and interfaces.'},
     c9800:{vendor:'cisco',kind:'controller',name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, WLAN configuration, AP and client statistics.'}
   };
@@ -41,11 +45,15 @@ const enroll = (() => {
   const fits=p=>p.kind==='both'||(p.kind||'switch')===kind;
   // Dedicated wireless controllers: no Test connection, and they open under Wireless.
   const controller=()=>profile()?.kind==='controller';
-  const noun=()=>controller()?'controller':unifi()?'console':'switch';
+  const firewall=()=>profile()?.kind==='firewall';
+  // No Test connection: the first poll reports what is wrong instead.
+  const untested=()=>controller()||firewall();
+  const community=()=>firewall() && $('snmp-version').value==='2c';
+  const noun=()=>firewall()?'firewall':controller()?'controller':unifi()?'console':'switch';
   // A UniFi console is read with an API key and a UniFi site name.
   const unifi=()=>platform()==='unifi';
   const portOf=(id,p)=>id==='ios'?22:p.port||443;
-  const endpoint=()=>platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
+  const endpoint=()=>firewall()?'SNMP · UDP 161 · read-only':platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
   const fullName=()=>profile().name+' · '+profile().os;
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
@@ -54,6 +62,14 @@ const enroll = (() => {
   const pinText=p=>p.match(/../g).join(':').toUpperCase();
   function account(data) {
     delete data.unifi_port;
+    if (firewall()) {
+      // SNMPv3: the user, then both passwords on two lines. v2c: the community.
+      if (community()) { data.username='v2c'; return data }
+      const auth=$('snmp-auth').value;
+      data.username=(data.username||'').split(';')[0].trim()+(auth==='sha256'?'':';auth='+auth);
+      data.password=data.password+'\n'+($('snmp-priv').value||data.password);
+      return data;
+    }
     if (!unifi()) {
       // A switch certificate confirmed in Test connection is stored after the login.
       const pin=$('unifi-pin').dataset.pin;
@@ -110,7 +126,7 @@ const enroll = (() => {
     $('connection-test').scrollIntoView({block:'nearest'});
   }
   $('test-connection').onclick=async()=>{
-    if (busy || controller() || step!==1) return;
+    if (busy || untested() || step!==1) return;
     if (testing) return clearTest();
     clearTest();
     message('enroll-error');
@@ -162,7 +178,7 @@ const enroll = (() => {
     for (const b of $('enroll-kinds').querySelectorAll('button')) {
       b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
       // The offline demo simulates switches only.
-      b.hidden=demo && b.dataset.kind==='controller';
+      b.hidden=demo && b.dataset.kind!=='switch';
     }
     for (const b of $('enroll-vendors').querySelectorAll('button')) {
       b.setAttribute('aria-pressed',String(b.dataset.vendor===item.vendor));
@@ -175,27 +191,37 @@ const enroll = (() => {
         <small>${e(p.protocol)} · ${portOf(id,p)}</small>
       </button>`).join('');
     fields.name.placeholder=item.example;
-    $('enroll-user-label').textContent=unifi()?'UniFi site':'Read-only username';
+    snmpFields();
+    $('enroll-user-label').textContent=firewall()?'SNMPv3 user':unifi()?'UniFi site':'Read-only username';
     $('enroll-unifi').hidden=!unifi()||demo;
-    $('enroll-secret-label').textContent=unifi()?'API key':'Device password';
-    fields.username.placeholder=unifi()?'default':'Monitoring account';
+    $('enroll-secret-label').textContent=community()?'Community':firewall()?'Authentication password':unifi()?'API key':'Device password';
+    fields.username.placeholder=firewall()?'stratum':unifi()?'default':'Monitoring account';
     if (unifi() && !fields.username.value) fields.username.value='default';
-    $('enroll-name').textContent=controller()?'Controller name':unifi()?'Console name':'Switch name';
+    $('enroll-name').textContent=firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':'Switch name';
     fields.name.setAttribute('aria-label',$('enroll-name').textContent);
-    $('enroll-profile').innerHTML=icon(controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
+    $('enroll-profile').innerHTML=icon(firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
     message('enroll-error');
   }
+  function snmpFields() {
+    $('enroll-snmp').hidden=!firewall()||demo;
+    const v2=community();
+    $('snmp-auth-row').hidden=$('snmp-priv-row').hidden=v2;
+    fields.username.closest('label').hidden=v2;
+    fields.username.required=!v2;
+    if (firewall()) $('enroll-secret-label').textContent=v2?'Community':'Authentication password';
+  }
+  $('snmp-version').onchange=snmpFields;
   function review() {
-    const rows=[[controller()?'Controller':unifi()?'Console':'Switch',fields.name.value],['Management IP',fields.address.value],
+    const rows=[[firewall()?'Firewall':controller()?'Controller':unifi()?'Console':'Switch',fields.name.value],['Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
-    if (!demo) rows.push([unifi()?'UniFi site':'Read-only account',fields.username.value]);
+    if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[firewall()?'SNMPv3 user':unifi()?'UniFi site':'Read-only account',fields.username.value]);
     if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
     else if (!demo && $('unifi-pin').value) rows.push(['Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
-      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(controller()?' It appears under Wireless with its access points and SSIDs.':unifi()?'':' Administrators can open its remote console from the device page.');
+      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':unifi()?'':' Administrators can open its remote console from the device page.');
   }
   function show(next,focus=true) {
     step=next;
@@ -206,7 +232,7 @@ const enroll = (() => {
     $('enroll-connection').hidden=step!==1;
     $('enroll-review').hidden=step!==2;
     $('enroll-back').hidden=step===0;
-    $('enroll-title').textContent=step===0?'Add device':controller()?'Add wireless controller':unifi()?'Add UniFi console':'Add switch';
+    $('enroll-title').textContent=step===0?'Add device':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':'Add switch';
     $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
     $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
       if (i===step) li.setAttribute('aria-current','step');
@@ -218,8 +244,8 @@ const enroll = (() => {
       (step===0?'Continue':'Review')+icon('right');
     if (step===1) updateSite();
     if (step!==2) $('enroll-summary').replaceChildren();
-    $('connection-test').hidden=controller()||step===0||(step===2&&!tested);
-    $('test-connection').hidden=controller()||step!==1;
+    $('connection-test').hidden=untested()||step===0||(step===2&&!tested);
+    $('test-connection').hidden=untested()||step!==1;
     if (step===2) review();
     dialog.scrollTop=0;
     if (focus) {
@@ -250,7 +276,9 @@ const enroll = (() => {
     if (currentUser.scope && currentSite()!==currentUser.scope)
       return invalid(fields.site,'Use your assigned site.');
     if (!demo) {
-      if (!fields.username.value) return invalid(fields.username,unifi()?'Enter the UniFi site name, or default.':'Enter a read-only monitoring username.');
+      if (community()) fields.username.value='v2c';
+      if (firewall() && !community() && fields.password.value.length<8) return invalid(fields.password,'SNMPv3 passwords have at least 8 characters.');
+      if (!fields.username.value) return invalid(fields.username,firewall()?'Enter the SNMPv3 user name.':unifi()?'Enter the UniFi site name, or default.':'Enter a read-only monitoring username.');
       if (!fields.password.value) return invalid(fields.password,unifi()?'Enter the UniFi API key.':'Enter the password for this monitoring account.');
       if (unifi() && fields.username.value.includes(';')) return invalid(fields.username,'Enter only the UniFi site name. Port and certificate have their own fields.');
       if (unifi() && !(Number($('unifi-port').value)>=1 && Number($('unifi-port').value)<=65535)) return invalid($('unifi-port'),'Enter the console HTTPS port, usually 443.');
@@ -352,7 +380,7 @@ const enroll = (() => {
       fields.address.value=found.address || '';
     }
     show(0,false);
-    if (found) message('enroll-success','From discovery: '+[found.name,found.address||'address not confirmed'].join(' · ')+'. Choose the platform and check each field.');
+    if (found) message('enroll-success',found.note || 'From discovery: '+[found.name,found.address||'address not confirmed'].join(' · ')+'. Choose the platform and check each field.');
     dialog.showModal();
   };
 })();

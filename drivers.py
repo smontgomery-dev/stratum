@@ -4328,7 +4328,238 @@ class UniFiMember:
         raise ValueError("Polled through its UniFi console")
 
 
+def snmp_login(username, password):
+    """(port, Query arguments) from a device's stored credentials.
+
+    SNMPv3: username "user", optionally ";auth=sha|sha224|sha256|sha384|sha512" and
+    ";port=n"; the password holds the authentication and privacy passwords on two
+    lines (one line serves as both). SNMPv2c: username "v2c" and the community as
+    the password.
+    """
+    import snmp_trap
+
+    user, *extra = str(username).split(";")
+    options = dict(item.split("=", 1) for item in extra if "=" in item)
+    port = int(options.get("port", 161))
+    if not 1 <= port <= 65535:
+        raise ValueError("port")
+    if user == "v2c":
+        return port, {"community": str(password)}
+    auth_password, _, priv_password = str(password).partition("\n")
+    return port, {
+        "credentials": snmp_trap.Credentials.load(
+            {
+                "username": user,
+                "auth": options.get("auth", "sha256"),
+                "auth_password": auth_password,
+                "priv": "aes",
+                "priv_password": priv_password or auth_password,
+            }
+        )
+    }
+
+
+class SnmpFirewall:
+    """A firewall read over SNMP: identity, health and interfaces. GET and GETBULK only."""
+
+    SYSTEM = "1.3.6.1.2.1.1."
+    MODEL = "1.3.6.1.2.1.47.1.1.1.1.13.1"
+    FORTINET = "1.3.6.1.4.1.12356."
+    FORTI: ClassVar[dict] = {
+        "serial": "1.3.6.1.4.1.12356.100.1.1.1.0",
+        "release": "1.3.6.1.4.1.12356.101.4.1.1.0",
+        "cpu": "1.3.6.1.4.1.12356.101.4.1.3.0",
+        "memory": "1.3.6.1.4.1.12356.101.4.1.4.0",
+        "disk_used": "1.3.6.1.4.1.12356.101.4.1.6.0",
+        "disk_size": "1.3.6.1.4.1.12356.101.4.1.7.0",
+        "sessions": "1.3.6.1.4.1.12356.101.4.1.8.0",
+        "session_rate": "1.3.6.1.4.1.12356.101.4.1.11.0",
+        "ha": "1.3.6.1.4.1.12356.101.13.1.1.0",
+        "tunnels": "1.3.6.1.4.1.12356.101.12.1.1.0",
+    }
+    HA: ClassVar[dict] = {1: "standalone", 2: "active-active", 3: "active-passive"}
+    IF = "1.3.6.1.2.1.2.2.1."
+    IFX = "1.3.6.1.2.1.31.1.1.1."
+    LOAD = "1.3.6.1.2.1.25.3.3.1.2"
+    PORT_LIMIT = 256
+
+    def __init__(self, opener=None):
+        self.opener = opener  # tests supply a fake session
+
+    @staticmethod
+    def text(value, limit=120):
+        if isinstance(value, bytes):
+            value = value.decode("utf-8", "replace")
+        value = "".join(ch for ch in str(value or "") if ch.isprintable()).strip()
+        return value[:limit] or None
+
+    @staticmethod
+    def whole(value, low=0, high=10**15):
+        return (
+            value
+            if isinstance(value, int)
+            and not isinstance(value, bool)
+            and low <= value <= high
+            else None
+        )
+
+    async def collect(self, address, username, password):
+        if not permitted(address):
+            raise PermissionError(address)
+        try:
+            import snmp_trap
+        except ImportError:
+            return {
+                "status": "error",
+                "reason": "This site connector is too old to poll firewalls. Reinstall it from Sites.",
+            }
+        try:
+            port, login = snmp_login(username, password)
+        except (ValueError, KeyError):
+            return {
+                "status": "error",
+                "reason": "Check the SNMP settings of this device",
+            }
+        opener = self.opener or snmp_trap.Query.open
+        try:
+            session = await opener(address, port, **login)
+        except OSError:
+            return {
+                "status": "error",
+                "reason": "The connector could not open an SNMP socket",
+            }
+        try:
+            return await self.read(session)
+        except snmp_trap.QueryError as problem:
+            return {"status": "error", "reason": str(problem)[:200]}
+        finally:
+            session.close()
+
+    async def read(self, session):
+        system = await session.get(
+            self.SYSTEM + n for n in ("1.0", "2.0", "3.0", "5.0")
+        )
+        if not system:
+            return {
+                "status": "error",
+                "reason": "The device answered but allows no SNMP reads",
+            }
+        described = self.text(system.get(self.SYSTEM + "1.0"), 200)
+        ticks = self.whole(system.get(self.SYSTEM + "3.0"))
+        result = {
+            "status": "online",
+            "hostname": self.text(system.get(self.SYSTEM + "5.0")),
+            "model": None,
+            "serial": None,
+            "release": None,
+            "uptime_seconds": uptime_seconds(ticks // 100)
+            if ticks is not None
+            else None,
+        }
+        health = dict.fromkeys(
+            ("cpu", "memory", "disk", "sessions", "session_rate", "tunnels", "ha")
+        )
+        model = await session.get([self.MODEL])
+        result["model"] = self.text(model.get(self.MODEL), 80)
+        if str(system.get(self.SYSTEM + "2.0") or "").startswith(self.FORTINET):
+            found = await session.get(self.FORTI.values())
+            value = {k: found.get(oid) for k, oid in self.FORTI.items()}
+            result["serial"] = self.text(value["serial"], 40)
+            release = self.text(value["release"], 80)
+            # "v7.4.4,build2662,240514 (GA.F)" reads better as 7.4.4.
+            match = re.match(r"v?(\d+\.\d+(?:\.\d+)?)", release or "")
+            result["release"] = match.group(1) if match else release
+            size, used = self.whole(value["disk_size"]), self.whole(value["disk_used"])
+            health.update(
+                cpu=self.whole(value["cpu"], 0, 100),
+                memory=self.whole(value["memory"], 0, 100),
+                disk=round(100 * used / size)
+                if size and used is not None and used <= size
+                else None,
+                sessions=self.whole(value["sessions"], 0, 10**9),
+                session_rate=self.whole(value["session_rate"], 0, 10**9),
+                tunnels=self.whole(value["tunnels"], 0, 10**6),
+                ha=self.HA.get(value["ha"]),
+            )
+            result["model"] = (
+                result["model"] or (described or "").split(" ")[0][:80] or None
+            )
+        else:
+            loads = [
+                v
+                for v in (await session.walk(self.LOAD, 256)).values()
+                if self.whole(v, 0, 100) is not None
+            ]
+            health["cpu"] = round(sum(loads) / len(loads)) if loads else None
+            result["model"] = result["model"] or (described or "")[:80] or None
+        result["health"] = health
+        try:
+            result["ports"] = await self.interfaces(session)
+        except Exception:  # noqa: BLE001 - identity and health stand without interfaces
+            result["ports"] = None
+            result["status"] = "partial"
+        return result
+
+    async def interfaces(self, session):
+        names = await session.walk(self.IFX + "1", self.PORT_LIMIT)
+        if not names:
+            names = await session.walk(self.IF + "2", self.PORT_LIMIT)
+        if not names:
+            return None
+        oper = await session.walk(self.IF + "8", self.PORT_LIMIT)
+        admin = await session.walk(self.IF + "7", self.PORT_LIMIT)
+        rate = await session.walk(self.IFX + "15", self.PORT_LIMIT)
+        alias = await session.walk(self.IFX + "18", self.PORT_LIMIT)
+
+        async def octets():
+            return (
+                await session.walk(self.IFX + "6", self.PORT_LIMIT),
+                await session.walk(self.IFX + "10", self.PORT_LIMIT),
+                time.monotonic(),
+            )
+
+        first_in, first_out, began = await octets()
+        await asyncio.sleep(2)
+        last_in, last_out, ended = await octets()
+        elapsed = max(ended - began, 0.5)
+
+        def bps(before, after, index):
+            a, b = self.whole(before.get(index)), self.whole(after.get(index))
+            if a is None or b is None or b < a:
+                return None
+            return min(int((b - a) * 8 / elapsed), 10**13)
+
+        ports, seen = [], set()
+        for index, raw in names.items():
+            name = self.text(raw, 64)
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            state = (
+                "connected"
+                if oper.get(index) == 1
+                else "disabled"
+                if admin.get(index) == 2
+                else "notconnect"
+            )
+            mbps = self.whole(rate.get(index), 1, 10**6)
+            ports.append(
+                {
+                    "port": name,
+                    "state": state,
+                    "speed": mbps,
+                    "vlan": None,
+                    "description": self.text(alias.get(index), 120),
+                    "rx_bps": bps(first_in, last_in, index),
+                    "tx_bps": bps(first_out, last_out, index),
+                }
+            )
+        return ports
+
+
 DRIVERS: dict[str, type[Monitor]] = {
+    "fortigate": SnmpFirewall,
+    "firewall": SnmpFirewall,
     "ios": ClassicCatalyst,
     "nxos": Nexus,
     "eos": Arista,
@@ -4389,7 +4620,7 @@ async def observe(
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
-        and platform not in ("c9800", "unifi", "aos8")
+        and platform not in ("c9800", "unifi", "aos8", "fortigate", "firewall")
         and result["status"] in ("online", "partial")
     ):
         try:

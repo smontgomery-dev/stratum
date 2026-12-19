@@ -90,7 +90,20 @@ class Neighbor(Record):
     ] = Field(default_factory=list, max_length=7)
 
 
+class Health(Record):
+    """What a firewall reports about itself over SNMP."""
+
+    cpu: int | None = Field(ge=0, le=100)
+    memory: int | None = Field(ge=0, le=100)
+    disk: int | None = Field(ge=0, le=100)
+    sessions: int | None = Field(ge=0, le=10**9)
+    session_rate: int | None = Field(ge=0, le=10**9)
+    tunnels: int | None = Field(ge=0, le=10**6)
+    ha: Literal["standalone", "active-active", "active-passive"] | None
+
+
 class Switch(Identity):
+    health: Health | None = None
     secure: list[SecureAddress] | None = Field(
         default=None, alias="_secure", max_length=30000
     )

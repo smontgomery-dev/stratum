@@ -122,6 +122,28 @@ const platformRegistry = Object.freeze({
   "role": "switch",
   "vendor": "Arista"
  },
+ "firewall": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Other firewall",
+  "name": "Firewall",
+  "role": "firewall",
+  "vendor": "Other"
+ },
+ "fortigate": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "FortiGate",
+  "name": "FortiOS",
+  "role": "firewall",
+  "vendor": "Fortinet"
+ },
  "ios": {
   "acl": {
    "apply": "CLI by hand",

@@ -407,6 +407,7 @@ function ports(rows) {
   return rows.flatMap(d => status(d) === 'stale' ? [] : (d.latest.ports || []).map(p => ({d,p})));
 }
 const isController = d => platformRegistry[d.platform]?.role === 'controller';
+const isFirewall = d => platformRegistry[d.platform]?.role === 'firewall';
 const wirelessView = () => page === 'wireless' || page === 'aps' || page === 'ssids';
 const formatCount = n => Number.isInteger(n) ? n.toLocaleString() : '—';
 function metric(filter, title, value, style='', total=null) {
@@ -517,7 +518,7 @@ function linkBadge(p,model) {
   return `<span class="port-status">${switchFace.glyph(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
 }
 function deviceLink(d) {
-  return `<button data-device="${escapeText(d.id)}">${objectIcon(isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span></button>`;
+  return `<button data-device="${escapeText(d.id)}">${objectIcon(isFirewall(d)?'firewall':isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span></button>`;
 }
 function apState(p) {
   return p.joined===true ? 'joined' : p.joined===false ? 'unjoined' : 'unknown';
@@ -772,6 +773,9 @@ function render() {
   }
   $('wireless-tabs').hidden = !wirelessView();
   $('device-tabs').hidden = page!=='devices';
+  $('firewall-strip').hidden = true;
+  $('firewall-strip').dataset.page = page;
+  if (page==='devices') firewallView.strip($('firewall-strip'));
   if (page==='devices') draw('device-tabs',discovery.tabs('devices'));
   if (wirelessView()) {
     const controllers = scoped().filter(isController);
@@ -1189,7 +1193,7 @@ function switchReport(d,history) {
   const list = v.ports;
   const board = list?.length ? `<div class="port-panel">
     <div class="port-tools">
-      <div class="face-summary"><strong>Switch face</strong><span id="port-total"></span></div>
+      <div class="face-summary"><strong>${isFirewall(d)?'Interfaces':'Switch face'}</strong><span id="port-total"></span></div>
       <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Port, device, MAC or IP" title="Search ports and discovered devices" aria-label="Search ports and discovered devices"></div>
       <select id="port-state" aria-label="Filter ports by link or discovery"><option value="">All ports</option><option value="connected">Connected</option><option value="other">Other states</option><optgroup label="Port security"><option value="locked">Locked</option><option value="secured">Has secure MACs</option></optgroup><optgroup label="Discovery"><option value="peers">Neighbor ports</option><option value="learned">Learned MACs</option><option value="multi">Multiple MACs</option><option value="quiet">No MACs learned</option></optgroup></select>
       <div id="face-nav"><button id="face-back" aria-label="Previous port" title="Previous port">${icon('left')}</button>
@@ -1367,14 +1371,14 @@ async function inspect(id,requested) {
   }
   writeRoute();
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
-  $('switch-actions').hidden=isController(d);
+  $('switch-actions').hidden=isController(d)||isFirewall(d);
   $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
   // Everyone who can see a switch can read its command guide. It changes nothing.
   $('switch-commands').hidden=!commandHelper.supports(d.platform);
   $('switch-commands').onclick=()=>commandHelper.open(d.platform);
   $('switch-config').onclick=()=>configureSwitch(d,$('ports')?.dataset.selected);
-  $('terminal-dock').hidden=isController(d) || $('switch-console').hidden;
+  $('terminal-dock').hidden=isController(d) || isFirewall(d) || $('switch-console').hidden;
   $('terminal-host').textContent=d.address+' · SSH';
   $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
@@ -1406,7 +1410,7 @@ async function inspect(id,requested) {
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
-    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+report;
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+(isFirewall(d)?firewallView.health(d):'')+report;
     const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup || requested) {
       faceSize?.disconnect();

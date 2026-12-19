@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.50 · 2026-12-19 · `d446b9cb0ac1`
+
+### Features and improvements
+
+- Firewalls are devices now. Add device offers Firewall (Fortinet FortiGate, or any other firewall) and reads it over SNMP through the site connector: name, model, serial, software version, uptime, CPU, memory, disk, sessions, new sessions per second, VPN tunnels up, high-availability mode and every interface with its link state and traffic rate. SNMPv3 with authentication and AES privacy is the default; SNMPv2c is available. Stratum only reads.
+- Devices shows a card for every firewall at the site with its status: online from SNMP, or receiving logs when it only sends syslog. A card opens the firewall, and a firewall that only sends logs offers Add SNMP polling with its name and address filled in. A firewall added on Devices is registered for its logs in the same step.
+
 ## 2026.12.19.49 · 2026-12-19 · `ae9bdcec1d6d`
 
 ### Features and improvements

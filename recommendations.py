@@ -497,7 +497,9 @@ def device_rules(c, f, d):
         return
     ports = latest.get("ports") or []
     neighbors = latest.get("neighbors") or []
-    switch = d["platform"] not in CONTROLLERS and bool(ports)
+    switch = d["platform"] not in CONTROLLERS | {"fortigate", "firewall"} and bool(
+        ports
+    )
 
     # Redundancy
     if switch:

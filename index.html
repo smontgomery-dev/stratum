@@ -290,6 +290,7 @@
             </section>
           </div>
         </section>
+        <section id="firewall-strip" hidden></section>
         <section id="records" class="panel records">
           <div id="port-tools" hidden>
             <select id="port-switch" aria-label="Filter by switch"></select>
@@ -344,6 +345,7 @@
         <div id="enroll-kinds" role="group" aria-label="Device type">
           <button type="button" data-kind="switch"><i data-icon="switch"></i><span><b>Switch</b><small>Ports, VLANs, clients and routing</small></span></button>
           <button type="button" data-kind="controller"><i data-icon="wifi"></i><span><b>Wireless controller</b><small>Access points, SSIDs and wireless clients</small></span></button>
+          <button type="button" data-kind="firewall"><i data-icon="shield"></i><span><b>Firewall</b><small>Health, sessions and interfaces over SNMP, plus its logs</small></span></button>
         </div>
         <h3>Vendor</h3>
         <div id="enroll-vendors" role="group" aria-label="Vendor">
@@ -354,6 +356,8 @@
           <button type="button" data-vendor="juniper">Juniper</button>
           <button type="button" data-vendor="sonic">SONiC</button>
           <button type="button" data-vendor="ubiquiti">Ubiquiti</button>
+          <button type="button" data-vendor="fortinet">Fortinet</button>
+          <button type="button" data-vendor="other">Other</button>
         </div>
         <h3>Platform</h3>
         <div id="enroll-profiles" role="group" aria-label="Platform"></div>
@@ -379,6 +383,13 @@
               <button type="button" class="icon" id="enroll-reveal" aria-label="Show device password"><i data-icon="eye"></i></button>
             </div>
           </div>
+        </div>
+        <div id="enroll-snmp" hidden>
+          <div class="pair">
+            <label>SNMP version<select id="snmp-version"><option value="3">SNMPv3 (encrypted, recommended)</option><option value="2c">SNMPv2c (community, plain text)</option></select></label>
+            <label id="snmp-auth-row">Authentication protocol<select id="snmp-auth"><option value="sha256">SHA-256</option><option value="sha">SHA-1</option><option value="sha224">SHA-224</option><option value="sha384">SHA-384</option><option value="sha512">SHA-512</option></select></label>
+          </div>
+          <label id="snmp-priv-row">Privacy password (AES)<input type="password" id="snmp-priv" maxlength="200" autocomplete="new-password"><small>The second password of the SNMPv3 user. Leave empty if it is the same as the authentication password.</small></label>
         </div>
         <div id="enroll-unifi" class="pair" hidden>
           <label>Console HTTPS port<input id="unifi-port" type="number" min="1" max="65535" value="443" inputmode="numeric"><small>443 for UniFi consoles. 11443 for UniFi OS Server.</small></label>

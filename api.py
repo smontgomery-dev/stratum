@@ -1599,6 +1599,30 @@ def enroll(data: Device, user: ScopedUser):
                 k=secret,
             )
             audit(c, user, "enroll", uid, site)
+            if (
+                platforms.get(data.platform).role == "firewall"
+                and not run(
+                    c,
+                    "SELECT 1 FROM firewalls WHERE tenant=:t AND site=:s AND address=:a",
+                    t=user["tenant"],
+                    s=site,
+                    a=address,
+                ).first()
+            ):
+                # The same firewall may send syslog: accept its logs without a second step.
+                run(
+                    c,
+                    """INSERT INTO firewalls(id,tenant,site,name,address,vendor,created,actor)
+                    VALUES(:i,:t,:s,:n,:a,:v,:made,:u)""",
+                    i=secrets.token_hex(8),
+                    t=user["tenant"],
+                    s=site,
+                    n=data.name,
+                    a=address,
+                    v="fortigate" if data.platform == "fortigate" else "auto",
+                    made=now(),
+                    u=user["name"],
+                )
     except IntegrityError:
         raise HTTPException(409, "Name or address already registered") from None
     return {"id": uid}

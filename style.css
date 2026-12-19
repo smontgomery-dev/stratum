@@ -261,6 +261,20 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 }
 .metric:hover:not(:disabled) {background:var(--raised);color:var(--text)}
 .metric:focus-visible {outline-offset:-3px;border-radius:8px}
+#firewall-strip {margin-bottom:16px}
+.fw-strip {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:12px}
+.fw-card {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 14px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;cursor:pointer;transition:border-color .15s,transform .15s}
+.fw-card:hover {border-color:var(--accent);transform:translateY(-1px)}
+.fw-card svg.object-icon {width:30px;height:30px}
+.fw-card div {display:flex;flex-direction:column;min-width:0}
+.fw-card small {color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-card .badge {border-radius:20px;background:color-mix(in srgb,var(--tone) 9%,transparent);border:1px solid color-mix(in srgb,var(--tone) 14%,transparent);padding:2px 9px}
+.fw-card .badge.online {--tone:var(--green)}.fw-card .badge.partial {--tone:var(--yellow)}
+.fw-card button {grid-column:2/4;justify-self:start;min-height:30px;font-size:12px}
+.fw-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:14px 0}
+.fw-stat {border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column}
+.fw-stat small {color:var(--muted);font-size:12px}
+.fw-stat b {font-size:19px}.fw-stat b.partial {color:var(--yellow)}.fw-stat b.error {color:var(--red)}
 #traffic-top {margin-bottom:16px}
 #traffic-top .panel-title small {color:var(--muted);margin:0 auto 0 12px}
 .top-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:8px 34px;padding:6px 20px 18px}

@@ -368,3 +368,23 @@ def test_firewall_lines_flow_from_connector_to_dashboard(client, monkeypatch, tm
     assert not client.get("/firewalls/summary?firewall=nope").json()["totals"]
     leases = client.get("/firewalls/leases").json()["leases"]
     assert leases[0]["mac"] == "aa:bb:cc:dd:ee:03"
+
+
+def test_a_polled_firewall_also_accepts_its_logs(client):
+    """Adding a firewall on Devices registers it for syslog as well."""
+    site_with_firewall(client)
+    body = {
+        "name": "edge-fw-01",
+        "address": "192.0.2.77",
+        "site": SITE,
+        "platform": "fortigate",
+        "username": "stratum",
+        "password": "authentication-pw\nprivacy-password",
+    }
+    assert client.post("/devices", json=body).status_code == 201
+    found = [
+        f
+        for f in client.get("/firewalls").json()["firewalls"]
+        if f["address"] == "192.0.2.77"
+    ]
+    assert [(f["name"], f["vendor"]) for f in found] == [("edge-fw-01", "fortigate")]
