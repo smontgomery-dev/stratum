@@ -17,6 +17,8 @@
 !monitor.js
 !discovery.js
 !siteclients.js
+!clientdetail.js
+!stratum-dhcp-agent.ps1
 !vlans.js
 !schedules.js
 !settings.js

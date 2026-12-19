@@ -34,6 +34,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, SecretStr
 
+import client_identity
 import db
 import events
 import firewall_logs
@@ -1387,6 +1388,8 @@ def accept_from_site(c, remote, message, allowed) -> dict:
         received = [r for r in records if isinstance(r, dict)]
         records = firewall_logs.split(c, remote, received)
         firewall_lines = len(received) - len(records)
+        # The DHCP/DNS agent's reports and relayed DHCP packets (client_identity.py).
+        records = client_identity.split(c, remote, records)
     # What this connector sent, for the Connector traffic page (hub_traffic.py).
     hub_traffic.record(c, remote, hub_traffic.counts(message, firewall_lines))
     if isinstance(records, list) and records:

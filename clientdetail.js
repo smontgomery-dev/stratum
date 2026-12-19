@@ -1,0 +1,294 @@
+'use strict';
+
+// Client drill-down (Network → Clients, click a client) and the DHCP and DNS
+// servers that fill in IP addresses, host names and device types
+// (client_identity.py, stratum-dhcp-agent.ps1).
+// The drill-down asks the server with POST so MAC and IP addresses stay out of URLs.
+const clientDetail = (() => {
+  const esc = escapeText;
+  const panel = $('client-drill');
+  const body = $('client-drill-body');
+  let current = null, generation = 0;
+  const flat = mac => String(mac || '').toLowerCase().replace(/[^0-9a-f]/g,'');
+  const bytes = n => { if (!n) return '—'; const u=['B','KB','MB','GB','TB','PB']; const i=Math.min(u.length-1,Math.floor(Math.log(n)/Math.log(1024))); return (n/1024**i).toFixed(i?1:0)+' '+u[i] };
+  const ago = stamp => {
+    if (!stamp) return '—';
+    const s = Math.max(0,Date.now()/1000-stamp);
+    const text = s<90 ? 'just now' : s<5400 ? Math.round(s/60)+' min ago' : s<172800 ? Math.round(s/3600)+' h ago' : Math.round(s/86400)+' days ago';
+    return `<time title="${esc(date(stamp))}">${text}</time>`;
+  };
+  const categories = {computer:'Computer',phone:'Phone',tablet:'Tablet','phone-voip':'IP phone',printer:'Printer',network:'Network device',media:'Media device',iot:'IoT device'};
+  // Small line glyphs per device type, drawn like the rest of the console's icons.
+  const glyphs = {
+    computer:'M3 5h18v11H3zM8 20h8M12 16v4',
+    phone:'M8 2h8v20H8zM11 18h2',
+    tablet:'M5 3h14v18H5zM11 18h2',
+    'phone-voip':'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
+    printer:'M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z',
+    network:'M3 14h18v5H3zM7 16.5h.01M11 16.5h.01M12 14V9m-4-2a6 6 0 0 1 8 0M5 4a10 10 0 0 1 14 0',
+    media:'M3 5h18v12H3zM8 21h8M10 9l5 2-5 2z',
+    iot:'M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M5 5h14v14H5z',
+    unknown:'M12 17h.01M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M3 3h18v18H3z'
+  };
+  const glyph = kind => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyphs[kind] || glyphs.unknown}"/></svg>`;
+  const fact = (label,value,mono=false) => value==null || value==='' ? '' :
+    `<div><dt>${esc(label)}</dt><dd${mono?' class="mono"':''}>${value}</dd></div>`;
+  const section = (title,html,note='') => `<section class="drill-section"><h3>${esc(title)}</h3>${note?`<p class="drill-note">${esc(note)}</p>`:''}${html}</section>`;
+
+  function open(row) {
+    current = row;
+    generation++;
+    panel.showModal();
+    panel.scrollTop = 0;
+    draw(null,'Loading what Stratum knows about this client…');
+    load(generation);
+  }
+
+  async function load(request) {
+    const row = current;
+    const site = row.site || $('site').value;
+    if (!site) { draw(null,'This client has no site. Choose a site and try again.'); return }
+    const ask = {site};
+    if (row.mac && !String(row.mac).startsWith('••') && (admin || preview())) ask.mac = row.mac;
+    if (row.ip) ask.ip = row.ip;
+    if (!ask.mac && !ask.ip) { draw({},''); return }
+    try {
+      // The offline demo has no server to POST to.
+      const data = preview() ? window.previewData('clients/detail?q='+encodeURIComponent(JSON.stringify(ask)),tenant) : await api('clients/detail',ask);
+      if (request===generation && panel.open && data) draw(data,'');
+    } catch(e) {
+      if (request===generation && panel.open) draw({},'Could not read DHCP, DNS and firewall details: '+e.message);
+    }
+  }
+
+  function heading(row,data) {
+    const id = data?.identity || {};
+    const name = row.name || id.hostname || data?.dns?.[0] || row.ip || row.mac || 'Client';
+    const kind = id.category || row.category || (row.kind==='wireless' ? 'phone' : null);
+    $('client-drill-title').textContent = name;
+    $('client-drill-art').innerHTML = glyph(kind);
+    const bits = [];
+    if (id.os) bits.push(`<span class="drill-os">${esc(id.os)}</span>`);
+    if (kind && categories[kind]) bits.push(esc(categories[kind]));
+    if (id.confidence) bits.push(`<span class="drill-confidence" title="How sure the fingerprint is. Several matching signals raise it.">${esc(id.confidence)}% sure</span>`);
+    return bits.join(' · ');
+  }
+
+  function draw(data,message) {
+    const row = current;
+    if (!row) return;
+    const sub = heading(row,data);
+    const id = data?.identity || null;
+    const parts = [];
+    parts.push(`<p class="drill-sub">${sub || (data ? 'Device type not known yet' : '')}</p>`);
+    if (message) parts.push(`<p class="drill-message" role="status">${esc(message)}</p>`);
+
+    // Connection: from the switch or controller report the Clients page already holds.
+    const conn = [];
+    if (row.kind==='wired') {
+      conn.push(fact('Connected to',`<button class="ap-link" data-drill-port>${esc(row.where)}${icon('right')}</button>`));
+      conn.push(fact('Details',esc(row.detail || null)));
+      if (row.why) conn.push(fact('How it was found',esc(row.why.label+(row.why.reason ? '. '+row.why.reason : ''))));
+    } else if (row.kind==='wireless') {
+      conn.push(fact('Access point',row.ap ? `<button class="ap-link" data-ap="${esc(row.ap)}" data-controller="${esc(row.controller)}">${esc(row.where)}${icon('right')}</button>` : esc(row.where)));
+      conn.push(fact('Wireless',esc(row.detail || null)));
+    } else {
+      conn.push(fact('Connected to','Not seen on a managed switch or access point. Only the DHCP server reports this client.'));
+    }
+    conn.push(fact('Site',esc(row.site || $('site').value || null)));
+    conn.push(fact('Last poll',row.stamp ? ago(row.stamp) : null));
+    const actions = [];
+    if (row.kind==='wireless' && row.station) actions.push(`<button data-drill-signal>Signal and roaming history</button>`);
+    if (row.kind==='wired' && row.device) actions.push(`<button data-drill-port>Open switch port</button>`);
+    parts.push(section('Connection',`<dl class="drill-facts">${conn.join('')}</dl>${actions.length?`<div class="drill-actions">${actions.join('')}</div>`:''}`));
+
+    // Identity: addresses, names and what the DHCP server saw.
+    const ip = data?.ip || row.ip;
+    const mac = row.mac || id?.mac;
+    const ident = [
+      fact('IP address',ip ? esc(ip) : null,true),
+      fact('MAC address',mac ? esc(mac)+(data?.randomized || id?.randomized ? ' <span class="tag">Private address</span>' : '') : null,true),
+      fact('Host name (DHCP)',id?.hostname ? esc(id.hostname) : null),
+      fact('DNS names',data?.dns?.length ? data.dns.map(esc).join('<br>') : null),
+      fact('Vendor class',id?.vendor_class ? esc(id.vendor_class) : null,true),
+      fact('User class',id?.user_class ? esc(id.user_class) : null,true),
+      fact('DHCP options requested',id?.prl ? esc(id.prl) : null,true),
+      fact('Lease',id?.state ? esc(id.state)+(id.expires ? ' · expires '+esc(date(id.expires)) : '') : null),
+      fact('DHCP scope',id?.scope ? esc(id.scope) : null,true),
+      fact('Reported by',id?.server ? esc(id.server) : null),
+      fact('First seen',id?.first_seen ? ago(id.first_seen) : null),
+      fact('Last reported',id?.last_seen ? ago(id.last_seen) : null)
+    ].join('');
+    parts.push(section('Identity',`<dl class="drill-facts">${ident}</dl>`,
+      data && !id?.hostname && !id?.state ? 'The DHCP server has not reported this client. Add the site’s DHCP or DNS server under DHCP and DNS servers on the Clients page to fill in names, leases and device types.' : ''));
+
+    if (id?.evidence?.length) {
+      parts.push(section('Why Stratum thinks this is '+(id.os || 'this device'),
+        `<ul class="drill-evidence">${id.evidence.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`,
+        'A fingerprint is a best guess from what the client sends. It can be wrong, for example when a device copies another’s DHCP behavior.'));
+    }
+
+    if (data) {
+      // Security: Security › Suspicious clients findings that name this client.
+      const flags = data.suspicious || [];
+      parts.push(section('Security',flags.length ? `<ul class="drill-flags">${flags.map(f=>`<li class="sev-${esc(f.severity)}"><b>${esc(f.title)}</b>
+        <small>${esc([f.severity ? f.severity[0].toUpperCase()+f.severity.slice(1)+' severity' : null,f.where,f.expected ? 'marked as expected' : null].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>
+        <div class="drill-actions"><button data-page="suspicious" data-drill-nav>Open Suspicious clients</button></div>` :
+        '<p class="drill-empty">No suspicious-client findings name this client.</p>'));
+
+      // Traffic and DNS lookups from the site's firewall logs (Monitor › Firewall).
+      const totals = data.traffic?.totals || [];
+      const sum = k => totals.reduce((n,t)=>n+(Number(t[k])||0),0);
+      const blocked = totals.filter(t=>t.action==='block').reduce((n,t)=>n+(Number(t.hits)||0),0);
+      const dest = data.traffic?.destinations || [];
+      const traffic = totals.length ? `<div class="drill-metrics">
+          <div><span>Connections</span><strong>${formatCount(sum('hits'))}</strong></div>
+          <div><span>Data</span><strong>${esc(bytes(sum('bytes')))}</strong></div>
+          <div><span>Blocked</span><strong>${formatCount(blocked)}</strong></div></div>
+        ${dest.length ? table(['Destination','Port','Action','Connections','Data'],dest.map(d=>[
+          `<span>${esc(d.name || d.address)}</span>${d.name?`<small class="mono">${esc(d.address)}</small>`:''}`,
+          esc((d.port || '—')+(d.proto ? '/'+d.proto : '')),
+          `<span class="badge ${d.action==='block'?'error':'online'}">${d.action==='block'?'Blocked':'Allowed'}</span>`,
+          formatCount(Number(d.hits)),esc(bytes(Number(d.bytes)))])) : ''}` :
+        `<p class="drill-empty">${ip ? 'No firewall traffic logged for '+esc(ip)+' in the last 24 hours. Traffic appears when the site’s firewall sends its logs (Monitor › Firewall).' : 'No IP address known, so firewall traffic cannot be matched.'}</p>`;
+      parts.push(section('Traffic, last 24 hours',traffic));
+      const lookups = data.lookups || [];
+      if (lookups.length) parts.push(section('DNS lookups, last 24 hours',table(['Name','Type','Lookups'],lookups.map(l=>[
+        `<span class="mono">${esc(l.name)}</span>${l.blocked?' <span class="tag warn">Blocked</span>':''}`,esc(l.qtype),formatCount(Number(l.hits))]))));
+      const leases = data.firewall_leases || [];
+      if (leases.length) parts.push(section('Leases seen by the firewall',table(['IP address','Host name','Firewall','Last seen'],leases.map(l=>[
+        `<span class="mono">${esc(l.ip)}</span>`,esc(l.hostname || null),esc(l.firewall || null),ago(l.last_seen)]))));
+    }
+    body.innerHTML = parts.join('');
+  }
+
+  panel.addEventListener('click',e=>{
+    const row = current;
+    if (!row) return;
+    if (e.target.closest('[data-drill-port]') && row.device) {
+      panel.close();
+      inspect(row.device,row.port ?? undefined);
+    } else if (e.target.closest('[data-drill-signal]') && row.station) {
+      // ap.js opens the wireless client panel from a station button on the Clients page.
+      const b = document.createElement('button');
+      b.hidden = true;
+      b.dataset.station = row.station;
+      b.dataset.controller = row.controller;
+      $('site-clients-view').append(b);
+      b.click();
+      b.remove();
+    } else if (e.target.closest('[data-drill-nav]')) {
+      panel.close();
+      navigate(e.target.closest('[data-drill-nav]').dataset.page);
+    }
+  });
+  panel.addEventListener('close',()=>{ generation++; current = null });
+
+  // ---------------------------------------------------------- DHCP and DNS servers
+
+  const dialog = $('dhcp-servers');
+  const area = $('dhcp-servers-body');
+  let servers = null, issued = null;
+  const sites = () => locations.map(s=>s.name).filter(Boolean).sort(collator.compare);
+
+  async function manage() {
+    issued = null;
+    dialog.showModal();
+    area.innerHTML = '<p role="status">Reading DHCP and DNS servers…</p>';
+    await reload();
+  }
+  async function reload() {
+    try {
+      servers = await api('dhcp-servers'+($('site').value ? '?site='+encodeURIComponent($('site').value) : ''));
+    } catch(e) {
+      area.innerHTML = `<p class="drill-message" role="alert">${esc(e.message)}</p>`;
+      return;
+    }
+    drawServers();
+  }
+  function command(server,token) {
+    const hub = location.origin;
+    return {
+      https:`.\\stratum-dhcp-agent.ps1 -Install -Hub ${hub} -Token ${token}`,
+      connector:`.\\stratum-dhcp-agent.ps1 -Install -Connector <site connector IP>`
+    };
+  }
+  function drawServers() {
+    const list = servers?.servers || [];
+    const site = $('site').value;
+    const choices = site ? [site] : sites();
+    const rows = list.map(s=>[
+      `<b>${esc(s.name)}</b><small class="mono">${esc(s.address)}</small>`,
+      esc(s.site),
+      s.last_seen ? `<span class="badge ${s.current?'online':'pending'}">${s.current?'Reporting':'Quiet'}</span> <small>${ago(s.last_seen)}${s.via ? ' · '+esc(s.via==='https'?'HTTPS':'through the connector') : ''}</small>` : '<span class="badge pending">Waiting for the agent</span>',
+      `${formatCount(s.leases)} ${s.leases===1?'lease':'leases'} · ${formatCount(s.names)} ${s.names===1?'name':'names'}${s.problem ? `<small class="warn-text">${esc(s.problem)}</small>` : ''}`,
+      `<div class="drill-row-actions"><button data-dhcp-token="${esc(s.id)}">New token</button><button class="danger" data-dhcp-remove="${esc(s.id)}">Remove</button></div>`
+    ]);
+    const tokenBox = issued ? (() => {
+      const lines = command(issued,issued.token);
+      return `<div class="dhcp-issued" role="status"><b>Install the agent on ${esc(issued.name)}</b>
+        <p>Copy this token now. Stratum keeps only a hash of it and cannot show it again.</p>
+        <label>Token<input readonly class="mono" value="${esc(issued.token)}" data-select></label>
+        <label>Report over HTTPS (works through Cloudflare Tunnel)<input readonly class="mono" value="${esc(lines.https)}" data-select></label>
+        <label>Or through the site connector (TLS syslog, TCP 6514; no token needed)<input readonly class="mono" value="${esc(lines.connector)}" data-select></label>
+        <small>Run in an elevated PowerShell on the DHCP or DNS server, in the folder where you saved the agent. Windows Server 2016 or later.</small></div>`;
+    })() : '';
+    area.innerHTML = `${tokenBox}
+      <p>Stratum reads leases, client vendor classes and DNS A records from Windows DHCP and DNS servers, so Clients shows every client’s IP address, host name and likely device type. The agent only reads; it never changes DHCP or DNS.</p>
+      <div class="drill-actions"><a class="dhcp-download" href="./dhcp-servers/agent.ps1" download>${icon('download')}Download the agent (PowerShell)</a></div>
+      ${rows.length ? table(['Server','Site','Status','Reported',''],rows) : '<p class="drill-empty">No DHCP or DNS servers added yet.</p>'}
+      <form id="dhcp-add" class="dhcp-add">
+        <h3>Add a server</h3>
+        <label>Name<input name="name" required maxlength="64" pattern="[\\w .()/-]{1,64}" placeholder="dc01"></label>
+        <label>IPv4 address<input name="address" required maxlength="15" placeholder="10.0.0.10" inputmode="decimal"></label>
+        ${choices.length>1 ? `<label>Site<select name="site">${choices.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>` : `<input type="hidden" name="site" value="${esc(choices[0] || '')}">`}
+        <p class="drill-message" id="dhcp-add-error" role="alert" hidden></p>
+        <div class="actions"><button class="primary" type="submit">Add and create token</button></div>
+      </form>`;
+  }
+  dialog.addEventListener('submit',async e=>{
+    if (e.target.id!=='dhcp-add') return;
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const data = {name:String(form.get('name')).trim(),address:String(form.get('address')).trim(),site:String(form.get('site') || '')};
+    const error = $('dhcp-add-error');
+    const button = e.target.querySelector('button[type=submit]');
+    button.disabled = true;
+    try {
+      if (!data.site) throw Error('Choose a site first.');
+      const answer = await api('dhcp-servers',data);
+      issued = {...data,id:answer.id,token:answer.token};
+      await reload();
+      siteClients.refresh?.();
+    } catch(err) {
+      error.hidden = false;
+      error.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  dialog.addEventListener('click',async e=>{
+    const field = e.target.closest('[data-select]');
+    if (field) field.select();
+    const renew = e.target.closest('[data-dhcp-token]')?.dataset.dhcpToken;
+    const drop = e.target.closest('[data-dhcp-remove]')?.dataset.dhcpRemove;
+    const server = (servers?.servers || []).find(s=>s.id===(renew || drop));
+    if (!server) return;
+    e.target.closest('button').disabled = true;
+    try {
+      if (renew) {
+        const answer = await api('dhcp-servers/'+encodeURIComponent(renew)+'/token',{});
+        issued = {...server,token:answer.token};
+      } else {
+        await api('dhcp-servers/'+encodeURIComponent(drop)+'/remove',{});
+        if (issued?.id===drop) issued = null;
+      }
+      await reload();
+      siteClients.refresh?.();
+    } catch(err) {
+      area.insertAdjacentHTML('afterbegin',`<p class="drill-message" role="alert">${esc(err.message)}</p>`);
+    }
+  });
+
+  return {open,manage,flat};
+})();

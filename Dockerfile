@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratu
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
 COPY compliance.py firmware.py alerts.py read_api.py backups.py config_reader.py config_save.py unifi_members.py unifi_actions.py platforms.py acl.py ./
 COPY workflows.js workflows.css workflows.py commands.js ./
-COPY events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic.js firewall.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
+COPY client_identity.py stratum-dhcp-agent.ps1 events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic.js firewall.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
 COPY api.py db.py fleet_init.py ha.py security.py sso.py sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js threat_intel.py threat_feeds.py cves.js cves.png device_pages.py cluster.py ./
 COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py ./
@@ -18,7 +18,7 @@ COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfi
 # Platform admin downloads. Only the connector guides pass .dockerignore.
 COPY package_connector.py Stratum-Site-Connector-x64.msi ./
 COPY docs/ ./docs/
-COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js signin_setup.js discovery.js siteclients.js vlans.js schedules.js reboots.py software_updates.py routing.py gateway.py console_grants.py console_relay.py ./
+COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js signin_setup.js discovery.js siteclients.js clientdetail.js vlans.js schedules.js reboots.py software_updates.py routing.py gateway.py console_grants.py console_relay.py ./
 COPY switch_models.js visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
 ENV STATE=/state PYTHONDONTWRITEBYTECODE=1
 USER 10001
