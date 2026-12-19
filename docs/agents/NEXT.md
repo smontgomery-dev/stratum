@@ -19,7 +19,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Included in `claude/agent-handoff-tidy`. |
 | `main` | `abff8ed` (2026-12-15) | Behind everything above. Merges and tags need Sam's approval. |
 
-- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 045.** Re-check with `handoff.py` before claiming.
+- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 046** (045 `console_access` on `claude/console-in-app`). Re-check with `handoff.py` before claiming.
 - [PR #2](https://github.com/smontgomery-dev/stratum/pull/2) on 56c8b9c passed SQLite (646/15), all three image checks, both Docker rollback labs, failover and the 3,000-device fleet. Three PostgreSQL partition fixtures assumed TCP on Linux. See the latest PR checks for the Unix socket fix.
 
 ## Start
@@ -34,6 +34,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ```
 
 ## Work queue (in order)
+
+In-app console — `claude/console-in-app` claims migration **045** (`console_access`). The device page Terminal sets up SSH access (confirmed host key, monitoring or separate login) without grant files. Open: console through site connectors (the gateway only reaches switches the server polls).
 
 Self-signed switch certificates — `claude/switch-cert-pin` pins a switch's HTTPS certificate by SHA-256 fingerprint (device page **Trust this certificate**, or Test connection). Sam's Catalyst `mtx-coreswitch-01` needs it merged into `codex/one-command`, an upgrade, then one click. Design and limits: [administration.md](../administration.md#switches-with-a-self-signed-certificate) and the top CHANGELOG-AGENTS entry. Open: a browser check of both trust screens.
 

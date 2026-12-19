@@ -1,0 +1,147 @@
+"""Console access set up on the device page: confirm the SSH key, choose the login."""
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import asyncssh
+import pytest
+
+import db
+import gateway
+from test_app import device, login
+
+
+@pytest.fixture
+def switch_key(monkeypatch):
+    key = asyncssh.generate_private_key("ssh-ed25519")
+
+    async def host_key(address, port=22):
+        assert address == device["address"]
+        return key
+
+    monkeypatch.setattr(gateway, "host_key", host_key)
+    return key
+
+
+def fake_ssh(monkeypatch, seen):
+    @asynccontextmanager
+    async def connect(host, **options):
+        seen.update(options, host=host)
+
+        @asynccontextmanager
+        async def process(**kwargs):
+            queue = asyncio.Queue()
+
+            async def read(n):
+                return await queue.get()
+
+            def write(block):
+                queue.put_nowait("switch# ")
+
+            yield SimpleNamespace(
+                stdin=SimpleNamespace(write=write, drain=lambda: asyncio.sleep(0)),
+                stdout=SimpleNamespace(read=read),
+                change_terminal_size=lambda x, y: None,
+            )
+
+        yield SimpleNamespace(create_process=process)
+
+    monkeypatch.setattr(gateway.asyncssh, "connect", connect)
+
+
+def enrolled(client, **extra):
+    login(client)
+    body = {**device, "platform": "iosxe", **extra}
+    return client.post("/devices", json=body).json()["id"]
+
+
+def test_setup_with_the_monitoring_login_opens_the_terminal(
+    client, switch_key, monkeypatch
+):
+    uid = enrolled(client, username=f"monitor;pin={'a' * 64}")
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status == {
+        "access": None,
+        "setup": None,
+        "configured": False,
+        "monitoring_login": True,
+    }
+    key = client.post(f"/devices/{uid}/console-setup/key", json={}).json()
+    assert key["fingerprint"] == switch_key.get_fingerprint("sha256")
+    wrong = {"fingerprint": "SHA256:other"}
+    assert client.post(f"/devices/{uid}/console-setup", json=wrong).status_code == 409
+    done = client.post(
+        f"/devices/{uid}/console-setup", json={"fingerprint": key["fingerprint"]}
+    )
+    assert done.json() == {"access": "configure"}
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status["access"] == "configure" and status["configured"]
+
+    seen = {}
+    fake_ssh(monkeypatch, seen)
+    ticket = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+    ws = f"wss://test/devices/{uid}/console"
+    with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
+        stream.send_json(ticket.json())
+        assert stream.receive_json() == {"ready": True}
+    # The monitoring login without its certificate pin, and the confirmed key only.
+    assert seen["username"] == "monitor" and seen["password"] == device["password"]
+    pinned = seen["known_hosts"]
+    assert isinstance(pinned, asyncssh.SSHKnownHosts)
+    assert pinned.match(device["address"], "", None)[0][0].get_fingerprint(
+        "sha256"
+    ) == switch_key.get_fingerprint("sha256")
+    log = client.get("/audit").text
+    assert "console access set configure" in log and device["password"] not in log
+
+
+def test_setup_with_another_login_and_remove(client, switch_key):
+    uid = enrolled(client)
+    fingerprint = switch_key.get_fingerprint("sha256")
+    path = f"/devices/{uid}/console-setup"
+    half = {"fingerprint": fingerprint, "username": "netops"}
+    assert client.post(path, json=half).status_code == 422
+    body = {**half, "password": "console-only", "access": "observe"}
+    assert client.post(path, json=body).is_success
+    with db.engine.connect() as c:
+        stored = db.run(c, "SELECT secret FROM console_access").scalar()
+    assert "console-only" not in stored
+    assert json.loads(db.vault().decrypt(stored.encode())) == ["netops", "console-only"]
+    assert client.get(f"/devices/{uid}/access").json()["access"] == "observe"
+    assert client.post(path + "/remove", json={}).is_success
+    assert client.get(f"/devices/{uid}/access").json()["access"] is None
+
+
+def test_connector_sites_and_viewers_cannot_set_up(client, switch_key, monkeypatch):
+    uid = enrolled(client)
+    monkeypatch.setenv("COLLECTOR", "site-a")
+    status = client.get(f"/devices/{uid}/access").json()
+    assert "site connector" in status["setup"]
+    assert client.post(f"/devices/{uid}/console-setup/key", json={}).status_code == 409
+    monkeypatch.delenv("COLLECTOR")
+    client.post("/logout")
+    login(client, "viewer")
+    assert client.post(f"/devices/{uid}/console-setup/key", json={}).status_code == 403
+
+
+def test_console_can_be_turned_off_for_the_server(client, switch_key, monkeypatch):
+    uid = enrolled(client)
+    fingerprint = switch_key.get_fingerprint("sha256")
+    client.post(f"/devices/{uid}/console-setup", json={"fingerprint": fingerprint})
+    monkeypatch.setenv("STRATUM_CONSOLE", "off")
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status["access"] is None and "turned off" in status["setup"]
+
+
+def test_offboard_and_replace_forget_the_key(client, switch_key):
+    uid = enrolled(client)
+    fingerprint = switch_key.get_fingerprint("sha256")
+    client.post(f"/devices/{uid}/console-setup", json={"fingerprint": fingerprint})
+    deleted = client.post(
+        f"/devices/{uid}/offboard", json={"history": "delete", "confirm": "lab"}
+    )
+    assert deleted.is_success
+    with db.engine.connect() as c:
+        assert db.run(c, "SELECT COUNT(*) FROM console_access").scalar() == 0

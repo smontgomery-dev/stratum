@@ -1,0 +1,1 @@
+CREATE TABLE console_access (device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, host_key TEXT NOT NULL, secret TEXT, access TEXT NOT NULL CHECK(access IN ('observe','configure')), actor TEXT NOT NULL, stamp BIGINT NOT NULL);

@@ -9,12 +9,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import asyncssh
+from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, WebSocketDisconnect
 
 import db
 import security
 import tenancy
-from drivers import permitted, ssh_connect
+from drivers import account, permitted, ssh_algorithms, ssh_connect
 
 
 def digest(value):
@@ -39,18 +40,31 @@ def device(c, user, uid):
     return row
 
 
-def grant(user, row):
+# Console access an administrator set up on the device page (migration 045) never
+# expires on its own. Remove it on the device page or with STRATUM_CONSOLE=off.
+FOREVER = 4102444800
+
+
+def unavailable(row):
+    """Why the gateway cannot open this device, in fixed text, or None."""
+    if os.getenv("STRATUM_CONSOLE", "on") == "off":
+        return "The remote console is turned off on this server."
+    if row["remote"] or row["collector"] != os.getenv("COLLECTOR", "local"):
+        return (
+            "This switch's site is polled by a site connector. The remote console "
+            "only reaches switches the Stratum server polls itself."
+        )
+    if not permitted(row["address"]):
+        return "The switch address is outside this server's management networks."
+    return None
+
+
+def file_grant(user, row):
+    """An operator grant from STRATUM_CONSOLE_GRANTS (docs/routing.md)."""
     path = os.getenv("STRATUM_CONSOLE_GRANTS")
-    if (
-        not path
-        or row["remote"]
-        or user["role"] != "admin"
-        or row["collector"] != os.getenv("COLLECTOR", "local")
-    ):
+    if not path:
         return None
     try:
-        if not permitted(row["address"]):
-            return None
         entries = json.loads(Path(path).read_text(encoding="utf-8"))
         for item in entries:
             if (
@@ -72,6 +86,77 @@ def grant(user, row):
     return None
 
 
+def stored_grant(c, user, row):
+    """Console access set up on the device page, for every administrator in scope."""
+    found = (
+        db.run(
+            c,
+            """SELECT a.host_key,a.secret,a.access,d.secret AS monitoring
+            FROM console_access a JOIN devices d ON d.id=a.device WHERE a.device=:id""",
+            id=row["id"],
+        )
+        .mappings()
+        .first()
+    )
+    if not found:
+        return None
+    try:
+        username, password = json.loads(
+            db.vault().decrypt((found["secret"] or found["monitoring"]).encode())
+        )
+    except (ValueError, TypeError, InvalidToken):
+        return None
+    return {
+        "tenant": user["tenant"],
+        "actor": user["name"],
+        "device": row["id"],
+        "address": row["address"],
+        "site": row["site"],
+        "expires": FOREVER,
+        "access": found["access"],
+        "username": account(username)[0],
+        "password": password,
+        "host_key": found["host_key"],
+    }
+
+
+def grant(user, row, c=None):
+    if user["role"] != "admin" or unavailable(row):
+        return None
+    entry = file_grant(user, row)
+    if entry:
+        return entry
+    if c is None:
+        with db.engine.connect() as own:
+            return stored_grant(own, user, row)
+    return stored_grant(c, user, row)
+
+
+async def host_key(address, port=22):
+    """The SSH host key the gateway will be offered, read without logging in."""
+    policy = ssh_algorithms()
+    options = {
+        k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
+    }
+    key = await asyncio.wait_for(
+        asyncssh.get_server_host_key(address, port, config=None, **options), 15
+    )
+    if key is None:
+        raise asyncssh.Error(0, "no host key")
+    return key
+
+
+def known_hosts_line(address, key):
+    kind, blob = key.export_public_key("openssh").decode().split()[:2]
+    return f"{address} {kind} {blob}"
+
+
+def known_hosts(entry):
+    if entry.get("host_key"):
+        return asyncssh.import_known_hosts(entry["host_key"] + "\n")
+    return entry["known_hosts"]
+
+
 def issue(user, uid, cookie, purpose):
     tenancy.require_admin(user)
     key = secrets.token_urlsafe(32)
@@ -84,7 +169,7 @@ def issue(user, uid, cookie, purpose):
             **tenancy.scope(user),
         )
         row = device(c, user, uid)
-        entry = grant(user, row)
+        entry = grant(user, row, c)
         if not entry or entry["access"] != purpose:
             raise HTTPException(
                 403,
@@ -139,7 +224,7 @@ def authorize(uid, key, cookie, opening=False):
             raise PermissionError()
         user = tenancy.context(c, row, row["tenant"])
         target = device(c, user, uid)
-        entry = grant(user, target)
+        entry = grant(user, target, c)
         if (
             not entry
             or target["site"] != row["site"]
@@ -269,7 +354,7 @@ async def terminal(ws, uid):
                 port=22,
                 username=entry["username"],
                 password=entry["password"],
-                known_hosts=entry["known_hosts"],
+                known_hosts=known_hosts(entry),
                 config=None,
                 agent_path=None,
                 client_keys=None,
