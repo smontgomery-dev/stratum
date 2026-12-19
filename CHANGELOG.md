@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.21 · 2026-12-19 · `5e662d167dca`
+
+### Features and improvements
+
+- The Dashboard tab is now called Network-wide.
+
 ## 2026.12.19.20 · 2026-12-19 · `4bc2c7446ef2`
 
 ### Bug fixes

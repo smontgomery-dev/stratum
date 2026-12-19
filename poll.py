@@ -18,6 +18,7 @@ import connection_checks
 import events
 import issues
 import platforms
+import routing
 import talkers
 import unifi_members
 from db import engine, init, installation_key, now, run, vault
@@ -69,14 +70,13 @@ def claim():
                 c, "UPDATE devices SET lease=NULL,until_at=0 WHERE id=:id", id=row["id"]
             )
             return None
-        return (
-            dict(
-                row,
-                backup=backups.due(c, row["id"]),
-                save=config_save.due(c, row["id"]),
-            )
-            if row
-            else None
+        if not row:
+            return None
+        return dict(
+            row,
+            backup=backups.due(c, row["id"]),
+            save=config_save.due(c, row["id"]),
+            host_key=routing.host_key(c, row["id"]),
         )
 
 
@@ -387,8 +387,9 @@ async def once(driver: Monitor | None = None):
             d["platform"],
             d["address"],
             credentials,
-            os.getenv("STRATUM_ROUTING") == "1",
+            routing.enabled(),
             driver,
+            host_key=d.get("host_key"),
         )
         if d.get("save") and result.get("status") != "error":
             # Saved before the backup read so a backup taken now matches startup.

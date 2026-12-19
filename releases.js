@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.21",
+    "date": "2026-12-19",
+    "id": "5e662d167dca",
+    "features": [
+      "The Dashboard tab is now called Network-wide."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.20",
     "date": "2026-12-19",
     "id": "4bc2c7446ef2",

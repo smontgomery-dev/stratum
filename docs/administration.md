@@ -18,7 +18,7 @@ Migration 006 creates vPC change and lock tables. It enables guided plans and re
 
 Open **Organization** or **Site** below the logo. The tabs list only authorized organizations and sites. Search by name or location, then click a result or use the arrow keys and Enter. Changing organization opens that organization’s dashboard. Selecting a site retains the current monitoring view. From an organization-wide management page, selecting a site opens its dashboard. The compact header and phone layout also provide selectors.
 
-Choose an **organization** and then a **site** in the desktop header. Use the building and pin buttons in compact navigation or the mobile drawer. The picker searches by name or location. Site pages like Dashboard, Monitoring, Devices, Wireless and Routing show only the selected site. For a wider view, use these sidebar pages.
+Choose an **organization** and then a **site** in the desktop header. Use the building and pin buttons in compact navigation or the mobile drawer. The picker searches by name or location. Site pages like Network-wide, Monitoring, Devices, Wireless and Routing show only the selected site. For a wider view, use these sidebar pages.
 
 - **Overview → Organizations** lists every organization you can open with its status, sites, devices online / needing attention / offline, connectors, firmware off target, administrators and site tags. It is the landing page when you have more than one organization.
 - **Overview → Sites** lists every site in the organization with its health, tags and collection path, and has **Create site**.

@@ -1,0 +1,1 @@
+ALTER TABLE devices ADD COLUMN ssh_key TEXT;

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 import routing
+from drivers import SSH_KEY
 
 
 class Record(BaseModel):
@@ -26,6 +27,8 @@ class Identity(Record):
     release: str | None = None
     # The certificate an untrusted HTTPS device presented, to confirm and pin.
     fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # The SSH host key a switch presented when routing reads could not verify it.
+    ssh_key: str | None = Field(default=None, pattern=SSH_KEY.pattern)
 
 
 class Check(Identity):

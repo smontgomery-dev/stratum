@@ -390,6 +390,8 @@ def test_remote_controller_and_routes(client, monkeypatch):
     monkeypatch.setenv("STRATUM_ROUTING", "1")
     identity = connectors.authenticate("lab", pairing["code"])
     job = hub.exchange(identity, EMPTY)["poll"]
+    # No SSH key confirmed yet; the connector then offers the one it is shown.
+    assert job["routing"] is True and job["host_key"] is None
     tables = dict.fromkeys(routing.NX)
     tables["BGP"] = routing.normalize(
         "BGP", "192.0.2.2 4 64512 501 500 145 0 0 00:12:34 30"

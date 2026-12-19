@@ -83,11 +83,14 @@ async def execute(kind, job):
         if kind == "check":
             monitor = ConnectionMonitor(job["platform"])
             return await asyncio.wait_for(monitor.collect(address, *account), 14)
+        # The server decides whether routing is read (on unless it sets
+        # STRATUM_ROUTING=0) and sends the SSH host key it trusts for this device.
         result = await observe(
             job["platform"],
             address,
             account,
-            job["routing"] and os.getenv("STRATUM_ROUTING") == "1",
+            bool(job.get("routing")),
+            host_key=job.get("host_key"),
         )
         if job.get("backup"):
             await config_reader.capture(job["platform"], address, account, result)
