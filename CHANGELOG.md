@@ -2,15 +2,17 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.19.10 · 2026-12-19 · `7546d11872fd`
+## 2026.12.19.11 · 2026-12-19 · `5dab8f7c54c7`
 
 ### Features and improvements
 
-- Device pages have a Delete button that removes a device and its history after a 10-second countdown.
+- `./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key.
 
-### Bug fixes
+## 2026.12.19.10 · 2026-12-19 · `cf810c783d60`
 
-- Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account.
+### Features and improvements
+
+- Maintenance update · Console, Service, Documentation
 
 ## 2026.12.19.9 · 2026-12-19 · `4cd6add5bc59`
 

@@ -1,14 +1,21 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.11",
+    "date": "2026-12-19",
+    "id": "5dab8f7c54c7",
+    "features": [
+      "`./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.10",
     "date": "2026-12-19",
-    "id": "7546d11872fd",
+    "id": "cf810c783d60",
     "features": [
-      "Device pages have a Delete button that removes a device and its history after a 10-second countdown."
+      "Maintenance update · Console, Service, Documentation"
     ],
-    "fixes": [
-      "Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account."
-    ]
+    "fixes": []
   },
   {
     "version": "2026.12.19.9",
