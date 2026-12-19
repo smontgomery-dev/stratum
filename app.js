@@ -56,6 +56,7 @@ const icons = {
 };
 // Small filled object symbols for navigation and inventory. Keep action icons outlined.
 const navigationIcons = {
+  firewall:'<path class="steel" d="M1 2h14v12H1z"/><path class="cut" d="M2 3h12v10H2z"/><path fill="#ce5952" d="M2 3h5v3H2zm7 0h5v3H9zM5 7h6v3H5zM2 10h5v3H2zm7 0h5v3H9z"/>',
   acls:'<path class="steel" d="M1 1h14v14H1z"/><path class="cut" d="M2 2h12v12H2z"/><path class="wire" d="M7 5h5M7 8h5M7 11h5"/><path class="leaf" d="M3 4h2v2H3zm0 3h2v2H3z"/><path fill="#ce5952" d="M3 10h2v2H3z"/>',
   backups: '<path class="gold" d="M1 2h5l2 2h7v10H1z"/><path class="wire cut" d="M8 12V6L5.5 8.5M8 6l2.5 2.5"/>',
   alerts: '<path class="gold" d="M1 12c4-4 0-9 6-10V0h2v2c6 1 2 6 6 10z"/><path class="steel" d="M6 13h4a2 2 0 0 1-4 0"/>',
@@ -96,7 +97,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',firewall:'Firewall',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -2035,7 +2036,16 @@ function manageConnectors(site) {
       const valid = c.certificate_expires ? (c.certificate==='expired' ? ' · expired ' : ' · valid until ')+day(c.certificate_expires) : '';
       const cert = c.fingerprint ? `<details><summary>Certificate SHA-256${escapeText(valid)}</summary><code>${escapeText(c.fingerprint)}</code></details>` : '';
       const certWarn = {expired:['error','Certificate expired'],expiring:['partial','Certificate expires '+day(c.certificate_expires)]}[c.certificate];
-      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="Pair a connector with a renewed certificate, then revoke this one.">${escapeText(certWarn[1])}</span>` : '';
+      const rot = c.rotation;
+      const selfRenewing = rot && rot.state !== 'manual';
+      const certBadge = certWarn ? `<span class="badge ${certWarn[0]}" title="${selfRenewing ? 'It gets a new certificate as soon as it connects.' : 'Pair a connector with a renewed certificate, then revoke this one.'}">${escapeText(certWarn[1])}</span>` : '';
+      const rotation = rot ? `<span class="version">${escapeText({
+          automatic:`Certificate rotates every ${rot.every_days} days`+(rot.issued ? ' · current since '+day(rot.issued) : '')+(rot.next ? ' · next '+day(rot.next) : ''),
+          rotating:'Certificate rotation in progress',
+          problem:'Certificate rotation failed: '+(rot.problem || 'unknown problem')+'. It keeps its current certificate and tries again.',
+          manual:'Certificate does not rotate: update or reinstall this connector to turn rotation on.'}[rot.state])}</span>` : '';
+      const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
+        ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this connector's key and certificate now">Rotate certificate</button>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
@@ -2050,8 +2060,8 @@ function manageConnectors(site) {
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${cert}${leaving}</div>
-        <div class="actions-row">${update}${prefer}${uninstall}${forget}</div></article>`;
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${rotation}${cert}${leaving}</div>
+        <div class="actions-row">${update}${rotate}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
@@ -2179,6 +2189,8 @@ function manageConnectors(site) {
   list.onclick=e=>{
     const upgrade=e.target.closest('[data-update]');
     if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
+    const rotateNow=e.target.closest('[data-rotate]');
+    if (rotateNow) return change('connectors/'+rotateNow.dataset.rotate+'/rotate',{});
     const prefer=e.target.closest('[data-prefer]');
     if (prefer) return change('connectors/'+prefer.dataset.prefer+'/prefer',{});
     const others = id => connectorState.filter(c=>c.fingerprint && c.id!==id && !c.uninstall);

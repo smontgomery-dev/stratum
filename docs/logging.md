@@ -109,6 +109,12 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1610 | `connector.tunnel.unavailable` | connector | warning | Connector tunnel unavailable |
 | 1611 | `connector.uninstall` | connector | info | Site connector uninstall requested |
 | 1612 | `connector.uninstalled` | connector | warning | Site connector uninstalled |
+| 1613 | `connector.certificate.rotated` | security | info | Connector certificate rotated |
+| 1614 | `connector.certificate.reverted` | security | warning | Rotated connector certificate refused |
+| 1615 | `connector.link.blocked` | connector | error | Proxy in front of the hub blocked the connector |
+| 1616 | `connector.hub.renewed` | security | info | Hub certificate renewed |
+| 1617 | `connector.hub.renewal_failed` | security | error | Hub certificate renewal failed |
+| 1618 | `connector.config.applied` | connector | info | Connector settings from Stratum applied |
 | 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
 | 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
 | 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |

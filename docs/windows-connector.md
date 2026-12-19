@@ -15,7 +15,7 @@ Version 0.3.0 and later pair with a setup code, so there are no certificate file
 3. The guided setup walks through five steps:
    - **Welcome** explains what you need.
    - **Hub** asks for the hub address and checks that it answers on TCP 443. A pasted setup code fills it in.
-   - **Setup code**: paste the code from step 1. Optionally tick read-only routing data.
+   - **Setup code**: paste the code from step 1. Routing reads follow the Stratum server setting.
    - **Connect** pairs, tests the secure connection, saves the settings, starts the service and waits for the hub to confirm, showing each step as it goes. If something fails it says why and offers **Try again**. A failed hub identity check never sends the code.
    - **Finish** shows the live status, the connector name, the hub and the networks it monitors.
 

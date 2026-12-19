@@ -189,7 +189,8 @@ async def work(root):
 
     profile = config(root)
     os.environ["MANAGEMENT_CIDRS"] = profile["networks"]
-    os.environ["STRATUM_ROUTING"] = "1" if profile["routing"] else "0"
+    # Routing reads are decided on the Stratum server (per site), not here.
+    os.environ["STRATUM_ROUTING"] = "1"
     # Through Cloudflare Tunnel the hub proves its key inside the channel.
     os.environ["CONNECTOR_TRANSPORT"] = profile.get("transport", "tls")
     # Never inherit unrelated device trust paths from the Windows host.

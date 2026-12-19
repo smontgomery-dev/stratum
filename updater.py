@@ -89,14 +89,20 @@ if not connector_release.enabled():
     print(json.dumps({"disabled": True}))
     raise SystemExit
 version = connector_release.version()
+try:  # launcher API 2 connectors run a larger release (2026-12-19 and later)
+    second = connector_release.version(2)
+except TypeError:
+    second = version
 with db.engine.begin() as c:
     count = db.run(
         c,
         "UPDATE site_connectors SET update_requested=:t WHERE revoked IS NULL "
         "AND certificate IS NOT NULL AND runtime_kind IS NOT NULL "
-        "AND (code_version IS NULL OR code_version<>:v)",
+        "AND (code_version IS NULL OR (COALESCE(runtime_api,0)<2 AND code_version<>:v) "
+        "OR (COALESCE(runtime_api,0)>=2 AND code_version<>:w))",
         t=db.now(),
         v=version,
+        w=second,
     ).rowcount
 print(json.dumps({"version": version, "requested": count}))
 """

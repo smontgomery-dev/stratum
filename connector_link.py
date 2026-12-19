@@ -1,12 +1,14 @@
 """Wire constants and trust settings shared by the hub and the site service."""
 
 import base64
+import contextlib
 import datetime
 import hashlib
 import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import ssl
 import struct
@@ -192,6 +194,18 @@ def _end_entity(cert) -> bool:
         return True
 
 
+def _usage(cert, oid) -> bool:
+    """True when the certificate may be used for oid. A certificate without an
+    extended key usage (some operator CAs) is accepted, as TLS does."""
+    from cryptography import x509
+
+    try:
+        usages = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+    except x509.ExtensionNotFound:
+        return True
+    return oid in usages
+
+
 def names(cert) -> set:
     from cryptography import x509
 
@@ -239,10 +253,20 @@ def _keys(shared: bytes, transcript: bytes):
     return material[:32], material[32:]  # site->hub, hub->site
 
 
+# Through Cloudflare a single WebSocket message stays at or below this size: the
+# channel splits larger ones into records and joins them again on the other side.
+# Both sides announce support ("frag") in the handshake; older peers send whole
+# messages as before.
+RECORD = 512 * 1024
+MORE, LAST = b"\x01", b"\x00"
+
+
 class SecureChannel:
     """send/recv/close over an established tunnel, like a WebSocket of text frames."""
 
-    def __init__(self, link, send_key: bytes, recv_key: bytes, label: bytes):
+    def __init__(
+        self, link, send_key: bytes, recv_key: bytes, label: bytes, frag=False
+    ):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         self.link = link
@@ -251,6 +275,8 @@ class SecureChannel:
         self._out = 0
         self._in = 0
         self._label = label  # direction of this side's own frames
+        self.frag = frag
+        self.limit = MAX_RESULT + 65536
 
     @staticmethod
     def _nonce(counter: int) -> bytes:
@@ -258,13 +284,21 @@ class SecureChannel:
             raise TunnelRefused()
         return b"\0\0\0\0" + struct.pack(">Q", counter)
 
-    async def send(self, text):
-        data = text.encode("utf-8") if isinstance(text, str) else bytes(text)
+    async def _seal(self, data: bytes):
         sealed = self._send.encrypt(self._nonce(self._out), data, self._label)
         self._out += 1
         await self.link.send(sealed)
 
-    async def recv(self):
+    async def send(self, text):
+        data = text.encode("utf-8") if isinstance(text, str) else bytes(text)
+        if not self.frag:
+            await self._seal(data)
+            return
+        for start in range(0, max(len(data), 1), RECORD):
+            part = data[start : start + RECORD]
+            await self._seal((MORE if start + RECORD < len(data) else LAST) + part)
+
+    async def _open(self) -> bytes:
         from cryptography.exceptions import InvalidTag
 
         sealed = await self.link.recv()
@@ -276,7 +310,22 @@ class SecureChannel:
         except InvalidTag:
             raise TunnelRefused() from None
         self._in += 1
-        return data.decode("utf-8")
+        return data
+
+    async def recv(self):
+        if not self.frag:
+            return (await self._open()).decode("utf-8")
+        parts, size = [], 0
+        while True:
+            record = await self._open()
+            if not record or record[:1] not in (MORE, LAST):
+                raise TunnelRefused()
+            size += len(record) - 1
+            if size > self.limit:
+                raise TunnelRefused()
+            parts.append(record[1:])
+            if record[:1] == LAST:
+                return b"".join(parts).decode("utf-8")
 
     async def close(self, code=1000, reason=""):
         await self.link.close(code, reason)
@@ -301,6 +350,7 @@ async def tunnel_client(ws, host, mode, *, folder=None, pin=None, timeout=10):
         {
             "v": TUNNEL_VERSION,
             "mode": mode,
+            "frag": 1,
             "nonce": _b64(secrets.token_bytes(32)),
             "eph": _b64(
                 ephemeral.public_key().public_bytes(
@@ -329,14 +379,18 @@ async def tunnel_client(ws, host, mode, *, folder=None, pin=None, timeout=10):
         if hashlib.sha256(ca_der).hexdigest() != pin:
             raise TunnelRefused("ca")
     else:
-        saved = x509.load_pem_x509_certificate((Path(folder) / "ca.pem").read_bytes())
-        if saved.public_bytes(serialization.Encoding.DER) != ca_der:
+        # The saved file may hold more than one CA while the hub rolls its CA over.
+        saved = x509.load_pem_x509_certificates((Path(folder) / "ca.pem").read_bytes())
+        if ca_der not in {c.public_bytes(serialization.Encoding.DER) for c in saved}:
             raise TunnelRefused("ca")
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+
     leaf = x509.load_pem_x509_certificate(str(reply["chain"][0]).encode("ascii"))
     if not (
         issued_by(leaf, ca)
         and _current(leaf)
         and _end_entity(leaf)
+        and _usage(leaf, ExtendedKeyUsageOID.SERVER_AUTH)
         and _host_matches(leaf, host)
     ):
         raise TunnelRefused("hub")
@@ -345,7 +399,7 @@ async def tunnel_client(ws, host, mode, *, folder=None, pin=None, timeout=10):
         raise TunnelRefused("hub")
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(hub_eph))
     outbound, inbound = _keys(shared, transcript)
-    channel = SecureChannel(ws, outbound, inbound, b"site")
+    channel = SecureChannel(ws, outbound, inbound, b"site", reply.get("frag") == 1)
     if mode == "site":
         folder = Path(folder)
         proof = _sign(
@@ -383,7 +437,14 @@ class HubIdentity:
         if not isinstance(pem, str) or len(pem) > PROOF_LIMIT:
             raise TunnelRefused()
         cert = x509.load_pem_x509_certificate(pem.encode("ascii"))
-        if not (issued_by(cert, self.ca) and _current(cert) and _end_entity(cert)):
+        from cryptography.x509.oid import ExtendedKeyUsageOID
+
+        if not (
+            issued_by(cert, self.ca)
+            and _current(cert)
+            and _end_entity(cert)
+            and _usage(cert, ExtendedKeyUsageOID.CLIENT_AUTH)
+        ):
             raise TunnelRefused()
         return cert
 
@@ -420,20 +481,20 @@ async def tunnel_server(ws, identity: HubIdentity, *, enrollment=True, timeout=1
     hub_nonce = secrets.token_bytes(32)
     transcript = _digest(b"hub", hello.encode(), hub_nonce, hub_eph)
     signature = _sign(identity.key, transcript)
-    await ws.send(
-        json.dumps(
-            {
-                "nonce": _b64(hub_nonce),
-                "eph": _b64(hub_eph),
-                "chain": [identity.leaf_pem],
-                "ca": identity.ca_pem,
-                "sig": _b64(signature),
-            }
-        )
-    )
+    frag = request.get("frag") == 1
+    reply = {
+        "nonce": _b64(hub_nonce),
+        "eph": _b64(hub_eph),
+        "chain": [identity.leaf_pem],
+        "ca": identity.ca_pem,
+        "sig": _b64(signature),
+    }
+    if frag:
+        reply["frag"] = 1
+    await ws.send(json.dumps(reply))
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(site_eph))
     inbound, outbound = _keys(shared, transcript)
-    channel = SecureChannel(ws, outbound, inbound, b"hub")
+    channel = SecureChannel(ws, outbound, inbound, b"hub", frag)
     if mode == "enroll":
         return channel, mode, None
     proof = json.loads(await asyncio.wait_for(channel.recv(), timeout))
@@ -488,3 +549,243 @@ def fetch_certificate(identity: HubIdentity, path: str, headers, moment: int):
     except (TunnelRefused, ValueError, UnicodeDecodeError):
         return None
     return None
+
+
+# ---------------------------------------------------------------------------
+# Rotating site identity. The pairing writes cert.pem, key.pem and ca.pem to the
+# install folder (CONNECTOR_TLS), which is read-only to the running service on
+# Docker and Windows. Every rotation writes a new key and certificate to the
+# launcher's state folder instead:
+#
+#   <state>/identity/<sha256 prefix>/{cert,key,ca}.pem
+#   <state>/identity/current.json  {"current", "previous", "confirmed", "origin"}
+#
+# origin is the fingerprint of the install folder's certificate when the first
+# rotation happened. Pairing again (a new certificate in the install folder)
+# changes it, and the rotated identity is then ignored. A new identity is used
+# from the next connection; if the hub refuses it before it was confirmed, the
+# previous one comes back.
+
+IDENTITY = "identity"
+POINTER = "current.json"
+
+
+def fingerprint_file(path) -> str | None:
+    """SHA-256 of a PEM certificate's DER, as the hub stores it."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    try:
+        cert = x509.load_pem_x509_certificate(Path(path).read_bytes())
+    except (OSError, ValueError):
+        return None
+    return hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+
+
+def _pointer(state) -> dict:
+    try:
+        value = json.loads((Path(state) / IDENTITY / POINTER).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _write_pointer(state, value: dict):
+    folder = Path(state) / IDENTITY
+    temporary = folder / f".{POINTER}.tmp"
+    temporary.write_text(json.dumps(value), encoding="utf-8")
+    os.replace(temporary, folder / POINTER)
+
+
+def _usable(folder: Path) -> bool:
+    """cert.pem and key.pem belong together, ca.pem issued cert.pem, and it is current."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    try:
+        cert = x509.load_pem_x509_certificate((folder / "cert.pem").read_bytes())
+        cas = x509.load_pem_x509_certificates((folder / "ca.pem").read_bytes())
+        key = _load_key(folder / "key.pem")
+    except (OSError, ValueError, TypeError):
+        return False
+    raw = serialization.PublicFormat.SubjectPublicKeyInfo
+    return (
+        key.public_key().public_bytes(serialization.Encoding.DER, raw)
+        == cert.public_key().public_bytes(serialization.Encoding.DER, raw)
+        and any(issued_by(cert, ca) for ca in cas)
+        and _current(cert)
+    )
+
+
+def active_identity(install, state) -> Path:
+    """The folder holding the certificate this connector should present now."""
+    install = Path(install)
+    if state is None:
+        return install
+    pointer = _pointer(state)
+    current = pointer.get("current")
+    if not isinstance(current, str) or not re.fullmatch(r"[0-9a-f]{16}", current):
+        return install
+    if pointer.get("origin") != fingerprint_file(install / "cert.pem"):
+        return install  # paired again since: the install folder wins
+    folder = Path(state) / IDENTITY / current
+    return folder if _usable(folder) else install
+
+
+def rotation_request():
+    """A new P-256 key and a certificate request for it. The key never leaves the site."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    request = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(
+            x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "stratum-site")])
+        )
+        .sign(key, hashes.SHA256())
+    )
+    pem = request.public_bytes(serialization.Encoding.PEM).decode("ascii")
+    return key, pem
+
+
+def store_identity(install, state, key, cert_pem: str, ca_pem: str) -> str:
+    """Check a rotated certificate and make it the one used from the next connection.
+
+    Returns its fingerprint. Raises TunnelRefused when the certificate is not for
+    this key, not issued by the CA this site already trusts, or not current."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+
+    if not isinstance(cert_pem, str) or len(cert_pem) > PROOF_LIMIT:
+        raise TunnelRefused()
+    if not isinstance(ca_pem, str) or len(ca_pem) > PROOF_LIMIT:
+        raise TunnelRefused()
+    install = Path(install)
+    cert = x509.load_pem_x509_certificate(cert_pem.encode("ascii"))
+    offered = x509.load_pem_x509_certificates(ca_pem.encode("ascii"))
+    trusted = x509.load_pem_x509_certificates(
+        (active_identity(install, state) / "ca.pem").read_bytes()
+    )
+    trusted_der = {c.public_bytes(serialization.Encoding.DER) for c in trusted}
+    raw = serialization.PublicFormat.SubjectPublicKeyInfo
+    if (
+        cert.public_key().public_bytes(serialization.Encoding.DER, raw)
+        != key.public_key().public_bytes(serialization.Encoding.DER, raw)
+        or not any(issued_by(cert, ca) for ca in trusted)
+        or not _current(cert)
+        or not _end_entity(cert)
+        or not _usage(cert, ExtendedKeyUsageOID.CLIENT_AUTH)
+    ):
+        raise TunnelRefused()
+    # A CA the hub adds is trusted only next to the ones already trusted, and only
+    # because it arrived inside the authenticated channel.
+    bundle = list(trusted) + [
+        c
+        for c in offered
+        if c.public_bytes(serialization.Encoding.DER) not in trusted_der
+    ]
+    der = cert.public_bytes(serialization.Encoding.DER)
+    full = hashlib.sha256(der).hexdigest()
+    name = full[:16]
+    root = Path(state) / IDENTITY
+    root.mkdir(parents=True, exist_ok=True)
+    temporary = root / f".{name}.tmp"
+    import shutil
+
+    shutil.rmtree(temporary, ignore_errors=True)
+    old = os.umask(0o077)
+    try:
+        temporary.mkdir()
+        (temporary / "key.pem").write_bytes(
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+        with contextlib.suppress(OSError):
+            (temporary / "key.pem").chmod(0o600)
+        (temporary / "cert.pem").write_text(cert_pem, encoding="ascii")
+        (temporary / "ca.pem").write_bytes(
+            b"".join(c.public_bytes(serialization.Encoding.PEM) for c in bundle)
+        )
+    finally:
+        os.umask(old)
+    target = root / name
+    shutil.rmtree(target, ignore_errors=True)
+    os.replace(temporary, target)
+    pointer = _pointer(state)
+    origin = fingerprint_file(install / "cert.pem")
+    previous = pointer.get("current") if pointer.get("origin") == origin else None
+    _write_pointer(
+        state,
+        {
+            "current": name,
+            "previous": previous,
+            "confirmed": False,
+            "origin": origin,
+        },
+    )
+    return full
+
+
+def confirm_identity(state):
+    """The hub accepted the current identity: forget the one before it."""
+    if state is None:
+        return
+    pointer = _pointer(state)
+    if not pointer.get("current") or pointer.get("confirmed"):
+        return
+    import shutil
+
+    previous = pointer.get("previous")
+    pointer.update(confirmed=True, previous=None)
+    _write_pointer(state, pointer)
+    root = Path(state) / IDENTITY
+    keep = {pointer["current"], POINTER}
+    for entry in root.iterdir():
+        if entry.name not in keep and (entry.name == previous or entry.is_dir()):
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def revert_identity(state) -> bool:
+    """The hub refused an identity it never confirmed: go back to the previous one."""
+    if state is None:
+        return False
+    pointer = _pointer(state)
+    if not pointer.get("current") or pointer.get("confirmed"):
+        return False
+    previous = pointer.get("previous")
+    _write_pointer(
+        state,
+        {
+            "current": previous,
+            "previous": None,
+            "confirmed": True,
+            "origin": pointer.get("origin"),
+        },
+    )
+    return True
+
+
+def forget_identity(state):
+    """Remove every rotated key (uninstall)."""
+    if state is None:
+        return
+    import shutil
+
+    shutil.rmtree(Path(state) / IDENTITY, ignore_errors=True)
+
+
+def identity_expires(folder) -> int | None:
+    from cryptography import x509
+
+    try:
+        cert = x509.load_pem_x509_certificate((Path(folder) / "cert.pem").read_bytes())
+    except (OSError, ValueError):
+        return None
+    return int(cert.not_valid_after_utc.timestamp())

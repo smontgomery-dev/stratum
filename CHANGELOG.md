@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.30 · 2026-12-19 · `2e6bf7e9b468`
+
+### Features and improvements
+
+- Site connectors now swap their key and certificate every 7 days on their own, so a copied key stops working within days. Nothing to re-pair and no restart.
+- Each Stratum update ships a matching connector version, named after the Stratum release, that connectors install by themselves without a reboot.
+- Monitor › Firewall shows traffic, blocked connections, DNS lookups, DHCP leases and VPN and threat events from your firewall's syslog (pfSense, OPNsense, UniFi, FortiGate, Palo Alto, Cisco ASA, SonicWall, Sophos, Meraki, MikroTik, Linux).
+
+### Bug fixes
+
+- Connectors through Cloudflare Tunnel handle large messages, explain Cloudflare refusals and keep the hub certificate renewed without a restart.
+- The Windows app no longer shows the unused routing checkbox; routing follows the server.
+
 ## 2026.12.19.29 · 2026-12-19 · `222c1bb84944`
 
 ### Features and improvements

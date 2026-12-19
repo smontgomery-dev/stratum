@@ -1,6 +1,6 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (read-only API).
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (connector overhaul: certificate rotation, Stratum-named releases, firewall syslog).
 
 ## Where the code is
 
@@ -11,6 +11,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/site-vlans` | see `git log -1` | Open PR into `codex/one-command`. **Network → VLANs**: VLANs at a site with subnets and clients. Browser-only (`vlans.js`), no API or migration. |
 | `claude/clients-hub` | see `git log -1` | Open PR into `codex/one-command`. Clients is the single client list with cable/Wi-Fi icons; Wired clients and Wireless › Clients removed. Builds on merged `claude/site-clients`: **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
 | `claude/m365-sign-in-setup` | see `git log -1` | Open PR into `codex/one-command`. Settings › Authentication is a list of sign-in methods with a guided setup (Microsoft 365 enterprise app SAML or app registration, Duo, Okta, Google, any SAML 2.0 / OpenID Connect). Settings API body is now `{connections, local}`. See the top CHANGELOG-AGENTS entry. |
+| `claude/connector-overhaul` | see `git log -1` | PR into `codex/one-command`. Connector certificate rotation (7 days, two-step, revert), hub certificate 90 days with hot renewal, launcher API 2, releases named by Stratum version, tunnel record splitting and Cloudflare diagnostics, `CONNECTOR_PROXY`, hub-pushed site settings, **Monitor → Firewall** from firewall syslog. Migrations 054 and 055. See the top CHANGELOG-AGENTS entry, [connectors.md](../connectors.md#certificate-rotation) and [firewall.md](../firewall.md). |
 | `claude/cve-exposure` | see `git log -1` | **Security → CVEs** (threat_intel.py, cves.js, migration 052): releases matched to NVD, CISA KEV and EPSS with patching plans. See [cves.md](../cves.md) and the top CHANGELOG-AGENTS entry. |
 | `claude/suspicious-clients` | see `git log -1` | **Security → Suspicious clients** (suspicious.py, suspicious.js, migration 056): replugs, many MACs, spoofed MACs and IPs, security violations, with an AI review. See [suspicious-clients.md](../suspicious-clients.md). |
 | `claude/scheduled-reboot` | see `git log -1` | **Schedule** on device pages: restarts at site local time (IOS XE, NX-OS, EOS, AOS-CX, Junos) and Catalyst 9000 software updates (stage ahead, activate with auto-abort, commit). Clock and NTP checked first. Operations › Scheduled tasks; Settings › Device writes switches. Migration 050. See the top CHANGELOG-AGENTS entry and [scheduled-tasks.md](../scheduled-tasks.md). |
@@ -45,6 +46,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Connector overhaul — `claude/connector-overhaul` (migrations **054**, **055**). Open: rebuild the Windows MSI from this branch (workflow_dispatch on `windows-connector.yml`) and replace `Stratum-Site-Connector-x64.msi` (update its SHA in docs/windows-connector.md and tests) so Windows sites get launcher API 2 and lose the routing box; until then MSI 0.5.0 rotates through API 1 updates. Run the rotation once through Sam's real Cloudflare tunnel and check Monitor → Firewall with his firewall. CA rollover (CA lasts to ~2036) is not implemented.
+
 Read-only API — `claude/read-api` (migration **053**): Settings › API access tokens, `/api/v1/summary` and friends, signed status webhooks; see [read-api.md](../read-api.md). Open: Colony to switch its bridge to a token and `/api/v1/summary`; decide whether organization administrators should manage their own tokens.
 
 CVEs — `claude/cve-exposure` (migration **052**). Open: first live refresh on Sam's server (outbound HTTPS to services.nvd.nist.gov, www.cisa.gov, api.first.org must be allowed; otherwise set the mirror URLs), Helm values for the env vars, optional Cisco openVuln source for exact fixed releases, and handing plan waves to the scheduled firmware update.
@@ -61,7 +64,7 @@ Site clients — `claude/site-clients` adds **Network → Clients** (docs/admini
 
 Site VLANs — `claude/site-vlans` adds **Network → VLANs** (docs/administration.md#vlans-at-a-site): VLANs at a site with gateway subnets from routing snapshots and /24s from client IPs. Browser-only (`vlans.js`). Open: check on Sam's lab; a controller-reported client VLAN (C9800 / UniFi) would remove the "VLAN not reported" group.
 
-Routing — `claude/routing-iosxe-26` (migration **048** `devices.ssh_key`): routing is on by default, IOS XE 26.1/26.2 supported, SSH host keys are trusted on the Routing page and sent to connectors. Open: check on Sam's C9200; relabel the Windows app's routing checkbox in the next MSI.
+Routing — `claude/routing-iosxe-26` (migration **048** `devices.ssh_key`): routing is on by default, IOS XE 26.1/26.2 supported, SSH host keys are trusted on the Routing page and sent to connectors. Open: check on Sam's C9200. The Windows app's routing checkbox is removed on `claude/connector-overhaul` (needs the MSI rebuild).
 
 Site clients — **Network → Clients** (merged, PR #13) is now the only client list: `claude/clients-hub` removes the Wired clients page, the Wireless › Clients tab and `clients.js` (old `#/wired` and `#/clients` links open Clients filtered). See docs/administration.md#clients-at-a-site. Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
 

@@ -145,6 +145,22 @@ CATALOG: dict[str, Event] = {
         1611, "connector", I, "Site connector uninstall requested"
     ),
     "connector.uninstalled": Event(1612, "connector", W, "Site connector uninstalled"),
+    "connector.certificate.rotated": Event(
+        1613, "security", I, "Connector certificate rotated"
+    ),
+    "connector.certificate.reverted": Event(
+        1614, "security", W, "Rotated connector certificate refused"
+    ),
+    "connector.link.blocked": Event(
+        1615, "connector", E, "Proxy in front of the hub blocked the connector"
+    ),
+    "connector.hub.renewed": Event(1616, "security", I, "Hub certificate renewed"),
+    "connector.hub.renewal_failed": Event(
+        1617, "security", E, "Hub certificate renewal failed"
+    ),
+    "connector.config.applied": Event(
+        1618, "connector", I, "Connector settings from Stratum applied"
+    ),
     # Syslog and SNMP trap intake
     "syslog.listener.started": Event(1700, "syslog", I, "Syslog listener started"),
     "syslog.listener.failed": Event(
@@ -167,7 +183,9 @@ CATALOG: dict[str, Event] = {
     # Cluster health: failover, replication and degraded service (cluster.py, ha.py)
     "cluster.failover": Event(1900, "cluster", W, "Active node changed"),
     "cluster.demoted": Event(1901, "cluster", W, "Node gave up the active role"),
-    "cluster.standby.unavailable": Event(1902, "cluster", E, "Standby node unavailable"),
+    "cluster.standby.unavailable": Event(
+        1902, "cluster", E, "Standby node unavailable"
+    ),
     "cluster.standby.recovered": Event(1903, "cluster", I, "Standby node ready again"),
     "cluster.degraded": Event(1904, "cluster", E, "Service degraded"),
     "cluster.recovered": Event(1905, "cluster", I, "Service recovered"),

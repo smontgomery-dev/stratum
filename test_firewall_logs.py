@@ -1,0 +1,348 @@
+"""Firewall syslog (2026-12-19): parsers for common firewalls, the hub intake
+that routes a registered firewall's lines away from switch syslog, and the
+Monitor > Firewall API. Sample lines use documentation addresses only."""
+
+import pytest
+
+import firewall_logs as fw
+from test_connectors import EMPTY, PAIR, SITE, prepare
+
+TRAFFIC = {
+    # name: (line, action, proto, src, dst, dport, bytes)
+    "pfsense": (
+        "<134>Dec 19 05:00:00 fw filterlog[123]: 5,,,1000000103,igb1,match,block,in,4,0x0,,64,1234,0,DF,6,tcp,60,192.0.2.10,198.51.100.7,51515,443,0,S,1234567,,64240,,mss",
+        "block",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        0,
+    ),
+    "opnsense udp": (
+        "<134>Dec 19 05:00:00 fw filterlog[123]: 77,,,1700000000,igb0,match,pass,out,4,0x0,,64,0,0,DF,17,udp,73,192.0.2.10,198.51.100.53,40000,53,53",
+        "allow",
+        "udp",
+        "192.0.2.10",
+        "198.51.100.53",
+        53,
+        0,
+    ),
+    "pfsense ipv6": (
+        "<134>Dec 19 05:00:00 fw filterlog[1]: 9,,,1000,igb1,match,pass,out,6,0x00,0x00000,64,tcp,6,40,2001:db8::10,2001:db8:1::5,40000,443,0,S,1,,64800,,mss",
+        "allow",
+        "tcp",
+        "2001:db8::10",
+        "2001:db8:1::5",
+        443,
+        0,
+    ),
+    "unifi iptables": (
+        "<4>Dec 19 05:00:00 gw kernel: [WAN_LOCAL-default-D]IN=eth8 OUT= MAC=aa SRC=203.0.113.9 DST=192.0.2.1 LEN=40 TOS=0x00 PREC=0x00 TTL=244 ID=1 PROTO=TCP SPT=4444 DPT=22 WINDOW=1024 RES=0x00 SYN URGP=0",
+        "block",
+        "tcp",
+        "203.0.113.9",
+        "192.0.2.1",
+        22,
+        0,
+    ),
+    "mikrotik": (
+        "<134>firewall,info forward: in:bridge out:ether1, src-mac aa:bb:cc:dd:ee:ff, proto TCP (SYN), 192.0.2.10:51515->198.51.100.7:443, len 60",
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        0,
+    ),
+    "asa deny": (
+        '<166>Dec 19 2026 05:00:00: %ASA-4-106023: Deny tcp src outside:203.0.113.9/4444 dst inside:192.0.2.10/3389 by access-group "outside_in" [0x0, 0x0]',
+        "block",
+        "tcp",
+        "203.0.113.9",
+        "192.0.2.10",
+        3389,
+        0,
+    ),
+    "asa built": (
+        "<166>%ASA-6-302013: Built outbound TCP connection 123 for outside:198.51.100.7/443 (198.51.100.7/443) to inside:192.0.2.10/51515 (203.0.113.1/51515)",
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        0,
+    ),
+    "asa teardown": (
+        "<166>%ASA-6-302014: Teardown TCP connection 123 for outside:198.51.100.7/443 to inside:192.0.2.10/51515 duration 0:00:30 bytes 12345 TCP FINs",
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        12345,
+    ),
+    "palo alto": (
+        "<14>Dec 19 05:00:00 pa 1,2026/12/19 05:00:00,0123,TRAFFIC,end,2561,2026/12/19 05:00:00,192.0.2.10,198.51.100.7,203.0.113.1,198.51.100.7,allow-web,,,ssl,vsys1,trust,untrust,ethernet1/2,ethernet1/1,fwd,2026/12/19 05:00:00,1,1,51515,443,1,443,0x0,tcp,allow,5000,2000,3000,10,2026/12/19 04:59:00,30,any,0,1,0x0,10.0.0.0-10.255.255.255,United States,0,5,5,tcp-fin",
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        5000,
+    ),
+    "fortigate": (
+        '<189>date=2026-12-19 time=05:00:00 devname="FGT" devid="FG100F" logid="0000000013" type="traffic" subtype="forward" level="notice" srcip=192.0.2.10 srcport=51515 dstip=198.51.100.7 dstport=443 proto=6 action="accept" policyid=1 sentbyte=1000 rcvdbyte=2000 service="HTTPS"',
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        3000,
+    ),
+    "fortigate deny": (
+        '<189>devid="FG100F" logid="0000000013" type="traffic" subtype="forward" srcip=192.0.2.11 dstip=198.51.100.9 dstport=23 proto=6 action="deny"',
+        "block",
+        "tcp",
+        "192.0.2.11",
+        "198.51.100.9",
+        23,
+        0,
+    ),
+    "sonicwall": (
+        '<134>id=firewall sn=0017C5 time="2026-12-19 05:00:00" fw=203.0.113.1 pri=6 c=1024 m=537 msg="Connection Closed" src=192.0.2.10:51515:X0 dst=198.51.100.7:443:X1 proto=tcp/https sent=1000 rcvd=2000',
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        3000,
+    ),
+    "sophos": (
+        '<30>device="SFW" log_type="Firewall" log_component="Firewall Rule" status="Allow" src_ip="192.0.2.10" dst_ip="198.51.100.7" protocol="TCP" src_port=51515 dst_port=443 sent_bytes=100 recv_bytes=200',
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        300,
+    ),
+    "meraki": (
+        "<134>1 1766120400.1 MX flows src=192.0.2.10 dst=198.51.100.7 mac=AA:BB:CC:DD:EE:01 protocol=tcp sport=51515 dport=443 pattern: allow all",
+        "allow",
+        "tcp",
+        "192.0.2.10",
+        "198.51.100.7",
+        443,
+        0,
+    ),
+}
+
+LEASES = {
+    "isc dhcpd": (
+        "<30>Dec 19 05:00:00 fw dhcpd[1]: DHCPACK on 192.0.2.52 to aa:bb:cc:dd:ee:03 (printer) via igb1",
+        "192.0.2.52",
+        "aa:bb:cc:dd:ee:03",
+        "printer",
+    ),
+    "dnsmasq": (
+        "<30>Dec 19 05:00:00 gw dnsmasq-dhcp[1]: DHCPACK(br0) 192.0.2.53 aa:bb:cc:dd:ee:04 phone",
+        "192.0.2.53",
+        "aa:bb:cc:dd:ee:04",
+        "phone",
+    ),
+    "fortigate": (
+        '<189>devid="FG100F" logid="0100026001" type="event" subtype="system" msg="DHCP Ack log" dhcp_msg="Ack" mac="AA:BB:CC:DD:EE:01" ip=192.0.2.50 hostname="laptop-1" lease=86400',
+        "192.0.2.50",
+        "aa:bb:cc:dd:ee:01",
+        "laptop-1",
+    ),
+    "meraki": (
+        "<134>1 1766120400.1 MX events dhcp lease of ip 192.0.2.51 from server mac 00:11:22:33:44:55 for client mac AA:BB:CC:DD:EE:02 from router 192.0.2.1 on subnet 255.255.255.0 with dns 192.0.2.1",
+        "192.0.2.51",
+        "aa:bb:cc:dd:ee:02",
+        None,
+    ),
+}
+
+DNS = {
+    "dnsmasq": (
+        "<30>Dec 19 05:00:00 gw dnsmasq[1]: query[A] example.org from 192.0.2.10",
+        "example.org",
+        "192.0.2.10",
+        False,
+    ),
+    "dnsmasq blocked": (
+        "<30>Dec 19 05:00:00 gw dnsmasq[1]: config ads.example.net is 0.0.0.0",
+        "ads.example.net",
+        None,
+        True,
+    ),
+    "unbound": (
+        "<30>Dec 19 05:00:00 fw unbound[1]: [1:0] info: 192.0.2.10 example.com. A IN",
+        "example.com",
+        "192.0.2.10",
+        False,
+    ),
+    "fortigate": (
+        '<189>devid="FG100F" logid="1501054802" type="utm" subtype="dns" srcip=192.0.2.10 dstip=192.0.2.1 qname="example.com" qtype="A" action="pass"',
+        "example.com",
+        "192.0.2.10",
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", TRAFFIC)
+def test_traffic_lines(name):
+    line, action, proto, src, dst, dport, size = TRAFFIC[name]
+    record = fw.parse(line)
+    assert record["kind"] == "traffic"
+    assert (record["action"], record["proto"], record["src"], record["dst"]) == (
+        action,
+        proto,
+        src,
+        dst,
+    )
+    assert (record["dport"], record["bytes"]) == (dport, size)
+
+
+@pytest.mark.parametrize("name", LEASES)
+def test_dhcp_lines(name):
+    line, ip, mac, host = LEASES[name]
+    record = fw.parse(line)
+    assert record["kind"] == "dhcp"
+    assert (record["ip"], record["mac"], record["hostname"]) == (ip, mac, host)
+
+
+@pytest.mark.parametrize("name", DNS)
+def test_dns_lines(name):
+    line, qname, client, blocked = DNS[name]
+    record = fw.parse(line)
+    assert record["kind"] == "dns"
+    assert (record["name"], record["client"], record["blocked"]) == (
+        qname,
+        client,
+        blocked,
+    )
+
+
+def test_events_noise_and_hostile_lines():
+    auth = fw.parse(
+        "<38>Dec 19 05:00:00 fw sshd[1]: Failed password for root from 203.0.113.9 port 4444 ssh2"
+    )
+    assert auth["kind"] == "event" and auth["category"] == "auth"
+    assert fw.parse("<30>Dec 19 05:00:00 fw cron[1]: (root) CMD (run-parts)") is None
+    # Malformed or hostile lines never raise: the exchange must survive anything.
+    for line in (
+        "",
+        b"\xff\xfe\x00",
+        "%ASA-6-302013: Built outbound TCP connection",
+        "%ASA-6-302014: Teardown TCP connection 1 for a:b to c:d bytes x",
+        "filterlog: " + "," * 5000,
+        "1,2,3,TRAFFIC,end," + "x," * 100,
+        'devid="x" type="traffic" srcip=999.1.1.1 dstip=1.2.3.4 dstport=99999',
+        "SRC=1.2.3.4 DST=" + "9" * 9000,
+        "DHCPACK on 192.0.2.300 to zz:zz",
+        None,
+        12345,
+    ):
+        fw.parse(line)
+
+
+def site_with_firewall(client):
+    prepare(client)
+    added = client.post(
+        "/firewalls",
+        json={
+            "site": SITE,
+            "name": "Edge",
+            "address": "192.0.2.1",
+            "vendor": "pfsense",
+        },
+    )
+    assert added.is_success, added.text
+    return added.json()["id"]
+
+
+def test_firewall_registry_rules(client):
+    uid = site_with_firewall(client)
+    # Inside the site, once per address, IPv4 only, a sane name.
+    duplicate = {"site": SITE, "name": "Again", "address": "192.0.2.1"}
+    assert client.post("/firewalls", json=duplicate).status_code == 409
+    outside = {"site": SITE, "name": "Far", "address": "198.51.100.1"}
+    assert client.post("/firewalls", json=outside).status_code == 422
+    other_site = {"site": SITE, "name": "Other", "address": "192.0.2.200"}
+    assert client.post("/firewalls", json=other_site).status_code == 422
+    for bad in (
+        {"site": SITE, "name": "<script>", "address": "192.0.2.2"},
+        {"site": SITE, "name": "v6", "address": "2001:db8::1"},
+        {"site": SITE, "name": "Odd", "address": "192.0.2.2", "vendor": "evil"},
+    ):
+        assert client.post("/firewalls", json=bad).status_code == 422
+    assert client.post(
+        "/firewalls", json=dict(duplicate, site="nowhere", address="192.0.2.3")
+    ).status_code in (403, 404)
+    listing = client.get("/firewalls").json()
+    assert [f["id"] for f in listing["firewalls"]] == [uid]
+    assert "pfsense" in listing["vendors"]
+    with fw.db.engine.connect() as c:
+        assert fw.addresses(c, "default", SITE) == ["192.0.2.1/32"]
+    assert client.post(f"/firewalls/{uid}/remove").is_success
+    assert client.get("/firewalls").json()["firewalls"] == []
+    assert client.post(f"/firewalls/{uid}/remove").status_code == 404
+
+
+def test_firewall_lines_flow_from_connector_to_dashboard(client, monkeypatch, tmp_path):
+    import connector_hub as hub
+    import connector_pki
+    import connectors
+    from test_tunnel import site_folder
+
+    monkeypatch.setenv("CONNECTOR_HOST", "hub.example.net")
+    connector_pki.hub_folder()
+    uid = site_with_firewall(client)
+    code = client.post("/connectors", json=dict(PAIR, name="branch-2")).json()["code"]
+    _, fingerprint = site_folder(tmp_path, connector_pki)
+    session = connectors.authenticate(fingerprint, code)
+
+    # The hub tells the connector which addresses are firewalls.
+    reply = hub.exchange(session, dict(EMPTY, config=None))
+    assert reply["config"]["firewalls"] == ["192.0.2.1/32"]
+
+    lines = [TRAFFIC[name][0] for name in ("pfsense", "opnsense udp")] * 3
+    lines += [LEASES["isc dhcpd"][0], DNS["unbound"][0], DNS["dnsmasq blocked"][0]]
+    lines += ["<38>sshd[1]: Failed password for root from 203.0.113.9 port 4444 ssh2"]
+    records = [
+        {"source": "192.0.2.1", "raw": line, "transport": "udp"} for line in lines
+    ]
+    # A switch line in the same batch still goes to switch syslog.
+    records.append(
+        {
+            "source": "192.0.2.20",
+            "raw": "<187>%LINK-3-UPDOWN: Interface Gi1/0/1, changed state to down",
+            "transport": "udp",
+        }
+    )
+    hub.exchange(session, dict(EMPTY, syslog=records))
+
+    summary = client.get("/firewalls/summary?hours=1").json()
+    totals = {t["action"]: t["hits"] for t in summary["totals"]}
+    assert totals == {"block": 3, "allow": 3}
+    assert summary["clients"][0]["address"] == "192.0.2.10"
+    assert summary["ports"][0]["port"] == 53
+    assert summary["blocked"][0]["port"] == 443
+    assert {d["name"] for d in summary["domains"]} == {"example.com", "ads.example.net"}
+    assert [d["name"] for d in summary["blocked_domains"]] == ["ads.example.net"]
+    assert summary["leases"][0]["hostname"] == "printer"
+    assert summary["events"][0]["category"] == "auth"
+    listing = client.get("/firewalls").json()["firewalls"][0]
+    assert listing["messages"] == len(lines) and listing["last_seen"]
+    assert listing["connector"] is True
+    # The firewall's lines never reach switch syslog; the switch's line does.
+    messages = client.get("/syslog/messages?severity=7").json()["messages"]
+    assert [m["source"] for m in messages] == ["192.0.2.20"]
+    # Filtering by firewall and by a site the user cannot see.
+    assert client.get(f"/firewalls/summary?firewall={uid}").json()["totals"]
+    assert not client.get("/firewalls/summary?firewall=nope").json()["totals"]
+    leases = client.get("/firewalls/leases").json()["leases"]
+    assert leases[0]["mac"] == "aa:bb:cc:dd:ee:03"

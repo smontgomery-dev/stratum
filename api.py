@@ -7,7 +7,7 @@ import os
 import re
 import secrets
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 from ipaddress import IPv4Address
 from pathlib import Path
@@ -46,6 +46,7 @@ import device_pages
 import discovery_scans
 import drivers
 import events
+import firewall_logs
 import firmware
 import gateway
 import issues
@@ -81,6 +82,8 @@ def prepare_tunnel():
 
     if not connector_hub.tunnel_enabled():
         return
+    with suppress(Exception), engine.begin() as c:
+        connector_hub.connector_updates.remember(c)  # name releases by Stratum version
     try:
         folder = connector_hub.connector_pki.hub_folder()
         connector_hub.record_certificate(folder)
@@ -319,6 +322,11 @@ def workflow_script():
 @app.get("/syslog.js", include_in_schema=False)
 def syslog_script():
     return FileResponse(ASSETS / "syslog.js", media_type="application/javascript")
+
+
+@app.get("/firewall.js", include_in_schema=False)
+def firewall_script():
+    return FileResponse(ASSETS / "firewall.js", media_type="application/javascript")
 
 
 @app.get("/offboard.js", include_in_schema=False)
@@ -2182,6 +2190,12 @@ def request_connector_update(uid: str, user: ScopedUser):
     return connector_updates.request(user, uid)
 
 
+@app.post("/connectors/{uid}/rotate")
+def request_connector_rotation(uid: str, user: ScopedUser):
+    """Swap this connector's key and certificate at its next check-in."""
+    return connectors.request_rotation(user, uid)
+
+
 @app.post("/connectors/local")
 def restore_worker(data: Site, user: ScopedUser):
     return connectors.restore(user, data.name)
@@ -2642,6 +2656,36 @@ def syslog_summary(user: ScopedUser, site: str = "", hours: int = 24):
 @app.get("/syslog/status")
 def syslog_status(user: ScopedUser):
     return syslog_intake.status(user)
+
+
+# ------------------------------------------------------------ firewall syslog
+
+
+@app.get("/firewalls")
+def firewall_list(user: ScopedUser, site: str = ""):
+    return firewall_logs.listing(user, site)
+
+
+@app.post("/firewalls")
+def firewall_add(data: firewall_logs.Firewall, user: ScopedUser):
+    return firewall_logs.add(user, data)
+
+
+@app.post("/firewalls/{uid}/remove")
+def firewall_remove(uid: str, user: ScopedUser):
+    return firewall_logs.remove(user, uid)
+
+
+@app.get("/firewalls/summary")
+def firewall_summary(
+    user: ScopedUser, site: str = "", hours: int = 24, firewall: str = ""
+):
+    return firewall_logs.summary(user, site=site, hours=hours, firewall=firewall)
+
+
+@app.get("/firewalls/leases")
+def firewall_leases(user: ScopedUser, site: str = ""):
+    return firewall_logs.leases(user, site)
 
 
 @app.post("/syslog/snmp")

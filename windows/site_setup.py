@@ -377,18 +377,6 @@ def show():
         )
         box = field(content, state["secret"], lines=4)
         box.focus_set()
-        routing = tk.BooleanVar(value=state.get("routing", False))
-        tk.Checkbutton(
-            content,
-            text="Also collect read-only routing data",
-            variable=routing,
-            selectcolor=BG,
-            bg=BG,
-            activebackground=BG,
-            fg=FG,
-            activeforeground=FG,
-            font=font(10),
-        ).pack(anchor="w", pady=(12, 0))
 
         def submit():
             try:
@@ -400,7 +388,7 @@ def show():
                 state["host"] = parsed.host
             if parsed.transport:
                 state["transport"] = parsed.transport
-            state["secret"], state["routing"] = parsed.secret, routing.get()
+            state["secret"], state["routing"] = parsed.secret, True
             go(3)
 
         forward.configure(text="Connect")
@@ -448,7 +436,7 @@ def show():
                 lambda: setup.run(
                     state["host"],
                     state["secret"],
-                    state.get("routing", False),
+                    state.get("routing", True),
                     typed,
                     progress,
                     state.get("transport", "tls"),
