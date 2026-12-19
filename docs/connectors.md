@@ -22,6 +22,16 @@ Sign in as a platform administrator and open **Sites → Download connector**, e
 
 Use a trusted connection to the console. Expand **Verify downloads** to compare the SHA-256 with `Get-FileHash .\Stratum-Site-Connector-x64.msi` on Windows or `sha256sum stratum-site-connector.zip` on Linux. Create a pairing code only when ready to move the site off the local polling worker.
 
+## Set up the first connector
+
+**Sites → Connectors** on a site lists what pairing still needs and fixes what it can:
+
+1. **Server management networks.** `MANAGEMENT_CIDRS`, the networks Stratum may manage. Organizations and sites can only use networks inside it. If it is empty, run `cd /opt/stratum && sudo ./stratumctl setup` on the server (or `sudo ./stratumctl set-networks 10.42.50.0/24`).
+2. **This site's management network.** Enter it in the dialog and choose **Save network**. For a platform administrator, a network inside the server networks but outside the organization's is added to the organization too (audited as *extend organization networks*).
+3. **Connector hub.** The address site connectors dial on TCP 443. `sudo ./stratumctl setup` asks for it and suggests the server's IPv4 address, or use `sudo ./stratumctl set-hub ADDRESS`.
+
+Then name the connector and choose **Create setup code**. The **Windows app** tab has the setup code to paste into the app's guided setup; the other tabs have one-line installs. `./stratumctl upgrade` asks the same setup questions at the end when anything is missing.
+
 ## One-line site install
 
 Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel hostname and the hub's key is proven inside the connection instead of by TLS. Everything below applies the same way.

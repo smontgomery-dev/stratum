@@ -436,6 +436,16 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 .connector-path span:nth-child(2) svg {color:var(--green);width:14px}
 .connector-path span:nth-child(2)::before,.connector-path span:nth-child(2)::after {content:"";flex:1;height:1px;background:var(--stroke)}
 #connector-help {line-height:1.65;margin:13px 0 17px}
+#connector-setup {border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 17px;background:var(--base)}
+#connector-setup ol {list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
+#connector-setup li {display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:start}
+#connector-setup li .badge {justify-self:start}
+#connector-setup li b {display:block;font-weight:600;font-size:13px}
+#connector-setup li small {display:block;color:var(--secondary);line-height:1.5}
+#site-network {display:flex;gap:8px;margin-top:7px}
+#site-network input {flex:1;min-width:0;font-family:var(--mono)}
+#connector-setup .setup-command {display:flex;gap:8px;align-items:center;margin-top:12px}
+#connector-setup .setup-command code {flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:12px var(--mono);overflow-x:auto;white-space:nowrap}
 #site-downloads {margin-top:14px}
 #connector-downloads {display:grid;gap:12px;margin-top:16px}
 #connector-downloads details {color:var(--muted);font-size:12px}

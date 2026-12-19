@@ -4,6 +4,7 @@ import ipaddress
 import os
 import re
 import secrets
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import HTTPException
@@ -258,12 +259,27 @@ def audit(c, user, action, subject, site=None):
     log(c, user["name"], action, subject, user["tenant"], site)
 
 
+def outside_message(outside, allowed):
+    """Say which networks the server does not allow and how to allow them."""
+    where = ", ".join(map(str, allowed)) or "none are set yet"
+    return (
+        f"Network outside MANAGEMENT_CIDRS: {', '.join(outside)} is not one of the "
+        f"server's management networks ({where}). On the server run: "
+        f"sudo ./stratumctl set-networks {','.join([*map(str, allowed), *outside])}"
+    )
+
+
 def check_networks(c, data, tenant):
     # Only platform owners define routable networks. Do not delegate overlapping ranges.
     requested = ranges(data.networks)
     allowed = ranges(os.getenv("MANAGEMENT_CIDRS", ""))
-    if any(not any(net.subnet_of(parent) for parent in allowed) for net in requested):
-        raise HTTPException(422, "Network outside MANAGEMENT_CIDRS")
+    outside = [
+        str(net)
+        for net in requested
+        if not any(net.subnet_of(parent) for parent in allowed)
+    ]
+    if outside:
+        raise HTTPException(422, outside_message(outside, allowed))
     peers = run(
         c,
         "SELECT networks FROM organizations WHERE collector=:pool AND id<>:t",
@@ -346,13 +362,27 @@ def save_site(c, user, data, original=None):
 def check_site(c, user, data, original=None):
     """Refuse subnets outside the organization, overlapping another site or its switches."""
     tenant = user["tenant"]
-    parents = ranges(
-        run(c, "SELECT networks FROM organizations WHERE id=:t", t=tenant).scalar_one()
-    )
+    org = run(
+        c, "SELECT networks,collector FROM organizations WHERE id=:t", t=tenant
+    ).one()
+    parents = ranges(org.networks)
     nets = ranges(data.networks)
-    if any(not any(n.subnet_of(p) for p in parents) for n in nets):
+    missing = [n for n in nets if not any(n.subnet_of(p) for p in parents)]
+    if missing and user.get("platform_admin") and user["role"] == "admin":
+        # A platform administrator could add the range to the organization
+        # first; do it for them with the same checks instead of a dead end.
+        wider = ",".join(map(str, [*parents, *missing]))
+        check_networks(
+            c, SimpleNamespace(networks=wider, collector=org.collector), tenant
+        )
+        run(c, "UPDATE organizations SET networks=:r WHERE id=:t", r=wider, t=tenant)
+        log(c, user["name"], "extend organization networks", wider, tenant)
+    elif missing:
         raise HTTPException(
-            422, "Site networks must be within the organization networks"
+            422,
+            "Site networks must be within the organization networks"
+            f" ({org.networks or 'none set'}). Ask a platform administrator to add"
+            f" {', '.join(map(str, missing))} to the organization.",
         )
     for row in run(
         c,

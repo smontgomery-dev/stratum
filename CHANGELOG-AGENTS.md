@@ -5,6 +5,19 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Guide the first site connector and turn on in-app updates from the server
+
+- Branch `claude/connector-setup-updates` · base `aa2cbc8` (`codex/one-command`, what sam's server runs) · tip is the commit adding this entry.
+- API and data — GET `/connectors?site=` adds `setup` {server_networks, organization_networks, hub: ready|starting|off}. Saving a site as a platform administrator with a network inside `MANAGEMENT_CIDRS` but outside the organization's ranges now extends the organization's networks (same `check_networks` rules, audited "extend organization networks") instead of a 422. "Network outside MANAGEMENT_CIDRS" now names the network, the server's ranges and the `stratumctl set-networks` command. Console: Site › Connectors shows a three-step readiness list (server networks, site network with inline Save, hub) instead of the dead-end "Edit this site" text; the button reads "Create setup code" when the hub runs its CA. Settings › Updates no longer says "up to date" when the updater is off and explains GitHub credential failures.
+- stratumctl — New `set-networks CIDRS`, `updates on|off|forget-token` and `setup`. `updates on` asks once for a read-only fine-grained token when `git ls-remote` fails, verifies it and stores it in `.git/stratum-credentials` (0600) via a repo-local `credential.helper store`, so both the updater container and `upgrade` fetch without prompts. Works on `--lab` installs. `upgrade` runs `setup` at the end in a terminal (skipped with `--yes`, HA and fleet).
+- Feature — Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.
+- Feature — Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade.
+- Fix — "Network outside MANAGEMENT_CIDRS" now says which network is outside, which are allowed and the command to allow it.
+- Migrations — None. Next free 045.
+- Checks — New test_connector_setup.py (3) and two stratumctl sandbox tests in test_deploy.py. Full pytest, Ruff and node --check listed in the PR. Not run on a real Ubuntu host or with a real GitHub token.
+- Next — Codex: please check `store_git_token` against the HA/fleet paths (they are refused today) and consider the same credential for `install.sh` clones.
+- Watch — The token sits on the server inside `.git`, readable by the checkout owner (root for /opt/stratum). Use a read-only, single-repository token.
+
 ## 2026-12-18 · Codex · Check connector links separately from public console assets
 
 - Branch `codex/one-command` · base `d557d13` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Check connector links separately from public console assets" -- CHANGELOG-AGENTS.md`).

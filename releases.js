@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.4",
+    "date": "2026-12-19",
+    "id": "6499fe934b7d",
+    "features": [
+      "Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.",
+      "Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade."
+    ],
+    "fixes": [
+      "\"Network outside MANAGEMENT_CIDRS\" now says which network is outside, which are allowed and the command to allow it."
+    ]
+  },
+  {
     "version": "2026.12.19.3",
     "date": "2026-12-19",
     "id": "25512af02f84",

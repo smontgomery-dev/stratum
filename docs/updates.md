@@ -56,7 +56,7 @@ The updater is off by default because it controls Docker on the host through the
 
 1. Install from a Git clone, not a copied folder, and keep it free of local edits.
 2. Keep `DATABASE_URL` pointing into the `data` volume (the default) or at PostgreSQL. The database must persist outside the containers.
-3. If you installed with the [one-line installer](install.md), run `./stratumctl set-profile updater on` (or install with `--updater`) and skip to step 4. Otherwise start the updater from the project directory, so `PWD` is the checkout:
+3. If you installed with the [one-line installer](install.md), including `--lab`, run `cd /opt/stratum && sudo ./stratumctl updates on` (or install with `--updater`) and skip to step 4. When the repository is private, it asks once for a read-only GitHub token (fine-grained, this repository only, **Contents: Read-only**), checks it, and stores it in `.git/stratum-credentials`, readable only by the checkout owner. Both the updater and `./stratumctl upgrade` use it, so upgrades stop asking for credentials. `./stratumctl updates forget-token` removes it. `./stratumctl upgrade` offers to turn the updater on at the end when it runs in a terminal. Otherwise start the updater from the project directory, so `PWD` is the checkout:
 
         docker compose --profile updater up -d --build
 
@@ -72,7 +72,7 @@ Settings for the `updater` service:
 
 The check interval and backups to keep can also be changed in **Settings → Updates → Preferences**. Saved choices are written to `/state/update/settings.json`, are audited, and override these defaults. The data stays in the `data` and `pgdata` volumes or the external database, which an update never removes. `.env` is not part of the checkout, so updates leave it unchanged.
 
-For a private repository, use a read-only deploy key and set `GIT_SSH_COMMAND` for the updater. Never put a token in the remote URL.
+For a private repository, use `./stratumctl updates on` as above, or a read-only deploy key with `GIT_SSH_COMMAND` for the updater. Never put a token in the remote URL. If **Settings → Updates** says it could not check because GitHub refused the download, the stored token expired or lost access: run `sudo ./stratumctl updates on` again.
 
 PostgreSQL backups need `pg_dump` at least as new as the server. The updater image ships PostgreSQL 17 client tools.
 

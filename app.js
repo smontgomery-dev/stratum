@@ -1852,7 +1852,38 @@ function manageConnectors(site) {
         <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
     return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
   }
-  function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[]}) {
+  // Pairing needs server networks, a site network and the hub. Say which is
+  // missing and fix the site network right here instead of a dead end.
+  function readiness(setup, remote) {
+    const box = $('connector-setup');
+    if (!setup) { box.hidden = true; return true; }
+    const server = !!setup.server_networks, network = !!site.networks, hub = setup.hub === 'ready';
+    const mark = (step, done, text, tone) => {
+      const li = box.querySelector(`[data-step="${step}"]`);
+      const badge = li.querySelector('.badge');
+      badge.className = 'badge ' + (done ? 'online' : tone || 'pending');
+      badge.textContent = done ? 'Done' : tone === 'stale' ? 'Waiting' : 'To do';
+      li.querySelector('small').textContent = text;
+    };
+    mark('server', server, server ? 'Stratum may manage ' + setup.server_networks + '.'
+      : 'None are set, so no organization or site can be given a network. Run the command below on the server.');
+    mark('site', network, network ? site.networks
+      : server ? 'The network the site connector will poll, inside ' + setup.server_networks + '.'
+      : 'Set the server networks first.', server ? 'pending' : 'stale');
+    mark('hub', hub, {
+      ready: 'Connectors dial this server on TCP 443.',
+      starting: 'Its address is set but it is not ready yet. If it stays like this, check: sudo docker compose ps hub',
+      off: 'Site connectors have no address to reach this server. Run the command below on the server.'
+    }[setup.hub] || '', setup.hub === 'starting' ? 'stale' : 'pending');
+    const networkForm = $('site-network');
+    networkForm.hidden = network || !server;
+    if (!networkForm.hidden && !$('site-network-value').value && document.activeElement !== $('site-network-value'))
+      $('site-network-value').value = setup.server_networks.split(',').length === 1 ? setup.server_networks : '';
+    box.querySelector('.setup-command').hidden = server && setup.hub !== 'off';
+    box.hidden = (server && network && hub) || (remote && network);
+    return network && setup.hub !== 'off';
+  }
+  function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[],setup}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
       available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
       blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
@@ -1916,10 +1947,12 @@ function manageConnectors(site) {
     $('backup-help').hidden = !backup;
     const field = $('connector-name');
     if (backup && !field.value && document.activeElement !== field) field.value = nextName(connectors.map(c=>c.name));
-    $('connector-help').textContent = !site.networks ? 'Edit this site and assign a management network before pairing.' :
+    const ready = readiness(setup, remote);
+    $('connector-help').textContent = !ready ? 'Finish the steps below, then name the connector and create its setup code here.' :
       remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Start the hub and prepare a client certificate first. Creating a code moves monitoring to this site. Polling pauses until a connector pairs.';
-    form.hidden = !site.networks || !!activeCode;
+      'Name the connector and create a setup code. Paste it into the Windows app, or run the command on Linux. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
+    $('issue-code').textContent = setup?.hub === 'ready' ? 'Create setup code' : 'Create pairing code';
+    form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
   }
   async function refresh() {
@@ -1967,11 +2000,32 @@ function manageConnectors(site) {
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=true;
+  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=$('connector-setup').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
     change('connectors',{site:site.name,name:$('connector-name').value.trim()});
+  };
+  $('site-network-value').value='';
+  $('site-network').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button');
+    const networks=$('site-network-value').value.replace(/\s+/g,'');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      await api('sites?original='+encodeURIComponent(site.name),
+        {name:site.name,location:site.location||'',tags:site.tags||'',networks});
+      site={...site,networks};
+      $('connector-site').textContent=[site.name,site.networks].filter(Boolean).join(' · ');
+      clearTimeout(timer);
+      refresh();
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
+  };
+  $('copy-setup').onclick=async()=>{
+    try { await navigator.clipboard.writeText($('setup-command').textContent); $('copy-setup').textContent='Copied' }
+    catch { message('connector-error','Select the command and copy it with your keyboard.') }
   };
   $('copy-code').onclick=async()=>{
     code.select();

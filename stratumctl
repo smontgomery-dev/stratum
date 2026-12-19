@@ -58,6 +58,12 @@ Usage: ./stratumctl COMMAND
                          Turn an optional service on or off: updater, connectors, backup
   set-listen all|local   Publish the console on all IPv4 interfaces or loopback only
   set-hub ADDRESS        Let remote sites connect on TCP 443 at this DNS name or IP
+  set-networks CIDRS     Management networks Stratum may poll and assign to
+                         organizations and sites, such as 10.42.50.0/24
+  updates on|off         Turn the in-app Update now button on or off. Asks once for
+                         a read-only GitHub token when the repository is private
+  setup                  Ask for anything still missing: networks, hub, in-app updates.
+                         "upgrade" runs this at the end when run in a terminal
   set-tunnel HOSTNAME [--no-start]
                          Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
                          Reads the tunnel token from CLOUDFLARE_TUNNEL_TOKEN or asks.
@@ -160,6 +166,116 @@ set_hub() {
         *) set_profile connectors on ;;
     esac
     say "Remote sites connect to $address on TCP 443. Copy their install command from Sites > Connectors."
+}
+
+set_networks() {
+    [ "$#" -eq 1 ] || fail "Use ./stratumctl set-networks 10.20.0.0/16[,10.30.0.0/24]"
+    cidrs=$(printf '%s' "$1" | tr -d ' ')
+    valid_cidrs "$cidrs" || fail "Give IPv4 networks such as 10.42.50.0/24, comma-separated"
+    [ -f .env ] || fail "Install Stratum first"
+    env_set MANAGEMENT_CIDRS "$cidrs"
+    say "MANAGEMENT_CIDRS=$cidrs"
+    # Every service that reads the setting is recreated with it.
+    docker compose up -d --wait --wait-timeout 300 ||
+        fail "Stratum did not become healthy. See: docker compose logs"
+    say "Organizations and sites can now use networks inside $cidrs."
+}
+
+# In-app updates: the updater service runs "git fetch" without a terminal, so a
+# private repository needs a stored read-only credential. It lives inside .git
+# (never part of the checkout or a commit), readable only by the owner, and is
+# used by both "./stratumctl upgrade" and the updater through the repo config.
+git_quiet_fetch() {
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false \
+        git ls-remote --quiet --exit-code origin HEAD >/dev/null 2>&1
+}
+store_git_token() {
+    tty_ok || fail "Run this in a terminal to enter a GitHub token"
+    url=$(git remote get-url origin)
+    case $url in https://*) ;; *) fail "origin is $url. Give the updater SSH access with a deploy key instead (docs/updates.md)" ;; esac
+    hostpart=$(printf '%s' "$url" | sed 's#^https://##; s#^[^@]*@##; s#/.*$##')
+    say "The repository is private. The updater needs a read-only token to download updates."
+    say "Create a fine-grained token with Repository access: only this repository,"
+    say "Permissions: Contents Read-only, and the longest expiry you are comfortable with:"
+    say "  https://github.com/settings/personal-access-tokens/new"
+    printf 'GitHub token (hidden): ' >/dev/tty
+    stty -echo </dev/tty 2>/dev/null || true
+    IFS= read -r token </dev/tty || true
+    stty echo </dev/tty 2>/dev/null || true
+    printf '\n' >/dev/tty
+    token=$(printf '%s' "$token" | tr -d '\r\n ')
+    case $token in ''|*[!A-Za-z0-9_]*) fail "That does not look like a GitHub token. Nothing was changed" ;; esac
+    file="$(pwd)/.git/stratum-credentials"
+    old=$(umask); umask 077
+    printf 'https://x-access-token:%s@%s\n' "$token" "$hostpart" > "$file.new"
+    umask "$old"
+    mv -f "$file.new" "$file"
+    git config --local --replace-all credential.helper "store --file=$file"
+    if ! git_quiet_fetch; then
+        rm -f "$file"
+        git config --local --unset-all credential.helper || true
+        fail "GitHub refused that token. Check it can read this repository. Nothing was changed"
+    fi
+    say "Saved the token in .git/stratum-credentials (readable only by $(id -un))."
+}
+updates_cmd() {
+    case ${1:-} in
+        on)
+            [ -d .git ] || fail "In-app updates need a Git checkout"
+            if is_ha_node || is_fleet; then fail "Use ./stratumctl upgrade on failover and fleet installations"; fi
+            git_quiet_fetch || store_git_token
+            set_profile updater on
+            say "In-app updates are on. Use Settings > Updates > Update now."
+            ;;
+        off) set_profile updater off ;;
+        forget-token)
+            rm -f .git/stratum-credentials
+            git config --local --unset-all credential.helper || true
+            say "Removed the stored GitHub token" ;;
+        *) fail "Use ./stratumctl updates on|off|forget-token" ;;
+    esac
+}
+
+# Questions for anything a site connector or in-app updates still need.
+# Answers are optional: Enter skips each one.
+primary_ipv4() {
+    ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1
+}
+setup_cmd() {
+    tty_ok || { say "Run ./stratumctl setup in a terminal to finish setting up"; return 0; }
+    if is_ha_node || is_ha_edge || is_fleet; then return 0; fi
+    asked=
+    if [ -z "$(setting MANAGEMENT_CIDRS)" ]; then
+        asked=1
+        say ""
+        say "Management networks are not set, so organizations, sites and site connectors"
+        say "cannot be given a network (\"Network outside MANAGEMENT_CIDRS\")."
+        printf 'Networks Stratum may manage, such as 10.42.50.0/24 (Enter to skip): ' >/dev/tty
+        IFS= read -r answer </dev/tty || true
+        [ -z "$answer" ] || set_networks "$answer"
+    fi
+    if [ -z "$(setting CONNECTOR_HOST)" ] && ! has_profile tunnel; then
+        asked=1
+        guess=$(primary_ipv4)
+        say ""
+        say "Site connectors (Windows app or Linux) dial this server on TCP 443. Without an"
+        say "address for them, Sites > Connectors cannot create a setup code."
+        printf 'Address connectors use to reach this server%s (Enter %s): ' \
+            "${guess:+, such as $guess}" "${guess:+to use $guess, - to skip}${guess:-to skip}" >/dev/tty
+        IFS= read -r answer </dev/tty || true
+        [ -n "$answer" ] || answer=${guess:--}
+        [ "$answer" = - ] || set_hub "$answer"
+    fi
+    if [ -d .git ] && ! has_profile updater; then
+        asked=1
+        say ""
+        say "The Update now button in Settings needs the updater service. It controls Docker"
+        say "on this host, so turn it on only on a server dedicated to Stratum."
+        printf 'Turn on in-app updates? [y/N] ' >/dev/tty
+        IFS= read -r answer </dev/tty || true
+        case $answer in y|Y|yes|YES) updates_cmd on ;; esac
+    fi
+    [ -n "$asked" ] || say "Setup is complete: networks, connector address and in-app updates are set."
 }
 
 # Cloudflare Tunnel: the console and the site connector channel share one hostname.
@@ -997,6 +1113,7 @@ upgrade() {
     release_images
     say ""
     say "Upgraded to $(git rev-parse --short HEAD). The backup from before is $name."
+    [ -n "$YES" ] || setup_cmd
 }
 
 rollback_upgrade() {
@@ -1163,6 +1280,9 @@ case ${1:-help} in
     set-profile) shift; set_profile "$@" ;;
     set-listen) shift; set_listen "$@" ;;
     set-hub) shift; set_hub "$@" ;;
+    set-networks) shift; set_networks "$@" ;;
+    updates) shift; updates_cmd "$@" ;;
+    setup) setup_cmd ;;
     set-tunnel) shift; set_tunnel "$@" ;;
     tunnel) case ${2:-} in off) tunnel_off ;; check) tunnel_check ;; *) fail "Use: ./stratumctl tunnel off" ;; esac ;;
     reset-mfa) shift; reset_mfa "$@" ;;

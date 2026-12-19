@@ -1,3 +1,4 @@
+const UPDATER_COMMAND = 'cd /opt/stratum && sudo ./stratumctl updates on';
 // Settings for platform administrators: in-app updates and rollbacks, backups and the database.
 // The API only reads status and queues requests. The opt-in updater service does the work.
 const updateStates = {queued:['pending','Queued'],running:['partial','Running'],'rolling back':['stale','Rolling back'],
@@ -46,8 +47,12 @@ function updatesTab(u, can, busy) {
       <span class="count">${formatCount(u.commits?.length || 0)} changes</span></div>
       ${table(['Change','Author','Date','Commit'],(u.commits || []).map(c=>[escapeText(c.subject),escapeText(c.author),
         c.stamp ? date(c.stamp) : '—',shortCommit(c.commit)]))}</section>`
-    : `<section class="panel">${empty('check','Stratum is up to date',u.reason && u.reason!=='up to date' ? u.reason :
-      'The running version matches the update branch.')}</section>`;
+    : !u.enabled && !preview() ? `<section class="panel">${empty('warning','In-app updates are off',
+      'On the server run: '+UPDATER_COMMAND+'. It asks once for a read-only GitHub token, starts the updater and this page fills in.')}</section>`
+    : u.reason && u.reason!=='up to date' ? `<section class="panel">${empty('warning','Could not check for updates',
+      u.reason+(/username|password|authentication|terminal prompts|could not read|403|not found/i.test(u.reason)
+        ? ' GitHub refused the download. On the server run: '+UPDATER_COMMAND+' to save a read-only token.' : ''))}</section>`
+    : `<section class="panel">${empty('check','Stratum is up to date','The running version matches the update branch.')}</section>`;
   const versions = u.versions || [];
   const shown = allVersions ? versions : versions.slice(0,8);
   const older = `<section class="panel" id="rollback-panel"><div class="panel-title"><h2>Roll back</h2>
@@ -472,7 +477,7 @@ function settingsPage() {
   const busy = updateBusy || u.pending || ['running','rolling back'].includes(u.run?.state);
   const can = u.enabled && !simulated && platformAdmin;
   const note = simulated ? 'Simulated update status. Updates need the Stratum server and the updater service.' :
-    !u.enabled ? 'The updater service is not running. Turn it on with ./stratumctl set-profile updater on in the install folder. See docs/updates.md.' :
+    !u.enabled ? 'The updater service is not running. Turn it on from the server with '+UPDATER_COMMAND+'. See docs/updates.md.' :
     'Updating pauses monitoring for a few minutes. Your data is checked, backed up and compared, and the previous version comes back if anything fails.';
   const body = settingsTab==='backups' ? backupsTab(u) : settingsTab==='database' ? databaseTab(u) : updatesTab(u,can,busy);
   draw('settings-view',`${tabs}${settingsTab==='updates' ? `<p class="view-note">${icon('shield')}<span>${escapeText(note)}</span></p>` : ''}${body}`);

@@ -1684,7 +1684,28 @@ def save_site(data: Site, user: ScopedUser, original: str | None = None):
 
 @app.get("/connectors")
 def list_connectors(site: str, user: ScopedUser):
-    return connectors.status(user, site)
+    result = connectors.status(user, site)
+    return {**result, "setup": connector_setup(user)}
+
+
+def connector_setup(user):
+    """What pairing a site still needs, so the console can say how to finish."""
+    with engine.connect() as c:
+        org = run(
+            c, "SELECT networks FROM organizations WHERE id=:t", t=user["tenant"]
+        ).scalar_one_or_none()
+    if site_install.enabled():
+        hub = "ready"
+    elif site_install.tunnel() or os.getenv("CONNECTOR_HOST", "").strip():
+        # Configured, but the hub has not started yet or uses operator certificates.
+        hub = "starting"
+    else:
+        hub = "off"
+    return {
+        "server_networks": os.getenv("MANAGEMENT_CIDRS", "").strip(),
+        "organization_networks": org or "",
+        "hub": hub,
+    }
 
 
 # Site-independent artifacts. Never include a pairing code, hub key or site profile.
