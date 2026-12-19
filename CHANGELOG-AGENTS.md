@@ -5,6 +5,13 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–057 (057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Wireless overview with pictures
+
+- Branch `claude/project-thread-1x687q` · base `4cda310` · tip is the commit adding this entry. Local only; on the dev server by git bundle.
+- Feature — The Wireless overview shows a picture on each summary card, trend card, section heading, access point and SSID row, following the layout sam sent.
+- How — wireless_view.js `tile(..., picture)`, `heading`, `.wl-name` rows; three new `navigationIcons` (`wl-gauge`, `wl-fail`, `wl-trend`); `.wl-tile`, `.wl-art`, `.wl-h` in workflows.css.
+- Checks — node --check; Edge run of the offline demo, no page errors, screenshot compared with the layout. Not run: tests/browser.cjs.
+
 ## 2026-12-19 · Claude · Delete an organization
 
 - Branch `claude/project-thread-1x687q` · base `4cda310` · tip is the commit adding this entry. Local only; on the dev server by git bundle.

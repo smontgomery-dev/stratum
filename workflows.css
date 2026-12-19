@@ -163,6 +163,14 @@ textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10re
 /* Wireless insight pages (wireless_view.js). */
 #wl-body .wl-tiles{grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));margin:4px 0 16px}
 #wl-body .wl-trends{margin:0 0 8px}
+#wl-body .wl-tile{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#wl-body .wl-tile>div{min-width:0;display:flex;flex-direction:column}
+#wl-body svg.wl-art{width:46px;height:46px;flex:none}
+#wl-body .wl-trends .op-row>svg.object-icon{width:20px;height:20px;margin-left:auto}
+#wl-body .wl-h{display:flex;align-items:center;gap:9px}
+#wl-body .wl-h svg.object-icon,#wl-body .wl-name svg.object-icon{width:20px;height:20px;flex:none}
+#wl-body .wl-name{display:flex;align-items:center;gap:10px;color:var(--text)}
+#wl-body .wl-name>span{display:flex;flex-direction:column}
 .wl-big{display:block;font-size:26px;line-height:1.25;color:var(--text)}
 .wl-big.online,#wl-body span.online{color:var(--green)}.wl-big.partial,#wl-body span.partial{color:var(--yellow)}.wl-big.error,#wl-body span.error{color:var(--red)}
 #wl-body .badge.online{--tone:var(--green)}#wl-body .badge.partial{--tone:var(--yellow)}#wl-body .badge.error{--tone:var(--red)}#wl-body .badge.muted{--tone:var(--muted)}

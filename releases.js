@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.47",
+    "date": "2026-12-19",
+    "id": "1d1ac41e942f",
+    "features": [
+      "The Wireless overview shows a picture on each summary card, trend card, section heading, access point and SSID row, following the layout sam sent."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.46",
     "date": "2026-12-19",
     "id": "4e76dfad85bf",

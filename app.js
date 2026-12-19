@@ -77,6 +77,9 @@ const navigationIcons = {
   'wl-rf': '<path class="steel" d="M1 14h14v1H1z"/><path class="leaf" d="M1 14c2.5 0 2.5-9 4-9s1.500 9 4 9z"/><path class="gold" d="M6.500 14c2.500 0 2.500-12 4.500-12s2 12 4.500 12z"/>',
   'wl-air': '<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5.800"/><path class="wire" d="M8 8 12.500 4"/><circle class="gold" cx="8" cy="8" r="1.300"/><circle fill="#ce5952" cx="5" cy="5.500" r="1.200"/><circle class="leaf" cx="10.500" cy="11" r="1"/>',
   'wl-events': '<path class="steel" d="M2 1h12v14H2z"/><path class="wire cut" d="M4.500 4.500h7M4.500 7.500h4"/><path class="gold" d="M7 9h7v6H7z"/><path class="wire cut" d="M8.800 9V8a1.700 1.700 0 0 1 3.400 0v1"/>',
+  'wl-gauge': '<path class="steel" d="M0 12a8 8 0 0 1 16 0v1H0z"/><path class="cut" d="M2 12a6 6 0 0 1 12 0z"/><path class="leaf" d="M2 12a6 6 0 0 1 2-4.500L8 12z"/><path fill="#ce5952" d="M14 12a6 6 0 0 0-2-4.500L8 12z"/><path class="wire" d="M8 12l2.500-5"/><circle class="gold" cx="8" cy="12" r="1.400"/>',
+  'wl-fail': '<path fill="#ce5952" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="cut" d="M5 7.500h6V12H5z"/><path class="wire cut" d="M6.300 7.500V6a1.700 1.700 0 0 1 3.400 0v1.500"/><circle fill="#ce5952" cx="8" cy="9.800" r=".9"/>',
+  'wl-trend': '<path class="wire" d="M1.500 1v13.500H15"/><path class="wire" style="--ink:#41965f" d="M4 11l3-3.500 2.500 2L14 4"/><circle class="gold" cx="7" cy="7.500" r="1.200"/><circle class="gold" cx="14" cy="4" r="1.200"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.

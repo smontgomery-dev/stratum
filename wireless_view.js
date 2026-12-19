@@ -19,9 +19,11 @@ const wirelessInsight = (() => {
   const bytes = n => { if (!n) return '—'; const u=['B','KB','MB','GB','TB','PB']; const i=Math.min(u.length-1,Math.floor(Math.log(n)/Math.log(1024))); return (n/1024**i).toFixed(i?1:0)+' '+u[i] };
   const busyTone = n => n==null ? '' : n>=70 ? 'error' : n>=40 ? 'partial' : 'online';
 
-  function tile(label, value, hint, tone='') {
-    return `<article class="op-box"><small>${esc(label)}</small><b class="wl-big ${tone}">${esc(value)}</b><small>${esc(hint)}</small></article>`;
+  const art = name => name ? objectIcon(name).replace('class="object-icon','class="object-icon wl-art') : '';
+  function tile(label, value, hint, tone='', picture='') {
+    return `<article class="op-box wl-tile"><div><small>${esc(label)}</small><b class="wl-big ${tone}">${esc(value)}</b><small>${esc(hint)}</small></div>${art(picture)}</article>`;
   }
+  const heading = (picture, text) => `<h2 class="wl-h">${objectIcon(picture)}${esc(text)}</h2>`;
   function meter(n, tone=busyTone(n)) {
     return n==null ? '—' : `<span class="wl-meter ${tone}" title="${n}%"><i style="width:${Math.min(100,n)}%"></i></span><span class="wl-num">${n}%</span>`;
   }
@@ -97,28 +99,28 @@ const wirelessInsight = (() => {
     const tried = (c.auth_ok||0)+(c.auth_failed||0);
     const apRows = m.aps.map(a=>{
       const mine = m.radios.filter(r=>r.ap===a.id), worst = mine.filter(r=>r.utilization!=null).sort((x,y)=>y.utilization-x.utilization)[0];
-      return [`<b>${esc(a.name)}</b><br><small>${esc(a.controller)}</small>`, esc(a.model||'—'), esc(a.software||'—'), esc(span(a.booted)),
+      return [`<span class="wl-name">${objectIcon('aps')}<span><b>${esc(a.name)}</b><small>${esc(a.controller)}</small></span></span>`, esc(a.model||'—'), esc(a.software||'—'), esc(span(a.booted)),
         a.uplink_mbps==null ? '—' : `<span class="${a.uplink_mbps<1000?'partial':''}">${a.uplink_mbps>=1000?a.uplink_mbps/1000+' Gbps':a.uplink_mbps+' Mbps'}</span>${a.uplink_errors?`<br><small>${formatCount(a.uplink_errors)} errors</small>`:''}`,
         formatCount(sum(mine.map(r=>r.stations))), mine.map(r=>`${esc(r.band||'')} ch ${r.channel??'—'}`).join('<br>')||'—', worst ? meter(worst.utilization) : '—',
         esc([a.site_tag,a.rf_tag].filter((x,i,l)=>x&&l.indexOf(x)===i).join(' · ')||'—')];
     });
-    const wlanRows = m.wlans.map(w=>[`<b>${esc(ssidName(w))}</b>`, formatCount(w.connected), formatCount(w.signing_in), esc(bytes(w.bytes))]);
+    const wlanRows = m.wlans.map(w=>[`<span class="wl-name">${objectIcon('ssids')}<b>${esc(ssidName(w))}</b></span>`, formatCount(w.connected), formatCount(w.signing_in), esc(bytes(w.bytes))]);
     return `<div class="op-grid wl-tiles">
-      ${tile('Access points', formatCount(m.aps.length), `${up} of ${m.radios.length} radios up`, up<m.radios.length?'partial':'')}
-      ${tile('Clients', formatCount(clients), `2.4 GHz ${c.clients_24||0} · 5 GHz ${c.clients_5||0} · 6 GHz ${c.clients_6||0}`)}
-      ${tile('Channel busy', loads.length?Math.round(sum(loads)/loads.length)+'%':'—', busiest?`Busiest: ${busiest.ap_name} ${busiest.band||''} at ${busiest.utilization}%`:'No radio reported load', busyTone(busiest?.utilization))}
-      ${tile('Nearby networks', formatCount(m.rogueCounts.total??m.rogues.length), `${strong} strong enough to interfere`, strong>10?'partial':'')}
-      ${tile('Sign-in failures', m.history.length>1?formatCount(failed):'—', m.history.length>1?`in the last ${day}`:'Counted from the second report on', failed?'partial':'')}
-      ${tile('Sign-in success', tried?Math.round(100*(c.auth_ok||0)/tried)+'%':'—', `${formatCount(c.roams??null)} roams · ${formatCount(c.excluded??null)} excluded now`)}
+      ${tile('Access points', formatCount(m.aps.length), `${up} of ${m.radios.length} radios up`, up<m.radios.length?'partial':'', 'aps')}
+      ${tile('Clients', formatCount(clients), `2.4 GHz ${c.clients_24||0} · 5 GHz ${c.clients_5||0} · 6 GHz ${c.clients_6||0}`, '', 'clients')}
+      ${tile('Channel busy', loads.length?Math.round(sum(loads)/loads.length)+'%':'—', busiest?`Busiest: ${busiest.ap_name} ${busiest.band||''} at ${busiest.utilization}%`:'No radio reported load', busyTone(busiest?.utilization), 'wl-gauge')}
+      ${tile('Nearby networks', formatCount(m.rogueCounts.total??m.rogues.length), `${strong} strong enough to interfere`, strong>10?'partial':'', 'wl-air')}
+      ${tile('Sign-in failures', m.history.length>1?formatCount(failed):'—', m.history.length>1?`in the last ${day}`:'Counted from the second report on', failed?'partial':'', 'wl-fail')}
+      ${tile('Sign-in success', tried?Math.round(100*(c.auth_ok||0)/tried)+'%':'—', `${formatCount(c.roams??null)} roams · ${formatCount(c.excluded??null)} excluded now`, '', 'compliance')}
     </div>
     <div class="op-grid wl-trends">
-      <article class="op-box"><div class="op-row"><b>Clients</b><small>last ${esc(day||'day')}</small></div>${spark(m.history.map(p=>sum(p.clients)))}</article>
-      <article class="op-box"><div class="op-row"><b>Busiest channel</b><small>percent of airtime in use</small></div>${spark(m.history.map(p=>p.peak),'warn')}</article>
-      <article class="op-box"><div class="op-row"><b>Sign-in failures</b><small>per five minutes</small></div>${spark(steps(m.history,'auth_failed'),'bad')}</article>
+      <article class="op-box"><div class="op-row"><b>Clients</b><small>last ${esc(day||'day')}</small>${objectIcon('wl-trend')}</div>${spark(m.history.map(p=>sum(p.clients)))}</article>
+      <article class="op-box"><div class="op-row"><b>Busiest channel</b><small>percent of airtime in use</small>${objectIcon('wl-gauge')}</div>${spark(m.history.map(p=>p.peak),'warn')}</article>
+      <article class="op-box"><div class="op-row"><b>Sign-in failures</b><small>per five minutes</small>${objectIcon('wl-fail')}</div>${spark(steps(m.history,'auth_failed'),'bad')}</article>
     </div>
-    <h2>Access points</h2>${grid(['Access point','Model','Software','Up for','Uplink','Clients','Channels','Busiest radio','Tags'],apRows,'No access point has joined.')}
-    <h2>SSIDs in use</h2>${grid(['SSID','Connected','Signing in','Data since controller start'],wlanRows,'The controller did not report per-SSID use.')}
-    <h2>Latest events</h2>${eventList(m.events.slice(0,6))}
+    ${heading('aps','Access points')}${grid(['Access point','Model','Software','Up for','Uplink','Clients','Channels','Busiest radio','Tags'],apRows,'No access point has joined.')}
+    ${heading('ssids','SSIDs in use')}${grid(['SSID','Connected','Signing in','Data since controller start'],wlanRows,'The controller did not report per-SSID use.')}
+    ${heading('wl-events','Latest events')}${eventList(m.events.slice(0,6))}
     ${m.events.length>6?'<p><button data-go="wl-events">All events and sign-ins</button></p>':''}`;
   }
 

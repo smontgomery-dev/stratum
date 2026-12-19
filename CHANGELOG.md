@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.47 · 2026-12-19 · `1d1ac41e942f`
+
+### Features and improvements
+
+- The Wireless overview shows a picture on each summary card, trend card, section heading, access point and SSID row, following the layout sam sent.
+
 ## 2026.12.19.46 · 2026-12-19 · `4e76dfad85bf`
 
 ### Features and improvements
