@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060 and 063 (063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · The terminal opens without a key step
+
+- Branch `claude/project-thread-1x687q` · base `a1e8004` · tip is the commit adding this entry. Local and on the dev server only.
+- Fix — The switch terminal no longer stops at "Read SSH key". When Configure-mode console is off, a platform administrator gets one Turn on configure mode button in the terminal and the console opens right after.
+- Fix — Apply to switch now works on a switch whose console was set up as read-only: it moves to configure access by itself and keeps the pinned SSH key.
+- How — `switch.js openConsole`: `lacking()`, the off branch posts `settings/device-writes` `{enabled:true,name:"console"}` (platform administrators only, as before), `console-setup/auto` is called with `{configure:true}` when a plan needs it or nothing usable is saved; `setup()` reads the key by itself and is reached only through a link. `api.console_auto` takes `ConsoleAuto.configure` and updates an Observe row to Configure with the monitoring login.
+- API and data — `POST /devices/{uid}/console-setup/auto` accepts `{"configure": true}`. The setting stays off by default.
+- Migrations — none.
+- Checks — pytest test_console_setup, test_console_relay; node --check. Not clicked through in a signed-in browser.
+
 ## 2026-12-19 · Claude · Merge: Cisco Meraki, firewall routing and interface bandwidth
 
 - Branch `claude/project-thread-1x687q` · merge of `1e366a2` and `a5d0ada` (cloud threads) into the dev-server line.

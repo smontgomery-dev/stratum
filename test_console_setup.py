@@ -233,6 +233,19 @@ def test_configure_console_follows_device_writes(client, switch_key, monkeypatch
         == 403
     )
 
+    # With the setting on, applying a plan moves saved Observe access to Configure
+    # without a key step: the pinned key stays and the monitoring login is used.
+    console_writes(client, True)
+    assert client.post(auto.request.url.path, json={}).json() == {"access": "observe"}
+    moved = client.post(auto.request.url.path, json={"configure": True})
+    assert moved.json() == {"access": "configure"}
+    assert client.get(f"/devices/{uid}/access").json()["access"] == "configure"
+    assert "console access set configure" in client.get("/audit").text
+    console_writes(client, False)
+    assert (
+        client.post(auto.request.url.path, json={"configure": True}).status_code == 409
+    )
+
     # A configure grant saved while it was on stops when it is turned off.
     console_writes(client, True)
     assert client.post(

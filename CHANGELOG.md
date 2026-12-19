@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.70 · 2026-12-19 · `2a642bae2461`
+
+### Bug fixes
+
+- The switch terminal no longer stops at "Read SSH key". When Configure-mode console is off, a platform administrator gets one Turn on configure mode button in the terminal and the console opens right after.
+- Apply to switch now works on a switch whose console was set up as read-only: it moves to configure access by itself and keeps the pinned SSH key.
+
 ## 2026.12.19.69 · 2026-12-19 · `97edf4c09399`
 
 ### Features and improvements

@@ -1413,8 +1413,13 @@ async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
     return {"access": data.access}
 
 
+class ConsoleAuto(BaseModel):
+    # Applying a reviewed plan needs configure access: switch saved Observe access over.
+    configure: bool = False
+
+
 @app.post("/devices/{uid}/console-setup/auto")
-async def console_auto(uid: str, user: ScopedUser):
+async def console_auto(uid: str, user: ScopedUser, data: ConsoleAuto | None = None):
     """Turn the console on with no questions when an administrator first opens it.
 
     The key the switch presents now is trusted (first use) and pinned, so a later
@@ -1433,6 +1438,21 @@ async def console_auto(uid: str, user: ScopedUser):
         existing = run(
             c, "SELECT access FROM console_access WHERE device=:i", i=uid
         ).first()
+    if existing and existing[0] != "configure" and data and data.configure:
+        if found["platform"] == "unifi-device":
+            raise HTTPException(422, "Enter the device's SSH login.")
+        # The pinned key stays; the login becomes the monitoring login in configure mode.
+        with engine.begin() as c:
+            run(
+                c,
+                """UPDATE console_access SET access='configure',secret=NULL,actor=:actor,stamp=:t
+                WHERE device=:i""",
+                i=uid,
+                actor=user["name"],
+                t=now(),
+            )
+            audit(c, user, "console access set configure", uid, found["site"])
+        return {"access": "configure"}
     if existing:
         return {"access": existing[0]}
     if found["platform"] == "unifi-device":

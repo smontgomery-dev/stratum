@@ -606,13 +606,14 @@ async function openConsole(d,plan=[],apply=false) {
   const setup=info=>{
     const box=$('terminal-setup'),e=escapeText;
     box.hidden=false;
-    box.innerHTML='<p>Turn on the console for this switch. Stratum reads its SSH key first, without logging in.</p>'+
-      '<button type="button" class="primary" id="console-key">Read SSH key</button>';
+    // The key is read straight away: there is no separate step to ask for it.
+    box.innerHTML='<p id="console-reading">Reading the switch\'s SSH key…</p><button type="button" id="console-key" hidden>Try again</button>';
     $('console-key').onclick=async()=>{
+      $('console-key').hidden=true;
       $('console-key').disabled=true;
       let key;
       try { key=await api(endpoint+'/console-setup/key',{}) }
-      catch(error) { $('console-key').disabled=false; return note(error.message) }
+      catch(error) { if (finished) return; $('console-key').disabled=false; $('console-key').hidden=false; $('console-reading').textContent='The SSH key could not be read.'; return note(error.message) }
       if (finished) return;
       // Configure follows Settings › Device writes; Observe needs its own read-only login.
       const configure=info.configure_allowed!==false, monitoring=info.monitoring_login&&configure;
@@ -642,6 +643,14 @@ async function openConsole(d,plan=[],apply=false) {
         catch(error) { note(error.message); form.querySelector('button.primary').disabled=false }
       };
     };
+    $('console-key').onclick();
+  };
+  // One link to the hand setup (another login, a changed key), never the first thing shown.
+  const byHand=(info,label)=>{
+    const box=$('terminal-setup');
+    box.hidden=false;
+    box.insertAdjacentHTML('beforeend','<button type="button" class="link" id="console-change">'+label+'</button>');
+    $('console-change').onclick=()=>setup(info);
   };
   let result;
   try {
@@ -655,22 +664,48 @@ async function openConsole(d,plan=[],apply=false) {
     return;
   }
   let refused='';
-  if (!access && !result.setup && result.monitoring_login) {
-    // No questions: the server pins the key the switch presents now and uses the monitoring login.
+  const lacking=()=>!access || (plan.length>0 && access!=='configure');
+  if (lacking() && !result.setup && result.configure_allowed===false) {
+    // Configure mode is a device write that is off: one click for a platform administrator.
+    state('Configure mode is off');
+    const box=$('terminal-setup');
+    box.hidden=false;
+    const why=plan.length?'Applying this plan needs the console in configure mode.':'The console needs configure mode to open with the monitoring login.';
+    if (platformAdmin) {
+      note(why+' It is off under Settings › Device writes.');
+      box.innerHTML='<p>Turning it on lets administrators open a configure-mode console on their switches. Stratum cannot limit what is typed there.</p><button type="button" class="primary" id="console-enable">Turn on configure mode</button> ';
+      $('console-enable').onclick=async()=>{
+        $('console-enable').disabled=true;
+        try { await api('settings/device-writes',{enabled:true,name:'console'}); dispose(); openConsole(d,plan) }
+        catch(error) { note(error.message); if ($('console-enable')) $('console-enable').disabled=false }
+      };
+    } else {
+      note(why+' A platform administrator can turn it on under Settings › Device writes › Configure-mode console.');
+      box.replaceChildren();
+    }
+    if (!plan.length) byHand(result,'Use a read-only login instead');
+    term.writeln('No session opened.');
+    reveal([]);
+    return;
+  }
+  if (lacking() && !result.setup && result.monitoring_login) {
+    // No questions: the server pins the key the switch presents now (or keeps the one
+    // already pinned) and uses the monitoring login.
     state('Turning on console…');
     try {
-      await api(endpoint+'/console-setup/auto',{});
+      await api(endpoint+'/console-setup/auto',{configure:plan.length>0 || !access});
       result=await api(endpoint+'/access');
       access=result?.access;
     } catch(error) { refused=error.message }
     if (finished) return;
   }
-  if (!access || (plan.length && access!=='configure')) {
+  if (lacking()) {
     state('Not set up');
     if (result.setup) note(result.setup);
     else {
-      note(plan.length && access ? 'Console access is read-only. Set it up again with Configure to use this plan.' : result.blocked || refused);
-      setup(result);
+      note(result.blocked || refused || (plan.length && access ? 'This console login is read-only, so it cannot apply the plan.' : 'The console could not be turned on automatically.'));
+      $('terminal-setup').replaceChildren();
+      byHand(result,'Set up the SSH login by hand');
     }
     term.writeln('No session opened.');
     reveal([]);
