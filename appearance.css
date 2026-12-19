@@ -420,6 +420,20 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 /* Organization and site selectors carry the supplied building and map-pin art. */
 #scope-bar .illustrated {width:26px;height:26px}
 header #scope-bar .illustrated {width:22px;height:22px}
+
+/* The switcher leads the sidebar, under the logo, as in Meraki: an accent card that stands apart from the menu. */
+#sidebar #scope-bar {
+  margin:12px 0 6px;background:var(--tint);border:1px solid var(--accent-line);
+  border-left:3px solid var(--accent);border-radius:10px;overflow:hidden
+}
+#sidebar #scope-bar button {padding:10px 11px 10px 13px;border-radius:0}
+#sidebar #scope-bar button+button {border-top:1px solid var(--accent-line)}
+#sidebar #scope-bar span {text-transform:uppercase;letter-spacing:.07em;font-size:10px;font-weight:650;color:var(--muted)}
+#sidebar #scope-bar b {text-transform:none;letter-spacing:-.2px;font-size:13.5px;margin-top:3px}
+#sidebar #scope-bar button:hover b,#sidebar #scope-bar button[aria-expanded=true] b {color:var(--accent)}
+#sidebar #scope-bar svg:last-child {color:var(--accent)}
+.compact #sidebar #scope-bar {margin:10px 0 4px;border-left-width:1px}
+.compact #sidebar #scope-bar button {padding:7px 0}
 header .site .illustrated {width:22px;height:22px}
 .scope-tabs .illustrated {width:20px;height:20px}
 @media(max-width:740px) {header .site .illustrated:first-child {display:none}}
