@@ -34,6 +34,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Self-signed switch certificates — `claude/switch-cert-pin` pins a switch's HTTPS certificate by SHA-256 fingerprint (device page **Trust this certificate**, or Test connection). Sam's Catalyst `mtx-coreswitch-01` needs it merged into `codex/one-command`, an upgrade, then one click. Design and limits: [administration.md](../administration.md#switches-with-a-self-signed-certificate) and the top CHANGELOG-AGENTS entry. Open: a browser check of both trust screens.
+
 Connector downloads — **Sites → Download connector** ships the 0.4.0 MSI from [build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) and builds the ZIP from the running release. For a Windows runtime update, rebuild with `windows-connector.yml`, verify both jobs and artifact digest, then replace the root MSI and update its SHA-256 in `test_connectors.py` and `docs/windows-connector.md`. Keep the ZIP guide list and `.dockerignore` in sync. Code signing remains open.
 
 Installer handoff — [ad473a1 passed all 14 jobs](https://github.com/smontgomery-dev/stratum/actions/runs/50411813790). For PR #4, tests/ubuntu_lab.sh now installs the parent, upgrades to the tip and checks opt-in external access before and after reboot, then loopback restoration. Use the [upgrade command](../install.md#update-an-installed-lab-and-allow-remote-access). Keep the README and install guide commands in sync.

@@ -1116,6 +1116,22 @@ function showPorts(list,history,saved,requested,model,wired) {
   if (saved.focus) search.focus({preventScroll:true});
 }
 
+// A switch with a self-signed HTTPS certificate: compare its fingerprint, then pin it.
+function trustBox(d) {
+  const v = d.latest, port = {junos:3443,aos8:4343}[d.platform];
+  const pin = v.fingerprint.match(/../g).join(':').toUpperCase();
+  return `<div class="trust-certificate"><p>${escapeText(v.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${escapeText(pin)}</code>
+    <p>To compare, open https://${escapeText(d.address)}${port?':'+port:''} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
+    ${admin ? `<button type="button" class="primary" data-trust="${escapeText(v.fingerprint)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
+}
+$('device-report').addEventListener('click', async event => {
+  const button = event.target.closest('button[data-trust]');
+  if (!button) return;
+  button.disabled = true;
+  try { await api('devices/'+($('poll').dataset.target||selected)+'/certificate',{fingerprint:button.dataset.trust}); await sync() }
+  catch (e) {message('detail-error',e.message);button.disabled=false}
+});
+
 let faceSize;
 function switchReport(d,history) {
   const v = d.latest;
@@ -1130,20 +1146,27 @@ function switchReport(d,history) {
     </div>
     ${switchFace.render(d)}
     <div id="port-info" aria-live="polite">Select a port to see discovered devices and link history.</div></div>
-    ` : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
+    ` : v.status==='error' && v.fingerprint ? trustBox(d) : '<p>'+escapeText(v.reason || 'No interface data reported.')+'</p>';
   const log = history.length ? table(['Time','Result','Connected / reported','Diagnostic'],history.map(h=>[
     date(h.stamp),badge(h.status),h.ports ? h.ports.filter(connected).length+' / '+h.ports.length : '—',escapeText(h.reason)
   ])) : '<p>Waiting for the first poll.</p>';
   return [(list?.length?'':'<h3>Interfaces</h3>')+board,
     (list?.length?'<div id="port-list"></div>':'')+'<h3>Recent polls</h3>'+log];
 }
+function controllerLog(history) {
+  return history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
+    date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
+  ])) : '<p>Waiting for the first poll.</p>';
+}
 function controllerReport(d,history,networks) {
+  const log = controllerLog(history);
   const config=currentUser.monitor_only?'':'<h3>Configured SSIDs</h3>'+(networks?.length?
     table(['SSID','State','Profile','Controller site'],networks.map(r=>['<strong class="ssid-name">'+escapeText(r.ssid)+'</strong>',wlanBadge(r),escapeText(r.profile),escapeText(r.site||d.site)])):
     '<p>'+(networks?'No SSIDs configured.':'SSID configuration unavailable.')+'</p>');
   const v = d.latest;
   const aps = v.access_points?.slice().sort((a,b)=>Number(a.joined===true)-Number(b.joined===true));
   const note = status(d)==='stale' ? 'Last reported values. The next poll is overdue.' : v.reason;
+  if (v.status==='error' && v.fingerprint && !v.unifi) return trustBox(d)+'<h3>Recent polls</h3>'+log;
   const summary = `<div class="radio-summary">
     <div>Joined APs<strong>${formatCount(v.joined_aps)}</strong></div>
     <div>Clients<strong>${formatCount(v.clients)}</strong></div>
@@ -1151,9 +1174,7 @@ function controllerReport(d,history,networks) {
   const list = aps?.length ? table(['Access point','Address','Join status'],
     aps.map(p=>[apLink(d,p),escapeText(p.address),apBadge(p)]))
     : '<p>'+(!v.stamp ? 'APs will appear after the controller reports.' : aps ? 'No AP join records reported.' : 'AP join records unavailable.')+'</p>';
-  const log = history.length ? table(['Time','Result','Joined APs','Clients','Diagnostic'],history.map(h=>[
-    date(h.stamp),badge(h.status),formatCount(h.joined_aps),formatCount(h.clients),escapeText(h.reason)
-  ])) : '<p>Waiting for the first poll.</p>';
+
   if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
   return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (d.platform==='aos8'?config:summary + config +

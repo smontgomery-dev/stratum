@@ -130,10 +130,48 @@ def ssh_algorithms() -> dict:
 
 
 def ssh_connect(*args, **kwargs):
-    """asyncssh.connect with the algorithm policy above."""
+    """asyncssh.connect with the algorithm policy above. A certificate pin stays local."""
     import asyncssh
 
+    if "username" in kwargs:
+        kwargs["username"] = account(kwargs["username"])[0]
     return asyncssh.connect(*args, **ssh_algorithms(), **kwargs)
+
+
+# A switch whose HTTPS certificate no CA bundle verifies, such as the self-signed
+# certificate every Catalyst ships with, is trusted by its SHA-256 fingerprint. The
+# administrator confirms the fingerprint once and it is stored after the login as
+# ``<login>;pin=<sha256>``, the form UniFi already uses. The stored account travels
+# unchanged to site connectors. Only the login reaches the device; the pin selects
+# the pinned transport below (see "Certificate pinning").
+ACCOUNT_PIN = re.compile(r";pin=([0-9a-f]{64})$")
+# HTTPS platforms that accept a pin. Classic IOS uses SSH; UniFi keeps its own
+# site;pin=;port= field.
+PINNABLE = frozenset(
+    ("nxos", "eos", "iosxe", "sonic", "junos", "os10", "aoscx", "aoss", "c9800", "aos8")
+)
+PORTS = {"junos": 3443, "aos8": 4343, "ios": 22}
+
+
+def account(username):
+    """The device login and the confirmed certificate pin, or None."""
+    text = str(username or "")
+    found = ACCOUNT_PIN.search(text)
+    return (text[: found.start()], found.group(1)) if found else (text, None)
+
+
+def with_pin(username, pin):
+    """The stored account with a newly confirmed pin in place of any earlier one."""
+    return f"{account(username)[0]};pin={pin}"
+
+
+def device_trust(transport, pin):
+    """The transport and TLS settings for one device connection."""
+    if pin and transport is None:
+        return pinned_transport(pin), pin_context()
+    return transport, ssl.create_default_context(
+        cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
+    )
 
 
 class HttpsMonitor:
@@ -146,15 +184,15 @@ class HttpsMonitor:
     def client(self, address, username, password):
         if not permitted(address):
             raise PermissionError()
+        login, pin = account(username)
+        transport, verify = device_trust(self.transport, pin)
         return httpx.AsyncClient(
             base_url=f"https://{address}",
-            verify=ssl.create_default_context(
-                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
-            ),
-            auth=(username, password),
+            verify=verify,
+            auth=(login, password),
             trust_env=False,
             timeout=8,
-            transport=self.transport,
+            transport=transport,
         )
 
 
@@ -808,14 +846,14 @@ class ArubaMobility(HttpsMonitor):
     async def collect(self, address: str, username: str, password: str) -> dict:
         if not permitted(address):
             raise PermissionError()
+        username, pin = account(username)
+        transport, verify = device_trust(self.transport, pin)
         async with httpx.AsyncClient(
             base_url=f"https://{address}:4343/v1/",
-            verify=ssl.create_default_context(
-                cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
-            ),
+            verify=verify,
             trust_env=False,
             timeout=6,
-            transport=self.transport,
+            transport=transport,
         ) as client:
             login = await client.post(
                 "api/login", data={"username": username, "password": password}
@@ -1434,7 +1472,7 @@ class ArubaSession(StructuredMonitor):
     async def client(self, address, username, password):
         async with super().client(address, username, password) as session:
             session.auth = None
-            await self.login(session, username, password)
+            await self.login(session, account(username)[0], password)
             try:
                 yield session
             finally:
@@ -2034,7 +2072,18 @@ class ConnectionMonitor(HttpsMonitor):
             return failure(
                 "Address outside the collector's permitted management networks."
             )
-        except (httpx.RequestError, OSError):
+        except (httpx.RequestError, OSError) as exc:
+            problem = await certificate_problem(self.platform, address, exc)
+            if problem.get("fingerprint"):
+                # The handshake failed, so the password was never sent.
+                reason = (
+                    "The switch certificate changed. Compare the new fingerprint before Stratum sends the password."
+                    if problem["reason"] == CHANGED
+                    else "The switch uses a certificate Stratum cannot verify, such as a self-signed one. Compare its fingerprint before Stratum sends the password."
+                )
+                return {**empty, **problem, "reason": reason}
+            if problem["reason"].startswith("Connection refused"):
+                return failure(problem["reason"])
             return failure(
                 "Connection failed. Check reachability and the collector's trust settings."
             )
@@ -2706,10 +2755,15 @@ def pin_display(pin):
 
 
 def pin_context():
-    """No chain or hostname checks: the pin replaces both."""
+    """No chain or hostname checks: the pin replaces both.
+
+    Security level 1 also accepts the 1024-bit RSA keys of older built-in switch
+    certificates. The pin compares the exact certificate, so the key cannot be swapped.
+    """
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
+    ctx.set_ciphers("DEFAULT:@SECLEVEL=1")
     return ctx
 
 
@@ -2853,6 +2907,49 @@ def untrusted(exc):
         if seen is None:
             break
     return "certificate verify failed" in str(exc).lower()
+
+
+def _refused(exc):
+    seen = exc
+    for _ in range(6):
+        if isinstance(seen, ConnectionRefusedError):
+            return True
+        seen = seen.__cause__ or seen.__context__
+        if seen is None:
+            return False
+    return False
+
+
+UNTRUSTED = "Certificate not trusted. Compare its SHA-256 fingerprint and trust it on the device page."
+CHANGED = "Certificate changed since it was trusted. Compare the new fingerprint and trust it again."
+
+
+async def certificate_problem(platform, address, exc):
+    """Why an HTTPS connection failed, in fixed text.
+
+    An untrusted or changed certificate is read once more, without sending
+    anything, so the administrator can compare and confirm its fingerprint.
+    """
+    port = PORTS.get(platform, 443)
+    changed = isinstance(exc, PinMismatch)
+    if platform in PINNABLE and (changed or untrusted(exc)):
+        try:
+            found = await certificate_fingerprint(address, port)
+        except (OSError, TimeoutError, ssl.SSLError):
+            found = None
+        return {
+            "status": "error",
+            "reason": CHANGED if changed else UNTRUSTED,
+            "fingerprint": found,
+        }
+    if _refused(exc):
+        return {
+            "status": "error",
+            "reason": f"Connection refused on port {port}. Check that "
+            + ("SSH is" if port == 22 else "HTTPS and the device API are")
+            + " enabled.",
+        }
+    return {"status": "error", "reason": "Connection or TLS failure"}
 
 
 class UniFi:
@@ -3679,8 +3776,8 @@ async def observe(
         result = {"status": "error", "reason": f"HTTP {e.response.status_code}"}
     except (TimeoutError, httpx.TimeoutException):
         result = {"status": "error", "reason": "Timeout"}
-    except httpx.RequestError:
-        result = {"status": "error", "reason": "Connection or TLS failure"}
+    except (httpx.RequestError, PinMismatch) as e:
+        result = await certificate_problem(platform, address, e)
     except PermissionError:
         result = {"status": "error", "reason": "Outside permitted ranges"}
     except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples

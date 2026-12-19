@@ -1265,6 +1265,50 @@ def enroll(data: Device, user: ScopedUser):
     return {"id": uid}
 
 
+class CertificateTrust(BaseModel):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@app.post("/devices/{uid}/certificate")
+def trust_certificate(uid: str, data: CertificateTrust, user: ScopedUser):
+    """Pin the self-signed certificate the latest poll reported, then poll again."""
+    access.require_admin(user)
+    with engine.begin() as c:
+        row = (
+            run(
+                c,
+                """SELECT site,platform,secret,latest FROM devices WHERE id=:i
+                AND parent IS NULL AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+        if not row:
+            raise HTTPException(404, "Device not found")
+        if row["platform"] not in drivers.PINNABLE:
+            raise HTTPException(422, "This platform does not use certificate pins")
+        if json.loads(row["latest"] or "{}").get("fingerprint") != data.fingerprint:
+            raise HTTPException(
+                409,
+                "The device now reports a different certificate. Poll again and compare.",
+            )
+        username, password = json.loads(vault().decrypt(row["secret"].encode()))
+        secret = (
+            vault()
+            .encrypt(
+                json.dumps(
+                    [drivers.with_pin(username, data.fingerprint), password]
+                ).encode()
+            )
+            .decode()
+        )
+        run(c, "UPDATE devices SET secret=:k,due=0 WHERE id=:i", k=secret, i=uid)
+        audit(c, user, "trust certificate", uid, row["site"])
+    return {"fingerprint": data.fingerprint}
+
+
 @app.post("/devices/{uid}/refresh")
 def refresh(uid: str, user: ScopedUser):
     access.require_admin(user)

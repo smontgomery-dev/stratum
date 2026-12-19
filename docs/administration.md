@@ -107,6 +107,15 @@ All hardware and firmware combinations require lab validation. The platform sele
 
 HTTPS profiles use port 443. Ensure the management IP is in the certificate subject alternative names. For private PKI in Compose, mount the PEM bundle by placing it at trust/devices.pem and setting DEVICE_CA=/trust/devices.pem in .env. For classic IOS, provide a verified OpenSSH known_hosts file in trust/known_hosts. Validate keys independently before granting trust. For other deployments, mount read-only files and set DEVICE_CA and DEVICE_KNOWN_HOSTS to the worker paths. The older NX_CA setting remains the fallback CA bundle. Never commit trust files.
 
+### Switches with a self-signed certificate
+
+Most switches ship with a self-signed HTTPS certificate (on Catalyst IOS XE it is the built-in `TP-self-signed-…` certificate), and it rarely names the management IP, so no `DEVICE_CA` bundle can verify it. Stratum then stops before sending anything: the poll shows **Certificate not trusted** with the certificate's SHA-256 fingerprint, and Test connection shows the same before the password is sent.
+
+1. Open `https://<management IP>` (port 3443 for Junos, 4343 for Aruba Mobility) in a browser on the same network, view the certificate and compare its SHA-256 fingerprint with the one Stratum shows.
+2. Choose **Trust this certificate and poll again** on the device page, or **Trust this certificate and test again** while adding the switch. Administrators only; each trust is audited as `trust certificate`.
+
+Every later connection compares the presented certificate with that pin right after the TLS handshake, before the password is written, and refuses a different one (**Certificate changed since it was trusted**). Regenerating the switch certificate, or replacing the switch, needs one more confirmation. The pin is stored with the encrypted account as `<login>;pin=<sha256>`, travels unchanged to site connectors, and never reaches the device: HTTPS and SSH logins use the login alone. A certificate that `DEVICE_CA` already verifies needs no pin. Classic IOS (SSH) uses `known_hosts` instead. **Connection refused on port 443** means HTTPS or the API is off on the switch (on IOS XE: `ip http secure-server` and `restconf`).
+
 Use a dedicated least-privilege device account. Restrict worker egress to the correct management networks. Sample counts cover reported interfaces, including logical interfaces when returned by a vendor. The UI displays unavailable data and partial polls separately from successful polls. No profile sends configuration changes.
 
 ## Wired clients and site links

@@ -24,12 +24,12 @@ class Identity(Record):
     hostname: str | None = None
     serial: str | None = None
     release: str | None = None
+    # The certificate an untrusted HTTPS device presented, to confirm and pin.
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class Check(Identity):
     """A connection test result. UniFi adds the console certificate fingerprint."""
-
-    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class SecureAddress(Record):
