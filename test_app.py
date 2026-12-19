@@ -213,6 +213,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./recommendations.js",
         "./cves.js",
         "./suspicious.js",
+        "./wireless_view.js",
         "./offboard.js",
         "./vendor/xterm.js",
         "./vendor/addon-fit.js",
