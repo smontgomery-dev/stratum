@@ -504,6 +504,31 @@ def xe_case(release, *, psecure, lldp_mac, arp_key, tables=True, expect=None):
             }
         },
     }
+    # switchport-config/switchport per CiscoDevNet terraform-provider-iosxe interface_switchport.
+    responses["Cisco-IOS-XE-native:native/interface"] = {
+        "Cisco-IOS-XE-native:interface": {
+            "GigabitEthernet": [
+                {
+                    "name": "1/0/1",
+                    "switchport-config": {
+                        "switchport": {
+                            "Cisco-IOS-XE-switch:mode": {"access": {}},
+                            "Cisco-IOS-XE-switch:access": {"vlan": {"vlan": 10}},
+                        }
+                    },
+                },
+                {"name": "1/0/2"},
+            ],
+            "TenGigabitEthernet": [
+                {
+                    "name": "1/1/1",
+                    "switchport-config": {
+                        "switchport": {"Cisco-IOS-XE-switch:mode": {"trunk": {}}}
+                    },
+                }
+            ],
+        }
+    }
     if psecure_body:
         responses["Cisco-IOS-XE-psecure-oper:psecure-oper-data"] = {
             "Cisco-IOS-XE-psecure-oper:psecure-oper-data": psecure_body
@@ -518,6 +543,12 @@ def xe_case(release, *, psecure, lldp_mac, arp_key, tables=True, expect=None):
         "learned": 1 if tables else None,
         "host_ip": tables,
         "secure": (1 if psecure else None) if tables else None,
+        "switchports": {
+            "GigabitEthernet1/0/1": "10",
+            "TenGigabitEthernet1/1/1": "trunk",
+        }
+        if tables
+        else {},
         "routing": tables,
         "config": tables,
         "status": "online",
@@ -1157,6 +1188,10 @@ def check_sample(case, result):
             assert expect.get("ip", HOST_IP) in {r["ip"] for r in result["_learned"]}, (
                 result["_learned"]
             )
+    if "switchports" in expect:
+        assert {
+            p["port"]: p["vlan"] for p in result["ports"] if p.get("vlan")
+        } == expect["switchports"]
     if "secure" in expect:
         secure = result.get("_secure")
         assert (len(secure) if secure is not None else None) == expect["secure"]

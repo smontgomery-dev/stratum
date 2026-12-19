@@ -1,88 +1,105 @@
 const stratumReleases = [
   {
-    "version": "2026.12.19.21",
+    "version": "2026.12.19.22",
     "date": "2026-12-19",
-    "id": "c32dd0b00f47",
+    "id": "4c4462cdb7e3",
     "features": [
       "Save to startup works for switches at connector sites, and a platform administrator turns it on in Settings › Device writes."
     ],
     "fixes": []
   },
   {
-    "version": "2026.12.19.20",
+    "version": "2026.12.19.21",
     "date": "2026-12-19",
-    "id": "6756f4e22e93",
+    "id": "5e662d167dca",
     "features": [
-      "Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.",
-      "Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit."
+      "The Dashboard tab is now called Network-wide."
     ],
     "fixes": []
   },
   {
+    "version": "2026.12.19.20",
+    "date": "2026-12-19",
+    "id": "4bc2c7446ef2",
+    "features": [],
+    "fixes": [
+      "The site-wide VLAN wizard now finds the trunk ports on Catalyst IOS XE switches and, on switches Stratum does not configure directly, shows the exact lines to paste."
+    ]
+  },
+  {
     "version": "2026.12.19.19",
     "date": "2026-12-19",
-    "id": "dfff089f68d6",
+    "id": "6b3f7949b6ae",
     "features": [
-      "Maintenance update · Console, Service, Documentation"
+      "Switch pages have a Save to startup button that copies the running configuration to the startup configuration on Cisco, Arista and HPE Aruba switches, once an administrator turns it on."
     ],
     "fixes": []
   },
   {
     "version": "2026.12.19.18",
     "date": "2026-12-19",
-    "id": "7f76462be71a",
+    "id": "eb349bfd852c",
     "features": [
-      "Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.",
-      "Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit."
+      "Maintenance update · Console, Service, Documentation"
     ],
     "fixes": []
   },
   {
     "version": "2026.12.19.17",
     "date": "2026-12-19",
-    "id": "506c12cafa1e",
+    "id": "4e7b19166e92",
     "features": [
-      "Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.",
-      "Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit."
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
     ],
-    "fixes": []
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses."
+    ]
   },
   {
     "version": "2026.12.19.16",
     "date": "2026-12-19",
-    "id": "91403482290a",
-    "features": [],
+    "id": "62e7b848c140",
+    "features": [
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
+    ],
     "fixes": [
-      "The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2."
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.",
+      "Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet."
     ]
   },
   {
     "version": "2026.12.19.15",
     "date": "2026-12-19",
-    "id": "9531b1ad8017",
-    "features": [],
+    "id": "f1661513a976",
+    "features": [
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
+    ],
     "fixes": [
-      "`routing.profile(\"iosxe\", …)` capped at 17.18, so 26.x had no read profile: the worker sent no routing commands, `GET /devices/{uid}/routing` returned `supported: false` and connector results with routing tables were rejected. The gate now also matches 26.1 and 26.2, the same widening PR 14 makes to `drivers.XE_TABLES` (MAC tables, backups). Same fixed SSH exec commands; Cisco did not change the `show ip route` / neighbor table output after 17.18 that these parsers read.",
-      "The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2."
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.",
+      "Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet."
     ]
   },
   {
     "version": "2026.12.19.14",
     "date": "2026-12-19",
-    "id": "4b0f5c415360",
+    "id": "1f91ca2cc15f",
     "features": [
-      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
     ],
-    "fixes": []
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses."
+    ]
   },
   {
     "version": "2026.12.19.13",
     "date": "2026-12-19",
-    "id": "71d49fd5816e",
+    "id": "01d7366c7191",
     "features": [
-      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
     ],
-    "fixes": []
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses."
+    ]
   },
   {
     "version": "2026.12.19.12",

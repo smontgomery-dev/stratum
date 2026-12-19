@@ -237,19 +237,23 @@ def port_security_lines(platform, port, action, mac, source="static", voice=Fals
     return [name, " " + line]
 
 
+def interface_name(name):
+    """A physical or port-channel interface that wizard lines may configure."""
+    return bool(
+        re.fullmatch(
+            r"(?:Eth(?:ernet)?|Gi(?:gabitEthernet)?|Te(?:nGigabitEthernet)?|Twe(?:ntyFiveGigE)?|Tw(?:oGigabitEthernet)?|Fi(?:veGigabitEthernet)?|Fo(?:rtyGigabitEthernet)?|Hu(?:ndredGigE)?|Po(?:rt-channel)?)[0-9]+(?:/[0-9]+){0,3}",
+            str(name),
+            re.IGNORECASE,
+        )
+    )
+
+
 def compile_lines(k, platform, f, ports, p):
     nx = platform == "nxos"
     lines = []
 
     def one(name):
-        require(
-            re.fullmatch(
-                r"(?:Eth(?:ernet)?|Gi(?:gabitEthernet)?|Te(?:nGigabitEthernet)?|Twe(?:ntyFiveGigE)?|Fo(?:rtyGigabitEthernet)?|Hu(?:ndredGigE)?|Po(?:rt-channel)?)[0-9]+(?:/[0-9]+){0,3}",
-                name,
-                re.IGNORECASE,
-            ),
-            "Unrecognized interface name.",
-        )
+        require(interface_name(name), "Unrecognized interface name.")
         return "interface " + name
 
     if k in ("port_vlan", "port_vxlan"):

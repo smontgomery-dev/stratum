@@ -44,6 +44,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 Port security MACs — `claude/port-security-macs` (open PR). After merge and upgrade, Sam's C9200 on 26.2 should show its MAC table and secure MACs on the next poll. ChangeGuard is not qualified on C9200 or 26.x, so MAC changes there are lines to paste; qualifying it needs a lab switch (archive rollback timer and `configure confirm`).
 
+Site-wide VLAN — `claude/site-vlan-wizard`: Catalyst IOS XE now reports trunks (switchport mode from RESTCONF native config) and the wizard gives paste-ready lines on switches ChangeGuard does not drive. Open: confirm on Sam's C9200 26.2 after the connector updates; qualify ChangeGuard on C9200/26.x.
+
 Site clients — `claude/site-clients` adds **Network → Clients** (docs/administration.md#clients-at-a-site). Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
 
 Site VLANs — `claude/site-vlans` adds **Network → VLANs** (docs/administration.md#vlans-at-a-site): VLANs at a site with gateway subnets from routing snapshots and /24s from client IPs. Browser-only (`vlans.js`). Open: check on Sam's lab; a controller-reported client VLAN (C9800 / UniFi) would remove the "VLAN not reported" group.
