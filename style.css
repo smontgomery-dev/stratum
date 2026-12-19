@@ -436,6 +436,8 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 .connector-path span:nth-child(2) svg {color:var(--green);width:14px}
 .connector-path span:nth-child(2)::before,.connector-path span:nth-child(2)::after {content:"";flex:1;height:1px;background:var(--stroke)}
 #connector-help {line-height:1.65;margin:13px 0 17px}
+#install-host-label {display:grid;gap:6px;margin:10px 0 0;font-size:12px}
+#show-manual {background:none;border:0;padding:6px 0 0;color:var(--secondary);font-size:12px;text-decoration:underline;cursor:pointer}
 #connector-setup {border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 17px;background:var(--base)}
 #connector-setup ol {list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
 #connector-setup li {display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:start}

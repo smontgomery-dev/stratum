@@ -57,7 +57,9 @@ Usage: ./stratumctl COMMAND
   set-profile NAME on|off
                          Turn an optional service on or off: updater, connectors, backup
   set-listen all|local   Publish the console on all IPv4 interfaces or loopback only
-  set-hub ADDRESS        Let remote sites connect on TCP 443 at this DNS name or IP
+  set-hub ADDRESS [ALSO...]
+                         Let remote sites connect on TCP 443 at this DNS name or IP.
+                         ALSO: more names for the same hub, such as the LAN IP
   set-networks CIDRS     Management networks Stratum may poll and assign to
                          organizations and sites, such as 10.42.50.0/24
   updates on|off         Turn the in-app Update now button on or off. Asks once for
@@ -157,9 +159,42 @@ set_listen() {
     fi
 }
 
+# Cloudflare's published IPv4 ranges (https://www.cloudflare.com/ips-v4/). A name
+# that resolves here is proxied: Cloudflare ends TLS, so the hub's own
+# certificate and the connector's client certificate never meet.
+CLOUDFLARE_V4="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22"
+in_cidrs() { # in_cidrs IP "CIDR ..."
+    printf '%s\n' "$2" | tr ' ' '\n' | awk -v ip="$1" '
+        function num(a,  p) { split(a, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
+        $0 != "" { split($0, c, "/"); size = 2 ^ (32 - c[2]); base = num(c[1]); base -= base % size
+                   if (num(ip) >= base && num(ip) < base + size) found = 1 }
+        END { exit !found }'
+}
+resolve_v4() {
+    if is_ipv4 "$1"; then echo "$1"; return; fi
+    getent ahostsv4 "$1" 2>/dev/null | awk '{print $1; exit}'
+}
+hub_name_check() {
+    ip=$(resolve_v4 "$1")
+    if [ -z "$ip" ]; then
+        say "Warning: $1 does not resolve from this server. Sites must be able to resolve it."
+    elif in_cidrs "$ip" "$CLOUDFLARE_V4"; then
+        say "Warning: $1 resolves to Cloudflare ($ip), so Cloudflare's proxy sits in front of it."
+        say "Connectors need a direct TCP 443 path to the hub. Use a separate DNS-only name"
+        say "(grey cloud in Cloudflare) pointing at your public IP, forward TCP 443 to this"
+        say "server, and run ./stratumctl set-hub with that name. See docs/connectors.md."
+    fi
+}
+
 set_hub() {
     address=${1:-}
     case $address in ''|*[!A-Za-z0-9.-]*) fail "Give the DNS name or IPv4 address sites use, without https:// or a port" ;; esac
+    [ "$#" -gt 0 ] && shift
+    aliases=
+    for extra in "$@"; do
+        case $extra in *[!A-Za-z0-9.-]*) fail "Give each extra address as a DNS name or IPv4 address" ;; esac
+        [ "$extra" = "$address" ] || aliases=${aliases:+$aliases,}$extra
+    done
     [ -f .env ] || fail "Install Stratum first"
     # Another program on TCP 443 would keep the hub from ever listening.
     set +e; port_in_use 443; rc=$?; set -e
@@ -167,18 +202,22 @@ set_hub() {
         fail "TCP 443 is used by another program on this server, so the connector hub cannot listen. Free it (see: sudo ss -ltnp 'sport = :443'), then run this again. Nothing was changed"
     fi
     before=$(env_get CONNECTOR_HOST)
+    before_aliases=$(env_get CONNECTOR_ALIASES)
     env_set CONNECTOR_HOST "$address"
+    env_set CONNECTOR_ALIASES "$aliases"
     case ",$(env_get COMPOSE_PROFILES)," in
         *,connectors,*) started() { docker compose up -d --force-recreate --wait --wait-timeout 300 api hub; } ;;
         *) started() { ( set_profile connectors on ); } ;;
     esac
     if ! started; then
         env_set CONNECTOR_HOST "$before"
+        env_set CONNECTOR_ALIASES "$before_aliases"
         docker compose up -d --wait --wait-timeout 300 api >/dev/null 2>&1 || true
         fail "The connector hub did not start, so CONNECTOR_HOST stays as it was. See: docker compose logs hub"
     fi
     hub_ready || fail "The hub started but is not ready to pair connectors. See: docker compose logs hub"
-    say "Remote sites connect to $address on TCP 443. Create a setup code in Stratum: site > Connectors."
+    say "Remote sites connect to $address on TCP 443${aliases:+ (also $aliases)}. Create a setup code in Stratum: site > Connectors."
+    for name in $address $(printf '%s' "$aliases" | tr ',' ' '); do hub_name_check "$name"; done
 }
 
 # The console offers setup codes once the hub has made its certificates and
@@ -285,6 +324,19 @@ setup_cmd() {
         [ -z "$answer" ] || ( set_networks "$answer" ) || say "Networks were not changed"
     fi
     host=$(setting CONNECTOR_HOST)
+    if [ -n "$host" ] && [ -z "$(setting CONNECTOR_ALIASES)" ] && ! has_profile tunnel &&
+        is_ipv4 "$host" && in_cidrs "$host" "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"; then
+        asked=1
+        say ""
+        say "Connectors reach the hub at $host, a private address: sites on other networks cannot."
+        printf 'Public DNS name for sites elsewhere, with TCP 443 forwarded here (Enter to skip): ' >/dev/tty
+        IFS= read -r public </dev/tty || true
+        public=$(printf '%s' "$public" | sed 's#^https://##; s#/.*$##')
+        if [ -n "$public" ]; then
+            ( set_hub "$public" "$host" ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
+            host=$public
+        fi
+    fi
     if [ -n "$host" ] && ! has_profile tunnel && ! hub_running; then
         asked=1
         say ""
@@ -300,7 +352,17 @@ setup_cmd() {
             "${guess:+, such as $guess}" "${guess:+to use $guess, - to skip}${guess:-to skip}" >/dev/tty
         IFS= read -r answer </dev/tty || true
         [ -n "$answer" ] || answer=${guess:--}
-        [ "$answer" = - ] || ( set_hub "$answer" ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
+        if [ "$answer" != - ]; then
+            also=
+            if is_ipv4 "$answer" && in_cidrs "$answer" "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"; then
+                say "$answer is a private address: only networks that reach this server directly can use it."
+                printf 'Public DNS name for sites elsewhere, with TCP 443 forwarded here (Enter to skip): ' >/dev/tty
+                IFS= read -r public </dev/tty || true
+                public=$(printf '%s' "$public" | sed 's#^https://##; s#/.*$##')
+                [ -z "$public" ] || { also=$answer; answer=$public; }
+            fi
+            ( set_hub "$answer" $also ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
+        fi
     fi
     if [ -d .git ] && ! has_profile updater; then
         asked=1

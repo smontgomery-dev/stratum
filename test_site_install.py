@@ -440,3 +440,37 @@ def test_setup_asks_for_networks_when_the_site_has_none(monkeypatch, tmp_path):
         setup.run("hub.example.net", "x", False, "not-a-network")
     assert setup.run("hub.example.net", "x", False, "192.0.2.0/25") == "connected"
     assert saved == ["192.0.2.0/25"]
+
+
+def test_hub_aliases_share_one_certificate_and_code(client, monkeypatch):
+    """A public name for remote sites and the LAN address next to the server."""
+    import connector_pki
+    import site_install
+
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "0")
+    monkeypatch.setenv("CONNECTOR_HOST", "Hub.Example.NET")
+    monkeypatch.setenv("CONNECTOR_ALIASES", "192.0.2.10, hub.example.net,192.0.2.10")
+    assert connector_pki.aliases() == ["192.0.2.10"]
+    folder = connector_pki.hub_folder()
+    leaf = x509.load_pem_x509_certificate((folder / "cert.pem").read_bytes())
+    names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert names.get_values_for_type(x509.DNSName) == ["hub.example.net"]
+    assert [str(ip) for ip in names.get_values_for_type(x509.IPAddress)] == [
+        "192.0.2.10"
+    ]
+    # Dropping the alias issues a narrower certificate.
+    before = (folder / "key.pem").read_bytes()
+    monkeypatch.setenv("CONNECTOR_ALIASES", "")
+    connector_pki.hub_folder()
+    assert (folder / "key.pem").read_bytes() != before
+    monkeypatch.setenv("CONNECTOR_ALIASES", "192.0.2.10")
+    connector_pki.hub_folder()
+
+    (connector_pki.root() / "enrollment").write_text("hub.example.net\n")
+    install = site_install.commands("x" * 43)
+    token = f"{'x' * 43}.{connector_pki.pin()}"
+    assert install["app"] == f"hub.example.net {token}"
+    assert install["apps"] == [
+        {"host": "hub.example.net", "code": f"hub.example.net {token}"},
+        {"host": "192.0.2.10", "code": f"192.0.2.10 {token}"},
+    ]

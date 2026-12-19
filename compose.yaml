@@ -9,6 +9,8 @@ x-common: &common
   DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
   # Address remote sites dial on TCP 443. The hub issues its own certificates for it.
   CONNECTOR_HOST: ${CONNECTOR_HOST:-}
+  # Other names or addresses of the same hub, comma-separated (for example the LAN IP).
+  CONNECTOR_ALIASES: ${CONNECTOR_ALIASES:-}
   # 1 when sites reach Stratum through Cloudflare Tunnel at CONNECTOR_HOST.
   CONNECTOR_TUNNEL: ${CONNECTOR_TUNNEL:-0}
   # Structured logs (events.py): json or text, and the level. Warnings, errors and

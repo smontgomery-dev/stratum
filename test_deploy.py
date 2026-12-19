@@ -610,6 +610,21 @@ def test_stratumctl_set_hub(sandbox):
     values = settings(target)
     assert values["CONNECTOR_HOST"] == "192.0.2.10"
     assert values["COMPOSE_PROFILES"] == "connectors"
+    # A public name with the LAN address as a second name for the same hub.
+    done = subprocess.run(
+        [BASH, ctl, "set-hub", "hub.example.net", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert values["CONNECTOR_ALIASES"] == "192.0.2.10"
+    assert "(also 192.0.2.10)" in done.stdout
+    subprocess.run([BASH, ctl, "set-hub", "192.0.2.10"], env=sandbox[1], check=True)
+    assert settings(target)["CONNECTOR_ALIASES"] == ""
     bad = subprocess.run(
         [BASH, ctl, "set-hub", "a b"], env=sandbox[1], capture_output=True, check=False
     )
@@ -720,6 +735,26 @@ def test_stratumctl_updates_on_and_private_repository(sandbox):
     assert done.returncode != 0
     assert "terminal" in done.stderr
     assert "updater" not in settings(target)["COMPOSE_PROFILES"]
+
+
+def test_cloudflare_addresses_are_recognised():
+    text = (HERE / "stratumctl").read_text()
+    functions = "\n".join(
+        re.search(rf"^{name}\(\) {{.*?^}}", text, re.MULTILINE | re.DOTALL).group(0)
+        for name in ("in_cidrs",)
+    )
+    ranges = re.search(r'^CLOUDFLARE_V4="(.*)"', text, re.MULTILINE).group(1)
+    for address, inside in (
+        ("104.21.3.4", True),
+        ("172.67.1.1", True),
+        ("188.114.97.1", True),
+        ("10.10.10.254", False),
+        ("8.8.8.8", False),
+    ):
+        done = subprocess.run(
+            [BASH, "-c", f'{functions}\nin_cidrs {address} "{ranges}"'], check=False
+        )
+        assert (done.returncode == 0) == inside, address
 
 
 def test_missing_docker_needs_sudo_to_install(sandbox):

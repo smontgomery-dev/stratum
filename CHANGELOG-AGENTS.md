@@ -5,6 +5,19 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Reach the connector hub at a public name as well as the LAN address
+
+- Branch `claude/connector-public-hub` · base `0469cac` (`codex/one-command` after PR #5) · tip is the commit adding this entry. Sam's hub was set to the server's LAN IP (10.10.10.254), the Windows app was given the public name and the bare one-time code, and it refused the code.
+- API and data — `CONNECTOR_ALIASES` (comma-separated, Compose passes it to every service): `connector_pki.aliases()`; the hub certificate SAN is `CONNECTOR_HOST` plus the aliases and is reissued when they change. `site_install.commands()` adds `apps` [{host, code}] for each name; `app` is unchanged.
+- Console — Windows app tab: "Where is the site computer?" picks the name when there are several; a private-only hub says so. The bare one-time code is hidden behind "Manual install with your own certificates" whenever a setup code exists.
+- stratumctl — `set-hub ADDRESS [ALSO...]` writes the aliases, reverts both on failure and warns when a name resolves to Cloudflare's published ranges or does not resolve. `setup` asks for a public name when the hub only has a private address.
+- Feature — Connectors can reach the hub at a public name and at the server's LAN address, and the Windows app tab shows the right setup code for each.
+- Fix — The Connectors dialog no longer shows the bare one-time code next to the Windows app setup code.
+- Migrations — None. Next free 045.
+- Checks — pytest (new alias, set-hub and Cloudflare-range tests). Docker lab: `set-hub hub.example.net 192.0.2.2` issued a SAN with both, and `windows/site_pairing` paired over the real hub at both names; the bare code was refused as expected. Browser check of the dialog. Not run: Sam's router, DNS or the Windows app GUI.
+- Next — Codex: the Windows app could explain "paste the whole setup code" more plainly than "older pairing code" in the next MSI build. Chart and HA compose files do not pass `CONNECTOR_ALIASES` yet.
+- Watch — A Cloudflare-proxied name cannot carry the hub's mutual TLS; the docs and `set-hub` say so.
+
 ## 2026-12-19 · Claude · Pair connectors, add networks and update without editing the server
 
 - Branch `claude/connector-setup-updates` (PR #5) · base `aa2cbc8` · tip is the commit adding this entry. Reproduced on a Docker lab install built from `aa2cbc8`: the dialog hands out a raw code (which the Windows app rejects as "an older pairing code") whenever the hub is not ready, and `stratumctl upgrade` fails at "could not read Username" for the private repo without a terminal prompt.

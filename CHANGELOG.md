@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.7 · 2026-12-19 · `cf5ddd723a5b`
+
+### Features and improvements
+
+- Connectors can reach the hub at a public name and at the server's LAN address, and the Windows app tab shows the right setup code for each.
+
+### Bug fixes
+
+- The Connectors dialog no longer shows the bare one-time code next to the Windows app setup code.
+
 ## 2026.12.19.6 · 2026-12-19 · `2dc3d7de6356`
 
 ### Features and improvements
