@@ -426,6 +426,15 @@
     </div>
     <button type="button" id="site-downloads"><i data-icon="download"></i>Download connector</button>
     <p id="connector-help">Loading site assignment…</p>
+    <section id="connector-setup" hidden aria-labelledby="connector-setup-title">
+      <strong id="connector-setup-title">Before you can create a setup code</strong>
+      <ol>
+        <li data-step="site"><span class="badge"></span><div><b>This site's management network</b><small></small>
+          <form id="site-network" hidden><input id="site-network-value" required maxlength="1024" spellcheck="false" autocomplete="off" placeholder="10.42.50.0/24" aria-label="Site management network"><button class="primary">Save network</button></form></div></li>
+        <li data-step="hub"><span class="badge"></span><div><b>Connector hub on this server</b><small></small></div></li>
+      </ol>
+      <div class="setup-command" hidden><code id="setup-command">cd /opt/stratum &amp;&amp; sudo ./stratumctl setup</code><button type="button" id="copy-setup">Copy</button></div>
+    </section>
     <section id="connector-failover" hidden>
       <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>
       <label for="failover-mode">When two or more connectors are paired</label>

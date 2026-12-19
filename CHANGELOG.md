@@ -2,6 +2,39 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.6 · 2026-12-19 · `2dc3d7de6356`
+
+### Features and improvements
+
+- Add a site's management network in Stratum without editing the server; it is allowed on the server as you save it.
+- The site Connectors dialog says when the connector hub is not running and only offers a setup code the Windows app accepts.
+
+### Bug fixes
+
+- Upgrades from a private repository ask once for a read-only token instead of failing on a username prompt.
+
+## 2026.12.19.5 · 2026-12-19 · `366b267aedf4`
+
+### Features and improvements
+
+- Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.
+- Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade.
+
+### Bug fixes
+
+- Saving a network the server does not allow now says so in plain words, with the networks it allows and the command to allow it, instead of "Network outside MANAGEMENT_CIDRS".
+
+## 2026.12.19.4 · 2026-12-19 · `6499fe934b7d`
+
+### Features and improvements
+
+- Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.
+- Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade.
+
+### Bug fixes
+
+- "Network outside MANAGEMENT_CIDRS" now says which network is outside, which are allowed and the command to allow it.
+
 ## 2026.12.19.3 · 2026-12-19 · `25512af02f84`
 
 ### Features and improvements

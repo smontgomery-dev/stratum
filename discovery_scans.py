@@ -147,7 +147,10 @@ def create(user, data):
             if not permitted(str(net.network_address)) or not permitted(
                 str(net.broadcast_address)
             ):
-                raise HTTPException(422, "Network outside MANAGEMENT_CIDRS")
+                raise HTTPException(
+                    422,
+                    tenancy.outside_message([str(net)], tenancy.allowed_networks()),
+                )
         if run(
             c,
             """SELECT 1 FROM discovery_scans WHERE tenant=:t AND site=:s AND finished IS NULL""",

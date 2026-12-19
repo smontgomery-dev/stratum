@@ -1,5 +1,41 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.6",
+    "date": "2026-12-19",
+    "id": "2dc3d7de6356",
+    "features": [
+      "Add a site's management network in Stratum without editing the server; it is allowed on the server as you save it.",
+      "The site Connectors dialog says when the connector hub is not running and only offers a setup code the Windows app accepts."
+    ],
+    "fixes": [
+      "Upgrades from a private repository ask once for a read-only token instead of failing on a username prompt."
+    ]
+  },
+  {
+    "version": "2026.12.19.5",
+    "date": "2026-12-19",
+    "id": "366b267aedf4",
+    "features": [
+      "Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.",
+      "Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade."
+    ],
+    "fixes": [
+      "Saving a network the server does not allow now says so in plain words, with the networks it allows and the command to allow it, instead of \"Network outside MANAGEMENT_CIDRS\"."
+    ]
+  },
+  {
+    "version": "2026.12.19.4",
+    "date": "2026-12-19",
+    "id": "6499fe934b7d",
+    "features": [
+      "Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.",
+      "Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade."
+    ],
+    "fixes": [
+      "\"Network outside MANAGEMENT_CIDRS\" now says which network is outside, which are allowed and the command to allow it."
+    ]
+  },
+  {
     "version": "2026.12.19.3",
     "date": "2026-12-19",
     "id": "25512af02f84",

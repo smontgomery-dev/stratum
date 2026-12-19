@@ -540,7 +540,29 @@ async def main():
         folder,
         enrollment,
     ) as hub:
-        await hub.serve_forever()
+        beat = asyncio.create_task(heartbeat())
+        try:
+            await hub.serve_forever()
+        finally:
+            beat.cancel()
+
+
+HEARTBEAT_SECONDS = 30
+
+
+def beat_once():
+    with db.engine.begin() as c:
+        run(c, "UPDATE hub_status SET updated=:t WHERE name='hub'", t=now())
+
+
+async def heartbeat():
+    """Let the console tell a running hub from one that stopped or never started."""
+    while True:
+        try:
+            await asyncio.to_thread(beat_once)
+        except Exception:  # a missed beat only shows the hub as down
+            logging.getLogger(__name__).warning("Hub heartbeat failed", exc_info=True)
+        await asyncio.sleep(HEARTBEAT_SECONDS)
 
 
 if __name__ == "__main__":

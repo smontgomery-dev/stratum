@@ -1852,7 +1852,37 @@ function manageConnectors(site) {
         <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
     return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
   }
-  function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[]}) {
+  // Pairing needs a site network and a running hub. Say which is missing and
+  // fix the site network right here instead of a dead end. A platform
+  // administrator's network is allowed on the server as it is saved.
+  function readiness(setup, remote) {
+    const box = $('connector-setup');
+    if (!setup) { box.hidden = true; return true; }
+    const network = !!site.networks, hub = ['ready','manual'].includes(setup.hub);
+    const mark = (step, done, text, tone) => {
+      const li = box.querySelector(`[data-step="${step}"]`);
+      const badge = li.querySelector('.badge');
+      badge.className = 'badge ' + (done ? 'online' : tone || 'pending');
+      badge.textContent = done ? 'Done' : tone === 'error' ? 'Not running' : 'To do';
+      li.querySelector('small').textContent = text;
+    };
+    mark('site', network, network ? site.networks
+      : 'The IPv4 network of the switches this connector will poll, such as 10.42.50.0/24.'
+        + (setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''));
+    mark('hub', hub, {
+      ready: 'Connectors dial this server on TCP 443.',
+      manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
+      starting: 'Starting. This takes a few seconds after Stratum starts.',
+      down: 'It is set up but not running, so connectors cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
+      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.'
+    }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
+    const networkForm = $('site-network');
+    networkForm.hidden = network;
+    box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting';
+    box.hidden = network && hub && (setup.hub === 'ready' || remote);
+    return network && hub;
+  }
+  function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[],setup}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
       available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
       blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
@@ -1916,10 +1946,12 @@ function manageConnectors(site) {
     $('backup-help').hidden = !backup;
     const field = $('connector-name');
     if (backup && !field.value && document.activeElement !== field) field.value = nextName(connectors.map(c=>c.name));
-    $('connector-help').textContent = !site.networks ? 'Edit this site and assign a management network before pairing.' :
+    const ready = readiness(setup, remote);
+    $('connector-help').textContent = !ready ? 'Finish the steps below, then name the connector and create its setup code here.' :
       remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Start the hub and prepare a client certificate first. Creating a code moves monitoring to this site. Polling pauses until a connector pairs.';
-    form.hidden = !site.networks || !!activeCode;
+      'Name the connector and create a setup code. Paste it into the Windows app, or run the command on Linux. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
+    $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
+    form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
   }
   async function refresh() {
@@ -1967,11 +1999,32 @@ function manageConnectors(site) {
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');
-  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=true;
+  form.hidden=restore.hidden=$('connector-failover').hidden=$('connector-updates').hidden=$('connector-setup').hidden=true;
   submit.disabled=restore.disabled=false;
   form.onsubmit=e=>{
     e.preventDefault();
     change('connectors',{site:site.name,name:$('connector-name').value.trim()});
+  };
+  $('site-network-value').value='';
+  $('site-network').onsubmit=async e=>{
+    e.preventDefault();
+    const button=e.target.querySelector('button');
+    const networks=$('site-network-value').value.replace(/\s+/g,'');
+    button.disabled=true;
+    message('connector-error');
+    try {
+      await api('sites?original='+encodeURIComponent(site.name),
+        {name:site.name,location:site.location||'',tags:site.tags||'',networks});
+      site={...site,networks};
+      $('connector-site').textContent=[site.name,site.networks].filter(Boolean).join(' · ');
+      clearTimeout(timer);
+      refresh();
+    } catch(err) { message('connector-error',err.message) }
+    finally { button.disabled=false }
+  };
+  $('copy-setup').onclick=async()=>{
+    try { await navigator.clipboard.writeText($('setup-command').textContent); $('copy-setup').textContent='Copied' }
+    catch { message('connector-error','Select the command and copy it with your keyboard.') }
   };
   $('copy-code').onclick=async()=>{
     code.select();
@@ -2056,7 +2109,7 @@ function editOrg(row) {
     field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
     '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
     field('Management networks','networks',row?.networks,'placeholder="IPv4 CIDRs, comma separated"')+
-    '<small>Use a subset of MANAGEMENT_CIDRS. Leave empty to allow only platform administrators to enroll devices.</small>',
+    '<small>IPv4 networks such as 10.42.50.0/24, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup). Leave empty to allow only platform administrators to enroll devices.</small>',
     async data=>{
       const result=await api(row?'organizations/current':'organizations',data);
       if(!row) switchTenant(result.id);

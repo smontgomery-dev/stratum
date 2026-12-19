@@ -214,6 +214,7 @@ def sandbox(tmp_path):
         echo "$*" >> '{log.as_posix()}'
         case "$*" in
           "compose version --short") echo "${{FAKE_COMPOSE:-2.29.1}}" ;;
+          *site_install.enabled*) exit 0 ;;
           "compose exec -T api python -c"*) exit 1 ;;
           "volume inspect "*) [ -n "${{FAKE_VOLUMES:-}}" ] && exit 0; exit 1 ;;
           *"system_backup.py probe"*) echo '{{"engine": "postgresql", "ok": true, "version": 170002}}' ;;
@@ -614,6 +615,111 @@ def test_stratumctl_set_hub(sandbox):
     )
     assert bad.returncode != 0
     assert settings(target)["CONNECTOR_HOST"] == "192.0.2.10"
+
+
+def test_set_hub_refuses_a_busy_port_and_reverts_a_failed_start(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "10.0.0.0/8")
+    assert done.returncode == 0, done.stderr
+    ctl = (target / "stratumctl").as_posix()
+    bin_dir = sandbox[0] / "bin"
+    # Another program listens on 443: nothing changes.
+    stub(bin_dir, "ss", "echo 'LISTEN 0 511 0.0.0.0:443 0.0.0.0:*'\n")
+    busy = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert busy.returncode != 0 and "TCP 443 is used by another program" in busy.stderr
+    assert settings(target)["CONNECTOR_HOST"] == ""
+    # The hub cannot start: CONNECTOR_HOST goes back and the profile stays off.
+    stub(bin_dir, "ss", "exit 0\n")
+    stub(
+        bin_dir,
+        "docker",
+        """\
+        case "$*" in
+          "compose up"*) grep -q '^COMPOSE_PROFILES=.*connectors' .env && exit 1 ;;
+        esac
+        exit 0
+    """,
+    )
+    failed = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode != 0 and "did not start" in failed.stderr
+    values = settings(target)
+    assert (
+        values["CONNECTOR_HOST"] == ""
+        and "connectors" not in values["COMPOSE_PROFILES"]
+    )
+
+
+def test_stratumctl_set_networks(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "")
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["MANAGEMENT_CIDRS"] == ""
+    ctl = (target / "stratumctl").as_posix()
+    done = subprocess.run(
+        [BASH, ctl, "set-networks", "10.42.50.0/24, 10.42.60.0/24"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["MANAGEMENT_CIDRS"] == "10.42.50.0/24,10.42.60.0/24"
+    assert "compose up -d --wait" in sandbox[2].read_text()
+    for bad in ("10.42.50.0/33", "0.0.0.0", "a,b"):
+        refused = subprocess.run(
+            [BASH, ctl, "set-networks", bad],
+            env=sandbox[1],
+            capture_output=True,
+            check=False,
+        )
+        assert refused.returncode != 0
+    assert settings(target)["MANAGEMENT_CIDRS"] == "10.42.50.0/24,10.42.60.0/24"
+
+
+def test_stratumctl_updates_on_and_private_repository(sandbox):
+    done, target = run_install(sandbox, "--lab")
+    assert done.returncode == 0, done.stderr
+    ctl = (target / "stratumctl").as_posix()
+    # The repository can be read without a stored token: turn the updater on.
+    done = subprocess.run(
+        [BASH, ctl, "updates", "on"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["COMPOSE_PROFILES"].split(",")[-1] == "updater"
+    assert "Update now" in done.stdout
+    subprocess.run([BASH, ctl, "updates", "off"], env=sandbox[1], check=True)
+    assert "updater" not in settings(target)["COMPOSE_PROFILES"]
+
+    # A private repository without a token needs a terminal to enter one,
+    # and nothing changes without it.
+    stub(sandbox[0] / "bin", "git", '[ "$1" = ls-remote ] && exit 128; exit 0\n')
+    done = subprocess.run(
+        [BASH, ctl, "updates", "on"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "terminal" in done.stderr
+    assert "updater" not in settings(target)["COMPOSE_PROFILES"]
 
 
 def test_missing_docker_needs_sudo_to_install(sandbox):
