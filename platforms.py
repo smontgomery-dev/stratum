@@ -325,6 +325,47 @@ REGISTRY: dict[str, Platform] = {
             label="FortiGate",
             api="SNMP (read-only)",
         ),
+        # A Meraki organization, read from the cloud Dashboard API by the hub. Its
+        # MS switches and MX appliances become member devices (meraki.py).
+        Platform(
+            "meraki",
+            "Meraki Dashboard",
+            "Cisco Meraki",
+            "controller",
+            "json",
+            None,
+            None,
+            443,
+            _caps(POLL, CHECK, WIRED_CLIENTS),
+            label="Cisco Meraki Dashboard",
+            api="Meraki Dashboard API",
+        ),
+        Platform(
+            "meraki-ms",
+            "Meraki MS",
+            "Cisco Meraki",
+            "member",
+            "json",
+            None,
+            None,
+            None,
+            _caps(POLL, WIRED_CLIENTS),
+            label="Cisco Meraki MS",
+            api="Meraki Dashboard API",
+        ),
+        Platform(
+            "meraki-mx",
+            "Meraki MX",
+            "Cisco Meraki",
+            "member",
+            "json",
+            None,
+            None,
+            None,
+            _caps(POLL),
+            label="Cisco Meraki MX",
+            api="Meraki Dashboard API",
+        ),
         Platform(
             "asa",
             "ASA",
@@ -446,7 +487,7 @@ def is_firewall(platform: str) -> bool:
 
 def matrix() -> str:
     """The capability matrix in Markdown, as published in docs/drivers.md."""
-    shown = [p for p in REGISTRY.values() if p.id != "unifi-device"]
+    shown = [p for p in REGISTRY.values() if p.role != "member"]
     head = "| Capability | " + " | ".join(p.name for p in shown) + " |"
     rule = "|---|" + "---|" * len(shown)
     rows = [

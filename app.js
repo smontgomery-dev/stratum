@@ -1184,6 +1184,12 @@ function trustBox(d) {
     ${admin ? `<button type="button" class="primary" data-trust="${escapeText(v.fingerprint)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
 }
 $('device-report').addEventListener('click', async event => {
+  // A Meraki organization lists its switches and appliances: open one.
+  const member = event.target.closest('button[data-device]');
+  if (member && !$('shell').contains(member)) {
+    if (devices.some(d=>d.id===member.dataset.device)) inspect(member.dataset.device);
+    return;
+  }
   const button = event.target.closest('button[data-trust]');
   if (!button) return;
   button.disabled = true;
@@ -1236,6 +1242,8 @@ function controllerReport(d,history,networks) {
 
   if (v.unifi) return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + config + unifiReport(v) +
     '<h3>Recent polls</h3>'+log;
+  if (d.platform==='meraki') return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') +
+    (v.meraki ? merakiReport(v) : '') + '<h3>Recent polls</h3>'+log;
   return (note ? `<p class="report-note">${escapeText(note)}</p>` : '') + (d.platform==='aos8'?config:summary + config +
     '<h3>Access points</h3>'+list)+'<h3>Recent polls</h3>'+log;
 }
@@ -1294,6 +1302,57 @@ function unifiReport(v) {
     '<h3>UniFi devices</h3>' + (rows.length ? table(['Device','Role','Model','Status','Firmware','Clients','CPU / memory','Uplink'],rows) : '<p>No UniFi devices reported.</p>') +
     (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+`</div><p class="uports-legend"><span class="uport up">${switchFace.glyph('live')}</span>Up<span class="uport down">${switchFace.glyph('down')}</span>Down<span class="uport up poe">${switchFace.glyph('live')}</span>Up with PoE</p>` : '') +
     (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
+}
+// A Meraki organization: its MS switches and MX appliances from the Dashboard API.
+function merakiReport(v) {
+  const m = v.meraki, all = Array.isArray(m.devices) ? m.devices : [];
+  const state = d => d.state==='online' ? '<span class="badge online">Online</span>' : d.state==='alerting' ?
+    '<span class="badge partial">Alerting</span>' : ['offline','dormant'].includes(d.state) ? `<span class="badge error">${d.state==='offline'?'Offline':'Dormant'}</span>` :
+    '<span class="badge pending">Unknown</span>';
+  const byId = new Map(devices.filter(x=>x.parent && /^meraki-/.test(x.platform)).map(x=>[x.latest?.serial,x]));
+  const named = d => {
+    const child = byId.get(d.serial);
+    const label = `${icon(d.role==='switch'?'switch':'shield')}<b>${escapeText(d.name)}</b>`;
+    return child ? `<button class="link unifi-name" data-device="${escapeText(child.id)}">${label}</button>` : `<span class="unifi-name">${label}</span>`;
+  };
+  const cards = `<div class="radio-summary unifi-summary">
+    <div>Devices online<strong>${formatCount(m.online)} of ${formatCount(all.length)}</strong></div>
+    <div>Alerting / offline<strong>${formatCount(m.alerting)} / ${formatCount(m.offline)}</strong></div>
+    <div>MS switches / MX<strong>${formatCount(m.switches)} / ${formatCount(m.appliances)}</strong></div>
+    <div>Wired clients (1 h)<strong>${formatCount(m.wired_clients)}</strong></div></div>`;
+  const rows = [...all].sort((a,b)=>(a.role===b.role?0:a.role==='appliance'?-1:1) || String(a.network||'').localeCompare(String(b.network||'')) ||
+    String(a.name).localeCompare(String(b.name))).map(d=>{
+    const ports = Array.isArray(d.ports) ? d.ports.filter(p=>p.state==='connected').length+' / '+d.ports.length : '—';
+    return [named(d),escapeText(d.role==='switch'?'Switch':'Security appliance'),escapeText(d.model),state(d),escapeText(d.network||'—'),
+      escapeText(d.lan_ip||'—'),escapeText(d.release||d.firmware||'—'),d.role==='switch'?ports:'—',d.role==='switch'?formatCount(d.clients):'—'];
+  });
+  const uplinkState = u => u.status==='up' ? '<span class="badge online">Active</span>' : u.status==='standby' ? '<span class="badge pending">Ready</span>' :
+    u.status==='down' ? '<span class="badge error">Failed</span>' : `<span class="badge pending">${escapeText(u.status||'Unknown')}</span>`;
+  const uplinks = all.filter(d=>Array.isArray(d.uplinks)).flatMap(d=>d.uplinks.map(u=>[escapeText(d.name+(d.warm_spare?' ('+d.warm_spare+')':'')),
+    escapeText(u.name),uplinkState(u),escapeText(u.ip||'—'),escapeText(u.public_ip||'—'),escapeText(u.gateway||'—')]));
+  const alerts = all.flatMap(d=>(d.alerts||[]).map(a=>({...a,device:d.name}))).concat((m.alerts||[]).map(a=>({...a,device:'Organization'})));
+  const alertRows = alerts.map(a=>[a.severity==='critical'?'<span class="badge error">Critical</span>':'<span class="badge partial">Warning</span>',
+    escapeText(a.title),escapeText(a.device),escapeText(a.network||'—'),a.started?date(Date.parse(a.started)/1000):'—']);
+  return cards + (alertRows.length ? '<h3>Open dashboard alerts</h3>'+table(['Severity','Alert','Device','Network','Since'],alertRows) : '') +
+    (uplinks.length ? '<h3>MX uplinks</h3>'+table(['Appliance','Uplink','Status','IP','Public IP','Gateway'],uplinks) : '') +
+    '<h3>Meraki devices</h3>' + (rows.length ? table(['Device','Type','Model','Status','Network','LAN IP','Firmware','Ports up','Clients'],rows) :
+    '<p>No MS switches or MX appliances in this organization.</p>');
+}
+// The Meraki facts of one MS switch or MX appliance, read through its organization.
+function merakiMember(v) {
+  const m = v.meraki_member;
+  if (!m) return '';
+  const facts = [['Meraki network',m.network],['LAN IP',m.lan_ip],['Public IP',m.public_ip],['Firmware',m.firmware],
+    ['Warm spare',m.warm_spare],['Tags',(m.tags||[]).join(', ')]].filter(([,val])=>val);
+  const uplinkState = u => u.status==='up' ? '<span class="badge online">Active</span>' : u.status==='standby' ? '<span class="badge pending">Ready</span>' :
+    u.status==='down' ? '<span class="badge error">Failed</span>' : `<span class="badge pending">${escapeText(u.status||'Unknown')}</span>`;
+  const uplinks = Array.isArray(m.uplinks) ? m.uplinks.map(u=>[escapeText(u.name),uplinkState(u),escapeText(u.ip||'—'),escapeText(u.public_ip||'—'),
+    escapeText(u.gateway||'—'),escapeText(u.assigned_by||'—')]) : [];
+  const alerts = (m.alerts||[]).map(a=>[a.severity==='critical'?'<span class="badge error">Critical</span>':'<span class="badge partial">Warning</span>',
+    escapeText(a.title),escapeText(a.category||'—'),a.started?date(Date.parse(a.started)/1000):'—']);
+  return '<h3>Meraki</h3><dl>'+facts.map(([k,val])=>`<div><dt>${k}</dt><dd>${escapeText(val)}</dd></div>`).join('')+'</dl>'+
+    (alerts.length ? '<h3>Open dashboard alerts</h3>'+table(['Severity','Alert','Category','Since'],alerts) : '')+
+    (uplinks.length ? '<h3>Uplinks</h3>'+table(['Uplink','Status','IP','Public IP','Gateway','Assigned by'],uplinks) : '');
 }
 // Save running config to startup. The server sends one fixed save call on the
 // switch's next poll, centrally or by the site connector (config_save.py); OS10,
@@ -1375,14 +1434,16 @@ async function inspect(id,requested) {
   }
   writeRoute();
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
-  $('switch-actions').hidden=isController(d)||isFirewall(d);
+  // Meraki switches and appliances are managed in the Meraki dashboard, not by CLI.
+  const merakiManaged=/^meraki/.test(d.platform);
+  $('switch-actions').hidden=isController(d)||isFirewall(d)||merakiManaged;
   $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
   // Everyone who can see a switch can read its command guide. It changes nothing.
   $('switch-commands').hidden=!commandHelper.supports(d.platform);
   $('switch-commands').onclick=()=>commandHelper.open(d.platform);
   $('switch-config').onclick=()=>configureSwitch(d,$('ports')?.dataset.selected);
-  $('terminal-dock').hidden=isController(d) || isFirewall(d) || $('switch-console').hidden;
+  $('terminal-dock').hidden=isController(d) || isFirewall(d) || merakiManaged || $('switch-console').hidden;
   $('terminal-host').textContent=d.address+' · SSH';
   $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
@@ -1393,7 +1454,7 @@ async function inspect(id,requested) {
   const unifiConsole = d.parent ? devices.find(x=>x.id===d.parent) : null;
   const timing = unifiConsole || d;
   // Offboard and Replace remove or rewrite the record. UniFi members go with their console.
-  $('offboard').hidden = $('replace-hardware').hidden = !admin || !!d.parent || location.protocol==='file:';
+  $('offboard').hidden = $('replace-hardware').hidden = !admin || !!d.parent || merakiManaged || location.protocol==='file:';
   $('offboard').onclick = () => offboardView.offboard(d);
   $('delete-device').hidden = !admin || !!d.parent || location.protocol==='file:';
   $('delete-device').onclick = () => offboardView.remove(d);
@@ -1416,7 +1477,7 @@ async function inspect(id,requested) {
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
-    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+(isFirewall(d)?firewallView.health(d):'')+report;
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+report;
     const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup || requested) {
       faceSize?.disconnect();
@@ -2613,7 +2674,7 @@ function moveDevice(d) {
 
 // Change an enrolled device in place. An empty sign-in field keeps what is stored.
 function editDevice(d) {
-  const snmp = snmpPolled(d), unifi = d.platform==='unifi';
+  const snmp = snmpPolled(d), unifi = d.platform==='unifi', cloud = d.platform==='meraki';
   const secret = (label,key,hint) => `<label>${label}<input type="password" name="${key}" maxlength="500" autocomplete="new-password" placeholder="Unchanged"><small>${hint}</small></label>`;
   const login = snmp ?
     dropdown('SNMP version','snmp',[['3','SNMPv3 (encrypted)'],['2c','SNMPv2c (community)']],'3')+
@@ -2621,11 +2682,11 @@ function editDevice(d) {
     dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],'')+
     secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
     secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
-    : field(unifi?'UniFi site':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
-      secret(unifi?'API key':'Password','password','Leave empty to keep the stored one.');
+    : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
+      secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
   editor('Edit '+d.name,'Change only what needs changing. Stratum polls the device again as soon as you save.',
     field('Name','name',d.name,'required maxlength="64" pattern="[A-Za-z0-9_.\\-]{1,64}"')+
-    field('Management IPv4','address',d.address,'required maxlength="15" inputmode="decimal"')+login,
+    (cloud?'':field('Management IPv4','address',d.address,'required maxlength="15" inputmode="decimal"'))+login,
     data=>{
       const body={};
       if (data.name && data.name!==d.name) body.name=data.name.trim();

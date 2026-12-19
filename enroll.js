@@ -48,6 +48,10 @@ const enroll = (() => {
     'snmp-aruba':{vendor:'aruba',platform:'snmp',name:'HPE Aruba switch',os:'AOS-CX, AOS-S or Instant On',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-juniper':{vendor:'juniper',platform:'snmp',name:'Juniper switch',os:'Any Junos release',protocol:'SNMP',port:161,example:'campus-ex-01',requirement:SNMP_SWITCH},
     snmp:{vendor:'other',name:'Any switch',os:'Standard MIBs',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
+    // A Meraki organization: the hub reads its MS switches and MX appliances from the cloud.
+    meraki:{vendor:'meraki',kind:['switch','firewall'],name:'Cisco Meraki',os:'Dashboard · MS and MX',protocol:'Dashboard API',example:'meraki-hq',
+      requirement:'Turn on API access under Organization, Settings, Dashboard API access, then create an API key under My profile, API access. A read-only organization administrator is enough. '+
+        'Stratum reads the organization from its own server over HTTPS (allow outbound access to the API host); a site connector is not needed. Every MS switch and MX appliance appears on Devices. Nothing is changed in the dashboard.'},
     c9800:{vendor:'cisco',kind:'controller',name:'Cisco Catalyst 9800',os:'IOS XE',protocol:'RESTCONF',example:'campus-wlc-01',
       requirement:'Enable read-only access to the controller inventory, WLAN configuration, AP and client statistics.'}
   };
@@ -62,18 +66,21 @@ const enroll = (() => {
   const snmp=()=>profile()?.protocol==='SNMP';
   // What is being added: a switch or a wireless controller. A UniFi console is both.
   let kind='switch';
-  const fits=p=>p.kind==='both'||(p.kind||'switch')===kind;
+  const fits=p=>p.kind==='both'||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
   // Dedicated wireless controllers: no Test connection, and they open under Wireless.
   const controller=()=>profile()?.kind==='controller';
   const firewall=()=>profile()?.kind==='firewall';
   // No Test connection: the first poll reports what is wrong instead.
   const untested=()=>controller()||snmp();
   const community=()=>snmp() && $('snmp-version').value==='2c';
-  const noun=()=>firewall()?'firewall':controller()?'controller':unifi()?'console':'switch';
+  const noun=()=>firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
+  // A Meraki organization: Dashboard API host, organization and API key, read by the hub.
+  const meraki=()=>platform()==='meraki';
+  const merakiHosts=['api.meraki.com','api.meraki.ca','api.meraki.cn','api.meraki.in','api.gov-meraki.com'];
   // A UniFi console is read with an API key and a UniFi site name.
   const unifi=()=>platform()==='unifi';
   const portOf=(id,p)=>id==='ios'?22:p.port||443;
-  const endpoint=()=>snmp()?'SNMP · UDP 161 · read-only':platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
+  const endpoint=()=>meraki()?'Dashboard API · HTTPS 443 · read-only':snmp()?'SNMP · UDP 161 · read-only':platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
   const fullName=()=>profile().name+' · '+profile().os;
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
@@ -89,6 +96,10 @@ const enroll = (() => {
       const auth=$('snmp-auth').value;
       data.username=(data.username||'').split(';')[0].trim()+(auth==='sha256'?'':';auth='+auth);
       data.password=data.password+'\n'+($('snmp-priv').value||data.password);
+      return data;
+    }
+    if (meraki()) {
+      data.username=(data.username||'').trim()||'default';
       return data;
     }
     if (!unifi()) {
@@ -139,7 +150,8 @@ const enroll = (() => {
       const partial=result.status==='partial';
       checkState(result.status,demo?'Simulated identity':partial?'Connected · Partial identity':'Connection verified');
       if (result.fingerprint) showPin(result.fingerprint);
-      box.innerHTML='<dl>'+(unifi()?[['Console',result.hostname],['UniFi Network',result.release],['Certificate',result.fingerprint&&pinText(result.fingerprint)]]:
+      box.innerHTML='<dl>'+(meraki()?[['Organization',result.hostname],['Organization ID',result.serial],
+        ['MS switches',result.meraki?.switches==null?null:String(result.meraki.switches)],['MX appliances',result.meraki?.appliances==null?null:String(result.meraki.appliances)]]:unifi()?[['Console',result.hostname],['UniFi Network',result.release],['Certificate',result.fingerprint&&pinText(result.fingerprint)]]:
         [['Model',result.model],['Serial number',result.serial],['Software version',result.release]])
         .map(([k,v])=>`<div><dt>${k}</dt><dd>${e(v||'Unavailable')}</dd></div>`).join('')+'</dl>';
       if (partial && !demo) box.insertAdjacentHTML('beforeend','<p>The switch returned only part of its identity. Check inventory permissions and platform support.</p>');
@@ -203,7 +215,7 @@ const enroll = (() => {
     }
     for (const b of $('enroll-vendors').querySelectorAll('button')) {
       b.setAttribute('aria-pressed',String(b.dataset.vendor===item.vendor));
-      b.hidden=!Object.values(profiles).some(p=>p.vendor===b.dataset.vendor && fits(p));
+      b.hidden=!Object.values(profiles).some(p=>p.vendor===b.dataset.vendor && fits(p)) || (demo && b.dataset.vendor==='meraki');
     }
     const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p));
     $('enroll-profiles').innerHTML=options.map(([id,p])=>
@@ -213,14 +225,21 @@ const enroll = (() => {
       </button>`).join('');
     fields.name.placeholder=item.example;
     snmpFields();
-    $('enroll-user-label').textContent=snmp()?'SNMPv3 user':unifi()?'UniFi site':'Read-only username';
+    $('enroll-user-label').textContent=snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Organization ID or name':'Read-only username';
+    $('enroll-address-label').textContent=meraki()?'Dashboard API host':'Management IPv4';
+    fields.address.setAttribute('list',meraki()?'meraki-hosts':'');
+    fields.address.maxLength=meraki()?40:15;
+    fields.address.inputMode=meraki()?'url':'decimal';
+    fields.address.placeholder=meraki()?'api.meraki.com':'192.0.2.10';
+    if (meraki() && !merakiHosts.includes(fields.address.value)) fields.address.value='api.meraki.com';
+    else if (!meraki() && merakiHosts.includes(fields.address.value)) fields.address.value='';
     $('enroll-unifi').hidden=!unifi()||demo;
-    $('enroll-secret-label').textContent=community()?'Community':snmp()?'Authentication password':unifi()?'API key':'Device password';
-    fields.username.placeholder=snmp()?'stratum':unifi()?'default':'Monitoring account';
-    if (unifi() && !fields.username.value) fields.username.value='default';
-    $('enroll-name').textContent=firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':'Switch name';
+    $('enroll-secret-label').textContent=community()?'Community':snmp()?'Authentication password':unifi()||meraki()?'API key':'Device password';
+    fields.username.placeholder=snmp()?'stratum':unifi()||meraki()?'default':'Monitoring account';
+    if ((unifi()||meraki()) && !fields.username.value) fields.username.value='default';
+    $('enroll-name').textContent=firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':meraki()?'Organization name in Stratum':'Switch name';
     fields.name.setAttribute('aria-label',$('enroll-name').textContent);
-    $('enroll-profile').innerHTML=icon(firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
+    $('enroll-profile').innerHTML=icon(meraki()?'topology':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
     message('enroll-error');
   }
@@ -234,15 +253,15 @@ const enroll = (() => {
   }
   $('snmp-version').onchange=snmpFields;
   function review() {
-    const rows=[[firewall()?'Firewall':controller()?'Controller':unifi()?'Console':'Switch',fields.name.value],['Management IP',fields.address.value],
+    const rows=[[firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
-    if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':'Read-only account',fields.username.value]);
+    if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':'Read-only account',fields.username.value]);
     if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
     else if (!demo && $('unifi-pin').value) rows.push(['Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
-      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
+      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
   }
   function show(next,focus=true) {
     step=next;
@@ -253,7 +272,7 @@ const enroll = (() => {
     $('enroll-connection').hidden=step!==1;
     $('enroll-review').hidden=step!==2;
     $('enroll-back').hidden=step===0;
-    $('enroll-title').textContent=step===0?'Add device':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':'Add switch';
+    $('enroll-title').textContent=step===0?'Add device':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':meraki()?'Add Meraki organization':'Add switch';
     $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
     $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
       if (i===step) li.setAttribute('aria-current','step');
@@ -289,7 +308,14 @@ const enroll = (() => {
       return invalid(fields.name,'This name is already in the organization. Choose a unique name.');
     const ip=fields.address.value;
     const first=Number(ip.split('.')[0]);
-    if (ipNumber(ip)?.bits!==32 || !first || first===127 || first>=224 || ip.startsWith('169.254.'))
+    if (meraki()) {
+      fields.address.value=ip.toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');
+      if (!merakiHosts.includes(fields.address.value))
+        return invalid(fields.address,'Choose a Meraki Dashboard API host, such as api.meraki.com.');
+      const org=fields.username.value||'default';
+      if (devices.some(d=>d.address===fields.address.value+'/'+org))
+        return invalid(fields.username,'This Meraki organization is already added.');
+    } else if (ipNumber(ip)?.bits!==32 || !first || first===127 || first>=224 || ip.startsWith('169.254.'))
       return invalid(fields.address,'Enter a valid unicast management IPv4 address.');
     if (devices.some(d=>d.address===ip))
       return invalid(fields.address,'This management address is already registered.');
@@ -299,8 +325,9 @@ const enroll = (() => {
     if (!demo) {
       if (community()) fields.username.value='v2c';
       if (snmp() && !community() && fields.password.value.length<8) return invalid(fields.password,'SNMPv3 passwords have at least 8 characters.');
-      if (!fields.username.value) return invalid(fields.username,snmp()?'Enter the SNMPv3 user name.':unifi()?'Enter the UniFi site name, or default.':'Enter a read-only monitoring username.');
-      if (!fields.password.value) return invalid(fields.password,unifi()?'Enter the UniFi API key.':'Enter the password for this monitoring account.');
+      if (!fields.username.value) return invalid(fields.username,snmp()?'Enter the SNMPv3 user name.':unifi()?'Enter the UniFi site name, or default.':meraki()?'Enter the organization ID or name, or default.':'Enter a read-only monitoring username.');
+      if (!fields.password.value) return invalid(fields.password,unifi()?'Enter the UniFi API key.':meraki()?'Enter the Meraki Dashboard API key.':'Enter the password for this monitoring account.');
+      if (meraki() && !/^[\w .&()'@,+-]{1,64}$/.test(fields.username.value)) return invalid(fields.username,'Enter the organization ID or name as shown in the dashboard.');
       if (unifi() && fields.username.value.includes(';')) return invalid(fields.username,'Enter only the UniFi site name. Port and certificate have their own fields.');
       if (unifi() && !(Number($('unifi-port').value)>=1 && Number($('unifi-port').value)<=65535)) return invalid($('unifi-port'),'Enter the console HTTPS port, usually 443.');
     }

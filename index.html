@@ -364,6 +364,7 @@
           <button type="button" data-vendor="juniper">Juniper</button>
           <button type="button" data-vendor="sonic">SONiC</button>
           <button type="button" data-vendor="ubiquiti">Ubiquiti</button>
+          <button type="button" data-vendor="meraki">Cisco Meraki</button>
           <button type="button" data-vendor="fortinet">Fortinet</button>
           <button type="button" data-vendor="paloalto">Palo Alto Networks</button>
           <button type="button" data-vendor="watchguard">WatchGuard</button>
@@ -378,12 +379,13 @@
           <label><span id="enroll-name">Device name</span>
             <input name="name" maxlength="64" required autocapitalize="none" spellcheck="false" placeholder="core-sw-01" autocomplete="off">
           </label>
-          <label>Management IPv4
+          <label><span id="enroll-address-label">Management IPv4</span>
             <input name="address" maxlength="15" required inputmode="decimal" placeholder="192.0.2.10" autocomplete="off">
           </label>
         </div>
         <label>Site<input name="site" maxlength="80" required list="sites" placeholder="Select a site or enter a new name" autocomplete="off"></label>
         <datalist id="sites"></datalist>
+        <datalist id="meraki-hosts"><option value="api.meraki.com">Global</option><option value="api.meraki.ca">Canada</option><option value="api.meraki.cn">China</option><option value="api.meraki.in">India</option><option value="api.gov-meraki.com">Government</option></datalist>
         <small id="enroll-site-help"></small>
         <div id="enroll-auth" class="pair">
           <label><span id="enroll-user-label">Read-only username</span><input name="username" maxlength="100" required autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Monitoring account"></label>

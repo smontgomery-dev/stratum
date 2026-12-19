@@ -264,6 +264,42 @@ const platformRegistry = Object.freeze({
   "role": "switch",
   "vendor": "Juniper"
  },
+ "meraki": {
+  "acl": null,
+  "api": "Meraki Dashboard API",
+  "capabilities": [
+   "check",
+   "poll",
+   "wired_clients"
+  ],
+  "label": "Cisco Meraki Dashboard",
+  "name": "Meraki Dashboard",
+  "role": "controller",
+  "vendor": "Cisco Meraki"
+ },
+ "meraki-ms": {
+  "acl": null,
+  "api": "Meraki Dashboard API",
+  "capabilities": [
+   "poll",
+   "wired_clients"
+  ],
+  "label": "Cisco Meraki MS",
+  "name": "Meraki MS",
+  "role": "member",
+  "vendor": "Cisco Meraki"
+ },
+ "meraki-mx": {
+  "acl": null,
+  "api": "Meraki Dashboard API",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Cisco Meraki MX",
+  "name": "Meraki MX",
+  "role": "member",
+  "vendor": "Cisco Meraki"
+ },
  "nxos": {
   "acl": {
    "apply": "CLI by hand",

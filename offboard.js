@@ -122,7 +122,7 @@ const offboardView = (() => {
 
   async function replace(d) {
     const sameSite = devices.filter(x => x.id!==d.id && x.site===d.site && !x.parent);
-    const choices = Object.entries(platforms).filter(([k])=>k!=='unifi-device' && (k==='unifi')===(d.platform==='unifi'));
+    const choices = Object.entries(platforms).filter(([k])=>!['unifi-device','meraki','meraki-ms','meraki-mx'].includes(k) && (k==='unifi')===(d.platform==='unifi'));
     open('Replace '+d.name, `
       <p>Swap ${esc(d.name)} for new hardware, for example after an RMA. The name, site, config backups and issue history stay. The old unit's model and serial are archived, open issues close, and the next poll reads the new unit.</p>
       <form id="replace-form" class="offboard-form" autocomplete="off">

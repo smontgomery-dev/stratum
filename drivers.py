@@ -5497,6 +5497,31 @@ def _index_key(index):
     return tuple(int(p) if p.isdigit() else 0 for p in str(index).split("."))
 
 
+class MerakiDashboard:
+    """The Meraki Dashboard API reader (meraki.py). Hub only: site connectors carry
+    no meraki module and never poll a Meraki organization."""
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        import meraki
+
+        return await meraki.Dashboard(self.transport).collect(
+            address, username, password
+        )
+
+
+class MerakiMember:
+    """A Meraki MS switch or MX appliance. Its organization's poll writes its samples."""
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        raise ValueError("Polled through its Meraki organization")
+
+
 DRIVERS: dict[str, type[Monitor]] = {
     "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
@@ -5518,6 +5543,9 @@ DRIVERS: dict[str, type[Monitor]] = {
     "aoss": ArubaOS,
     "unifi": UniFi,
     "unifi-device": UniFiMember,
+    "meraki": MerakiDashboard,
+    "meraki-ms": MerakiMember,
+    "meraki-mx": MerakiMember,
 }
 
 
@@ -5565,7 +5593,7 @@ async def observe(
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
-        and platform not in ("c9800", "unifi", "aos8")
+        and platform not in ("c9800", "unifi", "aos8", "meraki")
         # Firewalls and switches read over SNMP have no routing reads.
         and not issubclass(DRIVERS.get(platform, Monitor), SnmpFirewall)
         and result["status"] in ("online", "partial")
@@ -5598,6 +5626,10 @@ SAVE_NOT_NEEDED = (
     "panos",
     "watchguard",
     "firewall",
+    # Meraki is read from the Dashboard API: the cloud keeps the configuration.
+    "meraki",
+    "meraki-ms",
+    "meraki-mx",
 )
 SAVE_CODES = (
     "saved",

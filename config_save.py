@@ -48,6 +48,10 @@ NOT_NEEDED = {
         ("fortigate", "asa", "ftd", "panos", "watchguard", "firewall"),
         "Stratum only reads this firewall over SNMP and never changes it. Nothing to save.",
     ),
+    **dict.fromkeys(
+        ("meraki", "meraki-ms", "meraki-mx"),
+        "Meraki keeps the configuration in the Dashboard cloud. Nothing to save.",
+    ),
 }
 # Shown instead of a button. Each line is the vendor's documented save command.
 MANUAL = {

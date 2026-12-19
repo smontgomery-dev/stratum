@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.65 · 2026-12-19 · `d7a4ad521275`
+
+### Features and improvements
+
+- Add device › Cisco Meraki adds a Meraki organization with a Dashboard API key. Every MS switch and MX security appliance in it appears on Devices with its status, firmware, switch ports (state, speed, PoE, VLAN, name and Meraki's port warnings) or MX uplinks and warm spare, and wired clients on Clients. Devices go to the site named like their Meraki network.
+- Open Meraki dashboard alerts become issues on the switch, appliance or organization they name, and close when Meraki resolves them.
+- Meraki syslog is understood: port up and down, spanning tree, blocked DHCP servers, 802.1X failures, Auto VPN peers, uplink failover, VRRP and power supplies. An MX inside its site's networks is registered for Firewall logs.
+
 ## 2026.12.19.64 · 2026-12-19 · `17fb16c1ce5d`
 
 ### Bug fixes

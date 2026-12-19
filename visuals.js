@@ -472,7 +472,7 @@ const switchFace = (() => {
   }
 
   // Chassis finish and printed name per vendor family.
-  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi'};
+  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI'};
   function skin(model,platform) {
     const name = cleanModel(model);
     if (/^WS-C2960/.test(name)) return 'graphite';

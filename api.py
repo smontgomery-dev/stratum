@@ -29,7 +29,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from sqlalchemy.exc import IntegrityError
 
 import ai_review
@@ -55,6 +55,7 @@ import hub_traffic
 import issues
 import lan_ai
 import log_destinations
+import meraki
 import offboard
 import package_connector
 import platforms
@@ -576,11 +577,25 @@ class Login(Credentials):
     code: str | None = Field(default=None, max_length=32)
 
 
+def device_address(platform, address, username):
+    """A management IPv4 address, or for a Meraki organization its Dashboard API
+    host (stored as ``<host>/<organization>``, see meraki.py)."""
+    if platform == "meraki":
+        return meraki.stored_address(address, username)
+    return str(IPv4Address(str(address).strip()))
+
+
 class Device(Credentials):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
-    address: IPv4Address
+    # A management IPv4 address; for Meraki, the Dashboard API host.
+    address: str = Field(min_length=1, max_length=64)
     site: str = Field(min_length=1, max_length=80)
     platform: Literal[platforms.ENROLLABLE] = "nxos"  # type: ignore[valid-type]
+
+    @model_validator(mode="after")
+    def managed_address(self):
+        self.address = device_address(self.platform, self.address, self.username)
+        return self
 
 
 @app.exception_handler(IntegrityError)
@@ -1630,16 +1645,49 @@ def activity(user: ScopedUser, hours: int = 1, site: str = ""):
 
 
 class SwitchCheck(Credentials):
-    address: IPv4Address
+    address: str = Field(min_length=1, max_length=64)
     site: str = Field(min_length=1, max_length=80)
     platform: Literal[platforms.with_capability(platforms.CHECK)]  # type: ignore[valid-type]
+
+    @model_validator(mode="after")
+    def managed_address(self):
+        self.address = device_address(self.platform, self.address, self.username)
+        return self
 
 
 @app.post("/devices/test-connection")
 async def check_switch(data: SwitchCheck, user: ScopedUser, request: Request):
+    if data.platform == "meraki":
+        # A cloud API: the hub tests it directly, whatever collector the site uses.
+        await asyncio.to_thread(meraki_check_allowed, user, data)
+        return await meraki.test_connection(
+            data.address, data.username, data.password.get_secret_value()
+        )
     return await connection_checks.run_check(
         user, token(request.cookies["session"]), data, request
     )
+
+
+def meraki_check_allowed(user, data):
+    access.require_admin(user)
+    with engine.begin() as c:
+        access.enrollment_target(
+            c, user, data.site.strip(), data.address, create_site=False, cloud=True
+        )
+        if (
+            run(
+                c,
+                """SELECT COUNT(*) FROM audit WHERE action='test connection'
+                AND actor=:actor AND stamp>:cut""",
+                actor=user["name"],
+                cut=now() - 60,
+            ).scalar_one()
+            >= 12
+        ):
+            raise HTTPException(
+                429, "Too many connection tests. Wait a minute before retrying."
+            )
+        audit(c, user, "test connection", data.address, data.site.strip())
 
 
 @app.post("/devices", status_code=201)
@@ -1657,7 +1705,9 @@ def enroll(data: Device, user: ScopedUser):
     )
     try:
         with engine.begin() as c:
-            pool = access.enrollment_target(c, user, site, address)
+            pool = access.enrollment_target(
+                c, user, site, address, cloud=data.platform == "meraki"
+            )
             run(
                 c,
                 """INSERT INTO devices(id,name,address,site,secret,tenant,platform,collector)
@@ -2560,7 +2610,9 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         previous_site = run(
             c, "SELECT site FROM devices WHERE id=:i", i=uid
         ).scalar_one()
-        access.enrollment_target(c, user, data.name, address)
+        access.enrollment_target(
+            c, user, data.name, address, cloud=meraki.is_cloud_address(address)
+        )
         if not run(
             c,
             """UPDATE devices SET site=:s WHERE id=:id AND tenant=:t AND until_at<=:now

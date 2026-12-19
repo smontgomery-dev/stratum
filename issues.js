@@ -5,10 +5,11 @@ const issuesView = (() => {
   const kinds = {
     device_down:['Device unreachable','device'],link_down:['Link down','port'],port_flap:['Port flapping','port'],
     err_disabled:['Port error-disabled','port'],neighbor_down:['Routing neighbor down','link'],
-    route_flap:['Routing neighbor flapping','link'],hardware:['Hardware fault','hardware'],mac_flap:['MAC address flapping','sync']
+    route_flap:['Routing neighbor flapping','link'],hardware:['Hardware fault','hardware'],mac_flap:['MAC address flapping','sync'],
+    meraki_alert:['Meraki dashboard alert','warning']
   };
   const groups = {links:['link_down','port_flap','err_disabled','mac_flap'],routing:['neighbor_down','route_flap'],
-    hardware:['hardware'],devices:['device_down']};
+    hardware:['hardware'],devices:['device_down','meraki_alert']};
   const state = {range:'active',group:'',talkers:1,issues:null,traffic:null,at:0,key:'',error:'',open:''};
   const bytes = n => {
     if (n == null) return '—';

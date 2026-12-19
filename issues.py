@@ -33,6 +33,8 @@ KINDS = {
     "route_flap": ("critical", "Routing neighbor flapping"),
     "hardware": ("critical", "Hardware fault"),
     "mac_flap": ("warning", "MAC address flapping"),
+    # Open alerts the Meraki dashboard reports for an MS, an MX or the organization.
+    "meraki_alert": ("warning", "Meraki dashboard alert"),
 }
 # Issues that end on their own after a quiet period, not on a recovery event.
 QUIET = {"port_flap": WINDOW, "route_flap": WINDOW, "mac_flap": WINDOW}
