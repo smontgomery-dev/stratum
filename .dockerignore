@@ -17,6 +17,7 @@
 !discovery.js
 !clients.js
 !siteclients.js
+!vlans.js
 !settings.js
 !sso.js
 !commands.js

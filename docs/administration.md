@@ -128,6 +128,15 @@ Use a dedicated least-privilege device account. Restrict worker egress to the co
 - Search by name, IP, MAC (any format), switch, port, VLAN, access point or SSID. Filter wired or wireless, and sort by name, IP, MAC or connection. Select a wired connection to open the switch port, a wireless client for its signal history, or an access point for its drawer.
 - Wired rows need an administrator account, like Wired clients. Viewers see wireless clients only, with shortened MACs.
 
+## VLANs at a site
+
+**Network → VLANs** lists every VLAN at the selected site with its subnets and the clients on it, wired and wireless. Open it from the sidebar, from **VLANs** on a row in **Sites**, or from **Site settings**. Select a VLAN to list its clients with IP address, MAC address and connection.
+
+- A client's VLAN is the VLAN its MAC was learned on in a switch MAC table (the same reports as **Clients**). Wireless controllers do not report a VLAN, so a wireless station takes the VLAN its MAC was learned on by a monitored switch (the access point port in local switching, or the controller's uplink in central switching). Otherwise it takes the VLAN whose gateway subnet holds its IP address. Stations with neither are grouped under **VLAN not reported**, with their SSIDs.
+- **Gateway** subnets come from connected routes on VLAN interfaces (`Vlan105`, `irb.105`, `BVI105`) in each switch's latest routing snapshot, so they appear only where routing collection is on. Several switches with the same gateway subnet (HSRP, VRRP, vPC) share one line.
+- Client addresses outside every gateway subnet of their VLAN add a /24 marked **From client addresses**. It is a guide only; the real mask may be different.
+- Nothing new is polled or stored. Wired clients need an administrator account, like Wired clients; viewers see wireless clients only.
+
 ## Wired clients and site links
 
 See [multivendor discovery](operations.md#multivendor-wired-discovery) for release profiles and SSH host trust on SONiC and OS10. Choose **Wizards → Enable LLDP / CDP** to review a Cisco discovery plan.

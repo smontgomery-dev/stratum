@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.15",
+    "date": "2026-12-19",
+    "id": "88bba1668d08",
+    "features": [
+      "Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.14",
     "date": "2026-12-19",
     "id": "4b0f5c415360",

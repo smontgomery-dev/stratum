@@ -268,6 +268,11 @@ def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
 
 
+@app.get("/vlans.js", include_in_schema=False)
+def site_vlans_script():
+    return FileResponse(ASSETS / "vlans.js", media_type="application/javascript")
+
+
 @app.get("/operations.js", include_in_schema=False)
 def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
