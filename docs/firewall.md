@@ -63,10 +63,16 @@ Every polled firewall also gets its interfaces with link state, RX/TX rate (the 
 
 | Platform | Routes | BGP | OSPF |
 | --- | --- | --- | --- |
-| FortiGate | ipRouteTable (RFC 1213) or newer tables where FortiOS answers | BGP4-MIB (RFC 4273, listed by Fortinet) | only where FortiOS publishes OSPF-MIB; otherwise Unavailable |
+| FortiGate | REST API with a token; else SNMP (IPv4 only) | REST API with a token; SNMP BGP4-MIB is often empty | REST API with a token; not published over SNMP |
 | Cisco ASA / FTD | IP-FORWARD-MIB where the release answers | BGP4-MIB where the release answers | OSPF-MIB where the release answers |
 | WatchGuard | MIB-II ipRouteTable where Fireware answers | BGP4-MIB if published | OSPF-MIB if published |
 | Palo Alto | Unavailable: PAN-OS publishes only the MIB-II system and interfaces groups over SNMP | Unavailable | Unavailable |
+
+### FortiGate: read-only REST API token
+
+On a real FortiGate-60F, SNMP gave the IPv4 table but no OSPF neighbors and an empty BGP peer table. For full routing, give the firewall a read-only REST API token: **Devices → the FortiGate → Edit → FortiOS REST API token**. On the FortiGate create it under **System → Administrators → Create New → REST API Admin** with a read-only administrator profile (read access to Network, Router is enough) and the site connector's address as a trusted host. Allow HTTPS administrative access on the interface the connector reaches; set the HTTPS port in Edit if it is not 443.
+
+With a token, each poll sends four GET requests (`/api/v2/monitor/router/ipv4`, `ipv6`, `bgp/neighbors`, `ospf/neighbors`) with the token in the Authorization header, never in the URL. The first read reports the FortiGate's certificate fingerprint on the device panel; the token is not sent until an administrator trusts it there (or the certificate chains to `DEVICE_CA`). A refused token, an unreachable API or a monitor the release lacks falls back to the SNMP tables, and the device panel says which. The token is stored encrypted with the SNMP credentials, is never logged, and can be removed in Edit. Health, interfaces and VPN tunnels stay on SNMP.
 
 A table the firewall does not publish shows as **Unavailable**; a MIB that answers with nothing configured (bgpLocalAs set with no peers, or ospfAdminStat answered) shows as **None seen**. Palo Alto routing needs the PAN-OS XML API, which Stratum does not use yet.
 

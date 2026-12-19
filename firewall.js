@@ -271,10 +271,36 @@ const firewallView = (() => {
     const tunnels = h && (h.tunnels != null || h.tunnels_down != null) ? `<p class="report-note"><button class="link" data-goto-vpn>Open VPN tunnels</button></p>` : '';
     const logs = log ? `<p class="report-note">${recent(log.last_seen) ? 'Receiving its logs' : log.last_seen ? 'Last log '+date(log.last_seen) : 'No logs received yet'} · ${number(log.messages)} lines.
       <button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button></p>` : '';
-    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + tunnels + logs;
+    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + restApi(d) + tunnels + logs;
+  }
+  // FortiGate: how the optional read-only REST API read (routing) went.
+  function restApi(d) {
+    const a = d.latest?.api_read;
+    if (d.platform !== 'fortigate') return '';
+    if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors. Add a read-only REST API token under Edit to read the full routing table and neighbors.</p>` : '';
+    if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API (read-only token).</p>`;
+    if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) {
+      const pin = a.fingerprint.match(/../g).join(':').toUpperCase();
+      return `<div class="trust-certificate"><p>${a.state === 'changed' ? 'The FortiGate\'s HTTPS certificate changed since it was trusted.' : 'The FortiGate\'s HTTPS certificate is not trusted yet, so the REST API token was not sent.'} Routing is read over SNMP until you trust it.</p>
+        <p>SHA-256 fingerprint</p><code class="fingerprint">${esc(pin)}</code>
+        <p>To compare, open https://${esc(d.address)} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
+        ${typeof admin !== 'undefined' && admin ? `<button type="button" class="primary" data-api-trust="${esc(a.fingerprint)}" data-api-device="${esc(d.id)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
+    }
+    const why = {denied:'The FortiGate refused the REST API token (check the token, its trusted hosts and that its profile can read Network, Router).',
+      unreachable:'The FortiGate\'s HTTPS API could not be reached from the site connector (check HTTPS administrative access on that interface and the API port).',
+      unavailable:'The FortiGate answered, but returned no routing monitors for this token.',
+      untrusted:'The FortiGate\'s HTTPS certificate could not be read.',changed:'The FortiGate\'s HTTPS certificate could not be read.'}[a.state];
+    return why ? `<p class="report-note"><b>REST API:</b> ${why} Routing falls back to SNMP.</p>` : '';
   }
   document.addEventListener('click', e => {
     if (e.target.closest('[data-goto-vpn]')) { $('detail').close(); navigate('vpn'); return }
+    const trust = e.target.closest('[data-api-trust]');
+    if (trust) {
+      trust.disabled = true;
+      api('devices/'+trust.dataset.apiDevice+'/certificate',{fingerprint:trust.dataset.apiTrust}).then(()=>sync())
+        .catch(err => { trust.disabled = false; message('detail-error', err.message) });
+      return;
+    }
     const b = e.target.closest('[data-firewall-logs]');
     if (!b) return;
     state.firewall = b.dataset.firewallLogs;

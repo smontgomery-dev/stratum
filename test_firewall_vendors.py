@@ -627,3 +627,212 @@ def test_firewall_routing_reaches_the_routing_page(client):
     assert view["stamp"] and view["supported"]
     assert len(view["tables"]["IPv4"]) == 4
     assert {p["peer"] for p in view["tables"]["BGP"]} == {"169.254.0.2", "169.254.0.6"}
+
+
+# FortiOS REST API for routing (read-only token), 2026-12-19. Response shapes follow
+# the FortiOS monitor API (router/ipv4, router/bgp/neighbors, router/ospf/neighbors).
+TOKEN = "f3q9h1x7m5n0p8r6t4w2"
+
+
+def fortios_api(seen, status=200, missing=()):
+    import httpx
+
+    replies = {
+        "/api/v2/monitor/router/ipv4": [
+            {
+                "ip_version": 4,
+                "type": "connect",
+                "ip_mask": "192.0.2.0/24",
+                "distance": 0,
+                "metric": 0,
+                "gateway": "0.0.0.0",
+                "interface": "internal",
+            },
+            {
+                "ip_version": 4,
+                "type": "bgp",
+                "ip_mask": "10.30.0.0/16",
+                "distance": 20,
+                "metric": 0,
+                "gateway": "169.254.0.2",
+                "interface": "MTX-Fabric",
+            },
+            {
+                "ip_version": 4,
+                "type": "ospf",
+                "ip_mask": "10.20.0.0/16",
+                "distance": 110,
+                "metric": 20,
+                "gateway": "192.0.2.2",
+                "interface": "internal",
+                "vrf": 0,
+            },
+            {"type": "static", "ip_mask": "not-a-prefix"},
+        ],
+        "/api/v2/monitor/router/ipv6": [],
+        "/api/v2/monitor/router/bgp/neighbors": [
+            {
+                "neighbor_ip": "169.254.0.2",
+                "local_ip": "169.254.0.1",
+                "remote_as": 65020,
+                "admin_status": True,
+                "state": "Established",
+                "type": "ipv4",
+            },
+            {"neighbor_ip": "169.254.0.6", "remote_as": 65030, "state": "Active"},
+        ],
+        "/api/v2/monitor/router/ospf/neighbors": [
+            {
+                "neighbor_ip": "192.0.2.2",
+                "router_id": "10.255.0.2",
+                "state": "Full",
+                "priority": 1,
+            }
+        ],
+    }
+
+    def respond(request):
+        seen.append(request)
+        if status != 200:
+            return httpx.Response(status)
+        if request.url.path in missing:
+            return httpx.Response(404)
+        return httpx.Response(
+            200, json={"status": "success", "results": replies[request.url.path]}
+        )
+
+    return httpx.MockTransport(respond)
+
+
+def read_with_api(transport, data=None, pin=None):
+    driver = drivers.SnmpFirewall()
+    driver.routing_wanted = True
+    driver.api_transport = transport
+    driver.host = "192.0.2.92"
+    driver.rest = (TOKEN, 443, pin)
+    result = asyncio.run(driver.read(Session(data or fortigate())))
+    return remote_results.normalize(result, "fortigate", routing_enabled=True)
+
+
+def test_fortigate_routing_from_the_rest_api(monkeypatch):
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    seen = []
+    clean = read_with_api(fortios_api(seen))
+    assert clean["api_read"] == {"state": "ok", "fingerprint": None}
+    tables = clean["_routing"]
+    assert [
+        (r["prefix"], r["protocol"], r["next_hop"], r["distance"])
+        for r in tables["IPv4"]
+    ] == [
+        ("192.0.2.0/24", "Connected", None, 0),
+        ("10.30.0.0/16", "BGP", "169.254.0.2", 20),
+        ("10.20.0.0/16", "OSPF", "192.0.2.2", 110),
+    ]
+    assert tables["IPv4"][1]["interface"] == "MTX-Fabric"
+    assert tables["IPv6"] == []
+    assert [(p["peer"], p["state"], p["asn"]) for p in tables["BGP"]] == [
+        ("169.254.0.2", "Established", "65020"),
+        ("169.254.0.6", "Active", "65030"),
+    ]
+    assert [(p["peer"], p["state"]) for p in tables["OSPF"]] == [("192.0.2.2", "Full")]
+    # Read only: GET with the token as a bearer header, never in the URL.
+    assert {r.method for r in seen} == {"GET"}
+    assert all(r.headers["authorization"] == "Bearer " + TOKEN for r in seen)
+    assert all(TOKEN not in str(r.url) for r in seen)
+
+
+def test_fortigate_rest_api_falls_back_to_snmp(monkeypatch):
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    # A refused token: SNMP tables stand and the panel says why.
+    clean = read_with_api(fortios_api([], status=403), routed_fortigate())
+    assert clean["api_read"]["state"] == "denied"
+    assert len(clean["_routing"]["IPv4"]) == 4 and len(clean["_routing"]["BGP"]) == 2
+    # A monitor this release lacks is filled from SNMP.
+    clean = read_with_api(
+        fortios_api([], missing=("/api/v2/monitor/router/ospf/neighbors",)),
+        routed_fortigate(),
+    )
+    assert clean["api_read"]["state"] == "ok"
+    assert {p["state"] for p in clean["_routing"]["OSPF"]} == {"FULL", "ATTEMPT"}
+    assert len(clean["_routing"]["IPv4"]) == 3
+    # No token: nothing is sent over HTTPS.
+    seen = []
+    driver = drivers.SnmpFirewall()
+    driver.routing_wanted = True
+    driver.api_transport = fortios_api(seen)
+    driver.host, driver.rest = "192.0.2.92", (None, 443, None)
+    result = asyncio.run(driver.read(Session(routed_fortigate())))
+    assert seen == [] and "api_read" not in result
+
+
+def test_api_token_rides_with_the_snmp_login():
+    port, login = drivers.snmp_login(
+        "stratum;https=8443", "auth-password\npriv-password\n" + TOKEN
+    )
+    assert port == 161 and login["credentials"]
+    assert drivers.api_login(
+        "stratum;https=8443", "auth-password\npriv-password\n" + TOKEN
+    ) == (
+        TOKEN,
+        8443,
+        None,
+    )
+    assert drivers.api_login("stratum", "auth-password\npriv-password") == (
+        None,
+        443,
+        None,
+    )
+    assert drivers.snmp_login("v2c", "public\n\n" + TOKEN)[1] == {"community": "public"}
+
+
+def test_fortigate_api_token_is_set_in_device_edit(client):
+    import json
+
+    import db
+
+    site_with_firewall(client)
+    body = {
+        "name": "edge-fgt-api",
+        "address": "192.0.2.93",
+        "site": SITE,
+        "platform": "fortigate",
+        "username": "stratum",
+        "password": "authentication-pw\nprivacy-password",
+    }
+    uid = client.post("/devices", json=body).json()["id"]
+
+    def stored():
+        with db.engine.connect() as c:
+            secret = db.run(c, "SELECT secret FROM devices WHERE id=:i", i=uid).scalar()
+        return json.loads(db.vault().decrypt(secret.encode()))
+
+    def release():
+        with db.engine.begin() as c:
+            db.run(c, "UPDATE devices SET until_at=0 WHERE id=:i", i=uid)
+
+    edit = f"/devices/{uid}/edit"
+    assert client.post(edit, json={"api_token": "short"}).status_code == 422
+    release()
+    made = client.post(edit, json={"api_token": TOKEN, "api_port": 8443})
+    assert made.is_success, made.text
+    assert stored() == [
+        "stratum;https=8443",
+        "authentication-pw\nprivacy-password\n" + TOKEN,
+    ]
+    # New SNMP passwords keep the token; the token never appears in the audit log.
+    release()
+    assert client.post(edit, json={"password": "new-auth-pw\nnew-priv-pw"}).is_success
+    assert stored()[1] == "new-auth-pw\nnew-priv-pw\n" + TOKEN
+    assert TOKEN not in client.get("/audit").text
+    release()
+    assert client.post(edit, json={"api_token_clear": True, "api_port": 443}).is_success
+    assert stored() == ["stratum", "new-auth-pw\nnew-priv-pw"]
+    # Only a FortiGate takes one.
+    other = client.post(
+        "/devices",
+        json=dict(body, name="edge-pa", address="192.0.2.94", platform="panos"),
+    ).json()["id"]
+    assert (
+        client.post(f"/devices/{other}/edit", json={"api_token": TOKEN}).status_code
+        == 422
+    )

@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.71",
+    "date": "2026-12-19",
+    "id": "7e8afc7f8078",
+    "features": [
+      "A FortiGate can take a read-only REST API token under Devices, Edit. With it, Network › Routing shows the full routing table with BGP and OSPF neighbors; without it Stratum keeps reading what the firewall publishes over SNMP."
+    ],
+    "fixes": [
+      "Firewall device panels no longer show the Port security box or port-security filters, and say firewall where they said switch."
+    ]
+  },
+  {
     "version": "2026.12.19.70",
     "date": "2026-12-19",
     "id": "2a642bae2461",

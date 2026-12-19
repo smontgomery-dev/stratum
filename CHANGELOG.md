@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.71 · 2026-12-19 · `7e8afc7f8078`
+
+### Features and improvements
+
+- A FortiGate can take a read-only REST API token under Devices, Edit. With it, Network › Routing shows the full routing table with BGP and OSPF neighbors; without it Stratum keeps reading what the firewall publishes over SNMP.
+
+### Bug fixes
+
+- Firewall device panels no longer show the Port security box or port-security filters, and say firewall where they said switch.
+
 ## 2026.12.19.70 · 2026-12-19 · `2a642bae2461`
 
 ### Bug fixes

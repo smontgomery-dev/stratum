@@ -1798,9 +1798,17 @@ def trust_certificate(uid: str, data: CertificateTrust, user: ScopedUser):
         )
         if not row:
             raise HTTPException(404, "Device not found")
-        if row["platform"] not in drivers.PINNABLE:
+        latest = json.loads(row["latest"] or "{}")
+        # A firewall read over SNMP pins the certificate of its REST API (routing).
+        rest = row["platform"] == "fortigate"
+        if row["platform"] not in drivers.PINNABLE and not rest:
             raise HTTPException(422, "This platform does not use certificate pins")
-        if json.loads(row["latest"] or "{}").get("fingerprint") != data.fingerprint:
+        offered = (
+            (latest.get("api_read") or {}).get("fingerprint")
+            if rest
+            else latest.get("fingerprint")
+        )
+        if offered != data.fingerprint:
             raise HTTPException(
                 409,
                 "The device now reports a different certificate. Poll again and compare.",
@@ -2699,6 +2707,32 @@ class DeviceEdit(BaseModel):
     # the new value brings its own.
     username: str | None = Field(default=None, max_length=180)
     password: SecretStr | None = Field(default=None, max_length=512)
+    # FortiGate only: a read-only FortiOS REST API token for routing, kept as the
+    # third line of the stored password, and its HTTPS port. Empty keeps it.
+    api_token: SecretStr | None = Field(default=None, max_length=200)
+    api_token_clear: bool = False
+    api_port: int | None = Field(default=None, ge=1, le=65535)
+
+
+def with_api(username, password, token, port):
+    """The stored login with a firewall REST API token and port set or cleared.
+
+    ``token`` None keeps the stored one, "" removes it.
+    """
+    lines = (password or "").split("\n")
+    lines = (lines + ["", ""])[:3] if len(lines) < 3 else lines[:3]
+    if token is not None:
+        lines[2] = token
+    if not lines[2]:
+        lines = lines[:2] if lines[1] else lines[:1]
+    if port is not None:
+        pin = drivers.ACCOUNT_PIN.search(username)
+        base = username[: pin.start()] if pin else username
+        parts = [p for p in base.split(";") if not p.startswith("https=")]
+        if port != 443:
+            parts.append(f"https={port}")
+        username = ";".join(parts) + (pin.group(0) if pin else "")
+    return username, "\n".join(lines)
 
 
 @app.post("/devices/{uid}/edit")
@@ -2722,6 +2756,19 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
         address = str(data.address) if data.address else d["address"]
         username = (data.username or "").strip()
         password = data.password.get_secret_value() if data.password else ""
+        # None keeps the stored token, "" removes it.
+        token = None
+        if data.api_token_clear:
+            token = ""
+        elif data.api_token and data.api_token.get_secret_value().strip():
+            token = data.api_token.get_secret_value().strip()
+        rest = d["platform"] == "fortigate"
+        if (token is not None or data.api_port) and not rest:
+            raise HTTPException(422, "Only FortiGate firewalls take a REST API token")
+        if token and not re.fullmatch(r"[A-Za-z0-9]{16,200}", token):
+            raise HTTPException(
+                422, "Paste the API key the FortiGate showed, letters and digits only"
+            )
         changed = [
             label
             for label, new in (
@@ -2729,6 +2776,8 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
                 ("address", address != d["address"]),
                 ("username", bool(username)),
                 ("password", bool(password)),
+                ("API token", token is not None),
+                ("API port", bool(data.api_port)),
             )
             if new
         ]
@@ -2737,7 +2786,7 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
         if address != d["address"]:
             access.enrollment_target(c, user, d["site"], address, create_site=False)
         secret = d["secret"]
-        if username or password:
+        if username or password or token is not None or data.api_port:
             try:
                 old_user, old_password = json.loads(vault().decrypt(secret.encode()))
             except (ValueError, TypeError, InvalidToken):
@@ -2748,15 +2797,19 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
                 raise HTTPException(
                     422, "The stored sign-in cannot be read. Enter both fields."
                 )
-            secret = (
-                vault()
-                .encrypt(
-                    json.dumps(
-                        [username or old_user, password or old_password]
-                    ).encode()
+            username, password = username or old_user, password or old_password
+            if rest:
+                # New SNMP passwords keep the stored API token unless it changes too.
+                kept = (
+                    old_password.split("\n")[2] if old_password.count("\n") >= 2 else ""
                 )
-                .decode()
-            )
+                username, password = with_api(
+                    username,
+                    password,
+                    token if token is not None else kept,
+                    data.api_port,
+                )
+            secret = vault().encrypt(json.dumps([username, password]).encode()).decode()
         try:
             if not run(
                 c,
