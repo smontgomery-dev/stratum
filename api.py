@@ -2032,7 +2032,7 @@ def wired(
     with engine.connect() as c:
         rows = run(
             c,
-            f"""SELECT d.id,w.stamp,w.encrypted FROM wired_reports w JOIN devices d ON d.id=w.device
+            f"""SELECT d.id,d.site,w.stamp,w.encrypted FROM wired_reports w JOIN devices d ON d.id=w.device
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
             AND (:site='' OR d.site=:site) AND (:device='' OR d.id=:device)
             AND (:after='' OR d.id>:after)
@@ -2044,7 +2044,18 @@ def wired(
             after=after,
             limit=limit,
             t=now(),
-        )
+        ).all()
+        # A switch that only switches has no ARP entry for its clients. The site's
+        # firewall knows them: its DHCP log (firewall_logs.py) fills the gaps.
+        leases: dict = {}
+        if rows:
+            for lease in run(
+                c,
+                """SELECT site,mac,ip,hostname FROM firewall_leases
+                WHERE tenant=:tenant AND state<>'release'""",
+                tenant=user["tenant"],
+            ):
+                leases[lease.site, lease.mac] = lease
         cipher = vault()
         result = {}
         for r in rows:
@@ -2052,6 +2063,13 @@ def wired(
             # Legacy and forwarding-only snapshots store an array.
             if isinstance(report, list):
                 report = {"entries": report}
+            for entry in report["entries"] if leases else ():
+                lease = leases.get((r.site, entry.get("mac")))
+                if lease and not entry.get("ip"):
+                    entry["ip"] = lease.ip
+                    entry["ip_source"] = "dhcp"
+                if lease and lease.hostname and not entry.get("name"):
+                    entry["name"] = lease.hostname
             row = {"stamp": r.stamp, "entries": report["entries"]}
             if device and "secure" in report:
                 row["secure"] = report["secure"]

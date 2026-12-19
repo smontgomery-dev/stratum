@@ -141,7 +141,7 @@ const siteClients = (() => {
     }
     if (data.total>data.shown) out.push(`Wireless list shows the first ${formatCount(data.shown)} of ${formatCount(data.total)}.`);
     if (!admin && !preview() && data.wireless) out.push('MAC addresses are shortened for viewers.');
-    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables and can be blank.');
+    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables and from the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway, so send the firewall log to fill these in.');
     return out.join(' ');
   }
   function draw() {

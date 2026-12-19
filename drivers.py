@@ -128,7 +128,27 @@ MODERN_SSH = {
 def ssh_algorithms() -> dict:
     if os.getenv("STRATUM_SSH_LEGACY") == "1":
         return {}
-    return {key: list(value) for key, value in MODERN_SSH.items()}
+    # asyncssh refuses a whole connection (ValueError) when a named algorithm is
+    # not built into this host: UMAC needs libnettle, ML-KEM needs liboqs or a new
+    # OpenSSL. A Windows connector service has neither on its PATH, so name only
+    # what this process can run. What is left is still the modern set.
+    from asyncssh.encryption import get_encryption_algs
+    from asyncssh.kex import get_kex_algs
+    from asyncssh.mac import get_mac_algs
+
+    built = {
+        "kex_algs": get_kex_algs(),
+        "encryption_algs": get_encryption_algs(),
+        "mac_algs": get_mac_algs(),
+    }
+    return {
+        key: [
+            name
+            for name in value
+            if key not in built or name.encode("ascii") in built[key]
+        ]
+        for key, value in MODERN_SSH.items()
+    }
 
 
 def ssh_connect(*args, **kwargs):

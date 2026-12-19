@@ -92,6 +92,7 @@ const scheduled = (() => {
       const [restart, software] = await Promise.all([
         api('devices/'+d.id+'/restart'),
         d.platform === 'iosxe' && !d.parent ? api('devices/'+d.id+'/software') : null,
+        zones(),  // the time zone picker lists every zone from the start
       ]);
       if (state.device !== d) return;
       // A notice describes the step it was shown for; drop it once the task moves on.
@@ -130,14 +131,51 @@ const scheduled = (() => {
   }
   function zoneEditor(info, missing = false) {
     const guess = info?.timezone || browserZone();
-    const zones = state.zones || [guess].filter(Boolean);
+    const zones = state.zones?.length ? state.zones : [guess].filter(Boolean);
     return `<div class="task-zone edit ${missing ? 'missing' : ''}">${icon('pin')}<div>
       <strong>${missing ? 'Set the time zone of '+esc(info?.site || 'this site') : 'Time zone of '+esc(info?.site || 'this site')}</strong>
       <p>${missing ? 'Scheduled tasks run at the site’s local time, so Stratum needs to know it. Daylight saving is handled for you.' : 'Every scheduled task at this site uses it.'}</p>
-      <div class="task-row"><input id="task-zone" list="task-zones" value="${esc(guess)}" spellcheck="false" autocomplete="off" aria-label="Time zone" ${admin ? '' : 'disabled'}>
-      <datalist id="task-zones">${zones.map(z=>`<option value="${esc(z)}">`).join('')}</datalist>
+      <div class="zone-pick"><div class="field filter">${icon('search')}<input id="task-zone-find" type="search" maxlength="60" spellcheck="false" autocomplete="off"
+        aria-label="Search time zones" placeholder="Search a city, region or offset, such as Chicago or GMT-6" ${admin ? '' : 'disabled'}></div>
+      <select id="task-zone" size="7" aria-label="Time zone" ${admin ? '' : 'disabled'}>${zoneOptions(zones, guess)}</select>
       ${admin ? '<button class="primary" data-task="zone-save">Save time zone</button>' : ''}</div></div></div>`;
   }
+  // Every zone the server accepts, grouped by region, with today's UTC offset.
+  const offsets = new Map();
+  function zoneOffset(zone) {
+    if (!offsets.has(zone)) {
+      let text = '';
+      try { text = new Intl.DateTimeFormat('en-US',{timeZone:zone,timeZoneName:'shortOffset'}).formatToParts(new Date()).find(p=>p.type==='timeZoneName')?.value || '' } catch { /* not in this browser */ }
+      offsets.set(zone, text);
+    }
+    return offsets.get(zone);
+  }
+  function zoneOptions(zones, chosen, find = '') {
+    const words = find.toLowerCase().replace(/_/g,' ').split(/\s+/).filter(Boolean);
+    const groups = new Map();
+    for (const zone of zones) {
+      const label = zone.replace(/_/g,' '), off = zoneOffset(zone);
+      const text = (label+' '+off).toLowerCase();
+      if (!words.every(w=>text.includes(w))) continue;
+      const region = zone.includes('/') ? zone.split('/')[0] : 'Other';
+      if (!groups.has(region)) groups.set(region, []);
+      groups.get(region).push(`<option value="${esc(zone)}" ${zone===chosen ? 'selected' : ''}>${esc(label.split('/').slice(1).join(' / ') || label)}${off ? ' ('+esc(off)+')' : ''}</option>`);
+    }
+    return [...groups].map(([region,list])=>`<optgroup label="${esc(region)}">${list.join('')}</optgroup>`).join('')
+      || '<option value="" disabled>No matching time zone</option>';
+  }
+  function filterZones() {
+    const pick = $('task-zone'), find = $('task-zone-find');
+    if (!pick || !find || !state.zones?.length) return;
+    const chosen = pick.value;
+    pick.innerHTML = zoneOptions(state.zones, chosen, find.value);
+    // One match left: take it, so Save works straight after typing.
+    if (!pick.value && pick.options.length===1 && !pick.options[0].disabled) pick.selectedIndex = 0;
+    pick.querySelector('option:checked')?.scrollIntoView({block:'nearest'});
+  }
+  // Commands that set NTP on Cisco IOS and IOS XE, typed in the remote console one line per click.
+  const NTP_SERVER = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$|^[0-9A-Fa-f:]{3,39}$/;
+  const clockFixable = d => admin && ['iosxe','ios'].includes(d?.platform) && typeof openConsole==='function';
 
   function clockBlock(info) {
     const c = info?.clock || {state:'none'};
@@ -151,7 +189,12 @@ const scheduled = (() => {
     return `<div class="task-clock ${ok ? 'ok' : 'bad'}" role="status">${icon(ok ? 'check' : 'warning')}
       <div><strong>${ok ? 'Device clock is right' : 'Device clock needs attention'}</strong>
       ${ok ? '' : `<p>${esc(c.message || '')}</p>`}${facts}</div>
-      ${admin ? '<button data-task="clock">Check again</button>' : ''}</div>`;
+      ${admin ? '<button data-task="clock">Check again</button>' : ''}</div>
+      ${!ok && c.ntp !== 'synced' && clockFixable(state.device) ? `<div class="task-zone task-fix">${icon('gear')}<div><strong>Fix the clock with NTP</strong>
+        <p>Opens the remote console with the NTP commands ready. Each line is typed when you choose <b>Type next line</b>; nothing is sent on its own.</p>
+        <div class="task-row"><input id="task-ntp" value="216.239.35.0" maxlength="253" spellcheck="false" autocomplete="off" aria-label="NTP server">
+        <button class="primary" data-task="clock-fix">Open console with commands</button></div>
+        <p>216.239.35.0 is Google Public NTP (time.google.com). Use your own server or firewall address if the switch has no route to the internet.</p></div></div>` : ''}`;
   }
 
   function tabs() {
@@ -190,6 +233,8 @@ const scheduled = (() => {
       if (!el || el.type === 'file') continue;
       if (el.type === 'checkbox') el.checked = v; else if (v !== '' || el.tagName === 'SELECT') el.value = v;
     }
+    if ($('task-zone-find')?.value) filterZones();
+    $('task-zone')?.querySelector('option:checked')?.scrollIntoView({block:'nearest'});
     if (focused && $(focused)) $(focused).focus();
     previewLine();
   }
@@ -375,6 +420,12 @@ const scheduled = (() => {
     if (!btn) return;
     const d = state.device, what = btn.dataset.task;
     if (what === 'clock') return checkClock();
+    if (what === 'clock-fix') {
+      const server = $('task-ntp').value.trim();
+      if (!NTP_SERVER.test(server)) { state.error = 'Enter the NTP server as an IP address or a host name.'; return render() }
+      $('task-dialog').close();
+      return openConsole(d, ['configure terminal', 'ntp server '+server, 'end', 'show ntp associations', 'show clock detail']);
+    }
     if (what === 'zone-edit') { state.editZone = !state.editZone; await zones(); return render() }
     if (what === 'zone-save') return act(async () => {
       const zone = $('task-zone').value.trim();
@@ -399,7 +450,10 @@ const scheduled = (() => {
   }
 
   function onChange(e) { if (/-(date|time)$/.test(e.target.id)) previewLine() }
-  function onInput(e) { if (/-(date|time)$/.test(e.target.id)) previewLine() }
+  function onInput(e) {
+    if (/-(date|time)$/.test(e.target.id)) previewLine();
+    if (e.target.id === 'task-zone-find') filterZones();
+  }
 
   document.addEventListener('submit', e => {
     if (e.target.id === 'task-restart') {

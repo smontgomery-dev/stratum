@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.34 · 2026-12-19 · `6755517ff298`
+
+### Features and improvements
+
+- Clients and VLANs fill in IP addresses and names from the site firewall's DHCP log when the switch does not route and so has no ARP entry for its clients.
+- On VLANs, a VLAN's clients unfold right under its row with an animated dropdown instead of a panel at the bottom of the page.
+- The Schedule dialog lists every time zone, grouped by region with its current offset and a search box, and offers the NTP commands in the remote console when the device clock is off.
+
+### Bug fixes
+
+- The remote console and SSH polling work from a Windows site connector. Sessions were refused before they started ("The SSH session could not be opened") because Stratum asked for an SSH algorithm the connector's PC did not have.
+
 ## 2026.12.19.33 · 2026-12-19 · `d638cffd60eb`
 
 ### Features and improvements

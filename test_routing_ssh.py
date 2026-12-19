@@ -265,3 +265,21 @@ def test_connector_follows_the_server(monkeypatch):
     job["routing"] = False
     asyncio.run(connector.execute("poll", job))
     assert seen == {"routing": False, "host_key": None}
+
+
+def test_ssh_policy_names_only_algorithms_this_host_can_run(monkeypatch):
+    # A Windows connector service has no libnettle on its PATH, so asyncssh has no
+    # UMAC there and refused every login session that named it.
+    import asyncssh.mac
+
+    import drivers
+
+    real = asyncssh.mac.get_mac_algs()
+    assert any("umac" in name for name in drivers.MODERN_SSH["mac_algs"])
+    monkeypatch.setattr(
+        asyncssh.mac, "get_mac_algs", lambda: [a for a in real if b"umac" not in a]
+    )
+    policy = drivers.ssh_algorithms()
+    assert policy["mac_algs"] and not any("umac" in name for name in policy["mac_algs"])
+    assert policy["kex_algs"] and policy["encryption_algs"]
+    assert policy["server_host_key_algs"] == drivers.MODERN_SSH["server_host_key_algs"]

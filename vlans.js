@@ -14,7 +14,7 @@
 const siteVlans = (() => {
   const esc = escapeText;
   const state = {q:'',open:null,sort:'vlan',start:0};
-  const size = 50;
+  const size = 12;  // clients per page in a VLAN's dropdown
   let data = null, key = '', loading = null;
   const UNKNOWN = 'unknown';
   const mayReadWired = () => admin || preview();
@@ -206,7 +206,7 @@ const siteVlans = (() => {
     const all = [...r.clients].sort((a,b)=>(ip4(a.ip) ?? Infinity)-(ip4(b.ip) ?? Infinity) || collator.compare(a.name || a.mac || '',b.name || b.mac || ''));
     if (state.start>=all.length) state.start = 0;
     const sorted = all.slice(state.start,state.start+size);
-    return `<section class="panel vlan-detail" aria-label="${esc(vlanLabel(r.id))} clients">
+    return `<section class="vlan-detail" aria-label="${esc(vlanLabel(r.id))} clients">
       <div class="panel-title"><h2>${esc(vlanLabel(r.id))} · ${formatCount(r.clients.length)} ${r.clients.length===1?'client':'clients'}</h2>
         <button data-vclose aria-label="Close">${icon('close')}</button></div>
       ${r.id===UNKNOWN ? '<p class="wclient-meta">These clients have no VLAN in any switch MAC table, and their IP address is outside every gateway subnet Stratum has read.</p>' : ''}
@@ -242,7 +242,7 @@ const siteVlans = (() => {
       </div>
       <p class="wclient-meta" role="status">${esc(notes())}</p>
       <div class="vlan-list"></div>
-    </section><div class="vlan-detail-area"></div>`;
+    </section>`;
     const focus = document.activeElement?.id;
     if (root.dataset.html!==html) {
       root.dataset.html = html;
@@ -252,16 +252,51 @@ const siteVlans = (() => {
       if (focus==='vlan-search') { input.focus(); input.setSelectionRange(input.value.length,input.value.length) }
     }
     const body = !data ? '' : rows.length ? table(['VLAN','Subnets','Clients','Wired','Wireless','SSIDs','Switches'],rows.map(r=>[
-      `<button class="ap-link" data-vlan="${esc(r.id)}" aria-expanded="${state.open===r.id}"><span>${esc(vlanLabel(r.id))}</span>${icon('right')}</button>`,
+      `<button class="ap-link" data-vlan="${esc(r.id)}" aria-expanded="false"><span>${esc(vlanLabel(r.id))}</span>${icon('right')}</button>`,
       `<span class="vlan-subnets">${subnets(r)}</span>`,formatCount(r.clients.length),formatCount(r.wired),formatCount(r.wireless),
       esc([...r.ssids].sort(collator.compare).join(', ') || null),esc([...r.switches].sort(collator.compare).join(', ') || null)
     ])) : empty('search',all.length ? 'No matching VLANs' : 'No VLANs reported',
       all.length ? 'Try a different search.' : 'VLANs appear once a switch reports its MAC table or routing table, or a controller reports its stations.');
     const area = root.querySelector('.vlan-list');
-    if (area.dataset.html!==body) { area.dataset.html = body; area.innerHTML = body }
-    const more = detail(all.find(r=>r.id===state.open));
-    const pane = root.querySelector('.vlan-detail-area');
-    if (pane.dataset.html!==more) { pane.dataset.html = more; pane.innerHTML = more }
+    const fresh = area.dataset.html!==body;
+    if (fresh) { area.dataset.html = body; area.innerHTML = body }
+    drop(area,all.find(r=>r.id===state.open),fresh);
+  }
+  // The open VLAN's clients unfold in a row of their own, right under that VLAN.
+  // The row is kept out of the cached table HTML so it can animate in and out.
+  function drop(area,r,fresh) {
+    const open = r ? String(r.id) : '';
+    for (const b of area.querySelectorAll('[data-vlan]')) {
+      const on = b.dataset.vlan===open;
+      b.setAttribute('aria-expanded',String(on));
+      b.closest('tr').classList.toggle('vlan-open',on);
+    }
+    let row = area.querySelector('tr.vlan-drop:not(.closing)');
+    if (row && row.dataset.for!==open) {
+      const old = row;
+      old.classList.add('closing');
+      old.classList.remove('open');
+      setTimeout(()=>old.remove(),340);
+      row = null;
+    }
+    if (!r) return;
+    const anchor = [...area.querySelectorAll('[data-vlan]')].find(b=>b.dataset.vlan===open)?.closest('tr');
+    if (!anchor) return;
+    if (!row) {
+      row = document.createElement('tr');
+      row.className = 'vlan-drop';
+      row.dataset.for = open;
+      row.innerHTML = `<td colspan="${anchor.children.length}"><div class="vlan-drop-wrap"><div class="vlan-drop-inner"></div></div></td>`;
+      anchor.after(row);
+      // A redraw of the whole table (new poll, sort, search) puts it back open at once.
+      if (fresh) row.classList.add('open','still');
+      else requestAnimationFrame(()=>requestAnimationFrame(()=>row.classList.add('open')));
+    }
+    const inner = row.querySelector('.vlan-drop-inner');
+    // A wide VLAN table scrolls sideways. The dropdown stays as wide as what is visible.
+    row.querySelector('.vlan-drop-wrap').style.width = (area.querySelector('.scroll')?.clientWidth || area.clientWidth)+'px';
+    const more = detail(r);
+    if (inner.dataset.html!==more) { inner.dataset.html = more; inner.innerHTML = more }
   }
   function show() {
     draw();
@@ -276,14 +311,18 @@ const siteVlans = (() => {
   view().addEventListener('click',e=>{
     if (e.target.closest('[data-vclose]')) { state.open = null; draw(); return }
     const step = e.target.closest('[data-vpage]')?.dataset.vpage;
-    if (step) { state.start = Math.max(0,state.start+Number(step)*size); draw(); view().querySelector('.vlan-detail')?.scrollIntoView({block:'nearest'}); return }
+    if (step) { state.start = Math.max(0,state.start+Number(step)*size); draw(); return }
     const id = e.target.closest('[data-vlan]')?.dataset.vlan;
     if (id===undefined) return;
     const value = id===UNKNOWN ? UNKNOWN : Number(id);
     state.open = state.open===value ? null : value;
     state.start = 0;
     draw();
-    if (state.open!=null) view().querySelector('.vlan-detail')?.scrollIntoView({block:'nearest'});
+    if (state.open!=null) setTimeout(()=>{
+      const row = view().querySelector('tr.vlan-drop.open:not(.closing)');
+      // Keep the VLAN's own row in sight when its clients run past the window.
+      if (row && row.getBoundingClientRect().bottom>innerHeight) row.previousElementSibling?.scrollIntoView({block:'start',behavior:'smooth'});
+    },360);
   });
   return {page:show,sviVlan,network};
 })();

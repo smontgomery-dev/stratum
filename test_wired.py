@@ -108,6 +108,32 @@ def test_wired(client, monkeypatch):
         "name": "phone-1",
     }
     assert entries[1]["ip"] is None and entries[1]["name"] is None
+    # The site firewall's DHCP log fills what the switch's own ARP table lacks.
+    with db.engine.begin() as c:
+        site = db.run(c, "SELECT site FROM devices WHERE id=:i", i=uid).scalar_one()
+        for mac, ip, state in (
+            (entries[1]["mac"], "192.0.2.77", "ack"),
+            (entries[0]["mac"], "192.0.2.99", "ack"),
+        ):
+            db.run(
+                c,
+                """INSERT INTO firewall_leases
+                (tenant,site,mac,ip,hostname,first_seen,last_seen,state,firewall)
+                VALUES('default',:s,:m,:ip,'printer-2',1,1,:e,'fw')""",
+                s=site,
+                m=mac,
+                ip=ip,
+                e=state,
+            )
+    filled = client.get("/wired?device=" + uid).json()[uid]["entries"]
+    assert filled[0] == entries[0]  # what the switch reported wins
+    assert (filled[1]["ip"], filled[1]["name"], filled[1]["ip_source"]) == (
+        "192.0.2.77",
+        "printer-2",
+        "dhcp",
+    )
+    with db.engine.begin() as c:
+        db.run(c, "DELETE FROM firewall_leases")
     assert client.get("/wired?site=other").json() == {}
     with db.engine.connect() as c:
         sealed = db.run(c, "SELECT encrypted FROM wired_reports").scalar_one()

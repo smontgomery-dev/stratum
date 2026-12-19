@@ -1824,7 +1824,29 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
 .vlan-subnet {display:flex;flex-direction:column;min-width:0}
 .vlan-subnet small {color:var(--muted);font-size:11px}
 .vlan-subnet.inferred .mono {color:var(--muted)}
-.vlan-detail {margin-top:14px}
+.vlan-list [data-vlan] svg {transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.vlan-list [data-vlan][aria-expanded="true"] svg {transform:rotate(90deg)}
+.vlan-list tr.vlan-open {scroll-margin-top:84px}
+.vlan-list tr.vlan-open>td {background:color-mix(in srgb,var(--accent) 7%,transparent);border-bottom-color:transparent}
+.vlan-list tr.vlan-drop>td,.vlan-list tr.vlan-drop:hover>td {padding:0;border:0;background:none}
+.vlan-drop-wrap {position:sticky;left:0;display:grid;grid-template-rows:0fr;transition:grid-template-rows .34s cubic-bezier(.2,.8,.2,1)}
+.vlan-drop.open .vlan-drop-wrap {grid-template-rows:1fr}
+.vlan-drop-inner {min-height:0;overflow:hidden;opacity:0;transform:translateY(-10px);transition:opacity .22s ease,transform .34s cubic-bezier(.2,.8,.2,1)}
+.vlan-drop.open .vlan-drop-inner {opacity:1;transform:none;transition-delay:.05s,0s}
+.vlan-drop.still .vlan-drop-wrap,.vlan-drop.still .vlan-drop-inner {transition:none}
+.vlan-detail {margin:0 0 10px;padding:4px 16px 12px 22px;border-left:3px solid var(--accent);border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent) 4%,transparent)}
+.vlan-detail .panel-title {padding-left:0;padding-right:0}
+.vlan-drop.open:not(.still) .vlan-detail tbody tr {animation:vlan-row .36s cubic-bezier(.2,.8,.2,1) both}
+.vlan-drop.open .vlan-detail tbody tr:nth-child(2) {animation-delay:.03s}
+.vlan-drop.open .vlan-detail tbody tr:nth-child(3) {animation-delay:.06s}
+.vlan-drop.open .vlan-detail tbody tr:nth-child(4) {animation-delay:.09s}
+.vlan-drop.open .vlan-detail tbody tr:nth-child(5) {animation-delay:.12s}
+.vlan-drop.open .vlan-detail tbody tr:nth-child(n+6) {animation-delay:.15s}
+@keyframes vlan-row {from {opacity:0;transform:translateY(-6px)}}
+@media(prefers-reduced-motion:reduce) {
+  .vlan-drop-wrap,.vlan-drop-inner,.vlan-list [data-vlan] svg {transition:none}
+  .vlan-drop.open .vlan-detail tbody tr {animation:none}
+}
 .vlan-detail .panel-title button {display:inline-grid;place-items:center;width:30px;height:30px;padding:0}
 [data-vlan][aria-expanded=true] {color:var(--accent)}
 
@@ -2249,6 +2271,17 @@ button.danger.primary {background:var(--red);color:var(--text)}
 @keyframes task-spin {to {transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce) {.task-clock .spinner {animation:none}}
 .task-row {display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.zone-pick {display:flex;flex-direction:column;gap:8px;align-items:stretch;margin-top:10px}
+.zone-pick select {width:100%;height:auto;padding:4px;font-size:13px}
+.zone-pick select option {padding:4px 8px;border-radius:5px}
+.zone-pick select optgroup {color:var(--muted);font-style:normal;font-size:11.5px}
+.zone-pick select option {color:var(--text);font-size:13px}
+.zone-pick button {align-self:flex-start}
+.zone-pick .field {width:100%;max-width:none}
+.zone-pick .field input {width:100%}
+.task-fix .task-row {margin-top:8px;flex-wrap:nowrap}
+.task-fix .task-row input {flex:1}
+.task-fix .task-row button {flex:none}
 .task-row>label {flex:1;min-width:150px}
 .task-row input {width:100%}
 .task-form label.check {display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:13px}
