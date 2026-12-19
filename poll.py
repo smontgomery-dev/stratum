@@ -25,6 +25,7 @@ import software_updates
 import talkers
 import threat_intel
 import unifi_members
+import wireless
 from db import engine, init, installation_key, now, run, vault
 from drivers import (
     DRIVERS as DRIVERS,  # noqa: PLC0414 - public registry shared with the site monitor
@@ -262,6 +263,7 @@ def record(d, result, *, connection=None):
             for port in result.get("ports") or []
         ]
     wlans = result.pop("_wlans", None)
+    insight = result.pop("_rf", None)
     details = result.pop("_ap_reports", {})
     wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
@@ -375,6 +377,28 @@ def record(d, result, *, connection=None):
                         p=payload,
                         i=d["id"],
                     )
+            if insight and result.get("status") in ("online", "partial"):
+                # The latest RF report with a day of trend points and a week of
+                # derived events, kept in one encrypted record per controller.
+                cipher = vault()
+                held = run(
+                    c,
+                    "SELECT encrypted FROM wireless_insights WHERE device=:d",
+                    d=d["id"],
+                ).scalar()
+                try:
+                    previous = json.loads(cipher.decrypt(held.encode())) if held else {}
+                except Exception:  # noqa: BLE001 - an unreadable record starts over
+                    previous = {}
+                record = wireless.roll(previous, insight, t)
+                run(
+                    c,
+                    """INSERT INTO wireless_insights(device,stamp,encrypted) VALUES(:d,:t,:data)
+                    ON CONFLICT(device) DO UPDATE SET stamp=excluded.stamp,encrypted=excluded.encrypted""",
+                    d=d["id"],
+                    t=t,
+                    data=cipher.encrypt(json.dumps(record).encode()).decode(),
+                )
             if platforms.is_controller(d["platform"]):
                 run(c, "DELETE FROM wlan_reports WHERE device=:d", d=d["id"])
                 if wlans is not None and result.get("status") in ("online", "partial"):

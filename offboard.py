@@ -387,6 +387,7 @@ def purge(c, uid):
     # The rest cascade, but explicit deletes keep both engines and older schemas alike.
     for table in (
         "wlan_reports",
+        "wireless_insights",
         "ap_reports",
         "client_observations",
         "routing_views",
@@ -599,6 +600,7 @@ def replace(user, uid, data: Replace):
             "wired_reports",
             "routing_views",
             "wlan_reports",
+            "wireless_insights",
             "ap_reports",
             "client_observations",
             "talker_counters",

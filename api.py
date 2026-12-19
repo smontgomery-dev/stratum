@@ -71,6 +71,7 @@ import threat_intel
 import unifi_actions
 import updates
 import vpc
+import wireless
 import workflows
 from db import digest, engine, init, now, run, vault
 from tenancy import Member, Organization, Site, audit, log, require_admin, scope
@@ -1944,6 +1945,63 @@ def configured_ssids(user: ScopedUser, site: str = "", device: str = ""):
     }
 
 
+@app.get("/wireless/insight")
+def wireless_insight(user: ScopedUser, site: str = ""):
+    """RF health per controller: access points, radios, channel scans, nearby and
+    rogue networks, sign-in counters, a day of trend points and a week of events."""
+    access.require_clients(user)
+    interval = max(30, int(os.getenv("INTERVAL", "120")))
+    with engine.connect() as c:
+        rows = (
+            run(
+                c,
+                """SELECT d.id,d.name,d.site,d.platform,d.due,d.latest,w.stamp,w.encrypted
+            FROM devices d LEFT JOIN wireless_insights w ON w.device=d.id
+            WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+            AND (:site='' OR d.site=:site) AND d.platform IN ('c9800','unifi','aos8')
+            ORDER BY d.name""",
+                **scope(user),
+                site=site,
+            )
+            .mappings()
+            .all()
+        )
+    cipher = vault()
+    found = []
+    for row in rows:
+        latest = json.loads(row["latest"] or "{}")
+        item = {
+            "id": row["id"],
+            "name": row["name"],
+            "site": row["site"],
+            "platform": row["platform"],
+            "status": latest.get("status"),
+            "release": latest.get("release"),
+            "joined_aps": latest.get("joined_aps"),
+            "clients": latest.get("clients"),
+            "stamp": row["stamp"],
+            "current": bool(row["stamp"])
+            and now() <= (row["due"] or row["stamp"] + interval) + 60,
+            "report": None,
+            "history": [],
+            "events": [],
+        }
+        if row["encrypted"]:
+            record = json.loads(cipher.decrypt(row["encrypted"].encode()))
+            report = record.get("report") or {}
+            if user["role"] != "admin":
+                # Viewers see shortened radio addresses of nearby networks.
+                for rogue in report.get("rogues") or []:
+                    rogue["mac"] = "••:••:••:" + rogue["mac"][-8:]
+            item.update(
+                report=report,
+                history=record.get("history") or [],
+                events=record.get("events") or [],
+            )
+        found.append(item)
+    return {"controllers": found, "failure_names": wireless.FAILURES}
+
+
 WIRELESS_CLIENT_LIMIT = 5000
 
 
@@ -2391,6 +2449,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
+        run(c, "DELETE FROM wireless_insights WHERE device=:id", id=uid)
         audit(c, user, "move device", uid, data.name)
         return True
 

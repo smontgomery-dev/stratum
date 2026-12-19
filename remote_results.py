@@ -150,8 +150,101 @@ class WLAN(Record):
     site: str | None
 
 
+Percent = Annotated[int, Field(ge=0, le=100)]
+Count = Annotated[int, Field(ge=0, le=10**18)]
+Word = Annotated[str, Field(max_length=80)]
+
+
+class RFAccessPoint(Record):
+    id: APId
+    name: str | None
+    model: str | None
+    software: str | None
+    booted: int | None
+    joined_at: int | None
+    reboot: Word | None
+    site_tag: str | None
+    rf_tag: str | None
+    policy_tag: str | None
+    country: Word | None
+    uplink_mbps: int | None = Field(ge=1, le=400000)
+    uplink_errors: Count | None
+
+
+class Scan(Record):
+    channel: int = Field(ge=1, le=233)
+    noise: int | None = Field(ge=-127, le=0)
+    strongest: int | None = Field(ge=-120, le=0)
+    networks: int | None = Field(ge=0, le=30000)
+    busy: Percent | None
+
+
+class RFRadio(Record):
+    ap: APId
+    slot: int = Field(ge=0, le=254)
+    band: Word | None
+    channel: int | None
+    width: int | None
+    up: bool | None
+    enabled: bool | None
+    power_dbm: int | None
+    power_level: int | None
+    utilization: Percent | None
+    rx_util: Percent | None
+    tx_util: Percent | None
+    interference: Percent | None
+    stations: int | None
+    noise: int | None
+    changes: int | None
+    changed: int | None
+    tx_frames: Count | None
+    retries: Count | None
+    failed: Count | None
+    flags: list[Literal["load", "coverage", "interference", "noise"]]
+    scan: list[Scan] | None = Field(max_length=64)
+
+
+class Rogue(Record):
+    mac: str = Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
+    ssid: str | None = Field(max_length=32)
+    kind: Word | None
+    channel: int | None
+    band: Word | None
+    rssi: int | None
+    snr: int | None
+    heard_by: str | None
+    first: int | None
+    last: int | None
+    clients: int | None
+    wired: bool | None
+    contained: bool | None
+    security: Word | None
+
+
+class WLANUse(Record):
+    id: int | None
+    profile: str | None
+    connected: int | None
+    signing_in: int | None
+    bytes: Count | None
+
+
+Counters = dict[Annotated[str, Field(pattern=r"^[a-z0-9_-]{1,40}$")], Count]
+
+
+class Insight(Record):
+    aps: list[RFAccessPoint] | None = Field(max_length=6000)
+    radios: list[RFRadio] | None = Field(max_length=24000)
+    rogues: list[Rogue] | None = Field(max_length=400)
+    rogue_counts: Counters | None = Field(max_length=16)
+    counters: Counters | None = Field(max_length=40)
+    failures: Counters | None = Field(max_length=60)
+    wlans: list[WLANUse] | None = Field(max_length=512)
+
+
 class Controller(Identity):
     wlans: list[WLAN] | None = Field(default=None, alias="_wlans", max_length=4096)
+    rf: Insight | None = Field(default=None, alias="_rf")
     ports: None = None
     joined_aps: int | None = None
     clients: int | None = None

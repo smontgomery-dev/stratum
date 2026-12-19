@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.41 · 2026-12-19 · `c56e87aa8067`
+
+### Bug fixes
+
+- Wireless clients of a Catalyst 9800 on IOS XE 17.15 or later show again on Clients and on each access point. Those releases name a client's AP by its Ethernet MAC, and Stratum only matched the radio MAC, so every AP showed no clients.
+
 ## 2026.12.19.40 · 2026-12-19 · `c094fc9c619b`
 
 ### Bug fixes

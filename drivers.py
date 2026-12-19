@@ -1279,6 +1279,8 @@ class Catalyst9800(HttpsMonitor):
         return aps
 
     async def access_points(self, client):
+        # Ethernet MAC to radio MAC, as AP ids: 17.15 and later key clients by the first.
+        self.wired = {}
         rows = await self.operational_rows(
             client, self.AP + "ap-global-oper-data/ap-join-stats"
         )
@@ -1289,6 +1291,9 @@ class Catalyst9800(HttpsMonitor):
             if not isinstance(row.get("ap-join-info"), dict):
                 return None
             info = row["ap-join-info"]
+            wired = wireless.ap_id(info.get("ap-ethernet-mac"))
+            if wired and wireless.ap_id(row.get("wtp-mac")):
+                self.wired[wired] = wireless.ap_id(row.get("wtp-mac"))
             joined = info.get("is-joined")
             address = wireless_ip(info.get("ap-ip-addr"))
             aps.append(
@@ -1301,8 +1306,10 @@ class Catalyst9800(HttpsMonitor):
             )
         return aps
 
-    async def ap_reports(self, client, points, deadline):
-        reports = wireless.Reports(points)
+    async def ap_reports(self, client, points, deadline, taps=None):
+        # taps: tables the RF insight also reads, so each is fetched once.
+        taps = {} if taps is None else taps
+        reports = wireless.Reports(points, getattr(self, "wired", None))
         if not reports.reports:
             return {}, None
         stations = "Cisco-IOS-XE-wireless-client-oper:client-oper-data/"
@@ -1342,11 +1349,84 @@ class Catalyst9800(HttpsMonitor):
                         reports.associations(rows, states)
                     elif rows is not None:
                         normalize(rows)
+                    if path in taps:
+                        also = taps.pop(path)
+                        if rows is not None:
+                            also(rows)
                     del rows
         except (TimeoutError, httpx.HTTPError):
             # Preserve the controller and any completed tables.
             pass
         return reports.reports, reports.associated
+
+    async def operational_object(self, client, path):
+        """One container, bounded like operational_rows. Not retained."""
+        field = path.split(":")[0] + ":" + path.split("/")[-1].split(":")[-1]
+        try:
+            async with client.stream(
+                "GET",
+                "/restconf/data/" + path,
+                headers={"Accept": "application/yang-data+json"},
+            ) as response:
+                response.raise_for_status()
+                data = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if len(data) + len(chunk) > 4 * 1024 * 1024:
+                        return None
+                    data.extend(chunk)
+            found = json.loads(data)[field]
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+            return None
+        except (KeyError, ValueError, TypeError):
+            return None
+        return found if isinstance(found, dict) else None
+
+    RADIOS = (
+        "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/radio-oper-data"
+    )
+    RRM = "Cisco-IOS-XE-wireless-rrm-oper:rrm-oper-data/rrm-measurement"
+
+    async def insight(self, client, view, deadline, taps):
+        """AP health, radios, channel scans, rogues and sign-in counters.
+
+        Every table is optional and read once. What the deadline cuts off stays None.
+        """
+        if not view.names:
+            return None
+        ap = "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/"
+        rrm = "Cisco-IOS-XE-wireless-rrm-oper:rrm-oper-data/"
+        rogue = "Cisco-IOS-XE-wireless-rogue-oper:rogue-oper-data/"
+        tables = (
+            # Whatever the AP reports did not already read.
+            *taps.items(),
+            (ap + "capwap-data", view.capwap),
+            (rrm + "radio-slot", view.slots),
+            (ap + "radio-oper-stats", view.radio_stats),
+            (ap + "ethernet-if-stats", view.uplinks),
+            (self.AP + "ap-global-oper-data/wlan-client-stats", view.wlan_stats),
+            (rogue + "rogue-data", view.rogue_data),
+        )
+        objects = (
+            (self.CLIENT + "client-global-oper-data", view.client_stats),
+            (rogue + "rogue-stats", view.rogue_stats),
+        )
+        try:
+            async with asyncio.timeout_at(deadline):
+                for path, normalize in objects:
+                    data = await self.operational_object(client, path)
+                    if data is not None:
+                        normalize(data)
+                    del data
+                for path, normalize in tables:
+                    rows = await self.operational_rows(client, path)
+                    if rows is not None:
+                        normalize(rows)
+                    del rows
+        except (TimeoutError, httpx.HTTPError):
+            pass
+        return view.result()
 
     async def collect(self, address: str, username: str, password: str) -> dict:
         deadline = asyncio.get_running_loop().time() + 23
@@ -1382,7 +1462,10 @@ class Catalyst9800(HttpsMonitor):
                         "c9800",
                     )
             points = await self.access_points(client)
-            reports, associated = await self.ap_reports(client, points, deadline)
+            view = wireless.Insight(points)
+            taps = {self.RADIOS: view.radio_data, self.RRM: view.measurements}
+            reports, associated = await self.ap_reports(client, points, deadline, taps)
+            insight = await self.insight(client, view, deadline, taps)
 
         # 17.3 to 17.9 lack the global joined count, 17.3 and 17.6 the client count.
         # Derive them only from tables that were read in full.
@@ -1419,6 +1502,8 @@ class Catalyst9800(HttpsMonitor):
             "_wlans": wlans,
             "status": "partial" if missing else "online",
         }
+        if insight:
+            sample["_rf"] = insight
         if missing:
             sample["reason"] = "Unavailable: " + ", ".join(missing)
         return sample

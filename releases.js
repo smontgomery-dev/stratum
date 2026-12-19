@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.41",
+    "date": "2026-12-19",
+    "id": "c56e87aa8067",
+    "features": [],
+    "fixes": [
+      "Wireless clients of a Catalyst 9800 on IOS XE 17.15 or later show again on Clients and on each access point. Those releases name a client's AP by its Ethernet MAC, and Stratum only matched the radio MAC, so every AP showed no clients."
+    ]
+  },
+  {
     "version": "2026.12.19.40",
     "date": "2026-12-19",
     "id": "c094fc9c619b",

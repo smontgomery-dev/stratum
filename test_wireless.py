@@ -180,6 +180,105 @@ def controller_responses():
                 }
             ]
         },
+        **insight_responses(),
+    }
+
+
+GLOBAL = CLIENT + "client-global-oper-data"
+ROGUE = "Cisco-IOS-XE-wireless-rogue-oper:"
+ROGUES = ROGUE + "rogue-oper-data/rogue-data"
+
+
+def insight_responses(failures=3):
+    """The RF insight tables, in the order the driver reads them."""
+    return {
+        GLOBAL: {
+            CLIENT + "client-global-oper-data": {
+                "client-stats": {
+                    "client-l2auth-success": 40,
+                    "client-l2auth-failures": failures,
+                    "co-client-del-reason": {
+                        "key-exchange-timeout": failures,
+                        "ap-idle-timeout": 99,
+                    },
+                },
+                "client-dot11-stats": {
+                    "num-clients-on-5ghz-radio": 1,
+                    "client-roaming-stats": {"total-roam": 7, "roam-fail": 0},
+                },
+                "client-exclusion-stats": {"excluded-clients": 0},
+            }
+        },
+        ROGUE + "rogue-oper-data/rogue-stats": {
+            ROGUE + "rogue-stats": {"total-count": 2, "malicious-count": 0}
+        },
+        RADIO + "access-point-oper-data/capwap-data": {
+            RADIO + "capwap-data": [
+                {
+                    "wtp-mac": AP_MAC,
+                    "device-detail": {
+                        "static-info": {
+                            "ap-models": {"model": "C9120AXI-B"},
+                            "board-data": {"wtp-serial-num": "private diagnostic"},
+                        },
+                        "wtp-version": {"sw-version": "17.12.4.1"},
+                    },
+                    "ap-time-info": {"boot-time": "2026-11-24T23:18:46+00:00"},
+                    "reboot-stats": {"reboot-reason": "ap-reboot-reason-none"},
+                    "country-code": "US ",
+                }
+            ]
+        },
+        RRM + "rrm-oper-data/radio-slot": {
+            RRM + "radio-slot": [
+                {
+                    "wtp-mac": AP_MAC,
+                    "radio-slot-id": 1,
+                    "radio-data": {
+                        "noise-profile-passed": False,
+                        "dca-stats": {"chan-changes": 2},
+                    },
+                }
+            ]
+        },
+        RADIO + "access-point-oper-data/radio-oper-stats": {
+            RADIO + "radio-oper-stats": [
+                {"ap-mac": AP_MAC, "slot-id": 1, "tx-frame-count": 10}
+            ]
+        },
+        RADIO + "access-point-oper-data/ethernet-if-stats": {
+            RADIO + "ethernet-if-stats": [
+                {
+                    "wtp-mac": AP_MAC,
+                    "oper-status": "oper-state-up",
+                    "link-speed": 1000,
+                    "input-errors": 1,
+                    "output-errors": 0,
+                }
+            ]
+        },
+        AP + "ap-global-oper-data/wlan-client-stats": {
+            AP + "wlan-client-stats": [
+                {"wlan-id": 1, "client-curr-state-run": 1, "data-usage": "5000"}
+            ]
+        },
+        ROGUES: {
+            ROGUE + "rogue-data": [
+                {
+                    "rogue-address": "02:99:00:00:00:0A",
+                    "rogue-class-type": "rogue-classtype-unclassified",
+                    "ssid-max-rssi": "Cafe",
+                    "max-detected-rssi": -52,
+                    "channel-max-rssi": 44,
+                    "band-max-rssi": "dot11-5-ghz-band",
+                    "wpa-support-max-rssi": "wpa-support-wpa2 wpa-support-psk",
+                    "rogue-is-on-my-network": False,
+                    "ap-name-max-rssi": "Lab-1",
+                    "ignored": "private diagnostic",
+                },
+                {"rogue-address": "not a mac"},
+            ]
+        },
     }
 
 
@@ -248,6 +347,58 @@ def test_c9800(client, monkeypatch):
     assert len(detail["mobility"]) == 1 and detail["mobility"][0]["ap_name"] == "Lab-1"
     assert "private diagnostic" not in str(detail)
     assert client.get(url + "1").status_code == 404
+    # RF insight: AP health, radios with a channel scan, nearby networks and counters.
+    view = client.get("/wireless/insight").json()
+    assert view["failure_names"]["key-exchange-timeout"].startswith("Wrong Wi-Fi")
+    (entry,) = view["controllers"]
+    assert entry["id"] == uid and entry["current"] and entry["events"] == []
+    rf = entry["report"]
+    assert rf["aps"] == [
+        {
+            "id": p1["id"],
+            "name": "Lab-1",
+            "model": "C9120AXI-B",
+            "software": "17.12.4.1",
+            "booted": 1795562326,
+            "joined_at": None,
+            "reboot": None,
+            "site_tag": None,
+            "rf_tag": None,
+            "policy_tag": None,
+            "country": "US",
+            "uplink_mbps": 1000,
+            "uplink_errors": 1,
+        }
+    ]
+    (radio,) = rf["radios"]
+    assert radio["band"] == "5 GHz" and radio["channel"] == 44
+    assert radio["utilization"] == 0 and radio["flags"] == ["noise"]
+    assert radio["changes"] == 2 and radio["tx_frames"] == 10
+    assert rf["rogues"] == [
+        {
+            "mac": "02:99:00:00:00:0a",
+            "ssid": "Cafe",
+            "kind": "unclassified",
+            "channel": 44,
+            "band": "5 GHz",
+            "rssi": -52,
+            "snr": None,
+            "heard_by": "Lab-1",
+            "first": None,
+            "last": None,
+            "clients": None,
+            "wired": False,
+            "contained": None,
+            "security": "WPA2",
+        }
+    ]
+    assert rf["rogue_counts"] == {"total": 2, "malicious": 0}
+    assert rf["counters"]["auth_failed"] == 3 and rf["counters"]["roams"] == 7
+    assert rf["failures"] == {"key-exchange-timeout": 3}
+    assert rf["wlans"][0]["bytes"] == 5000
+    assert entry["history"][0]["clients"] == [None, 1, None]
+    assert "private diagnostic" not in json.dumps(view)
+    assert client.get("/wireless/insight?site=Elsewhere").json()["controllers"] == []
     assert report["clients"] == [
         {
             "mac": STATION.lower(),
@@ -469,6 +620,7 @@ def test_controller_unavailable(monkeypatch):
     responses[JOINED] = {AP + "joined-aps-count": False}
     responses[CLIENTS] = 403
     responses[APS] = 404
+    responses[RADIO + "access-point-oper-data/capwap-data"] = 404
     result = read()
     assert result["status"] == "partial"
     assert all(result[k] is None for k in ("access_points", "clients", "joined_aps"))
@@ -618,3 +770,82 @@ def test_controller_without_restconf_says_what_failed(monkeypatch, code, reason)
         drivers.observe("c9800", "192.0.2.9", ("monitor", "x"), False, driver)
     )
     assert result == {"status": "error", "reason": getattr(drivers, reason)}
+
+
+def test_wireless_events_come_from_the_difference_between_polls():
+    import wireless
+
+    ap = "a" * 24
+    before = {
+        "aps": [{"id": ap, "name": "Lab-1", "booted": 1000, "uplink_mbps": 1000}],
+        "radios": [
+            {"ap": ap, "slot": 1, "band": "5 GHz", "channel": 36, "up": True}
+            | {"utilization": 20, "power_dbm": 17}
+        ],
+        "rogues": [],
+        "failures": {"key-exchange-timeout": 3, "eap-timeout-fail": 9},
+        "counters": {"roam_failed": 0, "excluded": 0},
+    }
+    after = {
+        "aps": [
+            {"id": ap, "name": "Lab-1", "booted": 5000, "reboot": "power-loss"}
+            | {"uplink_mbps": 100},
+            {"id": "b" * 24, "name": "Lab-2"},
+        ],
+        "radios": [
+            {"ap": ap, "slot": 1, "band": "5 GHz", "channel": 149, "up": False}
+            | {"utilization": 80, "power_dbm": 17}
+        ],
+        "rogues": [
+            {"mac": "02:99:00:00:00:0a", "ssid": "Cafe", "rssi": -50, "channel": 6},
+            {"mac": "02:99:00:00:00:0b", "ssid": "Far", "rssi": -88},
+            {"mac": "02:99:00:00:00:0c", "ssid": None, "rssi": -80, "wired": True},
+        ],
+        # The second counter went backwards: the controller restarted.
+        "failures": {"key-exchange-timeout": 5, "eap-timeout-fail": 1},
+        "counters": {"roam_failed": 1, "excluded": 2},
+    }
+    record = wireless.roll({"report": before, "history": [], "events": []}, after, 9000)
+    said = [e["text"] for e in record["events"]]
+    assert said == [
+        "Lab-1 restarted. Reason: power loss.",
+        "Lab-1 uplink dropped from 1000 to 100 Mbps.",
+        "Lab-2 joined the controller.",
+        "Lab-1 5 GHz moved from channel 36 to 149.",
+        "Lab-1 5 GHz radio went down.",
+        "Lab-1 5 GHz channel is 80% busy.",
+        "Wrong Wi-Fi password or key exchange timed out: 2 clients.",
+        "Roam failed: 1 time.",
+        "2 more clients are excluded (blocked after repeated failures).",
+        "New nearby network “Cafe” at -50 dBm on channel 6.",
+        "Rogue access point A hidden network is connected to your wired network.",
+    ]
+    assert {e["kind"] for e in record["events"]} == {"ap", "rf", "auth", "rogue"}
+    assert len(record["history"]) == 1
+    # Within five minutes no new trend point; old events age out after a week.
+    again = wireless.roll(record, after, 9100)
+    assert len(again["history"]) == 1 and len(again["events"]) == len(said)
+    later = wireless.roll(again, after, 9000 + 8 * 86400)
+    assert later["events"] == [] and len(later["history"]) == 1
+
+
+def test_clients_keyed_by_the_ap_ethernet_mac_join_their_ap():
+    """17.15 and later name a client's AP by its Ethernet MAC, not the radio MAC."""
+    import wireless
+
+    radio, wired = "02:00:00:00:00:10", "02:aa:00:00:00:99"
+    point = {"id": wireless.ap_id(radio), "name": "Lab-1", "joined": True}
+    row = {"ap-mac-address": wired, "dot11-state": "associated", "vap-ssid": "Lab"}
+    by_alias = wireless.Reports([point], {wireless.ap_id(wired): wireless.ap_id(radio)})
+    by_alias.associations([dict(row, **{"ms-mac-address": "02:00:11:22:33:01"})])
+    assert len(by_alias.reports[point["id"]]["clients"]) == 1
+    # Without the map, the BSSID (radio MAC plus an SSID index) still finds the AP.
+    by_bssid = wireless.Reports([point])
+    by_bssid.associations(
+        [
+            dict(row, **{"ms-mac-address": "02:00:11:22:33:02"})
+            | {"ms-bssid": "02:00:00:00:00:1f"}
+        ]
+    )
+    assert by_bssid.reports[point["id"]]["clients"][0]["ssid"] == "Lab"
+    assert by_bssid.associated == 1
