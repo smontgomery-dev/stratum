@@ -554,10 +554,12 @@
         <button id="switch-routes"><i data-icon="routing"></i>Routing</button>
         <button id="switch-commands" title="Common commands for this platform"><i data-icon="guide"></i>Commands</button>
         <button id="switch-config"><i data-icon="configure"></i>Configure</button>
+        <button id="switch-save" hidden title="Copy the running configuration to the startup configuration"><i data-icon="archive"></i>Save to startup</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
+    <p id="save-state" role="status" hidden></p>
     <div id="inspection">
       <div id="device-report"></div>
       <div id="terminal-dock" hidden>

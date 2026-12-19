@@ -13,6 +13,7 @@ import ai_review
 import alerts
 import backups
 import config_reader
+import config_save
 import connection_checks
 import events
 import issues
@@ -74,6 +75,7 @@ def claim():
         return dict(
             row,
             backup=backups.due(c, row["id"]),
+            save=config_save.due(c, row["id"]),
             host_key=routing.host_key(c, row["id"]),
         )
 
@@ -162,6 +164,7 @@ def record(d, result, *, connection=None):
     due = t + max(30, int(os.getenv("INTERVAL", "120")))
     result = dict(result, stamp=t)
     config = result.pop("_config", None)
+    saved = result.pop("_save", None)
     learned = result.pop("_learned", None)
     secure = result.pop("_secure", None)
     private = learned
@@ -243,6 +246,10 @@ def record(d, result, *, connection=None):
                 events.emit(change[0], **change[1])
             if d.get("backup"):
                 backups.record(c, d["id"], result.get("release"), config, t)
+            if d.get("save"):
+                config_save.record(
+                    c, d["id"], *(saved or ("failed", config_save.UNREACHABLE))
+                )
             if prior is not None:
                 monitor(c, d, prior, result, t, learned, details, routing_report)
             if not platforms.is_controller(d["platform"]):
@@ -384,6 +391,14 @@ async def once(driver: Monitor | None = None):
             driver,
             host_key=d.get("host_key"),
         )
+        if d.get("save") and result.get("status") != "error":
+            # Saved before the backup read so a backup taken now matches startup.
+            result["_save"] = await config_save.save(
+                d["platform"],
+                d["address"],
+                credentials,
+                getattr(driver, "transport", None),
+            )
         if d.get("backup"):
             await config_reader.capture(
                 d["platform"],

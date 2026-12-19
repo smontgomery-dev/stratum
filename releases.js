@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.20",
+    "date": "2026-12-19",
+    "id": "6756f4e22e93",
+    "features": [
+      "Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.",
+      "Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.19",
     "date": "2026-12-19",
     "id": "dfff089f68d6",

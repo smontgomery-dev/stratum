@@ -36,6 +36,7 @@ const platformRegistry = Object.freeze({
    "offboard",
    "poll",
    "reference",
+   "save_config",
    "scan"
   ],
   "label": "HPE Aruba AOS-CX",
@@ -65,6 +66,7 @@ const platformRegistry = Object.freeze({
    "offboard",
    "poll",
    "reference",
+   "save_config",
    "scan"
   ],
   "label": "HPE Aruba AOS-S",
@@ -78,6 +80,7 @@ const platformRegistry = Object.freeze({
   "capabilities": [
    "backup",
    "poll",
+   "save_config",
    "wireless",
    "wireless_plan"
   ],
@@ -111,6 +114,7 @@ const platformRegistry = Object.freeze({
    "poll",
    "reference",
    "routing",
+   "save_config",
    "scan"
   ],
   "label": "Arista EOS",
@@ -142,6 +146,7 @@ const platformRegistry = Object.freeze({
    "poll",
    "reference",
    "routing",
+   "save_config",
    "scan"
   ],
   "label": "Catalyst IOS",
@@ -176,6 +181,7 @@ const platformRegistry = Object.freeze({
    "port_security",
    "reference",
    "routing",
+   "save_config",
    "scan"
   ],
   "label": "Catalyst IOS XE",
@@ -241,6 +247,7 @@ const platformRegistry = Object.freeze({
    "port_security",
    "reference",
    "routing",
+   "save_config",
    "scan"
   ],
   "label": "Cisco NX-OS",
