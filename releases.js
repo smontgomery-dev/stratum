@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.57",
+    "date": "2026-12-19",
+    "id": "04d2955a6bc5",
+    "features": [
+      "New page in the documentation: how site connectors authenticate to the server, every protocol and port they use, their dependencies, and the result of a security review of the Windows connector."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.56",
     "date": "2026-12-19",
     "id": "7675564ecf05",

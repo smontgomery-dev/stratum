@@ -15,6 +15,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 
 ## Site connectors
 - [connectors.md](connectors.md) — outbound site connectors, pairing and redundancy.
+- [connector-security.md](connector-security.md) — how connectors authenticate, the protocols and dependencies they use, and the security review.
 - [windows-connector.md](windows-connector.md) — the Windows MSI connector.
 
 ## Devices and platforms

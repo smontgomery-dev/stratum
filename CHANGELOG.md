@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.57 · 2026-12-19 · `04d2955a6bc5`
+
+### Features and improvements
+
+- New page in the documentation: how site connectors authenticate to the server, every protocol and port they use, their dependencies, and the result of a security review of the Windows connector.
+
 ## 2026.12.19.56 · 2026-12-19 · `7675564ecf05`
 
 ### Features and improvements
