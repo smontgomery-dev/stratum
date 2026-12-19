@@ -47,7 +47,13 @@ from connector_link import (
     tunnel_client,
     tunnel_mode,
 )
-from drivers import ConnectionMonitor, observe, permitted, run_unifi_action
+from drivers import (
+    ConnectionMonitor,
+    observe,
+    permitted,
+    run_unifi_action,
+    save_startup,
+)
 
 PERIOD = 1.5
 PORT = 443
@@ -92,6 +98,9 @@ async def execute(kind, job):
             bool(job.get("routing")),
             host_key=job.get("host_key"),
         )
+        if job.get("save") and result.get("status") != "error":
+            # Before the backup read, so a backup taken now matches startup.
+            result["_save"] = await save_startup(job["platform"], address, account)
         if job.get("backup"):
             await config_reader.capture(job["platform"], address, account, result)
         return result

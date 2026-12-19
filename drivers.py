@@ -3919,3 +3919,162 @@ async def observe(
         except Exception:  # noqa: BLE001 - preserve the device poll when optional reads fail
             logging.getLogger(__name__).warning("Routing observations unavailable")
     return result
+
+
+# ---------------------------------------------------------------- save to startup
+# One fixed, documented save call per platform (see config_save.py for references).
+# Lives here because site connectors ship this module: a connector release may only
+# replace its fixed module set (connector_runtime.MODULES). Returns an outcome code,
+# never device text, so the hub can trust nothing but the code.
+
+SAVE_TIMEOUT = 20
+SAVE_NOT_NEEDED = ("junos", "unifi", "unifi-device")
+SAVE_CODES = (
+    "saved",
+    "not_needed",
+    "refused",
+    "unconfirmed",
+    "unreachable",
+    "outside",
+    "unsupported",
+)
+
+
+async def _save_nxos(addr, username, password, transport):
+    async with HttpsMonitor(transport).client(addr, username, password) as client:
+        r = await client.post(
+            "/ins",
+            json={
+                "ins_api": {
+                    "version": "1.0",
+                    "type": "cli_show_ascii",
+                    "chunk": "0",
+                    "sid": "1",
+                    "input": "copy running-config startup-config",
+                    "output_format": "json",
+                }
+            },
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+        out = r.json()["ins_api"]["outputs"]["output"]
+        code = str(out.get("code"))
+        if code in ("401", "403"):
+            raise PermissionError()
+        if code != "200" or re.search(
+            r"(?i)\b(?:fail|error|denied)", str(out.get("body") or "")
+        ):
+            raise ValueError()
+
+
+async def _save_eos(addr, username, password, transport):
+    async with HttpsMonitor(transport).client(addr, username, password) as client:
+        cmds = ["enable", "copy running-config startup-config"]
+        r = await client.post(
+            "/command-api",
+            json={
+                "jsonrpc": "2.0",
+                "method": "runCmds",
+                "id": 1,
+                "params": {"version": 1, "cmds": cmds, "format": "text"},
+            },
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+        reply = r.json()
+        if reply.get("error"):
+            message = str(reply["error"].get("message") or "")
+            if re.search(r"(?i)authoriz|privilege|denied", message):
+                raise PermissionError()
+            raise ValueError()
+        if len(reply.get("result") or []) != len(cmds):
+            raise ValueError()
+
+
+async def _save_iosxe(addr, username, password, transport):
+    async with HttpsMonitor(transport).client(addr, username, password) as client:
+        r = await client.post(
+            "/restconf/operations/cisco-ia:save-config",
+            headers={
+                "Accept": "application/yang-data+json",
+                "Content-Type": "application/yang-data+json",
+            },
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+        if r.status_code == 204 or not r.content:
+            return
+        result = str((r.json().get("cisco-ia:output") or {}).get("result") or "")
+        if not re.search(r"(?i)success", result):
+            raise ValueError()
+
+
+async def _save_ios(addr, username, password, transport):
+    async with ssh_connect(
+        addr,
+        username=username,
+        password=password,
+        known_hosts=os.environ["DEVICE_KNOWN_HOSTS"],
+        config=None,
+        agent_path=None,
+        client_keys=None,
+        preferred_auth="password",
+    ) as session:
+        output = await session.run(
+            "write memory", check=True, timeout=SAVE_TIMEOUT, encoding="utf-8"
+        )
+        if "[OK]" not in str(output.stdout):
+            raise ValueError()
+
+
+async def _save_aoscx(addr, username, password, transport):
+    driver = ArubaCX(transport)
+    async with driver.client(addr, username, password) as client:
+        r = await client.put(
+            f"{driver.API}/fullconfigs/startup-config?from={driver.API}/fullconfigs/running-config",
+            timeout=SAVE_TIMEOUT,
+        )
+        r.raise_for_status()
+
+
+async def _save_aoss(addr, username, password, transport):
+    driver = ArubaOS(transport)
+    async with driver.client(addr, username, password) as client:
+        await driver.cli(client, "write memory")
+
+
+SAVE_CALLS = {
+    "nxos": _save_nxos,
+    "eos": _save_eos,
+    "iosxe": _save_iosxe,
+    "c9800": _save_iosxe,
+    "ios": _save_ios,
+    "aoscx": _save_aoscx,
+    "aoss": _save_aoss,
+}
+
+
+async def save_startup(platform, addr, account, transport=None):
+    """Save running to startup. Returns one of SAVE_CODES and never raises."""
+    if platform in SAVE_NOT_NEEDED:
+        return "not_needed"
+    if platform not in SAVE_CALLS:
+        return "unsupported"
+    if not permitted(addr):
+        return "outside"
+    username, password = account
+    try:
+        await asyncio.wait_for(
+            SAVE_CALLS[platform](addr, username, password, transport),
+            SAVE_TIMEOUT + 5,
+        )
+    except PermissionError:
+        return "refused"
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status in (401, 403):
+            return "refused"
+        if status is None and not isinstance(exc, (ValueError, KeyError, TypeError)):
+            return "unreachable"
+        return "unconfirmed"
+    return "saved"
