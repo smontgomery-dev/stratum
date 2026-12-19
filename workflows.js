@@ -431,7 +431,7 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
   const clear=()=>{out.lists=null;out.replaceChildren();query.value=''};
   const choose=async()=>{
     clear();
-    versions.replaceChildren();read.disabled=true;
+    versions.replaceChildren();read.disabled=true;versions.hidden=read.hidden=false;
     const id=picker.value, base='devices/'+encodeURIComponent(id)+'/backups';
     const valid=()=>page==='acls'&&picker.isConnected&&picker.value===id&&root.dataset.security===signature;
     source.textContent='Checking backup history…';
@@ -440,9 +440,12 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
       if(!valid())return;
       for(const v of data.versions)versions.add(new Option(date(v.stamp),v.id));
       read.disabled=!versions.value;
-      source.textContent=read.disabled?'No saved configuration. Schedule a capture in Config backups.':
-        'Saved configuration · Select a version to review recognized ACL entries. Live policy may differ.';
-      versions.onchange=clear;
+      // Without a backup there is nothing to choose: hide the empty picker and say where to get one.
+      versions.hidden=read.hidden=read.disabled;
+      if(read.disabled)source.innerHTML='ACLs are read from saved configurations, and this switch has none yet. '+
+        (admin?'<button type="button" class="link" data-page="backups">Open Config backups</button> to capture one.':'Ask an administrator to capture one in Config backups.');
+      else source.textContent='Saved configuration · Showing the newest version. Pick another to compare. Live policy may differ.';
+      versions.onchange=()=>read.click();
       read.onclick=async()=>{
         const vid=versions.value;
         clear();read.disabled=true;
@@ -459,7 +462,8 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
         }catch(e){if(valid())out.textContent=e.message}
         finally{if(valid())read.disabled=false}
       };
-      if(preview())read.click();
+      // Show the newest saved version straight away instead of waiting for a click.
+      if(!read.disabled)read.click();
     }catch(e){if(valid())source.textContent=e.message}
   };
   picker.onchange=choose;

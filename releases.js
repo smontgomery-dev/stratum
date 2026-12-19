@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.31",
+    "date": "2026-12-19",
+    "id": "ca78d972ed02",
+    "features": [
+      "Security is now five separate pages in the sidebar: Port security, ACLs, CVEs, Suspicious clients and Firewall logs. Each has its own title and icon, and the tab bar across the top is gone.",
+      "The ACLs page opens the newest saved configuration by itself, and says where to capture one when a switch has none."
+    ],
+    "fixes": [
+      "Sites → Download connector now gives the current Windows installer (0.5.0, which pairs through Cloudflare Tunnel) and shows its version. It was still handing out 0.4.0.",
+      "A switch with a long RSA SSH key (3072 or 4096 bits) behind a site connector is polled again. Before, the site appeared connected but its switches stopped updating.",
+      "One poll result a site sends in an older format no longer stops everything else from that site, including the connector's own update.",
+      "When a remote console session cannot open, the terminal says why: wrong SSH login, changed SSH key, switch unreachable or connector problem."
+    ]
+  },
+  {
     "version": "2026.12.19.30",
     "date": "2026-12-19",
     "id": "2e6bf7e9b468",

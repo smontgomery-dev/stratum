@@ -1,6 +1,6 @@
 # Firewall insight from syslog
 
-Point a firewall's syslog at the site connector and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Monitor → Firewall**. Migration 055 adds the tables.
+Point a firewall's syslog at the site connector and Stratum shows who talks to what, which connections were blocked, DNS lookups, DHCP leases and VPN, sign-in and threat events. Open **Security → Firewall logs**. Migration 055 adds the tables.
 
 ## How it flows
 
@@ -32,7 +32,7 @@ Other firewalls still show their messages counted on the firewall card; open an 
 ## Set up
 
 1. Make sure the site has a connector, and the firewall's sending address is inside the site's management networks (add a /32 for it in **Site settings** if needed).
-2. In **Monitor → Firewall** choose **Add firewall**, pick the site, name it, enter the address it sends from and its make. The form shows where to set remote syslog on that make.
+2. In **Security → Firewall logs** choose **Add firewall**, pick the site, name it, enter the address it sends from and its make. The form shows where to set remote syslog on that make.
 3. Point the firewall's remote syslog at the connector host on UDP 514 (or TCP 6514 with TLS, using the certificate from **Syslog and traps**). Turn on logging for the rules you care about; most firewalls do not log allowed traffic by default.
 4. The firewall card turns to **Receiving** within a minute, and the Traffic, DNS, DHCP and Events tabs fill as lines arrive.
 

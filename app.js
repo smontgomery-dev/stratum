@@ -1932,6 +1932,7 @@ async function downloadConnectors() {
     if (!modal.open || !packages) return;
     $('download-msi').hidden = $('windows-hash').hidden = !packages.windows;
     $('windows-hash').querySelector('code').textContent = packages.windows || '';
+    $('msi-version').textContent = packages.windows_version ? ' ' + packages.windows_version : '';
     $('docker-hash').textContent = packages.docker;
     status.textContent = packages.windows ? 'Choose a package for the remote site computer.'
       + (packages.tunnel ? ' Both connect through your Cloudflare Tunnel.' : '')

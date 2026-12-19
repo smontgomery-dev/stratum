@@ -52,10 +52,19 @@ def test_connector_downloads(client, monkeypatch):
         assert client.get(path).status_code == 401
     login(client)
     info = client.get(catalog).json()
-    assert (
-        info["windows"]
-        == "4b8af0e0134e0e4d7aeb4d92111e36b34233fe924f8f303ba412a7aec874d66e"
-    )
+    # The installer in the repository is the one the Windows sources describe:
+    # the download once kept serving 0.4.0 after the sources moved to 0.5.0.
+    import re
+    from pathlib import Path
+
+    import api
+
+    msi = Path("Stratum-Site-Connector-x64.msi").read_bytes()
+    assert info["windows"] == hashlib.sha256(msi).hexdigest()
+    source = Path("windows/installer.py").read_text(encoding="utf-8")
+    version = re.search(r'^VERSION = "([0-9.]+)"$', source, re.MULTILINE).group(1)
+    assert api.WINDOWS_CONNECTOR_VERSION == version
+    assert info["windows_version"] == version and version.encode() in msi
     for path, kind in ((windows, "windows"), (docker, "docker")):
         response = client.get(path)
         assert response.status_code == 200

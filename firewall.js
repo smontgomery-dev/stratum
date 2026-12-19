@@ -137,7 +137,7 @@ const firewallView = (() => {
   }
 
   async function page(root, current) {
-    if (preview()) { root.innerHTML = '<h2>Firewall</h2><p>Firewall insight needs the Stratum server and a site connector.</p>'; return }
+    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.</p></section>'; return }
     const [list, summary] = await Promise.all([
       api('firewalls?' + query({})),
       api('firewalls/summary?' + query({hours:state.hours, firewall:state.firewall})),

@@ -2121,6 +2121,10 @@ def connector_setup(user):
 
 # Site-independent artifacts. Never include a pairing code, hub key or site profile.
 WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
+# The version of the installer shipped beside this file. Keep in step with
+# windows/installer.py VERSION and rebuild the MSI (python windows/build.py) when
+# either changes: test_connector_downloads compares all three.
+WINDOWS_CONNECTOR_VERSION = "0.5.0"
 DOCKER_CONNECTOR = "stratum-site-connector.zip"
 
 
@@ -2135,6 +2139,14 @@ def windows_checksum():
         return hashlib.file_digest(installer, "sha256").hexdigest()
 
 
+@lru_cache(maxsize=1)
+def windows_version():
+    """The installer's version, only when the file really carries it."""
+    data = (ASSETS / WINDOWS_CONNECTOR).read_bytes()
+    found = WINDOWS_CONNECTOR_VERSION.encode() in data
+    return WINDOWS_CONNECTOR_VERSION if found else None
+
+
 @app.get("/connectors/downloads")
 def connector_downloads(user: ScopedUser):
     access.require_admin(user, platform=True)
@@ -2143,6 +2155,7 @@ def connector_downloads(user: ScopedUser):
     return {
         "tunnel": tunnel,
         "windows": windows_checksum() if installer.is_file() else None,
+        "windows_version": windows_version() if installer.is_file() else None,
         "docker": hashlib.sha256(connector_zip()).hexdigest(),
     }
 
@@ -2949,7 +2962,9 @@ def _reason(exc):
 # Other applications read Stratum here with Authorization: Bearer <token>. Only
 # GET routes live under /api/v1, and the protect middleware refuses every other
 # method without the console's header, so a token can never change anything.
-bearer = HTTPBearer(auto_error=False, description="API token from Settings › API access")
+bearer = HTTPBearer(
+    auto_error=False, description="API token from Settings › API access"
+)
 v1 = APIRouter(prefix="/api/v1", tags=["v1"])
 
 
@@ -3058,7 +3073,9 @@ def v1_device(uid: str, user: Reader):
             "state": str(p.get("state") or ""),
             "speed": text(p.get("speed")),
             "description": text(p.get("description")),
-            "vlan": p.get("vlan") if isinstance(p.get("vlan"), int) else text(p.get("vlan")),
+            "vlan": p.get("vlan")
+            if isinstance(p.get("vlan"), int)
+            else text(p.get("vlan")),
         }
         for p in latest.get("ports") or []
         if isinstance(p, dict) and p.get("port")
