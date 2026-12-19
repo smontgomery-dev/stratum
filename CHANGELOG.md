@@ -2,29 +2,49 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.19.13 · 2026-12-19 · `98ccc1b7b8d1`
+## 2026.12.19.14 · 2026-12-19 · `4b0f5c415360`
 
 ### Features and improvements
 
-- Maintenance update · Console, Service, Documentation
+- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
 
-## 2026.12.19.12 · 2026-12-19 · `daa008e6af4a`
-
-### Features and improvements
-
-- Turn on a switch's Terminal from its device page: confirm its SSH key and use the monitoring login or another login. No server commands.
-
-## 2026.12.19.11 · 2026-12-19 · `5dab8f7c54c7`
+## 2026.12.19.13 · 2026-12-19 · `71d49fd5816e`
 
 ### Features and improvements
 
-- `./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key.
+- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
 
-## 2026.12.19.10 · 2026-12-19 · `cf810c783d60`
+## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
 
 ### Features and improvements
 
-- Maintenance update · Console, Service, Documentation
+- Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away.
+
+### Bug fixes
+
+- Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.
+- A failed update is offered again instead of showing "up to date", and the updater restarts on its own new code after an update that changes it.
+
+## 2026.12.19.11 · 2026-12-19 · `ee5106588e93`
+
+### Features and improvements
+
+- Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away.
+
+### Bug fixes
+
+- Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.
+- A failed update is offered again instead of showing "up to date", and the updater restarts on its own new code after an update that changes it.
+
+## 2026.12.19.10 · 2026-12-19 · `7546d11872fd`
+
+### Features and improvements
+
+- Device pages have a Delete button that removes a device and its history after a 10-second countdown.
+
+### Bug fixes
+
+- Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account.
 
 ## 2026.12.19.9 · 2026-12-19 · `4cd6add5bc59`
 

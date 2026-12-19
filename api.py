@@ -263,6 +263,11 @@ def clients_script():
     return FileResponse(ASSETS / "clients.js", media_type="application/javascript")
 
 
+@app.get("/siteclients.js", include_in_schema=False)
+def site_clients_script():
+    return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
 @app.get("/operations.js", include_in_schema=False)
 def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")

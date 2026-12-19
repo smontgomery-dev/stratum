@@ -1,39 +1,56 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.14",
+    "date": "2026-12-19",
+    "id": "4b0f5c415360",
+    "features": [
+      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.13",
     "date": "2026-12-19",
-    "id": "98ccc1b7b8d1",
+    "id": "71d49fd5816e",
     "features": [
-      "Maintenance update · Console, Service, Documentation"
+      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
     ],
     "fixes": []
   },
   {
     "version": "2026.12.19.12",
     "date": "2026-12-19",
-    "id": "daa008e6af4a",
+    "id": "cf422b74e2ff",
     "features": [
-      "Turn on a switch's Terminal from its device page: confirm its SSH key and use the monitoring login or another login. No server commands."
+      "Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away."
     ],
-    "fixes": []
+    "fixes": [
+      "Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.",
+      "A failed update is offered again instead of showing \"up to date\", and the updater restarts on its own new code after an update that changes it."
+    ]
   },
   {
     "version": "2026.12.19.11",
     "date": "2026-12-19",
-    "id": "5dab8f7c54c7",
+    "id": "ee5106588e93",
     "features": [
-      "`./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key."
+      "Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away."
     ],
-    "fixes": []
+    "fixes": [
+      "Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.",
+      "A failed update is offered again instead of showing \"up to date\", and the updater restarts on its own new code after an update that changes it."
+    ]
   },
   {
     "version": "2026.12.19.10",
     "date": "2026-12-19",
-    "id": "cf810c783d60",
+    "id": "7546d11872fd",
     "features": [
-      "Maintenance update · Console, Service, Documentation"
+      "Device pages have a Delete button that removes a device and its history after a 10-second countdown."
     ],
-    "fixes": []
+    "fixes": [
+      "Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account."
+    ]
   },
   {
     "version": "2026.12.19.9",
