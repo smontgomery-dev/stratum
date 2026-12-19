@@ -85,6 +85,17 @@ const platformRegistry = Object.freeze({
   "role": "firewall",
   "vendor": "Cisco"
  },
+ "barracuda": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Barracuda CloudGen Firewall",
+  "name": "CloudGen",
+  "role": "firewall",
+  "vendor": "Barracuda"
+ },
  "c9800": {
   "acl": null,
   "api": "IOS XE RESTCONF",
@@ -99,6 +110,17 @@ const platformRegistry = Object.freeze({
   "name": "Catalyst 9800",
   "role": "controller",
   "vendor": "Cisco"
+ },
+ "checkpoint": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Check Point Quantum",
+  "name": "Gaia",
+  "role": "firewall",
+  "vendor": "Check Point"
  },
  "eos": {
   "acl": {
@@ -300,6 +322,17 @@ const platformRegistry = Object.freeze({
   "role": "member",
   "vendor": "Cisco Meraki"
  },
+ "mikrotik": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "MikroTik RouterOS",
+  "name": "RouterOS",
+  "role": "firewall",
+  "vendor": "MikroTik"
+ },
  "nxos": {
   "acl": {
    "apply": "CLI by hand",
@@ -334,6 +367,17 @@ const platformRegistry = Object.freeze({
   "name": "NX-OS",
   "role": "switch",
   "vendor": "Cisco"
+ },
+ "opnsense": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "OPNsense",
+  "name": "OPNsense",
+  "role": "firewall",
+  "vendor": "OPNsense"
  },
  "os10": {
   "acl": {
@@ -377,6 +421,17 @@ const platformRegistry = Object.freeze({
   "role": "firewall",
   "vendor": "Palo Alto Networks"
  },
+ "pfsense": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Netgate pfSense",
+  "name": "pfSense",
+  "role": "firewall",
+  "vendor": "Netgate"
+ },
  "snmp": {
   "acl": null,
   "api": "SNMP (read-only)",
@@ -417,6 +472,39 @@ const platformRegistry = Object.freeze({
   "name": "SONiC",
   "role": "switch",
   "vendor": "SONiC"
+ },
+ "sonicwall": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "SonicWall",
+  "name": "SonicOS",
+  "role": "firewall",
+  "vendor": "SonicWall"
+ },
+ "sophos": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Sophos Firewall",
+  "name": "SFOS",
+  "role": "firewall",
+  "vendor": "Sophos"
+ },
+ "srx": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Juniper SRX",
+  "name": "Junos OS",
+  "role": "firewall",
+  "vendor": "Juniper"
  },
  "unifi": {
   "acl": {

@@ -662,6 +662,15 @@ async def ios_xe_identity(client):
         hardware + "device-system-data",
     )
     system = system if isinstance(system, dict) else {}
+    # native/version is the configuration's "version 17.18" line: the train only. The
+    # running image ("..., Version 17.09.04a, ...") gives the full release that CVE
+    # matching needs. IOS XE pads with zeros; 17.09.04a is reported as 17.9.4a.
+    full = re.search(
+        r"\bVersion\s+(\d+\.\d+\.\d+[A-Za-z0-9]*)",
+        str(system.get("software-version") or ""),
+    )
+    if full:
+        release = re.sub(r"(?<![\d])0+(?=\d)", "", full[1])
     booted = yang_moment(system.get("boot-time"))
     current = yang_moment(system.get("current-time"))
     return {
@@ -4887,7 +4896,54 @@ class SnmpFirewall:
         "1.3.6.1.4.1.9.": "cisco",
         "1.3.6.1.4.1.25461.": "paloalto",
         "1.3.6.1.4.1.3097.": "watchguard",
+        "1.3.6.1.4.1.8741.": "sonicwall",
+        "1.3.6.1.4.1.2604.": "sophos",
+        "1.3.6.1.4.1.2620.": "checkpoint",
+        "1.3.6.1.4.1.2636.": "juniper",
+        "1.3.6.1.4.1.14988.": "mikrotik",
+        "1.3.6.1.4.1.12325.": "freebsd",  # pfSense and OPNsense with bsnmpd
     }
+    # SonicWall: SNWL-COMMON-MIB identity, SONICWALL-FIREWALL-IP-STATISTICS-MIB load
+    # and sonicSAStatTable (one row per active IPsec SA).
+    SONIC: ClassVar[dict] = {
+        "model": "1.3.6.1.4.1.8741.2.1.1.1.0",
+        "serial": "1.3.6.1.4.1.8741.2.1.1.2.0",
+        "release": "1.3.6.1.4.1.8741.2.1.1.3.0",
+        "sessions": "1.3.6.1.4.1.8741.1.3.1.2.0",
+        "cpu": "1.3.6.1.4.1.8741.1.3.1.3.0",
+        "memory": "1.3.6.1.4.1.8741.1.3.1.4.0",
+    }
+    SONIC_VPN = "1.3.6.1.4.1.8741.1.3.2.1.1.1"
+    # Sophos Firewall (SFOS-FIREWALL-MIB): identity, memory and disk percent, and
+    # sfosIPSecVpnTunnelTable (one row per configured connection).
+    SOPHOS: ClassVar[dict] = {
+        "model": "1.3.6.1.4.1.2604.5.1.1.2.0",
+        "release": "1.3.6.1.4.1.2604.5.1.1.3.0",
+        "serial": "1.3.6.1.4.1.2604.5.1.1.4.0",
+        "disk": "1.3.6.1.4.1.2604.5.1.2.4.2.0",
+        "memory": "1.3.6.1.4.1.2604.5.1.2.5.2.0",
+    }
+    SOPHOS_VPN = "1.3.6.1.4.1.2604.5.1.6.1.1.1.1"
+    # Check Point (CHECKPOINT-MIB): svnVersion, procUsage, memory, fwNumConn and
+    # tunnelTable (peer, peer object name, state: 3 active, 129 idle, 131 down).
+    CHECKPOINT: ClassVar[dict] = {
+        "release": "1.3.6.1.4.1.2620.1.6.4.1.0",
+        "cpu": "1.3.6.1.4.1.2620.1.6.7.2.4.0",
+        "memory_total": "1.3.6.1.4.1.2620.1.6.7.4.3.0",
+        "memory_free": "1.3.6.1.4.1.2620.1.6.7.4.5.0",
+        "sessions": "1.3.6.1.4.1.2620.1.1.25.3.0",
+    }
+    CHECKPOINT_VPN = "1.3.6.1.4.1.2620.500.9002.1"
+    # Juniper SRX (JUNIPER-SRX5000-SPU-MONITORING-MIB jnxJsSPUMonitoringObjectsTable):
+    # CPU (4), memory (5) and current flow sessions (6) per services processing unit.
+    SRX_SPU = "1.3.6.1.4.1.2636.3.39.1.12.1.1.1"
+    # MikroTik RouterOS (MIKROTIK-MIB): software version and serial number.
+    MIKROTIK: ClassVar[dict] = {
+        "release": "1.3.6.1.4.1.14988.1.1.4.4.0",
+        "serial": "1.3.6.1.4.1.14988.1.1.7.3.0",
+    }
+    # pfSense and OPNsense (BEGEMOT-PF-MIB pfStateTableCount): firewall states.
+    PF_STATES = "1.3.6.1.4.1.12325.1.200.1.3.1.0"
     # Cisco ASA and FTD: ENTITY-MIB serial, CISCO-FIREWALL-MIB connections in use
     # (cfwConnectionStatValue protocol ip(40), currentInUse(6)) and failover units,
     # CISCO-IPSEC-FLOW-MONITOR-MIB active IKE tunnels, CISCO-REMOTE-ACCESS-MONITOR-MIB
@@ -5068,6 +5124,27 @@ class SnmpFirewall:
             await self.paloalto(session, result, health, described)
         elif vendor == "watchguard":
             tunnels = await self.watchguard(session, result, health, described)
+        elif vendor == "sonicwall":
+            tunnels = await self.sonicwall(session, result, health)
+        elif vendor == "sophos":
+            tunnels = await self.sophos(session, result, health)
+        elif vendor == "checkpoint":
+            tunnels = await self.checkpoint(session, result, health)
+        elif vendor == "juniper":
+            await self.juniper(session, result, health, described)
+        elif vendor == "mikrotik":
+            found = await session.get(self.MIKROTIK.values())
+            for key, oid in self.MIKROTIK.items():
+                result[key] = self.text(found.get(oid), 40)
+        if health["sessions"] is None and vendor in ("freebsd", None):
+            # pfSense and OPNsense: the pf state table, where the agent publishes it.
+            states = (await session.get([self.PF_STATES])).get(self.PF_STATES)
+            health["sessions"] = self.whole(states, 0, 10**9)
+        if vendor in ("freebsd", None) and result["release"] is None:
+            match = re.match(
+                r"pfSense\b.*?(\d+\.\d+(?:\.\d+)?)-RELEASE", described or ""
+            )
+            result["release"] = match.group(1) if match else None
         if health["cpu"] is None:
             loads = [
                 v
@@ -5081,9 +5158,11 @@ class SnmpFirewall:
         except Exception:  # noqa: BLE001 - identity and health stand without interfaces
             result["ports"] = None
             result["status"] = "partial"
-        if vendor == "paloalto":
+        if vendor in ("paloalto", "juniper"):
             # PAN-OS has no IPsec SA table in SNMP: its route-based VPNs are the
             # tunnel.N interfaces, whose link follows the tunnel (and tunnel monitor).
+            # Junos route-based VPNs are the st0.N secure tunnel interfaces.
+            prefix = "tunnel." if vendor == "paloalto" else "st0."
             tunnels = [
                 {
                     "name": p["port"],
@@ -5096,7 +5175,7 @@ class SnmpFirewall:
                     "description": p["description"],
                 }
                 for p in result["ports"] or []
-                if p["port"].startswith("tunnel.") and p["state"] != "disabled"
+                if p["port"].startswith(prefix) and p["state"] != "disabled"
             ]
         if tunnels is not None:
             tunnels = tunnels[: self.TUNNEL_LIMIT]
@@ -5544,6 +5623,144 @@ class SnmpFirewall:
                 t["uptime_seconds"] = max(t["uptime_seconds"] or 0, age)
         return list(tunnels.values())
 
+    async def sonicwall(self, session, result, health):
+        found = await session.get(self.SONIC.values())
+        value = {k: found.get(oid) for k, oid in self.SONIC.items()}
+        result["model"] = self.text(value["model"], 80) or result["model"]
+        result["serial"] = self.text(value["serial"], 40)
+        release = self.text(value["release"], 80)
+        match = re.search(r"(\d+\.\d+(?:\.\d+)*(?:-\w+)?)", release or "")
+        result["release"] = match.group(1) if match else release
+        health.update(
+            cpu=self.whole(value["cpu"], 0, 100),
+            memory=self.whole(value["memory"], 0, 100),
+            sessions=self.whole(value["sessions"], 0, 10**9),
+        )
+        # sonicSAStatTable lists active SAs only: peer gateway (2), encrypted (9) and
+        # decrypted (11) bytes, policy name (14).
+        col = await self.columns(session, self.SONIC_VPN, (2, 9, 11, 14))
+        tunnels: dict = {}
+        for index, remote in col[2].items():
+            peer = self.address(remote)
+            if not peer:
+                continue
+            name = self.text(col[14].get(index), 64) or peer
+            t = tunnels.setdefault(
+                name,
+                {
+                    "name": name,
+                    "peer": peer,
+                    "kind": "ipsec",
+                    "status": "up",
+                    "uptime_seconds": None,
+                    "in_bytes": 0,
+                    "out_bytes": 0,
+                    "selectors": 0,
+                },
+            )
+            t["selectors"] += 1
+            t["in_bytes"] += self.whole(col[11].get(index)) or 0
+            t["out_bytes"] += self.whole(col[9].get(index)) or 0
+        return list(tunnels.values())
+
+    async def sophos(self, session, result, health):
+        found = await session.get(self.SOPHOS.values())
+        value = {k: found.get(oid) for k, oid in self.SOPHOS.items()}
+        result["model"] = self.text(value["model"], 80) or result["model"]
+        result["serial"] = self.text(value["serial"], 40)
+        release = self.text(value["release"], 80)
+        match = re.search(r"(\d+\.\d+(?:\.\d+)*)", release or "")
+        result["release"] = match.group(1) if match else release
+        health.update(
+            memory=self.whole(value["memory"], 0, 100),
+            disk=self.whole(value["disk"], 0, 100),
+        )
+        # sfosIPSecVpnTunnelTable: name (2), status (9: 0 inactive, 1 active,
+        # 2 partially active), activated (10: 0 off, 1 on). Switched-off rows are left out.
+        col = await self.columns(session, self.SOPHOS_VPN, (2, 3, 9, 10))
+        tunnels = []
+        for index, raw in col[2].items():
+            name = self.text(raw, 64)
+            status = self.whole(col[9].get(index))
+            if not name or status is None or self.whole(col[10].get(index)) == 0:
+                continue
+            tunnels.append(
+                {
+                    "name": name,
+                    "peer": None,
+                    "kind": "ipsec",
+                    "status": "up" if status in (1, 2) else "down",
+                    "uptime_seconds": None,
+                    "in_bytes": None,
+                    "out_bytes": None,
+                    "description": self.text(col[3].get(index), 120),
+                }
+            )
+        return tunnels
+
+    async def checkpoint(self, session, result, health):
+        found = await session.get(self.CHECKPOINT.values())
+        value = {k: found.get(oid) for k, oid in self.CHECKPOINT.items()}
+        result["release"] = self.text(value["release"], 40)
+        total = self.whole(value["memory_total"])
+        free = self.whole(value["memory_free"])
+        health.update(
+            cpu=self.whole(value["cpu"], 0, 100),
+            memory=round(100 * (total - free) / total)
+            if total and free is not None and free <= total
+            else None,
+            sessions=self.whole(value["sessions"], 0, 10**9),
+        )
+        # tunnelTable: peer address (1), peer object name (2), state (3).
+        col = await self.columns(session, self.CHECKPOINT_VPN, (1, 2, 3))
+        tunnels: dict = {}
+        for index, state in col[3].items():
+            peer = self.address(col[1].get(index))
+            name = self.text(col[2].get(index), 64) or peer
+            state = self.whole(state)
+            if not name or state is None or state == 4:  # 4: being destroyed
+                continue
+            t = tunnels.setdefault(
+                name,
+                {
+                    "name": name,
+                    "peer": peer,
+                    "kind": "ipsec",
+                    "status": "down",
+                    "uptime_seconds": None,
+                    "in_bytes": None,
+                    "out_bytes": None,
+                },
+            )
+            if state == 3:
+                t["status"] = "up"
+        return list(tunnels.values())
+
+    async def juniper(self, session, result, health, described):
+        match = re.search(r"JUNOS\s+([\w.\-]+)", described or "")
+        result["release"] = match.group(1).rstrip(",") if match else None
+        if not result["model"]:
+            match = re.search(r"\b(v?srx[\w-]*)", described or "", re.IGNORECASE)
+            result["model"] = match.group(1).upper() if match else None
+        col = await self.columns(session, self.SRX_SPU, (4, 5, 6))
+
+        def average(values):
+            numbers = [
+                n for n in (self.whole(v, 0, 100) for v in values) if n is not None
+            ]
+            return round(sum(numbers) / len(numbers)) if numbers else None
+
+        sessions = [
+            n
+            for n in (self.whole(v, 0, 10**9) for v in col[6].values())
+            if n is not None
+        ]
+        health.update(
+            cpu=average(col[4].values()),
+            memory=average(col[5].values()),
+            sessions=sum(sessions) if sessions else None,
+        )
+
     async def interfaces(self, session):
         names = await session.walk(self.IFX + "1", self.PORT_LIMIT)
         if not names:
@@ -5988,6 +6205,14 @@ DRIVERS: dict[str, type[Monitor]] = {
     "ftd": SnmpFirewall,
     "panos": SnmpFirewall,
     "watchguard": SnmpFirewall,
+    "sonicwall": SnmpFirewall,
+    "sophos": SnmpFirewall,
+    "pfsense": SnmpFirewall,
+    "opnsense": SnmpFirewall,
+    "checkpoint": SnmpFirewall,
+    "srx": SnmpFirewall,
+    "mikrotik": SnmpFirewall,
+    "barracuda": SnmpFirewall,
     "firewall": SnmpFirewall,
     "ios": ClassicCatalyst,
     "nxos": Nexus,
@@ -6087,6 +6312,14 @@ SAVE_NOT_NEEDED = (
     "ftd",
     "panos",
     "watchguard",
+    "sonicwall",
+    "sophos",
+    "pfsense",
+    "opnsense",
+    "checkpoint",
+    "srx",
+    "mikrotik",
+    "barracuda",
     "firewall",
     # Meraki is read from the Dashboard API: the cloud keeps the configuration.
     "meraki",

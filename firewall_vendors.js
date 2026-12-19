@@ -1,13 +1,16 @@
 'use strict';
 
-// Vendor marks for firewalls: on firewall cards, the Firewall logs list and VPN tunnels.
-// Logos come from app_logos.js (Simple Icons, CC0 1.0); each is a trademark of its owner
-// and is shown only to identify the product. Vendors whose logo is not in that set
-// (WatchGuard, SonicWall, Sophos, Meraki) get a tile with initials in the brand colour.
+// Vendor marks: on firewall cards, the Firewall logs list, VPN tunnels and the vendor
+// tiles in Add device. Logos come from app_logos.js and the few below (Simple Icons
+// 16.41.0, CC0 1.0); each is a trademark of its owner and is shown only to identify
+// the product. Vendors whose logo is not in that set (WatchGuard, Sophos, Check Point,
+// Barracuda, Arista, HPE Aruba) get a monogram tile in the brand colour. Cisco Meraki
+// shows the Cisco logo on Meraki green.
 // Keys are device platforms (platforms.py) and syslog formats (firewall_logs.VENDORS).
 const firewallVendors = (() => {
-  const logos = typeof appLogos === 'undefined' ? {} : appLogos;
-  // key: [product name, logo name in appLogos or null, initials, brand colour]
+  const extra = {"SonicWall": ["#ff791a", "M23.678 10.007a.31.31 0 0 0 .016.62.308.308 0 0 0 .306-.308.31.31 0 0 0-.302-.312.31.31 0 0 0-.02 0zm.016.043a.27.27 0 0 1 .27.269.27.27 0 1 1-.27-.27zm-9.503.053l-.614 1.863-.013.04-.013-.04-.624-1.855h-.619l.986 2.74h.508l.618-1.788.013-.037.013.037.619 1.787h.507l.986-2.74h-.603l-.622 1.856-.015.04-.013-.04-.613-1.863zm-5.48.006v2.743h.258V10.11zm-7.823 0a1.315 1.315 0 0 0-.038.002c-.481 0-.85.306-.85.712 0 .41.26.63.898.759.6.12.715.279.715.526 0 .288-.26.49-.631.49a1.228 1.228 0 0 1-.923-.37l-.02-.02v.313a1.477 1.477 0 0 0 .923.31c.524 0 .89-.302.89-.738.005-.393-.257-.614-.872-.738-.619-.127-.739-.288-.739-.541 0-.27.255-.464.608-.464a1.091 1.091 0 0 1 .759.287l.022.018v-.318a1.315 1.315 0 0 0-.742-.227zm4.92.002v2.747h.284v-2.081l1.813 2.08h.063v-2.746h-.272v2.106l-1.828-2.106zm11.672 0l-.642 1.721c-.637.117-1.051.393-.848.943.278.76 1.549 1.218 1.549 1.218s-1.285-.801-.613-1.34c.296-.238.819-.414 1.313-.54l.278.719h.541l-.322-.833c.403-.08.708-.122.708-.122s-.36-.043-.785-.077l-.653-1.69zm2.136 0v2.721h1.554v-.49h-1.034v-2.231zm2.106 0v2.721h1.555v-.49H22.24v-2.231zm-17.953.008a1.344 1.344 0 0 0-.042 0 1.327 1.327 0 0 0-.67.176 1.313 1.313 0 0 0-.491.499 1.377 1.377 0 0 0-.185.69 1.292 1.292 0 0 0 .397.953 1.318 1.318 0 0 0 .971.395 1.351 1.351 0 0 0 1.359-1.356 1.307 1.307 0 0 0-.397-.965 1.344 1.344 0 0 0-.942-.392zm7.3.002a1.381 1.381 0 0 0-.96.392 1.292 1.292 0 0 0-.4.96 1.377 1.377 0 0 0 .33.923 1.353 1.353 0 0 0 1.077.454 1.516 1.516 0 0 0 .65-.136 1.477 1.477 0 0 0 .265-.185v-.338a1.16 1.16 0 0 1-.899.412 1.134 1.134 0 0 1-.823-.325 1.067 1.067 0 0 1-.325-.794 1.097 1.097 0 0 1 .146-.565 1.073 1.073 0 0 1 .41-.402 1.156 1.156 0 0 1 .576-.15 1.196 1.196 0 0 1 .515.12 1.132 1.132 0 0 1 .4.314v-.35a1.477 1.477 0 0 0-.26-.185 1.477 1.477 0 0 0-.66-.145 1.381 1.381 0 0 0-.041 0zm12.661.009a.11.11 0 0 0-.012 0h-.162v.37h.094v-.142h.035l.085.142.11-.002-.103-.153a.103.103 0 0 0 .068-.102.11.11 0 0 0-.115-.113zm-.026.063a.048.048 0 0 1 .046.054c0 .032-.017.048-.054.048h-.046v-.101h.046a.048.048 0 0 1 .008 0zm-19.97.178a1.108 1.108 0 0 1 .006 0 1.093 1.093 0 0 1 .548.153 1.075 1.075 0 0 1 .405.399 1.097 1.097 0 0 1 .143.553 1.12 1.12 0 0 1-.143.564 1.047 1.047 0 0 1-.4.399 1.108 1.108 0 0 1-.553.145 1.087 1.087 0 0 1-1.091-1.095 1.119 1.119 0 0 1 .144-.564 1.108 1.108 0 0 1 .94-.554zm14.015.465l.368.931c-.032 0-.065-.003-.097-.004a7.414 7.414 0 0 0-.622.01h-.018z"], "Juniper Networks": ["#84b135", "M23.0864 13.1643c.0456 0 .0717-.0132.0717-.062 0-.0482-.0254-.0593-.0731-.0593h-.1023v.1213zm-.1037.0417v.1285h-.0445v-.334h.1487c.0846 0 .1172.0347.1172.1006 0 .054-.0229.0912-.0806.102l.0755.1314h-.0484l-.0746-.1285zm.0746-.2918a.2535.2535 0 0 0-.2533.2531c0 .1395.1136.2532.2533.2532a.2535.2535 0 0 0 .253-.2532.2534.2534 0 0 0-.253-.2531zm-.291.2531a.2912.2912 0 0 1 .291-.2908.291.291 0 0 1 .2905.2908.291.291 0 0 1-.2905.2907.2912.2912 0 0 1-.291-.2907zm-20.7445-.6602V8.8304h-.4212v3.6767c0 .8506.0337 1.5332-1.4404 1.5332A4.029 4.029 0 0 1 0 14.0369v.397a6.215 6.215 0 0 0 .1602.0022c1.7858 0 1.8616-.8002 1.8616-1.929zm15.5404-1.6972h3.1334c-.042-.918-.1011-1.7014-1.4404-1.7014-1.2887 0-1.6425.6992-1.693 1.7014zm1.7016-2.0889c1.794 0 1.853 1.2045 1.8447 2.4764h-3.5548c.0085 1.1204.2863 1.9544 1.7436 1.9544.775 0 1.1288-.2107 1.5079-.4886l.2357.3116c-.421.3117-.918.556-1.7436.556-1.8194 0-2.1565-1.053-2.1565-2.4091 0-1.356.3877-2.4007 2.123-2.4007zm-4.1484 2.7055c.7439 0 1.1135-.3625 1.1135-1.0949 0-.7322-.3988-1.0798-1.132-1.0798h-1.7285v2.1747zM15.109 8.839c1.0678 0 1.5519.5307 1.5519 1.474 0 .9497-.478 1.527-1.5578 1.527h-1.7348v1.5981h-.4124V8.839zm-2.9253 0v4.5991h-.4122V8.839zm-1.1939 4.5991h-.4296v-2.8134c0-.8086.0084-1.491-1.474-1.491-1.4743 0-1.4405.6824-1.4405 1.5331v2.7713h-.4212v-2.7713c0-1.1288.076-1.9289 1.8616-1.9289 1.7943 0 1.9037.8001 1.9037 1.8952zM2.7466 8.8304h.4297v2.8134c0 .8088-.0084 1.491 1.474 1.491 1.4742 0 1.4405-.6822 1.4405-1.533V8.8303h.4212v2.7713c0 1.1289-.0759 1.929-1.8616 1.929-1.7943 0-1.9038-.8001-1.9038-1.8952zm18.9675 1.8364v2.7713h.421v-2.7713c0-.8507-.0336-1.533 1.4407-1.533.1579 0 .298.0083.4242.023v-.4012a4.8535 4.8535 0 0 0-.4242-.0177c-1.7859 0-1.8617.8001-1.8617 1.929zm-.4315 4.3602c.1525.096.3017.1286.4542.1286.2624 0 .3789-.0737.3789-.2486 0-.18-.1508-.2057-.3789-.2468-.2743-.048-.4594-.0944-.4594-.3514 0-.2453.1577-.3413.4594-.3413.199 0 .3412.0447.4423.1132l-.072.1097c-.0908-.06-.2263-.0995-.3703-.0995-.228 0-.3257.0636-.3257.2144 0 .1612.132.192.3584.233.2776.0499.4782.091.4782.3635 0 .2521-.1612.3737-.5074.3737-.192 0-.3652-.0393-.5263-.1456zm-.7886-.4423l-.2538.2777v.396h-.132v-1.2703h.132v.7012l.643-.7012h.156l-.456.4989.5176.7715h-.1525l-.4543-.6738m-1.1006.0326c.18 0 .2914-.0549.2914-.2555 0-.1971-.108-.2485-.2965-.2485h-.4132v.504zm-.0377.1234h-.3806v.5178h-.132V13.988h.5486c.2948 0 .4286.1183.4286.3703 0 .2194-.1046.348-.3258.377l.3068.523h-.1439l-.3017-.5177m-.924-.1166c0-.3429-.1594-.528-.5058-.528-.3446 0-.5023.1851-.5023.528 0 .3446.1577.5298.5023.5298.3464 0 .5058-.1852.5058-.5298zm-.5058-.6566c.408 0 .6412.2024.6412.655 0 .4542-.2332.6565-.6412.6565-.4063 0-.6377-.2023-.6377-.6566 0-.4525.2314-.6549.6377-.6549zm-2.3571.0206l.3342 1.0508.3412-1.0508h.1166l.3394 1.0508.336-1.0508h.1303l-.408 1.2789h-.1165l-.343-1.0577-.341 1.0577h-.1183l-.4098-1.2789zm-1.392.1286v-.1286h1.0886v.1286h-.4766v1.1418h-.1355v-1.1418zm-.204-.1286v.1286h-.7046v.42h.6874v.127h-.6874v.4713h.7114v.1235h-.8468V13.988zm-2.0539 0l.7596 1.0475V13.988h.1303v1.2704h-.1235l-.7835-1.0784v1.0784h-.1303V13.988Z"], "Dell": ["#007db8", "M17.963 14.6V9.324h1.222v4.204h2.14v1.07h-3.362zm-9.784-3.288l2.98-2.292c.281.228.56.458.841.687l-2.827 2.14.611.535 2.827-2.216c.281.228.56.458.841.688a295.83 295.83 0 0 1-2.827 2.216l.61.536 2.83-2.295-.001-1.986h1.223v4.204h2.216v1.07h-3.362v-1.987c-.995.763-1.987 1.529-2.981 2.292l-2.981-2.292c-.144.729-.653 1.36-1.312 1.694-.285.147-.597.24-.915.276-.183.022-.367.017-.551.017H3.516V9.325H5.69a2.544 2.544 0 0 1 1.563.557c.454.36.778.872.927 1.43m-3.516-.917v3.21l.953-.001a1.377 1.377 0 0 0 1.036-.523 1.74 1.74 0 0 0 .182-1.889 1.494 1.494 0 0 0-.976-.766c-.166-.04-.338-.03-.507-.032h-.688zM11.82 0h.337a11.94 11.94 0 0 1 5.405 1.373 12.101 12.101 0 0 1 4.126 3.557A11.93 11.93 0 0 1 24 11.82v.36a11.963 11.963 0 0 1-3.236 8.033A11.967 11.967 0 0 1 12.182 24h-.361a11.993 11.993 0 0 1-4.145-.806 12.04 12.04 0 0 1-4.274-2.836A12.057 12.057 0 0 1 .576 15.67 12.006 12.006 0 0 1 0 12.181v-.361a11.924 11.924 0 0 1 1.992-6.396 12.211 12.211 0 0 1 4.71-4.172A11.875 11.875 0 0 1 11.82 0m-.153 1.23a10.724 10.724 0 0 0-6.43 2.375 10.78 10.78 0 0 0-3.319 4.573 10.858 10.858 0 0 0 .193 8.12 10.788 10.788 0 0 0 3.546 4.421 10.698 10.698 0 0 0 4.786 1.946c1.456.209 2.955.124 4.376-.26a10.756 10.756 0 0 0 5.075-3.062 10.742 10.742 0 0 0 2.686-5.28 10.915 10.915 0 0 0-.122-4.682 10.77 10.77 0 0 0-7.098-7.626 10.78 10.78 0 0 0-3.693-.525z"]};
+  const logos = {...extra, ...(typeof appLogos === 'undefined' ? {} : appLogos)};
+  // key: [product name, logo name or null, initials, brand colour]
   const marks = {
     fortigate: ['Fortinet FortiGate', 'Fortinet', 'F', '#ee3124'],
     asa: ['Cisco Secure Firewall ASA', 'Cisco', 'C', '#1ba0d7'],
@@ -15,29 +18,45 @@ const firewallVendors = (() => {
     panos: ['Palo Alto Networks', 'Palo Alto Networks', 'PA', '#f04e23'],
     paloalto: ['Palo Alto Networks', 'Palo Alto Networks', 'PA', '#f04e23'],
     watchguard: ['WatchGuard Firebox', null, 'WG', '#c8102e'],
-    sonicwall: ['SonicWall', null, 'SW', '#ff791a'],
+    sonicwall: ['SonicWall', 'SonicWall', 'SW', '#ff791a'],
     sophos: ['Sophos Firewall', null, 'S', '#005bc8'],
-    meraki: ['Cisco Meraki MX', null, 'M', '#67b346'],
+    meraki: ['Cisco Meraki MX', 'Cisco', 'M', '#67b346', '#67b346'],
+    'meraki-mx': ['Cisco Meraki MX', 'Cisco', 'M', '#67b346', '#67b346'],
     pfsense: ['pfSense', 'pfSense', 'pf', '#212121'],
     opnsense: ['OPNsense', 'OPNsense', 'OP', '#e44a20'],
+    checkpoint: ['Check Point', null, 'CP', '#e4007c'],
+    srx: ['Juniper SRX', 'Juniper Networks', 'J', '#84b135'],
+    juniper: ['Juniper SRX', 'Juniper Networks', 'J', '#84b135'],
+    barracuda: ['Barracuda CloudGen Firewall', null, 'B', '#0088ce'],
     unifi: ['UniFi gateway', 'Ubiquiti', 'U', '#0559c9'],
     mikrotik: ['MikroTik RouterOS', 'MikroTik', 'MT', '#293239'],
     linux: ['Linux', 'Linux', 'L', '#fcc624'],
+  };
+  // Vendor tiles in Add device, by enroll.js vendor key.
+  const vendors = {
+    cisco: marks.asa, fortinet: marks.fortigate, paloalto: marks.panos, watchguard: marks.watchguard,
+    sonicwall: marks.sonicwall, sophos: marks.sophos, meraki: marks.meraki, netgate: marks.pfsense,
+    opnsense: marks.opnsense, checkpoint: marks.checkpoint, juniper: ['Juniper Networks', 'Juniper Networks', 'J', '#84b135'],
+    barracuda: marks.barracuda, ubiquiti: ['Ubiquiti', 'Ubiquiti', 'U', '#0559c9'], mikrotik: marks.mikrotik,
+    dell: ['Dell', 'Dell', 'D', '#007db8'], arista: ['Arista', null, 'A', '#16325b'],
+    aruba: ['HPE Aruba Networking', null, 'A', '#ff8300'], sonic: ['SONiC', null, 'S', '#00a4ef'],
   };
   const e = s => String(s).replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
   const ink = hex => {
     const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255).map(v => v <= .03928 ? v/12.92 : ((v+.055)/1.055)**2.4);
     return .2126*r + .7152*g + .0722*b > .45 ? '#111' : '#fff';
   };
-  // The vendor's mark for a platform or syslog format, or the generic firewall picture.
-  function badge(key) {
-    const mark = marks[key];
-    if (!mark) return typeof objectIcon === 'function' ? objectIcon('firewall') : '';
-    const [name, logoName, initials, fallback] = mark;
+  function draw(mark) {
+    const [name, logoName, initials, fallback, tint] = mark;
     const logo = logoName ? logos[logoName] : null;
-    const colour = logo?.[0] || fallback;
+    const colour = tint || logo?.[0] || fallback;
     return `<span class="app-icon brand fw-logo" style="background:${colour};color:${ink(colour)}" title="${e(name)}" role="img" aria-label="${e(name)}">${logo ?
       `<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="${logo[1]}"/></svg>` : e(initials)}</span>`;
   }
-  return {badge, name: key => marks[key]?.[0] || null, keys: Object.keys(marks)};
+  const generic = () => typeof objectIcon === 'function' ? objectIcon('firewall') : '';
+  // The vendor's mark for a platform or syslog format, or the generic firewall picture.
+  const badge = key => marks[key] ? draw(marks[key]) : generic();
+  // The mark on a vendor tile in Add device; nothing for "Other".
+  const vendor = key => vendors[key] ? draw(vendors[key]) : '';
+  return {badge, vendor, name: key => marks[key]?.[0] || null, keys: Object.keys(marks), vendorKeys: Object.keys(vendors)};
 })();

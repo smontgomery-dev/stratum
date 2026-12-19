@@ -103,10 +103,24 @@ def test_ios_xe_uptime_uses_device_clock(monkeypatch):
     }
     calls = []
     result = identity(drivers.Catalyst(xe_transport(system, calls)))
-    assert result["release"] == "26.2"
+    # The full running release, not the configuration's train line.
+    assert result["release"] == "26.2.1"
     assert result["uptime_seconds"] == 2 * 86400 + 6 * 3600 + 30
     assert any(p.endswith("device-system-data") for p in calls)
     # Older releases without the container keep the poll and report no uptime.
+    nine = identity(
+        drivers.Catalyst(
+            xe_transport(
+                dict(
+                    system,
+                    **{
+                        "software-version": "Cisco IOS Software [Cupertino], Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.09.04a, RELEASE SOFTWARE (fc3)"
+                    },
+                )
+            )
+        )
+    )
+    assert nine["release"] == "17.9.4a"
     missing = identity(drivers.Catalyst(xe_transport(None)))
     assert missing["release"] == "26.2" and missing["uptime_seconds"] is None
 

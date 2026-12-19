@@ -81,6 +81,10 @@ AFFECTED = {
 }
 
 
+# A changes.csv with nothing recent enough to download.
+OLD_CSAF = "2009/cisco-sa-ancient.json,2009-01-01T00:00:00Z\n"
+
+
 def feeds(calls, *, fail_epss=False, nvd_status=200):
     def handler(request):
         calls.append(request)
@@ -103,7 +107,7 @@ def feeds(calls, *, fail_epss=False, nvd_status=200):
                 },
             )
         if request.url.host == "www.cisco.com":
-            return httpx.Response(200, text="<html>Index of CSAF</html>")
+            return httpx.Response(200, text=OLD_CSAF)
         if request.url.host == "www.cisa.gov":
             return httpx.Response(
                 200,
@@ -514,7 +518,7 @@ def test_new_release_matched_by_version_range_when_nvd_has_no_entry(client):
                 },
             )
         if request.url.host == "www.cisco.com":
-            return httpx.Response(200, text="")
+            return httpx.Response(200, text=OLD_CSAF)
         if request.url.host == "www.cisa.gov":
             return httpx.Response(200, json={"vulnerabilities": []})
         if request.url.host == "api.first.org":
@@ -761,3 +765,103 @@ class _Now(threat_intel.datetime.datetime):
     @classmethod
     def now(cls, tz=None):
         return threat_intel.datetime.datetime(2026, 12, 19, tzinfo=tz)
+
+
+def test_cisco_csaf_changes_list_headers_and_refusal(client, monkeypatch):
+    login(client)
+    wlc = enroll(client)
+    set_release(client, wlc, "17.18.1")
+    stamp = {"value": "2026-09-24T16:00:00Z"}
+    fetched = []
+    state = {"refuse": False}
+
+    def handler(request):
+        host, path = request.url.host, request.url.path
+        if host == "www.cisco.com":
+            # A regular client User-Agent; the bot filter refuses unusual ones.
+            assert request.headers["User-Agent"].startswith(
+                "Mozilla/5.0 (compatible; Stratum"
+            )
+            if state["refuse"]:
+                return httpx.Response(403)
+            if path == "/.well-known/csaf/changes.csv":
+                return httpx.Response(
+                    200,
+                    text=f"2026/cisco-sa-wlc-test.json,{stamp['value']}\n"
+                    "2009/cisco-sa-ancient.json,2009-01-01T00:00:00Z\n",
+                )
+            if path == "/.well-known/csaf/2026/cisco-sa-wlc-test.json":
+                fetched.append(path)
+                return httpx.Response(
+                    301, headers={"location": "/.well-known/csaf/2026/moved.json"}
+                )
+            if path == "/.well-known/csaf/2026/moved.json":
+                return httpx.Response(200, json=CSAF_DOC)
+            raise AssertionError(
+                path
+            )  # no yearly listing needed, nothing older fetched
+        if host == "services.nvd.nist.gov":
+            return httpx.Response(
+                200,
+                json={
+                    "resultsPerPage": 0,
+                    "startIndex": 0,
+                    "totalResults": 0,
+                    "vulnerabilities": [],
+                },
+            )
+        if host == "www.cisa.gov":
+            return httpx.Response(200, json={"vulnerabilities": []})
+        if host == "api.first.org":
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(404)
+
+    result = threat_intel.run_due(httpx.MockTransport(handler), lambda s: None)
+    assert result["csaf"] == 1 and not result["errors"], result
+    assert [f["id"] for f in client.get("/cves").json()["findings"]] == [
+        "CVE-2026-2000"
+    ]
+    # Unchanged: not fetched again. Changed upstream: fetched again.
+    client.post("/cves/refresh")
+    threat_intel.run_due(httpx.MockTransport(handler), lambda s: None)
+    assert len(fetched) == 1
+    stamp["value"] = "2026-12-01T00:00:00Z"
+    client.post("/cves/refresh")
+    threat_intel.run_due(httpx.MockTransport(handler), lambda s: None)
+    assert len(fetched) == 2
+    # Refused: a plain explanation, and the advisories already held still count.
+    state["refuse"] = True
+    client.post("/cves/refresh")
+    result = threat_intel.run_due(httpx.MockTransport(handler), lambda s: None)
+    assert any("HTTP 403, the site refused" in e for e in result["errors"])
+    assert [f["id"] for f in client.get("/cves").json()["findings"]] == [
+        "CVE-2026-2000"
+    ]
+
+
+def test_train_only_release_says_why():
+    names, reason = threat_intel.cpe_names("c9800", "17.18")
+    assert names == [] and "next poll" in reason
+
+
+def test_more_firewall_releases():
+    cases = {
+        ("sonicwall", "SonicOS 7.0.1-5161"): [
+            "cpe:2.3:o:sonicwall:sonicos:7.0.1-5161:*:*:*:*:*:*:*"
+        ],
+        ("sophos", "SFOS 20.0.1 MR-1-Build342"): [
+            "cpe:2.3:a:sophos:firewall:20.0.1:*:*:*:*:*:*:*",
+            "cpe:2.3:o:sophos:xg_firewall_firmware:20.0.1:*:*:*:*:*:*:*",
+        ],
+        ("checkpoint", "R81.20"): ["cpe:2.3:o:checkpoint:gaia_os:r81.20:*:*:*:*:*:*:*"],
+        ("srx", "23.4R2-S3.9"): ["cpe:2.3:o:juniper:junos:23.4:r2-s3:*:*:*:*:*:*"],
+        ("pfsense", "2.7.2-RELEASE"): ["cpe:2.3:a:pfsense:pfsense:2.7.2:*:*:*:*:*:*:*"],
+        ("opnsense", "24.7.5_3"): ["cpe:2.3:a:opnsense:opnsense:24.7.5:*:*:*:*:*:*:*"],
+        ("mikrotik", "7.14.2 (stable)"): [
+            "cpe:2.3:o:mikrotik:routeros:7.14.2:*:*:*:*:*:*:*"
+        ],
+    }
+    for (platform, release), expected in cases.items():
+        assert threat_intel.cpe_names(platform, release) == (expected, ""), platform
+    names, reason = threat_intel.cpe_names("barracuda", "9.0.1")
+    assert names == [] and "Barracuda" in reason

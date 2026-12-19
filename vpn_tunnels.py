@@ -16,7 +16,9 @@ import json
 import db
 from db import now, run
 
-OBSERVED = frozenset({"fortigate", "panos", "firewall"})
+OBSERVED = frozenset(
+    {"fortigate", "panos", "sophos", "checkpoint", "srx", "sonicwall", "firewall"}
+)
 KEEP_DAYS = 14
 # FortiGate (FORTINET-FORTIGATE-MIB has no tunnel uptime) and Palo Alto (tunnel
 # interfaces) report no uptime: it is counted here from the poll that first saw the

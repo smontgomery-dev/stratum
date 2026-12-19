@@ -11,7 +11,7 @@
 | NVD CVE API 2.0 (NIST) | CVEs whose applicability statement includes the running release (`cpeName` with `isVulnerable`), CVSS score, weakness, vendor advisory links, fixed releases when NVD lists a version range | `services.nvd.nist.gov` |
 | CISA Known Exploited Vulnerabilities | Exploited in the wild, CISA due date, required action, known ransomware use | `www.cisa.gov` |
 | FIRST EPSS | Probability of exploitation in the next 30 days | `api.first.org` |
-| Cisco security advisories (CSAF, public) | Every advisory from the last 5 years (`STRATUM_CISCO_CSAF_YEARS`) for IOS XE (incl. Catalyst 9800), IOS, NX-OS, ASA and FTD: the exact releases Cisco lists as affected per CVE, the advisory ID and score. Each advisory is downloaded once and kept compact. | `www.cisco.com/.well-known/csaf/` |
+| Cisco security advisories (CSAF, public) | Every advisory from the last 5 years (`STRATUM_CISCO_CSAF_YEARS`) for IOS XE (incl. Catalyst 9800), IOS, NX-OS, ASA and FTD: the exact releases Cisco lists as affected per CVE, the advisory ID and score. Each advisory is downloaded once and kept compact. | `www.cisco.com/.well-known/csaf/` (its `changes.csv` lists every advisory and when it last changed; changed advisories are downloaded again) |
 | Palo Alto Networks advisories (public) | Advisories that affect each PAN-OS release in use, as CVE records | `security.paloaltonetworks.com` |
 | Cisco PSIRT openVuln (optional, key) | Cisco's own advisories for an IOS XE, IOS, NX-OS, ASA or FTD release: advisory ID, SIR, first fixed releases, and CVEs NVD has not analysed yet | `id.cisco.com`, `apix.cisco.com` |
 
@@ -25,7 +25,7 @@ Releases are mapped to NVD product names in `threat_intel.PRODUCTS`:
 
 | Platform | NVD product | Release needed |
 |---|---|---|
-| Catalyst IOS XE, Catalyst 9800 | `cisco:ios_xe` | Full release such as `17.9.4a`. IOS XE's zero padding (`17.09.04a`) is removed. A train such as `17.12` cannot be matched. |
+| Catalyst IOS XE, Catalyst 9800 | `cisco:ios_xe` | Full release such as `17.9.4a`, read from the running image (`device-system-data/software-version`); the configuration's `version 17.12` line is only the train. IOS XE's zero padding (`17.09.04a`) is removed. |
 | Cisco NX-OS, Catalyst IOS | `cisco:nx-os`, `cisco:ios` | `10.3(4a)`, `15.2(7)E8` |
 | Juniper Junos | `juniper:junos` | `23.4R2-S3` (version `23.4`, update `r2-s3`) |
 | Arista EOS | `arista:eos` | `4.30.2F` (matched as `4.30.2`) |
@@ -35,6 +35,13 @@ Releases are mapped to NVD product names in `threat_intel.PRODUCTS`:
 | Palo Alto PAN-OS | `paloaltonetworks:pan-os` | `11.1.2-h3` (version `11.1.2`, update `h3`) |
 | Cisco ASA, Firepower Threat Defense | `cisco:adaptive_security_appliance_software`, `cisco:firepower_threat_defense` (NVD files both as applications) | `9.18(4)22` (matched as `9.18.4.22`), `7.4.1.1` |
 | WatchGuard Fireware | `watchguard:fireware` | `12.10.3` |
+| SonicWall SonicOS | `sonicwall:sonicos` | `7.0.1-5161` (with the build, as NVD lists it) |
+| Sophos Firewall (SFOS) | `sophos:firewall` (application), `sophos:xg_firewall_firmware` | `20.0.1` |
+| Check Point Gaia | `checkpoint:gaia_os` | `R81.20` (matched as `r81.20`) |
+| Juniper SRX | `juniper:junos` | as Junos |
+| pfSense, OPNsense | `pfsense:pfsense`, `opnsense:opnsense` (applications) | `2.7.2`, `24.7.5` |
+| MikroTik RouterOS | `mikrotik:routeros` | `7.14.2` |
+| Barracuda CloudGen Firewall | none | NVD has no product entry. Shown as **Not matched** with that reason. |
 | Meraki MX, MS | none | Cisco does not publish Meraki firmware in NVD. Shown as **Not matched** with that reason. |
 | SONiC, UniFi | none | Shown as **Not matched**; check the vendor's advisories. |
 

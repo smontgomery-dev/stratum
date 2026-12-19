@@ -12,9 +12,11 @@ const firewallView = (() => {
     paloalto:'Palo Alto Networks', asa:'Cisco ASA or Firepower', watchguard:'WatchGuard Firebox', sonicwall:'SonicWall', sophos:'Sophos Firewall',
     meraki:'Cisco Meraki MX', mikrotik:'MikroTik RouterOS', linux:'Linux (iptables or nftables)', other:'Other',
     // Polled firewalls, by device platform.
-    ftd:'Cisco Firepower Threat Defense', panos:'Palo Alto Networks', firewall:'Firewall'};
+    checkpoint:'Check Point', juniper:'Juniper SRX',
+    ftd:'Cisco Firepower Threat Defense', panos:'Palo Alto Networks', srx:'Juniper SRX', barracuda:'Barracuda CloudGen Firewall', firewall:'Firewall'};
   // A firewall that sends logs, as the device platform to poll it with.
-  const pollAs = {fortigate:'fortigate', asa:'asa', paloalto:'panos', watchguard:'watchguard'};
+  const pollAs = {fortigate:'fortigate', asa:'asa', paloalto:'panos', watchguard:'watchguard', sonicwall:'sonicwall', sophos:'sophos',
+    pfsense:'pfsense', opnsense:'opnsense', mikrotik:'mikrotik', checkpoint:'checkpoint', juniper:'srx'};
   const state = {hours:'24', firewall:'', tab:'traffic'};
   const options = (list, value) => list.map(([k,v]) => `<option value="${esc(k)}" ${String(value)===String(k)?'selected':''}>${esc(v)}</option>`).join('');
   const number = n => Number(n || 0).toLocaleString();
