@@ -577,6 +577,43 @@ XE_TABLES = r"^(?:16\.12|17\.(?:[3-9]|1[0-8])|26\.[12])(?:\.|$)"
 XE_SECURE = r"^(?:17\.(?:[6-9]|1[0-8])|26\.[12])(?:\.|$)"
 
 
+def switchports(config, ports):
+    """Mark IOS XE trunks and access VLANs from the native interface configuration.
+
+    Only `switchport mode` and `switchport access vlan` are read, from
+    switchport-config/switchport (16.12 and later) or switchport (older trees).
+    A port without an explicit mode is left as the port poll reported it.
+    """
+    if not isinstance(config, dict):
+        return
+    names = {xe_port(p["port"]): p for p in ports}
+    for kind, rows in config.items():
+        if not isinstance(rows, list) or not re.fullmatch(r"[A-Za-z-]+", str(kind)):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            target = names.get(xe_port(f"{kind}{row.get('name')}"))
+            if target is None:
+                continue
+            sw = (row.get("switchport-config") or {}).get("switchport") or row.get(
+                "switchport"
+            )
+            if not isinstance(sw, dict):
+                continue
+            mode = sw.get("Cisco-IOS-XE-switch:mode") or {}
+            if not isinstance(mode, dict):
+                continue
+            if "trunk" in mode:
+                target["vlan"] = "trunk"
+            elif "access" in mode:
+                vid = (
+                    (sw.get("Cisco-IOS-XE-switch:access") or {}).get("vlan") or {}
+                ).get("vlan")
+                vid = str(vid) if str(vid).isdecimal() else "1"
+                target["vlan"] = vid if 1 <= int(vid) <= 4094 else None
+
+
 class Catalyst(StructuredMonitor):
     """IOS XE operational YANG. Optional tables never replace a good port poll."""
 
@@ -585,6 +622,8 @@ class Catalyst(StructuredMonitor):
     LLDP = "Cisco-IOS-XE-lldp-oper:lldp-entries"
     CDP = "Cisco-IOS-XE-cdp-oper:cdp-neighbor-details"
     ARP = "Cisco-IOS-XE-arp-oper:arp-data"
+    # Interface configuration, of which only the switchport mode and access VLAN are kept.
+    SWITCHPORT = "Cisco-IOS-XE-native:native/interface"
 
     async def table(self, client, path):
         async with client.stream(
@@ -795,6 +834,28 @@ class Catalyst(StructuredMonitor):
                 continue
         result.update(self.normalize(tables, result["ports"]))
         result["_secure"] = secure_entries(tables.get("secure"), result["ports"])
+        try:
+            async with asyncio.timeout_at(
+                min(deadline, asyncio.get_running_loop().time() + 4)
+            ):
+                config = await self.config_table(client)
+        except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError):
+            config = None
+        switchports(config, result["ports"])
+
+    async def config_table(self, client):
+        async with client.stream(
+            "GET",
+            "/restconf/data/" + self.SWITCHPORT,
+            headers={"Accept": "application/yang-data+json"},
+        ) as response:
+            response.raise_for_status()
+            data = bytearray()
+            async for chunk in response.aiter_bytes(65536):
+                if len(data) + len(chunk) > 8 * 1024 * 1024:
+                    return None
+                data.extend(chunk)
+        return json.loads(data)["Cisco-IOS-XE-native:interface"]
 
     async def identity(self, client):
         return await ios_xe_identity(client)

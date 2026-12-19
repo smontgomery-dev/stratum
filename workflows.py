@@ -294,6 +294,7 @@ def build_preview(c, user, x):
             peer = {}
             secure: dict = {}
             notes: list[str] = []
+            text: list[str] = []
             if k in MANUAL:
                 if k == "acl":
                     text, notes, before, after, undo = acl_device(
@@ -354,8 +355,12 @@ def build_preview(c, user, x):
                 after = commands.routing_text(peer)
                 undo = "Return to the original BGP configuration and verify the previous routing table."
             elif k == "vlan":
+                # Internal ports such as AppGigabitEthernet are trunks too; leave them alone.
                 trunk = [
-                    p for p in ports.values() if uplink(p) or p["port"] in selected
+                    p
+                    for p in ports.values()
+                    if (uplink(p) or p["port"] in selected)
+                    and commands.interface_name(p["port"])
                 ]
                 selected = [p["port"] for p in trunk]
                 before = "\n".join(map(describe, trunk)) or "No confirmed trunks"
@@ -533,6 +538,32 @@ def build_preview(c, user, x):
                 if commands.supported(r.platform, release, model)
                 else []
             )
+            if (
+                k == "vlan"
+                and not lines
+                and not unifi
+                and r.platform in ("iosxe", "ios", "nxos")
+            ):
+                # ChangeGuard does not drive this model or release (or this site):
+                # give the exact lines to paste instead of an empty plan.
+                text = commands.compile_lines(
+                    k,
+                    r.platform,
+                    f,
+                    selected,
+                    f.get("gateway") == uid and f.get("svi"),
+                )
+                notes.append(
+                    "Stratum applies VLAN changes with ChangeGuard on Catalyst 9300 17.12 and Nexus 9000 10.3. "
+                    "Paste these lines on the switch in configuration mode (configure terminal), save, then Poll now."
+                )
+                if not selected:
+                    notes.append(
+                        "No trunk ports were read from this switch, so only the VLAN is created. "
+                        "Add it to the uplink trunks by hand: switchport trunk allowed vlan add "
+                        + str(vlan)
+                        + "."
+                    )
             if k == "port_security" and not lines:
                 # Not a ChangeGuard release, or a Nexus removal: plan the lines to apply by hand.
                 text = ["interface " + secure["head"], secure["line"]]
@@ -561,7 +592,8 @@ def build_preview(c, user, x):
                     "rollback": undo,
                     **(
                         {"reference": text, "notes": notes}
-                        if k in MANUAL or (k == "port_security" and not lines)
+                        if k in MANUAL
+                        or (k in ("port_security", "vlan") and not lines and text)
                         else {"notes": notes}
                         if notes
                         else {}

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.20 · 2026-12-19 · `4bc2c7446ef2`
+
+### Bug fixes
+
+- The site-wide VLAN wizard now finds the trunk ports on Catalyst IOS XE switches and, on switches Stratum does not configure directly, shows the exact lines to paste.
+
 ## 2026.12.19.19 · 2026-12-19 · `6b3f7949b6ae`
 
 ### Features and improvements

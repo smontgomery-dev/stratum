@@ -5,6 +5,20 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–047 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves). Next free 048. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Site-wide VLAN wizard finds Catalyst trunks and gives lines to paste
+
+- Branch `claude/site-vlan-wizard` · base `00b88db` (`codex/one-command` after PR #21) · tip is the commit adding this entry. Sam's C9200-48P on IOS XE 26.2 (connector site) showed "No confirmed trunks", the approval only said "rehearsed", and VLAN 73 never reached the switch.
+- Cause — (1) `drivers.Catalyst` never reported a port's switchport mode, so `workflows` found no trunks on any IOS XE switch. (2) For a switch `wizard_commands.supported()` does not cover (only C9300 17.12, N9K 10.3), the VLAN plan had `lines=[]` and no `reference`, so the review showed only a summary ("Ensure VLAN 73 …") with nothing to paste.
+- drivers.py — new `switchports()`; `Catalyst.supplement` reads `Cisco-IOS-XE-native:native/interface` (4 s, 8 MiB) and keeps only `switchport mode` and the access VLAN from `switchport-config/switchport` (or `switchport` on older trees): port `vlan` becomes `"trunk"` or the access VLAN. Path per CiscoDevNet terraform-provider-iosxe `interface_switchport`. Same releases as XE_TABLES. No new result field, so the connector contract is unchanged.
+- wizard_commands.py — `interface_name()` (shared by `compile_lines`) also accepts TwoGigabitEthernet and FiveGigabitEthernet.
+- workflows.py — site-wide VLAN skips internal trunks such as AppGigabitEthernet; on IOS/IOS XE/NX-OS switches without ChangeGuard lines the plan carries `reference` lines (same `compile_lines` output) and notes, including one when no trunk was read.
+- Fix — The site-wide VLAN wizard now finds the trunk ports on Catalyst IOS XE switches and, on switches Stratum does not configure directly, shows the exact lines to paste.
+- API and data — Catalyst port `vlan` now holds `trunk` or the access VLAN (was null). Port wizards that refuse trunks (profile, port security, edge) now refuse real IOS XE trunks.
+- Migrations — none. Next free 048.
+- Checks — full pytest on SQLite 732 passed / 18 skipped; new test in test_workflows.py (C9200 26.2 reference lines, App port skipped, no-trunk note); test_compat_matrix IOS XE cases assert trunk and access VLAN; test_platforms IOS XE call count 9 → 10; Ruff clean. Not run: real hardware, PostgreSQL, browser.
+- Next — Qualify ChangeGuard on C9200 / 26.x (archive rollback timer and `configure confirm` on a lab switch) so this applies instead of pasting. Writes through connectors are being fixed separately.
+- Watch — Connector sites need the connector updated to this release before trunks appear (the connector runs drivers.py).
+
 ## 2026-12-19 · Claude · Save a switch's running configuration to startup
 
 - Branch `claude/save-startup-config` · base `af09456` (`codex/one-command` after PR #20) · tip is the commit adding this entry. Sam asked for a way to save the running config to the startup config, across every vendor Stratum supports.

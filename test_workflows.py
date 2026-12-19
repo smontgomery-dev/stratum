@@ -347,3 +347,73 @@ def test_switch_setup(client, monkeypatch):
     bare = reference.setup_intent(dict(fields, vrf=""), ["192.0.2.10"])
     lines = reference.setup("aoscx", bare)[0]
     assert "logging 192.0.2.10 vrf mgmt" in lines and "https-server vrf mgmt" in lines
+
+
+def test_site_vlan_by_hand_on_unqualified_switch(client):
+    """A Catalyst 9200 on 26.2 is not a ChangeGuard target: the plan carries lines to paste."""
+    login(client)
+    uid = client.post(
+        "/devices",
+        json=dict(device, platform="iosxe", name="core", address="192.0.2.30"),
+    ).json()["id"]
+    d = poll.claim()
+    poll.record(
+        d,
+        {
+            "status": "online",
+            "release": "26.2",
+            "model": "C9200-48P",
+            "serial": "SIM-9200",
+            "ports": [
+                {"port": "GigabitEthernet1/0/1", "vlan": "10"},
+                {"port": "TenGigabitEthernet1/1/1", "vlan": "trunk"},
+                {"port": "TwoGigabitEthernet1/0/2", "vlan": "trunk"},
+                {"port": "AppGigabitEthernet1/0/1", "vlan": "trunk"},
+            ],
+        },
+    )
+    fields = {"vlan": "73", "name": "stratum", "svi": "192.0.2.65/26", "gateway": uid}
+    plan = client.post(
+        "/change-plans",
+        json={"site": "sandbox", "kind": "vlan", "fields": fields, "members": {}},
+    ).json()
+    d = plan["devices"][0]
+    assert d["lines"] == [] and plan["apply_blocked"]
+    assert d["reference"] == [
+        "vlan 73",
+        " name stratum",
+        "interface TenGigabitEthernet1/1/1",
+        " switchport trunk allowed vlan add 73",
+        "interface TwoGigabitEthernet1/0/2",
+        " switchport trunk allowed vlan add 73",
+        "interface Vlan73",
+        " ip address 192.0.2.65 255.255.255.192",
+        " no shutdown",
+    ]
+    assert (
+        "AppGigabitEthernet" not in d["after"] and "Paste these lines" in d["notes"][0]
+    )
+    # Without any reported trunk the plan still creates the VLAN and says what is missing.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=0")
+    poll.record(
+        poll.claim(),
+        {
+            "status": "online",
+            "release": "26.2",
+            "model": "C9200-48P",
+            "serial": "SIM-9200",
+            "ports": [{"port": "GigabitEthernet1/0/1", "vlan": "10"}],
+        },
+    )
+    plan = client.post(
+        "/change-plans",
+        json={
+            "site": "sandbox",
+            "kind": "vlan",
+            "fields": {"vlan": "73"},
+            "members": {},
+        },
+    ).json()
+    d = plan["devices"][0]
+    assert d["reference"] == ["vlan 73"] and "No trunk ports" in d["notes"][1]

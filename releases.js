@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.20",
+    "date": "2026-12-19",
+    "id": "4bc2c7446ef2",
+    "features": [],
+    "fixes": [
+      "The site-wide VLAN wizard now finds the trunk ports on Catalyst IOS XE switches and, on switches Stratum does not configure directly, shows the exact lines to paste."
+    ]
+  },
+  {
     "version": "2026.12.19.19",
     "date": "2026-12-19",
     "id": "6b3f7949b6ae",
