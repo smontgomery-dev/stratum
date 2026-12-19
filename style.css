@@ -613,52 +613,77 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .face-unit+.face-unit {margin-top:16px}
 .face-label {width:fit-content;position:sticky;left:0;display:flex;gap:10px;align-items:baseline;color:var(--secondary);font-weight:500;font-size:12px;margin:0 0 7px;white-space:pre}
 .face-label b {color:var(--text);font-weight:600}
-/* A rack-mount front panel: rack ears with screws, an orange accent stripe at
-   top and bottom, Stratum branding, then port blocks of up to 12 sockets. */
+.face-label.rear-label {margin-top:8px}
+/* A rack-mount front panel drawn after the real model: rack ears, the vendor's
+   finish, port blocks where the model has them, uplink module plates and the
+   management and console ports. Skins: silver (Catalyst 9000, Nexus), graphite
+   (Catalyst 2960-X, Juniper, Aruba), slate (Arista), black (Dell, SONiC), white (UniFi). */
 .chassis {
   /* Sized so a 48 + 6 panel fits the detail view; larger faces pan. */
-  --face-col:clamp(22px,calc((100cqw - 300px)/27),30px);
-  display:flex;align-items:stretch;min-height:126px;border-radius:5px;position:relative;
-  background:linear-gradient(180deg,#3a4859 0,#2c3949 12%,#273444 55%,#212c3a 100%);
-  border-block:4px solid #f07e1b;box-shadow:inset 0 1px #ffffff1c,0 3px 8px #0006,0 0 0 1px #141b24
+  --face-col:clamp(22px,calc((100cqw - 345px)/27),30px);
+  --face-top:#3a4859;--face-bottom:#212c3a;--face-ink:#f2f5f9;--face-ear:#2c3846;--face-edge:#141b24;--face-plate:#1b2430;
+  display:flex;align-items:stretch;min-height:126px;border-radius:5px;position:relative;color:var(--face-ink);
+  background:linear-gradient(180deg,var(--face-top),var(--face-bottom));
+  box-shadow:inset 0 1px #ffffff2e,inset 0 -1px #0000004d,0 3px 8px #0006,0 0 0 1px var(--face-edge)
 }
+.chassis.skin-silver {--face-top:#e9ecef;--face-bottom:#c9ced4;--face-ink:#1d242c;--face-ear:#d3d8dd;--face-edge:#8c949d;--face-plate:#b9bfc6}
+.chassis.skin-graphite {--face-top:#4c535b;--face-bottom:#383e45;--face-ink:#eef1f4;--face-ear:#454b52;--face-edge:#1c2024;--face-plate:#2c3137}
+.chassis.skin-slate {--face-top:#5b6673;--face-bottom:#46505b;--face-ink:#f3f6f8;--face-ear:#525c67;--face-edge:#252b31;--face-plate:#353d46}
+.chassis.skin-black {--face-top:#2b2e32;--face-bottom:#17191c;--face-ink:#e8ebee;--face-ear:#26292d;--face-edge:#050607;--face-plate:#0e1012}
+.chassis.skin-white {--face-top:#fbfbfc;--face-bottom:#e3e6e9;--face-ink:#2a3038;--face-ear:#eceef0;--face-edge:#a6adb5;--face-plate:#d2d6db}
+.chassis.rear {min-height:96px}
 .rack-ear {
   width:20px;flex:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center;
-  padding:9px 0;background:linear-gradient(90deg,#2a3543,#344253 60%,#222c38);border-right:1px solid #151c25;border-radius:3px 0 0 3px
+  padding:9px 0;background:var(--face-ear);border-right:1px solid var(--face-edge);border-radius:3px 0 0 3px
 }
-.rack-ear:last-child {border-right:0;border-left:1px solid #151c25;border-radius:0 3px 3px 0}
+.rack-ear:last-child {border-right:0;border-left:1px solid var(--face-edge);border-radius:0 3px 3px 0}
 .rack-ear::before,.rack-ear::after {
   content:"";width:10px;height:10px;border-radius:50%;border:1px solid #10151b;
   background:radial-gradient(circle at 35% 35%,#c2c9d2,#6b7582 55%,#3b4450);
   box-shadow:0 1px #fff2;mask:linear-gradient(135deg,#000 44%,transparent 44% 56%,#000 56%)
 }
-.grille {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:52px;flex:none;padding:0 4px}
-.grille img {width:30px;height:27px;object-fit:cover}
-.grille span {font:700 7.5px/1 Inter,system-ui,sans-serif;letter-spacing:.9px;color:#f39a4a}
-.grille::after {
-  content:"";height:34px;width:26px;margin-top:3px;background:radial-gradient(circle,#11171e 1.4px,transparent 1.9px) 0 0/5px 5px
-}
-.face-ports {display:flex;align-items:center;gap:10px;padding:0 12px 0 4px;flex:1 0 auto}
+/* The printed vendor and model name with status LEDs. */
+.face-id {display:flex;flex-direction:column;justify-content:center;gap:3px;flex:none;width:84px;padding:0 4px;font:600 8px/1.15 Inter,system-ui,sans-serif;letter-spacing:.3px}
+.face-id b {font-size:10.5px;font-weight:800;letter-spacing:1.6px}
+.face-id span {opacity:.8;overflow-wrap:break-word}
+.face-id .leds {width:30px;height:5px;margin-top:4px;background:radial-gradient(circle,#59d16b 1.8px,transparent 2.2px) 0 0/7.5px 5px}
+.face-deco {display:flex;flex-direction:column;justify-content:center;gap:5px;flex:none}
+.deco-port {display:flex;flex-direction:column;align-items:center;gap:1px;width:var(--face-col)}
+.deco-port .socket {width:calc(100% - 4px);height:22px}
+.deco-port small {font:700 7px/1 Inter,system-ui,sans-serif;letter-spacing:.4px;opacity:.75}
+.tone-deco {color:#40474f}
+.face-deco .usb {display:block;width:9px;height:20px;border:2px solid #9aa3ad;border-radius:2px;background:#22272d}
+.face-gap {flex:none;width:calc(var(--face-col) * var(--cols))}
+/* A field-replaceable uplink module: a recessed plate with its own screws. */
+.face-plate {display:flex;align-items:center;gap:8px;align-self:stretch;margin:8px 0;padding:0 8px;min-width:calc(var(--face-col) * 3);
+  border-radius:3px;background:var(--face-plate);box-shadow:inset 0 1px 3px #0006,0 1px #ffffff26}
+.face-ports {display:flex;align-items:center;gap:10px;padding:0 12px 0 8px;flex:1 0 auto}
 .socket-bank {
   display:grid;grid-template-rows:repeat(2,auto);grid-auto-flow:column;grid-auto-columns:var(--face-col);
   flex:none;column-gap:2px;padding:0 4px;position:relative
 }
-/* The silver bezel behind the two rows of sockets. */
+.socket-bank.rows-1 {grid-template-rows:auto}
+.socket-bank.rows-3 {grid-template-rows:repeat(3,auto)}
+/* The metal bezel behind the sockets. */
 .socket-bank::before {
   content:"";position:absolute;inset:18px 0;border-radius:3px;z-index:0;
   background:linear-gradient(180deg,#dfe4ea,#b9c1cb);box-shadow:inset 0 0 0 1px #8b95a2,0 1px 2px #0008
 }
+.socket-bank.rows-1::before {inset:18px 0 0}
+.socket-bank.optic::before {background:linear-gradient(180deg,#a9b0b8,#7d858e)}
 .socket-bank.wide {grid-auto-columns:calc(var(--face-col) + 6px)}
-.bank-divider {align-self:stretch;margin:12px 2px;border-left:2px solid #18202a;box-shadow:1px 0 #ffffff1a;flex:none}
+.bank-divider {align-self:stretch;margin:12px 2px;border-left:2px solid var(--face-edge);box-shadow:1px 0 #ffffff1a;flex:none}
 .jack,#ports button.jack {
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;padding:0;position:relative;z-index:1;
-  border:0;border-radius:3px;min-height:0;color:#f2f5f9;font:500 11px/14px Inter,system-ui,sans-serif;
+  border:0;border-radius:3px;min-height:0;color:inherit;font:500 11px/14px Inter,system-ui,sans-serif;
   font-variant-numeric:tabular-nums;background:none;white-space:nowrap
 }
 .jack>span {min-height:14px}
-.jack:nth-child(even),#ports button.jack:nth-child(even) {flex-direction:column-reverse}
-.jack:nth-child(even) .socket.rj45 :is(.opening,.pins,.mark) {transform-origin:16px 12px;transform:scaleY(-1)}
-.jack:nth-child(even) .socket.rj45 .mark {transform:none}
+.jack.bottom,#ports button.jack.bottom {flex-direction:column-reverse}
+.jack.middle>span {display:none}
+.socket-bank.rows-3 .jack.middle {padding-block:2px}
+.jack.bottom .socket.rj45 :is(.opening,.pins,.mark) {transform-origin:16px 12px;transform:scaleY(-1)}
+.jack.bottom .socket.rj45 .mark {transform:none}
 .socket {width:19px;height:16px;vertical-align:middle}
 .jack .socket {width:calc(100% - 4px);height:27px;margin:0 2px;overflow:visible;display:block}
 .socket .frame {fill:#d4dae1;stroke:#7d8794;stroke-width:1}
@@ -677,11 +702,11 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .tone-missing {color:#c9cfd6}
 .tone-missing .opening {fill:#c9cfd6;stroke:#8f98a4;stroke-dasharray:2.5 2;stroke-width:1.1}
 .tone-missing .pins {opacity:0}
-.jack.absent {color:#9ba5b2}
+.jack.absent {color:color-mix(in srgb,var(--face-ink) 55%,transparent)}
 #ports button.jack:is(:hover,:focus-visible):enabled .socket .frame {stroke:#fff;stroke-width:2}
 #ports button.jack[aria-pressed=true]:enabled .socket .frame {stroke:var(--orange,#f07e1b);stroke-width:3}
 #ports button.jack:focus-visible {outline:none}
-#ports button.jack[aria-pressed=true] span {color:#ffb15d;font-weight:750}
+#ports button.jack[aria-pressed=true] span {color:#f07e1b;font-weight:750}
 .face-key {display:flex;align-items:center;flex-wrap:wrap;gap:9px 22px;margin-top:10px;color:var(--secondary);font-size:12px}
 .face-key span,.port-status {display:inline-flex;align-items:center;gap:7px}
 /* The switch-face socket at list size: every port state in the console uses it. */
@@ -739,8 +764,8 @@ dd {overflow-wrap:anywhere;font-size:13px}
   .face-key {gap:8px 12px;font-size:11px}
   .face-label {font-size:10px;white-space:normal}
   #face-nav button {min-width:34px;min-height:34px}
-  .grille {width:34px}
-  .grille::after,.grille span {display:none}
+  .face-id {width:52px}
+  .face-id span {display:none}
   #detail:has(.port-panel) .port-caption {flex-wrap:wrap;row-gap:4px}
   .port-panel {padding:10px}
   #detail:has(.radio-summary) :is(table,tbody) {display:block;white-space:normal}
@@ -2010,3 +2035,4 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #auth-settings>.actions {gap:12px;align-items:center}
 .cluster-problems {list-style:none;margin:0;padding:12px 20px;display:grid;gap:8px;font-size:13px}
 .cluster-problems li {display:flex;gap:10px;align-items:center}
+#ports .chassis:is(.skin-silver,.skin-white) .jack.security-lock span {color:#c62828}

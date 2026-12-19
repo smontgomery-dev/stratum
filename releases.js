@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.13",
+    "date": "2026-12-19",
+    "id": "c8d66f62b84d",
+    "features": [
+      "Switch faces now look like the real switch: port blocks, uplink modules, rear ports and console placed where the model has them, in the vendor's colours, for about 35 Cisco, Arista, Juniper, Dell and Aruba families, and with each model's full port list for 900 models."
+    ],
+    "fixes": [
+      "The Catalyst 9200 and 9300 uplink module shows one row of SFP cages instead of RJ45 jacks plus a second row of 10G ports."
+    ]
+  },
+  {
     "version": "2026.12.19.12",
     "date": "2026-12-19",
     "id": "cf422b74e2ff",
