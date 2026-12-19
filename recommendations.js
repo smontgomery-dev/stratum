@@ -191,6 +191,6 @@ const recommendationsView = (() => {
       showOperation();
     });
   }
-  return {page};
+  return {page, prose};
 })();
 operationsPages.recommendations = recommendationsView.page;

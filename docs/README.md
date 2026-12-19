@@ -37,6 +37,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [routing.md](routing.md) — routing views and switch access.
 - [vpc.md](vpc.md) — guided Nexus vPC setup.
 - [acls.md](acls.md) — vendor-neutral access lists.
+- [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.
 - [cves.md](cves.md) — CVEs matched to switch releases (NVD, CISA KEV, EPSS) with patching plans.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.

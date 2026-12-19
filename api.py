@@ -61,6 +61,7 @@ import security
 import site_install
 import software_updates
 import sso
+import suspicious
 import syslog_intake
 import talkers
 import tenancy as access
@@ -251,6 +252,11 @@ def issues_script():
 @app.get("/cves.js", include_in_schema=False)
 def cves_script():
     return FileResponse(ASSETS / "cves.js", media_type="application/javascript")
+
+
+@app.get("/suspicious.js", include_in_schema=False)
+def suspicious_script():
+    return FileResponse(ASSETS / "suspicious.js", media_type="application/javascript")
 
 
 @app.get("/cves.png", include_in_schema=False)
@@ -1769,6 +1775,43 @@ def ai_review_list(user: ScopedUser, site: str = ""):
 @app.get("/recommendations/ai/reviews/{uid}")
 def ai_review_read(uid: str, user: ScopedUser):
     return ai_review.report(user, uid)
+
+
+@app.get("/suspicious")
+def suspicious_clients(user: ScopedUser, site: str = ""):
+    """Access ports and wired clients that behave oddly (Security › Suspicious clients)."""
+    return suspicious.evaluate(user, site)
+
+
+@app.post("/suspicious/expected")
+def suspicious_expected(data: suspicious.Expected, user: ScopedUser):
+    return suspicious.mark_expected(user, data)
+
+
+@app.post("/suspicious/expected/reset")
+def suspicious_watch_again(data: suspicious.Reset, user: ScopedUser):
+    return suspicious.reset_expected(user, data)
+
+
+@app.post("/suspicious/ai", status_code=202)
+def suspicious_ai_review(data: ai_review.Run, user: ScopedUser):
+    return ai_review.start(user, data, kind="clients")
+
+
+@app.get("/suspicious/ai")
+def suspicious_ai_reviews(user: ScopedUser, site: str = ""):
+    view = ai_review.view(user)
+    return {
+        "connected": bool(view["connection"]),
+        "model": (view["connection"] or {}).get("model"),
+        "sites": {s["site"]: s["enabled"] for s in view["sites"]},
+        "reports": ai_review.reports(user, site, kind="clients")["reports"],
+    }
+
+
+@app.get("/suspicious/ai/preview")
+def suspicious_ai_preview(site: str, user: ScopedUser):
+    return ai_review.preview(user, site, kind="clients")
 
 
 @app.get("/wireless/ssids")

@@ -30,6 +30,8 @@ Command references include [Catalyst VLAN trunks](https://www.cisco.com/c/en/us/
 
 ## Security
 
+**Security → Suspicious clients** flags access ports and wired clients that behave oddly: repeated unplugging, many MAC addresses on one port, one MAC on two ports, one IP answered by two MACs, MAC flapping and port security, DHCP snooping, ARP inspection or 802.1X violations. Your own AI server can review them (see [Suspicious clients](docs/suspicious-clients.md)).
+
 **Security → CVEs** matches each switch's release against NVD, CISA's known-exploited catalog and EPSS, then lists next steps and a patching plan per release with remediation steps (see [CVEs and patching plans](docs/cves.md)).
 
 **Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Network-wide warnings and switch-face indicators remain visible.

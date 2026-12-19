@@ -278,6 +278,17 @@ RULES: list[tuple[str, re.Pattern]] = [
         ("mac_flap", r"MACFLAP|MAC_MOVE|mac.?flap|is flapping between port|MAC_FLAP"),
         ("duplex_mismatch", r"duplex.?mismatch"),
         (
+            # Port security, DHCP snooping, ARP inspection, IP source guard, storm
+            # control and 802.1X/MAB failures: something on an access port broke a rule.
+            "client_security",
+            (
+                r"PSECURE_VIOLATION|PORT_SECURITY|port.?security violation|Security violation occurred|"
+                r"DHCP_SNOOPING|DHCP.?snoop|SW_DAI|ARP.?INSPECTION|Invalid ARPs?|IP_SOURCE_GUARD|\bIPSG\b|"
+                r"STORM_CONTROL|storm.?control|packet storm|"
+                r"DOT1X-\d-FAIL|MAB-\d-FAIL|AUTHMGR-\d-(?:FAIL|SECURITY_VIOLATION)|SESSION_MGR-\d-FAIL"
+            ),
+        ),
+        (
             "neighbor",
             (
                 r"ADJCHANGE|ADJCHG|NBRCHANGE|NBR_?CHANGE|NBRDOWN|NBRUP|NEIGHBOR_STATE_CHANGED|"
@@ -365,6 +376,9 @@ HINTS = {
     "resource": "CPU or memory pressure. Check for broadcast storms, routing churn or a "
     "process leak.",
     "duplicate_address": "Two hosts use the same IP address.",
+    "client_security": "A client on an access port broke a security rule (port security, "
+    "DHCP snooping, ARP inspection, IP source guard, storm control or 802.1X). See "
+    "Security › Suspicious clients.",
     "redundancy": "A first-hop or chassis redundancy state changed (HSRP, VRRP, vPC, MLAG "
     "or stack).",
     "log_spike": "This device is logging much more than usual. Open its messages to see "
@@ -386,6 +400,7 @@ NOTABLE = {
     "config_change",
     "resource",
     "duplicate_address",
+    "client_security",
     "redundancy",
     "other_error",
     "device_restart",
@@ -466,7 +481,12 @@ def classify(msg: Message) -> Message:
                 msg.state = "down" if down else "up"
         else:
             msg.kind = kind
-            if kind in ("err_disabled", "duplex_mismatch", "stp_change"):
+            if kind in (
+                "err_disabled",
+                "duplex_mismatch",
+                "stp_change",
+                "client_security",
+            ):
                 msg.subject = interface(text)
             elif kind == "mac_flap":
                 mac = re.search(
