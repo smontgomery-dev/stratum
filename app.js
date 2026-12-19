@@ -71,6 +71,12 @@ const navigationIcons = {
   clients: '<path class="steel" d="M1 3h10v7H1z"/><path class="wire cut" d="M0 12h12"/><path class="leaf" d="M11 6h5v10h-5z"/><circle class="gold" cx="13.5" cy="14" r=".8"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
   suspicious: '<circle class="steel" cx="6.5" cy="4" r="3"/><path class="steel" d="M0 14a6.5 6.5 0 0 1 11-4.7V14z"/><circle class="gold" cx="11.5" cy="11" r="3.2"/><circle class="cut" cx="11.5" cy="11" r="1.7"/><path class="wire" d="m13.8 13.3 2 2"/>',
+  'wl-overview': '<path class="steel" d="M1 1h14v14H1z"/><path class="cut" d="M2 2h12v12H2z"/><path class="leaf" d="M3.5 9h2v3.5h-2z"/><path class="gold" d="M7 6h2v6.5H7z"/><path class="leaf" d="M10.5 3.5h2v9h-2z"/>',
+  aps: '<path class="steel" d="M2 9h12v5H2z"/><circle class="leaf" cx="5" cy="11.5" r="1"/><path class="wire" d="M4.5 6.5a5 5 0 0 1 7 0M2.5 4.2a8 8 0 0 1 11 0"/><circle class="gold" cx="8" cy="8" r="1"/>',
+  ssids: '<path class="wire" d="M1.5 6a9.5 9.5 0 0 1 13 0M4 8.8a6 6 0 0 1 8 0"/><circle class="gold" cx="8" cy="12" r="1.8"/><path class="leaf" d="M11 11h5v4h-5z"/>',
+  'wl-rf': '<path class="steel" d="M1 14h14v1H1z"/><path class="leaf" d="M1 14c2.5 0 2.5-9 4-9s1.500 9 4 9z"/><path class="gold" d="M6.500 14c2.500 0 2.500-12 4.500-12s2 12 4.500 12z"/>',
+  'wl-air': '<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5.800"/><path class="wire" d="M8 8 12.500 4"/><circle class="gold" cx="8" cy="8" r="1.300"/><circle fill="#ce5952" cx="5" cy="5.500" r="1.200"/><circle class="leaf" cx="10.500" cy="11" r="1"/>',
+  'wl-events': '<path class="steel" d="M2 1h12v14H2z"/><path class="wire cut" d="M4.500 4.500h7M4.500 7.500h4"/><path class="gold" d="M7 9h7v6H7z"/><path class="wire cut" d="M8.800 9V8a1.700 1.700 0 0 1 3.400 0v1"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
@@ -101,7 +107,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',firewall:'Firewall logs',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',firewall:'Firewall logs',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -816,8 +822,8 @@ function navigate(next,filter='',view={}) {
     $('site').value = pickSite($('site').value);
   }
   $('site').parentElement.hidden = $('site').disabled;
-  const section = wirelessView() ? 'wireless' : page==='discovered' ? 'devices' : page;
-  $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
+  const section = page==='discovered' ? 'devices' : page;
+  $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[wirelessView() ? 'wireless' : section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
     b.classList.toggle('active',b.dataset.page === section);
@@ -1595,7 +1601,7 @@ function accessible(next) {
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
-  if (['site-clients','vlans','ssids'].includes(next) && currentUser.monitor_only) return false;
+  if (['site-clients','vlans','ssids','wl-overview','wl-rf','wl-air','wl-events'].includes(next) && currentUser.monitor_only) return false;
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;

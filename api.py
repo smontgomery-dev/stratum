@@ -259,6 +259,13 @@ def cves_script():
     return FileResponse(ASSETS / "cves.js", media_type="application/javascript")
 
 
+@app.get("/wireless_view.js", include_in_schema=False)
+def wireless_view_script():
+    return FileResponse(
+        ASSETS / "wireless_view.js", media_type="application/javascript"
+    )
+
+
 @app.get("/suspicious.js", include_in_schema=False)
 def suspicious_script():
     return FileResponse(ASSETS / "suspicious.js", media_type="application/javascript")

@@ -523,6 +523,46 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       row.status = row.offline ? 'offline' : row.attention ? 'attention' : row.online ? 'online' : row.devices ? 'pending' : 'empty';
       return row;
     });
+    if (route === 'wireless/insight') {
+      // A plausible RF report per simulated Catalyst 9800, steady between reloads.
+      const params=new URLSearchParams(query);
+      const rnd=seed=>{ let x=seed*9301+49297; return ()=>(x=(x*9301+49297)%233280)/233280 };
+      const controllers=window.previewData('inventory',tenant).devices.filter(d=>d.platform==='c9800' && (!params.get('site')||d.site===params.get('site'))).map((d,n)=>{
+        const r=rnd(n+7), points=(d.latest.access_points||[]).filter(p=>p.joined);
+        const plan24=[1,6,11], plan5=[36,44,52,100,149,157];
+        const radios=points.flatMap((p,i)=>[['2.4 GHz',0,plan24[i%3],20,plan24],['5 GHz',1,plan5[i%6],40,[36,40,44,48,52,56,60,64,100,104,108,112,149,153,157,161]]].map(([band,slot,channel,width,scan])=>{
+          const utilization=Math.round(band==='2.4 GHz'?25+r()*50:4+r()*30);
+          return {ap:p.id,slot,band,channel,width,up:!(i===3&&slot===0),enabled:true,power_dbm:band==='2.4 GHz'?17:20,power_level:1+Math.floor(r()*3),utilization,
+            rx_util:Math.round(utilization*.3),tx_util:Math.round(utilization*.2),interference:Math.round(utilization*(band==='2.4 GHz'?.6:.2)),stations:Math.floor(r()*(band==='2.4 GHz'?5:22)),
+            noise:-95+Math.floor(r()*9),changes:Math.floor(r()*4),changed:end-Math.floor(r()*200000),tx_frames:4e6,retries:Math.round(4e6*(.05+r()*.4)),failed:1e4,
+            flags:utilization>65?['load']:i===1&&slot===0?['interference']:[],
+            scan:scan.map(ch=>({channel:ch,noise:-95+Math.floor(r()*10),strongest:-90+Math.floor(r()*40),networks:Math.floor(r()*(band==='2.4 GHz'?14:6)),busy:Math.floor(r()*(band==='2.4 GHz'?60:25))}))};
+        }));
+        const names=['Cafe Guest','NETGEAR-5G','Harbor Dental','xfinitywifi',null,'DIRECT-printer','Staff','Suite 210','ATT-9F2K','eduroam',null,'TP-Link_6A10'];
+        const rogues=names.map((ssid,i)=>({mac:'02:99:00:00:'+String(n).padStart(2,'0')+':'+(10+i).toString(16),ssid,kind:i===6?'malicious':'unclassified',channel:i%2?plan5[i%6]:plan24[i%3],
+          band:i%2?'5 GHz':'2.4 GHz',rssi:-48-i*4,snr:40-i*3,heard_by:points[i%Math.max(1,points.length)]?.name||null,first:end-86400*(1+i),last:end-60*i,clients:i%4,wired:i===6,
+          contained:false,security:i===4?'Open':i===9?'WPA2 Enterprise':'WPA2'})).sort((a,b)=>b.rssi-a.rssi);
+        const counters={auth_ok:5120,auth_failed:143,web_failed:4,mab_failed:0,associations:5400,assoc_failed:6,assoc_rejected:0,roams:1890,roam_failed:9,fast_roams:1204,sae_attempts:320,sae_rejected:3,
+          clients_24:sum(radios,'2.4 GHz'),clients_5:sum(radios,'5 GHz'),clients_6:0,signing_in:2,getting_address:1,web_pending:0,connected:d.latest.clients||0,random_mac:11,excluded:1};
+        function sum(list,band){return list.filter(x=>x.band===band).reduce((a,x)=>a+x.stations,0)}
+        const history=Array.from({length:96},(_,i)=>{ const day=Math.sin((i/96)*Math.PI);
+          return {t:end-(95-i)*900,clients:[Math.round(counters.clients_24*(.3+.7*day)),Math.round(counters.clients_5*(.3+.7*day)),0],util:Math.round(12+25*day),peak:Math.round(30+45*day+r()*8),
+            rogues:rogues.length,totals:{auth_failed:143-Math.round((95-i)*1.2)+(i>70?Math.round((i-70)*.6):0)-15,auth_ok:5120-(95-i)*20,web_failed:4,mab_failed:0,assoc_failed:6,roams:1890-(95-i)*8,roam_failed:9},failed:300} });
+        const first=points[0]?.name||'AP', second=points[1]?.name||first;
+        const events=[[600,'auth','warn','802.1X sign-in timed out: 6 clients.'],[2400,'rf','info',second+' 5 GHz moved from channel 36 to 149.'],[5200,'rogue','bad','Rogue access point “Staff” is connected to your wired network.'],
+          [9000,'rf','warn',first+' 2.4 GHz channel is 78% busy.'],[20000,'ap','warn',second+' restarted. Reason: power loss.'],[20400,'ap','good',second+' joined the controller.'],
+          [40000,'auth','warn','Wrong Wi-Fi password or key exchange timed out: 3 clients.'],[90000,'rogue','info','New nearby network “Cafe Guest” at -48 dBm on channel 1.']].map(([ago,kind,level,text])=>({t:end-ago,kind,level,text,ap:null}));
+        return {id:d.id,name:d.name,site:d.site,platform:d.platform,status:'online',release:d.latest.release,joined_aps:d.latest.joined_aps,clients:d.latest.clients,stamp:d.latest.stamp,current:true,
+          report:{aps:points.map((p,i)=>({id:p.id,name:p.name,model:i%3?'C9130AXI-B':'C9120AXI-B',software:'17.12.4.1',booted:end-86400*(3+i*5),joined_at:end-86400*(3+i*5)+160,reboot:null,
+            site_tag:d.site,rf_tag:'default-rf-tag',policy_tag:'default-policy-tag',country:'US',uplink_mbps:i===2?100:1000,uplink_errors:i===2?412:0})),radios,rogues,
+            rogue_counts:{total:rogues.length,malicious:1,friendly:0,unclassified:rogues.length-1,wired:1,contained:0,adhoc:0,clients:18},counters,
+            failures:{'eap-timeout-fail':61,'key-exchange-timeout':44,'client-dhcp-fail':12,'iplearn-connect-timeout':9,'sae-auth-fail':3},
+            wlans:(d.site==='Lab'?['Lab']:['Staff','Guest','IoT']).map((w,i)=>({id:i+1,profile:w+' WLAN',connected:Math.round((d.latest.clients||0)/(i+1.5)),signing_in:i?0:2,bytes:(9-i*3)*3e11}))},
+          history,events};
+      });
+      return {controllers,failure_names:{'key-exchange-timeout':'Wrong Wi-Fi password or key exchange timed out','eap-timeout-fail':'802.1X sign-in timed out','client-dhcp-fail':'No address from DHCP',
+        'iplearn-connect-timeout':'Client never got an IP address','sae-auth-fail':'WPA3 sign-in failed'}};
+    }
     if (route === 'wireless/ssids') {
       const params=new URLSearchParams(query);
       return Object.fromEntries(window.previewData('inventory',tenant).devices.filter(d=>

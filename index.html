@@ -39,6 +39,7 @@
   <script defer src="./recommendations.js"></script>
   <script defer src="./cves.js"></script>
   <script defer src="./suspicious.js"></script>
+  <script defer src="./wireless_view.js"></script>
   <script defer src="./offboard.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
@@ -123,9 +124,18 @@
           <button data-page="interfaces" title="Interfaces"><i data-nav-icon="interfaces"></i><span>Interfaces</span></button>
           <button data-page="site-clients" title="Clients"><i data-nav-icon="clients"></i><span>Clients</span></button>
           <button data-page="vlans" title="VLANs"><i data-nav-icon="vlans"></i><span>VLANs</span></button>
-          <button data-page="wireless" title="Wireless"><i data-nav-icon="wireless"></i><span>Wireless</span></button>
           <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
           <button data-page="diagram" title="Network diagram"><i data-nav-icon="diagram"></i><span>Network diagram</span></button>
+        </details>
+        <details class="nav-group nav-more" data-more="wifi" open>
+          <summary title="Wireless"><span>Wireless</span><i data-icon="down"></i></summary>
+          <button data-page="wl-overview" title="Wireless overview"><i data-nav-icon="wl-overview"></i><span>Overview</span></button>
+          <button data-page="wireless" title="Wireless controllers"><i data-nav-icon="wireless"></i><span>Controllers</span></button>
+          <button data-page="aps" title="Access points"><i data-nav-icon="aps"></i><span>Access points</span></button>
+          <button data-page="ssids" title="Configured SSIDs"><i data-nav-icon="ssids"></i><span>SSIDs</span></button>
+          <button data-page="wl-rf" title="RF and channels"><i data-nav-icon="wl-rf"></i><span>RF and channels</span></button>
+          <button data-page="wl-air" title="Nearby networks and rogues"><i data-nav-icon="wl-air"></i><span>Nearby networks</span></button>
+          <button data-page="wl-events" title="Wireless events and sign-ins"><i data-nav-icon="wl-events"></i><span>Events and sign-ins</span></button>
         </details>
         <details class="nav-group nav-more" data-more="security" open>
           <summary title="Security"><span>Security</span><i data-icon="down"></i></summary>
