@@ -25,9 +25,10 @@
   <script defer src="./issues.js"></script>
   <script defer src="./monitor.js"></script>
   <script defer src="./discovery.js"></script>
-  <script defer src="./clients.js"></script>
   <script defer src="./siteclients.js"></script>
+  <script defer src="./vlans.js"></script>
   <script defer src="./settings.js"></script>
+  <script defer src="./signin_setup.js"></script>
   <link rel="stylesheet" href="./workflows.css">
   <script defer src="./workflows.js"></script>
   <script defer src="./commands.js"></script>
@@ -115,8 +116,8 @@
           <button data-page="devices" title="Devices"><i data-nav-icon="devices"></i><span>Devices</span><small id="count"></small></button>
           <button data-page="interfaces" title="Interfaces"><i data-nav-icon="interfaces"></i><span>Interfaces</span></button>
           <button data-page="site-clients" title="Clients"><i data-nav-icon="clients"></i><span>Clients</span></button>
+          <button data-page="vlans" title="VLANs"><i data-nav-icon="vlans"></i><span>VLANs</span></button>
           <button data-page="wireless" title="Wireless"><i data-nav-icon="wireless"></i><span>Wireless</span></button>
-          <button data-page="wired" title="Wired clients"><i data-nav-icon="wired"></i><span>Wired clients</span></button>
           <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
           <button data-page="diagram" title="Network diagram"><i data-nav-icon="diagram"></i><span>Network diagram</span></button>
         </details>
@@ -220,10 +221,9 @@
         <section id="monitoring-view" hidden></section>
         <section id="health-view" hidden></section>
         <section id="diagram-view" hidden></section>
-        <section id="wired-view" hidden></section>
         <section id="discovered-view" hidden></section>
-        <section id="clients-view" hidden></section>
         <section id="site-clients-view" hidden></section>
+        <section id="vlans-view" hidden></section>
         <section id="wizards-view" class="ops" hidden>
           <div id="guard-active"></div><h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>
           <div class="op-grid" id="wizard-grid">
@@ -284,7 +284,6 @@
               <button data-page="wireless" aria-pressed="true">Controllers <small id="controllers-count"></small></button>
               <button data-page="aps" aria-pressed="false">Access points <small id="aps-count"></small></button>
               <button data-page="ssids" aria-pressed="false">SSIDs</button>
-              <button data-page="clients" aria-pressed="false">Clients</button>
             </div>
             <div id="device-tabs" hidden></div>
             <div class="records-label"><h2 id="table-title">Devices</h2><span id="result-count"></span></div>

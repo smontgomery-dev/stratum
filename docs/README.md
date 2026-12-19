@@ -9,7 +9,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [updates.md](updates.md) — in-app updates and rollback from Settings.
 - [cloudflare-tunnel.md](cloudflare-tunnel.md) — publishing through Cloudflare Tunnel.
 - [security.md](security.md) — security model and internet exposure review.
-- [sso.md](sso.md) — Duo SAML and Microsoft Entra ID sign-in.
+- [sso.md](sso.md) — Single sign-on: Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 / OpenID Connect provider.
 - [administration.md](administration.md) — organizations, sites, accounts and device onboarding.
 
 ## Site connectors

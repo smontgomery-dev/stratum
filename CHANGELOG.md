@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.18 · 2026-12-19 · `7f76462be71a`
+
+### Features and improvements
+
+- Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.
+- Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit.
+
 ## 2026.12.19.17 · 2026-12-19 · `506c12cafa1e`
 
 ### Features and improvements

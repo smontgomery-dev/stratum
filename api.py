@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -29,6 +30,7 @@ import connection_checks
 import connector_address
 import connector_updates
 import connectors
+import console_relay
 import device_pages
 import discovery_scans
 import drivers
@@ -97,7 +99,7 @@ app = FastAPI(
 )
 ASSETS = Path(__file__).resolve().parent
 SAFE_METHODS = ("GET", "HEAD")
-SAML_ACS = "/auth/saml/duo/acs"
+SAML_ACS = re.compile(r"^/auth/saml/[a-z0-9][a-z0-9-]{1,31}/acs$")
 
 
 @app.middleware("http")
@@ -105,12 +107,12 @@ async def protect(request: Request, call_next):
     # Every state change needs the console's custom header (a cross-site form or
     # fetch cannot send it without a CORS preflight, which is never granted) and
     # must not come from another origin.
-    # The one exception is Duo's SAML response, which the identity provider's
+    # The one exception is a SAML response (Duo, Microsoft and so on), which the identity provider's
     # page posts from its own origin. It carries a signed assertion bound to a
     # sign-in this browser started (sso.py) and changes nothing by itself.
     if (
         request.method not in SAFE_METHODS
-        and request.url.path != SAML_ACS
+        and not SAML_ACS.match(request.url.path)
         and (request.headers.get("x-stratum") != "1" or security.cross_site(request))
     ):
         return Response(status_code=403)
@@ -258,14 +260,14 @@ def discovery_script():
     return FileResponse(ASSETS / "discovery.js", media_type="application/javascript")
 
 
-@app.get("/clients.js", include_in_schema=False)
-def clients_script():
-    return FileResponse(ASSETS / "clients.js", media_type="application/javascript")
-
-
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/vlans.js", include_in_schema=False)
+def site_vlans_script():
+    return FileResponse(ASSETS / "vlans.js", media_type="application/javascript")
 
 
 @app.get("/operations.js", include_in_schema=False)
@@ -301,6 +303,11 @@ def workflow_styles():
 @app.get("/settings.js", include_in_schema=False)
 def settings_script():
     return FileResponse(ASSETS / "settings.js", media_type="application/javascript")
+
+
+@app.get("/signin_setup.js", include_in_schema=False)
+def signin_setup_script():
+    return FileResponse(ASSETS / "signin_setup.js", media_type="application/javascript")
 
 
 @app.get("/sso.js", include_in_schema=False)
@@ -700,6 +707,11 @@ def account(holder: AccountHolder):
             .one()
         )
         required = mfa_required(c, holder["name"])
+        method = (
+            sso.connection(sso.read(c)[0], row["sso_provider"])
+            if row["sso_provider"]
+            else None
+        )
     return {
         "name": holder["name"],
         "mfa": bool(row["mfa_secret"]),
@@ -711,6 +723,7 @@ def account(holder: AccountHolder):
         "idle_minutes": security.idle_seconds() // 60,
         # Accounts from single sign-on have no Stratum password or authenticator.
         "sso": row["sso_provider"],
+        "sso_label": (method or {}).get("label", "single sign-on"),
     }
 
 
@@ -1140,29 +1153,54 @@ def console_access(uid: str, user: ScopedUser):
         }
 
 
-async def console_host_key(c, user, uid):
-    row = gateway.device(c, user, uid)
+async def console_host_key(user, uid):
+    """The switch's SSH host key: (row, known_hosts line, fingerprint, algorithm).
+
+    Read directly, or by the site's connector when a connector polls the switch.
+    """
+    with engine.connect() as c:
+        row = gateway.device(c, user, uid)
     reason = gateway.unavailable(row)
     if reason:
         raise HTTPException(409, reason)
-    try:
-        return row, await gateway.host_key(row["address"])
-    except (OSError, TimeoutError, gateway.asyncssh.Error):
-        raise HTTPException(
-            502, "Could not read the switch's SSH key. Check that SSH is enabled."
-        ) from None
+    unreadable = "Could not read the switch's SSH key. Check that SSH is enabled."
+    if gateway.remote(row):
+        with engine.begin() as c:
+            rid, _ = console_relay.request(
+                c, user["tenant"], row["site"], "key", {"address": row["address"]}
+            )
+        answer = await console_relay.wait_result(rid)
+        if not answer:
+            raise HTTPException(
+                504,
+                "The site connector did not answer. Check that it is connected and up to date.",
+            )
+        try:
+            host, kind, blob = answer["key"].split()
+            if host != row["address"]:
+                raise ValueError()
+            key = gateway.asyncssh.import_public_key(f"{kind} {blob}")
+        except (KeyError, ValueError, TypeError, AttributeError, gateway.asyncssh.KeyImportError):
+            raise HTTPException(502, unreadable) from None
+    else:
+        try:
+            key = await gateway.host_key(row["address"])
+        except (OSError, TimeoutError, gateway.asyncssh.Error):
+            raise HTTPException(502, unreadable) from None
+    return (
+        row,
+        gateway.known_hosts_line(row["address"], key),
+        key.get_fingerprint("sha256"),
+        key.get_algorithm(),
+    )
 
 
 @app.post("/devices/{uid}/console-setup/key")
 async def console_setup_key(uid: str, user: ScopedUser):
     """Read the device's SSH host key (no login) for the administrator to confirm."""
     access.require_admin(user)
-    with engine.connect() as c:
-        _, key = await console_host_key(c, user, uid)
-    return {
-        "fingerprint": key.get_fingerprint("sha256"),
-        "algorithm": key.get_algorithm(),
-    }
+    _, _, fingerprint, algorithm = await console_host_key(user, uid)
+    return {"fingerprint": fingerprint, "algorithm": algorithm}
 
 
 class ConsoleSetup(BaseModel):
@@ -1177,9 +1215,8 @@ class ConsoleSetup(BaseModel):
 async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
     """Trust the confirmed SSH host key and store the console login."""
     access.require_admin(user)
-    with engine.connect() as c:
-        row, key = await console_host_key(c, user, uid)
-    if key.get_fingerprint("sha256") != data.fingerprint:
+    row, line, fingerprint, _ = await console_host_key(user, uid)
+    if fingerprint != data.fingerprint:
         raise HTTPException(
             409, "The switch now presents a different SSH key. Read it again."
         )
@@ -1201,7 +1238,7 @@ async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
             """INSERT INTO console_access(device,host_key,secret,access,actor,stamp)
             VALUES(:i,:k,:s,:a,:actor,:t)""",
             i=uid,
-            k=gateway.known_hosts_line(row["address"], key),
+            k=line,
             s=secret,
             a=data.access,
             actor=user["name"],
@@ -1259,6 +1296,27 @@ class TunnelLink:
 
     async def close(self, code=1000, reason=""):
         await self.ws.close(code, reason)
+
+
+# Connector console streams that arrive through the tunnel are relayed in this process.
+console_relay.LOCAL = True
+
+
+@app.websocket("/stratum/console-relay/{rid}")
+async def console_relay_from_hub(ws: WebSocket, rid: str):
+    """A direct hub forwards a site connector's console stream here (console_relay.py)."""
+    token = ws.headers.get("x-stratum-relay", "")
+    try:
+        with engine.begin() as c:
+            console_relay.verify(c, rid, token)
+    except PermissionError:
+        await ws.close(1008)
+        return
+    await ws.accept()
+    try:
+        await console_relay.arrive(rid, TunnelLink(ws))
+    except PermissionError:
+        await ws.close(1008)
 
 
 @app.websocket("/stratum/connector/v1")
@@ -1962,7 +2020,9 @@ def download_connector(filename: str, user: ScopedUser):
         return Response(
             connector_zip(),
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'},
+            headers={
+                "Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'
+            },
         )
     raise HTTPException(404, "Connector package unavailable.")
 
@@ -2472,7 +2532,7 @@ def _continue(request, handle):
 
 
 @app.get("/auth/sso/{provider}/start", include_in_schema=False)
-def sso_start(provider: Literal["duo", "entra"], request: Request):
+def sso_start(provider: str, request: Request):
     if security.throttle(security.client_ip(request)):
         return _sso_page(
             request, "Too many attempts", "Wait a minute, then try again.", 429
@@ -2481,31 +2541,27 @@ def sso_start(provider: Literal["duo", "entra"], request: Request):
         with engine.begin() as c:
             if provider not in {p["id"] for p in sso.enabled(c)}:
                 raise sso.SignInError("This sign-in option is turned off.")
-            target, browser = (
-                sso.duo_start(c, request)
-                if provider == "duo"
-                else sso.entra_start(c, request)
-            )
+            target, browser = sso.start(c, request, provider)
     except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return _sso_failed(request, provider, _reason(exc))
+        return _sso_failed(request, provider[:32], _reason(exc))
     response = Response(status_code=302, headers={"Location": target})
     cookie(response, sso.COOKIE, browser, sso.FLOW_SECONDS)
     return response
 
 
-@app.get("/auth/oidc/entra/callback", include_in_schema=False)
-def entra_callback(request: Request):
+@app.get("/auth/oidc/{provider}/callback", include_in_schema=False)
+def oidc_callback(provider: str, request: Request):
     params = dict(request.query_params)
     try:
         with engine.begin() as c:
-            handle = sso.entra_callback(c, request, params)
+            handle = sso.oidc_callback(c, request, provider, params)
     except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return _sso_failed(request, "entra", _reason(exc))
+        return _sso_failed(request, provider[:32], _reason(exc))
     return _continue(request, handle)
 
 
-@app.post(SAML_ACS, include_in_schema=False)
-async def duo_acs(request: Request):
+@app.post("/auth/saml/{provider}/acs", include_in_schema=False)
+async def saml_acs(provider: str, request: Request):
     from urllib.parse import parse_qs
 
     body = await request.body()
@@ -2517,18 +2573,25 @@ async def duo_acs(request: Request):
 
     def check():
         with engine.begin() as c:
-            return sso.duo_callback(c, request, form)
+            return sso.saml_callback(c, request, provider, form)
 
     try:
         handle = await asyncio.to_thread(check)
     except sso.SignInError as exc:
-        return _sso_failed(request, "duo", exc)
+        return _sso_failed(request, provider[:32], exc)
     return _continue(request, handle)
 
 
-@app.get("/auth/saml/duo/metadata", include_in_schema=False)
-def duo_metadata(request: Request):
-    return Response(sso.sp_metadata(request), media_type="application/samlmetadata+xml")
+@app.get("/auth/saml/{provider}/metadata", include_in_schema=False)
+def saml_metadata(provider: str, request: Request):
+    with engine.connect() as c:
+        item = sso.connection(sso.read(c)[0], provider)
+    if not item or item["protocol"] != "saml":
+        raise HTTPException(404)
+    return Response(
+        sso.sp_metadata(request, provider),
+        media_type="application/samlmetadata+xml",
+    )
 
 
 @app.get("/auth/sso/finish", include_in_schema=False)
@@ -2572,37 +2635,12 @@ def save_sso_settings(data: sso.Settings, user: ScopedUser, request: Request):
 
 
 @app.post("/settings/authentication/test/{provider}")
-def test_sso(provider: Literal["duo", "entra"], user: ScopedUser, request: Request):
-    """Check what can be checked without a person signing in."""
+def test_sso(provider: str, user: ScopedUser, request: Request):
+    """Check what can be checked without a person signing in. A SAML method with
+    a metadata URL reads it again and keeps the certificate current."""
     require_admin(user, platform=True)
-    with engine.connect() as c:
-        config, secret, _ = sso.read(c)
-    item = config[provider]
-    ok, missing = sso.ready(provider, item, secret)
-    if not ok:
-        return {"ok": False, "detail": missing}
-    if provider == "duo":
-        info = sso.certificate_info(item["certificate"])
-        days = (info["expires"] - now()) // 86400
-        if days < 0:
-            return {
-                "ok": False,
-                "detail": "Duo's certificate has expired. Paste the new one.",
-            }
-        return {
-            "ok": True,
-            "detail": f"Certificate valid for {days} more days. Use Sign in with "
-            f"{item['label']} in a private window to finish the test.",
-        }
-    try:
-        sso.discovery(item["tenant_id"])
-    except (sso.SignInError, *HTTPX_ERRORS) as exc:
-        return {"ok": False, "detail": str(_reason(exc))}
-    return {
-        "ok": True,
-        "detail": "Microsoft recognized the tenant. Use Sign in with "
-        f"{item['label']} in a private window to finish the test.",
-    }
+    with engine.begin() as c:
+        return sso.check(c, provider, user["name"])
 
 
 def _reason(exc):

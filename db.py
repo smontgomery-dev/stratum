@@ -127,8 +127,11 @@ if __name__ == "__main__":
             row = run(c, "SELECT config FROM sso_settings WHERE name='sso'").scalar()
             if row:
                 config = json.loads(row)
-                for provider in ("duo", "entra"):
-                    config.setdefault(provider, {})["enabled"] = False
+                for item in config.get("connections", []):
+                    item["enabled"] = False
+                for provider in ("duo", "entra"):  # settings saved before connections
+                    if provider in config:
+                        config[provider]["enabled"] = False
                 config["local"] = "everyone"
                 run(
                     c,

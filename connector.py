@@ -1,4 +1,9 @@
-"""Outbound-only site service. No listener, database or interactive console."""
+"""Outbound-only site service. No listener or database.
+
+The remote console for this site's switches runs here (console_work): the hub asks
+for a switch's SSH host key or a terminal, and a terminal is relayed over a second
+outbound connection to the hub. See console_relay.py on the server.
+"""
 
 import asyncio
 import json
@@ -30,6 +35,7 @@ try:
     import site_guard
 except ImportError:  # older installed runtimes can still receive monitoring updates
     site_guard = None  # type: ignore[assignment]
+import drivers
 from connector_link import (
     MAX_RESULT,
     PATH,
@@ -174,6 +180,111 @@ async def perform(kind, job):
 
 
 POLL_SLOTS = ("poll", "poll2", "poll3", "poll4")
+# Host keys read for the remote console, reported in the next exchange.
+CONSOLE_RESULTS: list = []
+CONSOLE_SESSIONS: set = set()
+MAX_CONSOLES = 4
+
+
+async def console_key(job):
+    try:
+        if not permitted(job["address"]):
+            raise PermissionError()
+        key = await drivers.host_key(job["address"])
+        CONSOLE_RESULTS.append(
+            {"id": job["id"], "key": drivers.known_hosts_line(job["address"], key)}
+        )
+    except Exception:  # noqa: BLE001 - report a fixed failure, never device text
+        CONSOLE_RESULTS.append({"id": job["id"], "error": "unreadable"})
+
+
+async def console_session(host, port, context, folder, job):
+    """One terminal: SSH to the switch (pinned host key), relayed to the hub."""
+    import asyncssh
+
+    if not permitted(job["address"]):
+        return
+    async with outbound(host, port, context, folder) as ws:
+        await ws.send(f"console:{job['id']}:{job['token']}")
+        if await asyncio.wait_for(ws.recv(), 8) != "console":
+            return
+        try:
+            async with (
+                drivers.ssh_connect(
+                    job["address"],
+                    port=22,
+                    username=job["username"],
+                    password=job["password"],
+                    known_hosts=asyncssh.import_known_hosts(job["host_key"] + "\n"),
+                    config=None,
+                    agent_path=None,
+                    client_keys=None,
+                    preferred_auth="password",
+                    connect_timeout=8,
+                    login_timeout=8,
+                ) as session,
+                session.create_process(
+                    term_type="xterm-256color",
+                    term_size=(100, 28),
+                    stderr=asyncssh.STDOUT,
+                    encoding="utf-8",
+                    errors="replace",
+                ) as proc,
+            ):
+                await ws.send(json.dumps({"ready": True}))
+
+                async def down():
+                    while True:
+                        frame = json.loads(await ws.recv())
+                        if frame.get("resize"):
+                            cols, rows = frame["resize"]
+                            proc.change_terminal_size(
+                                max(20, min(300, int(cols))),
+                                max(4, min(100, int(rows))),
+                            )
+                        elif isinstance(frame.get("data"), str):
+                            proc.stdin.write(frame["data"][:8192])
+                            await proc.stdin.drain()
+
+                async def up():
+                    while True:
+                        block = await proc.stdout.read(8192)
+                        if not block:
+                            return
+                        await ws.send(json.dumps({"data": block}))
+
+                tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
+                try:
+                    await asyncio.wait(
+                        tasks, return_when=asyncio.FIRST_COMPLETED, timeout=1800
+                    )
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            with suppress(Exception):
+                await ws.send(json.dumps({"closed": True}))
+
+
+def console_work(host, port, context, folder, job):
+    """Start a console job from the hub without holding up the exchange."""
+    if not isinstance(job, dict) or len(CONSOLE_SESSIONS) >= MAX_CONSOLES:
+        return
+    if job.get("kind") == "key":
+        work = console_key(job)
+    elif job.get("kind") == "session":
+        work = console_session(host, port, context, folder, job)
+    else:
+        return
+
+    async def guarded():
+        with suppress(Exception):
+            await asyncio.wait_for(work, 1900)
+
+    task = asyncio.create_task(guarded())
+    CONSOLE_SESSIONS.add(task)
+    task.add_done_callback(CONSOLE_SESSIONS.discard)
 
 
 def poll_message(pending):
@@ -201,14 +312,18 @@ async def outbound(host, port, context, folder=None):
         async with _dial(host, host, port, context, folder) as ws:
             yield ws
         return
-    records = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    records = await asyncio.get_running_loop().getaddrinfo(
+        host, port, type=socket.SOCK_STREAM
+    )
     addresses = list(dict.fromkeys(record[4][0] for record in records))
     if not addresses:
         raise OSError("No connector endpoint")
     async with AsyncExitStack() as stack:
         for i, address in enumerate(addresses):
             try:
-                ws = await stack.enter_async_context(_dial(host, address, port, context, folder))
+                ws = await stack.enter_async_context(
+                    _dial(host, address, port, context, folder)
+                )
                 break
             except ssl.SSLCertVerificationError:
                 raise
@@ -347,8 +462,13 @@ async def channel(
                 if exchanges % INTAKE_STATUS_EVERY == 0:
                     message["intake"] = intake.status()
                     message["snmp_digest"] = intake.snmp_digest
+            reported = CONSOLE_RESULTS[:4]
+            if reported:
+                message["console"] = reported
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            del CONSOLE_RESULTS[: len(reported)]
+            console_work(host, port, context, folder, jobs.pop("console", None))
             if jobs.get("uninstalled"):
                 raise Uninstalled()
             if jobs.pop("uninstall", None) and not leaving:

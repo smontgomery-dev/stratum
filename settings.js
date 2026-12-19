@@ -288,118 +288,7 @@ function loggingForm(form) {
       ca_pem:get('postgres.ca_pem') || null,clear_ca:f.has('postgres.clear_ca')}};
 }
 
-// Authentication: single sign-on with Duo (SAML) or Microsoft Entra ID (OpenID Connect),
-// group mappings to organization, site and tag access, and the local break-glass sign-in (sso.py).
-let authInfo = null, authEdit = null, authNote = '', authTests = {};
-const authLevels = [['platform','Platform administrator'],['organization','Organization'],['site','Site'],['tag','Site tag']];
-const authPrivileges = [['full','Full'],['read','Read-only'],['monitor','Monitor-only']];
-function readAuthentication(force=false) {
-  if (authInfo && !force) return;
-  api('settings/authentication').then(data=>{ authInfo = data; authEdit = authDraft(data) })
-    .catch(err=>{ authNote = err.message })
-    .finally(()=>{ if (page==='settings' && settingsTab==='authentication') settingsPage() });
-}
-function authDraft(info) {
-  const d = info.duo, e = info.entra;
-  return {local:info.local,
-    duo:{enabled:d.enabled,label:d.label,idp_entity_id:d.idp_entity_id,sso_url:d.sso_url,certificate:'',metadata_xml:'',
-      username_attribute:d.username_attribute,groups_attribute:d.groups_attribute,mappings:structuredClone(d.mappings || [])},
-    entra:{enabled:e.enabled,label:e.label,tenant_id:e.tenant_id,client_id:e.client_id,client_secret:'',
-      username_claim:e.username_claim,mappings:structuredClone(e.mappings || [])}};
-}
-function authMappings(provider, rows, orgs) {
-  const opt = (list,value) => list.map(([v,t])=>`<option value="${escapeText(v)}" ${String(value)===String(v) ? 'selected' : ''}>${escapeText(t)}</option>`).join('');
-  const groupHint = provider==='entra' ? 'Group object ID or app role' : 'Duo group name';
-  const body = rows.map((m,i)=>{
-    const org = orgs.find(o=>o.id===m.tenant) || orgs[0] || {sites:[],tags:[]};
-    const k = name => `data-map="${provider}" data-i="${i}" data-k="${name}"`;
-    const target = m.level==='site' ? `<select ${k('target')} aria-label="Site"><option value="">Choose a site</option>${opt(org.sites.map(s=>[s,s]),m.target)}</select>`
-      : m.level==='tag' ? `<input ${k('target')} list="auth-tags-${escapeText(org.id || '')}" maxlength="32" value="${escapeText(m.target || '')}" placeholder="Tag" aria-label="Site tag">`
-      : '<span class="muted">—</span>';
-    const privileges = m.level==='organization' ? authPrivileges.slice(0,2) : authPrivileges;
-    return `<tr><td><input ${k('group')} required maxlength="256" value="${escapeText(m.group || '')}" placeholder="${groupHint}" aria-label="Group"></td>
-      <td><select ${k('level')} aria-label="Access level">${opt(authLevels,m.level)}</select></td>
-      <td>${m.level==='platform' ? '<span class="muted">All organizations</span>' : `<select ${k('tenant')} aria-label="Organization">${opt(orgs.map(o=>[o.id,o.name]),m.tenant)}</select>`}</td>
-      <td>${target}</td>
-      <td>${m.level==='platform' ? '<span class="badge online">Full</span>' : `<select ${k('privilege')} aria-label="Privilege">${opt(privileges,m.privilege)}</select>`}</td>
-      <td><button type="button" class="icon" data-map-remove="${provider}" data-i="${i}" aria-label="Remove mapping">${icon('close')}</button></td></tr>`;
-  }).join('');
-  const lists = orgs.map(o=>`<datalist id="auth-tags-${escapeText(o.id)}">${o.tags.map(t=>`<option value="${escapeText(t)}">`).join('')}</datalist>`).join('');
-  return `<div class="auth-mappings"><h3>Access by group</h3>
-    <p>Each sign-in replaces the person's access with what their groups give here. The highest privilege wins. People with no matching group cannot sign in.</p>
-    ${rows.length ? `<table><thead><tr><th>Group</th><th>Gives</th><th>Organization</th><th>Site or tag</th><th>Privilege</th><th></th></tr></thead><tbody>${body}</tbody></table>` : ''}
-    ${lists}<button type="button" data-map-add="${provider}">${icon('plus')}Add mapping</button></div>`;
-}
-function copyFact(label, value) {
-  return `<div><dt>${label}</dt><dd><code class="mono">${escapeText(value)}</code><button type="button" class="icon" data-copy="${escapeText(value)}" aria-label="Copy ${label}">${icon('copy')}</button></dd></div>`;
-}
-function authenticationTab() {
-  if (preview()) return `<section class="panel">${empty('lock','Authentication settings need the Stratum server','')}</section>`;
-  if (!authInfo || !authEdit) { readAuthentication(); return `<section class="panel">${empty('sync','Loading authentication settings',authNote)}</section>` }
-  const info = authInfo, a = authEdit, u = info.urls, orgs = info.organizations;
-  const state = p => !a[p].enabled ? '<span class="badge stale">Off</span>' : info.status[p].ready ? '<span class="badge online">On</span>' : '<span class="badge error">Incomplete</span>';
-  const test = p => authTests[p] ? `<small class="${authTests[p].ok ? 'auth-ok' : 'auth-bad'}">${escapeText(authTests[p].detail)}</small>` : '';
-  const cert = info.duo.certificate;
-  const certText = cert ? `Saved: ${cert.subject}, expires ${cert.expires ? new Date(cert.expires*1000).toLocaleDateString() : '—'}. Paste a new one to replace it.` : 'Paste the certificate Duo shows (PEM or the text between the BEGIN and END lines)';
-  const warnings = info.warnings.map(w=>`<p class="alert">${escapeText(w)}</p>`).join('');
-  return `<p class="view-note">${icon('lock')}<span>Let people sign in with Duo or Microsoft Entra ID. Their groups decide their access, using the same Full, Read-only and Monitor-only privileges as Administrators. Local Stratum accounts keep working as the break-glass sign-in.</span></p>
-  ${warnings}
-  <form id="auth-settings" class="settings-stack" autocomplete="off">
-    <section class="panel"><div class="panel-title"><h2>Duo (SAML 2.0)</h2>${state('duo')}<small class="topology-meta">${formatCount(info.status.duo.accounts)} accounts</small></div>
-      <div class="settings-form">
-        <p>In the Duo Admin Panel, protect a <b>Generic SAML Service Provider</b> application and enter these values. Leave assertion encryption off, keep signing on, and add a <b>groups</b> attribute (Map attributes or Role attributes) with the Duo groups to map below.</p>
-        <dl class="settings-facts auth-facts">${copyFact('Entity ID',u.duo_entity_id)}${copyFact('Assertion Consumer Service (ACS) URL',u.duo_acs)}${copyFact('Service Provider Login URL',u.duo_login)}</dl>
-        <label class="inline"><input type="checkbox" name="duo.enabled" ${a.duo.enabled ? 'checked' : ''}> Offer Sign in with Duo</label>
-        <label>Button label<input name="duo.label" maxlength="40" value="${escapeText(a.duo.label)}"></label>
-        <label class="wide">Duo metadata XML (optional)<textarea name="duo.metadata_xml" rows="3" placeholder="Paste the SAML metadata Duo shows to fill in the three fields below">${escapeText(a.duo.metadata_xml || '')}</textarea></label>
-        <label>Duo Entity ID<input name="duo.idp_entity_id" maxlength="512" value="${escapeText(a.duo.idp_entity_id)}" placeholder="https://sso-….sso.duosecurity.com/saml2/sp/…/metadata"></label>
-        <label>Duo Single Sign-On URL<input name="duo.sso_url" maxlength="1024" value="${escapeText(a.duo.sso_url)}" placeholder="https://sso-….sso.duosecurity.com/saml2/sp/…/sso"></label>
-        <label class="wide">Signing certificate<textarea name="duo.certificate" rows="3" placeholder="${escapeText(certText)}">${escapeText(a.duo.certificate || '')}</textarea></label>
-        <label>Username attribute<input name="duo.username_attribute" maxlength="256" value="${escapeText(a.duo.username_attribute)}" placeholder="Blank uses the NameID (for example email)"></label>
-        <label>Groups attribute<input name="duo.groups_attribute" maxlength="256" value="${escapeText(a.duo.groups_attribute)}"></label>
-        <div class="actions"><button type="button" data-auth-test="duo">Check settings</button>${test('duo')}</div>
-      </div>${authMappings('duo',a.duo.mappings,orgs)}</section>
-    <section class="panel"><div class="panel-title"><h2>Microsoft Entra ID (OpenID Connect)</h2>${state('entra')}<small class="topology-meta">${formatCount(info.status.entra.accounts)} accounts</small></div>
-      <div class="settings-form">
-        <p>In Entra ID, add an <b>App registration</b> for this tenant only, add a <b>Web</b> redirect URI, create a client secret, and under Token configuration add the <b>groups</b> claim (Security groups, Group ID). Map group object IDs or app role values below.</p>
-        <dl class="settings-facts auth-facts">${copyFact('Redirect URI (Web)',u.entra_redirect)}</dl>
-        <label class="inline"><input type="checkbox" name="entra.enabled" ${a.entra.enabled ? 'checked' : ''}> Offer Sign in with Microsoft</label>
-        <label>Button label<input name="entra.label" maxlength="40" value="${escapeText(a.entra.label)}"></label>
-        <label>Directory (tenant) ID<input name="entra.tenant_id" maxlength="255" value="${escapeText(a.entra.tenant_id)}" placeholder="00000000-0000-0000-0000-000000000000"></label>
-        <label>Application (client) ID<input name="entra.client_id" maxlength="64" value="${escapeText(a.entra.client_id)}" placeholder="00000000-0000-0000-0000-000000000000"></label>
-        <label>Client secret value<input type="password" name="entra.client_secret" maxlength="2048" autocomplete="new-password" value="${escapeText(a.entra.client_secret || '')}" placeholder="${info.entra.has_secret ? 'Saved. Leave blank to keep it' : 'The secret Value, not its ID'}"></label>
-        <label>Username from<select name="entra.username_claim">${[['preferred_username','User principal name (preferred_username)'],['email','Email'],['upn','upn claim']].map(([v,t])=>`<option value="${v}" ${a.entra.username_claim===v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        <div class="actions"><button type="button" data-auth-test="entra">Check settings</button>${test('entra')}</div>
-      </div>${authMappings('entra',a.entra.mappings,orgs)}</section>
-    <section class="panel"><div class="panel-title"><h2>Break-glass sign-in</h2><small class="topology-meta">${formatCount(info.local_admins)} platform administrators with a local password</small></div>
-      <div class="settings-form">
-        <label class="inline"><input type="radio" name="local" value="everyone" ${a.local==='everyone' ? 'checked' : ''}> Every local account may still sign in with its password</label>
-        <label class="inline"><input type="radio" name="local" value="admins" ${a.local==='admins' ? 'checked' : ''}> Only platform administrators may sign in with a password while single sign-on is on</label>
-        <p>The password form always stays on the sign-in page. If an identity provider is unavailable and no one can sign in, run <code>docker compose exec api python db.py --sso-off</code> in the install folder to turn single sign-on off.</p>
-      </div></section>
-    <div class="actions"><button class="primary">Save</button><small role="status">${escapeText(authNote)}</small></div>
-  </form>`;
-}
-function authForm(form) {
-  const f = new FormData(form), get = k => f.get(k) ?? '';
-  const mappings = p => authEdit[p].mappings.map((m,i)=>{
-    const read = k => form.querySelector(`[data-map="${p}"][data-i="${i}"][data-k="${k}"]`)?.value;
-    return {group:read('group') ?? m.group, level:read('level') ?? m.level, tenant:read('tenant') ?? m.tenant ?? '',
-      target:read('target') ?? m.target ?? '', privilege:read('privilege') ?? m.privilege ?? 'read'};
-  });
-  return {local:get('local') || 'everyone',
-    duo:{enabled:f.has('duo.enabled'),label:get('duo.label'),idp_entity_id:get('duo.idp_entity_id'),sso_url:get('duo.sso_url'),
-      certificate:get('duo.certificate'),metadata_xml:get('duo.metadata_xml'),username_attribute:get('duo.username_attribute'),
-      groups_attribute:get('duo.groups_attribute'),mappings:mappings('duo')},
-    entra:{enabled:f.has('entra.enabled'),label:get('entra.label'),tenant_id:get('entra.tenant_id'),client_id:get('entra.client_id'),
-      client_secret:get('entra.client_secret'),username_claim:get('entra.username_claim'),mappings:mappings('entra')}};
-}
-function authPayload(edit) {
-  const clean = m => ({...m, tenant:m.level==='platform' ? '' : m.tenant, target:['site','tag'].includes(m.level) ? m.target : ''});
-  return {local:edit.local,
-    duo:{...edit.duo, certificate:edit.duo.certificate || null, metadata_xml:edit.duo.metadata_xml || null, mappings:edit.duo.mappings.map(clean)},
-    entra:{...edit.entra, client_secret:edit.entra.client_secret || null, mappings:edit.entra.mappings.map(clean)}};
-}
+// Authentication (sign-in methods and the guided single sign-on setup) is in signin_setup.js.
 
 function haSetup() {
   const field=(name,title,hint,extra='')=>`<label>${title}<input required name="${name}" placeholder="${hint}" ${extra}></label>`;
@@ -542,7 +431,7 @@ $('settings-view').addEventListener('click',async e=>{
     settingsNote = '';
     if (settingsTab==='logging') readLogging(true);
     if (settingsTab==='cluster') readCluster(true);
-    if (settingsTab==='authentication') { authNote = ''; authTests = {}; readAuthentication(true) }
+    if (settingsTab==='authentication') { authNote = ''; authTests = {}; authView = null; readAuthentication(true) }
     settingsPage();
     $('settings-view').querySelector(`[data-settings-tab="${settingsTab}"]`)?.focus();
     return;
@@ -558,29 +447,6 @@ $('settings-view').addEventListener('click',async e=>{
       box.innerHTML = logResultList(result);
     } catch(err) { status.textContent = err.message }
     return;
-  }
-  const authForm$ = $('auth-settings');
-  if (authForm$ && e.target.closest('#auth-settings')) {
-    const add = e.target.closest('[data-map-add]'), remove = e.target.closest('[data-map-remove]');
-    const copy = e.target.closest('[data-copy]'), check = e.target.closest('[data-auth-test]');
-    if (add || remove) {
-      authEdit = authForm(authForm$);
-      if (add) authEdit[add.dataset.mapAdd].mappings.push({group:'',level:'organization',tenant:authInfo.organizations[0]?.id || '',target:'',privilege:'read'});
-      else authEdit[remove.dataset.mapRemove].mappings.splice(Number(remove.dataset.i),1);
-      settingsPage();
-      return;
-    }
-    if (copy) { navigator.clipboard?.writeText(copy.dataset.copy); return }
-    if (check) {
-      const p = check.dataset.authTest;
-      authEdit = authForm(authForm$);
-      authTests[p] = {ok:true, detail:'Checking the saved settings…'};
-      settingsPage();
-      try { authTests[p] = await api('settings/authentication/test/' + p, {}) }
-      catch (err) { authTests[p] = {ok:false, detail:err.message} }
-      settingsPage();
-      return;
-    }
   }
   const copied = e.target.closest('.update-card [data-copy]');
   if (copied) {
@@ -658,29 +524,7 @@ $('settings-view').addEventListener('change',async e=>{
   }
   settingsPage();
 });
-// Changing what a mapping gives redraws its row with the matching choices.
-$('settings-view').addEventListener('change',e=>{
-  const field = e.target.closest('[data-map]');
-  if (!field || !['level','tenant'].includes(field.dataset.k)) return;
-  authEdit = authForm($('auth-settings'));
-  const m = authEdit[field.dataset.map].mappings[Number(field.dataset.i)];
-  m.target = '';
-  if (m.level==='organization' && m.privilege==='monitor') m.privilege = 'read';
-  settingsPage();
-});
 $('settings-view').addEventListener('submit',async e=>{
-  if (e.target.id === 'auth-settings') {
-    e.preventDefault();
-    authEdit = authForm(e.target);
-    try {
-      authInfo = await api('settings/authentication',authPayload(authEdit));
-      authEdit = authDraft(authInfo);
-      authNote = 'Saved. Test with the sign-in button in a private window before signing out.';
-      authTests = {};
-    } catch(err) { authNote = err.message }
-    settingsPage();
-    return;
-  }
   if (e.target.id === 'log-settings') {
     e.preventDefault();
     try { logInfo = await api('settings/logging',loggingForm(e.target)); logNote = 'Saved. Services switch within 30 seconds.'; logResults = null }
