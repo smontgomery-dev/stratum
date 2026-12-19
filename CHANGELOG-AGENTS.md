@@ -5,6 +5,19 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Windows site connector through Cloudflare Tunnel
+
+- Branch `claude/windows-tunnel` · base `21f4b9e` (`codex/one-command` after PR #6) · tip is the commit adding this entry. Sam publishes Stratum at a Cloudflare-proxied name, which ends TLS at Cloudflare, so the Windows app (direct mutual TLS only) could not pair. Docker sites already had tunnel mode.
+- API and data — In tunnel mode `site_install.commands()` now returns `app` = `https://HOST CODE.PIN` and `apps` with that one entry. `/connectors/downloads` and the MSI download no longer hide the MSI in tunnel mode.
+- Windows app (MSI 0.5.0) — `site_pairing.read_code` reads an optional `https://` as transport `tunnel` (`Code.transport`); `transport_env()` sets `CONNECTOR_TRANSPORT` for one pairing or probe. `Setup.run(..., transport=)` pairs, probes and saves with it; `site_service.save(..., transport=None)` stores `"transport"` in `connection.json` (None keeps the current one) and `work()` exports it for the service. `site_menu.apply` takes `transport=` after `settings`, so existing positional callers are unchanged. The bare-code error now says to paste the whole setup code.
+- Feature — The Windows site connector pairs and runs through Cloudflare Tunnel: paste the setup code that starts with https://.
+- Feature — `./stratumctl set-tunnel HOST --own-cloudflared` switches connectors to the tunnel when your own cloudflared already publishes Stratum.
+- Migrations — None. Next free 045.
+- stratumctl — `set-tunnel HOST --own-cloudflared` (`tunnel_own`): no token, no `tunnel` profile; sets the connector tunnel settings and probes `/stratum/connector/v1` (any 4xx means it reached Stratum). Sam runs cloudflared on another machine.
+- Checks — pytest: new `test_tunnel_with_own_cloudflared`, `test_windows_app_pairs_and_connects_through_tunnel` (guided setup through a TLS-terminating front end on loopback, then the connector reaches "connected"), setup-code parsing, downloads in tunnel mode. MSI build: see the `windows-connector.yml` run on this branch in the PR. Not run: a live Cloudflare account or the Windows GUI.
+- Next — After the Windows run passes, commit its MSI at the repo root and update the SHA-256 in `test_connectors.py` and `docs/windows-connector.md`. The app cannot send a Cloudflare Access service token yet; docs ask for a Bypass on `/stratum/`.
+- Watch — Cloudflare WAF or Bot Fight Mode on `/stratum/` blocks both the app and Docker sites.
+
 ## 2026-12-19 · Claude · Reach the connector hub at a public name as well as the LAN address
 
 - Branch `claude/connector-public-hub` · base `0469cac` (`codex/one-command` after PR #5) · tip is the commit adding this entry. Sam's hub was set to the server's LAN IP (10.10.10.254), the Windows app was given the public name and the bare one-time code, and it refused the code.

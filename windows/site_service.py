@@ -106,11 +106,22 @@ def check_inputs(host, networks, source, code):
     return ranges
 
 
-def save(root, sid, host, networks, source, code, routing):
-    """Stage and validate before replacing the last working profile."""
+def save(root, sid, host, networks, source, code, routing, transport=None):
+    """Stage and validate before replacing the last working profile.
+
+    transport is "tls" (direct to the hub) or "tunnel" (through Cloudflare
+    Tunnel or another HTTPS proxy). None keeps what the profile already has.
+    """
     from connector_link import tls
 
     ranges = check_inputs(host, networks, source, code)
+    if transport is None:
+        try:
+            transport = config(root).get("transport", "tls")
+        except (OSError, ValueError):
+            transport = "tls"
+    if transport not in ("tls", "tunnel"):
+        raise ValueError("Unknown transport")
     root.mkdir(exist_ok=True)
     secure(root, sid)
     updates_folder(root, sid)
@@ -121,7 +132,12 @@ def save(root, sid, host, networks, source, code, routing):
             if path.is_file():
                 (stage / name).write_bytes(path.read_bytes())
         tls(stage, server=False)
-        data = {"host": host, "networks": ranges, "routing": bool(routing)}
+        data = {
+            "host": host,
+            "networks": ranges,
+            "routing": bool(routing),
+            "transport": transport,
+        }
         (stage / PROFILE).write_text(json.dumps(data), encoding="utf-8")
         (stage / "status").write_text("connecting", encoding="ascii")
         for name in (*REQUIRED, *OPTIONAL, PROFILE):
@@ -174,6 +190,8 @@ async def work(root):
     profile = config(root)
     os.environ["MANAGEMENT_CIDRS"] = profile["networks"]
     os.environ["STRATUM_ROUTING"] = "1" if profile["routing"] else "0"
+    # Through Cloudflare Tunnel the hub proves its key inside the channel.
+    os.environ["CONNECTOR_TRANSPORT"] = profile.get("transport", "tls")
     # Never inherit unrelated device trust paths from the Windows host.
     for key in ("NX_CA", "DEVICE_CA", "DEVICE_KNOWN_HOSTS"):
         os.environ.pop(key, None)

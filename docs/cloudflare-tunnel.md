@@ -50,6 +50,16 @@ A browser session cannot use the connector channel, and a connector key cannot s
 
 Turn it off with `./stratumctl tunnel off`.
 
+### You already run cloudflared
+
+If your own cloudflared (on another machine, or outside Stratum's Compose project) already publishes the console, do not start a second one. Run:
+
+```sh
+cd /opt/stratum && sudo ./stratumctl set-tunnel stratum.example.net --own-cloudflared
+```
+
+Use the console's public hostname, or another hostname whose Cloudflare service points at the same place. It needs no token and starts no container: it sets `CONNECTOR_TUNNEL=1`, `CONNECTOR_HOST` and `CONNECTOR_BIND=127.0.0.1`, keeps `STRATUM_PUBLIC_URL` if it is set, restarts Stratum, and checks that `https://HOST/stratum/connector/v1` answers through Cloudflare. `tunnel off` restores the direct hub.
+
 ### Cloudflare settings that matter
 
 - **SSL/TLS:** the edge serves HTTPS. Use **Always Use HTTPS** and a minimum TLS version of 1.2.
@@ -73,6 +83,12 @@ Stratum's own sign-in still applies after Duo. With `set-sso`, its built-in two-
 ## Remote sites through the tunnel
 
 In **Sites → Connectors**, the install command now targets `https://stratum.example.net` and uses normal public certificate checks (no `-k` and no key pin, because the site sees Cloudflare's certificate). The downloaded script is still verified against the SHA-256 embedded in the command, and the script verifies the bundle's SHA-256, so what runs is exactly what the console showed.
+
+### Windows app through the tunnel
+
+MSI 0.5.0 and later pair through the tunnel. In **Sites → Connectors** choose **Create setup code**, pick the **Windows app** tab and **Copy setup code**. On a tunnel hub the code starts with `https://` and the tunnel hostname. Paste it into the app's guided setup; the app pairs, tests and runs over the same channel as Docker sites. Older MSIs pair over direct TLS only: install 0.5.0 over them.
+
+The app cannot send a Cloudflare Access service token, so if Access protects the hostname, give `/stratum/` a **Bypass** policy (or no Access application) and keep the WAF and Bot Fight Mode skip for that path.
 
 ### Why not mutual TLS through the tunnel?
 
@@ -104,7 +120,7 @@ What is not covered: the console itself, like any site behind Cloudflare, is dec
 
 ### Moving existing sites
 
-Sites paired with the direct hub keep their certificate. To move one, set the hub behind the tunnel, then on the site run `sudo sh /opt/stratum-site/install.sh` once while the direct hub is still reachable. The new script switches the site to `CONNECTOR_TRANSPORT=tunnel`. Sites with operator-managed certificates and the Windows MSI still need the direct hub.
+Sites paired with the direct hub keep their certificate. To move one, set the hub behind the tunnel, then on the site run `sudo sh /opt/stratum-site/install.sh` once while the direct hub is still reachable. The new script switches the site to `CONNECTOR_TRANSPORT=tunnel`. Sites with operator-managed certificates still need the direct hub. A Windows app moves by running **Guided setup** again with a new setup code.
 
 ## Limits
 

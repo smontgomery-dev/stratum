@@ -1803,8 +1803,8 @@ async function downloadConnectors() {
     $('download-msi').hidden = $('windows-hash').hidden = !packages.windows;
     $('windows-hash').querySelector('code').textContent = packages.windows || '';
     $('docker-hash').textContent = packages.docker;
-    status.textContent = packages.tunnel ? 'This hub uses a tunnel. Choose Docker for tunnel support.'
-      : packages.windows ? 'Choose a package for the remote site computer.'
+    status.textContent = packages.windows ? 'Choose a package for the remote site computer.'
+      + (packages.tunnel ? ' Both connect through your Cloudflare Tunnel.' : '')
       : 'The Windows installer is unavailable on this server. Docker is available for Windows too.';
     $('connector-downloads').hidden = false;
   } catch (err) { status.textContent = err.message; }

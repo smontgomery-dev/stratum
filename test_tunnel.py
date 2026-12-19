@@ -377,3 +377,105 @@ def test_sites_pair_and_connect_through_tunnel(client, monkeypatch, tmp_path):
     asyncio.run(exercise())
     listed = client.get("/connectors?site=" + PAIR["site"]).json()["connectors"]
     assert listed[0]["certificate_expires"]
+
+
+def test_windows_app_pairs_and_connects_through_tunnel(client, monkeypatch, tmp_path):
+    """The Windows guided setup with the setup code a tunnel hub shows."""
+    import uvicorn
+
+    import api
+    import connector
+    from test_site_install import windows_modules
+
+    site_pairing, site_setup = windows_modules(monkeypatch)
+    edge_ca = edge_certificate(tmp_path)
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "1")
+    monkeypatch.setenv("CONNECTOR_HOST", HOST)
+    monkeypatch.delenv("CONNECTOR_TRANSPORT", raising=False)
+    monkeypatch.setenv("CONNECTOR_PUBLIC_CA", str(edge_ca))
+    api.prepare_tunnel()
+    install = prepare(client)["install"]
+    # One code for the app, marked as a tunnel hub by https://.
+    assert install["app"].startswith(f"https://{HOST} ")
+    assert install["apps"] == [{"host": HOST, "code": install["app"]}]
+    parsed = site_pairing.read_code(install["app"])
+    assert (parsed.host, parsed.transport) == (HOST, "tunnel")
+
+    sock = socket.socket()
+    sock.bind((HOST, 0))
+    port = sock.getsockname()[1]
+    server = uvicorn.Server(
+        uvicorn.Config(
+            api.app,
+            ws="wsproto",
+            lifespan="off",
+            log_level="warning",
+            ssl_certfile=str(tmp_path / "edge.pem"),
+            ssl_keyfile=str(tmp_path / "edge.key"),
+        )
+    )
+    saved, transports = [], []
+
+    class Loopback(site_pairing.InstallCode):
+        def pair(self, host, secret, folder, transport="tls"):
+            return super().pair(host, secret, folder, port, transport)
+
+    def probe(host, stage):
+        # The guided setup sets the transport for the test connection too.
+        transports.append(connector.tunnel_mode())
+
+        async def once():
+            async with connector.outbound(
+                host, port, connector.context_for(stage), stage
+            ) as ws:
+                await ws.send("probe")
+                assert await ws.recv() == "ready"
+
+        asyncio.run(once())
+
+    def apply(host, networks, stage, code, routing, transport):
+        saved.append((host, networks, transport))
+        # What the Windows service does with the saved profile.
+        monkeypatch.setenv("CONNECTOR_TRANSPORT", transport)
+        site = tmp_path / "service"
+        site.mkdir()
+        for path in stage.iterdir():
+            (site / path.name).write_bytes(path.read_bytes())
+        saved.append(site)
+
+    async def exercise():
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            while not server.started:
+                await asyncio.sleep(0.02)
+            setup = site_setup.Setup(
+                Loopback(),
+                apply=apply,
+                probe=probe,
+                status=lambda: "connected",
+                home=tmp_path,
+            )
+            outcome = await asyncio.to_thread(
+                lambda: setup.run(
+                    parsed.host, parsed.secret, False, transport=parsed.transport
+                )
+            )
+            assert outcome == "connected"
+            assert transports == [True]
+            assert saved[0] == (HOST, "192.0.2.0/25", "tunnel")
+            states = []
+            agent = asyncio.create_task(
+                connector.run(HOST, saved[1], port=port, notify=states.append)
+            )
+            try:
+                async with asyncio.timeout(20):
+                    while "connected" not in states:
+                        await asyncio.sleep(0.05)
+            finally:
+                agent.cancel()
+                await asyncio.gather(agent, return_exceptions=True)
+        finally:
+            server.should_exit = True
+            await task
+
+    asyncio.run(exercise())

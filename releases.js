@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.8",
+    "date": "2026-12-19",
+    "id": "8b9e95bfc024",
+    "features": [
+      "The Windows site connector pairs and runs through Cloudflare Tunnel: paste the setup code that starts with https://.",
+      "`./stratumctl set-tunnel HOST --own-cloudflared` switches connectors to the tunnel when your own cloudflared already publishes Stratum."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.7",
     "date": "2026-12-19",
     "id": "cf5ddd723a5b",

@@ -4,7 +4,7 @@ The x64 MSI is a **separate installation on a Windows computer at the remote sit
 
 ## Guided setup (recommended)
 
-From a platform administrator session, select **Sites → Download connector → Windows x64 · MSI**. Transfer the installer to the site computer. This option requires a direct TLS hub for pairing. For a tunnel, use the [Docker installation](connectors.md#one-line-site-install).
+From a platform administrator session, select **Sites → Download connector → Windows x64 · MSI**. Transfer the installer to the site computer. From MSI 0.5.0 it works with a direct TLS hub and with a hub published through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
 
 The bundled x64 MSI 0.4.0 came from [Windows build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) at `12510c0`. Its SHA-256 is `4b8af0e0134e0e4d7aeb4d92111e36b34233fe924f8f303ba412a7aec874d66e`.
 
@@ -23,7 +23,9 @@ The site makes its own private key and only sends a certificate request, after i
 
 ![Guided setup finish page with simulated pairing](windows-setup.png)
 
-How a site pairs lives in `windows/site_pairing.py`. The setup only calls a method's `pair(host, secret, folder)`, so another method (for example, a token for a hub behind a tunnel) can be added there without changing the pages.
+How a site pairs lives in `windows/site_pairing.py`. The setup only calls a method's `pair(host, secret, folder, transport=...)`, so another method can be added there without changing the pages.
+
+On a tunnel hub the setup code starts with `https://`, for example `https://stratum.example.net CODE.FINGERPRINT`. That tells the app to pair, test and run through the tunnel (`"transport": "tunnel"` in `Site\connection.json`), where the hub proves its key inside the connection. Typing `https://` before the name on the **Hub** page does the same. Without it the app uses direct mutual TLS, as before.
 
 ## Advanced settings with your own certificates
 
