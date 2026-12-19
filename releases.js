@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.26",
+    "date": "2026-12-19",
+    "id": "e8eda2609269",
+    "features": [
+      "The NOC dashboard shows the clients using the most bandwidth right now or over the past hour or day, along with a status summary, active issues, devices that need attention, upcoming restarts and updates, and CVE exposure. Each panel can be hidden in Customize."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.25",
     "date": "2026-12-19",
     "id": "d947d2534967",

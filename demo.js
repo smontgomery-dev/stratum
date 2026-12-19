@@ -411,6 +411,35 @@ window.demoTerminal=function(term,d) {
       const total=clients.reduce((t,c)=>({rx:t.rx+c.rx,tx:t.tx+c.tx}),{rx:0,tx:0});
       return {hours,clients:clients.slice(0,25),total,client_count:clients.length,reporting_devices:new Set(clients.map(c=>c.device)).size};
     }
+    // Simulated CVE matches and scheduled tasks for the NOC dashboard. The CVEs and
+    // Scheduled tasks pages say they need the server and do not read these.
+    if (route==='cves' || route==='restarts' || route==='software/jobs') {
+      const params=new URLSearchParams(query);
+      const rows=window.previewData('inventory',tenant).devices.filter(d=>!params.get('site')||params.get('site')===d.site);
+      const pick=platform=>rows.find(d=>d.platform===platform);
+      if (route==='cves') {
+        const today=new Date().toISOString().slice(0,10), shift=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+        const nx=pick('nxos'), xe=pick('iosxe');
+        const findings=[
+          nx && {id:'CVE-2026-20143',priority:1,priority_label:'P1',score:8.6,kev:{due:shift(-2)},overdue:true,deadline:shift(-2),releases:['nxos '+nx.latest.release],devices:[nx.id]},
+          xe && {id:'CVE-2026-20188',priority:2,priority_label:'P2',score:7.7,kev:null,overdue:false,deadline:shift(12),releases:['iosxe '+xe.latest.release],devices:[xe.id]},
+          nx && {id:'CVE-2026-20111',priority:3,priority_label:'P3',score:5.3,kev:null,overdue:false,deadline:shift(60),releases:['nxos '+nx.latest.release],devices:[nx.id]}
+        ].filter(Boolean);
+        return {enabled:true,state:{finished:end-3600},findings,plans:[],next_steps:[],policy:[],
+          devices:rows.filter(d=>!['c9800','unifi'].includes(d.platform)).map(d=>({id:d.id,state:'scanned',cves:findings.filter(f=>f.devices.includes(d.id)).map(f=>f.id)})),today};
+      }
+      const local=at=>{const t=new Date(at*1000);return {local:new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,16),abbr:''}};
+      if (route==='restarts') {
+        const d=rows.find(x=>x.platform==='iosxe') || rows[0];
+        if (!d) return [];
+        const at=end+3600*5;
+        return [{id:1,device:d.id,device_name:d.name,site:d.site,at,...local(at),state:'scheduled',reason:'Monthly maintenance window'}];
+      }
+      const d=rows.filter(x=>x.platform==='iosxe')[1];
+      if (!d) return [];
+      const at=end+86400+3600*3;
+      return [{id:2,device:d.id,device_name:d.name,site:d.site,at,...local(at),state:'staged',image:{version:'17.15.3',filename:'cat9k_iosxe.17.15.03.SPA.bin'}}];
+    }
     // Simulated accounts. The demo user is a viewer, so this list shows only in screenshots and tests.
     const person = (username,access,sites=[],tags=[]) => ({username,access,sites:sites.map(([site,privilege])=>({site,privilege})),
       tags:tags.map(([tag,privilege])=>({tag,privilege}))});

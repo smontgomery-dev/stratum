@@ -1573,6 +1573,48 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
 .wall .pin-card svg {height:10vh}
 .wall .ranking button,.wall .pair,.wall .totals span,.wall .pin-name b,.wall .traffic-head button {font-size:clamp(14px,1.05vw,26px)}
 .wall .ranking button {grid-template-columns:18% 1fr 16em}
+.noc-summary {padding:0;overflow:hidden}
+.noc-summary .health-metrics {grid-template-columns:repeat(6,minmax(0,1fr))}
+.noc-summary .health-metric>small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.noc-grid {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px;align-items:start}
+.noc-grid.single {grid-template-columns:minmax(0,1fr)}
+.noc-stack {display:grid;gap:16px}
+.noc-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px;align-items:start}
+.noc-panel {padding:18px 0 8px}
+.noc-panel>.traffic-head {padding:0 22px;margin-bottom:10px;flex-wrap:wrap}
+.noc-panel>.traffic-head h2 {margin-right:auto}
+.noc-panel .traffic-head small {margin-left:0}
+.noc-panel .segmented button {min-height:27px}
+.noc-panel>.traffic-head button.link {font-size:13px;font-weight:550}
+.noc-sub,.noc-empty {color:var(--muted);font-size:12px;margin:0;padding:0 22px 10px}
+.noc-empty {padding-block:6px 14px}
+.noc-talkers li {padding-inline:22px}
+.noc-talkers {max-height:none}
+.noc-list {list-style:none;margin:0;padding:0}
+.noc-list li {--tone:var(--green);display:grid;grid-template-columns:8px minmax(0,1fr) minmax(90px,38%);gap:4px 12px;align-items:center;padding:9px 22px;border-top:1px solid var(--line);font-size:12.5px}
+.noc-list li.partial {--tone:var(--yellow)}
+.noc-list li.error {--tone:var(--red)}
+.noc-list li .health-dot {background:var(--tone)}
+.noc-list div {display:grid;gap:2px;min-width:0}
+.noc-list b {font-weight:600;overflow-wrap:anywhere}
+.noc-list code {font-size:11.5px}
+.noc-list div small {color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.noc-list button.talker-where {justify-self:end;justify-items:end;text-align:right;max-width:100%}
+.noc-due {color:var(--muted);font-size:11.5px;text-align:right}
+.noc-kev {font-style:normal;font-size:10.5px;font-weight:500;color:var(--red);border:1px solid color-mix(in srgb,var(--red) 45%,transparent);border-radius:20px;padding:0 6px;margin-left:4px;white-space:nowrap}
+.noc-facts {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0 22px 12px;gap:12px}
+.noc-facts div {display:grid;gap:2px}
+.noc-facts strong {font-size:22px;font-weight:600;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.noc-facts .error strong {color:var(--red)}
+.noc-facts .partial strong {color:var(--yellow)}
+.noc-facts span {font-size:11.5px;color:var(--muted)}
+.noc-panels {border:0;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+#noc-form .noc-panels .pin-check {padding:6px 0}
+.noc-panels legend {font-weight:600;font-size:13px;padding:0 0 4px}
+.wall .noc-panel>.traffic-head :is(button,h2) {font-size:clamp(13px,.8vw,18px)}
+.wall .noc-panel>.traffic-head h2 {font-size:clamp(16px,1.05vw,26px)}
+.wall .noc-list li,.wall .noc-talkers li {font-size:clamp(12.5px,.85vw,20px)}
+.wall .noc-summary .health-metric strong {font-size:clamp(24px,1.7vw,40px)}
 #noc-settings {width:min(520px,94vw)}
 #noc-form input[type=search] {font-size:13px}
 .pin-toolbar {margin:16px 0 0}
@@ -1588,7 +1630,22 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
   .traffic-grid {grid-template-columns:1fr;gap:12px}
   .totals {grid-template-columns:1fr 1fr}
 }
+@media(max-width:1140px) {
+  .noc-summary .health-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .noc-summary .health-metric:nth-child(4)::before {display:none}
+  .noc-summary .health-metric:nth-child(n+4) {border-top:1px solid var(--line)}
+  .noc-grid {grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:720px) {
+  .noc-summary .health-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .noc-summary .health-metric:nth-child(n)::before {display:block}
+  .noc-summary .health-metric:nth-child(odd)::before {display:none}
+  .noc-summary .health-metric:nth-child(n+3) {border-top:1px solid var(--line)}
+  .noc-panel>.traffic-head,.noc-sub,.noc-empty,.noc-facts {padding-inline:14px}
+  .noc-list li,.noc-talkers li {padding-inline:14px}
+  .noc-list li {grid-template-columns:8px minmax(0,1fr)}
+  .noc-list li>:last-child {grid-column:2;justify-self:start!important;justify-items:start!important;text-align:left!important}
+  .noc-facts {grid-template-columns:repeat(2,minmax(0,1fr))}
   .traffic,.ranking,.pin-card {padding:14px}
   .traffic-head small {margin:0}
   .ranking button,.wall .ranking button {grid-template-columns:auto 1fr;gap:6px;font-size:12px}
@@ -1610,6 +1667,9 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
   .wall .traffic-grid {grid-template-columns:32% minmax(0,1fr);gap:8px}
   .wall .board-body>.alert {grid-row:1;grid-column:1}
   .wall .board-body:has(.alert) .ranking {grid-row:2}
+  .wall .board-body:has(.noc-summary) .ranking {grid-row:2}
+  .wall .board-body:has(.noc-summary)>.alert {grid-column:1/-1}
+  .wall .board-body:has(.alert):has(.noc-summary) .ranking {grid-row:3}
   .wall .workspace {padding:2vh 2vw}
   .wall .board-tools {margin-bottom:1.5vh}
   .wall .pin-grid {gap:1.5vh}
@@ -1620,6 +1680,8 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
   .wall .traffic-head {margin-bottom:1vh}
   .wall .pin-grid:not(:has(>:nth-child(4))) .pin-card svg {height:23vh}
   .wall .pin-grid:not(:has(>:nth-child(4))) {grid-template-columns:repeat(auto-fit,minmax(29%,1fr))}
+  .wall .board-body:has(.noc-grid,.noc-pair) .pin-card svg {height:clamp(48px,11vh,140px)}
+  .wall .board-body:has(.noc-grid,.noc-pair) .traffic-grid svg {height:18vh}
 }
 
 /* Per-port observations */
