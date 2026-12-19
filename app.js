@@ -1445,7 +1445,8 @@ function revealPage(){
 function layoutNavigation(){
   const slim=!mobileNavigation.matches && $('shell').classList.contains('compact');
   const expanded=!mobileNavigation.matches&&!slim;
-  const anchor=expanded?$('menu'):document.querySelector('#sidebar .brand');
+  // The organization and site switcher sits at the top of the sidebar, under the logo, in every layout.
+  const anchor=document.querySelector('#sidebar .brand');
   if(anchor.nextElementSibling!==$('scope-bar'))anchor.after($('scope-bar'));
   $('menu').setAttribute('aria-expanded',String(expanded || $('shell').classList.contains('open')));
   for(const group of groups){
