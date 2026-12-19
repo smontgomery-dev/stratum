@@ -1257,6 +1257,64 @@ function unifiReport(v) {
     (strips ? '<h3>Switch ports</h3><div class="uports-list">'+strips+`</div><p class="uports-legend"><span class="uport up">${switchFace.glyph('live')}</span>Up<span class="uport down">${switchFace.glyph('down')}</span>Down<span class="uport up poe">${switchFace.glyph('live')}</span>Up with PoE</p>` : '') +
     (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
 }
+// Save running config to startup. The server sends one fixed save call on the
+// switch's next poll (config_save.py); OS10, SONiC and ArubaOS 8 get the command instead.
+const saveStartup = (() => {
+  const manual = {os10:'write memory', sonic:'sudo config save -y', aos8:'write memory'};
+  let watching = '', watchTimer = 0;
+  const sends = d => (platformRegistry[d.platform]?.capabilities || []).includes('save_config');
+  function say(text, tone = '', command = '') {
+    const el = $('save-state');
+    el.className = tone;
+    el.replaceChildren(text);
+    if (command) {
+      const code = document.createElement('code');
+      code.textContent = command;
+      el.append(' ', code, ' in the Remote console.');
+    }
+    el.hidden = !text;
+  }
+  function render(d, view) {
+    if (selected !== d.id) return;
+    const last = view?.last;
+    $('switch-save').disabled = last?.state === 'queued';
+    if (last?.state === 'queued') say('Saving to startup on this poll…');
+    else if (last?.state === 'saved') say('Saved to startup '+date(last.finished)+' by '+last.actor+'.', 'saved');
+    else if (last?.state === 'failed') say('Save to startup failed. '+last.reason, 'failed');
+    else say('');
+  }
+  async function refresh(d) {
+    try { const view = await api('devices/'+d.id+'/save-config'); render(d, view); return view }
+    catch { return null }
+  }
+  function watch(d) {
+    clearTimeout(watchTimer);
+    watching = d.id;
+    const started = Date.now();
+    const step = async () => {
+      if (watching !== d.id || selected !== d.id || !$('detail').open) return;
+      const view = await refresh(d);
+      if (view?.last?.state === 'queued' && Date.now() - started < 180000) watchTimer = setTimeout(step, 3000);
+    };
+    watchTimer = setTimeout(step, 3000);
+  }
+  function show(d) {
+    const button = $('switch-save');
+    if (watching !== d.id) { clearTimeout(watchTimer); watching = ''; say('') }
+    button.hidden = !admin || !!d.parent || location.protocol==='file:' || !(sends(d) || manual[d.platform]);
+    if (button.hidden) return;
+    button.disabled = false;
+    if (sends(d)) refresh(d).then(view => { if (view?.last?.state === 'queued') watch(d) });
+    button.onclick = async () => {
+      if (manual[d.platform]) return say((platforms[d.platform]||d.platform)+' has no API save that Stratum has verified. Run', '', manual[d.platform]);
+      button.disabled = true;
+      say('Saving to startup on this poll…');
+      try { render(d, await api('devices/'+d.id+'/save-config', {})); watch(d) }
+      catch (err) { button.disabled = false; say(err.message, 'failed') }
+    };
+  }
+  return {show};
+})();
 async function inspect(id,requested) {
   if (selected && selected!==id) {
     closeTerminal();
@@ -1299,6 +1357,7 @@ async function inspect(id,requested) {
   $('delete-device').hidden = !admin || !!d.parent || location.protocol==='file:';
   $('delete-device').onclick = () => offboardView.remove(d);
   $('replace-hardware').onclick = () => offboardView.replace(d);
+  saveStartup.show(d);
   if (d.parent) $('move').hidden = $('switch-config').hidden = true;
   $('poll').dataset.target = timing.id;
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +

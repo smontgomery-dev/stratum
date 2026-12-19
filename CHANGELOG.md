@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.19 · 2026-12-19 · `6b3f7949b6ae`
+
+### Features and improvements
+
+- Switch pages have a Save to startup button that copies the running configuration to the startup configuration on Cisco, Arista and HPE Aruba switches, once an administrator turns it on.
+
 ## 2026.12.19.18 · 2026-12-19 · `eb349bfd852c`
 
 ### Features and improvements

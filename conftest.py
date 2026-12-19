@@ -31,6 +31,8 @@ def client(monkeypatch, request):
             "STRATUM_ROUTING",
             "STRATUM_CONSOLE_GRANTS",
             "STRATUM_CONSOLE_ORIGIN",
+            "STRATUM_CONFIG_SAVE",
+            "STRATUM_CHANGEGUARD",
         ):
             monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv("STRATUM_KEY", raising=False)

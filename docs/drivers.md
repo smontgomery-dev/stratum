@@ -62,6 +62,7 @@ Generated from `platforms.REGISTRY`. A ✓ means Stratum has code for it on that
 | Wireless setup wizard | — | — | — | — | — | — | — | — | — | ✓ | — | ✓ |
 | Wired client list from the controller | — | — | — | — | — | — | — | — | — | — | — | ✓ |
 | Port security | ✓ | — | ✓ | — | — | — | — | — | — | — | — | — |
+| Save running config to startup | ✓ | ✓ | ✓ | — | ✓ | — | — | ✓ | ✓ | ✓ | — | — |
 
 | ACL support | NX-OS | EOS | IOS XE | SONiC | Catalyst IOS | Junos | OS10 | AOS-CX | AOS-S | Catalyst 9800 | ArubaOS 8 | UniFi |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

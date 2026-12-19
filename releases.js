@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.19",
+    "date": "2026-12-19",
+    "id": "6b3f7949b6ae",
+    "features": [
+      "Switch pages have a Save to startup button that copies the running configuration to the startup configuration on Cisco, Arista and HPE Aruba switches, once an administrator turns it on."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.18",
     "date": "2026-12-19",
     "id": "eb349bfd852c",

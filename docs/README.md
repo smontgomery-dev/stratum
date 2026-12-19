@@ -37,6 +37,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [vpc.md](vpc.md) — guided Nexus vPC setup.
 - [acls.md](acls.md) — vendor-neutral access lists.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
+- [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.
 
 ## Agents
 - [agents/NEXT.md](agents/NEXT.md) — current state and ordered work queue.

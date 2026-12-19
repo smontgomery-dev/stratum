@@ -26,6 +26,7 @@ import alerts
 import backups
 import changeguard
 import compliance
+import config_save
 import connection_checks
 import connector_address
 import connector_updates
@@ -2287,6 +2288,16 @@ def versions(uid: str, user: ScopedUser):
 @app.post("/devices/{uid}/backups")
 def schedule_versions(uid: str, data: backups.Schedule, user: ScopedUser):
     return backups.schedule(user, uid, data)
+
+
+@app.get("/devices/{uid}/save-config")
+def save_config_status(uid: str, user: ScopedUser):
+    return config_save.status(user, uid)
+
+
+@app.post("/devices/{uid}/save-config")
+def save_config(uid: str, user: ScopedUser):
+    return config_save.request(user, uid)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")
