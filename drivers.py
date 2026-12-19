@@ -4656,16 +4656,19 @@ def snmp_login(username, password):
     SNMPv3: username "user", optionally ";auth=sha|sha224|sha256|sha384|sha512" and
     ";port=n"; the password holds the authentication and privacy passwords on two
     lines (one line serves as both). SNMPv2c: username "v2c" and the community as
-    the password.
+    the password. An optional third line is a read-only vendor API token (see
+    api_login); it never reaches SNMP.
     """
     user, *extra = str(username).split(";")
     options = dict(item.split("=", 1) for item in extra if "=" in item)
     port = int(options.get("port", 161))
     if not 1 <= port <= 65535:
         raise ValueError("port")
+    lines = str(password).split("\n")
     if user == "v2c":
-        return port, {"community": str(password)}
-    auth_password, _, priv_password = str(password).partition("\n")
+        return port, {"community": lines[0]}
+    auth_password = lines[0]
+    priv_password = lines[1] if len(lines) > 1 else ""
     return port, {
         "credentials": _st.Credentials.load(
             {
@@ -4677,6 +4680,180 @@ def snmp_login(username, password):
             }
         )
     }
+
+
+def api_login(username, password):
+    """(token, HTTPS port, certificate pin) for a firewall's optional REST API.
+
+    The token is the third line of the stored password; ";https=n" in the username
+    sets a non-default HTTPS port and ";pin=" the confirmed certificate.
+    """
+    lines = str(password or "").split("\n")
+    token = lines[2].strip() if len(lines) > 2 else ""
+    _, pin = account(username)
+    options = dict(
+        item.split("=", 1) for item in str(username or "").split(";")[1:] if "=" in item
+    )
+    try:
+        port = int(options.get("https", 443))
+    except ValueError:
+        port = 443
+    if not 1 <= port <= 65535:
+        port = 443
+    return (token or None), port, pin
+
+
+class FortiOSRouting:
+    """Routes and BGP and OSPF neighbors from the FortiOS REST API, read-only.
+
+    GET only, with a REST API administrator token whose profile grants read access
+    to routing (Network, Router in the GUI). Used when the firewall has a token;
+    SNMP stays the fallback, since FortiOS publishes no OSPF-MIB and BGP4-MIB only
+    for some releases.
+    """
+
+    PATHS: ClassVar[dict] = {
+        "IPv4": "/api/v2/monitor/router/ipv4",
+        "IPv6": "/api/v2/monitor/router/ipv6",
+        "BGP": "/api/v2/monitor/router/bgp/neighbors",
+        "OSPF": "/api/v2/monitor/router/ospf/neighbors",
+    }
+    TYPES: ClassVar[dict] = {
+        "connect": "Connected",
+        "connected": "Connected",
+        "static": "Static",
+        "bgp": "BGP",
+        "ospf": "OSPF",
+        "ospf6": "OSPF",
+        "rip": "RIP",
+        "ripng": "RIP",
+        "isis": "IS-IS",
+        "kernel": "Local",
+        "local": "Local",
+    }
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address, token, port, pin):
+        """(tables, api status). Tables is None when the API could not be read."""
+        if not permitted(address):
+            raise PermissionError()
+        transport, verify = device_trust(self.transport, pin)
+        host = address if port == 443 else f"{address}:{port}"
+        try:
+            async with httpx.AsyncClient(
+                base_url=f"https://{host}",
+                verify=verify,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json",
+                },
+                trust_env=False,
+                timeout=8,
+                transport=transport,
+            ) as client:
+                tables = {}
+                for key, path in self.PATHS.items():
+                    tables[key] = await self.table(client, key, path)
+        except (httpx.RequestError, PinMismatch) as e:
+            changed = isinstance(e, PinMismatch)
+            if changed or untrusted(e):
+                try:
+                    found = await certificate_fingerprint(address, port)
+                except (OSError, TimeoutError, ssl.SSLError):
+                    found = None
+                return None, {
+                    "state": "changed" if changed else "untrusted",
+                    "fingerprint": found,
+                }
+            return None, {"state": "unreachable", "fingerprint": None}
+        except Denied:
+            return None, {"state": "denied", "fingerprint": None}
+        if all(v is None for v in tables.values()):
+            return None, {"state": "unavailable", "fingerprint": None}
+        return tables, {"state": "ok", "fingerprint": None}
+
+    async def table(self, client, key, path):
+        response = await client.get(path)
+        if response.status_code in (401, 403):
+            raise Denied()
+        if response.status_code != 200:
+            return None  # 404: this release or VDOM has no such monitor
+        try:
+            body = response.json()
+        except ValueError:
+            return None
+        rows = body.get("results") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            return None
+        out = []
+        for row in rows[: routing.MAX_ROWS]:
+            if not isinstance(row, dict):
+                continue
+            parsed = self.route(row) if key in ("IPv4", "IPv6") else self.peer(key, row)
+            if parsed:
+                out.append(parsed)
+        return out
+
+    @staticmethod
+    def vrf(row):
+        value = row.get("vrf")
+        return "default" if value in (None, "", 0, "0") else str(value)[:40]
+
+    @staticmethod
+    def number(value):
+        return value if isinstance(value, int) and 0 <= value < 2**31 else None
+
+    @staticmethod
+    def ip(value):
+        try:
+            return str(ipaddress.ip_address(str(value).split("%")[0]))
+        except ValueError:
+            return None
+
+    def route(self, row):
+        try:
+            prefix = str(ipaddress.ip_network(str(row.get("ip_mask")), strict=False))
+        except ValueError:
+            return None
+        hop = self.ip(row.get("gateway"))
+        if hop in ("0.0.0.0", "::"):
+            hop = None
+        name = str(row.get("type") or "").lower()
+        interface = row.get("interface")
+        return {
+            "vrf": self.vrf(row),
+            "prefix": prefix,
+            "next_hop": hop,
+            "interface": str(interface)[:64] if interface else None,
+            "protocol": self.TYPES.get(name, name.upper()[:20] or "Other"),
+            "distance": self.number(row.get("distance")),
+            "metric": self.number(row.get("metric")),
+        }
+
+    def peer(self, key, row):
+        peer = self.ip(row.get("neighbor_ip") or row.get("neighbor") or row.get("ip"))
+        if not peer:
+            return None
+        state = str(row.get("state") or "Unknown")[:30]
+        if key == "OSPF":
+            # FortiOS reports "Full", "2-Way", ...; issues.UP_NEIGHBOR compares lower case.
+            state = state.split("/")[0]
+        remote = row.get("remote_as")
+        return {
+            "vrf": self.vrf(row),
+            "protocol": key,
+            "peer": peer,
+            "state": state,
+            "interface": str(row["interface"])[:64] if row.get("interface") else None,
+            "asn": str(remote)[:20] if remote not in (None, "", 0) else None,
+            "prefixes": None,
+        }
+
+
+class Denied(Exception):
+    """The REST API refused the token (HTTP 401 or 403)."""
 
 
 class SnmpFirewall:
@@ -4747,6 +4924,7 @@ class SnmpFirewall:
     # ipCidrRouteTable, else RFC 1213 ipRouteTable; BGP4-MIB bgpPeerTable;
     # OSPF-MIB ospfNbrTable. Set by observe() when routing reads are on.
     routing_wanted = False
+    api_transport = None  # tests supply an httpx transport for the REST API
     ROUTE_ROWS = 2000
     INET_ROUTE = "1.3.6.1.2.1.4.24.7.1"
     CIDR_ROUTE = "1.3.6.1.2.1.4.24.4.1"
@@ -4822,6 +5000,8 @@ class SnmpFirewall:
             }
         try:
             port, login = snmp_login(username, password)
+            self.host = address
+            self.rest = api_login(username, password)
         except (ValueError, KeyError):
             return {
                 "status": "error",
@@ -4924,10 +5104,34 @@ class SnmpFirewall:
             result["_vpn"] = tunnels
         result["health"] = health
         if self.routing_wanted and result["status"] != "error":
-            try:
-                result["_routing"] = await asyncio.wait_for(self.routing(session), 12)
-            except (TimeoutError, QueryError):
-                result["_routing"] = dict.fromkeys(self.ROUTING_KEYS)
+            tables = None
+            token, port, pin = getattr(self, "rest", None) or (None, 443, None)
+            if token and vendor == "fortinet":
+                # The FortiOS REST API when the firewall has a token; SNMP otherwise.
+                try:
+                    tables, result["api_read"] = await asyncio.wait_for(
+                        FortiOSRouting(self.api_transport).collect(
+                            self.host, token, port, pin
+                        ),
+                        10,
+                    )
+                except TimeoutError:
+                    result["api_read"] = {"state": "unreachable", "fingerprint": None}
+            if tables is None:
+                try:
+                    tables = await asyncio.wait_for(self.routing(session), 10)
+                except (TimeoutError, QueryError):
+                    tables = dict.fromkeys(self.ROUTING_KEYS)
+            elif any(v is None for v in tables.values()):
+                # A monitor this release lacks: SNMP may still have it.
+                try:
+                    snmp = await asyncio.wait_for(self.routing(session), 6)
+                except (TimeoutError, QueryError):
+                    snmp = {}
+                tables = {
+                    k: v if v is not None else snmp.get(k) for k, v in tables.items()
+                }
+            result["_routing"] = tables
         return result
 
     ROUTING_KEYS = ("IPv4", "IPv6", "BGP", "OSPF")

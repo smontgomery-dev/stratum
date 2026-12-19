@@ -126,8 +126,16 @@ class Tunnel(Record):
     description: str | None = Field(default=None, max_length=120)
 
 
+class ApiStatus(Record):
+    """How a firewall's optional REST API read went (drivers.FortiOSRouting)."""
+
+    state: Literal["ok", "untrusted", "changed", "denied", "unreachable", "unavailable"]
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
 class Switch(Identity):
     health: Health | None = None
+    api_read: ApiStatus | None = None
     vpn: list[Tunnel] | None = Field(default=None, alias="_vpn", max_length=500)
     secure: list[SecureAddress] | None = Field(
         default=None, alias="_secure", max_length=30000

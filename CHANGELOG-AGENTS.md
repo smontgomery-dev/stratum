@@ -18,6 +18,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Cloud SNMP traps are not supported (they need a public receiver); alerts come from the Dashboard API instead. Uptime, port rates and LLDP/CDP are not in the org-wide reads. Clients are read for the first 20 switch networks only. A Meraki member without an IPv4 (no LAN IP, MX without an active uplink) is not listed.
 - Next — Check against a real organization (port IDs on stacks and modules, firmware strings, alert titles); Auto VPN peer status (`appliance/vpn/statuses`) for the VPN tunnels page; MR access points.
 
+## 2026-12-19 · Claude · FortiGate routing over the REST API, no port security on firewalls
+
+- Branch `claude/firewall-vendors-asa-pan-wg` · base `1e366a2` (`claude/project-thread-1x687q`) · tip is the commit adding this entry. On Sam's FortiGate-60F SNMP gave 19 IPv4 routes, an empty BGP peer table and no OSPF or IPv6, and the firewall panel showed a Port security box and switch wording.
+- Feature — A FortiGate can take a read-only REST API token under Devices, Edit. With it, Network › Routing shows the full routing table with BGP and OSPF neighbors; without it Stratum keeps reading what the firewall publishes over SNMP.
+- Fix — Firewall device panels no longer show the Port security box or port-security filters, and say firewall where they said switch.
+- How — `drivers.FortiOSRouting` (GET `/api/v2/monitor/router/{ipv4,ipv6,bgp/neighbors,ospf/neighbors}`, bearer header) runs inside `SnmpFirewall.read` when the vendor is Fortinet and a token is stored; a table the API lacks is filled from SNMP. The token is the third line of the stored password (`drivers.api_login`), the HTTPS port is `;https=n` in the username, the certificate pin the usual `;pin=`. The certificate is pinned from the device panel (`POST /devices/{uid}/certificate` now accepts `fortigate`, comparing `latest.api_read.fingerprint`); the token is not sent to an untrusted certificate.
+- API and data — `POST /devices/{uid}/edit` gains `api_token`, `api_token_clear`, `api_port` (FortiGate only, 422 otherwise). Samples gain `api_read {state, fingerprint}` (`remote_results.ApiStatus`; states ok, untrusted, changed, denied, unreachable, unavailable). No migration.
+- Checks — test_firewall_vendors (4 new: REST routing, fallbacks, login parsing, device edit), test_snmp_query, test_snmp_switch, test_app, test_firewall_logs. node --check app.js, firewall.js, network.js, monitor.js. Response field names (`ip_mask`, `gateway`, `type`, `neighbor_ip`, `remote_as`, `state`) follow the FortiOS monitor API reference, not a capture from hardware. Not run: full suite, a real FortiGate.
+- Watch — A site connector still running drivers from before this commit reads the third password line as part of the SNMP privacy password, so SNMP fails until it takes the new release; set the token after connectors have updated. The connector, not the hub, must reach the FortiGate's HTTPS port.
+
 ## 2026-12-19 · Claude · Firewall routing and interface bandwidth
 
 - Branch `claude/firewall-vendors-asa-pan-wg` · base `4de3858` (`claude/project-thread-1x687q`) · tip is the commit adding this entry. Sam's FortiGate-60F showed every routing protocol Unavailable ("No collection profile") and no bandwidth or network on Interfaces.

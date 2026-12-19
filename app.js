@@ -1072,7 +1072,7 @@ function portHistory(port,history,model,report,d) {
   return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port,model)}<span>${escapeText(values.join(' · '))}</span>
     ${d && edit&&!d.parent&&['nxos','iosxe'].includes(d.platform)?'<button id="edit-vlan">VLAN settings</button>':''}
     ${d && edit?'<button id="edit-description">'+icon('configure')+'Edit description</button>':''}</div>
-    ${d && report ? portSecurity(port,report,d) : ''}
+    ${d && report && !isFirewall(d) ? portSecurity(port,report,d) : ''}
     <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
     <div class="link-ticks" aria-hidden="true">${ticks}</div>
     <ul>${changes.length?changes.join(''):'<li>'+empty+'</li>'}</ul>`;
@@ -1217,7 +1217,7 @@ function switchReport(d,history) {
     <div class="port-tools">
       <div class="face-summary"><strong>${isFirewall(d)?'Interfaces':'Switch face'}</strong><span id="port-total"></span></div>
       <div class="field filter">${icon('search')}<input type="search" id="port-search" placeholder="Port, device, MAC or IP" title="Search ports and discovered devices" aria-label="Search ports and discovered devices"></div>
-      <select id="port-state" aria-label="Filter ports by link or discovery"><option value="">All ports</option><option value="connected">Connected</option><option value="other">Other states</option><optgroup label="Port security"><option value="locked">Locked</option><option value="secured">Has secure MACs</option></optgroup><optgroup label="Discovery"><option value="peers">Neighbor ports</option><option value="learned">Learned MACs</option><option value="multi">Multiple MACs</option><option value="quiet">No MACs learned</option></optgroup></select>
+      <select id="port-state" aria-label="Filter ports by link or discovery"><option value="">All ports</option><option value="connected">Connected</option><option value="other">Other states</option>${isFirewall(d)?'':'<optgroup label="Port security"><option value="locked">Locked</option><option value="secured">Has secure MACs</option></optgroup>'}<optgroup label="Discovery"><option value="peers">Neighbor ports</option><option value="learned">Learned MACs</option><option value="multi">Multiple MACs</option><option value="quiet">No MACs learned</option></optgroup></select>
       <div id="face-nav"><button id="face-back" aria-label="Previous port" title="Previous port">${icon('left')}</button>
         <button id="face-next" aria-label="Next port" title="Next port">${icon('right')}</button></div>
     </div>
@@ -2696,9 +2696,15 @@ function editDevice(d) {
     secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
+  // FortiGate: an optional read-only REST API token, used for routing only.
+  const forti = d.platform==='fortigate', hasApi = forti && !!d.latest?.api_read;
+  const rest = forti ?
+    secret('FortiOS REST API token (optional, read-only)','api_token','For the routing table and BGP and OSPF neighbors, which FortiOS does not fully publish over SNMP. On the FortiGate: System, Administrators, Create New, REST API Admin, with a read-only profile and the site connector as a trusted host. Leave empty to keep the stored one.')+
+    field('REST API HTTPS port','api_port','','inputmode="numeric" maxlength="5" placeholder="443 or unchanged"')+
+    (hasApi?'<label class="check"><input type="checkbox" name="api_token_clear" value="1"> Remove the stored REST API token</label>':'') : '';
   editor('Edit '+d.name,'Change only what needs changing. Stratum polls the device again as soon as you save.',
     field('Name','name',d.name,'required maxlength="64" pattern="[A-Za-z0-9_.\\-]{1,64}"')+
-    (cloud?'':field('Management IPv4','address',d.address,'required maxlength="15" inputmode="decimal"'))+login,
+    (cloud?'':field('Management IPv4','address',d.address,'required maxlength="15" inputmode="decimal"'))+login+rest,
     data=>{
       const body={};
       if (data.name && data.name!==d.name) body.name=data.name.trim();
@@ -2715,6 +2721,15 @@ function editDevice(d) {
         if (data.privacy && !data.password) throw new Error('Enter the authentication password as well when you change the privacy password.');
         if (data.password) body.password=data.password+'\n'+(data.privacy||data.password);
       } else if (data.password) body.password=data.password;
+      if (forti) {
+        if (data.api_token?.trim()) body.api_token=data.api_token.trim();
+        if (data.api_token_clear) body.api_token_clear=true;
+        if (data.api_port?.trim()) {
+          const port=Number(data.api_port.trim());
+          if (!Number.isInteger(port) || port<1 || port>65535) throw new Error('Enter an HTTPS port from 1 to 65535.');
+          body.api_port=port;
+        }
+      }
       if (!Object.keys(body).length) throw new Error('Nothing was changed.');
       return api('devices/'+d.id+'/edit',body);
     },'Save changes');

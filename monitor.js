@@ -98,7 +98,7 @@ const monitor = (() => {
       }
     }
     if (/^(po|port-channel|ae|bond)\d/i.test(p.port)) return {kind:'transit',label:'Aggregate',rank:6,
-      reason:`Learned on ${here}, a link aggregate. The client is beyond this switch.`};
+      reason:`Learned on ${here}, a link aggregate. The client is beyond this ${isFirewall(d)?'firewall':'switch'}.`};
     if (peers.length) {
       const n=peers[0], what=roles(n), caps=n.capabilities||[];
       const via=caps.includes('telephone')?'phone':caps.includes('access-point')?'access point':
@@ -136,7 +136,7 @@ const monitor = (() => {
         <span>${esc(n.protocol||'Neighbor')}</span></div>`;
     }).join('');
     let body='';
-    if (!report.current) body='No current MAC table for this switch.';
+    if (!report.current) body=isFirewall(d)?'No current MAC table from this firewall. Wired clients come from switches at the site.':'No current MAC table for this switch.';
     else if (!mayRead()) body=`${p.mac_count} learned · Sign in as an administrator for addresses.`;
     else if (typeof report.state!=='number') body='Client report unavailable. Waiting for the next refresh.';
     else if (rows.length) {

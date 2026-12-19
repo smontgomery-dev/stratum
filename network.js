@@ -79,7 +79,7 @@ async function routingPage() {
   $('route-data').hidden=$('route-metrics').hidden=false;
   routeTrust(device,result?.ssh);
   message('route-message',issue || (result?.stamp && !result?.ssh ?
-    (routingDemo?'Simulated routes':'Last routing poll')+' · '+date(result.stamp)+' · '+device.address+(isFirewall(device)?' · read over SNMP; a table the firewall does not publish shows as Unavailable':'') :
+    (routingDemo?'Simulated routes':'Last routing poll')+' · '+date(result.stamp)+' · '+device.address+(!isFirewall(device)?'':device.latest?.api_read?.state==='ok'?' · read over the FortiOS REST API':' · read over SNMP; a table the firewall does not publish shows as Unavailable'+(device.platform==='fortigate'?'. Add a read-only REST API token under Devices, Edit for OSPF and BGP':'')) :
     !result?.supported?'No collection profile for this platform or release. Review the release in Devices.':
     result.enabled===false?'Routing reads are turned off on this server (STRATUM_ROUTING=0).':
     result.ssh?(result.ssh.changed?'The switch\'s SSH key changed since it was trusted. Compare it below before Stratum logs in again.':
