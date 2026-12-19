@@ -560,3 +560,144 @@ def test_rollback_check_without_a_worker_is_surfaced(lab, client, monkeypatch):
     process(grants, sw)
     assert client.get(path).json()["state"] == "rolled_back"
     assert sw.commands.count(guard_device.XE_START) == 1
+
+
+def secure_poll(uid, entries, *, release="17.12", model="C9300"):
+    import poll
+
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=0")
+    d = poll.claim()
+    assert d["id"] == uid
+    poll.record(
+        d,
+        {
+            "status": "online",
+            "release": release,
+            "model": model,
+            "serial": "SIM-1",
+            "ports": [
+                {"port": "Gi1", "speed": "1G", "vlan": "10"},
+                {"port": "Gi2", "vlan": "trunk"},
+            ],
+            "_learned": [],
+            "_secure": entries,
+        },
+    )
+
+
+def test_port_security_mac_changeguard(lab, client):
+    import site_guard
+
+    uid, _clock, grants, sw = lab
+    grants[uid]["workflows"] = ["port_security"]
+    sticky = {"port": "Gi1", "mac": "02:00:00:00:00:02", "vlan": 10, "type": "sticky"}
+    phone = {"port": "Gi1", "mac": "02:00:00:00:00:03", "vlan": 20, "type": "static"}
+    learned = {"port": "Gi1", "mac": "02:00:00:00:00:04", "vlan": 10, "type": "dynamic"}
+    secure_poll(uid, [sticky, phone, learned])
+    port = client.get("/inventory").json()["devices"][0]["latest"]["ports"][0]
+    assert port["secure_count"] == 3
+
+    def intent(**fields):
+        return {
+            "kind": "port_security",
+            "site": "sandbox",
+            "members": {uid: fields.pop("ports", ["Gi1"])},
+            "fields": fields,
+        }
+
+    for bad in (
+        intent(action="add", mac=""),
+        intent(action="add", mac="01:00:5e:00:00:01"),  # multicast
+        intent(action="add", mac="00:00:00:00:00:00"),
+        intent(action="add", mac="0200.0000.0001; end"),
+        intent(action="add", mac="02:00:00:00:00:02"),  # already secure
+        intent(action="add", mac="02:00:00:00:00:09", source="sticky"),
+        intent(action="add", mac="02:00:00:00:00:09", ports=["Gi2"]),  # trunk
+        intent(action="add", mac="02:00:00:00:00:09", ports=["Gi1", "Gi2"]),
+        intent(action="drop", mac="02:00:00:00:00:09"),
+        intent(action="remove", mac="02:00:00:00:00:04", source="static"),  # dynamic
+        intent(action="remove", mac="02:00:00:00:00:02", source="static"),  # is sticky
+        intent(action="remove", mac="02:00:00:00:00:03", source="static"),  # voice
+        intent(action="remove", mac="02:00:00:00:00:09", source="static"),
+    ):
+        assert client.post("/change-plans", json=bad).status_code == 422, bad
+    removals = {
+        "02:00:00:00:00:02": (
+            {"source": "sticky"},
+            " no switchport port-security mac-address sticky 0200.0000.0002",
+        ),
+        "02:00:00:00:00:03": (
+            {"source": "static", "voice": "yes"},
+            " no switchport port-security mac-address 0200.0000.0003 vlan voice",
+        ),
+    }
+    for mac, (extra, line) in removals.items():
+        plan = client.post(
+            "/change-plans", json=intent(action="remove", mac=mac, **extra)
+        ).json()
+        assert plan["devices"][0]["lines"] == ["interface Gi1", line]
+    x = intent(action="add", mac="02-00-00-00-00-01", voice="yes")
+    plan = client.post("/change-plans", json=x).json()
+    lines = [
+        "interface Gi1",
+        " switchport port-security mac-address 0200.0000.0001 vlan voice",
+    ]
+    assert plan["devices"][0]["lines"] == lines and not plan["apply_blocked"]
+    assert "reference" not in plan["devices"][0]
+    # A site connector compiles the same lines from the approved fields alone.
+    job = {
+        "run": {"kind": "port_security"},
+        "fields": x["fields"],
+        "devices": [
+            {
+                "id": uid,
+                "name": "lab",
+                "serial": "SIM-1",
+                "model": "C9300",
+                "release": "17.12",
+                "platform": "iosxe",
+                "address": "192.0.2.20",
+                "ports": ["Gi1"],
+            }
+        ],
+        "compiled": __import__("hashlib")
+        .sha256(json.dumps([lines]).encode())
+        .hexdigest(),
+    }
+    assert site_guard.compile_devices(job)[0]["lines"] == lines
+    login(client, "viewer")
+    assert client.post("/change-plans", json=x).status_code == 403
+    login(client)
+    path = (
+        "/changeguard/"
+        + client.post("/changeguard", json=dict(x, approve=plan["digest"])).json()["id"]
+    )
+    process(grants, sw)
+    assert client.get(path).json()["state"] == "pending"
+    assert (
+        "switchport port-security mac-address 0200.0000.0001 vlan voice" in sw.running
+    )
+
+
+def test_port_security_mac_by_hand(lab, client):
+    """A release ChangeGuard does not drive, such as a Catalyst 9200 on 26.2, gets lines to paste."""
+    uid, _clock, _grants, _sw = lab
+    secure_poll(uid, [], release="26.2", model="C9200-48P")
+    x = {
+        "kind": "port_security",
+        "site": "sandbox",
+        "members": {uid: ["Gi1"]},
+        "fields": {"action": "add", "mac": "0200.0000.0001"},
+    }
+    plan = client.post("/change-plans", json=x).json()
+    d = plan["devices"][0]
+    assert d["lines"] == [] and plan["apply_blocked"]
+    assert d["reference"] == [
+        "interface Gi1",
+        " switchport port-security mac-address 0200.0000.0001",
+    ]
+    assert "Paste these lines" in d["notes"][0]
+    assert client.post(
+        "/changeguard", json=dict(x, approve=plan["digest"])
+    ).status_code in (409, 422)

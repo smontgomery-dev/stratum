@@ -1,39 +1,69 @@
 const stratumReleases = [
   {
-    "version": "2026.12.19.16",
+    "version": "2026.12.19.18",
     "date": "2026-12-19",
-    "id": "dc96155f5c0a",
+    "id": "eb349bfd852c",
     "features": [
       "Maintenance update · Console, Service, Documentation"
     ],
     "fixes": []
   },
   {
+    "version": "2026.12.19.17",
+    "date": "2026-12-19",
+    "id": "4e7b19166e92",
+    "features": [
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
+    ],
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses."
+    ]
+  },
+  {
+    "version": "2026.12.19.16",
+    "date": "2026-12-19",
+    "id": "62e7b848c140",
+    "features": [
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
+    ],
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.",
+      "Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet."
+    ]
+  },
+  {
     "version": "2026.12.19.15",
     "date": "2026-12-19",
-    "id": "1a09beaeb6c7",
+    "id": "f1661513a976",
     "features": [
-      "The Terminal works for switches at sites polled by a site connector: the connector runs SSH and Stratum relays the session."
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
     ],
-    "fixes": []
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.",
+      "Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet."
+    ]
   },
   {
     "version": "2026.12.19.14",
     "date": "2026-12-19",
-    "id": "4b0f5c415360",
+    "id": "1f91ca2cc15f",
     "features": [
-      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
     ],
-    "fixes": []
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses."
+    ]
   },
   {
     "version": "2026.12.19.13",
     "date": "2026-12-19",
-    "id": "71d49fd5816e",
+    "id": "01d7366c7191",
     "features": [
-      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
+      "Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste."
     ],
-    "fixes": []
+    "fixes": [
+      "Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses."
+    ]
   },
   {
     "version": "2026.12.19.12",
