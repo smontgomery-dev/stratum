@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.71 · 2026-12-19 · `18870414e132`
+
+### Features and improvements
+
+- The CVEs page checks SonicWall, Sophos, Check Point, Juniper SRX, pfSense, OPNsense and MikroTik firewall releases too.
+
+### Bug fixes
+
+- Catalyst switches and 9800 controllers report their full running release (17.9.4a, 26.2.1) instead of the train from the configuration, so their CVEs are checked.
+- Cisco's public security advisories download again; the Cisco site refused Stratum's requests.
+
 ## 2026.12.19.70 · 2026-12-19 · `f2e1ede645a9`
 
 ### Features and improvements

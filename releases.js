@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.71",
+    "date": "2026-12-19",
+    "id": "18870414e132",
+    "features": [
+      "The CVEs page checks SonicWall, Sophos, Check Point, Juniper SRX, pfSense, OPNsense and MikroTik firewall releases too."
+    ],
+    "fixes": [
+      "Catalyst switches and 9800 controllers report their full running release (17.9.4a, 26.2.1) instead of the train from the configuration, so their CVEs are checked.",
+      "Cisco's public security advisories download again; the Cisco site refused Stratum's requests."
+    ]
+  },
+  {
     "version": "2026.12.19.70",
     "date": "2026-12-19",
     "id": "f2e1ede645a9",

@@ -657,6 +657,15 @@ async def ios_xe_identity(client):
         hardware + "device-system-data",
     )
     system = system if isinstance(system, dict) else {}
+    # native/version is the configuration's "version 17.18" line: the train only. The
+    # running image ("..., Version 17.09.04a, ...") gives the full release that CVE
+    # matching needs. IOS XE pads with zeros; 17.09.04a is reported as 17.9.4a.
+    full = re.search(
+        r"\bVersion\s+(\d+\.\d+\.\d+[A-Za-z0-9]*)",
+        str(system.get("software-version") or ""),
+    )
+    if full:
+        release = re.sub(r"(?<![\d])0+(?=\d)", "", full[1])
     booted = yang_moment(system.get("boot-time"))
     current = yang_moment(system.get("current-time"))
     return {

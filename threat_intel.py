@@ -71,14 +71,25 @@ PRODUCTS = {
     "asa": (("cisco", "adaptive_security_appliance_software"),),
     "ftd": (("cisco", "firepower_threat_defense"),),
     "watchguard": (("watchguard", "fireware"),),
+    "sonicwall": (("sonicwall", "sonicos"),),
+    "sophos": (("sophos", "firewall"), ("sophos", "xg_firewall_firmware")),
+    "checkpoint": (("checkpoint", "gaia_os"),),
+    "srx": (("juniper", "junos"),),
+    "pfsense": (("pfsense", "pfsense"),),
+    "opnsense": (("opnsense", "opnsense"),),
+    "mikrotik": (("mikrotik", "routeros"),),
 }
 # NVD files a few products as applications (a) rather than operating systems (o).
 CPE_PART = {
     "adaptive_security_appliance_software": "a",
     "firepower_threat_defense": "a",
+    "firewall": "a",  # sophos:firewall
+    "pfsense": "a",
+    "opnsense": "a",
 }
 # Platforms NVD cannot match by release, with the reason shown on the device.
 UNMATCHED = {
+    "barracuda": "Barracuda CloudGen Firewall has no product entry in NVD. Check Barracuda's security advisories",
     "meraki": "Meraki dashboard: check each Meraki device",
     "meraki-mx": "Cisco does not publish Meraki MX firmware in NVD. Check Meraki security advisories in the dashboard",
     "meraki-ms": "Cisco does not publish Meraki MS firmware in NVD. Check Meraki security advisories in the dashboard",
@@ -173,6 +184,28 @@ def cpe_version(platform, release):
         if not m:
             return None, "Needs the full FortiOS release, for example 7.4.3"
         return m[1], ""
+    if platform == "sonicwall":
+        # SonicOS 7.0.1-5161 is listed with its build in NVD.
+        m = re.search(r"(\d+\.\d+\.\d+(?:\.\d+)?(?:-\d+)?)", text)
+        if not m:
+            return None, "Needs the full SonicOS release, for example 7.0.1-5161"
+        return m[1], ""
+    if platform == "checkpoint":
+        m = re.search(r"\br?(\d{2}(?:\.\d{1,2})?)\b", text)
+        if not m:
+            return None, "Needs the Gaia release, for example R81.20"
+        return "r" + m[1], ""
+    if platform == "srx":
+        m = re.match(r"^(?:junos\s*)?(\d+\.\d+)(r\d+(?:-s\d+)?)", text)
+        if not m:
+            return None, "Needs the full release, for example 23.4R2-S3"
+        return m[1], m[2]
+    if platform in ("sophos", "pfsense", "opnsense", "mikrotik"):
+        # SFOS 20.0.1 MR-1-Build342, 2.7.2-RELEASE, 24.7.5_3, 7.14.2 (stable).
+        m = re.search(r"(?<![\d.])(\d+\.\d+(?:\.\d+)?)(?![\d])", text)
+        if not m:
+            return None, "Needs the full release number"
+        return m[1], ""
     if platform == "panos":
         # 11.1.2-h3: NVD keeps the hotfix in the update field.
         m = re.match(r"^(?:pan-os\s*)?(\d+\.\d+\.\d+)(?:-(h\d+))?", text)
@@ -196,7 +229,10 @@ def cpe_version(platform, release):
     if platform in ("iosxe", "c9800"):
         m = re.match(r"^(\d+)\.(\d+)\.(\d+)([a-z]*)", text)
         if not m:
-            return None, "Needs the full release (for example 17.12.4), not the train"
+            return None, (
+                "Needs the full release (for example 17.12.4), not the train. Stratum reads "
+                "it from the running image on the next poll"
+            )
         # IOS XE prints 17.09.04a; NVD lists 17.9.4a.
         return f"{int(m[1])}.{int(m[2])}.{int(m[3])}{m[4]}", ""
     if platform in ("nxos", "ios"):
@@ -650,8 +686,24 @@ def parse_csaf(doc):
     }
 
 
+# www.cisco.com sits behind a bot filter that refuses requests whose User-Agent does not
+# look like a regular HTTP client (HTTP 403). This is a standard compatible UA string
+# that still names Stratum.
+CSAF_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; Stratum-ThreatIntel/1.0; CSAF downloader)",
+    "Accept": "application/json, text/csv, text/plain, text/html;q=0.8, */*;q=0.5",
+    "Accept-Language": "en",
+}
+
+
 def _download(client, url, limit):
-    with client.stream("GET", url) as response:
+    with client.stream("GET", url, headers=CSAF_HEADERS) as response:
+        if response.is_redirect:
+            target = httpx.URL(response.headers.get("location", ""))
+            target = httpx.URL(url).join(target)
+            if target.scheme != "https":
+                raise ValueError("Redirect away from HTTPS")
+            return _download(client, str(target), limit)
         response.raise_for_status()
         data = b""
         for chunk in response.iter_bytes():
@@ -659,6 +711,26 @@ def _download(client, url, limit):
             if len(data) > limit:
                 raise ValueError("Download larger than the limit")
     return data
+
+
+_CSAF_NAME = r"(\d{4})/(cisco-sa-[A-Za-z0-9_-]+\.json)"
+
+
+def fetch_csaf_changes(client):
+    """{"2026/cisco-sa-x.json": "2026-12-19T06:04:20Z"} from the directory's changes.csv,
+    which CSAF directory providers publish with every document and its last change."""
+    base = os.getenv("STRATUM_CISCO_CSAF_URL", CSAF_URL)
+    text = _download(client, f"{base}/changes.csv", 16 * 1024 * 1024).decode(
+        "utf-8", "replace"
+    )
+    out = {}
+    for line in text.splitlines():
+        m = re.match(rf'^"?{_CSAF_NAME}"?\s*,\s*"?([0-9T:.+-]+Z?)"?', line.strip())
+        if m:
+            out[f"{m[1]}/{m[2]}"] = m[3]
+    if not out:
+        raise ValueError("No advisories in changes.csv")
+    return out
 
 
 def fetch_csaf_index(client, year):
@@ -671,42 +743,66 @@ def fetch_csaf_index(client, year):
     )
 
 
+def _csaf_error(base, exc):
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+        return (
+            f"Cisco CSAF ({_host(base)}): HTTP 403, the site refused the download. "
+            "NVD results still apply; STRATUM_CISCO_CSAF_URL can point at a mirror"
+        )
+    return _error("Cisco CSAF", base, exc)
+
+
 def refresh_csaf(client, sleep=time.sleep):
-    """Download Cisco advisories not seen yet. Returns (documents, new, errors)."""
+    """Download Cisco advisories that are new or changed. Returns (documents, new, errors)."""
     with db.engine.connect() as c:
         body, _ = _get(c, CSAF)
     docs = (body or {}).get("docs", {})
     base = os.getenv("STRATUM_CISCO_CSAF_URL", CSAF_URL)
-    this_year = datetime.datetime.now(datetime.UTC).year
-    errors, new = [], 0
-    for year in range(this_year, this_year - csaf_years(), -1):
-        try:
-            names = fetch_csaf_index(client, year)
-        except (httpx.HTTPError, ValueError) as exc:
-            errors.append(_error("Cisco CSAF", base, exc))
-            continue
-        for name in names:
-            key = f"{year}/{name}"
-            if key in docs or new >= CSAF_PER_REFRESH:
-                continue
-            if new:
-                sleep(0.3)
+    first = datetime.datetime.now(datetime.UTC).year - csaf_years() + 1
+    errors = []
+    try:
+        wanted = {
+            k: v for k, v in fetch_csaf_changes(client).items() if int(k[:4]) >= first
+        }
+    except (httpx.HTTPError, ValueError) as exc:
+        # No changes.csv: fall back to the yearly directory listings (no change times).
+        errors.append(_csaf_error(base, exc))
+        wanted = {}
+        for year in range(first + csaf_years() - 1, first - 1, -1):
             try:
-                doc = json.loads(_download(client, f"{base}/{key}", CSAF_MAX_BYTES))
-                compacted = parse_csaf(doc)
-            except (httpx.HTTPError, ValueError, AttributeError) as exc:
-                errors.append(_error("Cisco CSAF", base, exc))
-                if len(errors) > 5:
-                    break
-                continue
-            # Advisories about other products are remembered (so they are not fetched
-            # again) without their contents.
-            docs[key] = (
-                compacted
-                if compacted["vulns"]
-                else {"id": compacted["id"], "vulns": []}
-            )
-            new += 1
+                for name in fetch_csaf_index(client, year):
+                    wanted[f"{year}/{name}"] = ""
+            except (httpx.HTTPError, ValueError) as exc2:
+                errors.append(_csaf_error(base, exc2))
+                break
+        if wanted:
+            errors = []
+    new = 0
+    # Newest first, so a capped refresh fetches what matters most.
+    for key in sorted(wanted, key=lambda k: wanted[k] or k, reverse=True):
+        changed = wanted[key]
+        held = docs.get(key)
+        if held and (not changed or held.get("changed", "") >= changed):
+            continue
+        if new >= CSAF_PER_REFRESH:
+            break
+        if new:
+            sleep(0.3)
+        try:
+            doc = json.loads(_download(client, f"{base}/{key}", CSAF_MAX_BYTES))
+            compacted = parse_csaf(doc)
+        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+            errors.append(_csaf_error(base, exc))
+            if len(errors) > 5:
+                break
+            continue
+        # Advisories about other products are remembered (so they are not fetched
+        # again) without their contents.
+        docs[key] = (
+            compacted if compacted["vulns"] else {"id": compacted["id"], "vulns": []}
+        )
+        docs[key]["changed"] = changed
+        new += 1
     with db.engine.begin() as c:
         _put(c, CSAF, {"docs": docs})
     return len(docs), new, errors[:3]
