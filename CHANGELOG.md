@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.32 · 2026-12-19 · `9ab0f69fd080`
+
+### Features and improvements
+
+- Wizards → Connector setup walks through putting a connector at a site: choose the site, choose where it runs (Windows app, Linux or Raspberry Pi, Windows with Docker), get the installer and the one-time code or command, and watch it connect.
+
 ## 2026.12.19.31 · 2026-12-19 · `ca78d972ed02`
 
 ### Features and improvements

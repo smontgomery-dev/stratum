@@ -114,6 +114,7 @@ const startWorkflow=(()=>{
   }
   operationsPages.wizards=async(root,current)=>{
     $('wizard-grid').querySelector('[data-workflow=bootstrap]').hidden=!!currentUser.scope||!admin;
+    connectorWizard.visible();
     window.refreshChanges();
     const history=preview()?[]:await api('change-plans');
     if(!current())return;
@@ -352,6 +353,131 @@ const startWorkflow=(()=>{
     else scope()
   }
   return start;
+})();
+
+// Connector setup: one guided path through what Sites › Connectors offers, for the
+// common case of putting one connector at a site. It uses the same API, and the
+// only thing it creates is a pairing code (step 3). Everything else is read-only.
+const connectorWizard=(()=>{
+  const {esc,options,panel,action}=opUI;
+  const title='Connector setup';
+  const kinds={
+    app:['Windows app','A Windows PC or server that stays on at the site. Runs as a service with a tray icon and guided setup.'],
+    linux:['Linux or Raspberry Pi','One command in a terminal. Installs Docker if it is missing.'],
+    windows:['Windows with Docker','One command in PowerShell. Installs Docker Desktop if it is missing.']};
+  const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
+  const controls=(text,back=true)=>'<footer>'+(back?'<button type="button" data-back>Back</button>':'')+action(text,true)+'</footer>';
+  const hubProblem={
+    starting:'The connector service on the server is still starting. Wait a few seconds and try again.',
+    down:'The connector service on the server is set up but not running, so nothing can pair. On the server run: sudo ./stratumctl doctor',
+    off:'This server has no address for connectors to reach yet. On the server run: sudo ./stratumctl set-hub'};
+  let timer=0, x={};
+  const stop=()=>{clearInterval(timer);timer=0};
+  $('guide').addEventListener('close',stop);
+  const status=site=>preview()
+    ?{remote:false,connectors:x.issued&&x.connected?[{id:'demo',name:x.name,state:'connected',version:'demo',runtime:x.os==='app'?'windows':'docker'}]:x.issued?[{id:'demo',name:x.name,state:'pending'}]:[],setup:{hub:'ready'}}
+    :api('connectors?site='+encodeURIComponent(site));
+
+  function choose(){
+    stop();
+    const sites=locations.map(s=>s.name);
+    const form=panel(title,heading(1,'Choose the site')+
+      `<p>A connector is a small program on a computer at the site. It reaches the switches there and reports to Stratum over one outbound connection, so the site needs no inbound firewall rule.</p>
+      <label>Site<select name="site" required>${options(sites,x.site||$('site').value||sites[0]||'')}</select></label>
+      <label>Name for this connector<input name="name" required maxlength="64" pattern="[\\w.\\-]{1,64}" value="${esc(x.name||'')}" placeholder="for example office-pc-01">
+        <small>Usually the name of the computer it runs on. Letters, digits, dots and dashes.</small></label>`+controls('Continue',false),
+      async data=>{
+        x.site=data.site;x.name=data.name.trim();
+        const row=locations.find(s=>s.name===x.site);
+        const info=await status(x.site);
+        if(!preview()&&!row?.networks)throw Error('This site has no management network yet. Open Sites, choose Connectors for this site and enter the network of its switches (for example 10.42.50.0/24). Then run this wizard again.');
+        if(info.setup&&hubProblem[info.setup.hub])throw Error(hubProblem[info.setup.hub]);
+        if((info.connectors||[]).some(c=>c.name===x.name))throw Error('This site already has a connector with that name. Choose another name, or remove the old one under Sites › Connectors.');
+        x.remote=!!info.remote;x.manual=info.setup?.hub==='manual';x.existing=(info.connectors||[]).filter(c=>c.state==='connected').length;
+        where();
+      });
+    if(!sites.length)form.querySelector('[role=alert]').textContent='Create a site first: Wizards › New site, or Sites › Add site.';
+  }
+
+  async function where(){
+    stop();
+    let packages={};
+    try{packages=preview()?{windows:'demo',windows_version:'0.5.0',tunnel:false}:await api('connectors/downloads')}catch{packages={}}
+    if(!packages.windows&&x.os==='app')x.os='linux';
+    const choice=([k,[name,text]])=>k==='app'&&(!packages.windows||x.manual)?'':
+      `<label class="inline wizard-choice"><input type="radio" name="os" value="${k}" ${x.os===k?'checked':''} required><span><b>${name}${k==='app'&&packages.windows_version?' · '+esc(packages.windows_version):''}</b><small>${text}</small></span></label>`;
+    panel(title,heading(2,'Where will it run?')+
+      `<p>Pick a computer at <b>${esc(x.site)}</b> that stays on and can reach the switches. ${x.existing?'This site already has '+x.existing+' connected. A second one on another computer gives it a backup.':''}</p>
+      ${Object.entries(kinds).map(choice).join('')}
+      ${x.manual?'<p class="guard-note">This server runs with your own connector certificates, so the Windows app and one-line installs are not offered. The wizard gives you the pairing code for a manual install (docs/connectors.md).</p>':''}`+
+      controls('Continue'),data=>{x.os=data.os;install()}).querySelector('[data-back]').onclick=choose;
+  }
+
+  function install(){
+    stop();
+    const move=x.remote?'':`<p class="guard-note">From this step on, the switches at ${esc(x.site)} are polled by its connector instead of by the server. Polling pauses until the connector is connected.</p>`;
+    const first=x.os==='app'?`<ol class="wizard-steps"><li>Download the installer and run it on the site computer.<br><a class="button" href="./connectors/download/Stratum-Site-Connector-x64.msi" download>${icon('download')}Download Windows installer</a></li>
+        <li>Create the setup code below and paste it into the installer's guided setup.</li></ol>`
+      :`<ol class="wizard-steps"><li>Open ${x.os==='windows'?'PowerShell as an administrator':'a terminal'} on the site computer.</li><li>Create the command below, paste it there and press Enter.</li></ol>`;
+    panel(title,heading(3,'Install and pair')+first+move+
+      `<p>The ${x.os==='app'?'setup code':'command'} works once and for one hour. Treat it like a password until it is used.</p>`+
+      controls(x.os==='app'?'Create setup code':'Create command'),async()=>{
+        const issued=preview()?{id:'demo',code:'DEMO-ONLY',expires:now()+3600,install:{app:'https://stratum.example DEMO-ONLY',linux:'curl … | sudo sh   (simulated)',windows:'curl.exe … ; powershell …   (simulated)'}}
+          :await api('connectors',{site:x.site,name:x.name});
+        x.issued=issued;x.connected=false;
+        wait();
+      }).querySelector('[data-back]').onclick=where;
+  }
+
+  function wait(){
+    stop();
+    const issued=x.issued, text=issued.install?.[x.os]||issued.code;
+    const what=!issued.install?'Pairing code':x.os==='app'?'Setup code':'Command';
+    const form=panel(title,heading(4,'Waiting for the connector')+
+      `<label>${what}<textarea id="wizard-code" readonly rows="${x.os==='app'||!issued.install?2:5}" spellcheck="false">${esc(text)}</textarea></label>
+      <p><button type="button" id="wizard-copy">${icon('copy')}<span>Copy</span></button> <small>Works once, until ${esc(date(issued.expires))}.</small></p>
+      ${issued.install?'':'<p class="guard-note">Save this code in the connector\'s pairing-code file as described in docs/connectors.md.</p>'}
+      <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>Run it on the site computer. This page notices by itself when the connector connects.</span></div>
+      <footer><button type="button" data-back>New code</button><button type="button" id="wizard-done" class="primary" hidden>Done</button></footer>`);
+    form.querySelector('[data-back]').onclick=install;
+    $('wizard-copy').onclick=async()=>{
+      $('wizard-code').select();
+      try{await navigator.clipboard.writeText(text);$('wizard-copy').lastElementChild.textContent='Copied'}
+      catch{$('wizard-copy').lastElementChild.textContent='Press Ctrl+C'}
+    };
+    $('wizard-done').onclick=()=>{$('guide').close();navigate('devices')};
+    const box=$('wizard-wait');
+    let ticks=0;
+    const check=async()=>{
+      if(!box.isConnected)return stop();
+      if(preview()&&++ticks>2)x.connected=true;
+      let info;
+      try{info=await status(x.site)}catch{return}
+      if(!box.isConnected)return;
+      const c=(info.connectors||[]).find(c=>c.id===issued.id);
+      if(c?.state==='connected'){
+        stop();
+        box.innerHTML=`<span class="badge online">Connected</span> <span><b>${esc(c.name)}</b> is connected${c.version?' · version '+esc(c.version):''}${c.runtime?' · '+esc({docker:'Docker',windows:'Windows service',native:'Python'}[c.runtime]||c.runtime):''}. It starts polling the switches at ${esc(x.site)} now.</span>`;
+        form.querySelector('[data-back]').hidden=true;
+        $('wizard-done').hidden=false;
+        $('wizard-done').textContent='Done · Show devices';
+        x={};
+      }else if(!c||c.state==='expired'||now()>issued.expires){
+        stop();
+        box.innerHTML='<span class="badge error">Expired</span> <span>The code was not used in time or was cancelled. Choose New code and try again.</span>';
+      }else if(c.state==='offline'){
+        box.innerHTML='<span class="badge partial">Paired</span> <span>The connector paired but is not connected right now. It reconnects by itself; check that the computer is on and can reach Stratum.</span>';
+      }
+    };
+    timer=setInterval(check,3000);
+  }
+
+  const card=document.createElement('button');
+  card.innerHTML=icon('plug')+'<b>'+title+'</b><span>Put a connector at a site: pick the computer, install, pair and watch it connect.</span>';
+  card.dataset.workflow='connector';
+  card.onclick=()=>{x={os:/Windows/.test(navigator.userAgent)?'app':'linux'};choose()};
+  $('wizard-grid').append(card);
+  return {visible:()=>{card.hidden=!preview()&&!(admin&&platformAdmin)}};
 })();
 
 // Security uses the same scoped devices, snapshots and backup permissions as Devices.

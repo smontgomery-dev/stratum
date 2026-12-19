@@ -13,6 +13,9 @@ site connector ─── outbound WSS 443 ───→ hub ─── database + 
 
 Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads follow the server (on unless it sets `STRATUM_ROUTING=0`), and SSH reads use the host key confirmed on the Routing page, sent with each poll job. See [routing](routing.md).
 
+
+The quickest way to add one connector is **Wizards → Connector setup**: it asks for the site and the computer, gives you the installer and a one-time code or command, and shows when the connector connects. **Sites → Connectors** has the same pairing plus everything else (a second connector, failover, updates, certificate rotation, uninstall).
+
 ## Download a connector
 
 Sign in as a platform administrator and open **Sites → Download connector**, even if the site list is empty. The same button is available inside a site's **Connectors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.

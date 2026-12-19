@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.32",
+    "date": "2026-12-19",
+    "id": "9ab0f69fd080",
+    "features": [
+      "Wizards → Connector setup walks through putting a connector at a site: choose the site, choose where it runs (Windows app, Linux or Raspberry Pi, Windows with Docker), get the installer and the one-time code or command, and watch it connect."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.31",
     "date": "2026-12-19",
     "id": "ca78d972ed02",
