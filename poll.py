@@ -17,6 +17,7 @@ import config_save
 import connection_checks
 import events
 import issues
+import meraki
 import platforms
 import read_api
 import reboots
@@ -53,7 +54,8 @@ def claim():
                 c,
                 f"""UPDATE devices SET remote_owner=NULL,lease=:k,until_at=:u WHERE id=(
  SELECT id FROM devices WHERE collector=:pool AND due<=:t AND until_at<=:t
- AND NOT EXISTS (SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site)
+ AND (devices.platform='meraki' OR NOT EXISTS
+   (SELECT 1 FROM remote_sites r WHERE r.tenant=devices.tenant AND r.site=devices.site))
  ORDER BY due,id LIMIT 1{lock})
  AND collector=:pool AND due<=:t AND until_at<=:t RETURNING id,address,secret,lease,platform""",
                 pool=os.getenv("COLLECTOR", "local"),
@@ -65,8 +67,10 @@ def claim():
             .first()
         )
         # A site can be switched to remote while a PostgreSQL worker waits for the row lock.
+        # A Meraki organization is a cloud API, read by the hub wherever its site is.
         if (
             row
+            and row["platform"] != "meraki"
             and run(
                 c,
                 """SELECT 1 FROM devices d JOIN remote_sites r ON d.tenant=r.tenant AND d.site=r.site
@@ -369,8 +373,9 @@ def record(d, result, *, connection=None):
                         expires=due + 60,
                         data=vault().encrypt(json.dumps(private).encode()).decode(),
                     )
-            if d["platform"] == "unifi":
-                notes = unifi_members.sync(c, d["id"], result, t, wired_clients, due)
+            if d["platform"] in ("unifi", "meraki"):
+                members = unifi_members if d["platform"] == "unifi" else meraki
+                notes = members.sync(c, d["id"], result, t, wired_clients, due)
                 if notes:
                     reason = "; ".join(filter(None, [result.get("reason"), *notes[:5]]))
                     payload = json.dumps(dict(result, reason=reason[:500]))

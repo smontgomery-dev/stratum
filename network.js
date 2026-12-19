@@ -55,14 +55,15 @@ async function routingPage() {
   if (s.uid!==$('route-device').value) resetRouteFilters();
   s.uid=$('route-device').value;
   const device=activeRouter();
-  $('route-edit').hidden=$('route-console').hidden=!(admin||routingDemo);
+  // Firewalls are read over SNMP only: no configuration plans or console from here.
+  $('route-edit').hidden=$('route-console').hidden=!(admin||routingDemo)||!!device&&isFirewall(device);
   $('route-tools').hidden=!device;
   $('route-refresh').hidden=!device||routingDemo||!admin;
   $('route-refresh').disabled=!device || device.until_at>now() || !device.due;
   if ($('peer-panel').open && $('peer-panel').dataset.device!==device?.id) $('peer-panel').close();
   $('route-data').hidden=$('route-metrics').hidden=!device || !s.snapshot;
   if (!device) $('route-trust').hidden=true;
-  if (!device) return message('route-message','No switches in this site. Select a different site or add a switch in Devices.');
+  if (!device) return message('route-message','No switches or firewalls in this site. Select a different site or add one in Devices.');
   if (!s.snapshot) message('route-message','Loading routing tables…');
   let result,issue;
   try {
@@ -78,7 +79,7 @@ async function routingPage() {
   $('route-data').hidden=$('route-metrics').hidden=false;
   routeTrust(device,result?.ssh);
   message('route-message',issue || (result?.stamp && !result?.ssh ?
-    (routingDemo?'Simulated routes':'Last routing poll')+' · '+date(result.stamp)+' · '+device.address :
+    (routingDemo?'Simulated routes':'Last routing poll')+' · '+date(result.stamp)+' · '+device.address+(isFirewall(device)?' · read over SNMP; a table the firewall does not publish shows as Unavailable':'') :
     !result?.supported?'No collection profile for this platform or release. Review the release in Devices.':
     result.enabled===false?'Routing reads are turned off on this server (STRATUM_ROUTING=0).':
     result.ssh?(result.ssh.changed?'The switch\'s SSH key changed since it was trusted. Compare it below before Stratum logs in again.':
@@ -181,7 +182,7 @@ function inspectPeer(peer) {
     routeState.ip=$('route-ip').value=peer.peer;
     routeTab('diagnostics');
   };
-  $('peer-console').hidden=!(admin||routingDemo);
+  $('peer-console').hidden=!(admin||routingDemo)||isFirewall(d);
   $('peer-console').onclick=()=>{panel.close();openConsole(d)};
   panel.showModal();
 }
@@ -220,7 +221,7 @@ function drawRouting() {
       const state=bad?pill('Check peer','rt-warn'):seen.length||learned.length?pill('Observed','rt-good'):monitored?pill('None seen'):pill('Unavailable');
       rows.push([`<strong>${e(p)}</strong>`,state,p==='PIM'||!(tables.IPv4||tables.IPv6)?'—':drill(p,'routes',learned.length),
         tables[p]?drill(p,'neighbors',seen.length):'—',bad?drill(p,'diagnostics',bad):'—',
-        (admin||routingDemo)&&routingProtocols.includes(p)?`<button class="rt-link" data-plan="${e(p)}">Configure ${icon('right')}</button>`:drill(p,'diagnostics','Inspect')]);
+        (admin||routingDemo)&&routingProtocols.includes(p)&&!(activeRouter()&&isFirewall(activeRouter()))?`<button class="rt-link" data-plan="${e(p)}">Configure ${icon('right')}</button>`:drill(p,'diagnostics','Inspect')]);
     }
     note='Counts cover reported paths and peers only in this VRF. A dash means unavailable or not applicable.';
   } else if (view==='neighbors') {

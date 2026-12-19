@@ -243,8 +243,11 @@ def test_firewall_driver(monkeypatch):
         "status": "error",
         "reason": "Wrong authentication password or protocol",
     }
-    clean = remote_results.normalize(sample, "fortigate")
-    assert clean["status"] == "online" and "_routing" not in clean
+    clean = remote_results.normalize(sample, "fortigate", routing_enabled=True)
+    assert clean["status"] == "online"
+    # The simulated agent publishes no routing MIBs: each table reads as unavailable.
+    assert clean["_routing"] == dict.fromkeys(("IPv4", "IPv6", "BGP", "OSPF"))
+    del clean["_routing"]
     assert clean["hostname"] == "edge-fw" and clean["model"] == "FGT_60F"
     assert clean["serial"] == "FGT60FTK00000000" and clean["release"] == "7.4.4"
     assert clean["uptime_seconds"] == 86400

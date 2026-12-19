@@ -23,6 +23,7 @@ short hint on what to check.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -39,6 +40,7 @@ import db
 import events
 import firewall_logs
 import hub_traffic
+import meraki
 from db import now, run
 
 issues: ModuleType | None
@@ -186,6 +188,14 @@ def parse(raw: bytes | str) -> Message:
         text = text[pri.end() :]
     else:
         msg.facility = None
+    line = meraki.parse_line(text)
+    if line:
+        # Meraki: "1 <epoch> <device> <category> <message>" (not RFC 5424 fields).
+        msg.host, msg.tag, body = line
+        msg.text = sanitize(body)
+        if not meraki.classify(msg):
+            classify(msg)
+        return msg
     m = _5424.match(text)
     if m:
         msg.sent = None if m["ts"] == "-" else m["ts"]
@@ -570,7 +580,7 @@ TRAPS = {
     "1.3.6.1.2.1.105.0.2": ("pethMainPowerUsageOnNotification", "hardware", 4),
 }
 # Varbind OID prefixes worth naming in the message text.
-VARS = (
+VARS: tuple[tuple[str, str], ...] = (
     ("1.3.6.1.2.1.31.1.1.1.1.", "ifName"),
     ("1.3.6.1.2.1.2.2.1.2.", "ifDescr"),
     ("1.3.6.1.2.1.2.2.1.1.", "ifIndex"),
@@ -628,6 +638,10 @@ STATES = {
 }
 
 
+TRAPS.update(meraki.TRAPS)
+VARS = VARS + meraki.VARS
+
+
 def _trap_info(oid: str):
     if oid in TRAPS:
         return TRAPS[oid]
@@ -676,10 +690,16 @@ def trap_message(trap: dict) -> Message:
             value = STATES[label].get(value, value)
         if label == "bgpPeerRemoteAddr" and isinstance(value, str) and not peer:
             peer = value
+        if label in meraki.PRIVATE:
+            value = "***"
+        elif label == "devMac":
+            value = meraki.trap_mac(value) or value
         if label:
             named.setdefault(label, value)
         parts.append(f"{label or var}={value}")
     msg.text = sanitize(f"{name}: " + " ".join(parts))
+    if meraki.is_trap(oid):
+        return _meraki_trap(msg, kind, named)
     if kind in ("link_down", "link_up"):
         port = named.get("ifName") or named.get("ifDescr")
         msg.subject = (
@@ -737,6 +757,35 @@ def trap_message(trap: dict) -> Message:
     return msg
 
 
+def _meraki_trap(msg: Message, kind: str, named: dict) -> Message:
+    """A MERAKI-CLOUD-CONTROLLER-MIB notification from the Meraki cloud."""
+    msg.kind = kind
+    port = named.get("devInterfaceDescription") or named.get("portNumber")
+    if kind in ("link_down", "link_up", "err_disabled") or (
+        kind == "hardware" and port
+    ):
+        if port is not None:
+            number = re.search(r"(\d+(?:[/_]\S+)?)\s*$", str(port))
+            msg.subject = f"Port {number[1]}" if number else str(port)[:60]
+        if kind in ("link_down", "link_up"):
+            msg.state = "down" if kind == "link_down" else "up"
+    elif kind == "neighbor":
+        up = str(named.get("devStatus", "")).lower() in ("1", "up", "true", "online")
+        msg.kind = "neighbor_up" if up else "neighbor_down"
+        msg.severity = 5 if up else 3
+        msg.protocol = "Auto VPN"
+        msg.peer = str(named.get("vpnPeer") or "")[:64] or None
+        msg.subject = f"Auto VPN {msg.peer}" if msg.peer else "Auto VPN"
+    elif kind == "hardware":
+        supply = named.get("powerSupplyNum")
+        msg.subject = f"power supply {supply}" if supply is not None else None
+    elif kind == "redundancy":
+        msg.subject = str(named.get("devInterfaceName") or "")[:60] or None
+    elif kind in ("duplicate_address", "client_security"):
+        msg.subject = str(named.get("devLanIp") or "")[:60] or None
+    return msg
+
+
 # ------------------------------------------------------------------ device lookup
 
 
@@ -748,19 +797,62 @@ class Directory:
         self.params = params
         self.loaded = 0.0
         self.map: dict[str, dict] = {}
+        self.meraki: dict | None = None
 
     def lookup(self, c, source: str):
+        self.refresh(c)
+        return self.map.get(source)
+
+    def refresh(self, c):
         if time.time() - self.loaded > 30:
             rows = run(c, self.sql, **self.params).mappings()
             self.map = {r["address"]: dict(r) for r in rows}
+            self.meraki = None
             self.loaded = time.time()
-        return self.map.get(source)
+
+    def meraki_device(self, c, named: dict):
+        """The device a Meraki cloud trap is about: the MS or MX by devMac, else the
+        organization by organizationName. Traps come from the Meraki cloud, so the
+        sender address says nothing; the SNMPv3 user checked at the connector does."""
+        self.refresh(c)
+        if self.meraki is None and self.params.get("t"):
+            self.meraki = {"mac": {}, "org": {}}
+            for r in run(
+                c,
+                """SELECT id,tenant,site,address,name,platform,latest FROM devices
+                WHERE tenant=:t AND platform IN ('meraki','meraki-ms','meraki-mx')""",
+                t=self.params["t"],
+            ).mappings():
+                try:
+                    latest = json.loads(r["latest"] or "{}")
+                except ValueError:
+                    latest = {}
+                row = {k: r[k] for k in ("id", "tenant", "site", "address", "name")}
+                if r["platform"] == "meraki":
+                    name = str((latest.get("meraki") or {}).get("organization") or "")
+                    self.meraki["org"].setdefault(name.lower(), row)
+                else:
+                    mac = (latest.get("meraki_member") or {}).get("mac")
+                    if mac:
+                        self.meraki["mac"][mac] = row
+        if not self.meraki:
+            return None
+        mac = meraki.trap_mac(named.get("devMac"))
+        if mac and mac in self.meraki["mac"]:
+            return self.meraki["mac"][mac]
+        org = str(named.get("organizationName") or "").lower()
+        if org in self.meraki["org"]:
+            return self.meraki["org"][org]
+        if len(self.meraki["org"]) == 1 and not org:
+            return next(iter(self.meraki["org"].values()))
+        return None
 
 
 def site_directory(remote):
+    # Meraki MS and MX are children of their organization, and send their own syslog.
     return Directory(
         """SELECT id,tenant,site,address,name FROM devices
-        WHERE tenant=:t AND site=:s AND parent IS NULL""",
+        WHERE tenant=:t AND site=:s AND (parent IS NULL OR platform IN ('meraki-ms','meraki-mx'))""",
         t=remote["tenant"],
         s=remote["site"],
     )
@@ -804,6 +896,9 @@ def store(c, records, directory: Directory, receiver: str, allowed=None) -> dict
         device = directory.lookup(c, source)
         if device and allowed is not None and not allowed(source):
             device = None
+        trap = record.get("trap")
+        if not device and isinstance(trap, dict) and meraki.is_trap(trap.get("oid")):
+            device = directory.meraki_device(c, meraki.trap_fields(trap))
         msg = (
             trap_message(record["trap"])
             if isinstance(record.get("trap"), dict)

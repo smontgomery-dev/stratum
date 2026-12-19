@@ -32,6 +32,15 @@ EOS = {
     "IS-IS": "show isis neighbors",
     "PIM": "show ip pim neighbor",
 }
+# Firewalls are read over SNMP in their poll (drivers.SnmpFirewall.routing), not by
+# show commands: these name the MIB tables instead.
+FIREWALL = {
+    "IPv4": "SNMP IP-FORWARD-MIB inetCidrRouteTable (or ipCidrRouteTable, ipRouteTable)",
+    "IPv6": "SNMP IP-FORWARD-MIB inetCidrRouteTable",
+    "BGP": "SNMP BGP4-MIB bgpPeerTable",
+    "OSPF": "SNMP OSPF-MIB ospfNbrTable",
+}
+FIREWALLS = ("fortigate", "asa", "ftd", "panos", "watchguard", "firewall")
 MAX_ROWS = 4096
 
 
@@ -65,6 +74,8 @@ def host_key(c, uid):
 
 def profile(platform, release):
     version = str(release or "")
+    if platform in FIREWALLS:
+        return FIREWALL
     if platform == "nxos" and re.match(r"^(?:9\.3|10\.[1-5])\(", version):
         return NX
     # 26.1 and 26.2 follow 17.18 and keep its exec output (drivers.XE_TABLES matches too).

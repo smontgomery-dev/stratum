@@ -55,7 +55,20 @@ Add a firewall on **Devices → Add device → Firewall** to read it over SNMP t
 | WatchGuard Firebox (`watchguard`) | Fireware release | CPU (1 min), active connections | wgIpsecTunnelTable: gateways with an SA pair up, bytes, SA count |
 | Other firewall (`firewall`) | sysDescr | CPU (HOST-RESOURCES) | none |
 
-Every polled firewall also gets its interfaces with link state and traffic rate.
+Every polled firewall also gets its interfaces with link state, RX/TX rate (the **Traffic** column on **Network → Interfaces**) and its interface addresses (IP-MIB ipAddrTable, shown under **Network**; loopback is left out).
+
+## Routing on firewalls
+
+**Network → Routing** shows a polled firewall's routing table and its BGP and OSPF neighbors, read over SNMP in the same poll (no SSH, no host key to trust, no Configure or console actions). Routes come from IP-FORWARD-MIB inetCidrRouteTable (IPv4 and IPv6), falling back to ipCidrRouteTable and then RFC 1213 ipRouteTable (IPv4 only). Neighbors come from BGP4-MIB bgpPeerTable (state and remote AS) and OSPF-MIB ospfNbrTable (state). Route protocols are named from IANAipRouteProtocol: local is Connected, netmgmt is Static. A neighbor leaving Established or Full opens a neighbor-down issue as it does for switches. The read is capped at 2,000 rows per column and 12 seconds; past that the tables show as Unavailable for that poll. Routing reads follow `STRATUM_ROUTING` like switches.
+
+| Platform | Routes | BGP | OSPF |
+| --- | --- | --- | --- |
+| FortiGate | ipRouteTable (RFC 1213) or newer tables where FortiOS answers | BGP4-MIB (RFC 4273, listed by Fortinet) | only where FortiOS publishes OSPF-MIB; otherwise Unavailable |
+| Cisco ASA / FTD | IP-FORWARD-MIB where the release answers | BGP4-MIB where the release answers | OSPF-MIB where the release answers |
+| WatchGuard | MIB-II ipRouteTable where Fireware answers | BGP4-MIB if published | OSPF-MIB if published |
+| Palo Alto | Unavailable: PAN-OS publishes only the MIB-II system and interfaces groups over SNMP | Unavailable | Unavailable |
+
+A table the firewall does not publish shows as **Unavailable**; a MIB that answers with nothing configured (bgpLocalAs set with no peers, or ospfAdminStat answered) shows as **None seen**. Palo Alto routing needs the PAN-OS XML API, which Stratum does not use yet.
 
 **Network → VPN tunnels** lists every tunnel across the chosen site (or all sites) with its firewall, peer, state, how long it has been up or down, traffic and phase 2 count. ASA, Threat Defense and WatchGuard list only tunnels that are up, so a tunnel Stratum saw before and that is missing from a poll shows as **Down** from that poll on, with the time it was last up. A tunnel down for 14 days is forgotten. When the firewall stops answering, its tunnels stay at their last state and are marked as at last poll. Monitor-only accounts see tunnel state without peer addresses.
 

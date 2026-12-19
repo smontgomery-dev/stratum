@@ -46,6 +46,7 @@ def test_connector_copies_match_registry():
         "c9800",
         "unifi",
         "aos8",
+        "meraki",
     }  # drivers.observe keeps this tuple
     for module in (drivers, config_reader):
         assert "import platforms" not in Path(module.__file__).read_text(

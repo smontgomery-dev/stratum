@@ -371,8 +371,12 @@ def check_networks(c, data, tenant, user=None):
             raise HTTPException(
                 409, "Another organization uses this network on the same collector"
             )
+    # Meraki organizations, switches and appliances are read from the cloud API:
+    # their addresses are not management targets (see meraki.py).
     addresses = run(
-        c, "SELECT address,tenant FROM devices WHERE collector=:p", p=data.collector
+        c,
+        f"SELECT address,tenant FROM devices WHERE collector=:p AND {NOT_CLOUD}",
+        p=data.collector,
     )
     for ip, owner in addresses:
         inside = permitted(ip, data.networks)
@@ -559,7 +563,7 @@ def check_site(c, user, data, original=None):
         if any(n.overlaps(peer) for n in nets for peer in ranges(row[0])):
             raise HTTPException(409, "Network already assigned to another site")
     for site, ip in run(
-        c, "SELECT site,address FROM devices WHERE tenant=:t", t=tenant
+        c, f"SELECT site,address FROM devices WHERE tenant=:t AND {NOT_CLOUD}", t=tenant
     ):
         inside = permitted(ip, data.networks)
         if (site != original and inside) or (site == original and nets and not inside):
@@ -818,7 +822,14 @@ def revoke(c, user, username):
     return True
 
 
-def enrollment_target(c, user, site, address, *, create_site=True):
+NOT_CLOUD = "platform NOT IN ('meraki','meraki-ms','meraki-mx')"
+
+
+def enrollment_target(c, user, site, address, *, create_site=True, cloud=False):
+    """The collector pool for a new device at a site, after scope and address checks.
+
+    ``cloud`` is a cloud API (a Meraki organization): it has no management address,
+    so only the scope and site are checked."""
     require_admin(user)
     if user["scope"] and user["scope"] != site:
         raise HTTPException(403, "Site outside your scope")
@@ -836,6 +847,8 @@ def enrollment_target(c, user, site, address, *, create_site=True):
         if create_site:
             save_site(c, user, Site(name=site))
         site_nets = ""
+    if cloud:
+        return pool
     if not permitted(address):
         raise HTTPException(422, "Address outside MANAGEMENT_CIDRS")
     if (org_nets or not user["platform_admin"]) and not permitted(address, org_nets):

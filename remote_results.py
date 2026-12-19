@@ -60,6 +60,8 @@ class Port(Record):
     description: str | None
     rx_bps: int | None = Field(default=None, ge=0, le=10**13)
     tx_bps: int | None = Field(default=None, ge=0, le=10**13)
+    # Interface addresses a firewall reports (IP-MIB), "192.0.2.1/24, ...".
+    address: str | None = Field(default=None, max_length=200)
 
 
 class Learned(Record):
