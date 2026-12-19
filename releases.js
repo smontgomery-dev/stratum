@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.62",
+    "date": "2026-12-19",
+    "id": "f0fafeab1453",
+    "features": [
+      "Click any client on Network › Clients to open its drill-down: where it is connected, its addresses and names, what kind of device it likely is and why, suspicious-client findings, and its firewall traffic and DNS lookups for the last 24 hours.",
+      "Add your Windows DHCP and DNS servers under Network › Clients › DHCP and DNS servers. A small read-only agent reports leases and DNS names over HTTPS or through the site connector, so Clients shows IP addresses, host names and likely device types, and lists clients only the DHCP server knows."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.61",
     "date": "2026-12-19",
     "id": "ba005cbb3710",

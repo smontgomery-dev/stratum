@@ -36,6 +36,7 @@ import ai_review
 import alerts
 import backups
 import changeguard
+import client_identity
 import compliance
 import config_save
 import connection_checks
@@ -342,6 +343,11 @@ def discovery_script():
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/clientdetail.js", include_in_schema=False)
+def client_detail_script():
+    return FileResponse(ASSETS / "clientdetail.js", media_type="application/javascript")
 
 
 @app.get("/schedules.js", include_in_schema=False)
@@ -3123,6 +3129,79 @@ def vpn_tunnel_list(user: ScopedUser, site: str = ""):
 @app.get("/firewalls/leases")
 def firewall_leases(user: ScopedUser, site: str = ""):
     return firewall_logs.leases(user, site)
+
+
+# ------------------------------------------- DHCP and DNS servers (client_identity.py)
+@app.get("/dhcp-servers")
+def dhcp_server_list(user: ScopedUser, site: str = ""):
+    return client_identity.listing(user, site)
+
+
+@app.post("/dhcp-servers")
+def dhcp_server_add(data: client_identity.Server, user: ScopedUser):
+    return client_identity.add(user, data)
+
+
+@app.post("/dhcp-servers/{uid}/token")
+def dhcp_server_token(uid: str, user: ScopedUser):
+    return client_identity.new_token(user, uid)
+
+
+@app.post("/dhcp-servers/{uid}/remove")
+def dhcp_server_remove(uid: str, user: ScopedUser):
+    return client_identity.remove(user, uid)
+
+
+@app.get("/dhcp-servers/agent.ps1", include_in_schema=False)
+def dhcp_agent_script(user: ScopedUser):
+    access.require_admin(user)
+    return FileResponse(
+        ASSETS / "stratum-dhcp-agent.ps1",
+        media_type="text/plain; charset=utf-8",
+        filename="stratum-dhcp-agent.ps1",
+    )
+
+
+@app.post("/dhcp/report", include_in_schema=False)
+async def dhcp_report(request: Request):
+    """Leases and DNS names from the DHCP/DNS agent, authenticated by its own token."""
+    header = request.headers.get("authorization", "")
+    server = None
+    if header.lower().startswith("bearer "):
+        server = await asyncio.to_thread(client_identity.authenticate, header[7:])
+    if not server:
+        ip = security.client_ip(request)
+        events.emit("auth.token.rejected", ip=ip)
+        if security.throttle(ip):
+            raise HTTPException(429, "Too many attempts", headers={"Retry-After": "60"})
+        raise HTTPException(
+            401,
+            "Stratum did not accept this agent's token. Create a new one under "
+            "Clients › DHCP and DNS servers and reinstall the agent with it.",
+        )
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > client_identity.REPORT_BYTES:
+            raise HTTPException(413, "Report too large. Update the agent.")
+    return await asyncio.to_thread(client_identity.report, server, bytes(body))
+
+
+@app.get("/clients/identities")
+def client_identities(user: ScopedUser, site: str = ""):
+    return client_identity.identities(user, site)
+
+
+class ClientQuery(BaseModel):
+    site: str = Field(min_length=1, max_length=80)
+    mac: str | None = Field(default=None, max_length=64)
+    ip: str | None = Field(default=None, max_length=45)
+
+
+@app.post("/clients/detail")
+def client_detail(data: ClientQuery, user: ScopedUser):
+    """One client's drill-down. POST keeps MAC and IP addresses out of URLs and logs."""
+    return client_identity.detail(user, data.site, data.mac, data.ip)
 
 
 @app.post("/syslog/snmp")

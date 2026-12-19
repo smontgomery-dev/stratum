@@ -6,6 +6,9 @@
 // One row per MAC: a station that a controller reports is listed as wireless, even though
 // its MAC is also learned on the AP's switch port. A wired MAC seen on several ports keeps
 // the most direct sighting (monitor.explain ranks them).
+// DHCP and DNS servers (GET /clients/identities, client_identity.py) fill in missing IP
+// addresses and names, add a likely device type, and list leased clients no managed switch
+// or AP reports. Clicking a client opens its drill-down (clientdetail.js).
 // The search term stays in the page: MACs and hostnames never go into the URL.
 const siteClients = (() => {
   const esc = escapeText;
@@ -31,6 +34,9 @@ const siteClients = (() => {
   // Connection status: an Ethernet cable for wired clients, Wi-Fi arcs for wireless ones.
   // The arcs fill with the reported signal; without a reading all three are lit.
   function badge(r) {
+    if (r.kind==='dhcp') return `<span class="conn dhcp" title="${esc('Reported only by the DHCP server. It may sit behind an unmanaged switch, a phone or another network.')}">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/></svg><span>DHCP</span></span>`;
     if (r.kind==='wired') return `<span class="conn wired" title="${esc('Wired · '+r.why.label+'. '+r.why.reason)}">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
         <path d="M7 3h10v7l-2 2H9l-2-2z"/><path d="M9.5 3v3M12 3v3M14.5 3v3"/><path d="M12 12v4c0 3-2 5-5 5H4"/></svg><span>Wired</span></span>`;
@@ -51,11 +57,13 @@ const siteClients = (() => {
     const readWired = mayReadWired() && switches().length>0;
     const request = loading = Promise.allSettled([
       controllers().length ? api('wireless/clients?site='+site) : Promise.resolve({clients:[],total:0,controllers:[]}),
-      readWired ? api('wired?site='+site) : Promise.resolve({})]);
-    const [wireless,wired] = await request;
+      readWired ? api('wired?site='+site) : Promise.resolve({}),
+      api('clients/identities?site='+site)]);
+    const [wireless,wired,known] = await request;
     if (loading!==request) return;
     loading = null;
     data = combine(wireless.status==='fulfilled' ? wireless.value : null, wired.status==='fulfilled' ? wired.value : null,readWired);
+    enrich(data,known.status==='fulfilled' ? known.value : null);
     if (wireless.status==='rejected' || wired.status==='rejected') key = '';
     if (page==='site-clients') draw();
   }
@@ -104,6 +112,42 @@ const siteClients = (() => {
       controllers:(wireless?.controllers || []),total:wireless?.total ?? 0,shown:wireless?.clients?.length ?? 0};
   }
 
+  // Add what the site's DHCP and DNS servers know. A row keeps what its switch or controller
+  // reported; DHCP only fills gaps. Matched by MAC, or by IP for viewers (shortened MACs).
+  function enrich(result,known) {
+    result.dhcp = known;
+    if (!known) return;
+    const byMac = new Map(), byIp = new Map();
+    for (const i of known.identities || []) {
+      if (i.mac && !i.mac.startsWith('••')) byMac.set(i.site+'|'+flat(i.mac),i);
+      if (i.ip && i.active) byIp.set(i.site+'|'+i.ip,i);
+    }
+    const used = new Set();
+    for (const r of result.rows) {
+      const site = r.site || $('site').value;
+      const i = (r.mac && !String(r.mac).startsWith('••') && byMac.get(site+'|'+flat(r.mac))) || (r.ip && byIp.get(site+'|'+r.ip));
+      if (!i) continue;
+      used.add(i);
+      if (!r.ip && i.ip) { r.ip = i.ip; r.ipFrom = 'DHCP' }
+      if (!r.name && (i.hostname || i.dns)) { r.name = i.hostname || i.dns; r.nameFrom = 'DHCP' }
+      Object.assign(r,{dns:i.dns,os:i.os,category:i.category,confidence:i.confidence});
+      r.search += ' '+[i.hostname,i.dns,i.ip,i.os,i.category].filter(Boolean).join(' ').toLowerCase();
+    }
+    // Leased clients that no managed switch or AP reports. Only when every source could be
+    // read, so a client is never shown as DHCP-only just because a report was missing.
+    const complete = (!result.switches || (result.readWired && result.wired && !result.missing.length)) && (result.wireless || !controllers().length);
+    if (!complete) return;
+    const seen = new Set(result.rows.map(r=>flat(r.mac)).filter(Boolean));
+    for (const i of known.identities || []) {
+      if (used.has(i) || !i.active || (i.mac && seen.has(flat(i.mac)))) continue;
+      if ($('site').value && i.site!==$('site').value) continue;
+      result.rows.push({kind:'dhcp',name:i.hostname || i.dns,ip:i.ip,mac:i.mac,site:i.site,stamp:i.last_seen,dns:i.dns,
+        os:i.os,category:i.category,confidence:i.confidence,where:'Not on a managed switch or access point',
+        detail:'DHCP lease'+(i.state ? ' · '+i.state : ''),
+        search:[i.hostname,i.dns,i.ip,i.mac,flat(i.mac),i.os,i.category,i.site,'dhcp lease'].filter(Boolean).join(' ').toLowerCase()});
+    }
+  }
+
   function filtered() {
     const q = state.q.trim().toLowerCase();
     const rows = (data?.rows || []).filter(r=>(!state.kind || (state.kind==='noip' ? !r.ip : r.kind===state.kind)) &&
@@ -141,13 +185,16 @@ const siteClients = (() => {
     }
     if (data.total>data.shown) out.push(`Wireless list shows the first ${formatCount(data.shown)} of ${formatCount(data.total)}.`);
     if (!admin && !preview() && data.wireless) out.push('MAC addresses are shortened for viewers.');
-    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables and from the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway, so send the firewall log to fill these in.');
+    const servers = data.dhcp?.servers || 0;
+    if (servers) out.push(`IP addresses, names and device types also come from ${servers} DHCP or DNS ${servers===1?'server':'servers'}.`);
+    if (data.rows.some(r=>r.kind==='wired' && !r.ip)) out.push('Wired IP addresses come from the switch ARP tables, '+(servers ? 'the DHCP server' : 'your DHCP server once added (DHCP and DNS servers above)')+' and the firewall DHCP log (Security → Firewall logs). A switch that does not route knows only its gateway.');
     return out.join(' ');
   }
   function draw() {
     const root = view();
     if (!scoped().length) {
-      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','Clients appear after switches or wireless controllers are enrolled and polled.')}</div>`;
+      root.innerHTML = `<div class="panel">${empty('ports','No devices in this view','Clients appear after switches or wireless controllers are enrolled and polled.',
+        admin && !preview() ? `<button id="sclient-dhcp">${icon('configure')}DHCP and DNS servers</button>` : '')}</div>`;
       return;
     }
     const all = data?.rows || [];
@@ -155,18 +202,19 @@ const siteClients = (() => {
     if (start>=rows.length) start = 0;
     const count = k => all.filter(r=>r.kind===k).length;
     const stats = [['','Clients',all.length],['wired','Wired',count('wired')],['wireless','Wireless',count('wireless')],
-      ['noip','No IP reported',all.filter(r=>!r.ip).length]];
+      ...(count('dhcp') ? [['dhcp','DHCP only',count('dhcp')]] : []),['noip','No IP reported',all.filter(r=>!r.ip).length]];
     const ssids = [...new Set(all.map(r=>r.ssid).filter(Boolean))].sort(collator.compare);
     if (state.ssid && data && !ssids.includes(state.ssid)) state.ssid = '';
     const site = $('site').value;
     const showSite = !site;
     const html = `<section class="panel wclients site-clients">
-      <div class="panel-title"><h2>${objectIcon('clients')} ${esc(site ? 'Clients at '+site : 'Clients at every site')}</h2></div>
+      <div class="panel-title"><h2>${objectIcon('clients')} ${esc(site ? 'Clients at '+site : 'Clients at every site')}</h2>
+        ${admin && !preview() ? `<button id="sclient-dhcp" title="Windows DHCP and DNS servers that report leases and names">${icon('configure')}DHCP and DNS servers</button>` : ''}</div>
       <div class="wclient-stats">${stats.map(([k,label,n])=>`<button class="metric" data-skind="${k}" aria-pressed="${!!k && state.kind===k}"><span>${esc(label)}</span><strong>${formatCount(data ? n : null)}</strong></button>`).join('')}</div>
       <div class="wclient-tools">
         <div class="field filter">${icon('search')}<input id="sclient-search" type="search" maxlength="120" autocomplete="off"
-          aria-label="Search clients" placeholder="Name, IP${admin||preview()?', MAC':''}, switch, port, AP or SSID"></div>
-        <select id="sclient-kind" aria-label="Wired or wireless">${[['','Wired and wireless'],['wired','Wired only'],['wireless','Wireless only'],['noip','No IP reported']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
+          aria-label="Search clients" placeholder="Name, IP${admin||preview()?', MAC':''}, device type, switch, port, AP or SSID"></div>
+        <select id="sclient-kind" aria-label="Wired or wireless">${[['','Wired and wireless'],['wired','Wired only'],['wireless','Wireless only'],['dhcp','DHCP only'],['noip','No IP reported']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
         ${ssids.length ? `<select id="sclient-ssid" aria-label="Filter by SSID">${option('','All SSIDs',state.ssid)}${ssids.map(s=>option(s,s,state.ssid)).join('')}</select>` : ''}
         <select id="sclient-sort" aria-label="Sort clients">${[['name','Sort by name'],['ip','Sort by IP address'],['mac','Sort by MAC address'],['where','Sort by connection'],['signal','Weakest signal first']].map(([k,v])=>option(k,v,state.sort)).join('')}</select>
       </div>
@@ -188,14 +236,16 @@ const siteClients = (() => {
     const open = r => r.kind==='wired'
       ? `data-device="${esc(r.device)}" ${r.port==null?'':`data-interface="${esc(r.port)}"`}`
       : r.station ? `data-station="${esc(r.station)}" data-controller="${esc(r.controller)}"` : '';
-    const where = r => (r.kind==='wired'
+    const where = r => r.kind==='dhcp' ? `<span>${esc(r.where)}</span><small>${esc(r.detail || null)}</small>` : (r.kind==='wired'
       ? `<button class="ap-link" ${open(r)}><span>${esc(r.where)}</span></button>`
       : r.ap ? `<button class="ap-link" data-ap="${esc(r.ap)}" data-controller="${esc(r.controller)}"><span>${esc(r.where)}</span></button>` : `<span>${esc(r.where)}</span>`)+
       `<small>${esc(r.detail || null)}</small>`;
-    const name = r => open(r) ? `<button class="ap-link client-open" ${open(r)}><span>${esc(r.name || 'No name reported')}</span>${icon('right')}</button>` : esc(r.name || 'No name reported');
-    const mac = r => open(r) && r.mac ? `<button class="ap-link mono" ${open(r)}>${esc(r.mac)}</button>` : `<span class="mono">${esc(r.mac || null)}</span>`;
+    // The client opens its drill-down; "Connected to" still opens the switch port or AP.
+    const kind = r => r.os ? `<small class="client-kind" title="${esc('Likely '+r.os+(r.confidence ? ' ('+r.confidence+'% sure)' : ''))}">${esc(r.os)}</small>` : '';
+    const name = r => `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${icon('right')}</button>${kind(r)}`;
+    const mac = r => r.mac ? `<button class="ap-link mono" data-drill="${start+batch.indexOf(r)}">${esc(r.mac)}</button>` : `<span class="mono">${esc(null)}</span>`;
     const body = !data ? '' : batch.length ? table(['Connection','Client','IP address','MAC address','Connected to',...(showSite?['Site']:[]),'Last poll'],batch.map(r=>[
-      badge(r),name(r),`<span class="mono">${esc(r.ip || null)}</span>`,mac(r),
+      badge(r),name(r),`<span class="mono" ${r.ipFrom ? 'title="From the DHCP server"' : ''}>${esc(r.ip || null)}</span>`,mac(r),
       `<span class="client-where">${where(r)}</span>`,...(showSite?[esc(r.site)]:[]),`<time title="${date(r.stamp)}">${date(r.stamp)}</time>`
     ])) : empty('search',all.length ? 'No matching clients' : 'No clients reported',
       all.length ? 'Try a different search or filter.' : 'Clients appear once a switch reports its MAC table or a controller reports its stations. The note above says which devices have not reported yet.');
@@ -219,6 +269,15 @@ const siteClients = (() => {
     if (field) { state[field] = e.target.value; start = 0; draw() }
   });
   view().addEventListener('click',e=>{
+    if (e.target.closest('#sclient-dhcp')) { clientDetail.manage(); return }
+    // A client's name, its MAC or anywhere else on its row opens the drill-down.
+    const row = !e.target.closest('button,a,input,select,label') && !getSelection().toString() ? e.target.closest('.wclient-list tbody tr') : null;
+    const drill = (e.target.closest('[data-drill]') || row?.querySelector('[data-drill]'))?.dataset.drill;
+    if (drill!==undefined) {
+      const r = filtered()[Number(drill)];
+      if (r) clientDetail.open(r);
+      return;
+    }
     const step = e.target.closest('[data-spage]')?.dataset.spage;
     if (step) { start = Math.max(0,start+Number(step)*size); draw(); view().querySelector('.wclient-list').scrollIntoView({block:'nearest'}) }
     const k = e.target.closest('[data-skind]')?.dataset.skind;
@@ -228,5 +287,10 @@ const siteClients = (() => {
       draw();
     }
   });
-  return {page:show,preset};
+  // Read again, for example after a DHCP server is added or removed.
+  function refresh() {
+    key = '';
+    if (page==='site-clients') load();
+  }
+  return {page:show,preset,refresh};
 })();

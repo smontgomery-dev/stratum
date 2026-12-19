@@ -326,6 +326,44 @@ window.demoTerminal=function(term,d) {
         return [d.id,{stamp:d.latest.stamp,entries,secure}];
       }));
     }
+    // DHCP and DNS server data for Clients and its drill-down (client_identity.py).
+    if (route==='clients/identities') {
+      const params=new URLSearchParams(query);
+      const wired=window.previewData('wired?site='+(params.get('site')||''),tenant);
+      const rows=window.previewData('inventory',tenant).devices;
+      const kinds={Workstation:['Windows 10 or 11','computer',90,'MSFT 5.0'],'IP phone':['Cisco IP phone','phone-voip',95,'Cisco Systems, Inc. IP Phone CP-8845'],
+        Printer:['HP printer','printer',85,'Hewlett-Packard JetDirect'],'Access point':['Cisco access point','network',90,'Cisco AP c9120']};
+      const identities=[];
+      const all=Object.entries(wired).flatMap(([id,report])=>report.entries.map(e=>[rows.find(x=>x.id===id),e])).sort((a,b)=>!a[1].name-!b[1].name);
+      {
+        for (const [d,e] of all) {
+          const kind=kinds[String(e.name||'').split('-')[0]];
+          if ((!e.ip && !kind) || identities.some(i=>i.mac===e.mac)) continue;
+          identities.push({site:d.site,mac:e.mac,ip:e.ip||'198.51.100.'+(150+identities.length%90),hostname:e.name ? e.name.toLowerCase() : null,
+            dns:e.name ? e.name.toLowerCase()+'.corp.example' : null,os:kind?.[0]||null,category:kind?.[1]||null,confidence:kind?.[2]||0,
+            state:'Active',expires:end+86400,source:'demo',last_seen:end-60,active:true,randomized:false});
+        }
+      }
+      const site=params.get('site')||rows[0]?.site||'';
+      [['LAPTOP-9QX2M1','Windows 10 or 11','computer',90],['iPhone','iOS or iPadOS','phone',75],['Chromecast','Google Chromecast','media',70]].forEach(([h,os,cat,conf],i)=>
+        identities.push({site,mac:'00:1b:63:84:45:e'+i,ip:'198.51.100.'+(240+i),hostname:h,dns:null,os,category:cat,confidence:conf,state:'Active',expires:end+86400,source:'demo',last_seen:end-120,active:true,randomized:false}));
+      return {identities,servers:1};
+    }
+    if (route==='clients/detail') {
+      const ask=JSON.parse(decodeURIComponent(new URLSearchParams(query).get('q')||'{}'));
+      const known=window.previewData('clients/identities?site='+encodeURIComponent(ask.site||''),tenant).identities
+        .find(i=>(ask.mac && i.mac===ask.mac) || (ask.ip && i.ip===ask.ip));
+      const ip=ask.ip||known?.ip||null;
+      return {site:ask.site,mac:ask.mac||null,ip,randomized:false,dns:known?.dns ? [known.dns] : [],
+        identity:known ? {...known,vendor_class:known.os?.startsWith('Windows') ? 'MSFT 5.0' : null,prl:known.os?.startsWith('Windows') ? '1,3,6,15,31,33,43,44,46,47,119,121,249,252' : null,
+          scope:'198.51.100.0',server:'dc01',first_seen:end-86400*12,category_label:null,
+          evidence:known.os ? ['DHCP vendor class “MSFT 5.0” → Windows','DHCP options requested (1,3,6,15,31,33,43,44,46,47,119,121,249,252) match Windows 10 or 11'].slice(0,known.os.startsWith('Windows')?2:0) : []} : null,
+        firewall_leases:[],suspicious:[],lookups:ip ? [{name:'outlook.office365.com',qtype:'A',blocked:0,hits:412},{name:'teams.microsoft.com',qtype:'A',blocked:0,hits:208},{name:'ads.example.net',qtype:'A',blocked:1,hits:9}] : [],
+        traffic:{hours:24,totals:ip ? [{action:'allow',hits:1840,bytes:734003200,destinations:38},{action:'block',hits:12,bytes:0,destinations:2}] : [],
+          destinations:ip ? [{address:'52.112.0.10',port:443,proto:'tcp',action:'allow',hits:620,bytes:412000000,name:'Microsoft Teams'},
+            {address:'40.97.0.5',port:443,proto:'tcp',action:'allow',hits:310,bytes:96000000,name:'Microsoft 365'},
+            {address:'203.0.113.66',port:25,proto:'tcp',action:'block',hits:12,bytes:0,name:null}] : []},generated:end};
+    }
     // Simulated findings for the Recommendations page (rules from recommendations.py).
     if (route==='recommendations') {
       const params=new URLSearchParams(query);

@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.62 · 2026-12-19 · `f0fafeab1453`
+
+### Features and improvements
+
+- Click any client on Network › Clients to open its drill-down: where it is connected, its addresses and names, what kind of device it likely is and why, suspicious-client findings, and its firewall traffic and DNS lookups for the last 24 hours.
+- Add your Windows DHCP and DNS servers under Network › Clients › DHCP and DNS servers. A small read-only agent reports leases and DNS names over HTTPS or through the site connector, so Clients shows IP addresses, host names and likely device types, and lists clients only the DHCP server knows.
+
 ## 2026.12.19.61 · 2026-12-19 · `ba005cbb3710`
 
 ### Features and improvements
