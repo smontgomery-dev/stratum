@@ -9,6 +9,8 @@ x-common: &common
   DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
   # Address remote sites dial on TCP 443. The hub issues its own certificates for it.
   CONNECTOR_HOST: ${CONNECTOR_HOST:-}
+  # Other names or addresses of the same hub, comma-separated (for example the LAN IP).
+  CONNECTOR_ALIASES: ${CONNECTOR_ALIASES:-}
   # 1 when sites reach Stratum through Cloudflare Tunnel at CONNECTOR_HOST.
   CONNECTOR_TUNNEL: ${CONNECTOR_TUNNEL:-0}
   # Structured logs (events.py): json or text, and the level. Warnings, errors and
@@ -41,7 +43,9 @@ services:
       <<: *common
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
-      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
+      STRATUM_THREAT_INTEL: ${STRATUM_THREAT_INTEL:-1}
+      STRATUM_NVD_API_KEY: ${STRATUM_NVD_API_KEY:-}
       STRATUM_CONSOLE_ORIGIN: ${STRATUM_CONSOLE_ORIGIN:-}
       STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
       # https://stratum.example.net when published. Secure cookies, HSTS, origin checks.
@@ -89,7 +93,9 @@ services:
       STRATUM_POLL_CONCURRENCY: ${STRATUM_POLL_CONCURRENCY:-4}
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
       STRATUM_ALERT_ROUTES: ${STRATUM_ALERT_ROUTES:-}
-      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
+      STRATUM_THREAT_INTEL: ${STRATUM_THREAT_INTEL:-1}
+      STRATUM_NVD_API_KEY: ${STRATUM_NVD_API_KEY:-}
       DEVICE_CA: ${DEVICE_CA:-}
     volumes: ["data:/state", "./trust:/trust:ro"]
     depends_on:
@@ -106,7 +112,7 @@ services:
       CONNECTOR_TLS: /hub-tls
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
-      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
     # Direct site connections (no tunnel). With the tunnel, sites use the API instead.
     ports: ["${CONNECTOR_BIND:-0.0.0.0}:443:8443"]
     volumes: ["data:/state", "./connector-secrets/hub:/hub-tls:ro"]

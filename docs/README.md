@@ -9,8 +9,9 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [updates.md](updates.md) — in-app updates and rollback from Settings.
 - [cloudflare-tunnel.md](cloudflare-tunnel.md) — publishing through Cloudflare Tunnel.
 - [security.md](security.md) — security model and internet exposure review.
-- [sso.md](sso.md) — Duo SAML and Microsoft Entra ID sign-in.
+- [sso.md](sso.md) — Single sign-on: Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 / OpenID Connect provider.
 - [administration.md](administration.md) — organizations, sites, accounts and device onboarding.
+- [read-api.md](read-api.md) — read-only API tokens, `/api/v1/summary`, status webhooks and reaching Stratum from the LAN (schema: [api-v1.openapi.json](api-v1.openapi.json), checked by test_read_api).
 
 ## Site connectors
 - [connectors.md](connectors.md) — outbound site connectors, pairing and redundancy.
@@ -21,6 +22,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [compatibility-matrix.md](compatibility-matrix.md) — tested OS releases and what still needs a lab.
 - [aruba.md](aruba.md) — HPE Aruba AOS-CX and AOS-S.
 - [unifi.md](unifi.md) — Ubiquiti UniFi consoles.
+- [switch-face.md](switch-face.md) — how the switch face is drawn per model, and how to add a model.
 - [discovery.md](discovery.md) — passive discovery, switch settings and scans.
 
 ## Monitoring
@@ -28,6 +30,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).
+- [local-ai.md](local-ai.md) — one shared private AI server (Ollama, OpenAI-compatible, Open WebUI) with per-site opt-in, incident and capacity briefs.
 
 ## Changes and wizards
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.
@@ -35,7 +38,11 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [routing.md](routing.md) — routing views and switch access.
 - [vpc.md](vpc.md) — guided Nexus vPC setup.
 - [acls.md](acls.md) — vendor-neutral access lists.
-- [port-security.md](port-security.md) — port security and interface descriptions.
+- [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.
+- [cves.md](cves.md) — CVEs matched to switch releases (NVD, CISA KEV, EPSS) with patching plans.
+- [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
+- [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.
+- [scheduled-tasks.md](scheduled-tasks.md) — scheduled restarts at site local time, and Catalyst 9000 software updates staged ahead of the window.
 
 ## Agents
 - [agents/NEXT.md](agents/NEXT.md) — current state and ordered work queue.

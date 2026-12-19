@@ -1,6 +1,6 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-18 by Codex.
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (connector overhaul: certificate rotation, Stratum-named releases, firewall syslog).
 
 ## Where the code is
 
@@ -8,6 +8,21 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
 | `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Fresh Ubuntu uses the [README one-liner](../../README.md#install-with-one-command) with a read-only GitHub token. Keep codex/one-command available until the documented branch changes. The stratum-linux package remains available. |
+| `claude/site-vlans` | see `git log -1` | Open PR into `codex/one-command`. **Network → VLANs**: VLANs at a site with subnets and clients. Browser-only (`vlans.js`), no API or migration. |
+| `claude/clients-hub` | see `git log -1` | Open PR into `codex/one-command`. Clients is the single client list with cable/Wi-Fi icons; Wired clients and Wireless › Clients removed. Builds on merged `claude/site-clients`: **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
+| `claude/m365-sign-in-setup` | see `git log -1` | Open PR into `codex/one-command`. Settings › Authentication is a list of sign-in methods with a guided setup (Microsoft 365 enterprise app SAML or app registration, Duo, Okta, Google, any SAML 2.0 / OpenID Connect). Settings API body is now `{connections, local}`. See the top CHANGELOG-AGENTS entry. |
+| `claude/connector-overhaul` | see `git log -1` | PR into `codex/one-command`. Connector certificate rotation (7 days, two-step, revert), hub certificate 90 days with hot renewal, launcher API 2, releases named by Stratum version, tunnel record splitting and Cloudflare diagnostics, `CONNECTOR_PROXY`, hub-pushed site settings, **Monitor → Firewall** from firewall syslog. Migrations 054 and 055. See the top CHANGELOG-AGENTS entry, [connectors.md](../connectors.md#certificate-rotation) and [firewall.md](../firewall.md). |
+| `claude/cve-exposure` | see `git log -1` | **Security → CVEs** (threat_intel.py, cves.js, migration 052): releases matched to NVD, CISA KEV and EPSS with patching plans. See [cves.md](../cves.md) and the top CHANGELOG-AGENTS entry. |
+| `claude/suspicious-clients` | see `git log -1` | **Security → Suspicious clients** (suspicious.py, suspicious.js, migration 056): replugs, many MACs, spoofed MACs and IPs, security violations, with an AI review. See [suspicious-clients.md](../suspicious-clients.md). |
+| `claude/scheduled-reboot` | see `git log -1` | **Schedule** on device pages: restarts at site local time (IOS XE, NX-OS, EOS, AOS-CX, Junos) and Catalyst 9000 software updates (stage ahead, activate with auto-abort, commit). Clock and NTP checked first. Operations › Scheduled tasks; Settings › Device writes switches. Migration 050. See the top CHANGELOG-AGENTS entry and [scheduled-tasks.md](../scheduled-tasks.md). |
+| `claude/save-startup-connector` | see `git log -1` | **Save to startup** on switch device pages, central and connector sites (config_save.py, `drivers.save_startup`, migrations 047 and 049). Turned on in Settings › Device writes. See the top CHANGELOG-AGENTS entry and [save-config.md](../save-config.md). |
+| `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
+| `claude/port-security-macs` | see `git log -1` | Open PR into `codex/one-command`. Port panel **Add MAC** / **Remove** (ChangeGuard intent `port_security`; lines to paste outside C9300 17.12 / N9K 10.3) and IOS XE 26.1/26.2 table reads (MAC, neighbors, secure MACs). See the top CHANGELOG-AGENTS entry. |
+
+| `claude/real-switch-faces` | see `git log -1` | Open PR into `codex/one-command`. Switch faces drawn after the real model (`switch_models.js` from the NetBox device-type library, `panels` in visuals.js); see [switch-face.md](../switch-face.md). |
+| `claude/windows-tunnel` | see `git log -1` | Windows app (MSI 0.5.0) pairs and runs through Cloudflare Tunnel with an `https://` setup code; MSI offered in tunnel mode. PR into `codex/one-command`. |
+| `claude/connector-public-hub` | see `git log -1` | Hub aliases (public name plus LAN IP), setup code per name, bare code hidden. Merged into `codex/one-command`. |
+| `claude/connector-setup-updates` | merged (PR #5) | **Merged into `codex/one-command`.** Connector setup readiness, hub heartbeat, console-added management networks (`/state/management-networks`), `stratumctl setup`, `set-networks`, `updates on` with a stored read-only token, and upgrade prompting for it. Sam's lab server needs this merged, then `upgrade` and `setup`. See the top CHANGELOG-AGENTS entry. |
 | `claude/deploy-verify` | `64cf9e5` | Based on `codex/redundant-ha`; end-to-end deployment check and first-upgrade fixes (stratumctl, install.sh, system_backup.py). Included in codex/one-command. |
 | `codex/redundant-ha` | see PR checks | PR #3, based on PR #2. Routed A/B and a small independent witness C are the default. |
 | `codex/production-polish` | see `git log -1` | Restore preflight, PostgreSQL writer selection, HA lease guard and Docker rollback labs. Based on `4e13ea4` in PR #1. |
@@ -15,7 +30,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Included in `claude/agent-handoff-tidy`. |
 | `main` | `abff8ed` (2026-12-15) | Behind everything above. Merges and tags need Sam's approval. |
 
-- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 045.** Re-check with `handoff.py` before claiming.
+- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 058** (057 `lan_ai`, `ai_reports.task`, `ai_reports.lan_revision` on `codex/local-ai`; 056 `ai_reports.kind`, `suspicious_expected` on `claude/suspicious-clients`; 054 and 055 claimed by the connector overhaul; 050 `sites.timezone`, `device_clocks`, `reboot_schedules`, `firmware_images`, `firmware_jobs` on `claude/scheduled-reboot`; 052 `threat_intel` on `claude/cve-exposure`; 053 `api_tokens`, `api_webhooks`, `api_webhook_events` on `claude/read-api`; 045 `console_access`, 046 `console_relays` on `claude/console-over-connector`, 047 `config_saves` on `claude/save-startup-config`, 048 `devices.ssh_key` on `claude/routing-iosxe-26`, 049 `write_settings` on `claude/save-startup-connector`). Re-check with `handoff.py` before claiming.
 - [PR #2](https://github.com/smontgomery-dev/stratum/pull/2) on 56c8b9c passed SQLite (646/15), all three image checks, both Docker rollback labs, failover and the 3,000-device fleet. Three PostgreSQL partition fixtures assumed TCP on Linux. See the latest PR checks for the Unix socket fix.
 
 ## Start
@@ -31,6 +46,36 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Connector overhaul — `claude/connector-overhaul` (migrations **054**, **055**). Open: rebuild the Windows MSI from this branch (workflow_dispatch on `windows-connector.yml`) and replace `Stratum-Site-Connector-x64.msi` (update its SHA in docs/windows-connector.md and tests) so Windows sites get launcher API 2 and lose the routing box; until then MSI 0.5.0 rotates through API 1 updates. Run the rotation once through Sam's real Cloudflare tunnel and check Monitor → Firewall with his firewall. CA rollover (CA lasts to ~2036) is not implemented.
+
+Read-only API — `claude/read-api` (migration **053**): Settings › API access tokens, `/api/v1/summary` and friends, signed status webhooks; see [read-api.md](../read-api.md). Open: Colony to switch its bridge to a token and `/api/v1/summary`; decide whether organization administrators should manage their own tokens.
+
+CVEs — `claude/cve-exposure` (migration **052**). Open: first live refresh on Sam's server (outbound HTTPS to services.nvd.nist.gov, www.cisa.gov, api.first.org must be allowed; otherwise set the mirror URLs), Helm values for the env vars, optional Cisco openVuln source for exact fixed releases, and handing plan waves to the scheduled firmware update.
+
+Suspicious clients — `claude/suspicious-clients` (migration **056**). Open: check on Sam's C9200 that MAC tables and syslog `client_security` messages arrive; add firewall DHCP/DNS syslog signals once the connector overhaul lands; tune thresholds with real data.
+
+Device uptime — `claude/device-uptime` (merged into `codex/one-command`): `uptime_seconds` in every poll result and the `poll.restarted` event (1404). See the top CHANGELOG-AGENTS entry. Open: OS10 and AOS-S report null until a source is verified on a lab switch.
+
+Port security MACs — `claude/port-security-macs` (open PR). After merge and upgrade, Sam's C9200 on 26.2 should show its MAC table and secure MACs on the next poll. ChangeGuard is not qualified on C9200 or 26.x, so MAC changes there are lines to paste; qualifying it needs a lab switch (archive rollback timer and `configure confirm`).
+
+Site-wide VLAN — `claude/site-vlan-wizard`: Catalyst IOS XE now reports trunks (switchport mode from RESTCONF native config) and the wizard gives paste-ready lines on switches ChangeGuard does not drive. Open: confirm on Sam's C9200 26.2 after the connector updates; qualify ChangeGuard on C9200/26.x.
+
+Site clients — `claude/site-clients` adds **Network → Clients** (docs/administration.md#clients-at-a-site). Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
+
+Site VLANs — `claude/site-vlans` adds **Network → VLANs** (docs/administration.md#vlans-at-a-site): VLANs at a site with gateway subnets from routing snapshots and /24s from client IPs. Browser-only (`vlans.js`). Open: check on Sam's lab; a controller-reported client VLAN (C9800 / UniFi) would remove the "VLAN not reported" group.
+
+Routing — `claude/routing-iosxe-26` (migration **048** `devices.ssh_key`): routing is on by default, IOS XE 26.1/26.2 supported, SSH host keys are trusted on the Routing page and sent to connectors. Open: check on Sam's C9200. The Windows app's routing checkbox is removed on `claude/connector-overhaul` (needs the MSI rebuild).
+
+Site clients — **Network → Clients** (merged, PR #13) is now the only client list: `claude/clients-hub` removes the Wired clients page, the Wireless › Clients tab and `clients.js` (old `#/wired` and `#/clients` links open Clients filtered). See docs/administration.md#clients-at-a-site. Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
+
+In-app console — `claude/console-in-app` claims migration **045** (`console_access`). The device page Terminal sets up SSH access (confirmed host key, monitoring or separate login) without grant files. Connector sites: `claude/console-over-connector` (046 `console_relays`) relays the terminal through the site connector. Open: HA multi-node API relay.
+
+Self-signed switch certificates — `claude/switch-cert-pin` pins a switch's HTTPS certificate by SHA-256 fingerprint (device page **Trust this certificate**, or Test connection). Sam's Catalyst `mtx-coreswitch-01` needs it merged into `codex/one-command`, an upgrade, then one click. Design and limits: [administration.md](../administration.md#switches-with-a-self-signed-certificate) and the top CHANGELOG-AGENTS entry. Open: a browser check of both trust screens.
+
+Save to startup — Works centrally and through site connectors, switched on in Settings › Device writes. Still open: the save on real hardware for each platform (docs/save-config.md table) and a verified API save for OS10, SONiC and ArubaOS 8, which show the CLI command for now. New device writes add a `write_settings` row and a checkbox on that tab.
+
+In-app updates — The Updates tab and updater changed on `claude/simple-updates-tab` (see its CHANGELOG-AGENTS entry). Still unverified: the Alpine updater image, PostgreSQL backups through the updater, and a real GitHub token. `tests/browser.cjs` stops at the Sites connector step before Settings on `codex/one-command`; fix that first so the Settings section runs in the full suite.
+
 Connector downloads — **Sites → Download connector** ships the 0.4.0 MSI from [build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) and builds the ZIP from the running release. For a Windows runtime update, rebuild with `windows-connector.yml`, verify both jobs and artifact digest, then replace the root MSI and update its SHA-256 in `test_connectors.py` and `docs/windows-connector.md`. Keep the ZIP guide list and `.dockerignore` in sync. Code signing remains open.
 
 Installer handoff — [ad473a1 passed all 14 jobs](https://github.com/smontgomery-dev/stratum/actions/runs/50411813790). For PR #4, tests/ubuntu_lab.sh now installs the parent, upgrades to the tip and checks opt-in external access before and after reboot, then loopback restoration. Use the [upgrade command](../install.md#update-an-installed-lab-and-allow-remote-access). Keep the README and install guide commands in sync.
@@ -45,7 +90,7 @@ Installer handoff — [ad473a1 passed all 14 jobs](https://github.com/smontgomer
    Both Docker labs restored the original image, schema, row and key after a failed migration health check. Still needed on staging: off-host restore, scheduled retention and a two-host upgrade. Unify console and CLI backup locations.
 7. **Platform alert route.** Cluster events 1900–1905 reach the System log and log forwarding only. Add an email/Teams route if operators need failover paging.
 8. **Audit cursor.** `/audit?before=` pages by second and can skip same-second rows; switch to an id cursor.
-9. **External validation (needs Sam's lab, never production):** Duo SAML and Entra ID on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.
+9. **External validation (needs Sam's lab, never production):** Microsoft 365 enterprise application (SAML), Duo SAML and Entra ID OpenID Connect on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.
 10. **After the lab:** gate UniFi `acl-rules` (10.0+) and `firewall/policies` (10.1+) on `UniFi.unifi_version()`; `syslog` and `issue` alert rule kinds; Helm/k8s read-only root filesystem; AI review against Sam's Ollama + Open WebUI server.
 
 ## Checks before handing off
@@ -66,7 +111,7 @@ Deployment milestones also need `docker compose config`, `helm lint chart`, `tes
 
 ## Files that need coordination
 
-`ha.py`, `cluster.py`, `db.py` fence, `poll.py` `main()` task list, `api.py` (inventory, audit, wired, system routes), `device_pages.py`, `settings.js` tab list, `events.py` catalog with docs/logging.md, `stratumctl`, `install.sh`, `updater.py`, `system_backup.py`, Dockerfile `COPY` lists (test_deploy checks imports), `compose*.yaml`, migrations 043–044.
+`siteclients.js` reads `monitor.valid`, `monitor.explain` and `monitor.matches` (keep those exports), `ha.py`, `cluster.py`, `db.py` fence, `poll.py` `main()` task list, `api.py` (inventory, audit, wired, system routes), `device_pages.py`, `settings.js` tab list, `events.py` catalog with docs/logging.md, `stratumctl`, `install.sh`, `updater.py`, `system_backup.py`, Dockerfile `COPY` lists (test_deploy checks imports), `compose*.yaml`, migrations 043–044.
 
 ## Decisions to keep
 

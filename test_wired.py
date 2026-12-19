@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 import httpx
 import pytest
@@ -144,7 +145,12 @@ def test_wired(client, monkeypatch):
     del port["statistics"]
     client.post(f"/devices/{uid}/refresh")
     assert asyncio.run(poll.once(driver))
-    assert client.get("/wired").json() == {}
+    # The (empty) secure table still reads, but no MAC table means no client entries.
+    assert client.get("/wired").json()[uid]["entries"] == []
+    assert (
+        client.get("/inventory").json()["devices"][0]["latest"].get("learned_count")
+        is None
+    )
     assert (
         client.get("/inventory").json()["devices"][0]["latest"]["ports"][0]["rx_bps"]
         is None
@@ -320,4 +326,38 @@ def test_port_security(client):
     assert asyncio.run(poll.once(driver))
     latest = client.get("/inventory").json()["devices"][0]["latest"]
     assert not latest["ports"][0]["security_locked"]
-    assert client.get(url).json() == {}
+    # 17.12 publishes psecure-oper, so a 404 is an empty table, not an unread one.
+    assert client.get(url).json()[uid]["secure"] == []
+    assert latest["ports"][0]["secure_count"] == 0
+
+
+def test_catalyst_26_reads_tables_and_empty_secure_table(client):
+    """IOS XE 26.1/26.2 publish the same oper models as 17.18; a 404 psecure read means none."""
+    from drivers import XE_SECURE, XE_TABLES, Catalyst
+
+    for release in ("26.1.1", "26.2", "26.2.1", "17.18.1"):
+        assert re.match(XE_TABLES, release) and re.match(XE_SECURE, release)
+    for release in ("26.3", "17.19", "18.1"):
+        assert not re.match(XE_TABLES, release)
+    assert re.match(XE_TABLES, "17.3.1") and not re.match(XE_SECURE, "17.3.1")
+    data = rest_fixtures()
+    data.pop(Catalyst.SECURE, None)
+
+    asked = []
+
+    def reply(request):
+        key = request.url.path.removeprefix("/restconf/data/")
+        asked.append(key)
+        return (
+            httpx.Response(200, json=data[key]) if key in data else httpx.Response(404)
+        )
+
+    for release, secure in (("26.2.1", []), ("17.3.1", None)):
+        path = "Cisco-IOS-XE-native:native/version"
+        data[path] = {"Cisco-IOS-XE-native:version": release}
+        driver = Catalyst(httpx.MockTransport(reply))
+        result = asyncio.run(driver.collect(device["address"], "lab", "fixture-secret"))
+        assert result["release"] == release and result["_secure"] == secure
+        # The MAC table is read on both, so wired clients fill in on 26.x.
+        assert Catalyst.MAC in asked
+        asked.clear()

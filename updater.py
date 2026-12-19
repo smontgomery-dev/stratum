@@ -25,6 +25,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -54,6 +55,31 @@ KEEP_CHOICES = range(1, 21)
 MIGRATION = re.compile(r"^[0-9]{3}\.sql$")
 # Earlier versions offered for rollback, newest first.
 HISTORY = 25
+# A separate heartbeat file is refreshed this often by a background thread, so
+# the Settings page knows the updater is alive during a long build or backup.
+HEARTBEAT_SECONDS = 5
+# Files whose change means the updater itself must restart on its new version.
+SELF = ("updater.py", "system_backup.py", "Dockerfile.updater")
+# What git says when GitHub refuses a private repository without a token.
+REFUSED = (
+    "could not read username",
+    "could not read password",
+    "authentication failed",
+    "terminal prompts disabled",
+    "invalid username or password",
+    "repository not found",
+    "error: 403",
+    "error: 401",
+    "permission denied (publickey)",
+)
+OFFLINE = (
+    "could not resolve host",
+    "failed to connect",
+    "connection timed out",
+    "operation timed out",
+    "network is unreachable",
+    "connection refused",
+)
 # Runs inside the rolled-back API container so connectors converge on the code
 # central runs now. Versions without automatic connector updates fail the
 # import and the step says so. Fixed text: nothing from a request is added.
@@ -63,14 +89,20 @@ if not connector_release.enabled():
     print(json.dumps({"disabled": True}))
     raise SystemExit
 version = connector_release.version()
+try:  # launcher API 2 connectors run a larger release (2026-12-19 and later)
+    second = connector_release.version(2)
+except TypeError:
+    second = version
 with db.engine.begin() as c:
     count = db.run(
         c,
         "UPDATE site_connectors SET update_requested=:t WHERE revoked IS NULL "
         "AND certificate IS NOT NULL AND runtime_kind IS NOT NULL "
-        "AND (code_version IS NULL OR code_version<>:v)",
+        "AND (code_version IS NULL OR (COALESCE(runtime_api,0)<2 AND code_version<>:v) "
+        "OR (COALESCE(runtime_api,0)>=2 AND code_version<>:w))",
         t=db.now(),
         v=version,
+        w=second,
     ).rowcount
 print(json.dumps({"version": version, "requested": count}))
 """
@@ -87,6 +119,23 @@ def redact(text):
 
 def now():
     return int(time.time())
+
+
+def explain(text, repo, branch):
+    """Turn a git failure into one sentence an administrator can act on."""
+    detail = redact(text)
+    lower = detail.lower()
+    if any(k in lower for k in REFUSED):
+        return (
+            "GitHub refused the download. The repository is private and the server has "
+            f"no working read-only token. On the server run: cd {repo} && sudo "
+            "./stratumctl updates on"
+        )
+    if "couldn't find remote ref" in lower or "could not find remote ref" in lower:
+        return f"The update branch {branch} does not exist on GitHub"
+    if any(k in lower for k in OFFLINE):
+        return "Could not reach GitHub. Check the server's internet connection and DNS"
+    return detail
 
 
 def run_command(argv, *, cwd=None, env=None, user=None, timeout=900, check=True):
@@ -170,6 +219,8 @@ class Updater:
         self.backups = self.s.backups or self.s.state / "backups"
         self.status: dict[str, Any] = {
             "branch": self.s.branch,
+            # The install folder, for the server commands the page shows.
+            "folder": str(self.s.repo),
             "commits": [],
             "backups": [],
         }
@@ -261,15 +312,54 @@ class Updater:
         text, _, stamp = subject.partition("\x1f")
         return {"commit": head, "subject": text[:200], "stamp": int(stamp or 0)}
 
+    def beat(self):
+        """Refresh the heartbeat file. Safe to call from another thread."""
+        try:
+            temporary = self.folder / ".heartbeat.tmp"
+            temporary.write_text(str(now()))
+            temporary.chmod(0o644)
+            os.replace(temporary, self.folder / "heartbeat")
+        except OSError:
+            pass
+
+    def start_heartbeat(self):
+        def loop():
+            while True:
+                self.beat()
+                time.sleep(HEARTBEAT_SECONDS)
+
+        threading.Thread(target=loop, name="heartbeat", daemon=True).start()
+
     def check(self):
+        """Fetch the update branch and list what an update would bring.
+
+        A failure clears the offered update and says why in plain words, so
+        the Settings page never offers a version it could not confirm.
+        """
         self.status["current"] = self.current()
         # Earlier versions need no network, so they are listed even if fetch fails.
         self.status["versions"] = self.history(self.status["current"]["commit"])
         remote_url = self.git("remote", "get-url", self.s.remote, check=False)
         self.status["source"] = redact(remote_url) + " · " + self.s.branch
-        self.git("fetch", "--quiet", "--no-tags", self.s.remote, self.s.branch)
-        target = self.git("rev-parse", "FETCH_HEAD")
+        self.status["checking"] = True
+        self.save()
+        try:
+            self.git("fetch", "--quiet", "--no-tags", self.s.remote, self.s.branch)
+            target = self.git("rev-parse", "FETCH_HEAD")
+        except StepFailed as exc:
+            reason = explain(exc, self.s.repo, self.s.branch)
+            self.status.update(
+                checking=False,
+                checked=now(),
+                available=None,
+                commits=[],
+                reason=reason,
+            )
+            self.last_check = time.time()
+            self.save()
+            raise StepFailed(reason) from exc
         head = self.status["current"]["commit"]
+        self.status["checking"] = False
         self.status["checked"] = now()
         self.status["available"] = None
         self.status["commits"] = []
@@ -750,7 +840,9 @@ class Updater:
             if engine == "sqlite":
                 database = self.sqlite_path()
                 if not database or database.name not in files:
-                    raise StepFailed("Backup does not contain the configured SQLite file")
+                    raise StepFailed(
+                        "Backup does not contain the configured SQLite file"
+                    )
             if manifest.get("key_source") and "key" not in files:
                 raise ValueError
             if manifest.get("identity") and "identity.tar" not in files:
@@ -932,6 +1024,7 @@ class Updater:
         services: list[str] = []
         before: dict[str, int] = {}
         changed = False
+        built = False
         try:
 
             def preflight():
@@ -965,13 +1058,20 @@ class Updater:
                 self.git("merge", "--ff-only", "--quiet", target)
                 changed = True
 
+            def build():
+                nonlocal built
+                built = True
+                # The running services keep their images while the new ones
+                # build, so monitoring only pauses for the restart below.
+                self.build_images()
+
             self.step("Check the update", preflight)
+            self.step("Download the new version", code)
+            self.step("Build the new version", build)
             self.step("Stop services", lambda: self.stop(services))
             self.step("Back up database and key", save_backup)
-            self.step("Download the new version", code)
-            self.step("Build", lambda: self.compose("build", *services) and None)
             self.step(
-                "Start services",
+                "Start the new version",
                 lambda: self.compose("up", "-d", "--no-deps", *services) and None,
             )
             self.step("Health checks", lambda: self.healthy(services))
@@ -979,7 +1079,9 @@ class Updater:
         except StepFailed as exc:
             run["error"] = redact(exc)
             if backup is None:
-                # Nothing changed yet. Bring back whatever was stopped.
+                # The database was not touched. Put the code and images back
+                # and start whatever was stopped.
+                self.undo_code(previous, changed, built)
                 if services:
                     self.compose("up", "-d", "--no-deps", *services, check=False)
                 run["state"] = "failed"
@@ -993,8 +1095,128 @@ class Updater:
         self.status["available"] = None
         self.status["commits"] = []
         self.save()
-        if run["state"] == "succeeded":
+        # Check again whatever happened, so a failed update is offered again
+        # and a successful one shows "up to date".
+        try:
             self.check()
+        except StepFailed:
+            pass
+        if (
+            run["state"] == "succeeded"
+            and previous
+            and self.changed_self(previous, target)
+        ):
+            self.restart_self(run)
+
+    def build_images(self):
+        """Build the central images. A failure says why in one line."""
+        try:
+            self.compose("build", *self.buildable())
+        except StepFailed as exc:
+            lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+            reason = next(
+                (
+                    line
+                    for line in reversed(lines)
+                    if "failed to solve" in line or "ERROR" in line
+                ),
+                lines[-1] if lines else "no output",
+            )
+            raise StepFailed(
+                "The new version did not build, so the current version keeps running: "
+                + reason
+            ) from exc
+
+    def buildable(self):
+        """The services an update rebuilds: every central service that exists."""
+        states = self.service_states()
+        return [s for s in SERVICES if s in states or s in ("api", "worker")]
+
+    def undo_code(self, previous, changed, built):
+        """Return the checkout and images to the version that was running."""
+        if not changed or not previous:
+            return
+        self.git("reset", "--keep", previous, check=False)
+        if built:
+            self.compose("build", *self.buildable(), check=False)
+
+    def changed_self(self, older, newer):
+        changed = self.git(
+            "diff", "--name-only", older, newer, "--", *SELF, check=False
+        )
+        return bool(changed.strip())
+
+    def restart_self(self, run):
+        """Start the updater again on its new code.
+
+        The updater cannot recreate its own container: Compose would stop it
+        halfway. A short-lived helper container built from the new updater
+        image does it instead. Never fails the update: the next
+        ./stratumctl upgrade also refreshes the updater.
+        """
+        entry = {"name": "Restart the updater", "state": "running", "started": now()}
+        run["steps"].append(entry)
+        self.save()
+        try:
+            project = self.project()
+            self.compose("build", "updater", timeout=900)
+            image = self.run_command(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    "{{.Config.Image}}",
+                    os.getenv("HOSTNAME", ""),
+                ],
+                timeout=30,
+            ).stdout.strip()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_./:-]{0,200}", image):
+                raise StepFailed("The updater image name is unavailable")
+            repo = str(self.s.repo)
+            self.run_command(
+                [
+                    "docker",
+                    "run",
+                    "-d",
+                    "--rm",
+                    "--name",
+                    f"{project}-updater-restart",
+                    "-v",
+                    "/var/run/docker.sock:/var/run/docker.sock",
+                    "-v",
+                    f"{repo}:{repo}",
+                    "-w",
+                    repo,
+                    "-e",
+                    f"PWD={repo}",
+                    image,
+                    "docker",
+                    "compose",
+                    "--project-directory",
+                    repo,
+                    "-p",
+                    project,
+                    "up",
+                    "-d",
+                    "--no-deps",
+                    "updater",
+                ],
+                timeout=120,
+            )
+        except StepFailed as exc:
+            entry.update(
+                state="passed",
+                finished=now(),
+                detail="The updater keeps its earlier code until the next "
+                f"./stratumctl upgrade ({redact(exc)})",
+            )
+        else:
+            entry.update(
+                state="passed",
+                finished=now(),
+                detail="The updater restarts on its new code in a few seconds",
+            )
+        self.save()
 
     def stop(self, services):
         running = self.service_states()
@@ -1069,6 +1291,7 @@ class Updater:
         services: list[str] = []
         before: dict[str, int] = {}
         changed = False
+        built = False
         try:
 
             def preflight():
@@ -1138,15 +1361,20 @@ class Updater:
                 self.git("reset", "--keep", target)
                 changed = True
 
+            def build():
+                nonlocal built
+                built = True
+                self.build_images()
+
             self.step("Check the rollback", preflight)
+            self.step("Switch to the earlier version", code)
+            self.step("Build the earlier version", build)
             self.step("Stop services", lambda: self.stop(services))
             self.step("Back up database and key", save_backup)
             if source is not None:
                 self.step("Restore the earlier database", restore_older)
-            self.step("Switch to the earlier version", code)
-            self.step("Build", lambda: self.compose("build", *services) and None)
             self.step(
-                "Start services",
+                "Start the earlier version",
                 lambda: self.compose("up", "-d", "--no-deps", *services) and None,
             )
             self.step("Health checks", lambda: self.healthy(services))
@@ -1155,6 +1383,7 @@ class Updater:
         except StepFailed as exc:
             run["error"] = redact(exc)
             if backup is None:
+                self.undo_code(previous, changed, built)
                 if services:
                     self.compose("up", "-d", "--no-deps", *services, check=False)
                 run["state"] = "failed"
@@ -1169,9 +1398,11 @@ class Updater:
         self.status["available"] = None
         self.status["commits"] = []
         self.save()
-        if run["state"] == "succeeded":
-            # The newer versions are offered again as an update.
+        # The newer versions are offered again as an update.
+        try:
             self.check()
+        except StepFailed:
+            pass
 
     def follow_connectors(self):
         """Ask every site connector to run the connector code of this version.
@@ -1225,32 +1456,40 @@ class Updater:
                 self.status["versions"] = self.history(self.status["current"]["commit"])
                 self.rollback_to(request)
         except StepFailed as exc:
-            self.status["reason"] = redact(exc)
+            self.status["reason"] = explain(exc, self.s.repo, self.s.branch)
+            self.status["checking"] = False
             self.save()
         return True
 
     def serve(self):
+        # Read the last run before the first save replaces status.json.
+        previous = self.load_previous_run()
+        if previous:
+            self.status["run"] = previous
+        self.save()
+        self.start_heartbeat()
         try:
             self.status["current"] = self.current()
             self.status["versions"] = self.history(self.status["current"]["commit"])
         except StepFailed as exc:
             self.status["reason"] = redact(exc)
-        previous = self.load_previous_run()
-        if previous:
-            self.status["run"] = previous
+        # Check once on start, so the page is current after a restart.
+        first = True
         while True:
             try:
                 self.load_preferences()
                 handled = self.handle()
-                due = (
+                due = first or (
                     self.s.check_hours > 0
                     and time.time() - self.last_check > self.s.check_hours * 3600
                 )
+                first = False
                 if not handled and due:
                     self.check()
                 self.save()
             except StepFailed as exc:
-                self.status["reason"] = redact(exc)
+                self.status["reason"] = explain(exc, self.s.repo, self.s.branch)
+                self.status["checking"] = False
                 self.last_check = time.time()
                 self.save()
             self.sleep(3)

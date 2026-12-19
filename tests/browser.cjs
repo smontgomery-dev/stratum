@@ -18,6 +18,9 @@ with tempfile.TemporaryDirectory() as folder:
     db.init()
     with db.engine.begin() as c:
         db.run(c,"INSERT INTO users(name,digest,role) VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
+        # A hub running with operator certificates (Connectors: "manual"), so pairing codes can be created.
+        db.run(c,"INSERT INTO hub_status(name,certificate_expires,updated) VALUES ('hub',NULL,:t)", t=db.now()+86400)
+    os.environ["CONNECTOR_HOST"]="hub.example.test"
     # Run the real claim loop with an isolated HTTP transport. No inventory poller.
     import asyncio, base64, httpx, connection_checks, drivers
     from contextlib import asynccontextmanager
@@ -311,7 +314,9 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.inputValue('#device-secret'),'');
     await page.locator('#detail').getByText('Arista EOS').waitFor();
     await page.click('#switch-console');
-    await page.locator('#terminal-state').getByText('Monitoring only').waitFor();
+    // No console access yet: the panel offers the in-app setup (read the SSH key first).
+    await page.locator('#terminal-state').getByText('Not set up').waitFor();
+    assert(await page.isVisible('#console-key'));
     assert(await page.isDisabled('#terminal-connect'));
     await page.click('#terminal-close');
     await page.keyboard.press('Escape');
@@ -381,7 +386,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-connect');
     await page.click('#terminal-close');
     await page.click('#switch-routes');
-    await page.locator('#route-message').getByText(/No current routing snapshot/).waitFor();
+    await page.locator('#route-message').getByText(/No routing snapshot yet/).waitFor();
     await page.click('[data-page=backups]');
     await page.waitForSelector('#capture');
     await page.click('[data-page=firmware]');
@@ -532,7 +537,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.deepEqual(records.devices.filter(d=>d.name.startsWith('test-')).map(d=>d.platform).sort(),enrollments.map(v=>v[0]).sort());
     assert.equal((await fetch(origin+'/wired-fixture',{method:'POST'})).status,200);
     await page.evaluate(()=>sync());
-    await page.click('nav [data-page=wired]');
+    await page.click('nav [data-page=site-clients]');
     await page.getByText('02:aa:11:22:33:44',{exact:true}).click();
     await page.waitForSelector('#ports[data-selected="GigabitEthernet1/0/1"]');
     assert.match(await page.innerText('.port-clients'),/lab-44/);
@@ -636,8 +641,8 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#scope-results [data-scope-id="Downtown"]');
     assert.equal(await page.inputValue('#site'),'Downtown');
     assert.equal(await page.locator('#count').innerText(),'0');
-    await page.click('nav [data-page=wired]');
-    assert.match(await page.innerText('#wired-view'),/administrator/);
+    await page.click('nav [data-page=site-clients]');
+    assert.match(await page.innerText('#site-clients-view'),/No devices in this view/);
     await page.click('nav [data-page=noc]');
     assert.match(await page.innerText('#noc-view'),/No switches/);
     await page.click('#logout');
@@ -661,11 +666,18 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('organizations-list');
     assert.equal(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollTop),0);
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
-      b.title && b.querySelector('.object-icon path,.illustrated,.security-shield'))));
-    assert.equal(await page.locator('#sidebar .illustrated').count(),23);
+      b.title && b.querySelector('.object-icon path,.illustrated,.security-shield,.cves-bug'))));
+    assert.equal(await page.locator('#sidebar .illustrated').count(),22);
     assert(await page.locator('#sidebar .illustrated').evaluateAll(icons=>
-      new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===23 &&
+      new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
+    // Security › Suspicious clients renders simulated findings and the shared tab bar.
+    await page.click('nav [data-page=suspicious]');
+    await page.waitForSelector('#suspect-body details[data-finding]');
+    assert.equal(await page.innerText('#title'),'Security');
+    assert.deepEqual(await page.locator('.security-tabs button').allInnerTexts(),['Port security','ACLs','CVEs','Suspicious clients']);
+    await page.click('nav [data-page=organizations]');
+    await page.waitForSelector('#directory .org-table tbody tr');
     // The current organization opens its overview: every site with its health.
     await page.click('#directory [data-org="demo"].org-link');
     await page.waitForSelector('#directory .org-link[data-site="Central DC"]');
@@ -722,6 +734,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.secure-entries code').count(),2);
     assert.match(await page.innerText('.secure-entries'),/02:42:16:ab:00:36/);
     assert(!page.url().includes('02:42'));
+    // Administrators add a static secure MAC, or remove a static one (Nexus sticky entries are removed by hand).
+    assert.equal(await page.locator('#secure-add').count(),1);
+    assert.equal(await page.locator('[data-secure-remove]').count(),1);
+    await page.click('#secure-add');
+    await page.fill('#guide input[name=mac]','0011.2233.4455');
+    await page.click('#guide footer .primary');
+    await page.waitForFunction(()=>/Sign in/.test(document.querySelector('#guide [role=alert]').textContent));
+    await page.keyboard.press('Escape');
     const blink = () => page.locator('.jack.security-lock .socket').evaluate(el=>getComputedStyle(el).animationName);
     assert.equal(await blink(),'security-blink');
     await page.emulateMedia({reducedMotion:'reduce'});
@@ -887,14 +907,30 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#port-search','022a10000402');
     assert.match(await page.innerText('#port-total'),/^1 of /);
     await page.click('#detail [data-close]');
-    await page.click('nav [data-page=wired]');
-    await page.waitForSelector('#wired-view tbody tr');
+    // Old Wired clients links open Clients filtered to wired.
+    await page.evaluate(()=>navigate('wired'));
+    await page.waitForSelector('#site-clients-view tbody tr');
+    assert.equal(await page.inputValue('#sclient-kind'),'wired');
     await shot('wired');
-    await page.fill('#wired-view input','02-2a-10-00-04-02');
-    assert.equal(await page.locator('#wired-view tbody tr').count(),1);
+    await page.fill('#sclient-search','02-2a-10-00-04-02');
+    assert.equal(await page.locator('#site-clients-view tbody tr').count(),1);
+    await page.fill('#sclient-search','');
+    await page.selectOption('#sclient-kind','');
     await page.click('nav [data-page=noc]');
     await page.waitForSelector('.traffic .trend');
     assert.equal(await page.locator('.pin-card').count(),3);
+    // Fleet panels: status, top clients by current rate and by volume, issues, maintenance, CVEs.
+    await page.waitForSelector('.noc-talkers li');
+    assert.match(await page.innerText('.noc-summary'),/Devices up[\s\S]*Active issues[\s\S]*Busiest client now/);
+    assert.match(await page.innerText('.noc-talkers li:first-child .talker-volume strong'),/bps$/);
+    assert.ok(await page.locator('.noc-issues .noc-list li').count()>0);
+    assert.match(await page.innerText('.noc-maintenance'),/Restart in/);
+    assert.match(await page.innerText('.noc-cves'),/Known exploited/);
+    await page.click('[data-window=day]');
+    await page.waitForSelector('[data-window=day][aria-pressed=true]');
+    assert.match(await page.innerText('.noc-talkers li:first-child .talker-volume strong'),/B$/);
+    await page.click('[data-window=now]');
+    await page.waitForSelector('[data-window=now][aria-pressed=true]');
     await fit();
     await shot('noc');
     await page.locator('.traffic .trend').press('ArrowLeft');
@@ -904,9 +940,12 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#noc-form [name=title]','Core traffic');
     await page.fill('#noc-form [type=search]','Ethernet1/5');
     await page.check('#noc-form [value="Ethernet1/5"]');
+    await page.uncheck('#noc-form [name=panel][value=cves]');
     await shot('noc-settings');
     await page.click('#noc-form .primary');
     await page.waitForSelector('.pin-card[data-interface="Ethernet1/5"]');
+    assert.equal(await page.locator('.noc-cves').count(),0);
+    assert.equal(await page.locator('.noc-clients').count(),1);
     await page.click('[data-wall]');
     await page.waitForFunction(()=>location.hash.includes('wall=1'));
     await page.waitForSelector('#shell.wall .trend');
@@ -915,21 +954,30 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=diagram]');
     assert.equal(await page.locator('.topo-world .tnode[data-device]').count(),7);
     await page.click('nav [data-page=settings]');
-    await page.waitForSelector('#settings-view .update-steps');
+    await page.waitForSelector('#settings-view .update-card');
     assert.match(await page.locator('#settings-view > .view-note').textContent(),/Simulated update status/);
-    assert.equal(await page.locator('#settings-view > section.panel').nth(1).locator('tbody tr').count(),3);
-    assert.equal(await page.locator('.update-steps li.error').count(),1);
+    // One card: what is available, the changes and the one button to press.
+    assert.match(await page.locator('.update-card h2').textContent(),/An update is available/);
+    assert.equal(await page.locator('.update-changes li').count(),3);
     assert.ok(await page.locator('#update-apply').isDisabled());
     assert.ok(await page.locator('#update-preferences select[name=keep]').isDisabled());
-    assert.equal(await page.locator('.settings-safety li').count(),4);
-    // Rollback lists earlier versions with what each does to the database.
+    // A failed last run opens by itself to show why; it folds to one line.
+    assert.match(await page.locator('.update-last summary').textContent(),/Rolled back/);
+    assert.equal(await page.locator('.update-last .update-steps li.error').count(),1);
+    assert.ok(await page.locator('.update-last .alert').isVisible());
+    await page.click('.update-last summary');
+    assert.equal(await page.locator('.update-last .update-steps li').first().isVisible(),false);
+    await page.click('.update-last summary');
+    assert.ok(await page.locator('.update-last .update-steps li').first().isVisible());
+    await fit();
+    await shot('settings');
+    // Rollback stays folded away until opened, with what each version does to the database.
+    assert.equal(await page.locator('#rollback-panel').getAttribute('open'),null);
+    await page.click('#rollback-panel summary');
     assert.equal(await page.locator('#rollback-panel tbody tr').count(),3);
     assert.match(await page.locator('#rollback-panel tbody tr').nth(1).textContent(),/Restores a backup/);
     assert.match(await page.locator('#rollback-panel tbody tr').nth(2).textContent(),/Not possible/);
     assert.equal(await page.locator('#rollback-panel [data-rollback]:disabled').count(),3);
-    await page.click('#update-rollback');
-    await fit();
-    await shot('settings');
     await page.locator('#rollback-panel').scrollIntoViewIfNeeded();
     await shot('settings-rollback');
     await page.click('[data-settings-tab=backups]');
@@ -1316,19 +1364,47 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.tnode.found').count(),1);
     assert.equal(await page.locator('.tlink.found').count(),2);
     await shot('diagram-discovered');
-    // Wireless clients from every authorized controller, with search and the shared client panel.
+    // Clients is the one place for clients: wired and wireless together, one row per MAC,
+    // with IP, MAC and a cable or Wi-Fi icon. Wireless has no separate Clients tab.
     await chooseScope('site','Central DC');
     await page.click('nav [data-page=wireless]');
-    await page.click('#wireless-tabs [data-page=clients]');
-    assert.equal(await page.getAttribute('nav [data-page=wireless]','aria-current'),'page');
-    await page.waitForSelector('#clients-view .wclient-list tbody tr');
-    assert.match(await page.innerText('#clients-view .wclient-meta'),/1 of 1 controller reporting/);
-    await page.fill('#wclient-search','ipad');
-    assert(await page.locator('#clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/ipad/i.test(r.innerText))));
+    assert.equal(await page.locator('#wireless-tabs [data-page=clients]').count(),0);
+    await page.click('nav [data-page=site-clients]');
+    await page.waitForSelector('#site-clients-view .wclient-list tbody tr');
+    assert.equal(await page.innerText('#title'),'Clients');
+    assert.match(await page.innerText('#site-clients-view .wclient-meta'),/switches reporting a MAC table[\s\S]*1 of 1 controller reporting/);
+    assert.deepEqual(await page.locator('#site-clients-view thead th').allInnerTexts(),['Connection','Client','IP address','MAC address','Connected to','Last poll']);
+    assert(await page.locator('#site-clients-view .conn.wired svg').count()>0);
+    await page.selectOption('#sclient-kind','wireless');
+    assert(await page.locator('#site-clients-view .conn.wireless svg').count()>0);
+    await page.fill('#sclient-search','ipad');
+    assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/ipad/i.test(r.innerText))));
     await shot('wireless-clients');
-    await page.locator('#clients-view [data-station]').first().click();
+    await page.locator('#site-clients-view .client-open[data-station]').first().click();
     await page.waitForSelector('#signal-chart svg');
     await page.click('#client-panel [data-close]');
+    await page.fill('#sclient-search','');
+    await page.selectOption('#sclient-kind','');
+    const macs = await page.locator('#site-clients-view tbody td[data-column="MAC address"]').allInnerTexts();
+    assert.equal(new Set(macs).size,macs.length);
+    await page.selectOption('#sclient-kind','wireless');
+    assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/Wireless/.test(r.innerText))));
+    await page.selectOption('#sclient-kind','wired');
+    assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/Wired/.test(r.innerText))));
+    await shot('site-clients');
+    await page.selectOption('#sclient-kind','');
+    // VLANs at a site: one row per VLAN with gateway subnets and client-address subnets.
+    await page.click('nav [data-page=vlans]');
+    await page.waitForSelector('#vlans-view .vlan-list tbody tr');
+    assert.equal(await page.innerText('#title'),'VLANs');
+    assert.deepEqual(await page.locator('#vlans-view .vlan-list thead th').allInnerTexts(),['VLAN','Subnets','Clients','Wired','Wireless','SSIDs','Switches']);
+    const vlanNames = await page.locator('#vlans-view .vlan-list [data-vlan]').allInnerTexts();
+    assert.equal(new Set(vlanNames).size,vlanNames.length);
+    assert.match(await page.innerText('#vlans-view .vlan-list'),/Gateway/);
+    await page.locator('#vlans-view .vlan-list [data-vlan]').first().click();
+    await page.waitForSelector('#vlans-view .vlan-detail tbody tr');
+    await shot('site-vlans');
+    await page.click('#vlans-view [data-vclose]');
     // Discovery settings are a reviewed plan only. Nothing is sent to the switch.
     await page.evaluate(()=>configureSwitch(devices.find(d=>d.name==='dc2-core-01'),undefined,'Neighbor discovery'));
     await page.selectOption('#config-form [name=protocols]','LLDP and CDP');

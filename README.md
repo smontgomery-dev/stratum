@@ -30,7 +30,11 @@ Command references include [Catalyst VLAN trunks](https://www.cisco.com/c/en/us/
 
 ## Security
 
-**Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Dashboard warnings and switch-face indicators remain visible.
+**Security → Suspicious clients** flags access ports and wired clients that behave oddly: repeated unplugging, many MAC addresses on one port, one MAC on two ports, one IP answered by two MACs, MAC flapping and port security, DHCP snooping, ARP inspection or 802.1X violations. Your own AI server can review them (see [Suspicious clients](docs/suspicious-clients.md)).
+
+**Security → CVEs** matches each switch's release against NVD, CISA's known-exploited catalog and EPSS, then lists next steps and a patching plan per release with remediation steps (see [CVEs and patching plans](docs/cves.md)).
+
+**Security → Port security** collects current lockouts and secure MAC counts across switches at the selected site. Filter by switch or status and open a port to inspect its allowed addresses with the appropriate permissions. Network-wide warnings and switch-face indicators remain visible.
 
 **Security → ACLs** lets administrators select a switch and backup version, then search recognized rules. The view reads the encrypted, redacted backup through the same permissions and audit trail as version history. It recognizes common named and numbered CLI access lists and selected IOS XE native ACL structures. It does not infer effective policy, show live hit counters or apply changes. If there are no versions, schedule a capture in **Config backups**. An empty result can also indicate an unsupported configuration format.
 
@@ -74,7 +78,7 @@ Choose **Devices → Add switch**, select Cisco, Arista, Dell, HPE Aruba, Junipe
 
 ## Find a wired client and watch traffic
 
-Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Wired clients** searches all switches in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
+Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Clients** searches all switches and controllers in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
 
 To try [shared-port discovery](docs/port-discovery.png), choose **East DC → Devices → dc2-core-01 → Gi1/0/12**. The simulated phone advertises its identity. Select **Trace MAC** beside the second address to compare [same-site sightings](docs/mac-sightings.png) and open the other switchport.
 
@@ -263,6 +267,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check monitor.js
     node --check ap.js
     node --check visuals.js
+    node --check switch_models.js
     node --check demo.js
     node --check tests/browser.cjs
     node tests/switch_face.cjs

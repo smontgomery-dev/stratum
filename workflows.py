@@ -42,6 +42,7 @@ class Intent(BaseModel, extra="forbid"):
         "management",
         "setup",
         "acl",
+        "port_security",
     ]
     site: str = Field(min_length=1, max_length=80)
     members: dict[str, list[str]] = Field(default_factory=dict, max_length=512)
@@ -104,6 +105,7 @@ def build_preview(c, user, x):
         "management": "ntp syslog vrf",
         "setup": "ntp vrf protocols snmp",
         "acl": "name family rules direction",
+        "port_security": "action mac voice source",
     }[k].split()
     check(
         all(
@@ -151,9 +153,13 @@ def build_preview(c, user, x):
         "static": "A static route overrides learned paths for its prefix. Check for a more specific route and a reachable next hop.",
         "setup": "Turning on an API, LLDP or SNMP exposes management details. Use a management VRF or ACL and read-only accounts.",
         "management": "Clock changes can shift log and certificate times. Check that the servers are reachable from each switch.",
+        "port_security": "A port with port security turned on accepts only its secure addresses up to its maximum. Removing an address, or adding one past the maximum, can block or shut down the device on this port.",
         "acl": "An ACL drops everything it does not permit. Permit management and routing protocols first, attach to one port, then widen. Apply from the console or an out-of-band session.",
     }
     plans = []
+    if k == "port_security":
+        # Secure addresses come from the private client report, which only administrators read.
+        require_admin(user)
     if k == "bootstrap":
         require_admin(user, organization=True)
         check(
@@ -286,7 +292,9 @@ def build_preview(c, user, x):
             if k in ("vlan", "wireless", "profile"):
                 vlan = number("vlan", 4094)
             peer = {}
+            secure: dict = {}
             notes: list[str] = []
+            text: list[str] = []
             if k in MANUAL:
                 if k == "acl":
                     text, notes, before, after, undo = acl_device(
@@ -347,8 +355,12 @@ def build_preview(c, user, x):
                 after = commands.routing_text(peer)
                 undo = "Return to the original BGP configuration and verify the previous routing table."
             elif k == "vlan":
+                # Internal ports such as AppGigabitEthernet are trunks too; leave them alone.
                 trunk = [
-                    p for p in ports.values() if uplink(p) or p["port"] in selected
+                    p
+                    for p in ports.values()
+                    if (uplink(p) or p["port"] in selected)
+                    and commands.interface_name(p["port"])
                 ]
                 selected = [p["port"] for p in trunk]
                 before = "\n".join(map(describe, trunk)) or "No confirmed trunks"
@@ -439,6 +451,10 @@ def build_preview(c, user, x):
                 before = f"{selected[0]} · {previous or 'No description'}"
                 after = f"{selected[0]} · {value}"
                 undo = "Restore the previous interface description using the pre-change configuration."
+            elif k == "port_security":
+                secure, before, after, undo, notes = port_security_plan(
+                    c, r, d, ports, selected, targets, f
+                )
             elif k in ("profile", "lacp"):
                 check(
                     selected and all(not uplink(ports[n]) for n in selected),
@@ -522,6 +538,41 @@ def build_preview(c, user, x):
                 if commands.supported(r.platform, release, model)
                 else []
             )
+            if (
+                k == "vlan"
+                and not lines
+                and not unifi
+                and r.platform in ("iosxe", "ios", "nxos")
+            ):
+                # ChangeGuard does not drive this model or release (or this site):
+                # give the exact lines to paste instead of an empty plan.
+                text = commands.compile_lines(
+                    k,
+                    r.platform,
+                    f,
+                    selected,
+                    f.get("gateway") == uid and f.get("svi"),
+                )
+                notes.append(
+                    "Stratum applies VLAN changes with ChangeGuard on Catalyst 9300 17.12 and Nexus 9000 10.3. "
+                    "Paste these lines on the switch in configuration mode (configure terminal), save, then Poll now."
+                )
+                if not selected:
+                    notes.append(
+                        "No trunk ports were read from this switch, so only the VLAN is created. "
+                        "Add it to the uplink trunks by hand: switchport trunk allowed vlan add "
+                        + str(vlan)
+                        + "."
+                    )
+            if k == "port_security" and not lines:
+                # Not a ChangeGuard release, or a Nexus removal: plan the lines to apply by hand.
+                text = ["interface " + secure["head"], secure["line"]]
+                notes.append(
+                    "Stratum applies port security changes with ChangeGuard on Catalyst 9300 17.12 and Nexus 9000 10.3. "
+                    "Paste these lines on the switch, then Poll now to see the address list update."
+                    if not commands.supported(r.platform, release, model)
+                    else "Nexus removals are applied by hand. Paste these lines on the switch, then Poll now."
+                )
             plans.append(
                 {
                     "id": uid,
@@ -539,7 +590,14 @@ def build_preview(c, user, x):
                     "before": before,
                     "after": after,
                     "rollback": undo,
-                    **({"reference": text, "notes": notes} if k in MANUAL else {}),
+                    **(
+                        {"reference": text, "notes": notes}
+                        if k in MANUAL
+                        or (k in ("port_security", "vlan") and not lines and text)
+                        else {"notes": notes}
+                        if notes
+                        else {}
+                    ),
                 }
             )
     data = {
@@ -558,6 +616,106 @@ def build_preview(c, user, x):
         data["delivery"] = guard_remote.delivery(c, user["tenant"], x.site, plans)
     payload = json.dumps([user["tenant"], user["name"], data], sort_keys=True).encode()
     return dict(data, digest=hashlib.sha256(payload).hexdigest())
+
+
+def secure_report(c, uid):
+    """The newest unexpired secure-address list for one switch, or None when unread."""
+    row = run(
+        c,
+        "SELECT encrypted FROM wired_reports WHERE device=:d AND expires>=:t ORDER BY stamp DESC LIMIT 1",
+        d=uid,
+        t=now(),
+    ).first()
+    if not row:
+        return None
+    report = json.loads(vault().decrypt(row.encrypted.encode()))
+    return report.get("secure") if isinstance(report, dict) else None
+
+
+def port_security_plan(c, r, d, ports, selected, targets, f):
+    """Add or remove one secure MAC on one access port. Returns the reference lines and texts."""
+    check(len(targets) == 1 and len(selected) == 1, "Choose one switch and one port.")
+    check(
+        r.platform in ("iosxe", "nxos"),
+        "Port security MAC changes cover Catalyst IOS XE and Nexus switches.",
+    )
+    port = ports[selected[0]]
+    check(
+        str(port.get("vlan")).lower() != "trunk"
+        and port.get("mode") != "trunk"
+        and not port.get("uplink"),
+        "Choose an access port. Stratum does not plan secure addresses on trunks.",
+    )
+    action = f.get("action", "")
+    check(action in ("add", "remove"), "Choose add or remove.")
+    check(
+        f.get("voice", "") in ("", "yes")
+        and f.get("source", "static") in ("static", "sticky"),
+        "Check form values",
+    )
+    try:
+        mac = commands.secure_mac(f.get("mac", "").strip())
+    except commands.InvalidPlan as exc:
+        raise HTTPException(422, str(exc)) from None
+    entries = [
+        e
+        for e in secure_report(c, r.id) or []
+        if e.get("port") == port["port"] and e.get("mac") == mac
+    ]
+    access = str(port.get("vlan") or "")
+    if action == "add":
+        check(not entries, f"{mac} is already a secure address on {port['port']}.")
+        source, voice = "static", f.get("voice") == "yes"
+        check(f.get("source", "static") == "static", "New addresses are static.")
+        check(
+            not voice or r.platform == "iosxe", "Voice VLAN addresses are IOS XE only."
+        )
+        before = f"{port['port']} · {port.get('secure_count') if port.get('secure_count') is not None else 'unknown'} secure addresses"
+        after = f"{port['port']} · add {mac} · {'voice VLAN' if voice else 'access VLAN ' + (access or '?')}"
+        undo = f"Remove {mac} from {port['port']} with the matching no switchport port-security mac-address line."
+    else:
+        kept = [e for e in entries if e.get("type") in ("static", "sticky")]
+        check(
+            kept,
+            f"{mac} is not a static or sticky secure address on {port['port']} in the newest poll. Dynamic addresses clear when the port goes down.",
+        )
+        entry = kept[0]
+        source = entry["type"]
+        # An address on another VLAN than the access VLAN of an access port is on the voice VLAN.
+        voice = (
+            r.platform == "iosxe"
+            and access.isdecimal()
+            and str(entry.get("vlan")) != access
+        )
+        # The connector compiles from the fields, so they must say what the poll says.
+        check(
+            f.get("source", "static") == source and (f.get("voice") == "yes") == voice,
+            "The address list changed. Reload the port and try again.",
+        )
+        check(
+            r.platform == "iosxe" or not (voice or source == "sticky"),
+            "Remove voice VLAN and sticky addresses on Nexus by hand.",
+        )
+        before = f"{port['port']} · {mac} · {source} · VLAN {entry.get('vlan')}"
+        after = f"{port['port']} · remove {mac}"
+        undo = f"Add {mac} back to {port['port']}. A device using it may need its port bounced after a lockout."
+    try:
+        head, line = commands.port_security_lines(
+            r.platform, port["port"], action, mac, source, voice
+        )
+    except commands.InvalidPlan as exc:
+        raise HTTPException(422, str(exc)) from None
+    notes = []
+    if port.get("secure_count") is None:
+        notes.append(
+            "This switch did not report its secure-address table on the last poll, so Stratum could not check for duplicates or the port maximum."
+        )
+    if port.get("security_locked"):
+        notes.append(
+            "This port is shut down after a violation. Adding the address does not bring it back: bounce the port (shutdown, no shutdown) after the change."
+        )
+    context = {"head": head, "line": line}
+    return context, before, after, undo, notes
 
 
 def acl_intent(f):

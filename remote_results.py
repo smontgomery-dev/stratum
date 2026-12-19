@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 import routing
+from drivers import SSH_KEY, UPTIME_MAX
 
 
 class Record(BaseModel):
@@ -24,12 +25,16 @@ class Identity(Record):
     hostname: str | None = None
     serial: str | None = None
     release: str | None = None
+    # Seconds since the device last started. Older connectors send none.
+    uptime_seconds: int | None = Field(default=None, ge=0, le=UPTIME_MAX)
+    # The certificate an untrusted HTTPS device presented, to confirm and pin.
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # The SSH host key a switch presented when routing reads could not verify it.
+    ssh_key: str | None = Field(default=None, pattern=SSH_KEY.pattern)
 
 
 class Check(Identity):
     """A connection test result. UniFi adds the console certificate fingerprint."""
-
-    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class SecureAddress(Record):

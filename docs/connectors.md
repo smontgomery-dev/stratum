@@ -11,16 +11,36 @@ read-only device APIs                             Stratum API
 site connector ─── outbound WSS 443 ───→ hub ─── database + vault
 ```
 
-Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads require `STRATUM_ROUTING=1` at both ends.
+Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads follow the server (on unless it sets `STRATUM_ROUTING=0`), and SSH reads use the host key confirmed on the Routing page, sent with each poll job. See [routing](routing.md).
 
 ## Download a connector
 
 Sign in as a platform administrator and open **Sites → Download connector**, even if the site list is empty. The same button is available inside a site's **Connectors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
 
-- **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). Use it with a direct TLS hub. Tunnel deployments offer Docker only.
+- **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). It works with a direct TLS hub and, from 0.5.0, through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
 - **Docker · ZIP** contains the build files, source and guides for Linux, Raspberry Pi and Windows. Extract it and follow the [manual setup](#1-prepare-the-installation) with your own certificates. Building requires network access for the base image and dependencies. With a built-in CA, the [one-line install](#one-line-site-install) handles setup and downloads its own bundle.
 
 Use a trusted connection to the console. Expand **Verify downloads** to compare the SHA-256 with `Get-FileHash .\Stratum-Site-Connector-x64.msi` on Windows or `sha256sum stratum-site-connector.zip` on Linux. Create a pairing code only when ready to move the site off the local polling worker.
+
+## Set up the first connector
+
+**Sites → Connectors** on a site lists what pairing still needs and fixes what it can:
+
+1. **This site's management network.** Enter it in the dialog and choose **Save network** (or use **Edit** on the site). For a platform administrator, a network that the server or the organization does not include yet is added to both as it is saved. Server-wide networks added this way are stored in `/state/management-networks`, combined with `MANAGEMENT_CIDRS` from `.env`, and audited as *allow management networks*. Only `.env` can narrow the list. Ranges wider than /8, loopback, link-local, multicast and reserved ranges are refused. Organization administrators still need a platform administrator to add a network.
+2. **Connector hub.** The address site connectors dial on TCP 443. The dialog shows *Not running* when the hub has not checked in for 90 seconds (it beats every 30). Run `cd /opt/stratum && sudo ./stratumctl setup` on the server: it asks for the address (suggesting the server's IPv4) or restarts a stopped hub, and waits until the hub is ready. `sudo ./stratumctl set-hub ADDRESS` does the same directly; it refuses when another program holds TCP 443 and puts `CONNECTOR_HOST` back if the hub cannot start.
+
+The connector name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use. The **Windows app** tab has the setup code to paste into the app's guided setup; the other tabs have one-line installs. A hub with operator certificates shows **Create pairing code** for the site's `pairing-code` file instead.
+
+## Reach the hub from other sites
+
+Connectors open a direct TLS connection to the hub on **TCP 443** and prove themselves with their own certificate. Nothing in between may end that TLS session.
+
+- **On the server's own network**, the server's LAN address works as is, for example `10.10.10.254`.
+- **From other sites**, use a public DNS name that points straight at your public IP, and forward TCP 443 on your router to the server. In Cloudflare this record must be **DNS only** (grey cloud). A proxied record (orange cloud) or a Cloudflare Tunnel hostname ends TLS at Cloudflare, so the direct hub cannot pair through it. Use [Cloudflare Tunnel mode](cloudflare-tunnel.md) instead, or add a second, DNS-only name such as `hub.example.net` for connectors.
+- Give the hub both names so either works: `sudo ./stratumctl set-hub hub.example.net 10.10.10.254`. The first name goes into setup codes, and every name is in the hub certificate (`CONNECTOR_HOST`, `CONNECTOR_ALIASES`). In the Connectors dialog, the **Windows app** tab then asks where the site computer is and shows the matching setup code. `sudo ./stratumctl setup` asks for the public name when the hub only has a private address, and `set-hub` warns when a name resolves to Cloudflare.
+- [Cloudflare Tunnel mode](cloudflare-tunnel.md) carries Docker connectors and the Windows app (MSI 0.5.0 and later) through the tunnel instead, with no inbound port.
+
+Paste the whole setup code (`HOST CODE.FINGERPRINT`) into the Windows app. The bare one-time code is only for manual installs with your own certificates, and the dialog keeps it behind **Manual install with your own certificates**.
 
 ## One-line site install
 
@@ -45,7 +65,7 @@ To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C
 
 The Windows app pairs through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab on direct TLS hubs.
 
-Limits: Client certificates last 825 days and there is no renewal yet, so pair again before then (the dialog warns 30 days ahead). Docker Desktop on Windows starts only after a user signs in. Not yet run on a real Raspberry Pi, Windows host or Docker host.
+Limits: Client certificates are short-lived and [rotate on their own](#certificate-rotation), so a connected site never needs pairing again for expiry. Pair again only if a connector stays offline until its certificate expires (45 days by default). Docker Desktop on Windows starts only after a user signs in. Not yet run on a real Raspberry Pi, Windows host or Docker host.
 
 ## 1. Prepare the installation
 
@@ -91,7 +111,7 @@ CONNECTOR_HOST=hub.example.net
 MANAGEMENT_CIDRS=192.0.2.0/25
 ```
 
-5. For private device HTTPS trust, mount the CA as `trust/devices.pem` and set `DEVICE_CA=/trust/devices.pem`. For fixed SSH reads, provision verified host keys under `trust/known_hosts`. Start the site service.
+5. For private device HTTPS trust, mount the CA as `trust/devices.pem` and set `DEVICE_CA=/trust/devices.pem`. For SSH routing reads, confirm each switch's host key on the Routing page; a verified `trust/known_hosts` file is optional. Start the site service.
 
 ```sh
 docker compose -f compose.connector.yaml up -d --build
@@ -143,7 +163,8 @@ A connector can look for switches on its site and hand them to you to adopt. Ope
 
 Connectors keep themselves on the central version. Each one reports the version of its code on every exchange with the hub. When central is updated, the hub offers the new connector code over the same outbound connection, and the connector installs it, restarts on it and confirms. Nothing at the site listens, and no package registry or Docker socket is involved. Migration 024 stores what each connector runs and what it was offered.
 
-- **What updates:** the connector's own modules (`connector.py`, `connector_link.py`, `drivers.py`, `config_reader.py`, `routing.py`, `wireless.py`), exactly as central runs them. The version is a SHA-256 over those files, so "up to date" means byte-for-byte the same code. The small launcher (`connector_runtime.py`), Python and the pinned packages in `requirements-connector.txt` do not change this way. When a release needs different packages or a newer launcher, the connector refuses it and the console shows **Needs reinstall**: rebuild the Docker image or install the new MSI.
+- **What updates:** the connector's own modules (`connector.py`, `connector_link.py`, `drivers.py`, `config_reader.py`, `routing.py`, `wireless.py`), exactly as central runs them. Launchers from this release (launcher API 2: the Docker image or Windows MSI built from it) also take `site_receiver.py`, `snmp_trap.py`, `site_guard.py`, `guard_device.py` and `wizard_commands.py`, so syslog intake and ChangeGuard follow central too. The hub builds both releases and offers each connector the one its launcher accepts. The version is a SHA-256 over those files, so "up to date" means byte-for-byte the same code.
+- **Named after Stratum:** each release carries the Stratum version it shipped with (for example `2026.12.19.24`, from `releases.js` or `STRATUM_VERSION`). The console and Health show that name, with the code hash under it, and migration 054 keeps the names of earlier releases so an older connector still shows which Stratum it matches. Every Stratum update is a connector update: when you run `./stratumctl upgrade`, connectors pick up the matching code within a minute, without a restart of the host. The small launcher (`connector_runtime.py`), Python and the pinned packages in `requirements-connector.txt` do not change this way. When a release needs different packages or a newer launcher, the connector refuses it and the console shows **Needs reinstall**: rebuild the Docker image or install the new MSI.
 - **Signed releases:** the hub signs each release with an Ed25519 key that is separate from its TLS key, created as `connector-release/signing.key` in the state volume on first start. Set `CONNECTOR_SIGNING_KEY` to a PEM file to use your own. Back this key up with the installation: if it changes, connectors refuse updates. A connector pins the key the first time it sees one, over the mutually authenticated hub connection. For strict pinning, copy `connector-release/signing.pub` to the site as `release.pub` beside `cert.pem` before the first update. **Sites → Connectors** shows the key's SHA-256 for comparison.
 - **Checks at the site:** the signature, every file's SHA-256, plain module names only, at most 4 MiB, the launcher API, the Python version and the exact package versions. A refused release is never staged.
 - **Trial and rollback:** the connector finishes the jobs in hand, takes no new ones, then restarts on the release in place. The release must connect to the hub and complete three exchanges within three minutes. If it crashes, fails to connect in time or the process dies before it confirms, the previous code returns and that release is never tried again on that host. The console shows **Update rolled back**. Certificates, the pairing, the profile and the trust files are untouched.
@@ -153,14 +174,37 @@ Connectors keep themselves on the central version. Each one reports the version 
 - **Manual patching:** platform administrators can choose **Patch now** on a connector, **Patch site** for every connector at a site that is behind, or **Retry update** on a connector that rolled a release back. A patch installs at the connector's next check-in even when the site is set to manual, still one connector per site at a time. A retry clears that release from the connector's rolled-back list only after the release verifies again. Connectors that need a reinstall or report no version cannot be patched remotely.
 - **Where updates are kept:** Docker uses the `updates` volume at `/state` (see `compose.connector.yaml`). The Windows service uses `Site\updates`, which the configuration tool creates with write access for the service only; open the menu and save once after upgrading the MSI. A native install uses `CONNECTOR_STATE` (default `connector-state`) and must be started with `python connector_runtime.py`.
 - **First time:** connectors installed before this feature report no version (**Version unknown**). Reinstall each once (new image or MSI) to get the launcher. After that they follow central automatically.
+- **API 2 safety:** an API 2 launcher refuses any release that would replace the launcher, Python packages, the Windows service or the setup tools, or a standard-library module name, and still checks every signature and hash. A release that needs a newer launcher is refused with **Needs reinstall**.
 - **Helm:** set `connectorSigningSecret` to a Secret holding `signing.key`. Without it the hub has no persistent key, so the chart turns connector updates off.
+
+## Certificate rotation
+
+With the built-in CA (the one-line install, the Windows setup code and every tunnel hub), each connector swaps its key and certificate on its own, so a leaked key stops working within days and nobody has to re-pair a site. Migration 054 adds the tracking.
+
+- **How often:** every `CONNECTOR_ROTATE_DAYS` (default 7). New client certificates last `CONNECTOR_CERT_DAYS` (default 45, so a site can be offline for weeks and still reconnect). Set both on the hub.
+- **Two steps, never a lockout:** the hub asks a connected connector to rotate. The site makes a new P-256 key, which never leaves it, and sends a certificate request inside its authenticated link. The hub signs it (the hub decides the name, usage and lifetime, never the request) and keeps the old certificate valid. The connector stores the new one in its state folder (Docker `/state`, Windows `Site\updates`, native `CONNECTOR_STATE`, mode 600) and reconnects with it. The first connection with the new certificate makes it the only one; the old one is retired and its sessions end. If the new certificate is refused before that first use, the connector goes back to the previous one by itself.
+- **No reboot:** the connector reconnects in about a second. Polling, syslog and consoles continue on the new session.
+- **Pairing still wins:** pairing a host again (new setup code) always uses the new install certificate, not a rotated one left in the state folder.
+- **Retired certificates:** kept only so an older install script can still download install files, and only until they expire (at most `CONNECTOR_CERT_DAYS`). They never open a connector session.
+- **Console:** **Sites → Connectors** shows "Certificate rotates every 7 days · current since … · next …", **Rotation in progress**, or the last rotation problem. **Rotate certificate** asks a connected connector to rotate at its next check-in (audited). Health lists a connector that could not rotate.
+- **Hub certificate:** the built-in hub certificate lasts 90 days and is renewed 45 days before it ends. The direct hub loads the new one within an hour without a restart; the tunnel uses it on the next connection. A hub certificate from before this release (825 days) is replaced on the next start. The CA itself lasts 10 years.
+- **Event log:** `connector.certificate.rotated`, `connector.certificate.reverted`, `connector.hub.renewed` and `connector.hub.renewal_failed`.
+- **Limits:** connectors with operator-managed certificates, and connectors whose code predates this release, show **Certificate does not rotate**. They update their code automatically and then rotate. Sessions are capped at 12 hours so every connection proves a current certificate.
+
+## Settings from the hub
+
+The hub sends each connector its site's management networks and the addresses of the site's [firewalls](firewall.md) whenever they change (the connector reports a digest, so nothing is resent otherwise). The connector applies them at once, without a restart, and keeps them in its state folder for the next start. A setting outside sane limits (a network wider than /8, a firewall that is not a single IPv4 address, more than 64 firewalls) is refused and the old one stays. `connector.config.applied` records each change.
+
+## Outbound proxy
+
+Set `CONNECTOR_PROXY=http://proxy.example.net:3128` on a site that must leave through an HTTP proxy. The connector sends `CONNECT` to it and keeps every certificate check end to end. Only `http://` or `https://` with a host and port is accepted.
 
 ## Operation and limits
 
 - The hub derives the tenant, site and collector from the authenticated registration. It sends the read-only credentials for one assigned poll or identity test over mutual TLS. The site host is trusted with those credentials in memory. Isolate it, limit outbound device access with firewall rules, and use dedicated low-privilege accounts. A compromised site host can misreport its own observations.
 - Each connector has a poll slot and an independent identity check slot. Pair additional connectors with separate certificates for parallel work and failover. See [redundant connectors](#redundant-connectors-at-one-site). Active leases prevent duplicate writes. A disconnected device job can be reassigned after its 60-second lease. A check expires after 22 seconds and requires a manual retry.
 - The site sends exchanges roughly every 1.5 seconds. A lost session goes offline on disconnect or after 15 seconds without a heartbeat. Reconnects use increasing delays up to about 30 seconds. A completed result waits in memory until acknowledgement or the job time limit. Expired leases, revoked sessions and duplicate results cannot update history. A service restart loses the memory buffer. No new polling occurs without the hub. Reports are limited to 16 MiB and timestamps represent central receipt.
-- **Revoke** invalidates the registration at the hub. A read already delivered to a site can finish. Rotate device credentials if a site is compromised. For planned certificate rotation, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. The hub records each connector's client certificate expiry at every handshake (migration 027). From 30 days before it, the connector dialog shows **Certificate expires**, Health lists it under **Needs attention**, and a site's **connector** alert rule sends one message when it starts expiring and another if it expires. An expired certificate cannot reconnect. Connectors paired before 027 show their expiry after their next reconnect. The hub records its own server certificate expiry when it starts (migration 028), and Health warns 30 days ahead; restart the hub after installing a renewed certificate. Restart the hub when changing its TLS files.
+- **Revoke** invalidates the registration at the hub. A read already delivered to a site can finish. Rotate device credentials if a site is compromised. Built-in CA connectors [rotate their certificates on their own](#certificate-rotation). With operator certificates, pair a replacement with a new name and key, verify its heartbeat, then revoke the old registration. The hub records each connector's client certificate expiry at every handshake (migration 027). From 30 days before it, the connector dialog shows **Certificate expires**, Health lists it under **Needs attention**, and a site's **connector** alert rule sends one message when it starts expiring and another if it expires. An expired certificate cannot reconnect. Connectors paired before 027 show their expiry after their next reconnect. The hub records its own server certificate expiry when it starts and whenever it renews it (migration 028), and Health warns 30 days ahead; the built-in certificate renews itself, while an operator certificate needs a hub restart after you install a renewed one. Restart the hub when changing its TLS files.
 - With no paired connector, monitoring stays paused. To return to the original worker, revoke every connector, including expired codes, then choose **Restore polling worker**. Confirm the worker has an authorized network path first.
 - For a pending or offline site, check the DNS name, certificate expiry, clock, mutual trust, pairing deadline, firewall and TLS passthrough. Check the host process can read the key. For missing data, compare the central and site CIDRs, collector pool and device trust files.
 - Under Python 3.12 with development dependencies installed, `python -m pytest -q test_connectors.py` runs isolated simulated monitoring. `python tests/connector_install.py` requires free loopback TCP 443 and stages the two Dockerfile file sets in temporary directories. It runs separate API, worker, hub and site processes and verifies pairing, disconnect, hub restart and certificate-only reconnect. It does not build container images or contact switches.

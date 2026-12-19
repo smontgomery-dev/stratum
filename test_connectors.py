@@ -79,9 +79,10 @@ def test_connector_downloads(client, monkeypatch):
         }
         assert archive.read(".dockerignore") == site_install.DOCKERIGNORE
     assert client.get(prefix + "db.py").status_code == 404
+    # Through Cloudflare Tunnel both packages still work: the app pairs over it.
     monkeypatch.setenv("CONNECTOR_TUNNEL", "1")
-    assert client.get(catalog).json()["windows"] is None
-    assert client.get(windows).status_code == 404
+    assert client.get(catalog).json() == dict(info, tunnel=True)
+    assert client.get(windows).is_success
     assert client.get(docker).is_success
     login(client, "viewer")
     for path in (catalog, windows, docker):
@@ -389,6 +390,8 @@ def test_remote_controller_and_routes(client, monkeypatch):
     monkeypatch.setenv("STRATUM_ROUTING", "1")
     identity = connectors.authenticate("lab", pairing["code"])
     job = hub.exchange(identity, EMPTY)["poll"]
+    # No SSH key confirmed yet; the connector then offers the one it is shown.
+    assert job["routing"] is True and job["host_key"] is None
     tables = dict.fromkeys(routing.NX)
     tables["BGP"] = routing.normalize(
         "BGP", "192.0.2.2 4 64512 501 500 145 0 0 00:12:34 30"

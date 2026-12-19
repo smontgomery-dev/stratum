@@ -1,5 +1,6 @@
 """One-line install (install.sh, stratumctl) and moving to another database."""
 
+import functools
 import os
 import re
 import shutil
@@ -214,6 +215,7 @@ def sandbox(tmp_path):
         echo "$*" >> '{log.as_posix()}'
         case "$*" in
           "compose version --short") echo "${{FAKE_COMPOSE:-2.29.1}}" ;;
+          *site_install.enabled*) exit 0 ;;
           "compose exec -T api python -c"*) exit 1 ;;
           "volume inspect "*) [ -n "${{FAKE_VOLUMES:-}}" ] && exit 0; exit 1 ;;
           *"system_backup.py probe"*) echo '{{"engine": "postgresql", "ok": true, "version": 170002}}' ;;
@@ -563,6 +565,48 @@ def test_tunnel_off_restores_direct_access(sandbox):
     assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
 
 
+def test_tunnel_with_own_cloudflared(sandbox):
+    """Sam's case: a cloudflared outside Compose already publishes the console."""
+    done, target = run_install(
+        sandbox, "--networks", "10.0.0.0/8", "--hub", "hub.example.net"
+    )
+    assert done.returncode == 0, done.stderr
+    before = settings(target)
+    stub(sandbox[0] / "bin", "curl", "printf 403\n")
+    ctl = (target / "stratumctl").as_posix()
+    run = functools.partial(
+        subprocess.run, env=sandbox[1], capture_output=True, text=True, check=False
+    )
+    on = run(
+        [BASH, ctl, "set-tunnel", "https://Stratum.Example.NET", "--own-cloudflared"]
+    )
+    assert on.returncode == 0, on.stderr
+    assert (
+        "Windows app (0.5.0 or later) now connect through stratum.example.net"
+        in on.stdout
+    )
+    assert "https://stratum.example.net" in on.stdout
+    values = settings(target)
+    assert values["CONNECTOR_TUNNEL"] == "1"
+    assert values["CONNECTOR_HOST"] == "stratum.example.net"
+    assert values["CONNECTOR_BIND"] == "127.0.0.1"
+    # No token asked for and no second cloudflared started.
+    assert "CLOUDFLARE_TUNNEL_TOKEN" not in values
+    assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
+    # A Cloudflare error page is reported with what to check.
+    stub(sandbox[0] / "bin", "curl", "printf 530\n")
+    again = run([BASH, ctl, "set-tunnel", "stratum.example.net", "--own-cloudflared"])
+    assert again.returncode == 0 and "answered 530" in again.stdout
+    assert "/stratum/" in again.stdout
+    bad = run([BASH, ctl, "set-tunnel", "stratum.example.net", "--own"])
+    assert bad.returncode != 0 and "--own-cloudflared" in bad.stderr
+    off = run([BASH, ctl, "tunnel", "off"])
+    assert off.returncode == 0, off.stderr
+    values = settings(target)
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert values["CONNECTOR_TUNNEL"] == "0"
+
+
 def test_tunnel_that_keeps_restarting_is_reported(sandbox):
     done, target = run_install(sandbox, "--networks", "10.0.0.0/8")
     assert done.returncode == 0, done.stderr
@@ -609,11 +653,151 @@ def test_stratumctl_set_hub(sandbox):
     values = settings(target)
     assert values["CONNECTOR_HOST"] == "192.0.2.10"
     assert values["COMPOSE_PROFILES"] == "connectors"
+    # A public name with the LAN address as a second name for the same hub.
+    done = subprocess.run(
+        [BASH, ctl, "set-hub", "hub.example.net", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert values["CONNECTOR_ALIASES"] == "192.0.2.10"
+    assert "(also 192.0.2.10)" in done.stdout
+    subprocess.run([BASH, ctl, "set-hub", "192.0.2.10"], env=sandbox[1], check=True)
+    assert settings(target)["CONNECTOR_ALIASES"] == ""
     bad = subprocess.run(
         [BASH, ctl, "set-hub", "a b"], env=sandbox[1], capture_output=True, check=False
     )
     assert bad.returncode != 0
     assert settings(target)["CONNECTOR_HOST"] == "192.0.2.10"
+
+
+def test_set_hub_refuses_a_busy_port_and_reverts_a_failed_start(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "10.0.0.0/8")
+    assert done.returncode == 0, done.stderr
+    ctl = (target / "stratumctl").as_posix()
+    bin_dir = sandbox[0] / "bin"
+    # Another program listens on 443: nothing changes.
+    stub(bin_dir, "ss", "echo 'LISTEN 0 511 0.0.0.0:443 0.0.0.0:*'\n")
+    busy = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert busy.returncode != 0 and "TCP 443 is used by another program" in busy.stderr
+    assert settings(target)["CONNECTOR_HOST"] == ""
+    # The hub cannot start: CONNECTOR_HOST goes back and the profile stays off.
+    stub(bin_dir, "ss", "exit 0\n")
+    stub(
+        bin_dir,
+        "docker",
+        """\
+        case "$*" in
+          "compose up"*) grep -q '^COMPOSE_PROFILES=.*connectors' .env && exit 1 ;;
+        esac
+        exit 0
+    """,
+    )
+    failed = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode != 0 and "did not start" in failed.stderr
+    values = settings(target)
+    assert (
+        values["CONNECTOR_HOST"] == ""
+        and "connectors" not in values["COMPOSE_PROFILES"]
+    )
+
+
+def test_stratumctl_set_networks(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "")
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["MANAGEMENT_CIDRS"] == ""
+    ctl = (target / "stratumctl").as_posix()
+    done = subprocess.run(
+        [BASH, ctl, "set-networks", "10.42.50.0/24, 10.42.60.0/24"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["MANAGEMENT_CIDRS"] == "10.42.50.0/24,10.42.60.0/24"
+    assert "compose up -d --wait" in sandbox[2].read_text()
+    for bad in ("10.42.50.0/33", "0.0.0.0", "a,b"):
+        refused = subprocess.run(
+            [BASH, ctl, "set-networks", bad],
+            env=sandbox[1],
+            capture_output=True,
+            check=False,
+        )
+        assert refused.returncode != 0
+    assert settings(target)["MANAGEMENT_CIDRS"] == "10.42.50.0/24,10.42.60.0/24"
+
+
+def test_stratumctl_updates_on_and_private_repository(sandbox):
+    done, target = run_install(sandbox, "--lab")
+    assert done.returncode == 0, done.stderr
+    ctl = (target / "stratumctl").as_posix()
+    # The repository can be read without a stored token: turn the updater on.
+    done = subprocess.run(
+        [BASH, ctl, "updates", "on"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert settings(target)["COMPOSE_PROFILES"].split(",")[-1] == "updater"
+    assert "Update now" in done.stdout
+    subprocess.run([BASH, ctl, "updates", "off"], env=sandbox[1], check=True)
+    assert "updater" not in settings(target)["COMPOSE_PROFILES"]
+
+    # A private repository without a token needs a terminal to enter one,
+    # and nothing changes without it.
+    stub(sandbox[0] / "bin", "git", '[ "$1" = ls-remote ] && exit 128; exit 0\n')
+    done = subprocess.run(
+        [BASH, ctl, "updates", "on"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "terminal" in done.stderr
+    assert "updater" not in settings(target)["COMPOSE_PROFILES"]
+
+
+def test_cloudflare_addresses_are_recognised():
+    text = (HERE / "stratumctl").read_text()
+    functions = "\n".join(
+        re.search(rf"^{name}\(\) {{.*?^}}", text, re.MULTILINE | re.DOTALL).group(0)
+        for name in ("in_cidrs",)
+    )
+    ranges = re.search(r'^CLOUDFLARE_V4="(.*)"', text, re.MULTILINE).group(1)
+    for address, inside in (
+        ("104.21.3.4", True),
+        ("172.67.1.1", True),
+        ("188.114.97.1", True),
+        ("10.10.10.254", False),
+        ("8.8.8.8", False),
+    ):
+        done = subprocess.run(
+            [BASH, "-c", f'{functions}\nin_cidrs {address} "{ranges}"'], check=False
+        )
+        assert (done.returncode == 0) == inside, address
 
 
 def test_missing_docker_needs_sudo_to_install(sandbox):

@@ -2,6 +2,240 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.30 · 2026-12-19 · `2e6bf7e9b468`
+
+### Features and improvements
+
+- Site connectors now swap their key and certificate every 7 days on their own, so a copied key stops working within days. Nothing to re-pair and no restart.
+- Each Stratum update ships a matching connector version, named after the Stratum release, that connectors install by themselves without a reboot.
+- Monitor › Firewall shows traffic, blocked connections, DNS lookups, DHCP leases and VPN and threat events from your firewall's syslog (pfSense, OPNsense, UniFi, FortiGate, Palo Alto, Cisco ASA, SonicWall, Sophos, Meraki, MikroTik, Linux).
+
+### Bug fixes
+
+- Connectors through Cloudflare Tunnel handle large messages, explain Cloudflare refusals and keep the hub certificate renewed without a restart.
+- The Windows app no longer shows the unused routing checkbox; routing follows the server.
+
+## 2026.12.19.29 · 2026-12-19 · `222c1bb84944`
+
+### Features and improvements
+
+- Security → Suspicious clients flags access ports and wired clients that behave oddly: repeated unplugging, many MAC addresses on one port, one MAC on two ports, one IP answered by two MACs, MAC flapping, and port security, DHCP snooping, ARP inspection or 802.1X violations.
+- Administrators can ask the organization's own AI server to review a site's suspicious clients, and mark findings as expected.
+
+### Bug fixes
+
+- The offline demo's Add switch › Test connection works again (enroll.js no longer reads a username field the demo hides).
+
+## 2026.12.19.28 · 2026-12-19 · `b23a9bafe0c6`
+
+### Features and improvements
+
+- Maintenance update · Stratum
+
+## 2026.12.19.27 · 2026-12-19 · `8a5aa2d74a96`
+
+### Features and improvements
+
+- Maintenance update · Stratum
+
+## 2026.12.19.26 · 2026-12-19 · `e8eda2609269`
+
+### Features and improvements
+
+- The NOC dashboard shows the clients using the most bandwidth right now or over the past hour or day, along with a status summary, active issues, devices that need attention, upcoming restarts and updates, and CVE exposure. Each panel can be hidden in Customize.
+
+## 2026.12.19.25 · 2026-12-19 · `d947d2534967`
+
+### Features and improvements
+
+- Security → CVEs matches switch releases against NVD, CISA known-exploited vulnerabilities and EPSS, and gives next steps and a patching plan with remediation steps for each release.
+
+## 2026.12.19.24 · 2026-12-19 · `c12e23ffbcb9`
+
+### Features and improvements
+
+- Administrators can schedule a device restart at the site's local time. Stratum checks the device clock and NTP first and refuses if the time is off.
+- Catalyst 9000 switches can be updated on a schedule: upload a Cisco image, Stratum copies and checks it on the switch ahead of time, activates it at the chosen time and rolls back on its own if the switch does not come back.
+- Operations › Scheduled tasks lists upcoming and finished restarts and software updates, and the uploaded software images.
+
+## 2026.12.19.23 · 2026-12-19 · `07f538ef4491`
+
+### Features and improvements
+
+- Device pages show each switch's uptime and when it last restarted, for Cisco, Arista, Juniper, Aruba CX, SONiC and UniFi devices.
+- Stratum logs "Device restarted" when a switch's uptime resets between polls.
+
+## 2026.12.19.22 · 2026-12-19 · `4c4462cdb7e3`
+
+### Features and improvements
+
+- Save to startup works for switches at connector sites, and a platform administrator turns it on in Settings › Device writes.
+
+## 2026.12.19.21 · 2026-12-19 · `5e662d167dca`
+
+### Features and improvements
+
+- The Dashboard tab is now called Network-wide.
+
+## 2026.12.19.20 · 2026-12-19 · `4bc2c7446ef2`
+
+### Bug fixes
+
+- The site-wide VLAN wizard now finds the trunk ports on Catalyst IOS XE switches and, on switches Stratum does not configure directly, shows the exact lines to paste.
+
+## 2026.12.19.19 · 2026-12-19 · `6b3f7949b6ae`
+
+### Features and improvements
+
+- Switch pages have a Save to startup button that copies the running configuration to the startup configuration on Cisco, Arista and HPE Aruba switches, once an administrator turns it on.
+
+## 2026.12.19.18 · 2026-12-19 · `eb349bfd852c`
+
+### Features and improvements
+
+- Maintenance update · Console, Service, Documentation
+
+## 2026.12.19.17 · 2026-12-19 · `4e7b19166e92`
+
+### Features and improvements
+
+- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+
+### Bug fixes
+
+- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
+
+## 2026.12.19.16 · 2026-12-19 · `62e7b848c140`
+
+### Features and improvements
+
+- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+
+### Bug fixes
+
+- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
+- Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet.
+
+## 2026.12.19.15 · 2026-12-19 · `f1661513a976`
+
+### Features and improvements
+
+- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+
+### Bug fixes
+
+- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
+- Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet.
+
+## 2026.12.19.14 · 2026-12-19 · `1f91ca2cc15f`
+
+### Features and improvements
+
+- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+
+### Bug fixes
+
+- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
+
+## 2026.12.19.13 · 2026-12-19 · `01d7366c7191`
+
+### Features and improvements
+
+- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+
+### Bug fixes
+
+- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
+
+## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
+
+### Features and improvements
+
+- Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away.
+
+### Bug fixes
+
+- Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.
+- A failed update is offered again instead of showing "up to date", and the updater restarts on its own new code after an update that changes it.
+
+## 2026.12.19.11 · 2026-12-19 · `ee5106588e93`
+
+### Features and improvements
+
+- Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away.
+
+### Bug fixes
+
+- Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.
+- A failed update is offered again instead of showing "up to date", and the updater restarts on its own new code after an update that changes it.
+
+## 2026.12.19.10 · 2026-12-19 · `7546d11872fd`
+
+### Features and improvements
+
+- Device pages have a Delete button that removes a device and its history after a 10-second countdown.
+
+### Bug fixes
+
+- Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account.
+
+## 2026.12.19.9 · 2026-12-19 · `4cd6add5bc59`
+
+### Bug fixes
+
+- Switches and wireless controllers with a self-signed HTTPS certificate, such as the built-in one on Cisco Catalyst and Catalyst 9800, can be trusted by their SHA-256 fingerprint from the device page or while adding them.
+- A switch that refuses the connection now says which port was refused instead of "Connection or TLS failure".
+
+## 2026.12.19.8 · 2026-12-19 · `8b9e95bfc024`
+
+### Features and improvements
+
+- The Windows site connector pairs and runs through Cloudflare Tunnel: paste the setup code that starts with https://.
+- `./stratumctl set-tunnel HOST --own-cloudflared` switches connectors to the tunnel when your own cloudflared already publishes Stratum.
+
+## 2026.12.19.7 · 2026-12-19 · `cf5ddd723a5b`
+
+### Features and improvements
+
+- Connectors can reach the hub at a public name and at the server's LAN address, and the Windows app tab shows the right setup code for each.
+
+### Bug fixes
+
+- The Connectors dialog no longer shows the bare one-time code next to the Windows app setup code.
+
+## 2026.12.19.6 · 2026-12-19 · `2dc3d7de6356`
+
+### Features and improvements
+
+- Add a site's management network in Stratum without editing the server; it is allowed on the server as you save it.
+- The site Connectors dialog says when the connector hub is not running and only offers a setup code the Windows app accepts.
+
+### Bug fixes
+
+- Upgrades from a private repository ask once for a read-only token instead of failing on a username prompt.
+
+## 2026.12.19.5 · 2026-12-19 · `366b267aedf4`
+
+### Features and improvements
+
+- Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.
+- Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade.
+
+### Bug fixes
+
+- Saving a network the server does not allow now says so in plain words, with the networks it allows and the command to allow it, instead of "Network outside MANAGEMENT_CIDRS".
+
+## 2026.12.19.4 · 2026-12-19 · `6499fe934b7d`
+
+### Features and improvements
+
+- Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.
+- Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade.
+
+### Bug fixes
+
+- "Network outside MANAGEMENT_CIDRS" now says which network is outside, which are allowed and the command to allow it.
+
 ## 2026.12.19.3 · 2026-12-19 · `25512af02f84`
 
 ### Features and improvements

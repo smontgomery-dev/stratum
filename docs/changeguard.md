@@ -41,6 +41,12 @@ The same VLAN, port profile, discovery, LACP and BGP wizards can deploy to suppo
 
 An interrupted write is never reassigned. Losing the connection discards the session's authority to stage or confirm. A delayed heartbeat stops new commands after the short lease expires. Allow already-armed timers to expire. An eligible replacement with matching grants and host keys can verify the original configuration after the recovery delay. A missing or mismatched result keeps targets reserved. Restore connectivity, check every device independently, then choose **Verify rollback**. Keep grants in place through verification. Disabling remote deployment blocks new writes. Remove the grant file after all outstanding jobs are resolved.
 
+## Site-wide VLAN on other switches
+
+**Wizards → Site-wide VLAN** plans the VLAN for every switch at the site: create the VLAN, add it to each trunk the switch reports (`switchport trunk allowed vlan add`), and optionally a gateway SVI on one switch. ChangeGuard applies it on Catalyst 9300 17.12 and Nexus 9000 10.3. On other Cisco IOS, IOS XE and NX-OS switches (for example a Catalyst 9200 on 26.2) the review shows **Configuration to apply by hand** with the exact lines and a Copy button. Paste them in `configure terminal`, save the configuration, then choose **Poll now**. Approving the rehearsal keeps a record; it does not change the switch.
+
+Trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At connector sites the connector must run this release to report trunks.
+
 ## Countdown and recovery
 
 Review the per-switch delta and click **Apply with ChangeGuard** after checking consent. ChangeGuard reserves all targets against concurrent changes, console sessions and movement, and checks grants and configuration before writing. The common 60-second budget starts at staging. Each device starts its own native rollback timer. The available time in the browser is shorter because staging takes time and confirmation closes five seconds early. Confirmation records the request first. The worker checks the running configuration, timer and BGP state on every target before sending confirmations. Confirmed changes affect running configuration only.

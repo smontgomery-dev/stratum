@@ -313,6 +313,6 @@ const recommendationsView = (() => {
       root.querySelector('.ai-report')?.scrollIntoView({block:'nearest'});
     });
   }
-  return {page:renderPage,openAI,siteAI};
+  return {page:renderPage,openAI,siteAI,prose};
 })();
 operationsPages.recommendations = recommendationsView.page;

@@ -4,6 +4,7 @@ import ipaddress
 import os
 import re
 import secrets
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import HTTPException
@@ -11,7 +12,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 
 import events
 from db import digest, now, run
-from drivers import permitted
+from drivers import networks_file, permitted, server_networks
 
 TAG = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 PRIVILEGES = ("full", "read", "monitor")
@@ -258,12 +259,65 @@ def audit(c, user, action, subject, site=None):
     log(c, user["name"], action, subject, user["tenant"], site)
 
 
-def check_networks(c, data, tenant):
+def outside_message(outside, allowed):
+    """Say in plain words which networks the server does not allow and the fix."""
+    networks = ", ".join(outside)
+    command = "cd /opt/stratum && sudo ./stratumctl set-networks " + ",".join(
+        [*map(str, allowed), *outside]
+    )
+    if not allowed:
+        return (
+            f"This server does not allow any management networks yet, so {networks}"
+            " cannot be used. The format is correct. A platform administrator can"
+            f" add it, or on the server run: {command}"
+        )
+    return (
+        f"{networks} is outside the networks this server allows"
+        f" ({', '.join(map(str, allowed))}). The format is correct. A platform"
+        f" administrator can add it, or on the server run: {command}"
+    )
+
+
+def allowed_networks():
+    return ranges(server_networks())
+
+
+def allow_networks(c, user, networks):
+    """A platform administrator allows new management networks for this server.
+
+    They are added to the state volume file next to MANAGEMENT_CIDRS, which
+    only the server's .env can narrow. Writes go through a temporary file.
+    """
+    require_admin(user, platform=True)
+    path = networks_file()
+    current = ranges(",".join(path.read_text().split())) if path.is_file() else []
+    merged = list(dict.fromkeys([*map(str, current), *map(str, networks)]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text("\n".join(merged) + "\n", encoding="ascii")
+    os.replace(temporary, path)
+    log(c, user["name"], "allow management networks", ", ".join(map(str, networks)))
+
+
+def check_networks(c, data, tenant, user=None):
     # Only platform owners define routable networks. Do not delegate overlapping ranges.
     requested = ranges(data.networks)
-    allowed = ranges(os.getenv("MANAGEMENT_CIDRS", ""))
-    if any(not any(net.subnet_of(parent) for parent in allowed) for net in requested):
-        raise HTTPException(422, "Network outside MANAGEMENT_CIDRS")
+    for net in requested:
+        if (
+            net.prefixlen < 8
+            or not (net.is_private or net.is_global)
+            or (net.is_loopback or net.is_link_local or net.is_multicast)
+        ):
+            raise HTTPException(
+                422,
+                f"{net} cannot be a management network. Use a range such as 10.42.50.0/24.",
+            )
+    allowed = allowed_networks()
+    outside = [
+        net for net in requested if not any(net.subnet_of(parent) for parent in allowed)
+    ]
+    if outside and not (user and user.get("platform_admin")):
+        raise HTTPException(422, outside_message(list(map(str, outside)), allowed))
     peers = run(
         c,
         "SELECT networks FROM organizations WHERE collector=:pool AND id<>:t",
@@ -290,6 +344,8 @@ def check_networks(c, data, tenant):
             for net in ranges(row[0])
         ):
             raise HTTPException(409, "Update site networks first")
+    if outside:
+        allow_networks(c, user, outside)
 
 
 def save_organization(c, user, data, edit=False):
@@ -297,7 +353,7 @@ def save_organization(c, user, data, edit=False):
     tenant = user["tenant"] if edit else secrets.token_hex(12)
     # Serialize changes to shared collector allocations on both databases.
     run(c, "UPDATE organizations SET name=name WHERE id='default'")
-    check_networks(c, data, tenant)
+    check_networks(c, data, tenant, user)
     if edit:
         if not run(
             c,
@@ -346,13 +402,27 @@ def save_site(c, user, data, original=None):
 def check_site(c, user, data, original=None):
     """Refuse subnets outside the organization, overlapping another site or its switches."""
     tenant = user["tenant"]
-    parents = ranges(
-        run(c, "SELECT networks FROM organizations WHERE id=:t", t=tenant).scalar_one()
-    )
+    org = run(
+        c, "SELECT networks,collector FROM organizations WHERE id=:t", t=tenant
+    ).one()
+    parents = ranges(org.networks)
     nets = ranges(data.networks)
-    if any(not any(n.subnet_of(p) for p in parents) for n in nets):
+    missing = [n for n in nets if not any(n.subnet_of(p) for p in parents)]
+    if missing and user.get("platform_admin") and user["role"] == "admin":
+        # A platform administrator could add the range to the organization
+        # first; do it for them with the same checks instead of a dead end.
+        wider = ",".join(map(str, [*parents, *missing]))
+        check_networks(
+            c, SimpleNamespace(networks=wider, collector=org.collector), tenant, user
+        )
+        run(c, "UPDATE organizations SET networks=:r WHERE id=:t", r=wider, t=tenant)
+        log(c, user["name"], "extend organization networks", wider, tenant)
+    elif missing:
         raise HTTPException(
-            422, "Site networks must be within the organization networks"
+            422,
+            "Site networks must be within the organization networks"
+            f" ({org.networks or 'none set'}). Ask a platform administrator to add"
+            f" {', '.join(map(str, missing))} to the organization.",
         )
     for row in run(
         c,

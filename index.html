@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./style.css">
   <script defer src="./vendor/xterm.js"></script>
   <script defer src="./vendor/addon-fit.js"></script>
+  <script defer src="./switch_models.js"></script>
   <script defer src="./visuals.js"></script>
   <script defer src="./releases.js"></script>
   <script defer src="./platforms.js"></script>
@@ -24,14 +25,20 @@
   <script defer src="./issues.js"></script>
   <script defer src="./monitor.js"></script>
   <script defer src="./discovery.js"></script>
-  <script defer src="./clients.js"></script>
+  <script defer src="./siteclients.js"></script>
+  <script defer src="./vlans.js"></script>
+  <script defer src="./schedules.js"></script>
   <script defer src="./local_ai.js"></script>
   <script defer src="./settings.js"></script>
+  <script defer src="./signin_setup.js"></script>
   <link rel="stylesheet" href="./workflows.css">
   <script defer src="./workflows.js"></script>
   <script defer src="./commands.js"></script>
   <script defer src="./syslog.js"></script>
+  <script defer src="./firewall.js"></script>
   <script defer src="./recommendations.js"></script>
+  <script defer src="./cves.js"></script>
+  <script defer src="./suspicious.js"></script>
   <script defer src="./offboard.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
@@ -104,7 +111,7 @@
       <nav aria-label="Console">
         <details class="nav-group nav-more" data-more="overview" open>
           <summary title="Overview"><span>Overview</span><i data-icon="down"></i></summary>
-          <button data-page="dashboard" title="Dashboard"><i data-nav-icon="dashboard"></i><span>Dashboard</span></button>
+          <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="organizations" title="Organizations"><i data-nav-icon="organizations"></i><span>Organizations</span><small id="org-count"></small></button>
           <button data-page="locations" title="Organization overview"><i data-nav-icon="locations"></i><span>Sites</span><small id="site-count"></small></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
@@ -114,8 +121,9 @@
           <summary title="Network"><span>Network</span><i data-icon="down"></i></summary>
           <button data-page="devices" title="Devices"><i data-nav-icon="devices"></i><span>Devices</span><small id="count"></small></button>
           <button data-page="interfaces" title="Interfaces"><i data-nav-icon="interfaces"></i><span>Interfaces</span></button>
+          <button data-page="site-clients" title="Clients"><i data-nav-icon="clients"></i><span>Clients</span></button>
+          <button data-page="vlans" title="VLANs"><i data-nav-icon="vlans"></i><span>VLANs</span></button>
           <button data-page="wireless" title="Wireless"><i data-nav-icon="wireless"></i><span>Wireless</span></button>
-          <button data-page="wired" title="Wired clients"><i data-nav-icon="wired"></i><span>Wired clients</span></button>
           <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
           <button data-page="diagram" title="Network diagram"><i data-nav-icon="diagram"></i><span>Network diagram</span></button>
         </details>
@@ -123,13 +131,17 @@
           <summary title="Security"><span>Security</span><i data-icon="down"></i></summary>
           <button data-page="security" title="Port security"><i class="object-icon security-shield" aria-hidden="true"></i><span>Port security</span><small id="security-count" hidden></small></button>
           <button data-page="acls" title="Access control lists"><i data-nav-icon="acls"></i><span>ACLs</span></button>
+          <button data-page="cves" title="CVEs and patching"><i class="object-icon cves-bug" aria-hidden="true"></i><span>CVEs</span><small id="cve-count" hidden></small></button>
+          <button data-page="suspicious" title="Suspicious clients"><i data-nav-icon="suspicious"></i><span>Suspicious clients</span><small id="suspect-count" hidden></small></button>
         </details>
         <details class="nav-group nav-more" data-more="tools" open>
           <summary title="Operations"><span>Operations</span><i data-icon="down"></i></summary>
           <button data-page="wizards" title="Wizards"><i data-nav-icon="wizards"></i><span>Wizards</span><small id="guard-count" hidden></small></button>
           <button data-page="recommendations" title="Recommendations"><i data-nav-icon="recommendations"></i><span>Recommendations</span></button>
+          <button data-page="tasks" title="Scheduled tasks"><i data-nav-icon="tasks"></i><span>Scheduled tasks</span></button>
           <button data-page="commands" title="Command helper"><i data-nav-icon="commands"></i><span>Command helper</span></button>
           <button data-page="syslog" title="Syslog and traps"><i data-nav-icon="syslog"></i><span>Syslog and traps</span></button>
+          <button data-page="firewall" title="Firewall"><i data-nav-icon="firewall"></i><span>Firewall</span></button>
         </details>
         <details class="nav-group nav-more" data-more="ops">
           <summary title="Configuration"><span>Configuration</span><i data-icon="down"></i></summary>
@@ -177,7 +189,7 @@
       <div class="workspace">
         <div id="warning" role="alert" class="alert" hidden></div>
         <div class="heading">
-          <h1 id="title">Dashboard</h1>
+          <h1 id="title">Network-wide</h1>
           <p id="updated" role="status"></p>
           <div class="actions">
             <button id="reload" aria-label="Refresh console" title="Refresh console"><i data-icon="sync"></i></button>
@@ -196,6 +208,7 @@
             </div>
           </div>
           <div class="rt-stamp"><span id="route-message" role="status"></span><button id="route-refresh" hidden><i data-icon="sync"></i>Poll now</button></div>
+          <div id="route-trust" class="panel trust-certificate" hidden><p id="route-trust-reason"></p><p id="route-trust-kind"></p><code class="fingerprint" id="route-trust-fingerprint"></code><p>To compare, connect to the switch with an SSH client on the same network. It shows the same SHA256 fingerprint before asking for a password.</p><button type="button" class="primary" id="route-trust-button">Trust this SSH key and poll again</button><p id="route-trust-admin">An administrator can trust it.</p></div>
           <div id="route-metrics" class="panel"></div>
           <div id="route-data" class="panel">
             <div id="route-tabs" role="group" aria-label="Routing views">
@@ -218,9 +231,10 @@
         <section id="monitoring-view" hidden></section>
         <section id="health-view" hidden></section>
         <section id="diagram-view" hidden></section>
-        <section id="wired-view" hidden></section>
         <section id="discovered-view" hidden></section>
-        <section id="clients-view" hidden></section>
+        <section id="site-clients-view" hidden></section>
+        <section id="vlans-view" hidden></section>
+        <section id="tasks-view" hidden></section>
         <section id="wizards-view" class="ops" hidden>
           <div id="guard-active"></div><h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>
           <div class="op-grid" id="wizard-grid">
@@ -281,7 +295,6 @@
               <button data-page="wireless" aria-pressed="true">Controllers <small id="controllers-count"></small></button>
               <button data-page="aps" aria-pressed="false">Access points <small id="aps-count"></small></button>
               <button data-page="ssids" aria-pressed="false">SSIDs</button>
-              <button data-page="clients" aria-pressed="false">Clients</button>
             </div>
             <div id="device-tabs" hidden></div>
             <div class="records-label"><h2 id="table-title">Devices</h2><span id="result-count"></span></div>
@@ -434,6 +447,15 @@
     </div>
     <button type="button" id="site-downloads"><i data-icon="download"></i>Download connector</button>
     <p id="connector-help">Loading site assignment…</p>
+    <section id="connector-setup" hidden aria-labelledby="connector-setup-title">
+      <strong id="connector-setup-title">Before you can create a setup code</strong>
+      <ol>
+        <li data-step="site"><span class="badge"></span><div><b>This site's management network</b><small></small>
+          <form id="site-network" hidden><input id="site-network-value" required maxlength="1024" spellcheck="false" autocomplete="off" placeholder="10.42.50.0/24" aria-label="Site management network"><button class="primary">Save network</button></form></div></li>
+        <li data-step="hub"><span class="badge"></span><div><b>Connector hub on this server</b><small></small></div></li>
+      </ol>
+      <div class="setup-command" hidden><code id="setup-command">cd /opt/stratum &amp;&amp; sudo ./stratumctl setup</code><button type="button" id="copy-setup">Copy</button></div>
+    </section>
     <section id="connector-failover" hidden>
       <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>
       <label for="failover-mode">When two or more connectors are paired</label>
@@ -462,7 +484,9 @@
         </div>
       </div>
       <textarea id="install-command" readonly spellcheck="false" rows="4"></textarea>
+      <label id="install-host-label" hidden>Where is the site computer?<select id="install-host"></select></label>
       <div class="install-actions"><button type="button" id="copy-install" class="primary">Copy command</button><small id="install-help"></small></div>
+      <button type="button" id="show-manual" class="link-button">Manual install with your own certificates</button>
     </section>
     <section id="connector-code" hidden>
       <label for="pairing-code">One-time pairing code</label>
@@ -537,6 +561,7 @@
       <button id="move" hidden>Move site</button>
       <button id="replace-hardware" hidden title="Swap in new hardware and keep this switch's name, site and backups">Replace</button>
       <button id="offboard" hidden title="Remove this switch from Stratum">Offboard</button>
+      <button id="delete-device" class="danger" hidden title="Delete this device and its history from Stratum">Delete</button>
       <button class="admin" id="poll"><i data-icon="sync"></i>Poll now</button>
       <button class="icon" aria-label="Close device" data-close><i data-icon="close"></i></button>
     </div>
@@ -546,10 +571,14 @@
         <button id="switch-routes"><i data-icon="routing"></i>Routing</button>
         <button id="switch-commands" title="Common commands for this platform"><i data-icon="guide"></i>Commands</button>
         <button id="switch-config"><i data-icon="configure"></i>Configure</button>
+        <button id="switch-schedule" hidden title="Schedule a restart or a software update in the site's time zone"><i data-icon="history"></i>Schedule</button>
+        <button id="switch-save" hidden title="Copy the running configuration to the startup configuration"><i data-icon="archive"></i>Save to startup</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
+    <p id="save-state" role="status" hidden></p>
+    <div id="task-state" role="status" hidden></div>
     <div id="inspection">
       <div id="device-report"></div>
       <div id="terminal-dock" hidden>
@@ -564,6 +593,7 @@
             <button class="icon" id="terminal-close" aria-label="Close terminal and disconnect" title="Close terminal and disconnect"><i data-icon="close"></i></button>
           </div>
           <div id="terminal-notice" role="status"></div>
+          <div id="terminal-setup" hidden></div>
           <details id="terminal-plan" hidden><summary>Reviewed configuration</summary><pre id="terminal-commands"></pre></details>
           <div id="terminal"></div>
           <section id="terminal-helper" class="cmd-terminal" aria-label="Command helper" hidden></section>

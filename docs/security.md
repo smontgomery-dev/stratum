@@ -37,7 +37,7 @@ This page records the December 2026 review done before publishing Stratum on the
 - **The updater container mounts the Docker socket** (root on the host). Keep the `updater` profile off on internet-facing hosts unless you need it.
 - **Helm and `k8s.yaml`** do not yet set the new variables or a read-only root file system; set `STRATUM_PUBLIC_URL`, `STRATUM_TRUSTED_PROXIES` and `STRATUM_REQUIRE_MFA` yourself there.
 - **Rate limits are per API replica's database**, so they hold across restarts and replicas; the per-minute pacing is per process.
-- **Single sign-on.** Duo (SAML 2.0) and Microsoft Entra ID (OpenID Connect) sign-in, with groups mapped to access, are set up on Settings → Authentication; see [sso.md](sso.md). Local accounts remain the break-glass path. Cloudflare Access (for example with Duo) can still sit in front; `./stratumctl set-sso TEAM AUD` makes Stratum verify the Access token so the console cannot be reached around it.
+- **Single sign-on.** SAML 2.0 and OpenID Connect sign-in methods (Microsoft 365, Duo, Okta, Google Workspace and others), with groups mapped to access, are set up with a guided setup on Settings → Authentication; see [sso.md](sso.md). Local accounts remain the break-glass path. Cloudflare Access (for example with Duo) can still sit in front; `./stratumctl set-sso TEAM AUD` makes Stratum verify the Access token so the console cannot be reached around it.
 - **Connector client certificates** still have no renewal (825 days); pair again before expiry (Health warns 30 days ahead).
 
 ## Protocols in use
@@ -47,7 +47,7 @@ This page records the December 2026 review done before publishing Stratum on the
 | Browser → Cloudflare | HTTPS with Cloudflare's certificate (set minimum TLS 1.2, Always Use HTTPS); HSTS from Stratum |
 | Site connector → hub, direct | TLS 1.2+ with mutual certificates, TLS 1.2 limited to ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 preferred |
 | Site connector → hub, tunnel | the same TLS to Cloudflare, plus X25519 + HKDF-SHA256 + AES-256-GCM inside, ECDSA P-256 signatures |
-| Stratum → switches, HTTPS | TLS 1.2+ with certificate verification (`DEVICE_CA` for private CAs) |
+| Stratum → switches, HTTPS | TLS 1.2+ with certificate verification (`DEVICE_CA` for private CAs), or a SHA-256 certificate pin an administrator confirmed for a self-signed certificate |
 | Stratum → switches, SSH | verified host keys; Curve25519/ML-KEM/ECDH/DH-SHA2 key exchange, AES-GCM/ChaCha20/AES-CTR, SHA-2 MACs, Ed25519/ECDSA/RSA-SHA2 host keys. SHA-1 algorithms only with `STRATUM_SSH_LEGACY=1` (older IOS 15 switches may need it) |
 | Passwords | scrypt; one-time codes TOTP SHA-1 per RFC 6238 (what authenticator apps support) |
 | Data at rest | Fernet (AES-128-CBC + HMAC-SHA256) with the installation key |

@@ -1,7 +1,7 @@
 image: stratum:local
 existingSecret: stratum
 replicas: 1
-routing: false
+routing: true
 consoleSecret: ""
 consoleOrigin: ""
 connectorHubSecret: ""

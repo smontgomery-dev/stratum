@@ -29,9 +29,19 @@ def no_dns(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("http://127.0.0.1:11434", "http://127.0.0.1:11434"),
+        ("https://[::1]/", "https://[::1]"),
+    ],
+)
+def test_allows_loopback_for_same_host_ollama(url, expected):
+    assert provider.normalize_url(url, "ollama") == expected
+
+
+@pytest.mark.parametrize(
     "url",
     [
-        "http://127.0.0.1",
         "http://169.254.169.254",
         "https://100.64.0.1",
         "https://172.32.0.1",
@@ -39,7 +49,6 @@ def no_dns(monkeypatch):
         "https://192.0.2.1",
         "https://1.1.1.1",
         "http://[::]",
-        "https://[::1]",
         "https://[fe80::1]",
         "https://[::ffff:127.0.0.1]",
         "http://[fd00::1]suffix",

@@ -68,11 +68,15 @@ function siteHealth(site) {
     if (outdated[c.update])
       issues.push({tone:'stale',site,text:`Connector ${c.name} is not on the central version: ${outdated[c.update]}.`});
     if (c.certificate === 'expired')
-      issues.push({tone:'error',site,text:`Connector ${c.name}’s client certificate expired ${day(c.certificate_expires)}. It cannot reconnect until you pair a connector with a renewed certificate.`});
+      issues.push({tone:'error',site,text:`Connector ${c.name}’s client certificate expired ${day(c.certificate_expires)}. It cannot reconnect until you pair it again with a new setup code.`});
     else if (c.certificate === 'expiring') {
       const days = Math.max(0,Math.ceil((c.certificate_expires*1000 - Date.now())/86400000));
-      issues.push({tone:'stale',site,text:`Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Pair a connector with a renewed certificate, then revoke this one.`});
+      issues.push({tone:'stale',site,text:c.rotation && c.rotation.state!=='manual'
+        ? `Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). It renews itself once it connects; check that the connector host is running.`
+        : `Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Update or reinstall it so it rotates its certificate on its own.`});
     }
+    if (c.rotation?.state === 'problem')
+      issues.push({tone:'stale',site,text:`Connector ${c.name} could not rotate its certificate: ${c.rotation.problem || 'unknown problem'}. It keeps working with its current certificate.`});
     if (c.state === 'offline' && site.connected)
       issues.push({tone:'stale',site,text:`Connector ${c.name} is offline. Last seen ${c.last_seen ? ago(c.last_seen)+' ago' : 'never'}.`});
   }
@@ -127,10 +131,10 @@ function healthPage() {
   const hub = sites.map(s=>connectorDetail.get(s.name)?.data?.hub).find(h=>h?.certificate);
   const hubIssues = [];
   if (hub?.certificate === 'expired')
-    hubIssues.push({tone:'error',text:`The connector hub’s server certificate expired ${day(hub.certificate_expires)}. No site connector can connect until the hub has a renewed certificate and is restarted.`});
+    hubIssues.push({tone:'error',text:`The connector hub’s server certificate expired ${day(hub.certificate_expires)}. Stratum renews it on its own; if this stays, run ./stratumctl status on the server.`});
   else if (hub?.certificate === 'expiring') {
     const days = Math.max(0,Math.ceil((hub.certificate_expires*1000 - Date.now())/86400000));
-    hubIssues.push({tone:'stale',text:`The connector hub’s server certificate expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Install a renewed certificate and restart the hub before then.`});
+    hubIssues.push({tone:'stale',text:`The connector hub’s server certificate expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Stratum renews its built-in certificate on its own; a certificate you installed yourself must be replaced before then.`});
   }
   const issues = [...hubIssues,...reports.flatMap(r=>r.issues)].sort((a,b)=>rank(a)-rank(b));
   if (failing) issues.unshift({tone:'stale',text:isOffline() ? 'This browser is offline. Health reflects the last update.' :

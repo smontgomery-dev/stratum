@@ -17,7 +17,6 @@ import connector_release
 import connectors
 import db
 import tenancy
-from connector_runtime import API
 from db import now, run
 
 HEX = r"^[0-9a-f]{64}$"
@@ -100,7 +99,7 @@ def eligible(row, target, forced=False):
     rejected = json.loads(row.rejected or "[]")
     return (
         row.runtime_api is not None
-        and row.runtime_api >= API
+        and row.runtime_api >= 1
         and bool(row.can_update)
         and row.code_version != target
         and (
@@ -127,7 +126,7 @@ def offer(c, remote, info):
     """The release to send in this exchange, or None."""
     if info is None or not connector_release.enabled():
         return None
-    release = connector_release.current()
+    release = connector_release.current(info.api)
     target = release["manifest"]["version"]
     t = now()
     me = run(
@@ -168,14 +167,16 @@ def offer(c, remote, info):
             live(other, t) or (other.offered_at or 0) > t - UPDATE_SECONDS
         ):
             return None
+        theirs = connector_release.target(other.runtime_api)
         if (
-            other.offered == target
+            other.offered == theirs
             and (other.offered_at or 0) > t - UPDATE_SECONDS
-            and other.code_version != target
+            and other.code_version != theirs
         ):
             return None  # another connector here is mid-update
     if remote.get("role") == "active" and any(
-        live(o, t) and eligible(o, target) for o in others
+        live(o, t) and eligible(o, connector_release.target(o.runtime_api))
+        for o in others
     ):
         return None  # update the standby first; it takes over if this one restarts
     run(
@@ -215,7 +216,7 @@ def describe(row, target, policy, t):
         return "incompatible", problem
     if not row.can_update:
         return "blocked", "The connector cannot write its update folder."
-    if (row.runtime_api or 0) < API:
+    if (row.runtime_api or 0) < 1:
         return "incompatible", "Reinstall the connector to receive updates."
     if row.offered == target and (row.offered_at or 0) > t - UPDATE_SECONDS:
         return "updating", None
@@ -228,9 +229,13 @@ def describe(row, target, policy, t):
 
 
 def central():
-    """What central offers. Shown to administrators, never the key itself."""
+    """What central offers. Shown to administrators, never the key itself.
+
+    version is the API 1 release every launcher can run; version2 is the same
+    code plus the site-side modules, for launchers installed from 2026-12-19."""
     return {
         "version": connector_release.version(),
+        "version2": connector_release.version(2),
         "label": connector_release.label(),
         "key": connector_release.fingerprint(),
         "enabled": connector_release.enabled(),
@@ -253,6 +258,51 @@ def set_policy(user, data):
     return True
 
 
+# A connector is behind when it does not run the release for its launcher API.
+BEHIND = """(code_version IS NULL OR (COALESCE(runtime_api,0)<2 AND code_version<>:v1)
+    OR (COALESCE(runtime_api,0)>=2 AND code_version<>:v2))"""
+
+
+def targets():
+    return {"v1": connector_release.version(1), "v2": connector_release.version(2)}
+
+
+def remember(c):
+    """Record which Stratum version each release hash shipped with, so the
+    console names a connector's code by its Stratum version even after central
+    moved on."""
+    label = connector_release.stratum_version()
+    if not label:
+        return
+    for api in connector_release.APIS:
+        version = connector_release.version(api)
+        if not run(
+            c, "SELECT 1 FROM connector_releases WHERE version=:v", v=version
+        ).first():
+            run(
+                c,
+                "INSERT INTO connector_releases(version,label,created) VALUES(:v,:l,:t)",
+                v=version,
+                l=label,
+                t=now(),
+            )
+
+
+def labels(c, versions):
+    """Stratum version names for release hashes, where known."""
+    wanted = [v for v in set(versions) if v]
+    if not wanted:
+        return {}
+    found = {}
+    for version in wanted:
+        row = run(
+            c, "SELECT label FROM connector_releases WHERE version=:v", v=version
+        ).first()
+        if row:
+            found[version] = row.label
+    return found
+
+
 class Patch(BaseModel):
     site: str = Field(min_length=1, max_length=80)
 
@@ -260,18 +310,17 @@ class Patch(BaseModel):
 def patch_site(user, data):
     """Ask every connector at a site that is behind central to update now."""
     tenancy.require_admin(user, platform=True)
-    target = connector_release.version()
     with db.engine.begin() as c:
         connectors.lock_site(c, user["tenant"], data.site)
         count = run(
             c,
-            """UPDATE site_connectors SET update_requested=:t WHERE tenant=:tenant AND site=:s
+            f"""UPDATE site_connectors SET update_requested=:t WHERE tenant=:tenant AND site=:s
             AND revoked IS NULL AND certificate IS NOT NULL AND runtime_kind IS NOT NULL
-            AND (code_version IS NULL OR code_version<>:v)""",
+            AND {BEHIND}""",
             t=now(),
             tenant=user["tenant"],
             s=data.site,
-            v=target,
+            **targets(),
         ).rowcount
         tenancy.audit(c, user, "patch connectors", f"{count} behind", data.site)
     return {"requested": count}

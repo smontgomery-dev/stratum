@@ -57,12 +57,26 @@ Usage: ./stratumctl COMMAND
   set-profile NAME on|off
                          Turn an optional service on or off: updater, connectors, backup
   set-listen all|local   Publish the console on all IPv4 interfaces or loopback only
-  set-hub ADDRESS        Let remote sites connect on TCP 443 at this DNS name or IP
+  set-hub ADDRESS [ALSO...]
+                         Let remote sites connect on TCP 443 at this DNS name or IP.
+                         ALSO: more names for the same hub, such as the LAN IP
+  set-networks CIDRS     Management networks Stratum may poll and assign to
+                         organizations and sites, such as 10.42.50.0/24
+  updates on|off         Turn the in-app Update now button on or off. Asks once for
+                         a read-only GitHub token when the repository is private
+  setup                  Ask for anything still missing: networks, hub, in-app updates.
+                         "upgrade" runs this at the end when run in a terminal
   set-tunnel HOSTNAME [--no-start]
                          Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
                          Reads the tunnel token from CLOUDFLARE_TUNNEL_TOKEN or asks.
                          Remote sites then connect to the same hostname.
+                         --own-cloudflared: your own cloudflared already publishes
+                         Stratum at HOSTNAME. Only connectors switch to the tunnel.
   tunnel off             Stop publishing through Cloudflare Tunnel
+  console-grant SWITCH [--days N] [--for USER] [--observe] [--remove]
+                         Turn on the remote console (Terminal) for one switch the
+                         server polls itself. Shows the SSH key to confirm, asks for
+                         the console login. Default 30 days, all administrators
   reset-mfa NAME         Turn off two-step sign-in for an account that lost its device
   set-mfa all|admins|off Who must use Stratum's own two-step sign-in
   set-sso TEAM AUD       Require Cloudflare Access (for example Duo SSO) for the console.
@@ -76,6 +90,25 @@ admin() {
     name=${1:-admin}
     case $name in *[!A-Za-z0-9._@-]*|'') fail "Use letters, digits, dot, dash, underscore or @" ;; esac
     docker compose exec "$(app_service)" python db.py "$name" admin
+}
+
+console_grant() {
+    [ -n "${1:-}" ] || fail "Use: ./stratumctl console-grant SWITCH [--days N] [--for USER] [--observe] [--remove]"
+    is_ha_node && fail "Run console-grant on a single-host installation"
+    tty_ok || fail "Run this in a terminal: it asks you to confirm the switch key and enter its login"
+    mkdir -p console-secrets
+    # A one-off API container as root, so it can write the files for the API user only.
+    if ! docker compose run --rm --no-deps --user root \
+        -v "$(pwd)/console-secrets:/grant-out" api python console_grants.py "$@"; then
+        fail "Console access was not changed"
+    fi
+    if [ "$(env_get STRATUM_CONSOLE_GRANTS)" != /console-secrets/grants.json ]; then
+        env_set STRATUM_CONSOLE_GRANTS /console-secrets/grants.json
+        step "Restarting the API so it reads console grants"
+        docker compose up -d --no-deps --no-build --wait --wait-timeout 120 api ||
+            fail "The API did not become healthy. See: docker compose logs api"
+    fi
+    say "Open the switch in Stratum and choose Terminal. Use the https:// address you normally sign in with."
 }
 
 status() {
@@ -151,24 +184,241 @@ set_listen() {
     fi
 }
 
+# Cloudflare's published IPv4 ranges (https://www.cloudflare.com/ips-v4/). A name
+# that resolves here is proxied: Cloudflare ends TLS, so the hub's own
+# certificate and the connector's client certificate never meet.
+CLOUDFLARE_V4="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22"
+in_cidrs() { # in_cidrs IP "CIDR ..."
+    printf '%s\n' "$2" | tr ' ' '\n' | awk -v ip="$1" '
+        function num(a,  p) { split(a, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
+        $0 != "" { split($0, c, "/"); size = 2 ^ (32 - c[2]); base = num(c[1]); base -= base % size
+                   if (num(ip) >= base && num(ip) < base + size) found = 1 }
+        END { exit !found }'
+}
+resolve_v4() {
+    if is_ipv4 "$1"; then echo "$1"; return; fi
+    getent ahostsv4 "$1" 2>/dev/null | awk '{print $1; exit}'
+}
+hub_name_check() {
+    ip=$(resolve_v4 "$1")
+    if [ -z "$ip" ]; then
+        say "Warning: $1 does not resolve from this server. Sites must be able to resolve it."
+    elif in_cidrs "$ip" "$CLOUDFLARE_V4"; then
+        say "Warning: $1 resolves to Cloudflare ($ip), so Cloudflare's proxy sits in front of it."
+        say "Connectors need a direct TCP 443 path to the hub. Use a separate DNS-only name"
+        say "(grey cloud in Cloudflare) pointing at your public IP, forward TCP 443 to this"
+        say "server, and run ./stratumctl set-hub with that name. See docs/connectors.md."
+    fi
+}
+
 set_hub() {
     address=${1:-}
     case $address in ''|*[!A-Za-z0-9.-]*) fail "Give the DNS name or IPv4 address sites use, without https:// or a port" ;; esac
+    [ "$#" -gt 0 ] && shift
+    aliases=
+    for extra in "$@"; do
+        case $extra in *[!A-Za-z0-9.-]*) fail "Give each extra address as a DNS name or IPv4 address" ;; esac
+        [ "$extra" = "$address" ] || aliases=${aliases:+$aliases,}$extra
+    done
+    [ -f .env ] || fail "Install Stratum first"
+    # Another program on TCP 443 would keep the hub from ever listening.
+    set +e; port_in_use 443; rc=$?; set -e
+    if [ "$rc" = 0 ] && ! docker compose ps --format '{{.Ports}}' 2>/dev/null | grep -q ':443->'; then
+        fail "TCP 443 is used by another program on this server, so the connector hub cannot listen. Free it (see: sudo ss -ltnp 'sport = :443'), then run this again. Nothing was changed"
+    fi
+    before=$(env_get CONNECTOR_HOST)
+    before_aliases=$(env_get CONNECTOR_ALIASES)
     env_set CONNECTOR_HOST "$address"
+    env_set CONNECTOR_ALIASES "$aliases"
     case ",$(env_get COMPOSE_PROFILES)," in
-        *,connectors,*) docker compose up -d --force-recreate --wait --wait-timeout 300 api hub ;;
-        *) set_profile connectors on ;;
+        *,connectors,*) started() { docker compose up -d --force-recreate --wait --wait-timeout 300 api hub; } ;;
+        *) started() { ( set_profile connectors on ); } ;;
     esac
-    say "Remote sites connect to $address on TCP 443. Copy their install command from Sites > Connectors."
+    if ! started; then
+        env_set CONNECTOR_HOST "$before"
+        env_set CONNECTOR_ALIASES "$before_aliases"
+        docker compose up -d --wait --wait-timeout 300 api >/dev/null 2>&1 || true
+        fail "The connector hub did not start, so CONNECTOR_HOST stays as it was. See: docker compose logs hub"
+    fi
+    hub_ready || fail "The hub started but is not ready to pair connectors. See: docker compose logs hub"
+    say "Remote sites connect to $address on TCP 443${aliases:+ (also $aliases)}. Create a setup code in Stratum: site > Connectors."
+    for name in $address $(printf '%s' "$aliases" | tr ',' ' '); do hub_name_check "$name"; done
+}
+
+# The console offers setup codes once the hub has made its certificates and
+# checked in. Wait up to a minute for that after a (re)start.
+hub_ready() {
+    has_profile tunnel && return 0
+    i=0
+    while [ "$i" -lt 30 ]; do
+        if docker compose exec -T api python -c "import site_install, sys; sys.exit(0 if site_install.enabled() else 1)" >/dev/null 2>&1; then
+            return 0
+        fi
+        i=$((i + 1)); sleep 2
+    done
+    return 1
+}
+hub_running() {
+    [ "$(docker compose ps --status running --services 2>/dev/null | grep -cx hub)" = 1 ] && hub_ready
+}
+
+set_networks() {
+    [ "$#" -eq 1 ] || fail "Use ./stratumctl set-networks 10.20.0.0/16[,10.30.0.0/24]"
+    cidrs=$(printf '%s' "$1" | tr -d ' ')
+    valid_cidrs "$cidrs" || fail "Give IPv4 networks such as 10.42.50.0/24, comma-separated"
+    [ -f .env ] || fail "Install Stratum first"
+    env_set MANAGEMENT_CIDRS "$cidrs"
+    say "MANAGEMENT_CIDRS=$cidrs"
+    # Every service that reads the setting is recreated with it.
+    docker compose up -d --wait --wait-timeout 300 ||
+        fail "Stratum did not become healthy. See: docker compose logs"
+    say "Organizations and sites can now use networks inside $cidrs."
+}
+
+# In-app updates: the updater service runs "git fetch" without a terminal, so a
+# private repository needs a stored read-only credential. It lives inside .git
+# (never part of the checkout or a commit), readable only by the owner, and is
+# used by both "./stratumctl upgrade" and the updater through the repo config.
+git_quiet_fetch() {
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false \
+        git ls-remote --quiet --exit-code origin HEAD >/dev/null 2>&1
+}
+store_git_token() {
+    tty_ok || fail "Run this in a terminal to enter a GitHub token"
+    url=$(git remote get-url origin)
+    case $url in https://*) ;; *) fail "origin is $url. Give the updater SSH access with a deploy key instead (docs/updates.md)" ;; esac
+    hostpart=$(printf '%s' "$url" | sed 's#^https://##; s#^[^@]*@##; s#/.*$##')
+    say "The repository is private. The updater needs a read-only token to download updates."
+    say "Create a fine-grained token with Repository access: only this repository,"
+    say "Permissions: Contents Read-only, and the longest expiry you are comfortable with:"
+    say "  https://github.com/settings/personal-access-tokens/new"
+    printf 'GitHub token (hidden): ' >/dev/tty
+    stty -echo </dev/tty 2>/dev/null || true
+    IFS= read -r token </dev/tty || true
+    stty echo </dev/tty 2>/dev/null || true
+    printf '\n' >/dev/tty
+    token=$(printf '%s' "$token" | tr -d '\r\n ')
+    case $token in ''|*[!A-Za-z0-9_]*) fail "That does not look like a GitHub token. Nothing was changed" ;; esac
+    file="$(pwd)/.git/stratum-credentials"
+    old=$(umask); umask 077
+    printf 'https://x-access-token:%s@%s\n' "$token" "$hostpart" > "$file.new"
+    umask "$old"
+    mv -f "$file.new" "$file"
+    git config --local --replace-all credential.helper "store --file=$file"
+    if ! git_quiet_fetch; then
+        rm -f "$file"
+        git config --local --unset-all credential.helper || true
+        fail "GitHub refused that token. Check it can read this repository. Nothing was changed"
+    fi
+    say "Saved the token in .git/stratum-credentials (readable only by $(id -un))."
+}
+updates_cmd() {
+    case ${1:-} in
+        on)
+            [ -d .git ] || fail "In-app updates need a Git checkout"
+            if is_ha_node || is_fleet; then fail "Use ./stratumctl upgrade on failover and fleet installations"; fi
+            git_quiet_fetch || store_git_token
+            set_profile updater on
+            say "In-app updates are on. Use Settings > Updates > Update now."
+            ;;
+        off) set_profile updater off ;;
+        forget-token)
+            rm -f .git/stratum-credentials
+            git config --local --unset-all credential.helper || true
+            say "Removed the stored GitHub token" ;;
+        *) fail "Use ./stratumctl updates on|off|forget-token" ;;
+    esac
+}
+
+# Questions for anything a site connector or in-app updates still need.
+# Answers are optional: Enter skips each one.
+primary_ipv4() {
+    ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1
+}
+setup_cmd() {
+    tty_ok || { say "Run ./stratumctl setup in a terminal to finish setting up"; return 0; }
+    if is_ha_node || is_ha_edge || is_fleet; then return 0; fi
+    asked=
+    if [ -z "$(setting MANAGEMENT_CIDRS)" ]; then
+        asked=1
+        say ""
+        say "No management networks are set in .env. You can skip this: a platform administrator's"
+        say "site or organization network is allowed on this server when it is saved in Stratum."
+        printf 'Networks Stratum may manage, such as 10.42.50.0/24 (Enter to skip): ' >/dev/tty
+        IFS= read -r answer </dev/tty || true
+        [ -z "$answer" ] || ( set_networks "$answer" ) || say "Networks were not changed"
+    fi
+    host=$(setting CONNECTOR_HOST)
+    if [ -n "$host" ] && [ -z "$(setting CONNECTOR_ALIASES)" ] && ! has_profile tunnel &&
+        is_ipv4 "$host" && in_cidrs "$host" "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"; then
+        asked=1
+        say ""
+        say "Connectors reach the hub at $host, a private address: sites on other networks cannot."
+        printf 'Public DNS name for sites elsewhere, with TCP 443 forwarded here (Enter to skip): ' >/dev/tty
+        IFS= read -r public </dev/tty || true
+        public=$(printf '%s' "$public" | sed 's#^https://##; s#/.*$##')
+        if [ -n "$public" ]; then
+            ( set_hub "$public" "$host" ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
+            host=$public
+        fi
+    fi
+    if [ -n "$host" ] && ! has_profile tunnel && ! hub_running; then
+        asked=1
+        say ""
+        say "The connector hub for $host is not running, so connectors cannot pair. Restarting it."
+        ( set_hub "$host" ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
+    elif [ -z "$host" ] && ! has_profile tunnel; then
+        asked=1
+        guess=$(primary_ipv4)
+        say ""
+        say "Site connectors (Windows app or Linux) dial this server on TCP 443. Without an"
+        say "address for them, Sites > Connectors cannot create a setup code."
+        printf 'Address connectors use to reach this server%s (Enter %s): ' \
+            "${guess:+, such as $guess}" "${guess:+to use $guess, - to skip}${guess:-to skip}" >/dev/tty
+        IFS= read -r answer </dev/tty || true
+        [ -n "$answer" ] || answer=${guess:--}
+        if [ "$answer" != - ]; then
+            also=
+            if is_ipv4 "$answer" && in_cidrs "$answer" "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"; then
+                say "$answer is a private address: only networks that reach this server directly can use it."
+                printf 'Public DNS name for sites elsewhere, with TCP 443 forwarded here (Enter to skip): ' >/dev/tty
+                IFS= read -r public </dev/tty || true
+                public=$(printf '%s' "$public" | sed 's#^https://##; s#/.*$##')
+                [ -z "$public" ] || { also=$answer; answer=$public; }
+            fi
+            ( set_hub "$answer" $also ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
+        fi
+    fi
+    if [ -d .git ] && ! has_profile updater; then
+        asked=1
+        say ""
+        say "The Update now button in Settings needs the updater service. It controls Docker"
+        say "on this host, so turn it on only on a server dedicated to Stratum."
+        printf 'Turn on in-app updates? [y/N] ' >/dev/tty
+        IFS= read -r answer </dev/tty || true
+        case $answer in y|Y|yes|YES) ( updates_cmd on ) || say "In-app updates stay off. Try again with: sudo ./stratumctl updates on" ;; esac
+    fi
+    [ -n "$asked" ] || say "Setup is complete: networks, connector address and in-app updates are set."
 }
 
 # Cloudflare Tunnel: the console and the site connector channel share one hostname.
 set_tunnel() {
-    host=${1:-}; start=1
-    [ "${2:-}" = --no-start ] && start=
+    host=${1:-}; start=1; own=
+    [ $# -gt 0 ] && shift
+    for option in "$@"; do
+        case $option in
+            --no-start) start= ;;
+            --own-cloudflared) own=1 ;;
+            *) fail "Use: ./stratumctl set-tunnel HOSTNAME [--own-cloudflared] [--no-start]" ;;
+        esac
+    done
     host=$(printf '%s' "$host" | sed 's#^https://##; s#/.*$##' | tr '[:upper:]' '[:lower:]')
     case $host in ''|*[!a-z0-9.-]*|*..*|.*|*.) fail "Give the public hostname, such as stratum.example.net" ;; esac
     case $host in *.*) ;; *) fail "Use a full DNS name, such as stratum.example.net" ;; esac
+    if [ -n "$own" ]; then
+        tunnel_own "$host" "$start"
+        return
+    fi
     token=${CLOUDFLARE_TUNNEL_TOKEN:-}
     if [ -z "$token" ] && [ -n "$(env_get CLOUDFLARE_TUNNEL_TOKEN)" ]; then
         token=$(env_get CLOUDFLARE_TUNNEL_TOKEN)
@@ -205,6 +455,36 @@ set_tunnel() {
         docker compose up -d --build --wait --wait-timeout 300
         tunnel_check
     fi
+}
+
+# A cloudflared the operator already runs (another host, or outside Compose)
+# publishes the console. Only switch connectors to the tunnel transport: the
+# hostname's service must reach this server's console, the same as the console's
+# own public hostname, so no Cloudflare change is needed when HOST is that name.
+tunnel_own() {
+    host=$1; start=$2
+    if [ "$(env_get CONNECTOR_TUNNEL)" != 1 ]; then
+        env_set BEFORE_TUNNEL_PUBLIC_URL "$(env_get STRATUM_PUBLIC_URL)"
+        env_set BEFORE_TUNNEL_CONNECTOR_HOST "$(env_get CONNECTOR_HOST)"
+        env_set BEFORE_TUNNEL_CONNECTOR_BIND "$(env_get CONNECTOR_BIND)"
+    fi
+    # The console keeps its own address if it has one.
+    [ -n "$(env_get STRATUM_PUBLIC_URL)" ] || env_set STRATUM_PUBLIC_URL "https://$host"
+    env_set CONNECTOR_HOST "$host"
+    env_set CONNECTOR_TUNNEL 1
+    env_set CONNECTOR_BIND 127.0.0.1
+    [ -n "$start" ] || return 0
+    docker compose up -d --build --wait --wait-timeout 300
+    # Through the tunnel the channel answers a plain GET with 4xx, never a
+    # Cloudflare 5xx or a block page. Only a hint: the server may not reach itself.
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$host/stratum/connector/v1" 2>/dev/null || true)
+    case $code in
+        4[0-9][0-9]) say "Remote sites and the Windows app (0.5.0 or later) now connect through $host." ;;
+        *) say "Remote sites connect through https://$host. From here it answered ${code:-nothing}:"
+           say "check that its Cloudflare service points at this server's console, and that"
+           say "WAF and Bot Fight Mode skip the path /stratum/." ;;
+    esac
+    say "Create a new setup code in Sites > Connectors. It starts with https://$host."
 }
 
 # cloudflared has no health check, so "up --wait" passes even while a bad token
@@ -529,10 +809,10 @@ doctor() {
         else
             bad "MANAGEMENT_CIDRS must be IPv4 networks such as 10.20.0.0/16, comma-separated"
         fi
-    elif [ -n "$needs_hub" ]; then
+    elif is_fleet || is_ha_node; then
         bad "Set MANAGEMENT_CIDRS: polling and enrollment are blocked without it"
     else
-        warn "MANAGEMENT_CIDRS is empty: set it before adding switches"
+        warn "MANAGEMENT_CIDRS is empty. A platform administrator's site network is allowed when it is saved in Stratum, or run ./stratumctl set-networks"
     fi
     if [ -n "$host" ]; then
         if is_ipv4 "$host"; then
@@ -906,7 +1186,16 @@ upgrade() {
         branch=$(setting STRATUM_UPDATE_BRANCH)
         [ -n "$branch" ] || branch=$(git rev-parse --abbrev-ref HEAD)
         step "Fetching $branch"
-        git fetch --quiet --no-tags origin "$branch" || fail "Could not fetch. Nothing was changed"
+        if ! git_quiet_fetch; then
+            # GitHub no longer accepts passwords. Save a read-only token once;
+            # this upgrade and the in-app updater then fetch without prompts.
+            if tty_ok && [ -z "$YES" ]; then
+                store_git_token
+            else
+                fail "GitHub refused the download (private repository, no saved token). Run ./stratumctl updates on in a terminal once, then upgrade. Nothing was changed"
+            fi
+        fi
+        GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin "$branch" || fail "Could not fetch $branch. Check that the branch exists. Nothing was changed"
         target=$(git rev-parse FETCH_HEAD)
         git merge-base --is-ancestor "$previous" "$target" ||
             fail "The checkout has commits that are not on $branch. Nothing was changed"
@@ -997,6 +1286,7 @@ upgrade() {
     release_images
     say ""
     say "Upgraded to $(git rev-parse --short HEAD). The backup from before is $name."
+    [ -n "$YES" ] || setup_cmd
 }
 
 rollback_upgrade() {
@@ -1163,8 +1453,12 @@ case ${1:-help} in
     set-profile) shift; set_profile "$@" ;;
     set-listen) shift; set_listen "$@" ;;
     set-hub) shift; set_hub "$@" ;;
+    set-networks) shift; set_networks "$@" ;;
+    updates) shift; updates_cmd "$@" ;;
+    setup) setup_cmd ;;
     set-tunnel) shift; set_tunnel "$@" ;;
     tunnel) case ${2:-} in off) tunnel_off ;; check) tunnel_check ;; *) fail "Use: ./stratumctl tunnel off" ;; esac ;;
+    console-grant) shift; console_grant "$@" ;;
     reset-mfa) shift; reset_mfa "$@" ;;
     set-mfa) shift; set_mfa "$@" ;;
     set-sso) shift; set_sso "$@" ;;

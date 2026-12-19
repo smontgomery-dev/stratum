@@ -22,7 +22,7 @@ services:
       MANAGEMENT_CIDRS: ${MANAGEMENT_CIDRS:?Assign only this site's management ranges}
       DEVICE_CA: ${DEVICE_CA:-}
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
-      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
       # Syslog and SNMPv3 traps from this site's devices (site_receiver.py).
       CONNECTOR_INTAKE: ${CONNECTOR_INTAKE:-udp,tls,snmp}
       CONNECTOR_SYSLOG_NAME: ${CONNECTOR_SYSLOG_NAME:-}

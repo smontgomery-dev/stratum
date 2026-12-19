@@ -1,0 +1,176 @@
+'use strict';
+
+// Firewall insight: traffic, DNS, DHCP and security events from firewall syslog.
+// The firewall sends syslog to its site connector (UDP 514 or TLS 6514); the
+// connector forwards it inside its encrypted hub link and the hub keeps only
+// counts per 10-minute window, DHCP leases and short event lines. Nothing here
+// contacts the firewall.
+const firewallView = (() => {
+  const esc = escapeText;
+  const vendorNames = {
+    auto:'Detect automatically', pfsense:'pfSense', opnsense:'OPNsense', unifi:'UniFi gateway', fortigate:'FortiGate',
+    paloalto:'Palo Alto Networks', asa:'Cisco ASA or Firepower', sonicwall:'SonicWall', sophos:'Sophos Firewall',
+    meraki:'Cisco Meraki MX', mikrotik:'MikroTik RouterOS', linux:'Linux (iptables or nftables)', other:'Other'};
+  const state = {hours:'24', firewall:'', tab:'traffic'};
+  const options = (list, value) => list.map(([k,v]) => `<option value="${esc(k)}" ${String(value)===String(k)?'selected':''}>${esc(v)}</option>`).join('');
+  const number = n => Number(n || 0).toLocaleString();
+  const bytes = n => {
+    n = Number(n || 0);
+    if (!n) return '—';
+    const units = ['B','KB','MB','GB','TB'];
+    const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+    return (n / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + units[i];
+  };
+  const query = extra => {
+    const p = new URLSearchParams(extra);
+    if ($('site').value) p.set('site', $('site').value);
+    return p.toString();
+  };
+  const table = (head, rows, empty) => rows.length
+    ? `<div class="table-scroll"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+    : `<p>${esc(empty)}</p>`;
+
+  function setupHint(vendor) {
+    const ip = '&lt;connector-ip&gt;';
+    const hints = {
+      pfsense: `Status &gt; System Logs &gt; Settings &gt; Remote Logging Options: tick <b>Send log messages to remote syslog server</b>, enter <code>${ip}:514</code> and choose <b>Firewall Events</b>, <b>DHCP service events</b> and <b>General System Events</b> (DNS Resolver). Turn on logging for the rules you want to see.`,
+      opnsense: `System &gt; Settings &gt; Logging &gt; Remote: add a destination, transport UDP(4), host <code>${ip}</code>, port 514, applications <b>filter (filterlog)</b>, <b>dhcpd</b> and <b>unbound</b>.`,
+      unifi: `In UniFi Network, turn on remote syslog (Activity Logging / SIEM server, or Remote Syslog Server on older releases) with <code>${ip}</code> port 514, and enable logging on the firewall rules you care about.`,
+      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port 514\nend</code></pre>Set <b>Log Allowed Traffic</b> on the policies you want to see; DNS and DHCP events follow the syslog filter.`,
+      paloalto: `Device &gt; Server Profiles &gt; Syslog: add <code>${ip}</code>, UDP 514, BSD format. Then Objects &gt; Log Forwarding: send Traffic, Threat and GlobalProtect logs to that profile and attach it to your security rules.`,
+      asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}</code></pre>`,
+      sonicwall: `Device &gt; Log &gt; Syslog: add a syslog server <code>${ip}</code>, port 514, and choose the default syslog format.`,
+      sophos: `System services &gt; Log settings: add a syslog server <code>${ip}</code>, UDP 514, then tick Firewall, DHCP, DNS and IPS logs for it.`,
+      meraki: `Network-wide &gt; General &gt; Reporting: add a syslog server <code>${ip}</code> port 514 with roles <b>Flows</b>, <b>Event Log</b> and <b>Security events</b>.`,
+      mikrotik: `<pre><code>/system logging action add name=stratum target=remote remote=${ip} remote-port=514\n/system logging add topics=firewall action=stratum\n/system logging add topics=dhcp action=stratum\n/system logging add topics=dns action=stratum</code></pre>Add <code>log=yes</code> to the filter rules you want to see.`,
+      linux: `rsyslog: add <code>*.* @${ip}:514</code> to a file in <code>/etc/rsyslog.d/</code> and restart rsyslog. Add a <code>LOG</code> (iptables) or <code>log</code> (nftables) action to the rules you want to see; dnsmasq and ISC dhcpd logs are read too.`,
+    };
+    return hints[vendor] || `Point the firewall's remote syslog at <code>${ip}</code> on UDP 514 (or TLS 6514 with the certificate from Syslog and traps). Stratum reads common firewall, DHCP and DNS formats.`;
+  }
+
+  function addForm(sites, vendors) {
+    const {panel, field, action} = opUI;
+    const form = panel('Add firewall',
+      field('site', 'Site', sites.map(s => [s, s]), $('site').value || sites[0] || '') +
+      `<label>Name<input name="name" maxlength="64" required pattern="[\\w .()/\\-]{1,64}" placeholder="Main firewall"></label>
+       <label>Address the firewall sends syslog from<input name="address" maxlength="15" required placeholder="192.168.1.1" inputmode="decimal"></label>` +
+      field('vendor', 'Make', vendors.map(v => [v, vendorNames[v] || v]), 'auto') +
+      `<div data-hint></div>
+       <p>The address must be inside the site's management networks. Its messages count against a larger allowance at the connector, and only traffic, DNS, DHCP and security lines are kept. The connector picks the change up within a minute, with no restart.</p>` +
+      `<footer>${action('Add', true)}</footer>`,
+      async values => {
+        await api('firewalls', values);
+        $('guide').close(); showOperation();
+      });
+    const hint = form.querySelector('[data-hint]');
+    const vendor = form.elements.vendor;
+    const show = () => { hint.innerHTML = `<details open><summary>How to point it here</summary><p>${setupHint(vendor.value)}</p></details>` };
+    vendor.onchange = show;
+    show();
+  }
+
+  function firewallsBlock(list) {
+    const rows = list.firewalls.map(f => {
+      const fresh = f.last_seen && now() - f.last_seen < 900;
+      const badge = !f.connector ? '<span class="badge error">No connector at this site</span>'
+        : fresh ? '<span class="badge online">Receiving</span>'
+        : f.last_seen ? `<span class="badge stale">Last message ${esc(date(f.last_seen))}</span>` : '<span class="badge partial">Waiting for first message</span>';
+      return `<article><div class="op-row"><b>${esc(f.name)}</b><span>${esc(f.address)} · ${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
+        ${admin ? `<button data-remove="${esc(f.id)}">Remove</button>` : ''}</div>
+        <p><small>${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}</small></p>
+        ${!f.last_seen ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor)}</p></details>` : ''}</article>`;
+    }).join('');
+    return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the connector of its site.' : 'An administrator can add one.'}</p>`;
+  }
+
+  function trafficTab(s) {
+    const names = s.clients_named || {};
+    const who = ip => names[ip] ? `${esc(names[ip])} <small>${esc(ip)}</small>` : esc(ip);
+    const allowed = s.totals.find(t => t.action === 'allow') || {};
+    const blocked = s.totals.find(t => t.action === 'block') || {};
+    const tile = (label, value, tone='') => `<article class="op-box"><small>${label}</small><b class="${tone}" style="font-size:26px;display:block">${value}</b></article>`;
+    const peak = Math.max(1, ...s.timeline.map(t => Number(t.hits)));
+    const buckets = [...new Set(s.timeline.map(t => t.bucket))];
+    const bar = b => {
+      const a = s.timeline.find(t => t.bucket === b && t.action === 'allow')?.hits || 0;
+      const k = s.timeline.find(t => t.bucket === b && t.action === 'block')?.hits || 0;
+      return `<span title="${esc(date(b))}: ${number(a)} allowed, ${number(k)} blocked" style="display:flex;flex-direction:column-reverse;flex:1;min-width:2px;height:60px">
+        <i style="display:block;height:${(a / peak) * 100}%;background:var(--accent,#2f6fde)"></i><i style="display:block;height:${(k / peak) * 100}%;background:var(--danger,#c0392b)"></i></span>`;
+    };
+    return `<div class="op-grid">${tile('Allowed connections', number(allowed.hits))}${tile('Blocked connections', number(blocked.hits), blocked.hits ? 'partial' : '')}
+        ${tile('Data logged', bytes(allowed.bytes))}${tile('Active clients', number(allowed.sources))}</div>
+      ${buckets.length > 1 ? `<div aria-label="Connections over time, allowed and blocked" style="display:flex;gap:1px;align-items:flex-end;margin:12px 0">${buckets.map(bar).join('')}</div>` : ''}
+      <h2>Top clients</h2>${table(['Client','Connections','Data','Blocked','Destinations'],
+        s.clients.map(c => `<tr><td>${who(c.address)}</td><td>${number(c.hits)}</td><td>${bytes(c.bytes)}</td><td>${number(c.blocked)}</td><td>${number(c.destinations)}</td></tr>`),
+        'No traffic lines in this window. Turn on logging for allowed traffic to see clients here.')}
+      <h2>Top destinations</h2>${table(['Destination','Connections','Data','Clients'],
+        s.destinations.map(d => `<tr><td>${who(d.address)}</td><td>${number(d.hits)}</td><td>${bytes(d.bytes)}</td><td>${number(d.clients)}</td></tr>`), 'Nothing yet.')}
+      <h2>Top services</h2>${table(['Protocol','Port','Connections','Data'],
+        s.ports.map(p => `<tr><td>${esc(p.proto)}</td><td>${esc(p.port || '—')}</td><td>${number(p.hits)}</td><td>${bytes(p.bytes)}</td></tr>`), 'Nothing yet.')}
+      <h2>Most blocked</h2>${table(['Source','Destination','Protocol','Port','Times'],
+        s.blocked.map(b => `<tr><td>${who(b.src)}</td><td>${who(b.dst)}</td><td>${esc(b.proto)}</td><td>${esc(b.port || '—')}</td><td>${number(b.hits)}</td></tr>`), 'Nothing blocked in this window.')}`;
+  }
+
+  function dnsTab(s) {
+    const names = s.clients_named || {};
+    return `<h2>Most looked-up names</h2>${table(['Name','Lookups','Clients',''],
+        s.domains.map(d => `<tr><td><code>${esc(d.name)}</code></td><td>${number(d.hits)}</td><td>${number(d.clients)}</td><td>${d.blocked ? '<span class="badge partial">Blocked</span>' : ''}</td></tr>`),
+        'No DNS lines in this window. Send the firewall\'s DNS resolver logs (Unbound, dnsmasq, FortiGate DNS) to see names here.')}
+      <h2>Blocked names</h2>${table(['Name','Lookups','Clients'],
+        s.blocked_domains.map(d => `<tr><td><code>${esc(d.name)}</code></td><td>${number(d.hits)}</td><td>${number(d.clients)}</td></tr>`), 'Nothing blocked in this window.')}
+      <h2>Busiest DNS clients</h2>${table(['Client','Lookups','Names'],
+        s.dns_clients.map(c => `<tr><td>${names[c.address] ? esc(names[c.address]) + ' ' : ''}<small>${esc(c.address)}</small></td><td>${number(c.hits)}</td><td>${number(c.names)}</td></tr>`), 'Nothing yet.')}`;
+  }
+
+  function dhcpTab(s) {
+    return `<p>Leases seen in DHCP log lines. They also name clients on the Traffic and DNS tabs.</p>${table(['Host name','IP address','MAC address','Site','First seen','Last seen','State'],
+      s.leases.map(l => `<tr><td>${esc(l.hostname || '—')}</td><td>${esc(l.ip || '—')}</td><td><code>${esc(l.mac)}</code></td><td>${esc(l.site)}</td>
+        <td>${esc(date(l.first_seen))}</td><td>${esc(date(l.last_seen))}</td><td>${esc(l.state || '')}</td></tr>`),
+      'No DHCP lines yet. Send the firewall\'s DHCP server logs to see leases here.')}`;
+  }
+
+  function eventsTab(s) {
+    const tone = {threat:'error', auth:'partial', vpn:'online', admin:'stale', dhcp:'stale', system:'stale'};
+    return table(['Time','Site','Kind','Message'],
+      s.events.map(e => `<tr><td>${esc(date(e.stamp))}</td><td>${esc(e.site)}</td><td><span class="badge ${tone[e.category] || 'stale'}">${esc(e.category)}</span></td><td><code>${esc(e.message)}</code></td></tr>`),
+      'No VPN, sign-in, threat or admin events in this window.');
+  }
+
+  async function page(root, current) {
+    if (preview()) { root.innerHTML = '<h2>Firewall</h2><p>Firewall insight needs the Stratum server and a site connector.</p>'; return }
+    const [list, summary] = await Promise.all([
+      api('firewalls?' + query({})),
+      api('firewalls/summary?' + query({hours:state.hours, firewall:state.firewall})),
+    ]);
+    if (!current()) return;
+    const key = JSON.stringify([list, summary, state]);
+    if (root.key === key && root.children.length) return;
+    root.key = key;
+    if (state.firewall && !list.firewalls.some(f => f.id === state.firewall)) state.firewall = '';
+    const maxHours = 24 * (list.days || 7);
+    const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days']].filter(([h]) => Number(h) <= maxHours);
+    const tabs = {traffic:'Traffic', dns:'DNS', dhcp:'DHCP', events:'Events'};
+    const body = {traffic:trafficTab, dns:dnsTab, dhcp:dhcpTab, events:eventsTab}[state.tab](summary);
+    const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);
+    root.innerHTML = `<p>Point a firewall's syslog at the connector of its site to see client traffic, DNS lookups, DHCP leases and security events.
+        Stratum keeps counts per 10 minutes, not individual packets, for ${list.days} days.</p>
+      <h2>Firewalls</h2>${firewallsBlock(list)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
+      <div class="op-row" style="justify-content:space-between;margin-top:16px">
+        <div class="segmented" role="group">${Object.entries(tabs).map(([k,v]) => `<button data-tab="${k}" aria-pressed="${state.tab===k}">${v}</button>`).join('')}</div>
+        <span style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap"><label>Firewall <select id="firewall-pick">${options([['','All firewalls'], ...list.firewalls.map(f => [f.id, f.name])], state.firewall)}</select></label>
+        <label>Window <select id="firewall-hours">${options(windows, state.hours)}</select></label></span></div>
+      ${body}`;
+    root.querySelector('#firewall-hours').onchange = e => { state.hours = e.target.value; root.key = null; showOperation() };
+    root.querySelector('#firewall-pick').onchange = e => { state.firewall = e.target.value; root.key = null; showOperation() };
+    for (const b of root.querySelectorAll('[data-tab]')) b.onclick = () => { state.tab = b.dataset.tab; root.key = null; showOperation() };
+    const add = root.querySelector('#firewall-add');
+    if (add) add.onclick = () => addForm(sites, list.vendors);
+    for (const b of root.querySelectorAll('[data-remove]')) b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`firewalls/${encodeURIComponent(b.dataset.remove)}/remove`, {}); root.key = null; showOperation() }
+      finally { b.disabled = false }
+    };
+  }
+  return {page};
+})();
+operationsPages.firewall = firewallView.page;

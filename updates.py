@@ -73,7 +73,14 @@ def read_status():
         return {"enabled": False}
     if not isinstance(status, dict):
         return {"enabled": False}
-    status["enabled"] = db.now() - int(status.get("heartbeat") or 0) <= STALE_SECONDS
+    # The updater also refreshes a separate heartbeat file from a background
+    # thread, so it reads as running during a long build or backup.
+    try:
+        beat = int((folder() / "heartbeat").read_text().strip() or 0)
+    except (OSError, ValueError):
+        beat = 0
+    last = max(int(status.get("heartbeat") or 0), beat)
+    status["enabled"] = db.now() - last <= STALE_SECONDS
     status["pending"] = (folder() / "request.json").exists()
     return status
 

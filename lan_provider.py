@@ -23,9 +23,20 @@ PATHS = {
     "openai": ("/v1/models", "/v1/chat/completions"),
     "openwebui": ("/api/models", "/api/chat/completions"),
 }
+# Loopback is allowed because Ollama listens only on 127.0.0.1 by default, which
+# matters when Stratum runs as a Windows service or directly on the same host.
+# Inside a container it reaches only that container. Link-local (cloud metadata),
+# CGNAT and public addresses stay refused.
 LAN = tuple(
     ipaddress.ip_network(cidr)
-    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+    for cidr in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "127.0.0.0/8",
+        "fc00::/7",
+        "::1/128",
+    )
 )
 MAX_BODY = 2 * 1024 * 1024
 MAX_ANSWER = 40_000
@@ -46,7 +57,9 @@ def _address(host):
                 422, "The AI server name could not be resolved"
             ) from None
     if not addresses or any(not any(ip in net for net in LAN) for ip in addresses):
-        raise HTTPException(422, "Use a private LAN address for the AI server")
+        raise HTTPException(
+            422, "Use a private LAN or loopback address for the AI server"
+        )
     return str(addresses[0])
 
 

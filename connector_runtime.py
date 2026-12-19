@@ -9,6 +9,13 @@ release the central hub offered. A release is accepted only when:
 - it needs this launcher's API, this Python version and exactly the installed
   package versions. Otherwise the site reports that a reinstall is needed.
 
+Launcher API 2 (2026-12-19) also takes the site-side modules that API 1 could
+only get from a reinstall: the syslog and SNMP receiver, the remote ChangeGuard
+runner and its command builder. A release names its modules in the manifest;
+it must include the core set and may not shadow the standard library or the
+pinned packages. The hub still builds an API 1 release (the six core modules)
+for launchers installed before this, so they keep updating until reinstalled.
+
 A new release first runs on trial. If it crashes, or does not reach the hub and
 finish a few exchanges within TRIAL_SECONDS, the previous code comes back and
 the release is never tried again. Only the connector's own module files change.
@@ -34,7 +41,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-API = 1
+API = 2
 FORMAT = 1
 TRIAL_SECONDS = 180
 MAX_FILES = 32
@@ -47,6 +54,28 @@ MODULES = (
     "config_reader",
     "routing",
     "wireless",
+)
+# Site-side modules an API 2 launcher also takes from a release.
+EXTRA = (
+    "site_receiver",
+    "snmp_trap",
+    "site_guard",
+    "guard_device",
+    "wizard_commands",
+)
+# Never served from a release: the launcher itself and the pinned packages.
+RESERVED = frozenset(
+    {
+        "connector_runtime",
+        "asyncssh",
+        "cryptography",
+        "httpx",
+        "websockets",
+        "site_service",
+        "site_setup",
+        "site_tray",
+        "events",
+    }
 )
 NAME = re.compile(r"^[a-z_]{1,40}\.py$")
 VERSION = re.compile(r"^[0-9a-f]{64}$")
@@ -90,15 +119,41 @@ def python():
     return f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
+def modules(api=API):
+    """The modules a release for launcher API api carries."""
+    return MODULES if api < 2 else MODULES + EXTRA
+
+
+def allowed(names, api):
+    """Whether a manifest's file names fit launcher API api."""
+    if api < 2:
+        return {f"{m}.py" for m in MODULES} == set(names)
+    stems = {n[:-3] for n in names}
+    return (
+        set(MODULES) <= stems
+        and not stems & RESERVED
+        and not stems & set(sys.stdlib_module_names)
+    )
+
+
 def installed():
     """Version of the code shipped with this installation, when its sources exist."""
     hashes = {}
-    for name in MODULES:
+    for name in modules():
         path = HOME / f"{name}.py"
         if not path.is_file():
             return None  # A frozen build has no sources. The hub offers its release.
         hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return digest(hashes)
+
+
+def release_names(folder):
+    """Module names a verified release folder serves."""
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text("utf-8"))
+        return {n[:-3] for n in manifest["files"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set(MODULES)
 
 
 class ReleaseFinder(importlib.abc.MetaPathFinder):
@@ -190,19 +245,24 @@ class Runtime:
         except (InvalidSignature, ValueError):
             raise Rejected("The update signature is not valid.") from None
         files = manifest.get("files")
+        try:
+            api = int(manifest.get("runtime_api", 0))
+        except (TypeError, ValueError):
+            api = -1
+        if api > API:
+            raise Rejected("Incompatible: this update needs a newer connector install.")
         if (
             manifest.get("format") != FORMAT
+            or api < 1
             or not isinstance(files, dict)
             or not 0 < len(files) <= MAX_FILES
             or not all(
                 NAME.match(n) and VERSION.match(str(h)) for n, h in files.items()
             )
-            or {f"{m}.py" for m in MODULES} != files.keys()
+            or not allowed(files, api)
             or manifest.get("version") != digest(files)
         ):
             raise Rejected("The update manifest is malformed.")
-        if int(manifest.get("runtime_api", 0)) > API:
-            raise Rejected("Incompatible: this update needs a newer connector install.")
         if manifest.get("python") != python():
             raise Rejected(
                 f"Incompatible: this update needs Python {manifest.get('python')}."
@@ -353,13 +413,18 @@ class Runtime:
         return None, "installed"
 
     def activate(self, version):
-        for name in MODULES:
+        served = set(self.finder.names) if self.finder else set()
+        names = set(modules()) | served
+        folder = self.state / "releases" / version if version else None
+        if folder is not None:
+            names |= release_names(folder)
+        for name in names:
             sys.modules.pop(name, None)
         if self.finder in sys.meta_path:
             sys.meta_path.remove(self.finder)
         self.finder = None
-        if version:
-            self.finder = ReleaseFinder(self.state / "releases" / version, set(MODULES))
+        if folder is not None:
+            self.finder = ReleaseFinder(folder, release_names(folder))
             sys.meta_path.insert(0, self.finder)
         importlib.invalidate_caches()
         return importlib.import_module("connector")

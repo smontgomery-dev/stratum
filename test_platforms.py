@@ -97,6 +97,12 @@ def rest_fixtures():
                 }
             ]
         },
+        "Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware/device-system-data": {
+            "Cisco-IOS-XE-device-hardware-oper:device-system-data": {
+                "current-time": "2026-12-19T04:00:00+00:00",
+                "boot-time": "2026-12-12T04:00:00+00:00",
+            }
+        },
         "Cisco-IOS-XE-interfaces-oper:interfaces": {
             "Cisco-IOS-XE-interfaces-oper:interfaces": {
                 "interface": [
@@ -207,11 +213,13 @@ def test_driver(client, monkeypatch, platform, rate):
     assert (
         p["speed"] == rate and p["description"] == "Lab" and p["state"] == "connected"
     )
-    assert len(calls) == {"eos": 2, "iosxe": 9, "sonic": 4}[platform]
+    assert len(calls) == {"eos": 2, "iosxe": 11, "sonic": 5}[platform]
     assert (
         d["latest"]["model"]
         == {"eos": "DCS-LAB", "iosxe": "C9300", "sonic": "LAB-48"}[platform]
     )
+    # IOS XE reads uptime from device-system-data on the device clock.
+    assert d["latest"]["uptime_seconds"] == (7 * 86400 if platform == "iosxe" else None)
     partial = True
     client.post(f"/devices/{uid}/refresh")
     assert asyncio.run(poll.once())
@@ -247,6 +255,22 @@ def junos_fixtures(members=1):
         }
     return {
         "get-software-information": version,
+        "get-system-uptime-information": {
+            "system-uptime-information": [
+                {
+                    "system-booted-time": [
+                        {
+                            "time-length": [
+                                {
+                                    "data": "1w0d 00:00",
+                                    "attributes": {"junos:seconds": "604800"},
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
         "get-chassis-inventory": {
             "chassis-inventory": [
                 {
@@ -321,6 +345,7 @@ def test_junos_driver(client, monkeypatch):
     d = client.get("/inventory").json()["devices"][0]
     latest = d["latest"]
     assert d["platform"] == "junos" and latest["status"] == "online"
+    assert latest["uptime_seconds"] == 604800
     assert (
         latest["hostname"],
         latest["model"],
@@ -334,6 +359,7 @@ def test_junos_driver(client, monkeypatch):
     )
     assert calls == [
         "get-software-information",
+        "get-system-uptime-information",
         "get-chassis-inventory",
         "get-interface-information",
         "get-lldp-neighbors-information",

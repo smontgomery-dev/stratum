@@ -21,10 +21,18 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import db
-from connector_runtime import API, FORMAT, MODULES, canonical, digest
+from connector_runtime import API, FORMAT, canonical, digest, modules
 
 ROOT = Path(__file__).resolve().parent
-FILES = tuple(f"{m}.py" for m in MODULES)
+# API 1 launchers (installed before 2026-12-19) take only the six core modules.
+APIS = (1, API)
+
+
+def files(api=API):
+    return tuple(f"{m}.py" for m in modules(min(api, API)))
+
+
+FILES = files(1)
 
 
 def enabled():
@@ -49,20 +57,46 @@ def requires():
     return pins
 
 
-def hashes():
+def hashes(api=1):
     return {
-        name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in FILES
+        name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        for name in files(api)
     }
 
 
-def version():
-    """The release central would offer. Needs no key, so the API can show it."""
-    return digest(hashes())
+def version(api=1):
+    """The release central would offer to launcher API api. Needs no key, so the
+    API can show it. API 1 is the default: every launcher can run it."""
+    return digest(hashes(api))
+
+
+def target(runtime_api):
+    """The release a connector reporting runtime_api should run."""
+    return version(2 if (runtime_api or 0) >= 2 else 1)
+
+
+TAG = re.compile(r"[\w.+-]{1,40}")
+
+
+def stratum_version():
+    """The Stratum release this install runs, as in Settings and the release notes.
+
+    STRATUM_VERSION wins (set by packagers). Otherwise the newest entry of
+    releases.js, which the release hook writes with every commit."""
+    tag = os.getenv("STRATUM_VERSION", "").strip()
+    if TAG.fullmatch(tag):
+        return tag
+    try:
+        head = (ROOT / "releases.js").read_text(encoding="utf-8")[:4096]
+    except OSError:
+        return None
+    match = re.search(r'"version":\s*"([\w.+-]{1,40})"', head)
+    return match[1] if match else None
 
 
 def label():
-    tag = os.getenv("STRATUM_VERSION", "").strip()
-    return tag[:40] if re.fullmatch(r"[\w.+-]{1,40}", tag) else version()[:12]
+    """The connector release's name: the Stratum version it ships with."""
+    return stratum_version() or version()[:12]
 
 
 def signing_key():
@@ -107,17 +141,17 @@ def fingerprint():
     return hashlib.sha256(raw).hexdigest()
 
 
-@lru_cache(maxsize=1)
-def build(stamp):
+@lru_cache(maxsize=4)
+def build(stamp, api=1):
     """Sign the current modules once per change. stamp is the files' state."""
     key, raw = signing_key()
-    files = hashes()
+    listed = hashes(api)
     manifest = {
         "format": FORMAT,
-        "version": digest(files),
+        "version": digest(listed),
         "label": label(),
-        "files": files,
-        "runtime_api": API,
+        "files": listed,
+        "runtime_api": min(api, API),
         "python": f"{sys.version_info.major}.{sys.version_info.minor}",
         "requires": requires(),
     }
@@ -129,11 +163,13 @@ def build(stamp):
             name: base64.b64encode(
                 zlib.compress((ROOT / name).read_bytes(), 9)
             ).decode()
-            for name in FILES
+            for name in listed
         },
     }
 
 
-def current():
-    stamp = tuple((ROOT / name).stat().st_mtime_ns for name in FILES)
-    return build((stamp, str(key_path())))
+def current(api=1):
+    """The signed release for a connector whose launcher reports api."""
+    api = 2 if (api or 0) >= 2 else 1
+    stamp = tuple((ROOT / name).stat().st_mtime_ns for name in files(api))
+    return build((stamp, str(key_path()), label()), api)

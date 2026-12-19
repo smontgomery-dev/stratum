@@ -9,12 +9,15 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import asyncssh
+from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, WebSocketDisconnect
 
+import console_relay
 import db
+import drivers
 import security
 import tenancy
-from drivers import permitted, ssh_connect
+from drivers import account, permitted, ssh_connect
 
 
 def digest(value):
@@ -39,18 +42,33 @@ def device(c, user, uid):
     return row
 
 
-def grant(user, row):
+# Console access an administrator set up on the device page (migration 045) never
+# expires on its own. Remove it on the device page or with STRATUM_CONSOLE=off.
+FOREVER = 4102444800
+
+
+def remote(row):
+    """Polled by a site connector: the connector runs SSH (console_relay.py)."""
+    return bool(row["remote"])
+
+
+def unavailable(row):
+    """Why the gateway cannot open this device, in fixed text, or None."""
+    if os.getenv("STRATUM_CONSOLE", "on") == "off":
+        return "The remote console is turned off on this server."
+    if not remote(row) and row["collector"] != os.getenv("COLLECTOR", "local"):
+        return "This switch is polled by another Stratum server."
+    if not permitted(row["address"]):
+        return "The switch address is outside this server's management networks."
+    return None
+
+
+def file_grant(user, row):
+    """An operator grant from STRATUM_CONSOLE_GRANTS (docs/routing.md)."""
     path = os.getenv("STRATUM_CONSOLE_GRANTS")
-    if (
-        not path
-        or row["remote"]
-        or user["role"] != "admin"
-        or row["collector"] != os.getenv("COLLECTOR", "local")
-    ):
+    if not path or remote(row):
         return None
     try:
-        if not permitted(row["address"]):
-            return None
         entries = json.loads(Path(path).read_text(encoding="utf-8"))
         for item in entries:
             if (
@@ -72,6 +90,63 @@ def grant(user, row):
     return None
 
 
+def stored_grant(c, user, row):
+    """Console access set up on the device page, for every administrator in scope."""
+    found = (
+        db.run(
+            c,
+            """SELECT a.host_key,a.secret,a.access,d.secret AS monitoring
+            FROM console_access a JOIN devices d ON d.id=a.device WHERE a.device=:id""",
+            id=row["id"],
+        )
+        .mappings()
+        .first()
+    )
+    if not found:
+        return None
+    try:
+        username, password = json.loads(
+            db.vault().decrypt((found["secret"] or found["monitoring"]).encode())
+        )
+    except (ValueError, TypeError, InvalidToken):
+        return None
+    return {
+        "tenant": user["tenant"],
+        "actor": user["name"],
+        "device": row["id"],
+        "address": row["address"],
+        "site": row["site"],
+        "expires": FOREVER,
+        "access": found["access"],
+        "username": account(username)[0],
+        "password": password,
+        "host_key": found["host_key"],
+        "via": "connector" if remote(row) else "server",
+    }
+
+
+def grant(user, row, c=None):
+    if user["role"] != "admin" or unavailable(row):
+        return None
+    entry = file_grant(user, row)
+    if entry:
+        return entry
+    if c is None:
+        with db.engine.connect() as own:
+            return stored_grant(own, user, row)
+    return stored_grant(c, user, row)
+
+
+host_key = drivers.host_key
+known_hosts_line = drivers.known_hosts_line
+
+
+def known_hosts(entry):
+    if entry.get("host_key"):
+        return asyncssh.import_known_hosts(entry["host_key"] + "\n")
+    return entry["known_hosts"]
+
+
 def issue(user, uid, cookie, purpose):
     tenancy.require_admin(user)
     key = secrets.token_urlsafe(32)
@@ -84,7 +159,7 @@ def issue(user, uid, cookie, purpose):
             **tenancy.scope(user),
         )
         row = device(c, user, uid)
-        entry = grant(user, row)
+        entry = grant(user, row, c)
         if not entry or entry["access"] != purpose:
             raise HTTPException(
                 403,
@@ -139,7 +214,7 @@ def authorize(uid, key, cookie, opening=False):
             raise PermissionError()
         user = tenancy.context(c, row, row["tenant"])
         target = device(c, user, uid)
-        entry = grant(user, target)
+        entry = grant(user, target, c)
         if (
             not entry
             or target["site"] != row["site"]
@@ -248,6 +323,42 @@ async def pump(ws, proc, uid, key, cookie):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+async def relayed(ws, uid, key, cookie, entry):
+    """A switch at a connector site: the site's connector runs SSH, this relays."""
+    with db.engine.begin() as c:
+        rid, _ = console_relay.request(
+            c,
+            entry["tenant"],
+            entry["site"],
+            "session",
+            {
+                "address": entry["address"],
+                "username": entry["username"],
+                "password": entry["password"],
+                "host_key": entry["host_key"],
+            },
+        )
+    future = console_relay.expect(rid)
+    try:
+        link, finished = await asyncio.wait_for(future, console_relay.LIFETIME)
+    except TimeoutError:
+        await ws.send_json({"error": "The site connector did not answer."})
+        return
+    finally:
+        console_relay.forget(rid)
+    try:
+        frame = json.loads(await asyncio.wait_for(link.recv(), 20))
+        if not isinstance(frame, dict) or not frame.get("ready"):
+            raise PermissionError()
+        await asyncio.to_thread(authorize, uid, key, cookie)
+        await ws.send_json({"ready": True})
+        await pump(ws, console_relay.RemoteProcess(link), uid, key, cookie)
+    except Exception:  # noqa: BLE001 - a closed site link ends the session quietly
+        pass
+    finally:
+        finished.set()
+
+
 async def terminal(ws, uid):
     if not trusted_origin(ws) or not ws.cookies.get("session"):
         await ws.close(code=1008)
@@ -263,13 +374,16 @@ async def terminal(ws, uid):
         key = digest(msg["ticket"])
         entry = await asyncio.to_thread(authorize, uid, key, cookie, True)
         claimed = True
+        if entry.get("via") == "connector":
+            await relayed(ws, uid, key, cookie, entry)
+            return
         async with (
             ssh_connect(
                 entry["address"],
                 port=22,
                 username=entry["username"],
                 password=entry["password"],
-                known_hosts=entry["known_hosts"],
+                known_hosts=known_hosts(entry),
                 config=None,
                 agent_path=None,
                 client_keys=None,

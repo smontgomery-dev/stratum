@@ -13,17 +13,23 @@ import ai_review
 import alerts
 import backups
 import config_reader
+import config_save
 import connection_checks
 import events
 import issues
 import platforms
+import read_api
+import reboots
+import routing
+import software_updates
 import talkers
+import threat_intel
 import unifi_members
 from db import engine, init, installation_key, now, run, vault
 from drivers import (
     DRIVERS as DRIVERS,  # noqa: PLC0414 - public registry shared with the site monitor
 )
-from drivers import Monitor, observe
+from drivers import Monitor, observe, read_clock, restart, save_startup
 
 
 def concurrency():
@@ -37,6 +43,7 @@ def claim():
     with engine.begin() as c:
         t = now()
         token = secrets.token_hex()
+        reboots.nudge(c)
         lock = " FOR UPDATE SKIP LOCKED" if c.dialect.name == "postgresql" else ""
         row = (
             run(
@@ -68,7 +75,16 @@ def claim():
                 c, "UPDATE devices SET lease=NULL,until_at=0 WHERE id=:id", id=row["id"]
             )
             return None
-        return dict(row, backup=backups.due(c, row["id"])) if row else None
+        if not row:
+            return None
+        return dict(
+            row,
+            backup=backups.due(c, row["id"]),
+            save=config_save.claim(c, row["id"]),
+            host_key=routing.host_key(c, row["id"]),
+            clock=reboots.clock_job(c, row["id"]),
+            restart=reboots.claim(c, row["id"]),
+        )
 
 
 SAMPLE_DAYS = 7
@@ -150,11 +166,79 @@ def transition(c, d, result):
     return None
 
 
+# A reboot moves the boot moment forward by the old uptime. Allow this much
+# drift between polls (poll latency, clock steps on boot_time platforms).
+RESTART_SLACK = 120
+
+
+def booted_at(sample):
+    """Unix seconds when the device started, from one stored poll result."""
+    if not isinstance(sample, dict):
+        return None
+    uptime, stamp = sample.get("uptime_seconds"), sample.get("stamp")
+    if isinstance(uptime, bool) or not isinstance(uptime, int):
+        return None
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+        return None
+    return stamp - uptime
+
+
+def restarted(c, d, prior, result):
+    """Event fields when the device started again since the last poll that reported uptime.
+
+    A reboot usually fails one or more polls, so look past error results to the
+    newest sample with an uptime.
+    """
+    now_booted = booted_at(result)
+    if now_booted is None:
+        return None
+    try:
+        before = json.loads((prior or {}).get("latest") or "{}")
+    except ValueError:
+        before = {}
+    then = booted_at(before)
+    if then is None:
+        row = run(
+            c,
+            """SELECT payload FROM samples WHERE device=:i AND status IN ('online','partial')
+            ORDER BY stamp DESC LIMIT 1""",
+            i=d["id"],
+        ).first()
+        try:
+            then = booted_at(json.loads(row[0])) if row else None
+        except ValueError:
+            then = None
+    if then is None or now_booted - then <= RESTART_SLACK:
+        return None
+    return {
+        "device_id": d["id"],
+        "uptime_seconds": result["uptime_seconds"],
+        "booted": now_booted,
+    }
+
+
+def last_success(latest):
+    """When the device last answered a poll, from its stored snapshot."""
+    try:
+        before = json.loads(latest or "{}")
+    except ValueError:
+        return None
+    if before.get("last_ok"):
+        return before["last_ok"]
+    # Snapshots written before last_ok existed.
+    if before.get("status") in ("online", "partial"):
+        return before.get("stamp")
+    return None
+
+
 def record(d, result, *, connection=None):
     t = now()
     due = t + max(30, int(os.getenv("INTERVAL", "120")))
     result = dict(result, stamp=t)
     config = result.pop("_config", None)
+    saved = result.pop("_save", None)
+    clock = result.pop("_clock", None)
+    restart_outcome = result.pop("_restart", None)
     learned = result.pop("_learned", None)
     secure = result.pop("_secure", None)
     private = learned
@@ -216,7 +300,6 @@ def record(d, result, *, connection=None):
                     "data": cipher.encrypt(json.dumps(snapshot).encode()).decode(),
                 }
             )
-    payload = json.dumps(result)
     with nullcontext(connection) if connection is not None else engine.begin() as c:
         change = transition(c, d, result)
         prior = (
@@ -224,6 +307,12 @@ def record(d, result, *, connection=None):
             .mappings()
             .first()
         )
+        # The read API reports the last successful poll, which a failed poll keeps.
+        if result.get("status") in ("online", "partial"):
+            result["last_ok"] = t
+        elif prior is not None:
+            result["last_ok"] = last_success(prior["latest"])
+        payload = json.dumps(result)
         if run(
             c,
             "UPDATE devices SET remote_owner=NULL,lease=NULL,until_at=0,due=:due,latest=:p WHERE id=:i AND lease=:k",
@@ -234,8 +323,34 @@ def record(d, result, *, connection=None):
         ).rowcount:
             if change:
                 events.emit(change[0], **change[1])
+            if prior is not None:
+                restart = restarted(c, d, prior, result)
+                if restart:
+                    named = run(
+                        c, "SELECT name,site,tenant FROM devices WHERE id=:i", i=d["id"]
+                    ).first()
+                    if named:
+                        restart.update(device=named[0], site=named[1], tenant=named[2])
+                    events.emit("poll.restarted", **restart)
             if d.get("backup"):
                 backups.record(c, d["id"], result.get("release"), config, t)
+            if d.get("save"):
+                config_save.record(
+                    c,
+                    d["id"],
+                    *config_save.outcome(
+                        d["platform"],
+                        "unreachable" if result.get("status") == "error" else saved,
+                    ),
+                )
+            failed = result.get("status") == "error"
+            if d.get("clock"):
+                reboots.record_clock(c, d["id"], clock, error=failed)
+            if d.get("restart"):
+                reboots.record(c, d["id"], restart_outcome, error=failed)
+            else:
+                reboots.after_poll(c, d["id"], not failed, booted_at(result))
+            software_updates.after_poll(c, d["id"], result)
             if prior is not None:
                 monitor(c, d, prior, result, t, learned, details, routing_report)
             if not platforms.is_controller(d["platform"]):
@@ -373,9 +488,18 @@ async def once(driver: Monitor | None = None):
             d["platform"],
             d["address"],
             credentials,
-            os.getenv("STRATUM_ROUTING") == "1",
+            routing.enabled(),
             driver,
+            host_key=d.get("host_key"),
         )
+        if d.get("save") and result.get("status") != "error":
+            # Saved before the backup read so a backup taken now matches startup.
+            result["_save"] = await save_startup(
+                d["platform"],
+                d["address"],
+                credentials,
+                getattr(driver, "transport", None),
+            )
         if d.get("backup"):
             await config_reader.capture(
                 d["platform"],
@@ -384,8 +508,28 @@ async def once(driver: Monitor | None = None):
                 result,
                 getattr(driver, "transport", None),
             )
+        await clock_and_restart(
+            d, credentials, result, getattr(driver, "transport", None)
+        )
     await asyncio.to_thread(record, d, result)
     return True
+
+
+async def clock_and_restart(d, credentials, result, transport=None):
+    """A clock check and a scheduled restart ride on a successful poll, restart last."""
+    if result.get("status") == "error":
+        return
+    if d.get("clock"):
+        # The central worker shares the server's clock.
+        job = dict(d["clock"], received=d["clock"]["server"])
+        result["_clock"] = await read_clock(
+            d["platform"], d["address"], credentials, job, transport
+        )
+    if d.get("restart"):
+        job = dict(d["restart"], received=d["restart"]["server"])
+        result["_restart"] = await restart(
+            d["platform"], d["address"], credentials, job, transport
+        )
 
 
 async def worker():
@@ -465,6 +609,18 @@ async def heartbeat():
             await asyncio.sleep(2)
 
 
+async def schedule_worker():
+    """Expire restart answers that never came and devices that did not come back."""
+    while True:
+        try:
+            with engine.begin() as c:
+                reboots.expire(c)
+                software_updates.expire(c)
+        except Exception:  # noqa: BLE001 - retried on the next turn
+            logging.getLogger(__name__).warning("Scheduled task check skipped")
+        await asyncio.sleep(20)
+
+
 async def main():
     import cluster  # Failover, replication and degraded-service events.
     import unifi_actions  # Approved UniFi restarts and PoE power-cycles.
@@ -475,11 +631,15 @@ async def main():
     await asyncio.gather(
         heartbeat(),
         alerts.worker(),
+        read_api.worker(),
         connection_checks.worker(),
         ai_worker(),
         history_worker(),
         cluster.watch(),
         unifi_actions.worker(),
+        schedule_worker(),
+        software_updates.worker(),
+        threat_intel.worker(),
         *(worker() for _ in range(concurrency())),
     )
 

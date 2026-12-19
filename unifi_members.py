@@ -16,7 +16,7 @@ import secrets
 
 import issues
 from db import run, vault
-from drivers import permitted
+from drivers import permitted, uptime_seconds
 
 PLATFORM = "unifi-device"
 NEVER = 2**62  # The poller never claims a child. Its console writes its samples.
@@ -70,6 +70,9 @@ def sample(member, names, addresses):
         "hostname": member.get("name"),
         "serial": None,
         "release": member.get("firmware"),
+        "uptime_seconds": uptime_seconds(member.get("uptime"))
+        if status != "error"
+        else None,
         "ports": ports(member.get("ports")) if status != "error" else None,
         "neighbors": None,
         "unifi_member": {
