@@ -1,6 +1,7 @@
 """Fixed read profiles and bounded normalization. Never retain command output."""
 
 import ipaddress
+import os
 import re
 
 # Release references and transport requirements are in docs/routing.md.
@@ -32,6 +33,34 @@ EOS = {
     "PIM": "show ip pim neighbor",
 }
 MAX_ROWS = 4096
+
+
+def enabled():
+    """Routing reads are on unless the operator sets STRATUM_ROUTING=0.
+
+    They are fixed show commands over the monitoring login, so they follow the
+    monitoring-only default. The server decides for its connector sites too.
+    """
+    return os.getenv("STRATUM_ROUTING", "1").strip().lower() not in (
+        "0",
+        "false",
+        "off",
+    )
+
+
+def host_key(c, uid):
+    """The confirmed SSH host key for routing reads: the one trusted on the Routing
+    page, otherwise the one trusted in the device page's Terminal setup."""
+    from sqlalchemy import text
+
+    row = c.execute(
+        text(
+            """SELECT d.ssh_key, a.host_key FROM devices d
+            LEFT JOIN console_access a ON a.device=d.id WHERE d.id=:i"""
+        ),
+        {"i": uid},
+    ).first()
+    return (row[0] or row[1]) if row else None
 
 
 def profile(platform, release):

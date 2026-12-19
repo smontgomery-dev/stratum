@@ -43,7 +43,7 @@ services:
       <<: *common
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
-      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
       STRATUM_CONSOLE_ORIGIN: ${STRATUM_CONSOLE_ORIGIN:-}
       STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
       # https://stratum.example.net when published. Secure cookies, HSTS, origin checks.
@@ -91,7 +91,7 @@ services:
       STRATUM_POLL_CONCURRENCY: ${STRATUM_POLL_CONCURRENCY:-4}
       DEVICE_KNOWN_HOSTS: /trust/known_hosts
       STRATUM_ALERT_ROUTES: ${STRATUM_ALERT_ROUTES:-}
-      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
       DEVICE_CA: ${DEVICE_CA:-}
     volumes: ["data:/state", "./trust:/trust:ro"]
     depends_on:
@@ -108,7 +108,7 @@ services:
       CONNECTOR_TLS: /hub-tls
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
-      STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
+      STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
     # Direct site connections (no tunnel). With the tunnel, sites use the API instead.
     ports: ["${CONNECTOR_BIND:-0.0.0.0}:443:8443"]
     volumes: ["data:/state", "./connector-secrets/hub:/hub-tls:ro"]

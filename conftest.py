@@ -27,8 +27,9 @@ def client(monkeypatch, request):
         server = None
         monkeypatch.setenv("STATE", folder)
         monkeypatch.setenv("DATABASE_URL", "sqlite:///" + folder + "/test.db")
+        # Routing is on by default; tests that read routing turn it on themselves.
+        monkeypatch.setenv("STRATUM_ROUTING", "0")
         for name in (
-            "STRATUM_ROUTING",
             "STRATUM_CONSOLE_GRANTS",
             "STRATUM_CONSOLE_ORIGIN",
         ):

@@ -197,6 +197,7 @@
             </div>
           </div>
           <div class="rt-stamp"><span id="route-message" role="status"></span><button id="route-refresh" hidden><i data-icon="sync"></i>Poll now</button></div>
+          <div id="route-trust" class="panel trust-certificate" hidden><p id="route-trust-reason"></p><p id="route-trust-kind"></p><code class="fingerprint" id="route-trust-fingerprint"></code><p>To compare, connect to the switch with an SSH client on the same network. It shows the same SHA256 fingerprint before asking for a password.</p><button type="button" class="primary" id="route-trust-button">Trust this SSH key and poll again</button><p id="route-trust-admin">An administrator can trust it.</p></div>
           <div id="route-metrics" class="panel"></div>
           <div id="route-data" class="panel">
             <div id="route-tabs" role="group" aria-label="Routing views">

@@ -168,7 +168,8 @@ def test_snapshot(client, monkeypatch):
 
     transport = httpx.MockTransport(reply)
     monkeypatch.setattr(
-        "drivers.RoutingMonitor", lambda p, v: RoutingMonitor(p, v, transport)
+        "drivers.RoutingMonitor",
+        lambda p, v, host_key=None: RoutingMonitor(p, v, transport, host_key),
     )
     driver = Nexus(transport)
     assert asyncio.run(poll.once(driver))

@@ -11,7 +11,7 @@ read-only device APIs                             Stratum API
 site connector ─── outbound WSS 443 ───→ hub ─── database + vault
 ```
 
-Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads require `STRATUM_ROUTING=1` at both ends.
+Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads follow the server (on unless it sets `STRATUM_ROUTING=0`), and SSH reads use the host key confirmed on the Routing page, sent with each poll job. See [routing](routing.md).
 
 ## Download a connector
 
@@ -111,7 +111,7 @@ CONNECTOR_HOST=hub.example.net
 MANAGEMENT_CIDRS=192.0.2.0/25
 ```
 
-5. For private device HTTPS trust, mount the CA as `trust/devices.pem` and set `DEVICE_CA=/trust/devices.pem`. For fixed SSH reads, provision verified host keys under `trust/known_hosts`. Start the site service.
+5. For private device HTTPS trust, mount the CA as `trust/devices.pem` and set `DEVICE_CA=/trust/devices.pem`. For SSH routing reads, confirm each switch's host key on the Routing page; a verified `trust/known_hosts` file is optional. Start the site service.
 
 ```sh
 docker compose -f compose.connector.yaml up -d --build

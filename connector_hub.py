@@ -25,10 +25,12 @@ import connector_updates
 import connectors
 import db
 import discovery_scans
+import drivers
 import events
 import guard_remote
 import poll
 import remote_results
+import routing
 import site_install
 import syslog_intake
 import unifi_actions
@@ -92,7 +94,9 @@ def claim_poll(c, remote, capacity=1):
         "username": username,
         "password": password,
         "backup": backups.due(c, row["id"]),
-        "routing": os.getenv("STRATUM_ROUTING") == "1",
+        "routing": routing.enabled(),
+        # The confirmed SSH host key for routing reads; older connectors ignore it.
+        "host_key": drivers.ssh_key_line(routing.host_key(c, row["id"])),
     }
 
 
@@ -174,7 +178,7 @@ def accept(c, remote, kind, report):
         result = remote_results.normalize(
             payload,
             device["platform"],
-            routing_enabled=os.getenv("STRATUM_ROUTING") == "1",
+            routing_enabled=routing.enabled(),
         )
         if backups.due(c, device["id"]):
             result["_config"] = config
