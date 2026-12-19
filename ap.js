@@ -281,7 +281,7 @@ const refreshClient = (() => {
     if (value) { hours = Number(value); plot() }
   };
   // The AP drawer and the Wireless clients page open the same client panel.
-  $('clients-view').addEventListener('click',e => {
+  for (const view of ['clients-view','site-clients-view']) $(view).addEventListener('click',e => {
     const button = e.target.closest('[data-station]');
     if (button) open(button);
   });

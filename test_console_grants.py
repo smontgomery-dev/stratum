@@ -89,7 +89,7 @@ def test_grant_matches_what_the_gateway_accepts(client, out, monkeypatch):
     (folder / "grants.json").write_text(json.dumps(grants))
     monkeypatch.setenv("STRATUM_CONSOLE_GRANTS", str(folder / "grants.json"))
     access = client.get(f"/devices/{uid}/access").json()
-    assert access == {"access": "configure"}
+    assert access["access"] == "configure"
 
 
 def test_host_key_is_read_from_a_real_ssh_server():

@@ -26,6 +26,7 @@
   <script defer src="./monitor.js"></script>
   <script defer src="./discovery.js"></script>
   <script defer src="./clients.js"></script>
+  <script defer src="./siteclients.js"></script>
   <script defer src="./settings.js"></script>
   <link rel="stylesheet" href="./workflows.css">
   <script defer src="./workflows.js"></script>
@@ -113,6 +114,7 @@
           <summary title="Network"><span>Network</span><i data-icon="down"></i></summary>
           <button data-page="devices" title="Devices"><i data-nav-icon="devices"></i><span>Devices</span><small id="count"></small></button>
           <button data-page="interfaces" title="Interfaces"><i data-nav-icon="interfaces"></i><span>Interfaces</span></button>
+          <button data-page="site-clients" title="Clients"><i data-nav-icon="clients"></i><span>Clients</span></button>
           <button data-page="wireless" title="Wireless"><i data-nav-icon="wireless"></i><span>Wireless</span></button>
           <button data-page="wired" title="Wired clients"><i data-nav-icon="wired"></i><span>Wired clients</span></button>
           <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
@@ -220,6 +222,7 @@
         <section id="wired-view" hidden></section>
         <section id="discovered-view" hidden></section>
         <section id="clients-view" hidden></section>
+        <section id="site-clients-view" hidden></section>
         <section id="wizards-view" class="ops" hidden>
           <div id="guard-active"></div><h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>
           <div class="op-grid" id="wizard-grid">
@@ -569,6 +572,7 @@
             <button class="icon" id="terminal-close" aria-label="Close terminal and disconnect" title="Close terminal and disconnect"><i data-icon="close"></i></button>
           </div>
           <div id="terminal-notice" role="status"></div>
+          <div id="terminal-setup" hidden></div>
           <details id="terminal-plan" hidden><summary>Reviewed configuration</summary><pre id="terminal-commands"></pre></details>
           <div id="terminal"></div>
           <section id="terminal-helper" class="cmd-terminal" aria-label="Command helper" hidden></section>

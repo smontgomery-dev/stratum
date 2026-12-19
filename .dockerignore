@@ -17,6 +17,7 @@
 !monitor.js
 !discovery.js
 !clients.js
+!siteclients.js
 !settings.js
 !sso.js
 !commands.js

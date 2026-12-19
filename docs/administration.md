@@ -118,6 +118,16 @@ Every later connection compares the presented certificate with that pin right af
 
 Use a dedicated least-privilege device account. Restrict worker egress to the correct management networks. Sample counts cover reported interfaces, including logical interfaces when returned by a vendor. The UI displays unavailable data and partial polls separately from successful polls. No profile sends configuration changes.
 
+## Clients at a site
+
+**Network → Clients** lists every client at the selected site, wired and wireless, in one table with its name, **IP address**, **MAC address**, type and what it connects to (switch and port with VLAN, or access point with SSID and band). With no site chosen it lists every site and adds a Site column. Open it from the sidebar, from **Clients** on a row in **Sites**, or from **Site settings**.
+
+- Wired rows come from the switches' latest MAC tables (the same reports as **Wired clients**), wireless rows from the controllers' latest station reports (the same as **Wireless → Clients**). Nothing new is polled or stored.
+- Each MAC appears once. A station that a controller reports is listed as wireless, even though its MAC is also learned on the access point's switch port. A wired MAC seen on several ports keeps its most direct sighting; the **Connected to** cell says when that sighting is only through an uplink, trunk or shared port.
+- Wired IP addresses come from the switch ARP tables and can be blank, for example when the gateway is not a managed switch. Filter **No IP reported** to find them.
+- Search by name, IP, MAC (any format), switch, port, VLAN, access point or SSID. Filter wired or wireless, and sort by name, IP, MAC or connection. Select a wired connection to open the switch port, a wireless client for its signal history, or an access point for its drawer.
+- Wired rows need an administrator account, like Wired clients. Viewers see wireless clients only, with shortened MACs.
+
 ## Wired clients and site links
 
 See [multivendor discovery](operations.md#multivendor-wired-discovery) for release profiles and SSH host trust on SONiC and OS10. Choose **Wizards → Enable LLDP / CDP** to review a Cisco discovery plan.

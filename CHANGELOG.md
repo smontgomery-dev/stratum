@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.14 · 2026-12-19 · `cfb932e36eac`
+
+### Features and improvements
+
+- Switch faces now look like the real switch: port blocks, uplink modules, rear ports and console placed where the model has them, in the vendor's colours, for about 35 Cisco, Arista, Juniper, Dell and Aruba families, and with each model's full port list for 900 models.
+
+### Bug fixes
+
+- The Catalyst 9200 and 9300 uplink module shows one row of SFP cages instead of RJ45 jacks plus a second row of 10G ports.
+
 ## 2026.12.19.13 · 2026-12-19 · `c8d66f62b84d`
 
 ### Features and improvements
