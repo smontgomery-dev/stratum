@@ -915,21 +915,30 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=diagram]');
     assert.equal(await page.locator('.topo-world .tnode[data-device]').count(),7);
     await page.click('nav [data-page=settings]');
-    await page.waitForSelector('#settings-view .update-steps');
+    await page.waitForSelector('#settings-view .update-card');
     assert.match(await page.locator('#settings-view > .view-note').textContent(),/Simulated update status/);
-    assert.equal(await page.locator('#settings-view > section.panel').nth(1).locator('tbody tr').count(),3);
-    assert.equal(await page.locator('.update-steps li.error').count(),1);
+    // One card: what is available, the changes and the one button to press.
+    assert.match(await page.locator('.update-card h2').textContent(),/An update is available/);
+    assert.equal(await page.locator('.update-changes li').count(),3);
     assert.ok(await page.locator('#update-apply').isDisabled());
     assert.ok(await page.locator('#update-preferences select[name=keep]').isDisabled());
-    assert.equal(await page.locator('.settings-safety li').count(),4);
-    // Rollback lists earlier versions with what each does to the database.
+    // A failed last run opens by itself to show why; it folds to one line.
+    assert.match(await page.locator('.update-last summary').textContent(),/Rolled back/);
+    assert.equal(await page.locator('.update-last .update-steps li.error').count(),1);
+    assert.ok(await page.locator('.update-last .alert').isVisible());
+    await page.click('.update-last summary');
+    assert.equal(await page.locator('.update-last .update-steps li').first().isVisible(),false);
+    await page.click('.update-last summary');
+    assert.ok(await page.locator('.update-last .update-steps li').first().isVisible());
+    await fit();
+    await shot('settings');
+    // Rollback stays folded away until opened, with what each version does to the database.
+    assert.equal(await page.locator('#rollback-panel').getAttribute('open'),null);
+    await page.click('#rollback-panel summary');
     assert.equal(await page.locator('#rollback-panel tbody tr').count(),3);
     assert.match(await page.locator('#rollback-panel tbody tr').nth(1).textContent(),/Restores a backup/);
     assert.match(await page.locator('#rollback-panel tbody tr').nth(2).textContent(),/Not possible/);
     assert.equal(await page.locator('#rollback-panel [data-rollback]:disabled').count(),3);
-    await page.click('#update-rollback');
-    await fit();
-    await shot('settings');
     await page.locator('#rollback-panel').scrollIntoViewIfNeeded();
     await shot('settings-rollback');
     await page.click('[data-settings-tab=backups]');

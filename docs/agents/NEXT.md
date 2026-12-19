@@ -8,6 +8,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
 | `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Fresh Ubuntu uses the [README one-liner](../../README.md#install-with-one-command) with a read-only GitHub token. Keep codex/one-command available until the documented branch changes. The stratum-linux package remains available. |
+| `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
 | `claude/windows-tunnel` | see `git log -1` | Windows app (MSI 0.5.0) pairs and runs through Cloudflare Tunnel with an `https://` setup code; MSI offered in tunnel mode. PR into `codex/one-command`. |
 | `claude/connector-public-hub` | see `git log -1` | Hub aliases (public name plus LAN IP), setup code per name, bare code hidden. Merged into `codex/one-command`. |
 | `claude/connector-setup-updates` | merged (PR #5) | **Merged into `codex/one-command`.** Connector setup readiness, hub heartbeat, console-added management networks (`/state/management-networks`), `stratumctl setup`, `set-networks`, `updates on` with a stored read-only token, and upgrade prompting for it. Sam's lab server needs this merged, then `upgrade` and `setup`. See the top CHANGELOG-AGENTS entry. |
@@ -35,6 +36,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ## Work queue (in order)
 
 Self-signed switch certificates — `claude/switch-cert-pin` pins a switch's HTTPS certificate by SHA-256 fingerprint (device page **Trust this certificate**, or Test connection). Sam's Catalyst `mtx-coreswitch-01` needs it merged into `codex/one-command`, an upgrade, then one click. Design and limits: [administration.md](../administration.md#switches-with-a-self-signed-certificate) and the top CHANGELOG-AGENTS entry. Open: a browser check of both trust screens.
+
+In-app updates — The Updates tab and updater changed on `claude/simple-updates-tab` (see its CHANGELOG-AGENTS entry). Still unverified: the Alpine updater image, PostgreSQL backups through the updater, and a real GitHub token. `tests/browser.cjs` stops at the Sites connector step before Settings on `codex/one-command`; fix that first so the Settings section runs in the full suite.
 
 Connector downloads — **Sites → Download connector** ships the 0.4.0 MSI from [build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) and builds the ZIP from the running release. For a Windows runtime update, rebuild with `windows-connector.yml`, verify both jobs and artifact digest, then replace the root MSI and update its SHA-256 in `test_connectors.py` and `docs/windows-connector.md`. Keep the ZIP guide list and `.dockerignore` in sync. Code signing remains open.
 

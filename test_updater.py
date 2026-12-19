@@ -173,19 +173,28 @@ def test_update_backs_up_then_keeps_the_healthy_version(install):
     run = service.status["run"]
     assert run["state"] == "succeeded", run
     assert git(install["repo"], "rev-parse", "HEAD") == install["second"]
-    # Services stop before the copy, then build and start the new version.
+    # The new version builds while the old one keeps running. Services stop
+    # only for the copy and the restart.
     assert [c[0] for c in host.calls if c[0] in ("stop", "build", "up")] == [
-        "stop",
         "build",
+        "stop",
         "up",
+    ]
+    assert [s["name"] for s in run["steps"]][:5] == [
+        "Check the update",
+        "Download the new version",
+        "Build the new version",
+        "Stop services",
+        "Back up database and key",
     ]
     (backup,) = (install["state"] / "backups").iterdir()
     assert marker(backup / "stratum.db") == "original"
     assert (backup / "key").read_text() == "fixture-key"
     assert marker(install["database"]) == "migrated"
     assert [s["state"] for s in run["steps"]] == ["passed"] * 8
-    assert run["steps"][2]["detail"].endswith("2 rows in 1 table")
+    assert run["steps"][4]["detail"].endswith("2 rows in 1 table")
     assert run["steps"][-1] == {**run["steps"][-1], "name": "Verify data kept"}
+    assert not any(c[:2] == ["docker", "run"] for c in host.calls)
     assert json.loads((backup / "manifest.json").read_text())["rows"] == {"users": 2}
     assert (
         service.status["available"] is None and service.status["reason"] == "up to date"
@@ -262,6 +271,156 @@ def test_a_damaged_database_stops_the_update_before_any_change(install):
     assert git(install["repo"], "rev-parse", "HEAD") == install["first"]
     # The stopped services are started again.
     assert [c[0] for c in host.calls if c[0] in ("stop", "up")] == ["stop", "up"]
+
+
+def test_a_failed_build_keeps_the_running_version_without_stopping_it(install):
+    host = Host(install["database"])
+
+    def broken(argv, **options):
+        if (
+            argv[0] != "git"
+            and "build" in argv
+            and git(install["repo"], "rev-parse", "HEAD") == install["second"]
+        ):
+            host.calls.append(["build"])
+            raise updater.StepFailed("pip could not install a package")
+        return host(argv, **options)
+
+    service = build(install, host)
+    service.run_command = broken
+    request(install["second"], service.folder)
+    service.handle()
+    run = service.status["run"]
+    assert run["state"] == "failed" and "pip" in run["error"]
+    assert run["error"].startswith("The new version did not build")
+    # The update is offered again so it can be retried.
+    assert service.status["available"] == install["second"]
+    # Nothing stopped and no backup was needed: the database was never touched.
+    assert not any(c[0] == "stop" for c in host.calls)
+    assert not (install["state"] / "backups").exists()
+    assert git(install["repo"], "rev-parse", "HEAD") == install["first"]
+    assert marker(install["database"]) == "original"
+
+
+def test_a_refused_fetch_explains_the_token_and_offers_nothing(install):
+    host = Host(install["database"])
+    service = build(install, host)
+    assert service.status["available"] == install["second"]
+
+    def refused(argv, **options):
+        if argv[0] == "git" and "fetch" in argv:
+            raise updater.StepFailed(
+                "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+            )
+        return host(argv, **options)
+
+    service.run_command = refused
+    (service.folder / "request.json").write_text(
+        json.dumps({"id": "0123456789abcdef", "action": "check", "actor": "admin"})
+    )
+    service.handle()
+    status = json.loads((service.folder / "status.json").read_text())
+    assert status["available"] is None and status["commits"] == []
+    assert status["checking"] is False and status["checked"]
+    assert "GitHub refused the download" in status["reason"]
+    assert "sudo ./stratumctl updates on" in status["reason"]
+    assert "Username" not in status["reason"]
+
+
+def test_plain_words_for_common_git_failures():
+    repo, branch = "/opt/stratum", "codex/one-command"
+    assert (
+        updater.explain(
+            "fatal: couldn't find remote ref codex/one-command", repo, branch
+        )
+        == "The update branch codex/one-command does not exist on GitHub"
+    )
+    assert "internet" in updater.explain(
+        "fatal: unable to access 'https://github.com/x/y/': Could not resolve host: github.com",
+        repo,
+        branch,
+    )
+    assert "token" in updater.explain(
+        "remote: Repository not found. fatal: repository 'https://x-access-token:abc@github.com/x/y/' not found",
+        repo,
+        branch,
+    )
+    assert "abc" not in updater.explain(
+        "fatal: something else at https://x-access-token:abc@github.com/x", repo, branch
+    )
+
+
+def test_the_heartbeat_file_keeps_the_updater_running_during_long_steps(
+    install, client
+):
+    import db
+    import updates
+
+    login(client)
+    folder = db.root / "update"
+    folder.mkdir()
+    # The status file was last written long ago, as during a long build.
+    (folder / "status.json").write_text(json.dumps({"heartbeat": db.now() - 600}))
+    assert client.get("/system/update").json()["enabled"] is False
+    service = updater.Updater(
+        updater.Settings(state=db.root, repo=install["repo"]),
+        runner=Host(install["database"]),
+    )
+    service.beat()
+    assert (folder / "heartbeat").read_text().isdigit()
+    assert updates.read_status()["enabled"] is True
+
+
+def test_an_update_that_changes_the_updater_restarts_it(install):
+    other = install["repo"].parent / "other"
+    git(other, "pull", "-q", "origin", "main")
+    newest = commit(other, "updater.py", "# new updater", "Change the updater")
+    git(other, "push", "-q", "origin", "main")
+    host = Host(install["database"])
+    raw = []
+
+    def record(argv, **options):
+        raw.append(argv)
+        if argv[:2] == ["docker", "inspect"] and "{{.Config.Image}}" in argv:
+            return subprocess.CompletedProcess(argv, 0, "stratum-updater\n", "")
+        return host(argv, **options)
+
+    service = build(install, host)
+    service.run_command = record
+    assert service.status["available"] == newest
+    request(newest, service.folder)
+    service.handle()
+    run = service.status["run"]
+    assert run["state"] == "succeeded", run
+    assert run["steps"][-1]["name"] == "Restart the updater"
+    assert "restarts on its new code" in run["steps"][-1]["detail"]
+    (helper,) = [c for c in raw if c[:2] == ["docker", "run"]]
+    assert "stratum-updater" in helper
+    assert helper[-4:] == ["up", "-d", "--no-deps", "updater"]
+
+
+def test_a_restarted_updater_keeps_the_last_run_and_checks_once(install, monkeypatch):
+    monkeypatch.setattr(updater.Updater, "start_heartbeat", lambda self: None)
+    folder = install["state"] / "update"
+    folder.mkdir()
+    last = {"id": "1", "action": "apply", "state": "succeeded", "steps": []}
+    (folder / "status.json").write_text(json.dumps({"run": last}))
+
+    class Stop(Exception):
+        pass
+
+    def stop(seconds):
+        raise Stop
+
+    service = updater.Updater(
+        install["settings"], runner=Host(install["database"]), fetch=page, sleep=stop
+    )
+    with pytest.raises(Stop):
+        service.serve()
+    status = json.loads((folder / "status.json").read_text())
+    assert status["run"] == last
+    # Checked on start even though automatic checks are off (check_hours=0).
+    assert status["available"] == install["second"] and status["checked"]
 
 
 def test_preferences_from_the_settings_page_override_defaults(install):
