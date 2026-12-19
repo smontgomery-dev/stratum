@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.25 · 2026-12-19 · `d947d2534967`
+
+### Features and improvements
+
+- Security → CVEs matches switch releases against NVD, CISA known-exploited vulnerabilities and EPSS, and gives next steps and a patching plan with remediation steps for each release.
+
 ## 2026.12.19.24 · 2026-12-19 · `c12e23ffbcb9`
 
 ### Features and improvements

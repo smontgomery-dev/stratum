@@ -95,7 +95,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -817,7 +817,7 @@ function navigate(next,filter='',view={}) {
     else b.removeAttribute('aria-current');
   });
   revealPage();
-  if (page==='security'||page==='acls') $('title').textContent='Security';
+  if (['security','acls','cves'].includes(page)) $('title').textContent='Security';
   const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
   const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};

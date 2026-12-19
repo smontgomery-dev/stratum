@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.25",
+    "date": "2026-12-19",
+    "id": "d947d2534967",
+    "features": [
+      "Security → CVEs matches switch releases against NVD, CISA known-exploited vulnerabilities and EPSS, and gives next steps and a patching plan with remediation steps for each release."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.24",
     "date": "2026-12-19",
     "id": "c12e23ffbcb9",

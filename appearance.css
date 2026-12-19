@@ -391,6 +391,12 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 #sidebar nav button .security-shield {
   display:inline-block;flex:none;width:18px;height:18px;background:url("./security.png") center/contain no-repeat
 }
+#sidebar nav button .cves-bug {
+  display:inline-block;flex:none;width:18px;height:18px;background:url("./cves.png") center/contain no-repeat
+}
+@media(min-width:901px) {.compact #sidebar nav button .cves-bug {width:22px;height:22px}}
+#shell:has([data-page="cves"].active) #title::before {background-image:url("./cves.png")}
+#sidebar #cve-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
 #sidebar #security-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
 #security-view {padding:0;overflow:hidden}
 .security-tabs,.security-tools,#security-pages {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px}

@@ -53,6 +53,7 @@ import sso
 import syslog_intake
 import talkers
 import tenancy as access
+import threat_intel
 import unifi_actions
 import updates
 import vpc
@@ -234,6 +235,16 @@ def script():
 @app.get("/issues.js", include_in_schema=False)
 def issues_script():
     return FileResponse(ASSETS / "issues.js", media_type="application/javascript")
+
+
+@app.get("/cves.js", include_in_schema=False)
+def cves_script():
+    return FileResponse(ASSETS / "cves.js", media_type="application/javascript")
+
+
+@app.get("/cves.png", include_in_schema=False)
+def cves_icon():
+    return FileResponse(ASSETS / "cves.png", media_type="image/png")
 
 
 @app.get("/recommendations.js", include_in_schema=False)
@@ -2491,6 +2502,22 @@ def firmware_view(user: ScopedUser):
 @app.post("/firmware")
 def firmware_target(data: firmware.Target, user: ScopedUser):
     return firmware.set_target(user, data)
+
+
+@app.get("/cves")
+def cve_exposure(user: ScopedUser, site: str = ""):
+    """Switch releases matched against NVD, CISA KEV and EPSS, with patching plans."""
+    return threat_intel.report(user, site)
+
+
+@app.post("/cves/refresh")
+def cve_refresh(user: ScopedUser):
+    return threat_intel.request_refresh(user)
+
+
+@app.post("/cves/settings")
+def cve_settings(data: threat_intel.Settings, user: ScopedUser):
+    return threat_intel.save_settings(user, data)
 
 
 @app.get("/compliance")

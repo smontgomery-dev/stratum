@@ -26,6 +26,8 @@
 !syslog.js
 !issues.js
 !recommendations.js
+!cves.js
+!cves.png
 !offboard.js
 !Dockerfile.connector
 !compose.connector.yaml
