@@ -23,6 +23,7 @@ import connector_pki
 import connector_release
 import connector_updates
 import connectors
+import console_relay
 import db
 import discovery_scans
 import events
@@ -242,6 +243,13 @@ def exchange(identity, message):
                 job = claim(c, remote)
             if job:
                 jobs[kind] = job
+        # Remote console: host keys read at the site, and one new request.
+        for report in (message.get("console") or [])[:4]:
+            console_relay.accept(c, remote, report)
+        if not standby:
+            console = console_relay.claim(c, remote, allowed)
+            if console:
+                jobs["console"] = console
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)
         if remote["role"] != "shared":
@@ -336,6 +344,26 @@ class Closed(Exception):
     """The site went away (any WebSocket implementation)."""
 
 
+async def console_stream(ws, certificate: bytes, hello: str):
+    _, rid, token = hello.split(":", 2)
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+
+    def check():
+        with db.engine.begin() as c:
+            remote = console_relay.connector(c, fingerprint)
+            # The API consumes the token when the hub forwards the stream.
+            console_relay.verify(
+                c, rid, token, remote["id"], consume=console_relay.LOCAL
+            )
+
+    await asyncio.to_thread(check)
+    await ws.send("console")
+    if console_relay.LOCAL:
+        await console_relay.arrive(rid, ws)
+    else:
+        await console_relay.forward(rid, token, ws)
+
+
 async def converse(ws, certificate: bytes, expires: int):
     """A paired site's session, after its certificate was proven (TLS or tunnel)."""
     identity = None
@@ -346,6 +374,10 @@ async def converse(ws, certificate: bytes, expires: int):
         if hello == "probe":
             # Mutual authentication already succeeded. No registration, lease or metadata.
             await ws.send("ready")
+            return
+        if hello.startswith("console:"):
+            # A console stream for a switch at this site (console_relay.py).
+            await console_stream(ws, certificate, hello)
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,

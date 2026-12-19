@@ -311,7 +311,9 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.inputValue('#device-secret'),'');
     await page.locator('#detail').getByText('Arista EOS').waitFor();
     await page.click('#switch-console');
-    await page.locator('#terminal-state').getByText('Monitoring only').waitFor();
+    // No console access yet: the panel offers the in-app setup (read the SSH key first).
+    await page.locator('#terminal-state').getByText('Not set up').waitFor();
+    assert(await page.isVisible('#console-key'));
     assert(await page.isDisabled('#terminal-connect'));
     await page.click('#terminal-close');
     await page.keyboard.press('Escape');
