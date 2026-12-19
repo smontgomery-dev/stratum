@@ -264,6 +264,11 @@ def app_icons_script():
     return FileResponse(ASSETS / "app_icons.js", media_type="application/javascript")
 
 
+@app.get("/app_logos.js", include_in_schema=False)
+def app_logos_script():
+    return FileResponse(ASSETS / "app_logos.js", media_type="application/javascript")
+
+
 @app.get("/wireless_view.js", include_in_schema=False)
 def wireless_view_script():
     return FileResponse(

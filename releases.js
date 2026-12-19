@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.53",
+    "date": "2026-12-19",
+    "id": "aa8f21fc9262",
+    "features": [
+      "Applications and destinations in the Internet traffic panel show the product's real logo for about 200 products (OpenVPN, YouTube, Google, Claude, Plex, Discord, Cloudflare and more), bundled with Stratum. Products whose owners do not allow their logo in open logo sets (Microsoft, Amazon, OpenAI, Slack, Adobe and a few others) keep a coloured tile with initials."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.52",
     "date": "2026-12-19",
     "id": "e801ccb12c4a",

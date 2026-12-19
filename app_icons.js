@@ -2,8 +2,9 @@
 
 // The application icon database. Every picture is drawn here from data in this file:
 // nothing is fetched, so the names of the applications and sites people use never
-// leave the console. A known product gets a tile in its own colour with its initials,
-// a protocol or an unknown product the picture of its category.
+// leave the console. A known product gets its logo from app_logos.js (or, where the
+// logo set does not carry it, its initials) on a tile in its own colour. A protocol or
+// an unknown product gets the picture of its category.
 const appIcons = (() => {
   // 24 x 24 outlines, one per category.
   const glyphs = {
@@ -51,7 +52,7 @@ const appIcons = (() => {
     ['TeamViewer','TV','#0e8ee9','remote',['teamviewer'],['teamviewer.com']],
     ['AnyDesk','AD','#ef443b','remote',['anydesk'],['anydesk.com']],
     ['Splashtop','S','#3b6fb6','remote',['splashtop'],['splashtop.com']],
-    ['LogMeIn','LM','#2a6ebb','remote',['logmein','gotomypc','goto.'],['logmein.com','goto.com']],
+    ['LogMeIn','LM','#2a6ebb','remote',['logmein','gotomypc','goto'],['logmein.com','goto.com']],
     ['Plex','P','#e5a00d','video',['plex'],['plex.tv','plex.direct']],
     ['Netflix','N','#e50914','video',['netflix'],['netflix.com','nflxvideo.net','nflximg.net','nflxso.net']],
     ['YouTube','YT','#ff0000','video',['youtube'],['youtube.com','googlevideo.com','ytimg.com','youtu.be']],
@@ -59,12 +60,12 @@ const appIcons = (() => {
     ['Disney+','D+','#113ccf','video',['disney'],['disneyplus.com','dssott.com','bamgrid.com']],
     ['Hulu','H','#1ce783','video',['hulu'],['hulu.com','hulustream.com']],
     ['Prime Video','PV','#00a8e1','video',['prime.video','primevideo','amazon.video'],['primevideo.com','aiv-cdn.net','amazonvideo.com']],
-    ['Max','M','#002be7','video',['hbo'],['max.com','hbomax.com']],
+    ['Max','M','#002be7','video',['hbo','max'],['max.com','hbomax.com']],
     ['Spotify','S','#1db954','music',['spotify'],['spotify.com','scdn.co','spotifycdn.com']],
     ['Apple Music','AM','#fa243c','music',['apple.music','itunes'],['music.apple.com','itunes.apple.com']],
     ['Pandora','P','#3668ff','music',['pandora'],['pandora.com']],
     ['TikTok','TT','#fe2c55','social',['tiktok'],['tiktok.com','tiktokcdn.com','tiktokv.com','byteoversea.com']],
-    ['Facebook','f','#1877f2','social',['facebook','meta.'],['facebook.com','fbcdn.net','fb.com','facebook.net']],
+    ['Facebook','f','#1877f2','social',['facebook','meta'],['facebook.com','fbcdn.net','fb.com','facebook.net']],
     ['Instagram','IG','#e4405f','social',['instagram'],['instagram.com','cdninstagram.com']],
     ['WhatsApp','WA','#25d366','chat',['whatsapp'],['whatsapp.com','whatsapp.net']],
     ['Telegram','TG','#26a5e4','chat',['telegram'],['telegram.org','t.me']],
@@ -90,7 +91,7 @@ const appIcons = (() => {
     ['Google Drive','GD','#1fa463','storage',['google.drive','google.docs'],['drive.google.com','docs.google.com']],
     ['Google','G','#4285f4','web',['google'],['google.com','googleapis.com','gstatic.com','googleusercontent.com','1e100.net','gvt1.com','gvt2.com','doubleclick.net','google-analytics.com']],
     ['iCloud','iC','#3693f3','cloud',['icloud'],['icloud.com','icloud-content.com']],
-    ['Apple','A','#8e8e93','cloud',['apple','ios.','app.store'],['apple.com','mzstatic.com','cdn-apple.com','aaplimg.com','apple-dns.net']],
+    ['Apple','A','#8e8e93','cloud',['apple','ios','app.store'],['apple.com','mzstatic.com','cdn-apple.com','aaplimg.com','apple-dns.net']],
     ['Amazon Web Services','AWS','#ff9900','cloud',['aws','amazon.aws','amazon.cloudfront','cloudfront'],['amazonaws.com','cloudfront.net','awsstatic.com','aws.dev']],
     ['Amazon','a','#ff9900','shop',['amazon'],['amazon.com','media-amazon.com','ssl-images-amazon.com','amazon.dev']],
     ['Cloudflare','CF','#f38020','cloud',['cloudflare','warp'],['cloudflare.com','cloudflare.net','cloudflare-dns.com','argotunnel.com','cloudflareinsights.com','workers.dev','pages.dev']],
@@ -100,7 +101,7 @@ const appIcons = (() => {
     ['GitLab','GL','#fc6d26','file',['gitlab'],['gitlab.com']],
     ['Docker','D','#2496ed','file',['docker'],['docker.com','docker.io']],
     ['Dropbox','DB','#0061ff','storage',['dropbox'],['dropbox.com','dropboxapi.com','dropboxstatic.com']],
-    ['Box','b','#0061d5','storage',['box.'],['box.com','boxcdn.net']],
+    ['Box','b','#0061d5','storage',['box'],['box.com','boxcdn.net']],
     ['Backblaze','BB','#e21e29','storage',['backblaze'],['backblaze.com','backblazeb2.com']],
     ['Steam','S','#1b6fa8','game',['steam','valve'],['steampowered.com','steamcommunity.com','steamcontent.com','steamstatic.com','valvesoftware.com']],
     ['Xbox','X','#107c10','game',['xbox'],['xbox.com','xboxlive.com']],
@@ -112,13 +113,13 @@ const appIcons = (() => {
     ['Salesforce','SF','#00a1e0','cloud',['salesforce'],['salesforce.com','force.com']],
     ['Adobe','A','#fa0f00','cloud',['adobe'],['adobe.com','adobe.io','adobelogin.com']],
     ['Atlassian','A','#0052cc','cloud',['atlassian','jira','confluence'],['atlassian.com','atlassian.net']],
-    ['Fortinet','F','#ee3124','network',['forti'],['fortinet.com','fortinet.net','fortiguard.com','fortiguard.net','forticloud.com']],
+    ['Fortinet','F','#ee3124','network',['fortinet','fortiguard','forticloud','fortigate','fortiguard.service'],['fortinet.com','fortinet.net','fortiguard.com','fortiguard.net','forticloud.com']],
     ['Ubiquiti','U','#0559c9','network',['ubiquiti','unifi'],['ui.com','ubnt.com']],
     ['Cisco','C','#049fd9','network',['cisco','meraki','umbrella'],['cisco.com','meraki.com','opendns.com']],
     ['Sentry','S','#6c5fc7','cloud',['sentry'],['sentry.io']],
     ['Datadog','DD','#632ca6','cloud',['datadog'],['datadoghq.com']],
     ['BitTorrent','BT','#7a43b6','p2p',['bittorrent','torrent','utorrent'],[]],
-    ['Ring','R','#1c9ad6','device',['ring.'],['ring.com']],
+    ['Ring','R','#1c9ad6','device',['ring'],['ring.com']],
     ['Nest','N','#00afd8','device',['nest'],['nest.com']],
     ['Roku','R','#6f1ab1','video',['roku'],['roku.com']],
     ['Sonos','S','#4b5563','music',['sonos'],['sonos.com']],
@@ -150,6 +151,9 @@ const appIcons = (() => {
     587:'mail',636:'identity',853:'dns',993:'mail',995:'mail',1194:'OpenVPN',1433:'storage',1701:'vpn',1723:'vpn',1812:'identity',1883:'device',3306:'storage',
     3389:'remote',3478:'voice',4500:'vpn',5060:'voice',5061:'voice',5222:'chat',5228:'Google',5432:'storage',5900:'remote',6881:'BitTorrent',
     7844:'Cloudflare',8080:'web',8443:'secure',8883:'device',27015:'Steam',32400:'Plex',41641:'Tailscale',51820:'WireGuard'};
+  const logos = typeof appLogos === 'undefined' ? {} : appLogos;
+  if (typeof appLogoProducts !== 'undefined') for (const [name, words, hosts] of appLogoProducts)
+    if (!products.some(p => p[0] === name)) products.push([name, name.slice(0,2), logos[name]?.[0] || '#64748b', 'app', words, hosts]);
   const byName = Object.fromEntries(products.map(p => [p[0], p]));
   const e = s => String(s).replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
   // Dark text on a light tile, white on a dark one.
@@ -157,7 +161,11 @@ const appIcons = (() => {
     const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255).map(v => v <= .03928 ? v/12.92 : ((v+.055)/1.055)**2.4);
     return .2126*r + .7152*g + .0722*b > .45 ? '#111' : '#fff';
   };
-  const tile = p => `<span class="app-icon brand" style="background:${p[2]};color:${ink(p[2])}" title="${e(p[0])}" aria-hidden="true">${e(p[1])}</span>`;
+  const tile = p => {
+    const logo = logos[p[0]], colour = logo?.[0] || p[2];
+    return `<span class="app-icon brand" style="background:${colour};color:${ink(colour)}" title="${e(p[0])}">${logo ?
+      `<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="${logo[1]}"/></svg>` : e(p[1])}</span>`;
+  };
   const picture = kind => `<span class="app-icon" style="--tone:${tones[kind] || tones.app}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${glyphs[kind] || glyphs.app}"/></svg></span>`;
   const draw = found => byName[found] ? tile(byName[found]) : picture(found);
   function lookup(name) {
@@ -165,16 +173,22 @@ const appIcons = (() => {
     if (!text) return 'app';
     const port = /^(?:tcp|udp|sctp)\/(\d+)$/.exec(text);
     if (port) return ports[port[1]] || 'network';
-    for (const p of products) if (p[4].some(word => text.includes(word))) return p[0];
-    const words = text.split(/[^a-z0-9]+/);
+    const words = text.split(/[^a-z0-9]+/).filter(Boolean), joined = '.'+words.join('.')+'.';
+    // The longest matching word wins, so "Google.Drive" is Google Drive and not Google.
+    let best = null, size = 0;
+    for (const p of products) for (const word of p[4])
+      if (word.length > size && joined.includes('.'+word+'.')) { best = p[0]; size = word.length }
+    if (best) return best;
     for (const [names, kind] of protocols) if (names.some(n => words.includes(n))) return kind;
     return 'app';
   }
   function lookupHost(host) {
     const name = String(host || '').toLowerCase().replace(/\.$/, '');
     if (!name.includes('.')) return name ? lookup(name) : 'web';
-    for (const p of products) if (p[5].some(s => name === s || name.endsWith('.'+s))) return p[0];
-    return 'web';
+    let best = 'web', size = 0;
+    for (const p of products) for (const s of p[5])
+      if (s.length > size && (name === s || name.endsWith('.'+s))) { best = p[0]; size = s.length }
+    return best;
   }
   return {
     // The picture for an application name as a firewall logs it ("OpenAI.ChatGPT", "udp/7844").

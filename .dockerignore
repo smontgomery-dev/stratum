@@ -33,6 +33,7 @@
 !suspicious.js
 !wireless_view.js
 !app_icons.js
+!app_logos.js
 !cves.png
 !offboard.js
 !Dockerfile.connector
