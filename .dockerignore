@@ -31,6 +31,7 @@
 !recommendations.js
 !cves.js
 !suspicious.js
+!wireless_view.js
 !cves.png
 !offboard.js
 !Dockerfile.connector

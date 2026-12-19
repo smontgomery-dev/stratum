@@ -1,5 +1,23 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.44",
+    "date": "2026-12-19",
+    "id": "602bd06bb91d",
+    "features": [
+      "Wireless has its own sidebar section: Overview, Controllers, Access points, SSIDs, RF and channels, Nearby networks, and Events and sign-ins. For a Catalyst 9800 it shows access point health and uptime, clients per band and per SSID, a channel map from the radio scans, channel use, interference, noise and retries per radio, nearby and rogue networks (including ones that reuse your SSID names), why clients failed to sign in, and a week of wireless events."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "2026.12.19.43",
+    "date": "2026-12-19",
+    "id": "9927b4499773",
+    "features": [
+      "Maintenance update · Stratum"
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.42",
     "date": "2026-12-19",
     "id": "1d0d7a2b836b",
