@@ -165,6 +165,16 @@ def test_relative_assets(client, monkeypatch, tmp_path):
     page = client.get("/index.html").text
     assert page == client.get("/").text
     assets = set(re.findall(r'(?:src|href)="(\./[^"]+)"', page))
+    # Download links must resolve below the console prefix and require sign-in.
+    downloads = set(re.findall(r'<a href="(\./[^"]+)" download\b', page))
+    assert downloads == {
+        "./connectors/download/Stratum-Site-Connector-x64.msi",
+        "./connectors/download/stratum-site-connector.zip",
+    }
+    for path in downloads:
+        assert urljoin("/console/", path) == "/console/" + path[2:]
+        assert client.get(path[1:]).status_code == 401
+    assets -= downloads
     css = client.get("/style.css").text
     assets.update(re.findall(r'url\("([^"]+)"\)', css))
     assert assets == {
