@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.59",
+    "date": "2026-12-19",
+    "id": "1d8ddf054d68",
+    "features": [
+      "Suspicious clients checks firewall traffic and DNS lookups from the last 7 days against open threat feeds: Spamhaus DROP and DROPv6, abuse.ch Feodo Tracker, Emerging Threats compromised hosts, and with a free abuse.ch key URLhaus and ThreatFox. Clients that reach a listed address or domain, listed addresses that connect in, and managed switches or firewalls that talk to one are flagged, with the list, what it lists and a VirusTotal link. Optional VirusTotal lookups of the most-reached destinations.",
+      "The CVEs page also checks firewall firmware (FortiOS, PAN-OS, Cisco ASA and FTD, WatchGuard Fireware) and, with a free Cisco openVuln API client, Cisco's own advisories with first fixed releases for IOS XE, IOS, NX-OS, ASA and FTD."
+    ],
+    "fixes": [
+      "Refreshing the shared CVE data now needs a platform administrator; any organization's administrator could start it before."
+    ]
+  },
+  {
     "version": "2026.12.19.58",
     "date": "2026-12-19",
     "id": "64d2e8f7fbc6",

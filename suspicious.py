@@ -166,6 +166,55 @@ RULES = {
         ),
         "Usually harmless (VMs). Worth knowing on a port that also shows other signals.",
     ),
+    "threat_destination": (
+        "Client reached an address on a threat list",
+        (
+            "Traffic from this client went to an address that an open threat feed lists: "
+            "botnet command and control, a hijacked network, a compromised host or a malware "
+            "site. Repeated attempts to a command-and-control server, even blocked ones, "
+            "usually mean the client is infected."
+        ),
+        (
+            "Find the client and scan it for malware. Block the address on the firewall if "
+            "it is allowed. If the address is a known partner or a false positive, mark it as "
+            "expected."
+        ),
+    ),
+    "threat_domain": (
+        "Client looked up a domain on a threat list",
+        (
+            "This client asked DNS for a domain that an open threat feed lists for malware "
+            "distribution or malware infrastructure."
+        ),
+        (
+            "Check what on the client made the lookup (browser history, scheduled tasks, "
+            "unknown software) and scan it. Block the domain in DNS filtering."
+        ),
+    ),
+    "threat_inbound": (
+        "Address on a threat list connected in",
+        (
+            "The firewall allowed a connection from a listed address to this internal "
+            "address, usually through a port forward or a published service."
+        ),
+        (
+            "Check the rule or port forward that allowed it, restrict it to the sources that "
+            "need it, and look at the target's logs for that time."
+        ),
+    ),
+    "device_threat": (
+        "Managed device talked to an address on a threat list",
+        (
+            "A switch, firewall or controller that Stratum manages exchanged traffic or DNS "
+            "with a listed address or domain. Network devices should only reach update, "
+            "time, logging and management servers."
+        ),
+        (
+            "Check the device's configuration for unknown accounts, scripts or changed "
+            "servers, compare it with the last backup, and look for a vendor advisory on its "
+            "release (CVEs page)."
+        ),
+    ),
     "after_hours": (
         "Plugged in after hours",
         "A device connected to an access port at night, site local time.",
@@ -623,6 +672,9 @@ def gather(c, user, site=""):
             )
             item["evidence"].append(("Night plug-ins in 7 days", len(stamps)))
 
+    # 8. Threat feeds: firewall traffic and DNS lookups to listed addresses and domains.
+    _threats(c, user, site, devices, add)
+
     # Who is on each flagged port now, and how many signals point at it.
     per_port: dict[tuple, int] = defaultdict(int)
     for f in findings.values():
@@ -646,6 +698,146 @@ def gather(c, user, site=""):
             f["severity"] = "medium"
         f["evidence"] = [{"label": k, "value": v} for k, v in f["evidence"]]
     return list(findings.values()), devices, bool(zones)
+
+
+def _identities(c, user, site):
+    """Internal address -> (name, mac, managed device id) from leases, names and devices."""
+    where = "tenant=:tenant AND (:scope='' OR site=:scope) AND (:site='' OR site=:site)"
+    params = {"site": site or "", **scope(user)}
+    out: dict[tuple, dict] = {}
+    for r in run(
+        c, f"SELECT site,ip,mac,hostname FROM firewall_leases WHERE {where}", **params
+    ):
+        out[r.site, r.ip] = {"name": r.hostname, "mac": r.mac, "device": None}
+    for r in run(
+        c, f"SELECT site,address,name FROM firewall_names WHERE {where}", **params
+    ):
+        out.setdefault((r.site, r.address), {"mac": None, "device": None})["name"] = (
+            r.name
+        )
+    for r in run(
+        c, f"SELECT id,name,site,address FROM devices WHERE {where}", **params
+    ):
+        out[r.site, r.address] = {"name": r.name, "mac": None, "device": r.id}
+    return out
+
+
+def _threats(c, user, site, devices, add):
+    import threat_feeds
+
+    try:
+        found = threat_feeds.scan(c, user, site)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("Threat feed matching failed.")
+        return
+    if not found["flows"] and not found["dns"]:
+        return
+    who = _identities(c, user, site)
+    groups: dict[tuple, list] = defaultdict(list)
+    for f in found["flows"]:
+        rule = "threat_inbound" if f["direction"] == "in" else "threat_destination"
+        groups[rule, f["site"], f["internal"]].append(("flow", f))
+    for q in found["dns"]:
+        if q["internal"]:
+            groups["threat_domain", q["site"], q["internal"]].append(("dns", q))
+    for (rule, site_, internal), items in groups.items():
+        ident = who.get((site_, internal)) or {}
+        managed = ident.get("device")
+        severity = "low"
+        indicators: dict[str, dict] = {}
+        allowed = blocked = 0
+        last = 0
+        bytes_ = 0
+        for kind, x in items:
+            hits = threat_feeds.describe(x["hits_list"])
+            top = hits[0]
+            is_blocked = (
+                (x.get("action") == "block") if kind == "flow" else bool(x["blocked"])
+            )
+            if is_blocked:
+                blocked += x["hits"]
+                level = "medium" if top["category"] in threat_feeds.BEACON else "low"
+            else:
+                allowed += x["hits"]
+                level = top["severity"]
+            if SEVERITY[level] > SEVERITY[severity]:
+                severity = level
+            last = max(last, x["last"] or 0)
+            bytes_ += x.get("bytes") or 0
+            value = x["external"] if kind == "flow" else x["name"]
+            entry = indicators.setdefault(
+                value,
+                {
+                    "value": value,
+                    "kind": "domain" if kind == "dns" else "address",
+                    "hits": 0,
+                    "blocked": 0,
+                    "port": None,
+                    "lists": hits,
+                },
+            )
+            entry["hits"] += x["hits"]
+            if is_blocked:
+                entry["blocked"] += x["hits"]
+            if kind == "flow" and x.get("dport") and not entry["port"]:
+                entry["port"] = f"{x['proto']}/{x['dport']}"
+        if managed:
+            rule_ = "device_threat"
+            if allowed and severity != "high":
+                severity = "high" if severity == "medium" else "medium"
+        else:
+            rule_ = rule
+        key = f"{site_}:{internal}" if not managed else f"{managed}:{rule}"
+        item = add(rule_, severity, managed or "", None, key=key)
+        if not managed:
+            item["device"] = None
+            item["device_name"] = ident.get("name") or "Unnamed client"
+            item["site"] = site_
+        item["client_name"] = ident.get("name")
+        item["ips"] = sorted(set(item["ips"]) | {internal})
+        if ident.get("mac"):
+            mac = mac_text(ident["mac"])
+            if mac and mac not in item["macs"]:
+                item["macs"].append(mac)
+        ranked = sorted(indicators.values(), key=lambda e: -e["hits"])
+        item["indicators"] = (item.get("indicators") or []) + ranked[:10]
+        item["count"] = (item.get("count") or 0) + allowed + blocked
+        item["last"] = max(item["last"] or 0, last) or None
+        lists = sorted({h["name"] for e in ranked for h in e["lists"]})
+        item["evidence"] += [
+            ("Address", internal),
+            (
+                "Listed " + ("domains" if rule == "threat_domain" else "addresses"),
+                ", ".join(e["value"] for e in ranked[:4])
+                + (f" and {len(ranked) - 4} more" if len(ranked) > 4 else ""),
+            ),
+            ("Threat lists", ", ".join(lists)),
+            (
+                "What they list",
+                ", ".join(sorted({h["category"] for e in ranked for h in e["lists"]})),
+            ),
+            (
+                "In 7 days",
+                f"{allowed} allowed, {blocked} blocked"
+                if rule != "threat_domain"
+                else f"{allowed} answered, {blocked} blocked by DNS filtering",
+            ),
+        ]
+        if bytes_:
+            item["evidence"].append(("Bytes", bytes_))
+        if managed:
+            item["evidence"].append(
+                (
+                    "Direction",
+                    {
+                        "threat_destination": "Device reached out",
+                        "threat_inbound": "Inbound to the device",
+                        "threat_domain": "DNS lookup",
+                    }[rule],
+                )
+            )
 
 
 def _expected(c, tenant):
@@ -823,6 +1015,7 @@ def payload(c, user, site):
                 "clients_on_port_now": f["clients"],
                 "clients_on_port_total": f["clients_total"],
                 "signals_on_same_port": f["signals_on_port"],
+                "threat_indicators": f.get("indicators"),
                 "marked_expected": bool(expected.get(f["id"])),
                 "expected_note": (expected.get(f["id"]) or {}).get("note"),
             }

@@ -9,7 +9,11 @@ const suspiciousView = (() => {
   const sevName = {high:'High',medium:'Medium',low:'Low'};
   const rank = {high:3,medium:2,low:1};
   const units = {port_replug:['unplug','unplugs'],many_macs:['MAC','MACs'],mac_two_ports:['port','ports'],ip_two_macs:['MAC','MACs'],
-    mac_many_ips:['IP','IPs'],security_logs:['message','messages'],duplicate_ip:['message','messages'],random_mac:['MAC','MACs'],after_hours:['night','nights']};
+    mac_many_ips:['IP','IPs'],security_logs:['message','messages'],duplicate_ip:['message','messages'],random_mac:['MAC','MACs'],after_hours:['night','nights'],
+    threat_destination:['connection','connections'],threat_inbound:['connection','connections'],threat_domain:['lookup','lookups'],device_threat:['contact','contacts']};
+  const feedTone = {ready:'online',error:'error',pending:'partial',needs_key:'stale',disabled:'stale',off:'stale'};
+  const feedState = {ready:'Ready',error:'Failed',pending:'Waiting for refresh',needs_key:'Needs abuse.ch key',disabled:'Off',off:'Off on this server'};
+  const vtLink = i => `https://www.virustotal.com/gui/${i.kind==='domain'?'domain':'ip-address'}/${encodeURIComponent(i.value)}`;
   const counted = f => f.count==null || !units[f.rule] ? '' : `${formatCount(f.count)} ${units[f.rule][f.count===1?0:1]}`;
   const state = {rule:'', severity:'', q:'', expected:false, open:'', marking:'', report:null, note:''};
   const query = () => $('site').value ? '?site='+encodeURIComponent($('site').value) : '';
@@ -24,7 +28,7 @@ const suspiciousView = (() => {
     if (state.rule && f.rule!==state.rule) return false;
     if (state.severity && f.severity!==state.severity) return false;
     if (!state.q) return true;
-    const hay = [f.device_name,f.port,f.site,f.title,...f.macs,...f.ips,...f.clients.flatMap(c=>[c.mac,c.ip,c.name])].join(' ').toLowerCase();
+    const hay = [f.device_name,f.port,f.site,f.title,...f.macs,...f.ips,...f.clients.flatMap(c=>[c.mac,c.ip,c.name]),...(f.indicators||[]).map(i=>i.value)].join(' ').toLowerCase();
     return hay.includes(state.q.toLowerCase());
   }
 
@@ -34,6 +38,16 @@ const suspiciousView = (() => {
     return `<h4>On this port now</h4>${table(['MAC','IP','Name','VLAN'],f.clients.map(c=>[`<code>${esc(c.mac)}</code>`,esc(c.ip),esc(c.name),esc(c.vlan)]))}${more}`;
   }
 
+  function indicatorsTable(f) {
+    if (!f.indicators?.length) return '';
+    return `<h4>Listed ${f.rule==='threat_domain'?'domains':'addresses'}</h4>${table(['Indicator','Listed by','What it is','Seen','Blocked',''],f.indicators.map(i=>[
+      `<code>${esc(i.value)}</code>${i.port ? ` <small>${esc(i.port)}</small>` : ''}`,
+      i.lists.map(l=>esc(l.name)).join(', '),
+      i.lists.map(l=>esc(l.category)+(l.label?` <small>(${esc(l.label)})</small>`:'')).join('<br>'),
+      formatCount(i.hits), formatCount(i.blocked),
+      `<a href="${vtLink(i)}" target="_blank" rel="noopener noreferrer">VirusTotal</a>`]))}`;
+  }
+
   function row(f) {
     const where = [f.device_name, f.port, f.site].filter(Boolean).join(' · ');
     const also = f.signals_on_port > 1 ? `<span class="badge partial" title="Independent signals on the same port">${f.signals_on_port} signals on this port</span>` : '';
@@ -41,6 +55,7 @@ const suspiciousView = (() => {
     const marking = state.marking===f.id;
     const actions = [
       f.device && f.port && devices.some(d=>d.id===f.device) ? `<button data-inspect="${esc(f.device)}" data-port="${esc(f.port)}">${icon('arrow')}Open port</button>` : '',
+      f.device && !f.port && devices.some(d=>d.id===f.device) ? `<button data-inspect="${esc(f.device)}" data-port="">${icon('arrow')}Open device</button>` : '',
       admin && !f.expected && !marking ? `<button data-mark="${esc(f.id)}">Mark as expected</button>` : '',
       admin && f.expected ? `<button data-reset="${esc(f.id)}">Watch again</button>` : '',
     ].join('');
@@ -51,12 +66,41 @@ const suspiciousView = (() => {
       ${ids ? `<p>${ids}</p>` : ''}
       ${f.evidence.length ? `<dl class="settings-facts">${f.evidence.map(e=>`<div><dt>${esc(e.label)}</dt><dd>${esc(e.value)}</dd></div>`).join('')}</dl>` : ''}
       ${clientsTable(f)}
+      ${indicatorsTable(f)}
       <p><b>Check:</b> ${esc(f.check)}</p>
       ${f.expected ? `<p><small>Marked expected by ${esc(f.expected.actor)} on ${date(f.expected.stamp)}${f.expected.note ? ': '+esc(f.expected.note) : ''}</small></p>` : ''}
       ${marking ? `<form class="op-row" data-mark-form="${esc(f.id)}"><label>Why is this expected? <input name="note" maxlength="200" placeholder="Hot desk dock, lab hub, VM host…"></label>
         <button class="primary">Mark as expected</button><button type="button" data-cancel>Cancel</button></form>` : ''}
       ${actions ? `<p class="op-row">${actions}</p>` : ''}
     </details>`;
+  }
+
+  function feedsCard(feeds) {
+    if (!feeds) return '';
+    const ready = feeds.feeds.filter(f=>f.state==='ready').length;
+    const rows = feeds.feeds.map(f=>[`<a href="${esc(f.info)}" target="_blank" rel="noopener noreferrer">${esc(f.name)}</a>`, esc(f.category),
+      `<span class="badge ${feedTone[f.state]}">${feedState[f.state]}</span>${f.error ? ` <small>${esc(f.error)}</small>` : ''}`,
+      f.count==null ? '—' : formatCount(f.count), f.fetched ? esc(ago(f.fetched)) : '—',
+      platformAdmin && feeds.enabled ? `<label class="inline"><input type="checkbox" data-feed="${esc(f.id)}" ${f.state==='disabled'?'':'checked'}> Use</label>` : '']);
+    const vt = feeds.vt_key ? (feeds.vt ? `On: the most-reached public destinations are checked each refresh, ${formatCount(feeds.vt_checked)} answers kept. ${feeds.vt_minimum} or more engines must call one malicious.` : 'Key saved, lookups off.') : 'Not set up.';
+    const settings = platformAdmin && feeds.enabled ? `<details class="cve-settings"><summary>Threat feed settings</summary>
+        <form id="feed-abuse" class="op-row"><label>abuse.ch Auth-Key <input name="key" type="password" autocomplete="off" maxlength="100" ${feeds.abuse_key_env?'disabled':''}
+          placeholder="${feeds.abuse_key_env ? 'Set on the server (STRATUM_ABUSECH_KEY)' : feeds.abuse_key ? 'Saved. Enter a new key to replace it.' : 'Free from auth.abuse.ch: adds URLhaus and ThreatFox'}"></label>
+          ${feeds.abuse_key_env ? '' : `<button class="primary">Save key</button>${feeds.abuse_key ? '<button type="button" data-remove-key="abuse_key">Remove key</button>' : ''}`}</form>
+        <form id="feed-vt" class="op-row"><label>VirusTotal API key <input name="key" type="password" autocomplete="off" maxlength="100" ${feeds.vt_key_env?'disabled':''}
+          placeholder="${feeds.vt_key_env ? 'Set on the server (STRATUM_VIRUSTOTAL_KEY)' : feeds.vt_key ? 'Saved. Enter a new key to replace it.' : 'Optional'}"></label>
+          ${feeds.vt_key_env ? '' : `<button class="primary">Save key</button>${feeds.vt_key ? '<button type="button" data-remove-key="vt_key">Remove key</button>' : ''}`}
+          ${feeds.vt_key ? `<label class="inline"><input type="checkbox" id="feed-vt-on" ${feeds.vt?'checked':''}> Look up top destinations</label>` : ''}</form>
+        <p><small>Keys are encrypted at rest and never shown again. The lists are downloads: nothing about your network is sent. VirusTotal is a lookup: with it on, the public addresses and domains clients reach most (never client addresses or names) are sent to VirusTotal. The free API allows 500 lookups a day.</small></p>
+      </details>` : '';
+    return `<article class="suspect-feeds"><h2>${icon('shield')}Threat feeds</h2>
+      <p>${feeds.enabled ? `Firewall traffic and DNS lookups from the last 7 days are checked against ${formatCount(feeds.indicators)} listed addresses, networks and domains from ${ready} open feed${ready===1?'':'s'}, refreshed every ${feeds.hours} hours.
+        Send firewall syslog to Stratum (Monitor › Firewall logs) for these signals.` : 'Threat feeds are turned off on this server (STRATUM_THREAT_INTEL=0 or STRATUM_THREAT_FEEDS=0).'}</p>
+      ${table(['Feed','Lists','State','Entries','Updated',''],rows)}
+      <p><small>VirusTotal: ${esc(vt)}${feeds.vt_error ? ' '+esc(feeds.vt_error) : ''}</small></p>
+      ${platformAdmin && feeds.enabled ? `<p class="op-row"><button id="feed-refresh" ${feeds.running||feeds.pending?'disabled':''}>${feeds.running?'Refreshing…':feeds.pending?'Refresh queued':'Refresh feeds now'}</button></p>` : ''}
+      ${settings}
+      <p><small>${esc(feeds.credit)}</small></p></article>`;
   }
 
   function aiCard(ai) {
@@ -85,7 +129,8 @@ const suspiciousView = (() => {
     return `<article class="suspect-ai"><h2>${icon('wand')}AI review</h2>${body}${open}</article>`;
   }
 
-  function render(root, d, ai) {
+  function render(root, d, ai, feeds) {
+    state.feeds = feeds;
     d.findings.sort((a,b)=>rank[b.severity]-rank[a.severity] || b.signals_on_port-a.signals_on_port || (b.last||0)-(a.last||0));
     const list = d.findings.filter(matches);
     const rules = Object.entries(d.rules).map(([k,v])=>[k,v.title,d.findings.filter(f=>f.rule===k && (state.expected||!f.expected)).length]).filter(r=>r[2]);
@@ -103,10 +148,11 @@ const suspiciousView = (() => {
       </form>
       <div id="suspect-list">${list.length ? list.map(row).join('') : `<article>${empty('check','Nothing suspicious here','No access port or client matched a signal in this view.')}</article>`}</div>
       ${aiCard(ai)}
+      ${feedsCard(feeds)}
       <p class="view-note">${icon('shield')}<span>Only access ports count: trunks, port channels and ports facing switches, routers or access points are skipped.
         Replugs: ${t.replug_24h.low}, ${t.replug_24h.medium} and ${t.replug_24h.high} unplugs in 24 hours for low, medium and high. MACs per port: ${t.macs_per_port.low}, ${t.macs_per_port.medium} and ${t.macs_per_port.high} (an IP phone adds one).
         A MAC with ${t.ips_per_mac} or more IP addresses counts as a router at a desk. ${d.time_zone ? `After hours is ${esc(t.night)}.` : 'Set a site time zone (Site settings) to also flag after-hours plug-ins.'}
-        Polling sees a replug only if it lasts past a poll; send syslog to Stratum to catch every one. See docs/suspicious-clients.md.</span></p>`;
+        Polling sees a replug only if it lasts past a poll; send syslog to Stratum to catch every one. Threat-list matches come from firewall syslog. See docs/suspicious-clients.md and docs/threat-intel.md.</span></p>`;
     bind(root, d, ai);
   }
 
@@ -137,16 +183,39 @@ const suspiciousView = (() => {
     };
     root.querySelectorAll('[data-report]').forEach(b=>b.onclick=async()=>{
       state.report = await api('recommendations/ai/reviews/'+encodeURIComponent(b.dataset.report));
-      render(root, d, ai);
+      render(root, d, ai, state.feeds);
     });
+    bindFeeds(root);
     bindRows(root, d, ai);
+  }
+
+  function bindFeeds(root) {
+    const feeds = state.feeds;
+    if (!feeds) return;
+    const refresh = root.querySelector('#feed-refresh');
+    if (refresh) refresh.onclick = async () => {
+      refresh.disabled = true;
+      try { await api('suspicious/feeds/refresh',{}); refresh.textContent = 'Refresh queued' } catch (err) { refresh.disabled = false; alert(err.message) }
+    };
+    root.querySelectorAll('[data-feed]').forEach(box=>box.onchange=async()=>{
+      const off = [...root.querySelectorAll('[data-feed]')].filter(b=>!b.checked).map(b=>b.dataset.feed);
+      try { await api('suspicious/feeds/settings',{disabled:off}); showOperation() } catch (err) { box.checked = !box.checked; alert(err.message) }
+    });
+    const save = async body => { try { await api('suspicious/feeds/settings',body); showOperation() } catch (err) { alert(err.message) } };
+    const abuse = root.querySelector('#feed-abuse');
+    if (abuse) abuse.onsubmit = e => { e.preventDefault(); const v = abuse.elements.key.value.trim(); if (v) save({abuse_key:v}) };
+    const vt = root.querySelector('#feed-vt');
+    if (vt) vt.onsubmit = e => { e.preventDefault(); const v = vt.elements.key.value.trim(); if (v) save({vt_key:v}) };
+    root.querySelectorAll('[data-remove-key]').forEach(b=>b.onclick=()=>save({[b.dataset.removeKey]:''}));
+    const on = root.querySelector('#feed-vt-on');
+    if (on) on.onchange = () => save({vt:on.checked});
   }
 
   function bindRows(root, d, ai) {
     root.querySelectorAll('details[data-finding]').forEach(x=>x.ontoggle=()=>{ if (x.open) state.open = x.dataset.finding });
     root.querySelectorAll('[data-inspect]').forEach(b=>b.onclick=()=>inspect(b.dataset.inspect,b.dataset.port));
-    root.querySelectorAll('[data-mark]').forEach(b=>b.onclick=()=>{ state.marking = b.dataset.mark; state.open = b.dataset.mark; render(root, d, ai) });
-    root.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{ state.marking = ''; render(root, d, ai) });
+    root.querySelectorAll('[data-mark]').forEach(b=>b.onclick=()=>{ state.marking = b.dataset.mark; state.open = b.dataset.mark; render(root, d, ai, state.feeds) });
+    root.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{ state.marking = ''; render(root, d, ai, state.feeds) });
     root.querySelectorAll('[data-mark-form]').forEach(form=>form.onsubmit=async e=>{
       e.preventDefault();
       try { await api('suspicious/expected',{finding:form.dataset.markForm, note:form.elements.note.value.trim() || null}) } catch (err) { alert(err.message); return }
@@ -167,9 +236,9 @@ const suspiciousView = (() => {
       root.innerHTML = `<section id="security-view" class="op-box">
         <div id="suspect-body"><p role="status">Looking for suspicious clients…</p></div></section>`;
     }
-    const [d, ai] = await Promise.all([api('suspicious'+query()), admin ? api('suspicious/ai'+query()).catch(()=>null) : null]);
+    const [d, ai, feeds] = await Promise.all([api('suspicious'+query()), admin ? api('suspicious/ai'+query()).catch(()=>null) : null, api('suspicious/feeds').catch(()=>null)]);
     if (!current()) return;
-    render(root, d, ai);
+    render(root, d, ai, feeds);
     const count = $('suspect-count');
     count.hidden = !d.counts.high; count.textContent = String(d.counts.high); count.title = d.counts.high+' high-severity suspicious clients';
     clearTimeout(timer);

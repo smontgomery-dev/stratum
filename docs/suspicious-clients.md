@@ -15,6 +15,7 @@ No new device reads. Every signal uses data Stratum already keeps (`suspicious.p
 | MAC table with ARP address and name (`wired_reports`, encrypted) | latest poll | One MAC on two ports, one IP with two MACs, many IPs behind a MAC, randomized MACs, who is on a port now |
 | Issues (`mac_flap`, `err_disabled` with its reason) | 7 days | MAC flapping, security error-disables |
 | Syslog kinds `client_security` and `duplicate_address` | syslog retention | Port security, DHCP snooping, ARP inspection, IP source guard, storm control, 802.1X/MAB failures, duplicate IPs |
+| Firewall traffic and DNS lookups (`firewall_flows`, `firewall_dns`, see [firewall.md](firewall.md)) and open threat feeds | 7 days | Clients and managed devices that reach listed addresses and domains, see [threat-intel.md](threat-intel.md) |
 
 **Only access ports count.** Trunks, port channels, uplinks and ports whose neighbor is a switch, router or access point are skipped, the same test the Monitoring page uses for link-down alarms. A port with an IP phone on it stays an access port, and the phone's own MAC is allowed for.
 
@@ -33,6 +34,10 @@ No new device reads. Every signal uses data Stratum already keeps (`suspicious.p
 | Security violations logged on the port | medium, high with 5 or more in 24 h | Syslog kind `client_security` |
 | Duplicate IP address logged | medium | Syslog kind `duplicate_address` |
 | Randomized or locally administered MAC on a wired port | low | VMs and containers do this too |
+| Client reached an address on a threat list | the list's severity when allowed (high for botnet C2, hijacked networks and malware sites, medium for compromised hosts); medium for repeated blocked attempts to C2 or malware infrastructure; low when every attempt was blocked | Firewall traffic matched against threat feeds |
+| Client looked up a domain on a threat list | as above, for DNS lookups | Firewall DNS logs |
+| Address on a threat list connected in | as above; blocked inbound attempts are ignored (Internet noise) | Allowed inbound connections |
+| Managed device talked to an address on a threat list | one step higher when allowed | The internal address belongs to a switch, firewall or controller Stratum manages. **Open device** opens it |
 | Plugged in after hours | low | Link up between 22:00 and 06:00 site time. Needs a site time zone (Site settings) |
 
 Two or more signals on the same port raise a low finding to medium. Polling only sees a replug that outlasts a poll (2 minutes by default). Send syslog to Stratum ([syslog.md](syslog.md)) to catch every one and to get the security violation messages.
@@ -57,11 +62,14 @@ Where the organization connected its own AI server (Operations › Recommendatio
 | `GET /suspicious/ai?site=` | administrators | AI connection state, sites turned on, client reviews |
 | `POST /suspicious/ai` `{site}` | administrators | starts a review (202) |
 | `GET /suspicious/ai/preview?site=` | administrators | the exact prompt and data |
+| `GET /suspicious/feeds` | anyone with client access | threat feed status, entries and settings state |
+| `POST /suspicious/feeds/refresh` | administrators | queues a feed refresh (202) |
+| `POST /suspicious/feeds/settings` `{disabled, abuse_key, vt_key, vt}` | platform administrators | turns feeds off, saves or removes keys, turns VirusTotal lookups on |
 
 Reports are read with `GET /recommendations/ai/reviews/{id}`.
 
 ## Not yet covered
 
 - Wireless clients (rogue APs, deauthentication, roaming storms): controllers do not report these to Stratum yet.
-- Firewall DHCP, DNS and traffic syslog from the site connector would add rogue DHCP servers by address and DNS to unusual domains.
+- Rogue DHCP servers by address from firewall DHCP logs.
 - 802.1X identities: with them a finding could name the user, not only the MAC.

@@ -26,6 +26,7 @@ const cveView = (() => {
       `CISA KEV ${src.kev ? date(src.kev) : 'not yet'}`,
       `FIRST EPSS ${src.epss ? date(src.epss) : 'not yet'}`,
     ];
+    if (s.psirt) parts.push(`Cisco PSIRT ${src.psirt ? date(src.psirt) : 'not yet'}`);
     return parts.join(' · ');
   }
 
@@ -38,7 +39,7 @@ const cveView = (() => {
     return `<div class="op-row cve-tools">
         <p role="status">${esc(status)}</p>
         <span class="cve-actions">
-        ${admin && d.enabled ? `<button id="cve-refresh" ${busy?'disabled':''}>${icon('sync')}Refresh now</button>` : ''}
+        ${platformAdmin && d.enabled ? `<button id="cve-refresh" ${busy?'disabled':''}>${icon('sync')}Refresh now</button>` : ''}
         ${platformAdmin ? `<label class="inline"><input type="checkbox" id="cve-auto" ${s.auto?'checked':''} ${d.enabled?'':'disabled'}> Refresh daily</label>` : ''}
         <button id="cve-csv" ${d.findings.length?'':'disabled'}>${icon('download')}Download plan (CSV)</button></span>
       </div>`;
@@ -48,7 +49,7 @@ const cveView = (() => {
     if (!d.next_steps.length) return '';
     return `<article class="cve-next"><h2>Next steps</h2><ol>${d.next_steps.map(n=>`<li class="${esc(n.tone)}"><span>${esc(n.text)}</span>${
       n.page ? ` <button class="link" data-page="${esc(n.page)}">Open ${esc(titles[n.page]||n.page)}</button>` : ''}${
-      n.action==='refresh' && admin && d.enabled ? ' <button class="link" data-cve-refresh>Refresh now</button>' : ''}</li>`).join('')}</ol></article>`;
+      n.action==='refresh' && platformAdmin && d.enabled ? ' <button class="link" data-cve-refresh>Refresh now</button>' : ''}</li>`).join('')}</ol></article>`;
   }
 
   function devicesById(d) { return Object.fromEntries(d.devices.map(x=>[x.id,x])) }
@@ -116,6 +117,8 @@ const cveView = (() => {
         ${f.kev ? `<div><dt>CISA KEV</dt><dd>Added ${shortDay(f.kev.added)}${f.kev.due?' · due '+shortDay(f.kev.due):''}${f.kev.action?' · '+esc(f.kev.action):''}</dd></div>` : ''}
         <div><dt>Affected releases</dt><dd>${esc(f.releases.map(releaseName).join(', '))}</dd></div>
         ${f.fixed.length ? `<div><dt>Fixed in (NVD)</dt><dd>${esc(f.fixed.join(', '))}</dd></div>` : ''}
+        ${f.advisory ? `<div><dt>Cisco advisory</dt><dd>${link(f.advisory.url, f.advisory.id || 'Advisory')}${f.advisory.sir ? ' · '+esc(f.advisory.sir) : ''}</dd></div>` : ''}
+        ${f.vendor_fixed?.length ? `<div><dt>First fixed (Cisco)</dt><dd>${esc(f.vendor_fixed.join(', '))}</dd></div>` : ''}
         ${f.cwe ? `<div><dt>Weakness</dt><dd>${esc(f.cwe)}</dd></div>` : ''}
         <div><dt>First seen here</dt><dd>${shortDay(f.first_seen)}</dd></div>
         <div><dt>Switches</dt><dd>${hit.map(x=>`<button class="link" data-device="${esc(x.id)}">${esc(x.name)}</button>`).join(', ')}</dd></div>
@@ -199,7 +202,7 @@ const cveView = (() => {
       <div id="cve-tab">${state.tab==='findings' ? findingsTab(d) : state.tab==='devices' ? devicesTab(d) : plansTab(d)}</div>
       <p class="view-note">${icon('shield')}<span>Matched by release from ${esc(sources(d.state))}. NVD cannot see configuration, so confirm each affected feature before treating a switch as exposed.
         Priority policy: ${d.policy.map(p=>`${esc(p.label)} ${esc(p.name)} within ${p.days} days`).join(' · ')}. Only vendor, product and release are sent to NVD.</span></p>` +
-      (platformAdmin ? `<details class="cve-settings"><summary>NVD settings</summary>
+      (platformAdmin ? `<details class="cve-settings"><summary>NVD and Cisco PSIRT settings</summary>
         <form id="cve-key" class="op-row">
           <label>NVD API key <input name="key" type="password" autocomplete="off" maxlength="100" ${d.state.api_key_env?'disabled':''}
             placeholder="${d.state.api_key_env ? 'Set on the server (STRATUM_NVD_API_KEY)' : d.state.api_key ? 'Saved. Enter a new key to replace it.' : 'Optional, free from nvd.nist.gov'}"></label>
@@ -207,6 +210,13 @@ const cveView = (() => {
           <small role="status"></small>
         </form>
         <p><small>Without a key NVD allows about five queries every 30 seconds, so a refresh takes roughly 6 seconds per release in use. The key is encrypted at rest and never shown again. ${link('https://nvd.nist.gov/developers/request-an-api-key','Request a key')}</small></p>
+        <form id="cve-psirt" class="op-row">
+          <label>Cisco PSIRT client ID <input name="id" autocomplete="off" maxlength="100" ${d.state.psirt_env?'disabled':''} placeholder="${d.state.psirt_env ? 'Set on the server' : d.state.psirt ? 'Saved' : 'Optional'}"></label>
+          <label>Client secret <input name="secret" type="password" autocomplete="off" maxlength="200" ${d.state.psirt_env?'disabled':''}></label>
+          ${d.state.psirt_env ? '' : `<button class="primary">Save</button>${d.state.psirt ? '<button type="button" id="cve-psirt-remove">Remove</button>' : ''}`}
+          <small role="status"></small>
+        </form>
+        <p><small>Optional. With a free Cisco openVuln API client, Cisco releases (IOS XE, IOS, NX-OS, ASA, FTD) are also checked against Cisco's own advisories, which list the first fixed release and often appear before NVD has analysed a CVE. Only the OS type and release are sent. ${link('https://developer.cisco.com/docs/psirt/getting-started/','Register a client')}</small></p>
       </details>` : '');
     bind(root, d);
   }
@@ -245,6 +255,17 @@ const cveView = (() => {
       keyForm.onsubmit = e => { e.preventDefault(); const v = keyForm.elements.key.value.trim(); if (v) saveKey(v) };
       const remove = root.querySelector('#cve-key-remove');
       if (remove) remove.onclick = () => saveKey('');
+    }
+    const psirt = root.querySelector('#cve-psirt');
+    const savePsirt = async (id, secret) => {
+      const note = psirt.querySelector('[role=status]');
+      try { await api('cves/settings',{auto:d.state.auto, psirt_id:id, psirt_secret:secret}); note.textContent = id ? 'Saved' : 'Removed'; showOperation() }
+      catch (err) { note.textContent = err.message }
+    };
+    if (psirt) {
+      psirt.onsubmit = e => { e.preventDefault(); const id = psirt.elements.id.value.trim(), secret = psirt.elements.secret.value.trim(); if (id && secret) savePsirt(id, secret) };
+      const remove = root.querySelector('#cve-psirt-remove');
+      if (remove) remove.onclick = () => savePsirt('', '');
     }
     const dl = root.querySelector('#cve-csv');
     if (dl) dl.onclick = () => csv(d);

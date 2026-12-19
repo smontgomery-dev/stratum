@@ -219,9 +219,9 @@ textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10re
 #suspect-body .settings-facts{margin:10px 0}
 #suspect-body #suspect-filter{margin-top:14px;align-items:flex-end}
 #suspect-body #suspect-filter input[type=search]{flex:1;min-width:200px}
-#suspect-body .suspect-ai{margin:16px 0 0}
-#suspect-body .suspect-ai h2{display:flex;align-items:center;gap:8px;font-size:15px}
-#suspect-body .suspect-ai h2 svg{width:18px}
+#suspect-body .suspect-ai,#suspect-body .suspect-feeds{margin:16px 0 0}
+#suspect-body .suspect-ai h2,#suspect-body .suspect-feeds h2{display:flex;align-items:center;gap:8px;font-size:15px}
+#suspect-body .suspect-ai h2 svg,#suspect-body .suspect-feeds h2 svg{width:18px}
 #suspect-body .suspect-ai .ai-report{border-top:1px solid var(--line);margin-top:12px;padding-top:6px}
 #suspect-body .view-note{margin-top:18px}
 #suspect-body b.error{color:var(--red)}#suspect-body b.partial{color:var(--orange)}

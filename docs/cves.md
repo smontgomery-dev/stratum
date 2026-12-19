@@ -11,6 +11,7 @@
 | NVD CVE API 2.0 (NIST) | CVEs whose applicability statement includes the running release (`cpeName` with `isVulnerable`), CVSS score, weakness, vendor advisory links, fixed releases when NVD lists a version range | `services.nvd.nist.gov` |
 | CISA Known Exploited Vulnerabilities | Exploited in the wild, CISA due date, required action, known ransomware use | `www.cisa.gov` |
 | FIRST EPSS | Probability of exploitation in the next 30 days | `api.first.org` |
+| Cisco PSIRT openVuln (optional) | Cisco's own advisories for an IOS XE, IOS, NX-OS, ASA or FTD release: advisory ID, SIR, first fixed releases, and CVEs NVD has not analysed yet | `id.cisco.com`, `apix.cisco.com` |
 
 Only the vendor, product and release leave the server (for example `cpe:2.3:o:cisco:ios_xe:17.9.4a`). Device names, addresses, sites and configurations are never sent. Raw responses are not stored; each CVE is reduced to the fields above (`threat_intel.compact`).
 
@@ -24,6 +25,11 @@ Releases are mapped to NVD product names in `threat_intel.PRODUCTS`:
 | Arista EOS | `arista:eos` | `4.30.2F` (matched as `4.30.2`) |
 | Dell OS10 | `dell:smartfabric_os10` | `10.5.6.2` |
 | HPE Aruba AOS-CX, AOS-S, AOS 8 | `hpe:` and `arubanetworks:` `arubaos-cx`, `arubaos-switch`, `arubaos` | `FL.10.13.1050` (matched as `10.13.1050`) |
+| FortiGate (FortiOS) | `fortinet:fortios` | `7.4.3` (SNMP's `v7.4.3,build2573` is read as `7.4.3`) |
+| Palo Alto PAN-OS | `paloaltonetworks:pan-os` | `11.1.2-h3` (version `11.1.2`, update `h3`) |
+| Cisco ASA, Firepower Threat Defense | `cisco:adaptive_security_appliance_software`, `cisco:firepower_threat_defense` (NVD files both as applications) | `9.18(4)22` (matched as `9.18.4.22`), `7.4.1.1` |
+| WatchGuard Fireware | `watchguard:fireware` | `12.10.3` |
+| Meraki MX, MS | none | Cisco does not publish Meraki firmware in NVD. Shown as **Not matched** with that reason. |
 | SONiC, UniFi | none | Shown as **Not matched**; check the vendor's advisories. |
 
 NVD matches by release only. It cannot see whether the affected feature (web UI, SNMP, a routing protocol) is configured, so every plan starts with confirming exposure.
@@ -49,7 +55,7 @@ The clock starts the first day Stratum saw the CVE on a switch in scope. Change 
 
 ## Refreshing
 
-The worker refreshes once a day. Organization administrators can choose **Refresh now**; platform administrators can turn the daily refresh off and save an NVD API key under **NVD settings**. Without a key NVD allows about five requests every 30 seconds, so Stratum waits 6.5 seconds between releases; with a key it waits 0.7 seconds. The key is encrypted with the installation key.
+The worker refreshes once a day. Platform administrators can choose **Refresh now** (the data is shared by every organization), turn the daily refresh off and save an NVD API key under **NVD settings**. Without a key NVD allows about five requests every 30 seconds, so Stratum waits 6.5 seconds between releases; with a key it waits 0.7 seconds. The key is encrypted with the installation key.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -58,10 +64,15 @@ The worker refreshes once a day. Organization administrators can choose **Refres
 | `STRATUM_NVD_API_KEY` | empty | Overrides the key saved in the app. |
 | `STRATUM_NVD_URL`, `STRATUM_KEV_URL`, `STRATUM_EPSS_URL` | public endpoints | Internal mirrors for servers without internet access. |
 
+### Cisco PSIRT advisories (optional)
+
+Under **NVD and Cisco PSIRT settings** a platform administrator can save a Cisco openVuln API client ID and secret (free: register an app at developer.cisco.com with the "Cisco PSIRT openVuln API"). The refresh then asks `apix.cisco.com/security/advisories/v2/OSType/{iosxe|ios|nxos|asa|ftd}?version=` for each Cisco release in use. Only the OS type and release are sent. Cisco's advisory ID, SIR and **First fixed (Cisco)** releases are added to the matching CVEs, the first fixed releases feed the plan's release step, and CVEs that only Cisco lists so far are added with Cisco's score. The client is encrypted with the installation key. `STRATUM_CISCO_PSIRT_ID` and `STRATUM_CISCO_PSIRT_SECRET` override it; `STRATUM_PSIRT_URL` and `STRATUM_PSIRT_TOKEN_URL` point at mirrors.
+
 Data is stored in the `threat_intel` table (migration 052): one row per queried release, the KEV and EPSS subsets for matched CVEs, the first-seen dates and the refresh state.
 
 ## Limits
 
 - NVD sometimes lags vendor advisories by days, and some Cisco records enumerate releases instead of ranges, so **Fixed in (NVD)** can be empty. The plan then links the vendor's tool (Cisco Software Checker and the other vendors' advisory pages).
 - A switch that reports only a train (`17.12`) cannot be matched until the driver reports the full release.
+- Palo Alto, Fortinet and WatchGuard advisories come through NVD only. Their PSIRT pages are linked from each plan.
 - Simulated data only so far. A real refresh against NVD, CISA and FIRST has not been run from a Stratum server.

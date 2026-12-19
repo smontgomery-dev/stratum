@@ -23,6 +23,7 @@ import reboots
 import routing
 import software_updates
 import talkers
+import threat_feeds
 import threat_intel
 import unifi_members
 import wireless
@@ -664,6 +665,7 @@ async def main():
         schedule_worker(),
         software_updates.worker(),
         threat_intel.worker(),
+        threat_feeds.worker(),
         *(worker() for _ in range(concurrency())),
     )
 
