@@ -63,6 +63,7 @@ const navigationIcons = {
   offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
   members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
   audit: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M8 4v4l3 2"/>',
+  vlans: '<path class="steel" d="M1 2h14v3H1zm0 4.5h14v3H1zM1 11h14v3H1z"/><circle class="gold" cx="3.5" cy="3.5" r=".9"/><circle class="leaf" cx="3.5" cy="8" r=".9"/><circle class="gold" cx="3.5" cy="12.5" r=".9"/>',
   clients: '<path class="steel" d="M1 3h10v7H1z"/><path class="wire cut" d="M0 12h12"/><path class="leaf" d="M11 6h5v10h-5z"/><circle class="gold" cx="13.5" cy="14" r=".8"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
 };
@@ -85,7 +86,7 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients','site-clients':'Clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -211,13 +212,14 @@ async function connect() {
 }
 // Single sign-on buttons (Settings → Authentication). The password form stays as
 // the break-glass path for local accounts.
+const microsoftMark = '<svg class="ms-mark" viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M0 0h10v10H0z"/><path fill="#7fba00" d="M11 0h10v10H11z"/><path fill="#00a4ef" d="M0 11h10v10H0z"/><path fill="#ffb900" d="M11 11h10v10H11z"/></svg>';
 async function signInOptions() {
   let options;
   try { options = await api('auth/providers') } catch { return }
   const list = options?.providers || [];
   const box = $('sso-options');
   box.hidden = !list.length;
-  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${icon(p.id==='entra' ? 'building' : 'shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
+  box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${p.vendor==='entra' ? microsoftMark : icon('shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
 }
 $('reveal').onclick = () => {
@@ -706,7 +708,6 @@ function render() {
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
   $('routing-view').hidden=page!=='routing';
-  $('wired-view').hidden=page!=='wired';
   $('noc-view').hidden=page!=='noc';
   $('health-view').hidden=page!=='health';
   $('monitoring-view').hidden=page!=='monitoring';
@@ -715,8 +716,8 @@ function render() {
   $('diagram-view').hidden=page!=='diagram';
   $('settings-view').hidden=page!=='settings';
   $('discovered-view').hidden=page!=='discovered';
-  $('clients-view').hidden=page!=='clients';
   $('site-clients-view').hidden=page!=='site-clients';
+  $('vlans-view').hidden=page!=='vlans';
   healthIndicator();
   const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
   $('security-count').hidden=!lockCount;
@@ -724,16 +725,15 @@ function render() {
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
-  if (operation || ['monitoring','noc','wired','health','diagram','settings','discovered','clients','site-clients'].includes(page)) {
+  if (operation || ['monitoring','noc','health','diagram','settings','discovered','site-clients','vlans'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (operation) return showOperation();
     if (page==='monitoring') return issuesView.page();
     if (page==='noc') return monitor.noc();
-    if (page==='wired') return monitor.clients($('wired-view'));
     if (page==='discovered') return discovery.page();
-    if (page==='clients') return wirelessClients.page();
     if (page==='site-clients') return siteClients.page();
+    if (page==='vlans') return siteVlans.page();
     return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : settingsPage();
   }
   if (page==='routing') {
@@ -776,6 +776,11 @@ function render() {
   drawTable();
 }
 function navigate(next,filter='',view={}) {
+  // Wired clients and Wireless › Clients moved into Clients. Old links open it filtered.
+  if (next==='wired' || next==='clients') {
+    siteClients.preset(next==='wired' ? 'wired' : 'wireless');
+    next = 'site-clients';
+  }
   if (!accessible(next)) return;
   if (next!=='noc') monitor.wall(false);
   if(next!==page)$('port-switch').value='';
@@ -792,7 +797,7 @@ function navigate(next,filter='',view={}) {
     $('site').value = pickSite($('site').value);
   }
   $('site').parentElement.hidden = $('site').disabled;
-  const section = wirelessView() || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
+  const section = wirelessView() ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
@@ -801,8 +806,6 @@ function navigate(next,filter='',view={}) {
     else b.removeAttribute('aria-current');
   });
   revealPage();
-  // The title text keeps the section on wireless tabs, such as Wireless clients.
-  if (page==='clients') $('title').textContent = titles.clients;
   if (page==='security'||page==='acls') $('title').textContent='Security';
   const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
@@ -827,7 +830,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
-  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','wired','health','diagram','settings','discovered','clients','site-clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
@@ -854,6 +857,10 @@ function applyRoute(route=readRoute()) {
     // Sign-in lands on Monitoring (what the switches raised, who uses the most traffic)
     // once a device exists. Before that, the dashboard shows the first-switch steps.
     // Accounts with more than one organization start at the list of organizations.
+    if (['wired','clients'].includes(route.page)) {
+      siteClients.preset(route.page==='wired' ? 'wired' : 'wireless');
+      route.page = 'site-clients';
+    }
     const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page :
       !route.page && currentUser.organizations.filter(o=>o.access!=='none').length > 1 ? 'organizations' :
       devices.length ? 'monitoring' : 'dashboard';
@@ -1507,7 +1514,7 @@ function accessible(next) {
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
-  if (['wired','clients','site-clients','ssids'].includes(next) && currentUser.monitor_only) return false;
+  if (['site-clients','vlans','ssids'].includes(next) && currentUser.monitor_only) return false;
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;
@@ -1744,6 +1751,7 @@ function drawOrgOverview() {
     const connector = s.remote ? (s.connected ? `<span class="badge online">${s.connected} connected</span>` : '<span class="badge stale">Waiting</span>') : '<span class="muted">Local worker</span>';
     const actions = [`<button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>`];
     if (accessible('site-clients')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="clients">Clients</button>`);
+    if (accessible('vlans')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="vlans">VLANs</button>`);
     if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
     if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
@@ -1772,6 +1780,7 @@ function drawOrgOverview() {
     switch (button.dataset.do) {
       case 'open': chooseSite(row.name); navigate('dashboard'); break;
       case 'clients': chooseSite(row.name); navigate('site-clients'); break;
+      case 'vlans': chooseSite(row.name); navigate('vlans'); break;
       case 'edit': editSite(row); break;
       case 'connectors': manageConnectors(row); break;
       case 'remove': editor('Remove site','Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
@@ -1797,7 +1806,7 @@ function drawSiteSettings() {
     ['Collection',row.remote ? (row.connected ? row.connected+' connector'+(row.connected===1?'':'s')+' connected' : 'Waiting for a site connector') : 'Local polling worker'],
     ['Devices',`${formatCount(h.local.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
     ['Your access',escapeText(roleName())]];
-  const links = [['dashboard','Dashboard'],['devices','Devices'],['site-clients','Clients'],['diagram','Network diagram']];
+  const links = [['dashboard','Dashboard'],['devices','Devices'],['site-clients','Clients'],['vlans','VLANs'],['diagram','Network diagram']];
   if (accessible('members')) links.push(['members','Administrators']);
   $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another in the site selector.</p>
     <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
@@ -2359,7 +2368,7 @@ function renderAccount(info) {
   if (info.sso) {
     // Passwords, two-step sign-in and access come from the identity provider.
     $('account-body').innerHTML = `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
-      <p>You signed in with ${info.sso==='entra' ? 'Microsoft Entra ID' : 'Duo'}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
+      <p>You signed in with ${escapeText(info.sso_label || 'single sign-on')}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
     return;
   }
   let html = `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;

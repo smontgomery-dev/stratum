@@ -532,7 +532,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.deepEqual(records.devices.filter(d=>d.name.startsWith('test-')).map(d=>d.platform).sort(),enrollments.map(v=>v[0]).sort());
     assert.equal((await fetch(origin+'/wired-fixture',{method:'POST'})).status,200);
     await page.evaluate(()=>sync());
-    await page.click('nav [data-page=wired]');
+    await page.click('nav [data-page=site-clients]');
     await page.getByText('02:aa:11:22:33:44',{exact:true}).click();
     await page.waitForSelector('#ports[data-selected="GigabitEthernet1/0/1"]');
     assert.match(await page.innerText('.port-clients'),/lab-44/);
@@ -636,8 +636,8 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#scope-results [data-scope-id="Downtown"]');
     assert.equal(await page.inputValue('#site'),'Downtown');
     assert.equal(await page.locator('#count').innerText(),'0');
-    await page.click('nav [data-page=wired]');
-    assert.match(await page.innerText('#wired-view'),/administrator/);
+    await page.click('nav [data-page=site-clients]');
+    assert.match(await page.innerText('#site-clients-view'),/No devices in this view/);
     await page.click('nav [data-page=noc]');
     assert.match(await page.innerText('#noc-view'),/No switches/);
     await page.click('#logout');
@@ -662,7 +662,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollTop),0);
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
       b.title && b.querySelector('.object-icon path,.illustrated,.security-shield'))));
-    assert.equal(await page.locator('#sidebar .illustrated').count(),23);
+    assert.equal(await page.locator('#sidebar .illustrated').count(),22);
     assert(await page.locator('#sidebar .illustrated').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===23 &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
@@ -895,11 +895,15 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#port-search','022a10000402');
     assert.match(await page.innerText('#port-total'),/^1 of /);
     await page.click('#detail [data-close]');
-    await page.click('nav [data-page=wired]');
-    await page.waitForSelector('#wired-view tbody tr');
+    // Old Wired clients links open Clients filtered to wired.
+    await page.evaluate(()=>navigate('wired'));
+    await page.waitForSelector('#site-clients-view tbody tr');
+    assert.equal(await page.inputValue('#sclient-kind'),'wired');
     await shot('wired');
-    await page.fill('#wired-view input','02-2a-10-00-04-02');
-    assert.equal(await page.locator('#wired-view tbody tr').count(),1);
+    await page.fill('#sclient-search','02-2a-10-00-04-02');
+    assert.equal(await page.locator('#site-clients-view tbody tr').count(),1);
+    await page.fill('#sclient-search','');
+    await page.selectOption('#sclient-kind','');
     await page.click('nav [data-page=noc]');
     await page.waitForSelector('.traffic .trend');
     assert.equal(await page.locator('.pin-card').count(),3);
@@ -1333,25 +1337,27 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.tnode.found').count(),1);
     assert.equal(await page.locator('.tlink.found').count(),2);
     await shot('diagram-discovered');
-    // Wireless clients from every authorized controller, with search and the shared client panel.
+    // Clients is the one place for clients: wired and wireless together, one row per MAC,
+    // with IP, MAC and a cable or Wi-Fi icon. Wireless has no separate Clients tab.
     await chooseScope('site','Central DC');
     await page.click('nav [data-page=wireless]');
-    await page.click('#wireless-tabs [data-page=clients]');
-    assert.equal(await page.getAttribute('nav [data-page=wireless]','aria-current'),'page');
-    await page.waitForSelector('#clients-view .wclient-list tbody tr');
-    assert.match(await page.innerText('#clients-view .wclient-meta'),/1 of 1 controller reporting/);
-    await page.fill('#wclient-search','ipad');
-    assert(await page.locator('#clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/ipad/i.test(r.innerText))));
-    await shot('wireless-clients');
-    await page.locator('#clients-view [data-station]').first().click();
-    await page.waitForSelector('#signal-chart svg');
-    await page.click('#client-panel [data-close]');
-    // Clients at a site: wired and wireless together, one row per MAC, with IP and MAC.
+    assert.equal(await page.locator('#wireless-tabs [data-page=clients]').count(),0);
     await page.click('nav [data-page=site-clients]');
     await page.waitForSelector('#site-clients-view .wclient-list tbody tr');
     assert.equal(await page.innerText('#title'),'Clients');
-    assert.match(await page.innerText('#site-clients-view .wclient-meta'),/switches reporting MAC tables[\s\S]*1 of 1 controller reporting/);
-    assert.deepEqual(await page.locator('#site-clients-view thead th').allInnerTexts(),['Client','IP address','MAC address','Type','Connected to','Last poll']);
+    assert.match(await page.innerText('#site-clients-view .wclient-meta'),/switches reporting a MAC table[\s\S]*1 of 1 controller reporting/);
+    assert.deepEqual(await page.locator('#site-clients-view thead th').allInnerTexts(),['Connection','Client','IP address','MAC address','Connected to','Last poll']);
+    assert(await page.locator('#site-clients-view .conn.wired svg').count()>0);
+    await page.selectOption('#sclient-kind','wireless');
+    assert(await page.locator('#site-clients-view .conn.wireless svg').count()>0);
+    await page.fill('#sclient-search','ipad');
+    assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/ipad/i.test(r.innerText))));
+    await shot('wireless-clients');
+    await page.locator('#site-clients-view .client-open[data-station]').first().click();
+    await page.waitForSelector('#signal-chart svg');
+    await page.click('#client-panel [data-close]');
+    await page.fill('#sclient-search','');
+    await page.selectOption('#sclient-kind','');
     const macs = await page.locator('#site-clients-view tbody td[data-column="MAC address"]').allInnerTexts();
     assert.equal(new Set(macs).size,macs.length);
     await page.selectOption('#sclient-kind','wireless');
@@ -1360,6 +1366,18 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/Wired/.test(r.innerText))));
     await shot('site-clients');
     await page.selectOption('#sclient-kind','');
+    // VLANs at a site: one row per VLAN with gateway subnets and client-address subnets.
+    await page.click('nav [data-page=vlans]');
+    await page.waitForSelector('#vlans-view .vlan-list tbody tr');
+    assert.equal(await page.innerText('#title'),'VLANs');
+    assert.deepEqual(await page.locator('#vlans-view .vlan-list thead th').allInnerTexts(),['VLAN','Subnets','Clients','Wired','Wireless','SSIDs','Switches']);
+    const vlanNames = await page.locator('#vlans-view .vlan-list [data-vlan]').allInnerTexts();
+    assert.equal(new Set(vlanNames).size,vlanNames.length);
+    assert.match(await page.innerText('#vlans-view .vlan-list'),/Gateway/);
+    await page.locator('#vlans-view .vlan-list [data-vlan]').first().click();
+    await page.waitForSelector('#vlans-view .vlan-detail tbody tr');
+    await shot('site-vlans');
+    await page.click('#vlans-view [data-vclose]');
     // Discovery settings are a reviewed plan only. Nothing is sent to the switch.
     await page.evaluate(()=>configureSwitch(devices.find(d=>d.name==='dc2-core-01'),undefined,'Neighbor discovery'));
     await page.selectOption('#config-form [name=protocols]','LLDP and CDP');

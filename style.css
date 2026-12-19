@@ -80,6 +80,7 @@ form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 #sso-options {display:grid;gap:10px;margin-bottom:6px}
 .sso-button {justify-content:center;gap:9px;height:48px;font-size:15px;font-weight:600;border:1px solid var(--border);border-radius:8px;background:var(--raised);color:var(--text)}
 .sso-button:hover {background:var(--hover);border-color:var(--stroke);text-decoration:none}
+.sso-button .ms-mark {width:18px;height:18px}
 .sso-divider {display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;margin:14px 0 18px}
 .sso-divider::before,.sso-divider::after {content:"";flex:1;border-top:1px solid var(--border)}
 #enter {width:100%;height:48px;margin-top:30px;font-size:15px;gap:12px}
@@ -1736,11 +1737,26 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
 /* Site clients: wired and wireless together */
 .site-clients .panel-title h2 {display:flex;align-items:center;gap:8px}
 .site-clients .metric[aria-pressed=true] {background:var(--soft,rgba(127,127,127,.08))}
-.client-kind {display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap}
-.client-kind svg {width:15px;height:15px}
-.client-kind.wireless svg {color:var(--accent)}
+.conn {display:inline-flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap;color:var(--muted)}
+.conn svg {width:26px;height:26px;padding:4px;border-radius:8px;flex:none}
+.conn.wired svg {color:var(--green);background:color-mix(in srgb,var(--green) 14%,transparent)}
+.conn.wireless svg {color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.conn.wireless.fair svg,.conn.wireless.weak svg {color:var(--yellow);background:color-mix(in srgb,var(--yellow) 14%,transparent)}
+.site-clients tr:has(.client-open) {cursor:pointer}
+.site-clients .client-open>span {min-width:0}
+.site-clients button.mono {font-family:var(--mono);font-size:12px}
 .client-where {display:flex;flex-direction:column;min-width:0}
 .client-where small {color:var(--muted)}
+
+/* Site VLANs: subnets from gateways and client addresses */
+.site-vlans .panel-title h2,.vlan-detail .panel-title h2 {display:flex;align-items:center;gap:8px}
+.vlan-subnets {display:flex;flex-direction:column;gap:4px;min-width:0}
+.vlan-subnet {display:flex;flex-direction:column;min-width:0}
+.vlan-subnet small {color:var(--muted);font-size:11px}
+.vlan-subnet.inferred .mono {color:var(--muted)}
+.vlan-detail {margin-top:14px}
+.vlan-detail .panel-title button {display:inline-grid;place-items:center;width:30px;height:30px;padding:0}
+[data-vlan][aria-expanded=true] {color:var(--accent)}
 
 /* People and access */
 #directory .access-levels {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
@@ -2031,21 +2047,100 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .ha-command {background:var(--raised);padding:12px;border-radius:6px;display:flex;align-items:center;gap:12px}
 .ha-command code {flex:1;line-height:1.6;min-width:0}
 @media(max-width:850px){.ha-fields{grid-template-columns:minmax(0,1fr)}}
+/* Settings → Authentication: sign-in methods and the guided setup (signin_setup.js). */
 .auth-facts {grid-column:1/-1;grid-template-columns:minmax(0,1fr)!important;gap:8px}
-.auth-facts dd code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.auth-facts dd button.icon {width:28px;min-height:28px}
-.auth-mappings {padding:0 20px 18px;border-top:1px solid var(--line)}
-.auth-mappings h3 {font-size:13px;margin:14px 0 4px}
-.auth-mappings p {font-size:12px;color:var(--muted);margin:0 0 10px}
-.auth-mappings table {width:100%;margin-bottom:10px}
+.auth-facts dd {background:var(--base);border:1px solid var(--line);border-radius:8px;padding:4px 4px 4px 12px}
+.auth-facts dd code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.auth-facts dd button.icon {width:30px;min-height:30px}
+.auth-facts dd button.copied {color:var(--green)}
+.auth-ok {color:var(--green);display:inline-flex;align-items:center;gap:6px}
+.auth-bad {color:var(--red)}
+.auth-ok svg {width:15px}
+.ms-mark {width:18px;height:18px;flex:none}
+.auth-methods {width:100%}
+.auth-methods td {vertical-align:middle}
+.auth-method {display:flex;align-items:center;gap:11px}
+.auth-method>svg {width:20px;height:20px;flex:none;color:var(--muted)}
+.auth-method span {display:grid}
+.auth-method small,.auth-missing {font-size:12px;color:var(--muted);display:block}
+.auth-actions {display:flex;gap:16px;justify-content:flex-end;align-items:center}
+.auth-actions button {color:var(--accent)}
+.auth-methods td:last-child {text-align:right;max-width:340px}
+.auth-methods td:last-child small {display:block;margin-top:4px;white-space:normal}
+.auth-note {display:flex;gap:8px;align-items:center;font-size:13px;color:var(--green)}
+.auth-note svg {width:16px}
+.auth-scroll {overflow-x:auto;max-width:100%}
+.auth-wizard,#auth-overview {min-width:0;max-width:100%}
+.auth-start {display:flex;gap:18px;align-items:flex-start;padding:4px 20px 22px}
+.auth-start>svg {width:34px;height:34px;margin-top:3px}
+.auth-start h3 {font-size:15px;margin-bottom:4px}
+.auth-start p {font-size:13px;color:var(--muted);margin-bottom:14px;max-width:620px}
+#auth-local label.inline,.auth-wizard label.inline {display:flex;flex-direction:row;align-items:center;gap:10px;grid-column:1/-1;color:var(--text);font-size:13px}
+#auth-local label.inline input,.auth-wizard label.inline input {width:auto;margin:0;accent-color:var(--orange)}
+#auth-local small[role=status] {grid-column:1/-1;color:var(--muted)}
+.auth-wizard .panel-title .icon {margin-left:4px}
+.auth-steps {display:flex;gap:6px;list-style:none;margin:0;padding:0 20px 4px;flex-wrap:wrap}
+.auth-steps li {display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);padding:5px 11px 5px 6px;border:1px solid var(--line);border-radius:20px}
+.auth-steps li span {display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--hover);font-size:11px;font-weight:600}
+.auth-steps li svg {width:18px;height:18px;padding:3px;border-radius:50%;background:color-mix(in srgb,var(--green) 22%,transparent);color:var(--green)}
+.auth-steps li.active {color:var(--text);border-color:var(--orange)}
+.auth-steps li.active span {background:var(--orange);color:var(--on-accent)}
+.auth-steps li.done {color:var(--text)}
+.auth-step {padding:16px 20px 4px;max-width:1080px}
+.auth-guide a,.auth-step p a,.auth-step label a {display:inline}
+.auth-step h3 {font-size:13px;margin:0 0 10px}
+.auth-step h3.auth-step-title {font-size:16px;margin-bottom:12px;text-transform:none;letter-spacing:0;color:var(--text)}
+.auth-step>p {font-size:13px;line-height:1.6;margin:0 0 14px}
+.auth-step .settings-form {padding:0;margin-bottom:14px}
+.auth-step p.muted {color:var(--muted);font-size:12.5px}
+.auth-step p.muted a {display:inline-flex;gap:5px;align-items:center}
+.auth-step p.muted a svg {width:14px}
+.auth-choices {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:20px}
+.auth-choices.two {grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.auth-choice {display:flex;gap:11px;align-items:flex-start;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--raised);cursor:pointer;font-size:13px;color:var(--text)}
+.auth-choice:hover {border-color:var(--stroke)}
+.auth-choice input {position:absolute;opacity:0;pointer-events:none;width:1px}
+.auth-choice:has(input:focus-visible) {outline:2px solid var(--accent);outline-offset:2px}
+.auth-choice>svg {width:20px;height:20px;flex:none;margin-top:1px;color:var(--muted)}
+.auth-choice span {display:grid;gap:3px}
+.auth-choice b {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.auth-choice small {font-size:12px;color:var(--muted);line-height:1.45}
+.auth-choice em {font-style:normal;font-size:11px}
+.auth-choice.chosen {border-color:var(--orange);background:color-mix(in srgb,var(--orange) 8%,var(--raised))}
+.auth-choice.disabled {opacity:.45;cursor:not-allowed}
+.auth-guide {margin:0 0 14px;padding-left:22px;font-size:13px;line-height:1.6;display:grid;gap:8px}
+.auth-guide li::marker {color:var(--orange);font-weight:600}
+.auth-guide li.auth-copy-row {list-style:none;margin-left:-22px}
+.auth-guide b,.auth-step>p b {color:var(--text);font-weight:600}
+.auth-guide code {font-family:var(--mono);background:var(--hover);padding:1px 5px;border-radius:4px}
+.auth-advanced {margin:6px 0 14px;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.auth-advanced summary {cursor:pointer;font-size:12.5px;color:var(--muted)}
+.auth-advanced .settings-form {margin:12px 0 0}
+.auth-advanced p {font-size:12.5px;color:var(--muted);margin:10px 0}
+.auth-source {display:flex;gap:4px;margin-bottom:12px;flex-wrap:wrap}
+.auth-source button {min-height:31px;font-size:12.5px;padding:0 12px;background:transparent}
+.auth-source button.active {border-color:var(--orange);color:var(--text);background:var(--raised)}
+.auth-step textarea {width:100%;font:12px/1.4 var(--mono);background:var(--input);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;resize:vertical}
+.auth-step label small {font-size:11.5px;color:var(--muted)}
+.auth-found {display:flex;gap:12px;align-items:flex-start;border:1px solid color-mix(in srgb,var(--green) 40%,var(--line));background:color-mix(in srgb,var(--green) 7%,transparent);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.auth-found>svg {width:18px;color:var(--green);flex:none;margin-top:2px}
+.auth-found dl,.auth-summary {display:grid;gap:8px;font-size:12.5px;min-width:0}
+.auth-found dt,.auth-summary dt {color:var(--muted);font-size:11.5px}
+.auth-found dd {overflow-wrap:anywhere}
+.auth-summary {grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.auth-summary dd {display:flex;gap:8px;align-items:center;font-size:13px}
+.auth-summary dd svg {width:16px}
+.auth-step>.actions {gap:12px;margin-bottom:14px}
+.auth-remove summary {color:var(--red)}
+.auth-wizard>.alert {margin:0 20px 8px}
+.auth-wizard>.actions {justify-content:flex-end;gap:10px;border-top:1px solid var(--line);padding:14px 20px}
+.auth-mappings {margin-bottom:6px}
+.auth-mappings table {width:100%;margin-bottom:10px;min-width:640px}
 .auth-mappings td {padding:4px 6px 4px 0}
 .auth-mappings td input,.auth-mappings td select {height:34px;width:100%}
-.auth-ok {color:var(--green)}
-.auth-bad {color:var(--red)}
-#auth-settings textarea {width:100%;font:12px/1.4 Consolas,monospace;background:var(--input);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;resize:vertical}
-#auth-settings label.inline {display:flex;flex-direction:row;align-items:center;gap:10px;grid-column:1/-1;color:var(--text)}
-#auth-settings label.inline input {width:auto;margin:0}
-#auth-settings>.actions {gap:12px;align-items:center}
+.auth-mappings td:first-child {min-width:290px}
+.auth-mappings p {font-size:12.5px}
+@media(max-width:700px){.auth-start{flex-direction:column}.auth-steps li{font-size:0;padding:4px;gap:0}.auth-steps li.active{font-size:12px;padding:5px 11px 5px 6px;gap:7px}}
 .cluster-problems {list-style:none;margin:0;padding:12px 20px;display:grid;gap:8px;font-size:13px}
 .cluster-problems li {display:flex;gap:10px;align-items:center}
 
