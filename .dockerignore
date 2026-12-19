@@ -17,6 +17,7 @@
 !discovery.js
 !clients.js
 !settings.js
+!signin_setup.js
 !sso.js
 !commands.js
 !syslog.js

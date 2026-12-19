@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.13 · 2026-12-19 · `a2cf6da2d72b`
+
+### Features and improvements
+
+- Settings › Authentication has a guided setup for single sign-on: Microsoft 365 as an enterprise application (SAML) or app registration, Duo, Okta, Google Workspace, or any SAML 2.0 or OpenID Connect provider, with every value to copy shown and the provider's metadata read for you.
+- Several sign-in methods can be on at once, and Microsoft 365 certificate changes are picked up from the metadata URL automatically.
+
 ## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
 
 ### Features and improvements

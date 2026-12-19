@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.13",
+    "date": "2026-12-19",
+    "id": "a2cf6da2d72b",
+    "features": [
+      "Settings › Authentication has a guided setup for single sign-on: Microsoft 365 as an enterprise application (SAML) or app registration, Duo, Okta, Google Workspace, or any SAML 2.0 or OpenID Connect provider, with every value to copy shown and the provider's metadata read for you.",
+      "Several sign-in methods can be on at once, and Microsoft 365 certificate changes are picked up from the metadata URL automatically."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.12",
     "date": "2026-12-19",
     "id": "cf422b74e2ff",

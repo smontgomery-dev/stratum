@@ -17,7 +17,7 @@ COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfi
 # Platform admin downloads. Only the connector guides pass .dockerignore.
 COPY package_connector.py Stratum-Site-Connector-x64.msi ./
 COPY docs/ ./docs/
-COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js discovery.js clients.js routing.py gateway.py console_grants.py ./
+COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js operations.js monitor.js settings.js signin_setup.js discovery.js clients.js routing.py gateway.py console_grants.py ./
 COPY visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
 ENV STATE=/state PYTHONDONTWRITEBYTECODE=1
 USER 10001
