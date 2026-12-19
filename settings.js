@@ -1,9 +1,9 @@
-const UPDATER_COMMAND = 'cd /opt/stratum && sudo ./stratumctl updates on';
+const updaterCommand = folder => `cd ${folder || '/opt/stratum'} && sudo ./stratumctl updates on`;
 // Settings for platform administrators: in-app updates and rollbacks, backups and the database.
 // The API only reads status and queues requests. The opt-in updater service does the work.
 const updateStates = {queued:['pending','Queued'],running:['partial','Running'],'rolling back':['stale','Rolling back'],
   succeeded:['online','Updated'],'rolled back':['stale','Rolled back'],'rollback failed':['error','Rollback failed'],
-  failed:['error','Not started'],interrupted:['error','Interrupted']};
+  failed:['error','Failed, nothing changed'],interrupted:['error','Interrupted']};
 // A rollback run reuses the update states, but its own outcome reads differently:
 // "rolled back" there means the earlier version failed and the current one came back.
 const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale','Kept current version'],
@@ -11,16 +11,25 @@ const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
 const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster'],['ha','HA setup']];
-let settingsTab = 'updates', updateInfo = null, allVersions = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
+let settingsTab = 'updates', updateInfo = null, allVersions = false, rollbackOpen = false, lastOpen = null, loadedCommit = '', reloading = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
-  const active = ['running','rolling back'].includes(updateInfo?.run?.state) || updateInfo?.pending;
-  if (!force && Date.now() - updateRead < (active ? 3000 : refreshEvery - 1000)) return;
+  const active = ['queued','running','rolling back'].includes(updateInfo?.run?.state) || updateInfo?.pending || updateInfo?.checking;
+  if (reloading || (!force && Date.now() - updateRead < (active ? 3000 : refreshEvery - 1000))) return;
   updateRead = Date.now();
   api('system/update').then(data=>{
     if (!data) return;
     updateInfo = data;
     updateError = '';
+    // After an update or rollback the server runs other code: load its console.
+    const commit = data.current?.commit || '';
+    const running = ['queued','running','rolling back'].includes(data.run?.state) || data.pending;
+    if (!loadedCommit) loadedCommit = commit;
+    else if (commit && commit !== loadedCommit && !running && !preview()) {
+      reloading = true;
+      updateError = 'Stratum now runs the new version. Reloading the page…';
+      setTimeout(()=>location.reload(),1500);
+    }
   }).catch(err=>{
     // Retry soon rather than waiting for the next refresh cycle.
     updateRead = Date.now() - refreshEvery + 10000;
@@ -31,67 +40,110 @@ const shortCommit = sha => sha ? `<code class="mono">${escapeText(sha.slice(0,12
 const facts = rows => `<dl class="settings-facts">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 const megabytes = size => (size/1048576).toFixed(1) + ' MB';
 
-function updatesTab(u, can, busy) {
+const whenAgo = stamp => {
+  if (!stamp) return 'never';
+  const minutes = Math.max(0, Math.round((Date.now()/1000 - stamp)/60));
+  return minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.round(minutes/60)} h ago` : date(stamp);
+};
+const stepList = steps => `<ol class="update-steps">${steps.map(s=>{
+    const tone = s.state==='passed' ? 'online' : s.state==='failed' ? 'error' : 'partial';
+    return `<li class="${tone}"><span class="health-dot"></span><b>${escapeText(s.name)}</b><small>${escapeText(s.detail || '')}</small></li>`;
+  }).join('')}</ol>`;
+
+const commandBox = folder => `<div class="update-command"><code class="mono">${escapeText(updaterCommand(folder))}</code><button type="button" data-copy="${escapeText(updaterCommand(folder))}">${icon('copy')}<span>Copy</span></button></div>`;
+// One card that says where updates stand and offers the one thing to do next.
+function updateCard(u, can, busy) {
   const run = u.run || null;
-  const summary = `<section class="panel update-summary">${facts([
-      ['Running version',u.current ? `${shortCommit(u.current.commit)} <span>${escapeText(u.current.subject)}</span>` : '—'],
-      ['Update source',escapeText(u.source || '—')],
-      ['Last checked',u.checked ? date(u.checked) : 'Not yet'],
-      ['Updater service',u.enabled ? '<span class="badge online">Running</span>' : '<span class="badge stale">Not running</span>']])}
-    <div class="actions">
-      <button id="update-check" ${can && !busy ? '' : 'disabled'}>${icon('sync')}Check now</button>
-      <button id="update-apply" class="primary" ${can && !busy && u.available ? '' : 'disabled'}>${icon('arrow')}${busy ? 'Update in progress' : 'Update now'}</button>
-      <button id="update-rollback" ${(u.versions || []).length ? '' : 'disabled'}>${icon('history')}Roll back…</button>
-    </div></section>`;
-  const available = u.available ? `<section class="panel"><div class="panel-title"><h2>Available update</h2>
-      <span class="count">${formatCount(u.commits?.length || 0)} changes</span></div>
-      ${table(['Change','Author','Date','Commit'],(u.commits || []).map(c=>[escapeText(c.subject),escapeText(c.author),
-        c.stamp ? date(c.stamp) : '—',shortCommit(c.commit)]))}</section>`
-    : !u.enabled && !preview() ? `<section class="panel">${empty('warning','In-app updates are off',
-      'On the server run: '+UPDATER_COMMAND+'. It asks once for a read-only GitHub token, starts the updater and this page fills in.')}</section>`
-    : u.reason && u.reason!=='up to date' ? `<section class="panel">${empty('warning','Could not check for updates',
-      u.reason+(/username|password|authentication|terminal prompts|could not read|403|not found/i.test(u.reason)
-        ? ' GitHub refused the download. On the server run: '+UPDATER_COMMAND+' to save a read-only token.' : ''))}</section>`
-    : `<section class="panel">${empty('check','Stratum is up to date','The running version matches the update branch.')}</section>`;
+  const back = run?.action==='rollback';
+  const active = ['queued','running','rolling back'].includes(run?.state) || u.pending || updateBusy;
+  const branch = u.branch || (u.source || '').split(' · ').pop() || '';
+  let tone, glyph, title, text = '', body = '';
+  if (active) {
+    // A queued request still shows the previous run until the updater picks it up.
+    const steps = ['running','rolling back'].includes(run?.state) ? run.steps || [] : [];
+    const now = steps.find(s=>s.state==='running') || steps[steps.length-1];
+    tone = 'partial'; glyph = 'sync';
+    title = run?.state==='rolling back' ? 'Something failed. Going back to the version you ran' : back ? 'Rolling back' : 'Updating Stratum';
+    text = now ? `Step ${steps.indexOf(now)+1}: ${now.name}. Monitoring pauses briefly while services restart. This page reconnects by itself.` : 'Starting…';
+    body = steps.length ? stepList(steps) : '';
+  } else if (!u.enabled && !preview()) {
+    tone = 'stale'; glyph = 'warning'; title = 'In-app updates are off';
+    text = 'Run this once on the server. It asks for a read-only GitHub token if the repository needs one, then this page fills in.';
+    body = commandBox(u.folder);
+  } else if (u.checking) {
+    tone = 'partial'; glyph = 'sync'; title = 'Checking for updates…';
+  } else if (u.reason && u.reason!=='up to date') {
+    tone = 'error'; glyph = 'warning'; title = 'Could not check for updates'; text = u.reason;
+    if (/stratumctl updates on/.test(u.reason)) body = commandBox(u.folder);
+  } else if (u.available) {
+    const list = u.commits || [];
+    tone = 'online'; glyph = 'arrow'; title = 'An update is available';
+    text = `${list.length ? `${formatCount(list.length)} change${list.length===1 ? '' : 's'}.` : 'A newer version is ready.'} Updating takes a few minutes. Stratum backs up your data first and goes back to this version by itself if anything fails.`;
+    body = list.length ? `<details class="update-changes" open><summary>What's new</summary><ul>${list.slice(0,12).map(c=>
+      `<li><span>${escapeText(c.subject)}</span><small>${c.stamp ? escapeText(whenAgo(c.stamp)) : ''}</small></li>`).join('')}
+      ${list.length > 12 ? `<li><small>and ${formatCount(list.length-12)} more</small></li>` : ''}</ul></details>` : '';
+  } else {
+    tone = 'online'; glyph = 'check'; title = 'Stratum is up to date';
+    text = branch ? `It runs the newest version of ${branch}.` : 'It runs the newest version.';
+  }
+  const meta = [
+    u.current ? `Running ${shortCommit(u.current.commit)}${u.current.stamp ? ' from '+escapeText(date(u.current.stamp)) : ''}` : '',
+    branch ? `Follows <b>${escapeText(branch)}</b>` : '',
+    u.enabled || preview() ? `Checked ${escapeText(whenAgo(u.checked))}` : ''].filter(Boolean).join('<span aria-hidden="true">·</span>');
+  const buttons = u.enabled || preview() ? `<div class="actions">
+      ${active ? '' : `<button id="update-check" ${can && !busy && !u.checking ? '' : 'disabled'}>${icon('sync')}Check now</button>`}
+      ${u.available || active ? `<button id="update-apply" class="primary" ${can && !busy && u.available ? '' : 'disabled'}>${icon('arrow')}${active ? 'Updating…' : 'Update now'}</button>` : ''}
+    </div>` : '';
+  return `<section class="panel update-card" data-state="${tone}">
+      <div class="update-head"><span class="update-glyph ${tone}">${icon(glyph)}</span>
+        <div><h2>${escapeText(title)}</h2>${text ? `<p>${escapeText(text)}</p>` : ''}</div>${buttons}</div>
+      ${meta ? `<p class="update-meta">${meta}</p>` : ''}${body}</section>`;
+}
+
+// What a failed run did, in plain words, followed by the reason from the updater.
+function runOutcome(run) {
+  const back = run.action==='rollback';
+  const lead = {
+    failed: 'Stopped before anything changed. Stratum kept running the current version.',
+    'rolled back': back ? 'The earlier version failed its checks, so Stratum went back to the version you ran.'
+      : 'The new version failed its checks, so Stratum restored the backup and the version you ran.',
+    'rollback failed': 'Stratum could not bring the previous version back by itself. On the server run: sudo ./stratumctl status in the install folder',
+    interrupted: 'The updater restarted during this run. Check the services and backups.'}[run.state] || '';
+  return [lead, run.error && run.error!==lead ? 'Reason: '+run.error : ''].filter(Boolean).join(' ');
+}
+// The outcome of the last update or rollback, with its steps folded away.
+function lastRun(run) {
+  if (!run || ['queued','running','rolling back'].includes(run.state)) return '';
+  const back = run.action==='rollback';
+  const [tone,label] = (back && rollbackStates[run.state]) || updateStates[run.state] || ['pending','—'];
+  // A failed run opens by itself so its reason is visible.
+  const open = lastOpen ?? Boolean(run.error);
+  return `<details class="panel update-last" ${open ? 'open' : ''}><summary><span class="badge ${tone}">${label}</span>
+      <span>${back ? 'Last rollback' : 'Last update'} ${run.finished || run.started ? escapeText(date(run.finished || run.started)) : ''}
+        ${run.from ? `· ${shortCommit(run.from)} → ${shortCommit(run.to)}` : ''}</span><small>Show steps</small></summary>
+      ${run.error ? `<p class="alert">${escapeText(runOutcome(run))}</p>` : ''}${stepList(run.steps || [])}</details>`;
+}
+
+function updatesTab(u, can, busy) {
   const versions = u.versions || [];
   const shown = allVersions ? versions : versions.slice(0,8);
-  const older = `<section class="panel" id="rollback-panel"><div class="panel-title"><h2>Roll back</h2>
-      <span class="count">${formatCount(versions.length)} earlier versions</span></div>
-      <p class="view-note">${icon('history')}<span>Go back to an earlier version of this branch. A backup of the current database is taken first. Versions that came before a database change restore the backup taken at that point, and changes made since are lost. Site connectors follow central to the same version. To go forward again, use <b>Update now</b>.</span></p>
-      ${versions.length ? table(['Version','Date','Commit','Database',''],shown.map(v=>[escapeText(v.subject),
-        v.stamp ? date(v.stamp) : '—',shortCommit(v.commit),
+  const older = `<details class="panel update-older" id="rollback-panel" ${rollbackOpen ? 'open' : ''}><summary>${icon('history')}<span>Roll back to an earlier version</span>
+        <small>${formatCount(versions.length)} available</small></summary>
+      <p class="update-note">A backup of the current database is taken first. Versions from before a database change restore the backup taken at that point, and changes made since are lost. To go forward again, use <b>Update now</b>.</p>
+      ${versions.length ? table(['Version','Date','Database',''],shown.map(v=>[`${escapeText(v.subject)} ${shortCommit(v.commit)}`,
+        v.stamp ? date(v.stamp) : '—',
         `<span class="badge ${!v.allowed ? 'error' : v.undo?.length ? 'stale' : 'online'}">${!v.allowed ? 'Not possible' : v.undo?.length ? 'Restores a backup' : 'Kept as is'}</span><small class="observation-why">${escapeText(v.note || '')}</small>`,
         `<button class="link" data-rollback="${escapeText(v.commit)}" ${can && !busy && v.allowed ? '' : 'disabled'}>Roll back</button>`]))
-        : empty('history','No earlier versions','Earlier versions of this branch appear here once the updater has read the checkout.')}
-      ${versions.length > shown.length ? `<button class="link" id="rollback-more">Show all ${formatCount(versions.length)}</button>` : ''}</section>`;
-  const steps = run ? `<ol class="update-steps">${run.steps.map(s=>{
-      const tone = s.state==='passed' ? 'online' : s.state==='failed' ? 'error' : 'partial';
-      return `<li class="${tone}"><span class="health-dot"></span><b>${escapeText(s.name)}</b><small>${escapeText(s.detail || '')}</small></li>`;
-    }).join('')}</ol>` : '';
-  const back = run?.action==='rollback';
-  const [tone,label] = (back && rollbackStates[run?.state]) || updateStates[run?.state] || ['pending','—'];
-  const last = run ? `<section class="panel"><div class="panel-title"><h2>${back ? 'Last rollback' : 'Last update'}</h2><span class="badge ${tone}">${label}</span>
-      <small class="topology-meta">${escapeText(run.actor || '')} · ${run.started ? date(run.started) : ''}</small></div>
-      <p class="update-route">${shortCommit(run.from)} → ${shortCommit(run.to)}</p>
-      ${run.error ? `<p class="alert">${escapeText(run.error)}</p>` : ''}${steps}</section>`
-    : `<section class="panel">${empty('history','No updates yet','Each update and its checks will be listed here.')}</section>`;
+        : empty('history','No earlier versions','Earlier versions appear here once the updater has read the checkout.')}
+      ${versions.length > shown.length ? `<button class="link" id="rollback-more">Show all ${formatCount(versions.length)}</button>` : ''}</details>`;
   const p = u.preferences || {check_hours:6,keep:5};
   const options = (list,value) => list.map(([v,text])=>`<option value="${v}" ${Number(value)===v ? 'selected' : ''}>${text}</option>`).join('');
-  const kept = `<section class="panel settings-safety"><div class="panel-title"><h2>How your data is kept</h2></div><ul>
-      <li>${icon('check')}<span><b>Checked first.</b> The database must pass an integrity check before anything changes.</span></li>
-      <li>${icon('shield')}<span><b>Backed up.</b> The database and key are saved with checksums before the new code is installed.</span></li>
-      <li>${icon('ports')}<span><b>Compared after.</b> Accounts, organizations, sites, devices, connectors and the audit log must keep every row.</span></li>
-      <li>${icon('history')}<span><b>Rolled back.</b> If any check fails, the backup and the previous version are restored automatically.</span></li>
-    </ul></section>`;
-  const preferences = `<section class="panel"><div class="panel-title"><h2>Preferences</h2></div>
-    <form id="update-preferences" class="settings-form">
+  const preferences = `<form id="update-preferences" class="update-options">
       <label>Check for updates<select name="check_hours" ${can ? '' : 'disabled'}>${options(checkChoices,p.check_hours)}</select></label>
       <label>Backups to keep<select name="keep" ${can ? '' : 'disabled'}>${options(keepChoices.map(n=>[n,String(n)]),p.keep)}</select></label>
-      <div class="actions"><button class="primary" ${can ? '' : 'disabled'}>Save</button><small role="status">${escapeText(settingsNote)}</small></div>
-      <p>Updates are never installed automatically. A check only shows what is available.</p>
-    </form></section>`;
-  return `${summary}${updateError ? `<p class="alert">${escapeText(updateError)}</p>` : ''}${available}${older}
-    <div class="update-grid">${last}<div class="settings-stack">${kept}${preferences}</div></div>`;
+      <small role="status">${escapeText(settingsNote || 'Updates are never installed by themselves.')}</small>
+    </form>`;
+  return `${updateError ? `<p class="alert">${escapeText(updateError)}</p>` : ''}${updateCard(u,can,busy)}${lastRun(u.run)}${preferences}${older}`;
 }
 
 function backupsTab(u) {
@@ -476,11 +528,11 @@ function settingsPage() {
   }
   const busy = updateBusy || u.pending || ['running','rolling back'].includes(u.run?.state);
   const can = u.enabled && !simulated && platformAdmin;
-  const note = simulated ? 'Simulated update status. Updates need the Stratum server and the updater service.' :
-    !u.enabled ? 'The updater service is not running. Turn it on from the server with '+UPDATER_COMMAND+'. See docs/updates.md.' :
-    'Updating pauses monitoring for a few minutes. Your data is checked, backed up and compared, and the previous version comes back if anything fails.';
+  const note = simulated && settingsTab==='updates' ? `<p class="view-note">${icon('shield')}<span>Simulated update status. Updates need the Stratum server and the updater service.</span></p>` : '';
   const body = settingsTab==='backups' ? backupsTab(u) : settingsTab==='database' ? databaseTab(u) : updatesTab(u,can,busy);
-  draw('settings-view',`${tabs}${settingsTab==='updates' ? `<p class="view-note">${icon('shield')}<span>${escapeText(note)}</span></p>` : ''}${body}`);
+  // Keep an open select or the rollback list steady while the page refreshes.
+  if (settingsTab==='updates' && document.activeElement?.closest?.('#update-preferences')) return;
+  draw('settings-view',`${tabs}${note}${body}`);
 }
 
 $('settings-view').addEventListener('click',async e=>{
@@ -530,8 +582,18 @@ $('settings-view').addEventListener('click',async e=>{
       return;
     }
   }
-  if (e.target.closest('#update-rollback')) {
-    $('rollback-panel')?.scrollIntoView({behavior:'smooth',block:'start'});
+  const copied = e.target.closest('.update-card [data-copy]');
+  if (copied) {
+    navigator.clipboard?.writeText(copied.dataset.copy);
+    copied.lastChild.textContent = 'Copied';
+    return;
+  }
+  if (e.target.closest('.update-last > summary')) {
+    lastOpen = !e.target.closest('.update-last').open;
+    return;
+  }
+  if (e.target.closest('#rollback-panel > summary')) {
+    rollbackOpen = !$('rollback-panel').open;
     return;
   }
   if (e.target.closest('#rollback-more')) {
@@ -567,7 +629,7 @@ $('settings-view').addEventListener('click',async e=>{
   if (!button || !updateInfo) return;
   const apply = button.id === 'update-apply';
   const target = updateInfo.available;
-  if (apply && !confirm(`Install ${target.slice(0,12)}? Monitoring pauses while Stratum checks and backs up the database, rebuilds and compares your data. If a check fails, the backup and the previous version are restored.`)) return;
+  if (apply && !confirm(`Update Stratum now?\n\nThe new version is built first while monitoring keeps running. Then Stratum stops for a minute or two, backs up the database, starts the new version and checks it. If any check fails, the backup and the current version come back by themselves.`)) return;
   updateBusy = true;
   settingsPage();
   try {
@@ -579,6 +641,22 @@ $('settings-view').addEventListener('click',async e=>{
     updateBusy = false;
     readUpdates(true);
   }
+});
+// Update preferences save as soon as a choice changes.
+$('settings-view').addEventListener('change',async e=>{
+  const form = e.target.closest('#update-preferences');
+  if (!form) return;
+  const data = new FormData(form);
+  const choice = {check_hours:Number(data.get('check_hours')),keep:Number(data.get('keep'))};
+  e.target.blur();
+  try {
+    const saved = await api('system/update/settings',choice);
+    updateInfo = {...updateInfo,preferences:saved};
+    settingsNote = 'Saved';
+  } catch(err) {
+    settingsNote = err.message;
+  }
+  settingsPage();
 });
 // Changing what a mapping gives redraws its row with the matching choices.
 $('settings-view').addEventListener('change',e=>{
@@ -611,18 +689,7 @@ $('settings-view').addEventListener('submit',async e=>{
     settingsPage();
     return;
   }
-  if (e.target.id !== 'update-preferences') return;
-  e.preventDefault();
-  const form = new FormData(e.target);
-  const choice = {check_hours:Number(form.get('check_hours')),keep:Number(form.get('keep'))};
-  try {
-    const saved = await api('system/update/settings',choice);
-    updateInfo = {...updateInfo,preferences:saved};
-    settingsNote = 'Saved';
-  } catch(err) {
-    settingsNote = err.message;
-  }
-  settingsPage();
+  if (e.target.id === 'update-preferences') e.preventDefault();
 });
 // Arrow keys move between the Settings tabs.
 $('settings-view').addEventListener('keydown',e=>{
