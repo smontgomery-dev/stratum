@@ -909,6 +909,18 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=noc]');
     await page.waitForSelector('.traffic .trend');
     assert.equal(await page.locator('.pin-card').count(),3);
+    // Fleet panels: status, top clients by current rate and by volume, issues, maintenance, CVEs.
+    await page.waitForSelector('.noc-talkers li');
+    assert.match(await page.innerText('.noc-summary'),/Devices up[\s\S]*Active issues[\s\S]*Busiest client now/);
+    assert.match(await page.innerText('.noc-talkers li:first-child .talker-volume strong'),/bps$/);
+    assert.ok(await page.locator('.noc-issues .noc-list li').count()>0);
+    assert.match(await page.innerText('.noc-maintenance'),/Restart in/);
+    assert.match(await page.innerText('.noc-cves'),/Known exploited/);
+    await page.click('[data-window=day]');
+    await page.waitForSelector('[data-window=day][aria-pressed=true]');
+    assert.match(await page.innerText('.noc-talkers li:first-child .talker-volume strong'),/B$/);
+    await page.click('[data-window=now]');
+    await page.waitForSelector('[data-window=now][aria-pressed=true]');
     await fit();
     await shot('noc');
     await page.locator('.traffic .trend').press('ArrowLeft');
@@ -918,9 +930,12 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#noc-form [name=title]','Core traffic');
     await page.fill('#noc-form [type=search]','Ethernet1/5');
     await page.check('#noc-form [value="Ethernet1/5"]');
+    await page.uncheck('#noc-form [name=panel][value=cves]');
     await shot('noc-settings');
     await page.click('#noc-form .primary');
     await page.waitForSelector('.pin-card[data-interface="Ethernet1/5"]');
+    assert.equal(await page.locator('.noc-cves').count(),0);
+    assert.equal(await page.locator('.noc-clients').count(),1);
     await page.click('[data-wall]');
     await page.waitForFunction(()=>location.hash.includes('wall=1'));
     await page.waitForSelector('#shell.wall .trend');

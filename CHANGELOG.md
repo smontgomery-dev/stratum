@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.26 · 2026-12-19 · `e8eda2609269`
+
+### Features and improvements
+
+- The NOC dashboard shows the clients using the most bandwidth right now or over the past hour or day, along with a status summary, active issues, devices that need attention, upcoming restarts and updates, and CVE exposure. Each panel can be hidden in Customize.
+
 ## 2026.12.19.25 · 2026-12-19 · `d947d2534967`
 
 ### Features and improvements
