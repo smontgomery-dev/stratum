@@ -85,7 +85,7 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients','site-clients':'Clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard','site-clients':'Clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -706,7 +706,6 @@ function render() {
   const directory = directoryPages.includes(page);
   $('directory').hidden = !directory;
   $('routing-view').hidden=page!=='routing';
-  $('wired-view').hidden=page!=='wired';
   $('noc-view').hidden=page!=='noc';
   $('health-view').hidden=page!=='health';
   $('monitoring-view').hidden=page!=='monitoring';
@@ -715,7 +714,6 @@ function render() {
   $('diagram-view').hidden=page!=='diagram';
   $('settings-view').hidden=page!=='settings';
   $('discovered-view').hidden=page!=='discovered';
-  $('clients-view').hidden=page!=='clients';
   $('site-clients-view').hidden=page!=='site-clients';
   healthIndicator();
   const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
@@ -724,15 +722,13 @@ function render() {
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
-  if (operation || ['monitoring','noc','wired','health','diagram','settings','discovered','clients','site-clients'].includes(page)) {
+  if (operation || ['monitoring','noc','health','diagram','settings','discovered','site-clients'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (operation) return showOperation();
     if (page==='monitoring') return issuesView.page();
     if (page==='noc') return monitor.noc();
-    if (page==='wired') return monitor.clients($('wired-view'));
     if (page==='discovered') return discovery.page();
-    if (page==='clients') return wirelessClients.page();
     if (page==='site-clients') return siteClients.page();
     return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : settingsPage();
   }
@@ -776,6 +772,11 @@ function render() {
   drawTable();
 }
 function navigate(next,filter='',view={}) {
+  // Wired clients and Wireless › Clients moved into Clients. Old links open it filtered.
+  if (next==='wired' || next==='clients') {
+    siteClients.preset(next==='wired' ? 'wired' : 'wireless');
+    next = 'site-clients';
+  }
   if (!accessible(next)) return;
   if (next!=='noc') monitor.wall(false);
   if(next!==page)$('port-switch').value='';
@@ -792,7 +793,7 @@ function navigate(next,filter='',view={}) {
     $('site').value = pickSite($('site').value);
   }
   $('site').parentElement.hidden = $('site').disabled;
-  const section = wirelessView() || page==='clients' ? 'wireless' : page==='discovered' ? 'devices' : page;
+  const section = wirelessView() ? 'wireless' : page==='discovered' ? 'devices' : page;
   $('title').textContent = page === 'dashboard' ? 'Network overview' : titles[section];
   document.title = titles[page] + ' · Stratum';
   document.querySelectorAll('nav button').forEach(b=>{
@@ -801,8 +802,6 @@ function navigate(next,filter='',view={}) {
     else b.removeAttribute('aria-current');
   });
   revealPage();
-  // The title text keeps the section on wireless tabs, such as Wireless clients.
-  if (page==='clients') $('title').textContent = titles.clients;
   if (page==='security'||page==='acls') $('title').textContent='Security';
   const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
@@ -827,7 +826,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
-  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','wired','health','diagram','settings','discovered','clients','site-clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
@@ -854,6 +853,10 @@ function applyRoute(route=readRoute()) {
     // Sign-in lands on Monitoring (what the switches raised, who uses the most traffic)
     // once a device exists. Before that, the dashboard shows the first-switch steps.
     // Accounts with more than one organization start at the list of organizations.
+    if (['wired','clients'].includes(route.page)) {
+      siteClients.preset(route.page==='wired' ? 'wired' : 'wireless');
+      route.page = 'site-clients';
+    }
     const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page :
       !route.page && currentUser.organizations.filter(o=>o.access!=='none').length > 1 ? 'organizations' :
       devices.length ? 'monitoring' : 'dashboard';
@@ -1496,7 +1499,7 @@ function accessible(next) {
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
-  if (['wired','clients','site-clients','ssids'].includes(next) && currentUser.monitor_only) return false;
+  if (['site-clients','ssids'].includes(next) && currentUser.monitor_only) return false;
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;

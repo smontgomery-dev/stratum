@@ -119,7 +119,6 @@ def test_web(client):
             "/operations.js",
             "/monitor.js",
             "/discovery.js",
-            "/clients.js",
             "/siteclients.js",
             "/settings.js",
         )
@@ -194,7 +193,6 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./operations.js",
         "./monitor.js",
         "./discovery.js",
-        "./clients.js",
         "./siteclients.js",
         "./settings.js",
         "./workflows.css",
