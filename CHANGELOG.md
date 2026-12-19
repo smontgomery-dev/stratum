@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.63 · 2026-12-19 · `88e2c9014e83`
+
+### Features and improvements
+
+- Settings › Device writes has a Configure-mode console switch, off by default. While it is off, the switch console opens only in Observe mode with its own read-only login.
+
+### Bug fixes
+
+- The switch console no longer gives a configure-mode shell with the monitoring login while device writes are off, and Observe no longer uses the monitoring login.
+
 ## 2026.12.19.62 · 2026-12-19 · `f0fafeab1453`
 
 ### Features and improvements

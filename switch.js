@@ -606,14 +606,16 @@ async function openConsole(d,plan=[],apply=false) {
       try { key=await api(endpoint+'/console-setup/key',{}) }
       catch(error) { $('console-key').disabled=false; return note(error.message) }
       if (finished) return;
-      const monitoring=info.monitoring_login;
+      // Configure follows Settings › Device writes; Observe needs its own read-only login.
+      const configure=info.configure_allowed!==false, monitoring=info.monitoring_login&&configure;
       box.innerHTML=`<p>SSH key (${e(key.algorithm)})</p><code class="fingerprint">${e(key.fingerprint)}</code>
         <p>Compare it with what your SSH client showed when you first connected (PuTTY: right-click the title bar, Event Log, "Host key fingerprint").</p>
         <form id="console-form" class="console-form">
           ${monitoring?'<label class="inline"><input type="radio" name="login" value="monitoring" checked> Use the monitoring login</label><label class="inline"><input type="radio" name="login" value="other"> Use another login</label>':''}
           <div id="console-login" ${monitoring?'hidden':''}><label>SSH username <input name="username" autocomplete="off" maxlength="100"></label>
           <label>SSH password <input name="password" type="password" autocomplete="new-password" maxlength="512"></label></div>
-          <label>Access <select name="access"><option value="configure">Configure</option><option value="observe">Observe</option></select></label>
+          <label>Access <select name="access">${configure?'<option value="configure">Configure</option>':''}<option value="observe">Observe</option></select></label>
+          ${configure?'<p class="muted">Observe needs its own read-only SSH login on the switch (for example privilege 1).</p>':'<p class="muted">Configure-mode console is off under Settings › Device writes. Enter a read-only SSH login (for example privilege 1) for Observe.</p>'}
           <div class="actions">${info.configured?'<button type="button" id="console-remove">Turn off console</button>':''}<button class="primary">Trust this key and turn on console</button></div>
         </form>`;
       const form=$('console-form');
@@ -659,7 +661,7 @@ async function openConsole(d,plan=[],apply=false) {
     state('Not set up');
     if (result.setup) note(result.setup);
     else {
-      note(plan.length && access ? 'Console access is read-only. Set it up again with Configure to use this plan.' : refused);
+      note(plan.length && access ? 'Console access is read-only. Set it up again with Configure to use this plan.' : result.blocked || refused);
       setup(result);
     }
     term.writeln('No session opened.');

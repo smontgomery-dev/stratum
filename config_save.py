@@ -89,13 +89,14 @@ PENDING = ("queued", "sending")
 class Setting(BaseModel):
     enabled: bool
     # Each device write has its own switch in Settings › Device writes.
-    name: Literal["save_startup", "restart", "firmware"] = "save_startup"
+    name: Literal["save_startup", "restart", "firmware", "console"] = "save_startup"
 
 
 WRITE_NAMES = {
     "save_startup": "Save to startup",
     "restart": "Scheduled restarts",
     "firmware": "Scheduled software updates",
+    "console": "Configure-mode console",
 }
 
 

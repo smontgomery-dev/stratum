@@ -51,10 +51,20 @@ def fake_ssh(monkeypatch, seen):
     monkeypatch.setattr(gateway.asyncssh, "connect", connect)
 
 
-def enrolled(client, **extra):
+def console_writes(client, enabled):
+    response = client.post(
+        "/settings/device-writes", json={"name": "console", "enabled": enabled}
+    )
+    assert response.is_success, response.text
+
+
+def enrolled(client, console=True, **extra):
     login(client)
     body = {**device, "platform": "iosxe", **extra}
-    return client.post("/devices", json=body).json()["id"]
+    uid = client.post("/devices", json=body).json()["id"]
+    # Configure-mode console is a device write (Settings, Device writes).
+    console_writes(client, console)
+    return uid
 
 
 def test_setup_with_the_monitoring_login_opens_the_terminal(
@@ -66,6 +76,8 @@ def test_setup_with_the_monitoring_login_opens_the_terminal(
         "access": None,
         "setup": None,
         "configured": False,
+        "blocked": None,
+        "configure_allowed": True,
         "monitoring_login": True,
     }
     key = client.post(f"/devices/{uid}/console-setup/key", json={}).json()
@@ -164,7 +176,10 @@ def test_first_open_turns_the_console_on_without_questions(
     # A second open keeps what was set up, including a narrower choice.
     fingerprint = switch_key.get_fingerprint("sha256")
     body = {"fingerprint": fingerprint, "access": "observe"}
-    client.post(f"/devices/{uid}/console-setup", json=body)
+    # Observe never uses the monitoring login: it needs a read-only one.
+    assert client.post(f"/devices/{uid}/console-setup", json=body).status_code == 409
+    body |= {"username": "viewer", "password": "read-only-login"}
+    assert client.post(f"/devices/{uid}/console-setup", json=body).is_success
     assert client.post(auto, json={}).json() == {"access": "observe"}
 
     seen = {}
@@ -179,3 +194,58 @@ def test_first_open_turns_the_console_on_without_questions(
     client.post("/logout")
     login(client, "viewer")
     assert client.post(auto, json={}).status_code == 403
+
+
+def test_configure_console_follows_device_writes(client, switch_key, monkeypatch):
+    """Off by default: no automatic setup, no configure grant, and Observe only
+    with its own login. Turning the setting off again stops a saved configure grant."""
+    uid = enrolled(client, console=False, username=f"monitor;pin={'a' * 64}")
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status["configure_allowed"] is False and status["access"] is None
+    auto = client.post(f"/devices/{uid}/console-setup/auto", json={})
+    assert auto.status_code == 409 and "Device writes" in auto.json()["detail"]
+    fingerprint = switch_key.get_fingerprint("sha256")
+    refused = client.post(
+        f"/devices/{uid}/console-setup",
+        json={"fingerprint": fingerprint, "access": "configure"},
+    )
+    assert refused.status_code == 409 and "Device writes" in refused.text
+    monitoring = client.post(
+        f"/devices/{uid}/console-setup",
+        json={"fingerprint": fingerprint, "access": "observe"},
+    )
+    assert monitoring.status_code == 409 and "read-only" in monitoring.text
+    observe = client.post(
+        f"/devices/{uid}/console-setup",
+        json={
+            "fingerprint": fingerprint,
+            "access": "observe",
+            "username": "viewer",
+            "password": "read-only-login",
+        },
+    )
+    assert observe.is_success, observe.text
+    assert client.get(f"/devices/{uid}/access").json()["access"] == "observe"
+    assert (
+        client.post(
+            f"/devices/{uid}/console", json={"purpose": "configure"}
+        ).status_code
+        == 403
+    )
+
+    # A configure grant saved while it was on stops when it is turned off.
+    console_writes(client, True)
+    assert client.post(
+        f"/devices/{uid}/console-setup",
+        json={"fingerprint": fingerprint, "access": "configure"},
+    ).is_success
+    assert client.get(f"/devices/{uid}/access").json()["access"] == "configure"
+    console_writes(client, False)
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status["access"] is None and "Device writes" in status["blocked"]
+    assert (
+        client.post(
+            f"/devices/{uid}/console", json={"purpose": "configure"}
+        ).status_code
+        == 403
+    )

@@ -12,6 +12,7 @@ import asyncssh
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, WebSocketDisconnect
 
+import config_save
 import console_relay
 import db
 import drivers
@@ -91,6 +92,30 @@ def file_grant(user, row):
     return None
 
 
+CONSOLE_OFF = (
+    "Configure-mode console is off. A platform administrator can turn it on under "
+    "Settings, Device writes, or set up Observe with a read-only SSH login."
+)
+OBSERVE_LOGIN = (
+    "Observe needs its own read-only SSH login (for example privilege 1), "
+    "not the monitoring login."
+)
+
+
+def blocked(c, access, own_login):
+    """Why stored console access cannot be used now, or None.
+
+    The console is an interactive shell: Stratum cannot stop typed commands, so
+    what the login may do on the switch is what the console may do. Configure
+    follows Settings, Device writes (like every other write); Observe must use a
+    login the switch itself keeps read-only."""
+    if access == "configure" and not config_save.enabled(c, "console"):
+        return CONSOLE_OFF
+    if access == "observe" and not own_login:
+        return OBSERVE_LOGIN
+    return None
+
+
 def stored_grant(c, user, row):
     """Console access set up on the device page, for every administrator in scope."""
     found = (
@@ -103,7 +128,7 @@ def stored_grant(c, user, row):
         .mappings()
         .first()
     )
-    if not found:
+    if not found or blocked(c, found["access"], bool(found["secret"])):
         return None
     try:
         username, password = json.loads(

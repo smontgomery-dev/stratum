@@ -69,7 +69,7 @@ A second full review of the hub (every API route, tenancy, sessions, single sign
 | Moving a device to another site | Scheduled restarts, staged software updates, a queued save to startup and the console login carried over to the new site's connector and administrators | Cancelled or removed on the move |
 | Save to startup | A save queued before the setting was turned off was still sent | Refused when the poll claims it |
 | Recovery codes | Two simultaneous sign-ins could spend the same code | Spent once |
-| Console | Site-only administrators could set up a configure-mode SSH console with the monitoring login; an idle-expired session could still open a console | Console setup needs an organization administrator; an idle-expired session cannot open one |
+| Console | Configure-mode SSH consoles (an interactive shell, usually with the privilege-15 monitoring login) worked while device writes were off, and site-only administrators could set them up; an idle-expired session could still open a console | Configure mode is a device write: **Settings › Device writes › Configure-mode console**, off by default. While off, only Observe with its own read-only login opens. Console setup needs an organization administrator; an idle-expired session cannot open one |
 | Firmware images | Site-only administrators could upload or delete organization-wide images | Organization administrators only (the CVE refresh is now platform administrators only) |
 | API v1 behind Cloudflare Access | An empty `Authorization: Bearer` header skipped the Access check and then fell back to the session cookie | Refused |
 | Encryption key file | Created with the default umask, then made owner-only | Created owner-only |
@@ -78,8 +78,7 @@ A second full review of the hub (every API route, tenancy, sessions, single sign
 
 ### Open (not changed here)
 
-- **Configure-mode console and "Device writes".** The SSH console opens an interactive shell with configure access even while device writes are off, by design since 19 Dec (it works out of the box). The audit recommends tying configure mode to a Device writes switch; this needs Sam's decision.
-- **Console grants do not expire** and reuse the monitoring login unless a console login is entered.
+- **Console grants do not expire.** Remove them on the device page.
 - **Account lockout.** 50 failures for one account from any addresses block it for 15 minutes, so an attacker who knows the name can keep that account locked out.
 - **Session cookies** are not yet `__Host-` prefixed.
 - **Syslog and SNMP over UDP** can be spoofed from inside a site's management networks; firewall DHCP and DNS data can be forged that way. Use syslog over TLS where the firewall offers it.

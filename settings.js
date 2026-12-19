@@ -201,6 +201,7 @@ const writeOptions = [
   ['save_startup','Save to startup','Administrators can save a switch\'s running configuration to its startup configuration from the device page. Works for switches the server polls and switches at connector sites.'],
   ['restart','Scheduled restarts','Administrators can schedule a restart in the site\'s time zone from the device page (Schedule). Stratum checks the device clock and NTP first and does nothing if the clock is off. Cisco, Arista, Juniper and HPE Aruba CX.'],
   ['firmware','Scheduled software updates','Administrators can upload Cisco Catalyst 9000 images and schedule an update. The image is copied to the switch ahead of time; at the scheduled time the switch activates it and rolls back on its own if Stratum cannot confirm it.'],
+  ['console','Configure-mode console','Administrators of an organization can open an SSH console in configure mode from the device page, using the monitoring login or one they enter. Stratum cannot limit what is typed, so this is a device write. While it is off, the console opens only in Observe mode with a read-only login.'],
 ];
 function writesTab() {
   if (preview()) return `<section class="panel">${empty('lock','Device writes need the Stratum server','')}</section>`;
