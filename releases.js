@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.15",
+    "date": "2026-12-19",
+    "id": "9531b1ad8017",
+    "features": [],
+    "fixes": [
+      "`routing.profile(\"iosxe\", …)` capped at 17.18, so 26.x had no read profile: the worker sent no routing commands, `GET /devices/{uid}/routing` returned `supported: false` and connector results with routing tables were rejected. The gate now also matches 26.1 and 26.2, the same widening PR 14 makes to `drivers.XE_TABLES` (MAC tables, backups). Same fixed SSH exec commands; Cisco did not change the `show ip route` / neighbor table output after 17.18 that these parsers read.",
+      "The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2."
+    ]
+  },
+  {
     "version": "2026.12.19.14",
     "date": "2026-12-19",
     "id": "4b0f5c415360",

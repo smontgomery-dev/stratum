@@ -38,6 +38,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 Site clients — `claude/site-clients` adds **Network → Clients** (docs/administration.md#clients-at-a-site). Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
 
+Routing on IOS XE 26.x — `claude/routing-iosxe-26` widens the routing read profile to 26.1 and 26.2 (in step with PR 14 for MAC tables). Open: confirm on Sam's C9200 after `STRATUM_ROUTING=1` and its host key in `trust/known_hosts`.
+
 In-app console — `claude/console-in-app` claims migration **045** (`console_access`). The device page Terminal sets up SSH access (confirmed host key, monitoring or separate login) without grant files. Open: console through site connectors (the gateway only reaches switches the server polls).
 
 Self-signed switch certificates — `claude/switch-cert-pin` pins a switch's HTTPS certificate by SHA-256 fingerprint (device page **Trust this certificate**, or Test connection). Sam's Catalyst `mtx-coreswitch-01` needs it merged into `codex/one-command`, an upgrade, then one click. Design and limits: [administration.md](../administration.md#switches-with-a-self-signed-certificate) and the top CHANGELOG-AGENTS entry. Open: a browser check of both trust screens.

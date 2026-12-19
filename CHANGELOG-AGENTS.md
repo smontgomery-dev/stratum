@@ -5,6 +5,17 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access). 045 `claude/console-in-app` console access. Next free 046. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Routing tab reads Catalyst IOS XE 26.1 and 26.2
+
+- Branch `claude/routing-iosxe-26` · base `78f11ec` (`codex/one-command` after PR #13) · tip is the commit adding this entry. Sam's C9200-48P on IOS XE 26.2 showed "No collection profile for this platform or release" on Routing.
+- Fix — `routing.profile("iosxe", …)` capped at 17.18, so 26.x had no read profile: the worker sent no routing commands, `GET /devices/{uid}/routing` returned `supported: false` and connector results with routing tables were rejected. The gate now also matches 26.1 and 26.2, the same widening PR 14 makes to `drivers.XE_TABLES` (MAC tables, backups). Same fixed SSH exec commands; Cisco did not change the `show ip route` / neighbor table output after 17.18 that these parsers read.
+- Fix — The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2.
+- API and data — No new routes or fields. Connector bundles ship `routing.py`, so connector sites need the next connector release.
+- Migrations — None. Next free 046.
+- Checks — pytest test_network, test_compat_matrix, test_remote* (205 passed). New asserts in `test_network.py::test_normalization` (26.1.1, 26.2, 26.2.1 and 17.18.1 match; 17.19, 26.3, 18.1 do not). Not run: Sam's switch, PostgreSQL (no data change).
+- Next — On Sam's server routing still needs `STRATUM_ROUTING=1` in `.env` and the switch's SSH host key in `trust/known_hosts` (docs/routing.md); without them the tab says "No current routing snapshot". Widen 26.3+ only after checking its output.
+- Watch — PR 14 (`claude/port-security-macs`) changes the same line in `docs/compatibility-matrix.md` identically; whichever merges second resolves only `CHANGELOG-AGENTS.md`, `NEXT.md` and the generated `CHANGELOG.md`/`releases.js`. Routing keeps its own copy of the XE pattern in `routing.py`; keep it in step with `drivers.XE_TABLES`.
+
 ## 2026-12-19 · Claude · Clients at a site, wired and wireless, with IP and MAC
 
 - Branch `claude/site-clients` · base `fa74ce7` (`codex/one-command` after PR #10), merged with `880c093` (after PR #12) · tip is the commit adding this entry. Sam asked for a "Clients" section at a site that lists every wired and wireless client with its IP and MAC.

@@ -31,7 +31,7 @@ After an inventory poll, a supported switch gets at most 18 additional seconds f
 | Profile | Read transport and scope | Guided configuration |
 |---|---|---|
 | Nexus NX-OS 10.3(x) | NX-API HTTPS text. IPv4, IPv6, BGP, OSPF, OSPFv3, IS-IS, EIGRP, RIP and PIM | Cisco plans below |
-| Catalyst IOS XE 17.12.x | Pinned SSH exec. IPv4, IPv6, IPv4 BGP, OSPF, OSPFv3, EIGRP and PIM. IS-IS and RIP routes may be visible without peer records | Cisco plans below |
+| Catalyst IOS XE 16.12, 17.3–17.18, 26.1 and 26.2 (commands from the 17.12 guide) | Pinned SSH exec. IPv4, IPv6, IPv4 BGP, OSPF, OSPFv3, EIGRP and PIM. IS-IS and RIP routes may be visible without peer records | Cisco plans below |
 | Catalyst IOS 15.2 | Pinned SSH exec. IPv4 routes only | Manual SSH |
 | Arista EOS 4.3x | HTTPS eAPI text. IPv4, IPv6, BGP, OSPF, IS-IS and PIM | Manual SSH |
 | SONiC | Pinned SSH exec. IPv4, IPv6 and BGP where supported by the distribution and account shell | Manual SSH |

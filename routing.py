@@ -38,8 +38,9 @@ def profile(platform, release):
     version = str(release or "")
     if platform == "nxos" and re.match(r"^(?:9\.3|10\.[1-5])\(", version):
         return NX
+    # 26.1 and 26.2 follow 17.18 and keep its exec output (drivers.XE_TABLES matches too).
     if platform == "iosxe" and re.match(
-        r"^(?:16\.12|17\.(?:[3-9]|1[0-8]))(?:\.|$)", version
+        r"^(?:16\.12|17\.(?:[3-9]|1[0-8])|26\.[12])(?:\.|$)", version
     ):
         return XE
     if platform == "ios" and version.startswith("15.2"):
