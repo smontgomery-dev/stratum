@@ -373,6 +373,8 @@ async function openConsole(d,plan=[]) {
   $('terminal-plan').open=!!plan.length;
   $('terminal-commands').textContent=plan.join('\n');
   $('terminal').replaceChildren();
+  $('terminal-setup').hidden=true;
+  $('terminal-setup').replaceChildren();
   panel.classList.remove('expanded');
   button.disabled=true;
   button.textContent='Connect';
@@ -412,6 +414,8 @@ async function openConsole(d,plan=[]) {
     term.dispose();
     $('terminal').replaceChildren();
     $('terminal-commands').textContent='';
+    $('terminal-setup').hidden=true;
+    $('terminal-setup').replaceChildren();
     helper(false);
     $('terminal-help').onclick=null;
     $('terminal-step').onclick=$('terminal-size').onclick=$('terminal-copy').onclick=$('terminal-clear').onclick=button.onclick=$('terminal-close').onclick=null;
@@ -492,8 +496,48 @@ async function openConsole(d,plan=[]) {
   button.hidden=false;
   reveal([]);
   const endpoint='devices/'+encodeURIComponent(d.id);
+  // Console access set up here: confirm the switch's SSH key, then choose the login.
+  const setup=info=>{
+    const box=$('terminal-setup'),e=escapeText;
+    box.hidden=false;
+    box.innerHTML='<p>Turn on the console for this switch. Stratum reads its SSH key first, without logging in.</p>'+
+      '<button type="button" class="primary" id="console-key">Read SSH key</button>';
+    $('console-key').onclick=async()=>{
+      $('console-key').disabled=true;
+      let key;
+      try { key=await api(endpoint+'/console-setup/key',{}) }
+      catch(error) { $('console-key').disabled=false; return note(error.message) }
+      if (finished) return;
+      const monitoring=info.monitoring_login;
+      box.innerHTML=`<p>SSH key (${e(key.algorithm)})</p><code class="fingerprint">${e(key.fingerprint)}</code>
+        <p>Compare it with what your SSH client showed when you first connected (PuTTY: right-click the title bar, Event Log, "Host key fingerprint").</p>
+        <form id="console-form" class="console-form">
+          ${monitoring?'<label class="inline"><input type="radio" name="login" value="monitoring" checked> Use the monitoring login</label><label class="inline"><input type="radio" name="login" value="other"> Use another login</label>':''}
+          <div id="console-login" ${monitoring?'hidden':''}><label>SSH username <input name="username" autocomplete="off" maxlength="100"></label>
+          <label>SSH password <input name="password" type="password" autocomplete="new-password" maxlength="512"></label></div>
+          <label>Access <select name="access"><option value="configure">Configure</option><option value="observe">Observe</option></select></label>
+          <div class="actions">${info.configured?'<button type="button" id="console-remove">Turn off console</button>':''}<button class="primary">Trust this key and turn on console</button></div>
+        </form>`;
+      const form=$('console-form');
+      form.onchange=()=>{ if (monitoring) $('console-login').hidden=form.login.value!=='other' };
+      if ($('console-remove')) $('console-remove').onclick=async()=>{
+        try { await api(endpoint+'/console-setup/remove',{}); dispose(); openConsole(d,plan) }
+        catch(error) { note(error.message) }
+      };
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        const other=!monitoring||form.login.value==='other';
+        const body={fingerprint:key.fingerprint,access:form.access.value,
+          username:other?form.username.value.trim():'',password:other?form.password.value:''};
+        form.querySelector('button.primary').disabled=true;
+        try { await api(endpoint+'/console-setup',body); dispose(); openConsole(d,plan) }
+        catch(error) { note(error.message); form.querySelector('button.primary').disabled=false }
+      };
+    };
+  };
+  let result;
   try {
-    const result=await api(endpoint+'/access');
+    result=await api(endpoint+'/access');
     if (finished) return;
     access=result?.access;
   } catch(error) {
@@ -503,12 +547,20 @@ async function openConsole(d,plan=[]) {
     return;
   }
   if (!access || (plan.length && access!=='configure')) {
-    state('Monitoring only');
-    note('An administrator must grant '+(plan.length?'configuration':'SSH')+' access to this switch for your account. Monitoring credentials cannot open a console. '+
-      'On the Stratum server, run ./stratumctl console-grant '+(d.name||'SWITCH')+' to turn it on.');
+    state('Not set up');
+    if (result.setup) note(result.setup);
+    else {
+      note(plan.length && access ? 'Console access is read-only. Set it up again with Configure to use this plan.' : '');
+      setup(result);
+    }
     term.writeln('No session opened.');
     reveal([]);
     return;
+  }
+  if (result.configured) {
+    $('terminal-setup').hidden=false;
+    $('terminal-setup').innerHTML='<button type="button" class="link" id="console-change">Change SSH login or key</button>';
+    $('console-change').onclick=()=>setup(result);
   }
   const configure=access==='configure';
   const warning=configure?'Manual configuration · No automatic rollback. Verify the prompt before each command.':'Observation account · Permissions are enforced by the switch.';

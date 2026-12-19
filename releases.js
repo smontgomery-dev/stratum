@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.12",
+    "date": "2026-12-19",
+    "id": "daa008e6af4a",
+    "features": [
+      "Turn on a switch's Terminal from its device page: confirm its SSH key and use the monitoring login or another login. No server commands."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.11",
     "date": "2026-12-19",
     "id": "5dab8f7c54c7",

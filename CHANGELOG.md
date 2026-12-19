@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.12 · 2026-12-19 · `daa008e6af4a`
+
+### Features and improvements
+
+- Turn on a switch's Terminal from its device page: confirm its SSH key and use the monitoring login or another login. No server commands.
+
 ## 2026.12.19.11 · 2026-12-19 · `5dab8f7c54c7`
 
 ### Features and improvements
