@@ -1,6 +1,6 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude.
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (real switch faces).
 
 ## Where the code is
 
@@ -8,8 +8,11 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
 | `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Fresh Ubuntu uses the [README one-liner](../../README.md#install-with-one-command) with a read-only GitHub token. Keep codex/one-command available until the documented branch changes. The stratum-linux package remains available. |
-| `claude/site-clients` | see `git log -1` | Open PR into `codex/one-command`. **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
+| `claude/site-vlans` | see `git log -1` | Open PR into `codex/one-command`. **Network → VLANs**: VLANs at a site with subnets and clients. Browser-only (`vlans.js`), no API or migration. |
+| `claude/clients-hub` | see `git log -1` | Open PR into `codex/one-command`. Clients is the single client list with cable/Wi-Fi icons; Wired clients and Wireless › Clients removed. Builds on merged `claude/site-clients`: **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
+| `claude/m365-sign-in-setup` | see `git log -1` | Open PR into `codex/one-command`. Settings › Authentication is a list of sign-in methods with a guided setup (Microsoft 365 enterprise app SAML or app registration, Duo, Okta, Google, any SAML 2.0 / OpenID Connect). Settings API body is now `{connections, local}`. See the top CHANGELOG-AGENTS entry. |
 | `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
+| `claude/real-switch-faces` | see `git log -1` | Open PR into `codex/one-command`. Switch faces drawn after the real model (`switch_models.js` from the NetBox device-type library, `panels` in visuals.js); see [switch-face.md](../switch-face.md). |
 | `claude/windows-tunnel` | see `git log -1` | Windows app (MSI 0.5.0) pairs and runs through Cloudflare Tunnel with an `https://` setup code; MSI offered in tunnel mode. PR into `codex/one-command`. |
 | `claude/connector-public-hub` | see `git log -1` | Hub aliases (public name plus LAN IP), setup code per name, bare code hidden. Merged into `codex/one-command`. |
 | `claude/connector-setup-updates` | merged (PR #5) | **Merged into `codex/one-command`.** Connector setup readiness, hub heartbeat, console-added management networks (`/state/management-networks`), `stratumctl setup`, `set-networks`, `updates on` with a stored read-only token, and upgrade prompting for it. Sam's lab server needs this merged, then `upgrade` and `setup`. See the top CHANGELOG-AGENTS entry. |
@@ -36,7 +39,9 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
-Site clients — `claude/site-clients` adds **Network → Clients** (docs/administration.md#clients-at-a-site). Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
+Site VLANs — `claude/site-vlans` adds **Network → VLANs** (docs/administration.md#vlans-at-a-site): VLANs at a site with gateway subnets from routing snapshots and /24s from client IPs. Browser-only (`vlans.js`). Open: check on Sam's lab; a controller-reported client VLAN (C9800 / UniFi) would remove the "VLAN not reported" group.
+
+Site clients — **Network → Clients** (merged, PR #13) is now the only client list: `claude/clients-hub` removes the Wired clients page, the Wireless › Clients tab and `clients.js` (old `#/wired` and `#/clients` links open Clients filtered). See docs/administration.md#clients-at-a-site. Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
 
 In-app console — `claude/console-in-app` claims migration **045** (`console_access`). The device page Terminal sets up SSH access (confirmed host key, monitoring or separate login) without grant files. Connector sites: `claude/console-over-connector` (046 `console_relays`) relays the terminal through the site connector. Open: HA multi-node API relay.
 
@@ -58,7 +63,7 @@ Installer handoff — [ad473a1 passed all 14 jobs](https://github.com/smontgomer
    Both Docker labs restored the original image, schema, row and key after a failed migration health check. Still needed on staging: off-host restore, scheduled retention and a two-host upgrade. Unify console and CLI backup locations.
 7. **Platform alert route.** Cluster events 1900–1905 reach the System log and log forwarding only. Add an email/Teams route if operators need failover paging.
 8. **Audit cursor.** `/audit?before=` pages by second and can skip same-second rows; switch to an id cursor.
-9. **External validation (needs Sam's lab, never production):** Duo SAML and Entra ID on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.
+9. **External validation (needs Sam's lab, never production):** Microsoft 365 enterprise application (SAML), Duo SAML and Entra ID OpenID Connect on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.
 10. **After the lab:** gate UniFi `acl-rules` (10.0+) and `firewall/policies` (10.1+) on `UniFi.unifi_version()`; `syslog` and `issue` alert rule kinds; Helm/k8s read-only root filesystem; AI review against Sam's Ollama + Open WebUI server.
 
 ## Checks before handing off
