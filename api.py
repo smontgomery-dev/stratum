@@ -264,6 +264,11 @@ def clients_script():
     return FileResponse(ASSETS / "clients.js", media_type="application/javascript")
 
 
+@app.get("/siteclients.js", include_in_schema=False)
+def site_clients_script():
+    return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
 @app.get("/operations.js", include_in_schema=False)
 def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
@@ -343,6 +348,11 @@ def access_point_script():
 @app.get("/visuals.js", include_in_schema=False)
 def visuals():
     return FileResponse(ASSETS / "visuals.js", media_type="application/javascript")
+
+
+@app.get("/switch_models.js", include_in_schema=False)
+def switch_models():
+    return FileResponse(ASSETS / "switch_models.js", media_type="application/javascript")
 
 
 @app.get("/style.css", include_in_schema=False)
@@ -1072,8 +1082,99 @@ def route_view(uid: str, user: ScopedUser):
 def console_access(uid: str, user: ScopedUser):
     access.require_admin(user)
     with engine.connect() as c:
-        entry = gateway.grant(user, gateway.device(c, user, uid))
-        return {"access": entry["access"] if entry else None}
+        row = gateway.device(c, user, uid)
+        entry = gateway.grant(user, row, c)
+        configured = bool(
+            run(c, "SELECT 1 FROM console_access WHERE device=:i", i=uid).first()
+        )
+        return {
+            "access": entry["access"] if entry else None,
+            # Why the device page cannot set up a console for this device, or None.
+            "setup": gateway.unavailable(row),
+            "configured": configured,
+            "monitoring_login": row["platform"] != "unifi-device",
+        }
+
+
+async def console_host_key(c, user, uid):
+    row = gateway.device(c, user, uid)
+    reason = gateway.unavailable(row)
+    if reason:
+        raise HTTPException(409, reason)
+    try:
+        return row, await gateway.host_key(row["address"])
+    except (OSError, TimeoutError, gateway.asyncssh.Error):
+        raise HTTPException(
+            502, "Could not read the switch's SSH key. Check that SSH is enabled."
+        ) from None
+
+
+@app.post("/devices/{uid}/console-setup/key")
+async def console_setup_key(uid: str, user: ScopedUser):
+    """Read the device's SSH host key (no login) for the administrator to confirm."""
+    access.require_admin(user)
+    with engine.connect() as c:
+        _, key = await console_host_key(c, user, uid)
+    return {
+        "fingerprint": key.get_fingerprint("sha256"),
+        "algorithm": key.get_algorithm(),
+    }
+
+
+class ConsoleSetup(BaseModel):
+    fingerprint: str = Field(max_length=120)
+    access: Literal["observe", "configure"] = "configure"
+    # Empty: use the monitoring account for SSH as well.
+    username: str = Field(default="", max_length=100)
+    password: SecretStr = Field(default=SecretStr(""), max_length=512)
+
+
+@app.post("/devices/{uid}/console-setup")
+async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
+    """Trust the confirmed SSH host key and store the console login."""
+    access.require_admin(user)
+    with engine.connect() as c:
+        row, key = await console_host_key(c, user, uid)
+    if key.get_fingerprint("sha256") != data.fingerprint:
+        raise HTTPException(
+            409, "The switch now presents a different SSH key. Read it again."
+        )
+    username, password = data.username.strip(), data.password.get_secret_value()
+    if bool(username) != bool(password):
+        raise HTTPException(422, "Enter both the SSH username and password.")
+    if not username and row["platform"] == "unifi-device":
+        raise HTTPException(422, "Enter the device's SSH login.")
+    secret = (
+        vault().encrypt(json.dumps([username, password]).encode()).decode()
+        if username
+        else None
+    )
+    with engine.begin() as c:
+        gateway.device(c, user, uid)
+        run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
+        run(
+            c,
+            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp)
+            VALUES(:i,:k,:s,:a,:actor,:t)""",
+            i=uid,
+            k=gateway.known_hosts_line(row["address"], key),
+            s=secret,
+            a=data.access,
+            actor=user["name"],
+            t=now(),
+        )
+        audit(c, user, "console access set " + data.access, uid, row["site"])
+    return {"access": data.access}
+
+
+@app.post("/devices/{uid}/console-setup/remove")
+def console_remove(uid: str, user: ScopedUser):
+    access.require_admin(user)
+    with engine.begin() as c:
+        row = gateway.device(c, user, uid)
+        run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
+        audit(c, user, "console access removed", uid, row["site"])
+    return True
 
 
 class ConsoleAccess(BaseModel):

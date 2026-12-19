@@ -211,7 +211,7 @@ def test_scoped_terminal(client, monkeypatch, tmp_path):
     ws = "wss://test" + path
     access = f"/devices/{uid}/access"
     purpose = {"purpose": "configure"}
-    assert client.get(access).json() == {"access": None}
+    assert client.get(access).json()["access"] is None
     assert client.post(path, json=purpose).status_code == 403
     pins = tmp_path / "known_hosts"
     pins.write_text("mock")
@@ -234,7 +234,7 @@ def test_scoped_terminal(client, monkeypatch, tmp_path):
     policy.write_text(json.dumps([dict(grant, expires=db.now() - 1)]))
     assert client.post(path, json=purpose).status_code == 403
     policy.write_text(json.dumps([grant]))
-    assert client.get(access).json() == {"access": "configure"}
+    assert client.get(access).json()["access"] == "configure"
     assert client.post(path, json={"purpose": "observe"}).status_code == 403
     ticket = client.post(path, json=purpose).json()
     assert list(ticket) == ["ticket"]

@@ -111,6 +111,7 @@ def test_web(client):
             "/appearance.js",
             "/app.js",
             "/visuals.js",
+            "/switch_models.js",
             "/ap.js",
             "/vpc.js",
             "/network.js",
@@ -120,6 +121,7 @@ def test_web(client):
             "/monitor.js",
             "/discovery.js",
             "/clients.js",
+            "/siteclients.js",
             "/settings.js",
             "/signin_setup.js",
         )
@@ -195,6 +197,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./monitor.js",
         "./discovery.js",
         "./clients.js",
+        "./siteclients.js",
         "./settings.js",
         "./signin_setup.js",
         "./workflows.css",
@@ -208,6 +211,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./vendor/addon-fit.js",
         "./vendor/xterm.css",
         "./visuals.js",
+        "./switch_models.js",
         "./fabric.svg",
         "./inter.woff2",
     }
