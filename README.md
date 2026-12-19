@@ -263,6 +263,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check monitor.js
     node --check ap.js
     node --check visuals.js
+    node --check switch_models.js
     node --check demo.js
     node --check tests/browser.cjs
     node tests/switch_face.cjs

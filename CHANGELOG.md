@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.16 · 2026-12-19 · `d42451b48668`
+
+### Features and improvements
+
+- Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it.
+
+### Bug fixes
+
+- The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead.
+
 ## 2026.12.19.15 · 2026-12-19 · `cc65c89e7484`
 
 ### Features and improvements

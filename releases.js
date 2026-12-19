@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.16",
+    "date": "2026-12-19",
+    "id": "d42451b48668",
+    "features": [
+      "Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it."
+    ],
+    "fixes": [
+      "The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead."
+    ]
+  },
+  {
     "version": "2026.12.19.15",
     "date": "2026-12-19",
     "id": "cc65c89e7484",
