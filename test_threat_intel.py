@@ -335,3 +335,126 @@ def test_saved_nvd_key(client, monkeypatch):
     assert client.get("/cves").json()["state"]["api_key"] is True
     assert client.post("/cves/settings", json={"auto": False, "nvd_key": ""}).is_success
     assert client.get("/cves").json()["state"]["api_key"] is False
+
+
+def test_firewall_releases():
+    cases = {
+        ("fortigate", "v7.4.3,build2573,240201 (GA.F)"): [
+            "cpe:2.3:o:fortinet:fortios:7.4.3:*:*:*:*:*:*:*"
+        ],
+        ("panos", "11.1.2-h3"): [
+            "cpe:2.3:o:paloaltonetworks:pan-os:11.1.2:h3:*:*:*:*:*:*"
+        ],
+        ("panos", "10.2.9"): ["cpe:2.3:o:paloaltonetworks:pan-os:10.2.9:*:*:*:*:*:*:*"],
+        ("asa", "9.18(4)22"): [
+            "cpe:2.3:a:cisco:adaptive_security_appliance_software:9.18.4.22:*:*:*:*:*:*:*"
+        ],
+        ("asa", "9.20(2)"): [
+            "cpe:2.3:a:cisco:adaptive_security_appliance_software:9.20.2:*:*:*:*:*:*:*"
+        ],
+        ("ftd", "7.4.1.1"): [
+            "cpe:2.3:a:cisco:firepower_threat_defense:7.4.1.1:*:*:*:*:*:*:*"
+        ],
+        ("watchguard", "12.10.3.B694706"): [
+            "cpe:2.3:o:watchguard:fireware:12.10.3:*:*:*:*:*:*:*"
+        ],
+    }
+    for (platform, release), expected in cases.items():
+        assert threat_intel.cpe_names(platform, release) == (expected, ""), platform
+    names, reason = threat_intel.cpe_names("meraki-mx", "MX 18.211.2")
+    assert names == [] and "Meraki" in reason
+    assert threat_intel.psirt_version("ios", "15.2(7)E8") == "15.2(7)E8"
+    assert threat_intel.psirt_version("asa", "9.18(4)22") == "9.18.4.22"
+    assert threat_intel.psirt_version("eos", "4.30.2F") is None
+
+
+def psirt(calls):
+    nvd = feeds(calls)
+
+    def handler(request):
+        if request.url.host == "id.cisco.com":
+            calls.append(request)
+            assert b"client_secret=psirt-secret" in request.content
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        if request.url.host == "apix.cisco.com":
+            calls.append(request)
+            assert request.headers["Authorization"] == "Bearer tok"
+            assert request.url.path == "/security/advisories/v2/OSType/iosxe"
+            if request.url.params["version"] != "17.9.4a":
+                return httpx.Response(404, json={"errorCode": "NO_DATA_FOUND"})
+            return httpx.Response(
+                200,
+                json={
+                    "advisories": [
+                        {
+                            "advisoryId": "cisco-sa-webui-1",
+                            "advisoryTitle": "Cisco IOS XE Web UI Privilege Escalation",
+                            "cves": ["CVE-2025-0001", "not-a-cve"],
+                            "sir": "Critical",
+                            "cvssBaseScore": "10.0",
+                            "firstFixed": ["17.9.4b"],
+                            "publicationUrl": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-webui-1",
+                            "firstPublished": "2025-01-02T00:00:00",
+                        },
+                        {
+                            "advisoryId": "cisco-sa-new-2",
+                            "advisoryTitle": "Cisco IOS XE DHCP Denial of Service",
+                            "cves": ["CVE-2026-0042"],
+                            "sir": "High",
+                            "cvssBaseScore": "8.6",
+                            "firstFixed": ["17.9.6"],
+                            "publicationUrl": "javascript:alert(1)",
+                            "firstPublished": "2026-12-01T00:00:00",
+                        },
+                    ]
+                },
+            )
+        return nvd.handle_request(request)
+
+    return httpx.MockTransport(handler)
+
+
+def test_cisco_psirt_advisories(client, monkeypatch):
+    login(client)
+    uid = enroll(client)
+    set_release(client, uid, "17.09.04a")
+    monkeypatch.delenv("STRATUM_CISCO_PSIRT_ID", raising=False)
+    assert (
+        client.post(
+            "/cves/settings", json={"auto": True, "psirt_id": "abc", "psirt_secret": ""}
+        ).status_code
+        == 422
+    )
+    assert client.post(
+        "/cves/settings",
+        json={"auto": True, "psirt_id": "client-1", "psirt_secret": "psirt-secret"},
+    ).is_success
+    import db
+
+    with db.engine.connect() as c:
+        stored = db.run(
+            c, "SELECT body FROM threat_intel WHERE name='_psirt_key'"
+        ).scalar()
+    assert "psirt-secret" not in stored
+    calls = []
+    result = threat_intel.run_due(psirt(calls), lambda s: None)
+    assert result["psirt"] == 1 and not result["errors"]
+    # Only the OS type and release went to Cisco.
+    sent = [str(r.url) for r in calls if r.url.host == "apix.cisco.com"]
+    assert sent and all("192.0.2" not in u and "lab" not in u for u in sent)
+    data = client.get("/cves").json()
+    by_id = {f["id"]: f for f in data["findings"]}
+    merged = by_id["CVE-2025-0001"]
+    assert merged["advisory"]["id"] == "cisco-sa-webui-1"
+    assert merged["vendor_fixed"] == ["17.9.4b"] and merged["fixed"] == ["17.9.5"]
+    assert merged["refs"][0]["url"].endswith("cisco-sa-webui-1")
+    # A CVE only Cisco lists yet still shows up, without the unsafe link.
+    only = by_id["CVE-2026-0042"]
+    assert only["score"] == 8.6 and only["refs"] == [] and only["priority"] == 2
+    assert "17.9.6" in data["plans"][0]["fixed"]
+    assert data["state"]["psirt"] is True and data["state"]["sources"]["psirt"]
+    assert "psirt-secret" not in json.dumps(data)
+    assert client.post(
+        "/cves/settings", json={"auto": True, "psirt_id": "", "psirt_secret": ""}
+    ).is_success
+    assert client.get("/cves").json()["state"]["psirt"] is False

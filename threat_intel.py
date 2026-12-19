@@ -1,4 +1,4 @@
-"""CVE exposure: the releases switches run, matched against public threat intelligence.
+"""CVE exposure: the releases switches and firewalls run, matched against public threat intelligence.
 
 Sources (all public, read-only, no device access):
 - NVD CVE API 2.0 (NIST). One query per CPE name built from a platform and its running
@@ -45,6 +45,8 @@ log = logging.getLogger(__name__)
 NVD_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://api.first.org/data/v1/epss"
+PSIRT_TOKEN_URL = "https://id.cisco.com/oauth2/default/v1/token"
+PSIRT_URL = "https://apix.cisco.com/security/advisories/v2"
 SOFTWARE_CHECKER = "https://sec.cloudapps.cisco.com/security/center/softwarechecker.x"
 
 # NVD CPE vendor:product per Stratum platform. Aruba moved from arubanetworks to hpe in
@@ -61,7 +63,40 @@ PRODUCTS = {
     "aoscx": (("hpe", "arubaos-cx"), ("arubanetworks", "arubaos-cx")),
     "aoss": (("hpe", "arubaos-switch"), ("arubanetworks", "arubaos-switch")),
     "aos8": (("hpe", "arubaos"), ("arubanetworks", "arubaos")),
+    # Firewalls. The keys follow platforms.py ("fortigate" today; the others are the
+    # keys agreed for the firewall drivers being added).
+    "fortigate": (("fortinet", "fortios"),),
+    "fortios": (("fortinet", "fortios"),),
+    "panos": (("paloaltonetworks", "pan-os"),),
+    "asa": (("cisco", "adaptive_security_appliance_software"),),
+    "ftd": (("cisco", "firepower_threat_defense"),),
+    "watchguard": (("watchguard", "fireware"),),
 }
+# NVD files a few products as applications (a) rather than operating systems (o).
+CPE_PART = {
+    "adaptive_security_appliance_software": "a",
+    "firepower_threat_defense": "a",
+}
+# Platforms NVD cannot match by release, with the reason shown on the device.
+UNMATCHED = {
+    "meraki": "Meraki dashboard: check each Meraki device",
+    "meraki-mx": "Cisco does not publish Meraki MX firmware in NVD. Check Meraki security advisories in the dashboard",
+    "meraki-ms": "Cisco does not publish Meraki MS firmware in NVD. Check Meraki security advisories in the dashboard",
+}
+
+# Cisco PSIRT openVuln OS types, by platform. Optional: needs a free API client from
+# Cisco (STRATUM_CISCO_PSIRT_ID/SECRET or saved in the CVEs page). Adds Cisco's own
+# first-fixed releases and advisories NVD has not analysed yet.
+PSIRT_OS = {
+    "iosxe": "iosxe",
+    "c9800": "iosxe",
+    "ios": "ios",
+    "nxos": "nxos",
+    "asa": "asa",
+    "ftd": "ftd",
+}
+PSIRT_KEY = "_psirt_key"
+_CVE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 
 # Vendor pages that list fixed releases, shown in plans when NVD has no fixed version.
 VENDOR_FIXES = {
@@ -75,6 +110,15 @@ VENDOR_FIXES = {
         "https://www.arista.com/en/support/advisories-notices/security-advisory",
     ),
     "dell": ("Dell security advisories", "https://www.dell.com/support/security/"),
+    "fortinet": ("Fortinet PSIRT advisories", "https://www.fortiguard.com/psirt"),
+    "paloaltonetworks": (
+        "Palo Alto Networks security advisories",
+        "https://security.paloaltonetworks.com/",
+    ),
+    "watchguard": (
+        "WatchGuard security advisories",
+        "https://www.watchguard.com/wgrd-psirt/advisories",
+    ),
     "hpe": (
         "HPE Aruba Networking security advisories",
         "https://networkingsupport.hpe.com/security-advisories",
@@ -118,9 +162,37 @@ def cpe_version(platform, release):
     raw = str(release or "").strip()
     if not raw:
         return None, "No release reported yet"
+    if platform in UNMATCHED:
+        return None, UNMATCHED[platform]
     if platform not in PRODUCTS:
         return None, "Not covered by NVD release matching"
     text = raw.lower()
+    if platform in ("fortigate", "fortios"):
+        # SNMP reports "v7.4.3,build2573,240201 (GA.F)".
+        m = re.search(r"(?<![\d.])v?(\d+\.\d+\.\d+)(?![\d.])", text)
+        if not m:
+            return None, "Needs the full FortiOS release, for example 7.4.3"
+        return m[1], ""
+    if platform == "panos":
+        # 11.1.2-h3: NVD keeps the hotfix in the update field.
+        m = re.match(r"^(?:pan-os\s*)?(\d+\.\d+\.\d+)(?:-(h\d+))?", text)
+        if not m:
+            return None, "Needs the full PAN-OS release, for example 11.1.2-h3"
+        return m[1], m[2] or ""
+    if platform == "asa":
+        # 9.18(4)22 is 9.18.4.22 in NVD.
+        m = re.match(r"^(\d+)\.(\d+)\((\d+)\)(\d+)?", text)
+        if m:
+            return ".".join(x for x in m.groups() if x), ""
+        m = re.match(r"^(\d+\.\d+\.\d+(?:\.\d+)?)", text)
+        if not m:
+            return None, "Needs the full ASA release, for example 9.18(4)22"
+        return m[1], ""
+    if platform in ("ftd", "watchguard"):
+        m = re.search(r"(\d+\.\d+\.\d+(?:\.\d+)?)", text)
+        if not m:
+            return None, "Needs the full release, for example 7.4.1"
+        return m[1], ""
     if platform in ("iosxe", "c9800"):
         m = re.match(r"^(\d+)\.(\d+)\.(\d+)([a-z]*)", text)
         if not m:
@@ -157,7 +229,7 @@ def cpe_names(platform, release):
         return [], update
     part = _escape(update) if update else "*"
     return [
-        f"cpe:2.3:o:{vendor}:{product}:{_escape(version)}:{part}:*:*:*:*:*:*"
+        f"cpe:2.3:{CPE_PART.get(product, 'o')}:{vendor}:{product}:{_escape(version)}:{part}:*:*:*:*:*:*"
         for vendor, product in PRODUCTS[platform]
     ], ""
 
@@ -348,6 +420,87 @@ def fetch_epss(client, ids):
     return out
 
 
+def psirt_credentials():
+    """(client id, secret) for Cisco openVuln, from the environment or saved encrypted."""
+    if os.getenv("STRATUM_CISCO_PSIRT_ID") and os.getenv("STRATUM_CISCO_PSIRT_SECRET"):
+        return os.environ["STRATUM_CISCO_PSIRT_ID"], os.environ[
+            "STRATUM_CISCO_PSIRT_SECRET"
+        ]
+    with db.engine.connect() as c:
+        row = run(c, "SELECT body FROM threat_intel WHERE name=:n", n=PSIRT_KEY).first()
+    if not row:
+        return None
+    try:
+        body = json.loads(row.body)
+        pair = json.loads(db.vault().decrypt(body["secret"].encode()).decode())
+        return pair["id"], pair["secret"]
+    except (InvalidToken, KeyError, ValueError, TypeError):
+        return None
+
+
+def psirt_version(platform, release):
+    """The release as openVuln expects it, or None."""
+    if platform not in PSIRT_OS:
+        return None
+    version, _ = cpe_version(platform, release)
+    if not version:
+        return None
+    return version.upper() if platform == "ios" else version
+
+
+def fetch_psirt_token(client, cid, secret):
+    response = client.post(
+        os.getenv("STRATUM_PSIRT_TOKEN_URL", PSIRT_TOKEN_URL),
+        data={
+            "grant_type": "client_credentials",
+            "client_id": cid,
+            "client_secret": secret,
+        },
+    )
+    response.raise_for_status()
+    token = response.json().get("access_token")
+    if not token:
+        raise ValueError("No access token")
+    return token
+
+
+def fetch_psirt(client, token, ostype, version):
+    """Cisco advisories that list this release as affected, compacted."""
+    response = client.get(
+        f"{os.getenv('STRATUM_PSIRT_URL', PSIRT_URL)}/OSType/{ostype}",
+        params={"version": version},
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    )
+    if response.status_code == 404:
+        return []  # openVuln answers 404 NO_DATA_FOUND when nothing affects a release.
+    response.raise_for_status()
+    out = []
+    for a in response.json().get("advisories") or []:
+        if not isinstance(a, dict):
+            continue
+        cves = [c for c in a.get("cves") or [] if isinstance(c, str) and _CVE.match(c)]
+        if not cves:
+            continue
+        try:
+            score = float(a.get("cvssBaseScore"))
+        except (TypeError, ValueError):
+            score = None
+        url = str(a.get("publicationUrl") or "")
+        out.append(
+            {
+                "advisory": str(a.get("advisoryId") or "")[:80],
+                "title": str(a.get("advisoryTitle") or "")[:SUMMARY],
+                "cves": cves[:40],
+                "sir": str(a.get("sir") or "")[:20],
+                "score": score,
+                "fixed": [str(v)[:40] for v in a.get("firstFixed") or [] if v][:12],
+                "url": url[:400] if url.startswith("https://") else "",
+                "published": str(a.get("firstPublished") or "")[:10],
+            }
+        )
+    return out
+
+
 def _get(c, name):
     row = run(c, "SELECT body,fetched FROM threat_intel WHERE name=:n", n=name).first()
     return (json.loads(row.body), row.fetched) if row else (None, 0)
@@ -448,12 +601,51 @@ def refresh(transport=None, sleep=time.sleep):
             matched.update(r["id"] for r in records)
             with db.engine.begin() as c:
                 _put(c, "nvd:" + cpe, {"records": records})
+        psirt = 0
+        creds = psirt_credentials()
+        if creds:
+            wanted = []
+            for platform, release in pairs:
+                v = psirt_version(platform, release)
+                if v and (PSIRT_OS[platform], v) not in wanted:
+                    wanted.append((PSIRT_OS[platform], v))
+            try:
+                token = fetch_psirt_token(client, *creds) if wanted else None
+            except (httpx.HTTPError, ValueError) as exc:
+                token = None
+                errors.append(
+                    _error(
+                        "Cisco PSIRT",
+                        os.getenv("STRATUM_PSIRT_TOKEN_URL", PSIRT_TOKEN_URL),
+                        exc,
+                    )
+                )
+            for i, (ostype, v) in enumerate(wanted[:MAX_QUERIES] if token else []):
+                if i:
+                    sleep(0.5)
+                try:
+                    advisories = fetch_psirt(client, token, ostype, v)
+                except (httpx.HTTPError, ValueError) as exc:
+                    errors.append(
+                        _error(
+                            "Cisco PSIRT",
+                            os.getenv("STRATUM_PSIRT_URL", PSIRT_URL),
+                            exc,
+                        )
+                    )
+                    continue
+                psirt += 1
+                with db.engine.begin() as c:
+                    _put(c, f"psirt:{ostype}:{v}", {"advisories": advisories})
         with db.engine.connect() as c:
             for name, _ in run(
-                c, "SELECT name,fetched FROM threat_intel WHERE name LIKE 'nvd:%'"
+                c,
+                "SELECT name,fetched FROM threat_intel WHERE name LIKE 'nvd:%' OR name LIKE 'psirt:%'",
             ):
                 body, _ = _get(c, name)
                 matched.update(r["id"] for r in body.get("records", []))
+                for a in body.get("advisories", []):
+                    matched.update(a["cves"])
         sources = {}
         if matched:
             try:
@@ -488,6 +680,7 @@ def refresh(transport=None, sleep=time.sleep):
             queries=len(queries),
             failed=failed,
             matched=len(matched),
+            psirt=psirt if creds else None,
             errors=errors[:5],
             **sources,
         )
@@ -536,10 +729,18 @@ class Settings(BaseModel):
     nvd_key: str | None = Field(
         default=None, max_length=100, pattern=r"^[A-Za-z0-9-]*$"
     )
+    # Cisco openVuln client: both set to save, both "" to remove, None keeps.
+    psirt_id: str | None = Field(
+        default=None, max_length=100, pattern=r"^[A-Za-z0-9_.-]*$"
+    )
+    psirt_secret: str | None = Field(
+        default=None, max_length=200, pattern=r"^[A-Za-z0-9_.~+/=-]*$"
+    )
 
 
 def request_refresh(user):
-    require_admin(user)
+    # The data is shared by every organization, so only platform administrators refresh it.
+    require_admin(user, platform=True)
     if not enabled():
         raise HTTPException(
             409,
@@ -567,6 +768,21 @@ def save_settings(user, x: Settings):
                 _put(c, KEY, {"secret": secret})
             audit(
                 c, user, "NVD API key " + ("saved" if x.nvd_key else "removed"), "CVEs"
+            )
+        if x.psirt_id is not None or x.psirt_secret is not None:
+            if bool(x.psirt_id) != bool(x.psirt_secret):
+                raise HTTPException(422, "Enter both the Cisco client ID and secret")
+            run(c, "DELETE FROM threat_intel WHERE name=:n", n=PSIRT_KEY)
+            if x.psirt_id:
+                pair = json.dumps({"id": x.psirt_id, "secret": x.psirt_secret})
+                _put(
+                    c, PSIRT_KEY, {"secret": db.vault().encrypt(pair.encode()).decode()}
+                )
+            audit(
+                c,
+                user,
+                "Cisco PSIRT client " + ("saved" if x.psirt_id else "removed"),
+                "CVEs",
             )
     return {"auto": x.auto}
 
@@ -660,6 +876,10 @@ def _load(c):
     ):
         body = json.loads(row.body)
         cache[row.name[4:]] = (body.get("records", []), row.fetched)
+    for row in run(
+        c, "SELECT name,body,fetched FROM threat_intel WHERE name LIKE 'psirt:%'"
+    ):
+        cache[row.name] = (json.loads(row.body).get("advisories", []), row.fetched)
     kev, kev_at = _get(c, KEV)
     epss, epss_at = _get(c, EPSS)
     seen, _ = _get(c, SEEN)
@@ -679,12 +899,41 @@ def _scan(cache, platform, release):
     names, reason = cpe_names(platform, release)
     if not names:
         return reason, {}
-    if not all(n in cache for n in names):
+    v = psirt_version(platform, release)
+    advisories = cache.get(f"psirt:{PSIRT_OS[platform]}:{v}") if v else None
+    if not all(n in cache for n in names) and advisories is None:
         return "pending", {}
     out = {}
     for n in names:
-        for r in cache[n][0]:
+        for r in (cache.get(n) or ((),))[0]:
             out.setdefault(r["id"], r)
+    for a in (advisories or ((),))[0]:
+        for cid in a["cves"]:
+            r = dict(
+                out.get(cid)
+                or {
+                    "id": cid,
+                    "published": a["published"],
+                    "summary": a["title"],
+                    "score": a["score"],
+                    "severity": a["sir"].upper() or None,
+                    "cvss": None,
+                    "vector": None,
+                    "cwe": None,
+                    "refs": [],
+                    "fixed": [],
+                    "through": [],
+                    "vendor": "cisco",
+                }
+            )
+            r["advisory"] = {"id": a["advisory"], "url": a["url"], "sir": a["sir"]}
+            r["vendor_fixed"] = sorted(set(r.get("vendor_fixed", [])) | set(a["fixed"]))
+            if a["url"] and a["url"] not in [x["url"] for x in r["refs"]]:
+                r["refs"] = [
+                    {"url": a["url"], "tags": ["Vendor Advisory"]},
+                    *r["refs"],
+                ][:4]
+            out[cid] = r
     return "scanned", out
 
 
@@ -718,7 +967,12 @@ def report(user, site=""):
             site=site,
             **scope(user),
         ).all()
-    nvd_at = max((v[1] for v in cache.values()), default=0)
+    nvd_at = max(
+        (v[1] for k, v in cache.items() if not k.startswith("psirt:")), default=0
+    )
+    psirt_at = max(
+        (v[1] for k, v in cache.items() if k.startswith("psirt:")), default=0
+    )
     findings: dict[str, dict] = {}
     devices = []
     groups: dict[tuple, dict] = {}
@@ -767,6 +1021,8 @@ def report(user, site=""):
                             "fixed",
                             "through",
                             "vendor",
+                            "advisory",
+                            "vendor_fixed",
                         )
                     },
                     "kev": k,
@@ -828,7 +1084,10 @@ def report(user, site=""):
                 "kev": kev_at or None,
                 "kev_version": kev_version,
                 "epss": epss_at or None,
+                "psirt": psirt_at or None,
             },
+            "psirt": bool(psirt_credentials()),
+            "psirt_env": bool(os.getenv("STRATUM_CISCO_PSIRT_ID")),
         },
         "policy": [
             {"rank": k, "label": v[0], "name": v[1], "days": v[2]}
@@ -850,7 +1109,9 @@ def _plan(group, findings, targets, cache, today):
     rank = min((f["priority"] for f in mine), default=4)
     deadline = min((f["deadline"] for f in mine if f["priority"] == rank), default=None)
     vendor = PRODUCTS.get(platform, (("", ""),))[0][0]
-    fixed = sorted({v for f in mine for v in f["fixed"]})
+    fixed = sorted(
+        {v for f in mine for v in f["fixed"] + (f.get("vendor_fixed") or [])}
+    )
     target = targets.get(platform)
     target_info = None
     if target:
@@ -913,7 +1174,7 @@ def _plan(group, findings, targets, cache, today):
             )
     elif target_info and target_info["same"]:
         release_step = (
-            f"These switches already run the organization target {target}, which is itself affected. "
+            f"These devices already run the organization target {target}, which is itself affected. "
             "Pick a newer fixed release and update the target in Firmware."
         )
     elif target_info and target_info["state"] == "pending":
@@ -921,7 +1182,11 @@ def _plan(group, findings, targets, cache, today):
     else:
         release_step = "Set an organization firmware target for this platform in Firmware, choosing a release the advisories list as fixed."
         if fixed:
-            release_step += " NVD lists fixes from: " + ", ".join(fixed[:6]) + "."
+            release_step += (
+                " NVD and vendor advisories list fixes from: "
+                + ", ".join(fixed[:6])
+                + "."
+            )
     steps = [
         {
             "title": "Confirm exposure",
@@ -953,7 +1218,7 @@ def _plan(group, findings, targets, cache, today):
         {
             "title": "Roll out in waves",
             "text": (
-                f"Then {len(rest)} more switch(es) in {len(waves)} wave(s). Keep redundant pairs (vPC, stacks, MLAG) in different waves."
+                f"Then {len(rest)} more device(s) in {len(waves)} wave(s). Keep redundant pairs (vPC, stacks, MLAG) in different waves."
                 if rest
                 else "Only one switch runs this release."
             ),
@@ -1026,7 +1291,7 @@ def _next_steps(findings, devices, plans, s, on):
         out.append(
             {
                 "tone": "error",
-                "text": f"{len(kev)} known-exploited CVE(s) affect {len(hit)} switch(es). Mitigate today and patch first, by the CISA due date where one is set.",
+                "text": f"{len(kev)} known-exploited CVE(s) affect {len(hit)} device(s). Mitigate today and patch first, by the CISA due date where one is set.",
             }
         )
     overdue = [f for f in findings if f["overdue"]]
@@ -1043,7 +1308,7 @@ def _next_steps(findings, devices, plans, s, on):
             out.append(
                 {
                     "tone": "partial",
-                    "text": f"Set a firmware target for {_label(p['platform'])} so {len(p['devices'])} switch(es) on {p['version']} have a release to move to.",
+                    "text": f"Set a firmware target for {_label(p['platform'])} so {len(p['devices'])} device(s) on {p['version']} have a release to move to.",
                     "page": "firmware",
                 }
             )
@@ -1060,7 +1325,7 @@ def _next_steps(findings, devices, plans, s, on):
         out.append(
             {
                 "tone": "partial",
-                "text": f"{len(pending)} switch(es) run a release not yet checked. It is included in the next refresh.",
+                "text": f"{len(pending)} device(s) run a release not yet checked. It is included in the next refresh.",
                 "action": "refresh",
             }
         )
@@ -1069,7 +1334,7 @@ def _next_steps(findings, devices, plans, s, on):
         out.append(
             {
                 "tone": "stale",
-                "text": f"{len(vague)} switch(es) cannot be matched automatically (see Devices). Check them with the vendor's advisories.",
+                "text": f"{len(vague)} device(s) cannot be matched automatically (see Devices). Check them with the vendor's advisories.",
             }
         )
     if not api_key() and len({(d["platform"], d["version"]) for d in devices}) > 5:

@@ -69,6 +69,7 @@ import suspicious
 import syslog_intake
 import talkers
 import tenancy as access
+import threat_feeds
 import threat_intel
 import unifi_actions
 import updates
@@ -1936,6 +1937,22 @@ def ai_review_read(uid: str, user: ScopedUser):
 def suspicious_clients(user: ScopedUser, site: str = ""):
     """Access ports and wired clients that behave oddly (Security › Suspicious clients)."""
     return suspicious.evaluate(user, site)
+
+
+@app.get("/suspicious/feeds")
+def suspicious_feeds(user: ScopedUser):
+    """Open threat feeds matched against firewall traffic (threat_feeds.py)."""
+    return threat_feeds.status(user)
+
+
+@app.post("/suspicious/feeds/refresh", status_code=202)
+def suspicious_feeds_refresh(user: ScopedUser):
+    return threat_feeds.request_refresh(user)
+
+
+@app.post("/suspicious/feeds/settings")
+def suspicious_feeds_settings(data: threat_feeds.Settings, user: ScopedUser):
+    return threat_feeds.save_settings(user, data)
 
 
 @app.post("/suspicious/expected")
