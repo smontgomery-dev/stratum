@@ -179,6 +179,17 @@ def save_setting(user, data):
 
 def claim(c, uid):
     """True when a queued save rides on this poll. Marks it as sent."""
+    if not enabled(c):
+        # Turned off after it was queued: never send it.
+        run(
+            c,
+            """UPDATE config_saves SET state='failed',finished=:t,
+            reason='Save to startup was turned off before it was sent.'
+            WHERE device=:i AND state='queued'""",
+            i=uid,
+            t=now(),
+        )
+        return False
     return bool(
         run(
             c,

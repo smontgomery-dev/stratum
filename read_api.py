@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 import db
 import events
 import platforms
+import security
 from db import now, run
 from tenancy import log
 
@@ -409,6 +410,11 @@ def check_url(value: str) -> str:
         raise HTTPException(
             422, "Enter a full http:// or https:// address without a user name"
         )
+    if security.internal_target(url.host):
+        raise HTTPException(
+            422,
+            "Webhooks cannot go to loopback, link-local or metadata addresses",
+        )
     return str(url)
 
 
@@ -624,6 +630,11 @@ async def dispatch(transport=None):
             "x-stratum-signature": sign(secret, stamp, body),
         }
         # Never log the URL: it can carry a token in its path or query.
+        if transport is None and await asyncio.to_thread(
+            security.internal_target, httpx.URL(hook["url"]).host
+        ):
+            problem = "Address refused"
+            raise ValueError(problem)
         async with transport or httpx.AsyncHTTPTransport(trust_env=False) as sender:
             request = httpx.Request("POST", hook["url"], content=body, headers=headers)
             async with asyncio.timeout(10):

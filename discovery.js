@@ -228,7 +228,7 @@ const discovery = (() => {
     const body = scans.error ? `<p class="view-note">${esc(scans.error)}</p>` : !scans.list ? '<p class="view-note">Loading scans…</p>' :
       !list.length ? empty('search','No scans yet','Start a scan to find switches on a connector site’s management networks.') :
       list.slice(0,3).map(s=>{
-        const [tone,text] = scanStates[s.state] || ['unknown',s.state];
+        const [tone,text] = scanStates[s.state] || ['unknown',esc(s.state)];
         const rows = s.found.map(f=>[
           adoptable(f) && canScan() ? `<input type="checkbox" data-pick="${esc(s.id)}|${esc(f.address)}" ${scans.picked.has(s.id+'|'+f.address)?'checked':''} aria-label="Adopt ${esc(f.address)}">` : '',
           `<span class="mono">${esc(f.address)}</span>`,esc(f.hostname || null),esc(platforms[f.platform] || null),esc(f.model || null),esc(f.serial || null),esc(f.release || null),scanResult(f)]);

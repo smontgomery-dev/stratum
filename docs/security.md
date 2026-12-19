@@ -53,3 +53,47 @@ This page records the December 2026 review done before publishing Stratum on the
 | Data at rest | Fernet (AES-128-CBC + HMAC-SHA256) with the installation key |
 
 Static checks: Bandit reports no injection, shell or deserialization issues (its SQL warnings are constant table names). Browser output escaping now covers quotes too, and the CSP blocks inline scripts as a second layer.
+
+## December 19, 2026 audit
+
+A second full review of the hub (every API route, tenancy, sessions, single sign-on, the browser console and the features added on 18 and 19 December) and a read-only review of the site connector. No critical issue and no way across organizations was found: every route checks the session or token, and every query filters by organization and site. Protocols and dependencies are listed in [protocols.md](protocols.md).
+
+### Fixed in the hub
+
+| Area | Before | Now |
+|---|---|---|
+| Microsoft 365 sign-in | Client secret only; ID token checked for signature, issuer, audience, expiry, nonce; tenant checked only when entered as a GUID | Certificate credential (Stratum keeps an RSA 3072 key, signs a PS256 client assertion per sign-in, rotation without downtime, 30-day expiry warning). Also checks `iat`, `azp` with several audiences, JWT type and no critical headers, keys of 2048 bits or more, the tenant also when entered as a domain; unknown key ids re-read Microsoft's keys at most once a minute |
+| AI connection set by organization admins | Plain http allowed to any "private" address, which included loopback (the hub itself) and 169.254.169.254 (cloud metadata); Test reported status and model names, so it could map the hub's network | Loopback, link-local, metadata, multicast, reserved and 100.64/10 refused when saving and again before each use |
+| Status webhooks | Any address, including loopback and metadata | Same refusal when saving and before each delivery |
+| Firewall summary and leases | Monitor-only accounts and viewers saw client MACs, addresses, DNS queries and DHCP leases | Monitor-only accounts get totals without client details (as every other client view); viewers see masked MACs; the leases route requires client access |
+| Moving a device to another site | Scheduled restarts, staged software updates, a queued save to startup and the console login carried over to the new site's connector and administrators | Cancelled or removed on the move |
+| Save to startup | A save queued before the setting was turned off was still sent | Refused when the poll claims it |
+| Recovery codes | Two simultaneous sign-ins could spend the same code | Spent once |
+| Console | Site-only administrators could set up a configure-mode SSH console with the monitoring login; an idle-expired session could still open a console | Console setup needs an organization administrator; an idle-expired session cannot open one |
+| Firmware images | Site-only administrators could upload or delete organization-wide images | Organization administrators only (the CVE refresh is now platform administrators only) |
+| API v1 behind Cloudflare Access | An empty `Authorization: Bearer` header skipped the Access check and then fell back to the session cookie | Refused |
+| Encryption key file | Created with the default umask, then made owner-only | Created owner-only |
+| Firewall syslog parser | A hostile line full of `SRC=` made one pattern quadratic | Such lines are skipped |
+| Discovery page | An unknown scan state was shown without escaping (server value, not exploitable) | Escaped |
+
+### Open (not changed here)
+
+- **Configure-mode console and "Device writes".** The SSH console opens an interactive shell with configure access even while device writes are off, by design since 19 Dec (it works out of the box). The audit recommends tying configure mode to a Device writes switch; this needs Sam's decision.
+- **Console grants do not expire** and reuse the monitoring login unless a console login is entered.
+- **Account lockout.** 50 failures for one account from any addresses block it for 15 minutes, so an attacker who knows the name can keep that account locked out.
+- **Session cookies** are not yet `__Host-` prefixed.
+- **Syslog and SNMP over UDP** can be spoofed from inside a site's management networks; firewall DHCP and DNS data can be forged that way. Use syslog over TLS where the firewall offers it.
+- **Webhook and AI checks resolve names twice** (when checked and when connecting), so a DNS-rebinding name can still slip through; the central Local AI server pins the address and is not affected.
+
+### Site connector findings (handed to the connector work)
+
+Reviewed without changes, because the connector is being reworked separately:
+
+1. *High, tunnel mode:* the rebuild path downloads and runs `install.sh` / `install.ps1` as root/administrator over plain public TLS (Cloudflare or a TLS-inspecting proxy could replace it). Sign the install files with the release key or fetch them over the secure channel.
+2. *Medium-high, direct mode:* pairing accepts any certificate from the hub's CA as the hub (no server-auth usage or hostname check), so another site's connector certificate could pose as the hub.
+3. *Medium:* the hub can widen a site's management networks without a site-side ceiling.
+4. *Medium, tunnel mode:* the pairing code is sent in a download header that Cloudflare can read.
+5. *Medium:* a stolen current connector key can rotate itself a new certificate at any time and lock out the real site; renewals should wait for rotation to be due.
+6. *Medium:* SNMPv3 traps with random engine IDs force a 1 MiB key derivation each before authentication (CPU exhaustion).
+7. *Medium:* releases trust the first signing key seen and have no rollback counter; the signing key lives with the internet-facing API in tunnel mode.
+8. *Lower:* pre-authentication message size and handshake limits, Windows install folder permissions and firewall profile, uninstall leaving keys, keys written before `chmod`, uncaught `LimitOverrunError` on long TCP syslog frames, images not pinned by digest.

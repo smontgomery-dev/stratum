@@ -145,6 +145,42 @@ def trusted(address) -> bool:
     return any(address in _addresses(name) for name in names)
 
 
+def _addresses(host):
+    host = (host or "").strip("[]")
+    try:
+        return [ipaddress.ip_address(host)]
+    except ValueError:
+        pass
+    try:
+        return [
+            ipaddress.ip_address(row[4][0].split("%")[0])
+            for row in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        ]
+    except (OSError, ValueError, UnicodeError):
+        return []
+
+
+def internal_target(host, *, loopback=False):
+    """Why an outbound address set by an administrator is refused, or None.
+
+    Server-side requests (webhooks, AI connections) must not reach this server's
+    own loopback services, cloud metadata (169.254.169.254) or other link-local,
+    multicast, unspecified or reserved addresses: that would let an administrator
+    use Stratum to probe its own host (SSRF). Private LAN addresses stay allowed.
+    A name that does not resolve is left for the connection attempt to refuse.
+    """
+    for ip in _addresses(host):
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if ip.is_loopback and not loopback:
+            return "loopback"
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            return "link-local, multicast or unspecified"
+        if ip.is_reserved or ip in ipaddress.ip_network("100.64.0.0/10"):
+            return "reserved"
+    return None
+
+
 def client_ip(scope_or_request) -> str:
     """The real client address. Proxy headers count only from a trusted proxy."""
     client = getattr(scope_or_request, "client", None)

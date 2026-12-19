@@ -108,7 +108,9 @@ def init():
         if not os.getenv("STRATUM_KEY") and not (root / "key").exists():
             if run(c, "SELECT id FROM devices LIMIT 1").first():
                 raise RuntimeError("Restore encryption key")
-            with (root / "key").open("x") as out:
+            # Created owner-only, never briefly readable under the default umask.
+            fd = os.open(root / "key", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w") as out:
                 out.write(Fernet.generate_key().decode())
             (root / "key").chmod(0o600)
         vault()

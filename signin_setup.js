@@ -47,11 +47,11 @@ const authGuides = {
       'Name it <b>Stratum</b> and choose <b>Accounts in this organizational directory only</b>.',
       'Under <b>Redirect URI</b>, choose platform <b>Web</b> and enter this address, then select <b>Register</b>:',
       {copy:'redirect', label:'Redirect URI (Web)'},
-      'Open <b>Certificates &amp; secrets → New client secret</b>, add it and copy its <b>Value</b> (not the Secret ID) straight away. Microsoft shows it only once.'],
+      'Nothing to copy from <b>Certificates &amp; secrets</b> yet: in step 4 Stratum creates a certificate for you to upload there (recommended), or you can use a client secret instead.'],
     groups:['Open <b>Token configuration → Add groups claim</b>, tick <b>Security groups</b> and under <b>ID</b> choose <b>Group ID</b>. Save.',
       'People in more than 200 groups are read from Microsoft Graph with the default <b>User.Read</b> permission, so nothing else is needed under API permissions.',
       'To limit who can sign in, open the app in <b>Enterprise apps → Properties</b>, set <b>Assignment required</b> to <b>Yes</b> and assign groups under <b>Users and groups</b>.'],
-    connect:'From the app registration\'s <b>Overview</b>, copy the <b>Directory (tenant) ID</b> and <b>Application (client) ID</b>, and paste the secret Value you copied.',
+    connect:'From the app registration\'s <b>Overview</b>, copy the <b>Directory (tenant) ID</b> and <b>Application (client) ID</b>, then create the certificate below and upload it in <b>Certificates &amp; secrets</b> (or paste a client secret Value).',
     access:'In Entra, open <b>Groups</b>, select a group and copy its <b>Object ID</b>. App role values work too.'},
   'duo.saml':{
     app:['In the Duo Admin Panel go to <b>Applications → Protect an Application</b> and choose <b>Generic SAML Service Provider</b> (Duo Single Sign-On).',
@@ -110,6 +110,7 @@ function authDraft(item) {
     idp_entity_id:item.idp_entity_id || '', sso_url:item.sso_url || '', certificate:'', metadata_xml:'', metadata_url:item.metadata_url || '',
     username_attribute:item.username_attribute || '', groups_attribute:item.groups_attribute || '',
     tenant_id:item.tenant_id || '', issuer:item.issuer || '', client_id:item.client_id || '', client_secret:'',
+    credential:item.credential || (item.vendor==='entra' && item.protocol==='oidc' && !item.has_secret ? 'certificate' : 'secret'),
     username_claim:item.username_claim || 'preferred_username', groups_claim:item.groups_claim || 'groups', scopes:item.scopes || 'openid profile email',
     mappings:structuredClone(item.mappings || [])};
 }
@@ -268,7 +269,29 @@ function authConnectSaml(d, saved) {
         + `<label class="wide">${d.vendor==='entra' ? 'Certificate (Base64)' : 'Signing certificate'}<textarea name="certificate" rows="4" placeholder="${cert ? 'Saved. Paste a new one to replace it.' : 'Open the downloaded .cer file in Notepad and paste everything'}">${authEsc(d.certificate)}</textarea></label>`}
     </div>${found}`;
 }
+function authCertificate(label, c) {
+  return `<div><dt>${authEsc(label)}</dt><dd>Thumbprint <code class="mono">${authEsc(c.sha256.replace(/:/g,'').slice(0,40))}…</code>, expires ${new Date(c.expires*1000).toLocaleDateString()}
+    <button type="button" data-auth-cert-download="${label==='Next certificate' ? 'next' : 'current'}">${icon('download')}Download .cer</button></dd></div>`;
+}
+function authCertificatePanel(d, saved) {
+  const cur = saved?.client_certificate, next = saved?.next_certificate;
+  return `<div class="wide auth-cert"><p>Stratum keeps the private key. Upload the certificate in the app registration under <b>Certificates &amp; secrets → Certificates → Upload certificate</b>. Nothing secret is copied or pasted.</p>
+    <dl>${cur ? authCertificate('Certificate in use', cur) : ''}${next ? authCertificate('Next certificate', next) : ''}</dl>
+    ${!cur ? '<button type="button" data-auth-cert-new>Create certificate</button>'
+      : next ? '<button type="button" data-auth-cert-activate>I uploaded the next certificate: switch to it</button>'
+      : '<button type="button" data-auth-cert-new>Create the next certificate</button>'}</div>`;
+}
 function authConnectOidc(d, saved) {
+  if (d.vendor==='entra') {
+    const choice = (v,t,x) => `<label class="auth-choice ${d.credential===v ? 'chosen' : ''}"><input type="radio" name="credential" value="${v}" ${d.credential===v ? 'checked' : ''}><span><b>${t}</b><small>${x}</small></span></label>`;
+    const how = `<div class="wide"><p>How Stratum proves itself to Microsoft</p><div class="auth-choices" role="radiogroup" aria-label="Credential">
+      ${choice('certificate','Certificate <em class="badge online">Recommended</em>','Stratum creates the key and keeps it. You upload only the certificate.')}
+      ${choice('secret','Client secret','A shared secret you copy from Microsoft and paste here.')}</div></div>`;
+    const secretField = `<label>Client secret value<input type="password" name="client_secret" maxlength="2048" autocomplete="new-password" value="${authEsc(d.client_secret)}" placeholder="${saved?.has_secret ? 'Saved. Leave blank to keep it' : 'The secret Value, not its ID'}"></label>`;
+    return `<div class="settings-form">${authField('tenant_id','Directory (tenant) ID',d.tenant_id,'maxlength="255" placeholder="00000000-0000-0000-0000-000000000000"')
+      + authField('client_id','Application (client) ID',d.client_id,'maxlength="64" placeholder="00000000-0000-0000-0000-000000000000"')}
+      ${how}${d.credential==='certificate' ? authCertificatePanel(d, saved) : secretField}</div>`;
+  }
   const secret = `<label>Client secret value<input type="password" name="client_secret" maxlength="2048" autocomplete="new-password" value="${authEsc(d.client_secret)}" placeholder="${saved?.has_secret ? 'Saved. Leave blank to keep it' : d.vendor==='entra' ? 'The secret Value, not its ID' : 'Client secret'}"></label>`;
   return `<div class="settings-form">${d.vendor==='entra'
     ? authField('tenant_id','Directory (tenant) ID',d.tenant_id,'maxlength="255" placeholder="00000000-0000-0000-0000-000000000000"')
@@ -327,6 +350,7 @@ async function authNext(form) {
     const missing = d.protocol==='saml'
       ? (!d.metadata_url && !d.metadata_xml && !(d.idp_entity_id && d.sso_url && (d.certificate || authSaved()?.certificate)) && 'Paste the metadata URL, the metadata XML, or all three values.')
       : (!(d.vendor==='entra' ? d.tenant_id : d.issuer) || !d.client_id ? (d.vendor==='entra' ? 'Enter the tenant ID and client ID.' : 'Enter the issuer URL and client ID.')
+        : d.vendor==='entra' && d.credential==='certificate' ? (!authSaved()?.client_certificate && 'Create the certificate and upload it to Microsoft.')
         : !d.client_secret && !authSaved()?.has_secret && 'Paste the client secret value.');
     if (missing) { authNote = missing; return settingsPage() }
   }
@@ -398,6 +422,31 @@ $('settings-view').addEventListener('click', async e=>{
     $('auth-wizard')?.querySelector(`[data-map="${authView.draft.mappings.length-1}"][data-k="group"]`)?.focus();
     return;
   }
+  if (t('[data-auth-cert-new]') || t('[data-auth-cert-activate]')) {
+    const d = authRead(form), activate = !!t('[data-auth-cert-activate]');
+    authNote = '';
+    try {
+      // The method must be saved (still off) before it can hold a certificate.
+      // Until a certificate exists, keep the saved way of signing in so an active
+      // method stays usable while the certificate is uploaded.
+      const saved = authSaved();
+      if (!activate) await authSave({...d, enabled:saved?.enabled ?? false, credential:saved?.client_certificate ? d.credential : (saved?.credential || 'secret')});
+      authInfo = await api('settings/authentication/' + encodeURIComponent(d.id) + '/certificate', {activate});
+      authNote = activate ? 'Switched. You can delete the old certificate in Microsoft Entra.' : 'Certificate created. Download it and upload it to the app registration.';
+    } catch (err) { authNote = err.message }
+    return settingsPage();
+  }
+  if (t('[data-auth-cert-download]')) {
+    const saved = authSaved(), which = t('[data-auth-cert-download]').dataset.authCertDownload;
+    const cert = which==='next' ? saved?.next_certificate : saved?.client_certificate;
+    if (!cert) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([cert.pem], {type:'application/x-x509-ca-cert'}));
+    a.download = `stratum-sign-in-${saved.id}${which==='next' ? '-next' : ''}.cer`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+    return;
+  }
   if (t('[data-map-remove]')) { authRead(form); authView.draft.mappings.splice(Number(t('[data-map-remove]').dataset.mapRemove),1); return settingsPage() }
   if (t('[data-auth-remove]')) {
     const id = authView.draft.id, label = authView.draft.label;
@@ -416,7 +465,7 @@ $('settings-view').addEventListener('change', async e=>{
   if (form && e.target.closest('#auth-wizard')) {
     // Choices and mapping levels redraw the step with the matching options.
     const name = e.target.name, map = e.target.dataset.map !== undefined ? e.target.dataset.k : '';
-    if (['vendor','protocol','label'].includes(name) || ['level','tenant'].includes(map)) {
+    if (['vendor','protocol','label','credential'].includes(name) || ['level','tenant'].includes(map)) {
       authRead(form);
       const d = authView.draft;
       if (name==='vendor') d.protocol = authVendors[d.vendor].protocols[0];

@@ -2,6 +2,21 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.62 · 2026-12-19 · `6036283acc2d`
+
+### Features and improvements
+
+- Microsoft 365 sign-in can use a certificate instead of a client secret: Stratum creates and keeps the key, you upload the certificate to the app registration, and the next certificate can be added before switching so sign-in never stops.
+
+### Bug fixes
+
+- Microsoft 365 and OpenID Connect sign-in now also check the token's issue time, authorized party, type and key size, and the Microsoft tenant when it was entered as a domain name.
+- AI connections set by organization administrators and status webhooks can no longer reach the server's own loopback services or cloud metadata addresses.
+- Monitor-only accounts no longer see client addresses, DNS lookups or DHCP leases on the Firewall page, and viewers see masked MAC addresses.
+- Moving a device to another site cancels its scheduled restarts and software updates, queued save and console login.
+- A save to startup queued before the setting was turned off is no longer sent, and a recovery code can no longer be used twice at the same moment.
+- Console setup and firmware image uploads need an organization administrator.
+
 ## 2026.12.19.61 · 2026-12-19 · `2692c552c022`
 
 ### Features and improvements

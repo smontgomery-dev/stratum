@@ -164,7 +164,8 @@ def _user_ok(user):
 
 
 def begin_upload(user, data):
-    require_admin(user)
+    # Images are shared by every site in the organization.
+    require_admin(user, organization=True)
     name = Path(data.filename).name
     parsed = parse_name(name)
     if not parsed or not IMAGE_NAME.match(name):
@@ -240,7 +241,8 @@ def _hashes(path):
 
 
 def finish_upload(user, uid, data):
-    require_admin(user)
+    # Images are shared by every site in the organization.
+    require_admin(user, organization=True)
     meta, part = _incoming(user, uid)
     if part.stat().st_size != meta["size"]:
         raise HTTPException(409, "The upload is not complete yet.")
@@ -333,7 +335,8 @@ def images(user):
 
 
 def delete_image(user, iid):
-    require_admin(user)
+    # Images are shared by every site in the organization.
+    require_admin(user, organization=True)
     with db.engine.begin() as c:
         row = _image_row(c, user, iid)
         if run(
