@@ -659,7 +659,7 @@
   </dialog>
   <dialog id="client-panel" aria-labelledby="client-title">
     <div class="dialog-head">
-      <i data-icon="wifi"></i>
+      <span id="client-art"><i data-icon="wifi"></i></span>
       <h2 id="client-title">Wireless client</h2>
       <button class="icon" aria-label="Close client" data-close><i data-icon="close"></i></button>
     </div>
@@ -668,7 +668,7 @@
       <div id="client-meta"></div>
       <dl id="client-facts"></dl>
       <div class="trend-head">
-        <h3>Signal strength</h3>
+        <h3>Signal strength<i data-nav-icon="wl-gauge"></i></h3>
         <div id="signal-range" role="group" aria-label="Signal history period">
           <button data-hours="1">1h</button>
           <button data-hours="6">6h</button>
@@ -679,7 +679,7 @@
         <div id="signal-readout" aria-live="polite"></div>
         <div id="signal-chart" role="group" aria-label="Signal history. Use the left and right arrows to inspect individual polls."></div>
       </div>
-      <div class="trend-head"><h3>Roaming history</h3><span id="roam-source"></span></div>
+      <div class="trend-head"><h3>Roaming history<i data-nav-icon="wl-events"></i></h3><span id="roam-source"></span></div>
       <div id="roaming"></div>
     </div>
   </dialog>

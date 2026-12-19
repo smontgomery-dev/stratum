@@ -584,6 +584,11 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 #client-panel::backdrop,#detail[open] ~ #ap-panel::backdrop {background:#03050921;backdrop-filter:none}
 #client-meta {margin:0 0 18px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 #client-facts dd {white-space:pre-wrap}
+#client-facts dt,#client-panel .trend-head h3,.move strong,#signal-readout span {display:flex;align-items:center;gap:8px}
+#client-facts dt .object-icon,#client-panel .trend-head h3 .object-icon {width:18px;height:18px;flex:none}
+.move strong .object-icon,#signal-readout .object-icon {width:22px;height:22px;flex:none}
+#client-art {display:inline-flex}
+#client-art .object-icon {width:30px;height:30px}
 #client-panel .trend-head {display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;margin:24px 0 12px}
 #client-panel .trend-head h3 {margin:0}
 #signal-range {display:flex;background:var(--panel);border:1px solid var(--line);padding:3px;border-radius:8px}

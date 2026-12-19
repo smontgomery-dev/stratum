@@ -207,7 +207,7 @@ const refreshClient = (() => {
       if (Number.isInteger(s.rssi)) dot.setAttribute('cy',y(s.rssi));
       dot.setAttribute('visibility',Number.isInteger(s.rssi)?'visible':'hidden');
       const value = Number.isInteger(s.rssi) ? s.rssi+' dBm' : 'Unavailable';
-      readout.innerHTML = `<strong>${value}</strong><span>${escapeText(s.ap_name)} · ${time(s.stamp)}</span>`;
+      readout.innerHTML = `<strong>${value}</strong><span>${objectIcon('aps')}${escapeText(s.ap_name)} · ${time(s.stamp)}</span>`;
     }
     chart.onpointermove = chart.onpointerdown = e => {
       const pos = e.clientX-chart.getBoundingClientRect().left;
@@ -231,11 +231,12 @@ const refreshClient = (() => {
     $('client-message').hidden = true;
     $('client-content').hidden = false;
     $('client-title').textContent = c.hostname || c.mac;
+    $('client-art').innerHTML = objectIcon('clients');
     $('client-meta').textContent = [c.controller,'Last poll '+localStamp(c.stamp)].join(' · ');
-    const fields = [['Hostname',c.hostname],['IP address',c.ip],['MAC address',c.mac],
-      ['Connected AP',c.ap_name],['SSID',c.ssid],['Current signal',Number.isInteger(c.rssi)?c.rssi+' dBm':null]];
-    $('client-facts').innerHTML = fields.map(([label,value])=>
-      `<div><dt>${label}</dt><dd>${escapeText(value ?? 'Unavailable')}</dd></div>`).join('');
+    const fields = [['Hostname',c.hostname,'devices'],['IP address',c.ip,'interfaces'],['MAC address',c.mac,'members'],
+      ['Connected AP',c.ap_name,'aps'],['SSID',c.ssid,'ssids'],['Current signal',Number.isInteger(c.rssi)?c.rssi+' dBm':null,'wl-gauge']];
+    $('client-facts').innerHTML = fields.map(([label,value,art])=>
+      `<div><dt>${label}${objectIcon(art)}</dt><dd>${escapeText(value ?? 'Unavailable')}</dd></div>`).join('');
     const native = c.mobility?.length;
     const moves = native ? c.mobility : c.observations.filter((s,i,all)=>!i || s.ap_id!==all[i-1].ap_id);
     $('roam-source').textContent = (native?'Controller associations':'Observed from polls')+' · 24h';
@@ -243,7 +244,7 @@ const refreshClient = (() => {
       const previous = moves[i-1];
       const action = !previous ? (native?'Associated':'First seen') :
         native && previous.ap_name===s.ap_name ? 'Reassociated' : (native?'Roamed':'AP changed');
-      return `<div class="move"><time>${localStamp(s.stamp)}</time><strong>${escapeText(s.ap_name || 'Unknown AP')}</strong>
+      return `<div class="move"><time>${localStamp(s.stamp)}</time><strong>${objectIcon('aps')}${escapeText(s.ap_name || 'Unknown AP')}</strong>
         <span>${action}</span></div>`;
     }).reverse().join('');
     plot();

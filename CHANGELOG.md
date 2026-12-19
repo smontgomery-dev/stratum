@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.52 · 2026-12-19 · `e801ccb12c4a`
+
+### Features and improvements
+
+- The wireless client panel follows the layout sam sent: a picture in the header, on each fact (hostname, IP address, MAC address, connected AP, SSID, current signal), on the Signal strength and Roaming history headings, and beside each access point in the signal readout and roaming list.
+
 ## 2026.12.19.51 · 2026-12-19 · `d0006a761cb0`
 
 ### Features and improvements
