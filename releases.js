@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.46",
+    "date": "2026-12-19",
+    "id": "4e76dfad85bf",
+    "features": [
+      "Platform administrators can delete an organization from the Organizations page. The Delete button unlocks after a 10-second countdown, and Stratum refuses while the organization still has devices, connectors or offboarded archives."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.45",
     "date": "2026-12-19",
     "id": "031bb962ed10",

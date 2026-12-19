@@ -7,8 +7,9 @@ import secrets
 from types import SimpleNamespace
 from typing import Literal
 
+import sqlalchemy
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 import events
 from db import digest, now, run
@@ -401,6 +402,71 @@ def save_organization(c, user, data, edit=False):
         tenant,
     )
     return {"id": tenant}
+
+
+class Removal(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: str = Field(pattern=r"^[a-z0-9]{1,64}$")
+    confirm: str = Field(max_length=80)
+
+
+def delete_organization(c, user, data):
+    """Remove an organization that no longer holds devices or connectors.
+
+    Sites, people's access, alert rules, tokens and logs of the organization go with
+    it. Devices, connectors and archives must be removed first, so that nothing that
+    still polls or holds device history disappears by one click.
+    """
+    require_admin(user, platform=True)
+    # The same lock save_organization takes.
+    run(c, "UPDATE organizations SET name=name WHERE id='default'")
+    if data.id == "default":
+        raise HTTPException(
+            409,
+            "The first organization holds the server's own settings and cannot be "
+            "deleted. Rename it instead.",
+        )
+    name = run(c, "SELECT name FROM organizations WHERE id=:t", t=data.id).scalar()
+    if name is None:
+        raise HTTPException(404, "Unknown organization")
+    if data.confirm != name:
+        raise HTTPException(422, "Type the organization's name to confirm.")
+
+    def count(sql):
+        return run(c, sql, t=data.id).scalar() or 0
+
+    holds = [
+        (count("SELECT COUNT(*) FROM devices WHERE tenant=:t"), "device", "devices"),
+        (
+            count(
+                "SELECT COUNT(*) FROM site_connectors WHERE tenant=:t AND revoked IS NULL"
+            ),
+            "connector",
+            "connectors",
+        ),
+        (
+            count("SELECT COUNT(*) FROM device_archives WHERE tenant=:t"),
+            "offboarded archive",
+            "offboarded archives",
+        ),
+    ]
+    left = [f"{n} {one if n == 1 else many}" for n, one, many in holds if n]
+    if left:
+        raise HTTPException(
+            409,
+            f"{name} still has {', '.join(left)}. Delete or move them first, then "
+            "delete the organization.",
+        )
+    inspector = sqlalchemy.inspect(c)
+    ordered = [t for t, _ in inspector.get_sorted_table_and_fkc_names() if t]
+    for table in reversed(ordered):
+        if table == "organizations" or not re.fullmatch(r"[a-z_0-9]+", table):
+            continue
+        if any(col["name"] == "tenant" for col in inspector.get_columns(table)):
+            run(c, f"DELETE FROM {table} WHERE tenant=:t", t=data.id)
+    run(c, "DELETE FROM organizations WHERE id=:t", t=data.id)
+    log(c, user["name"], "delete organization", name, "default")
+    return True
 
 
 def save_site(c, user, data, original=None):

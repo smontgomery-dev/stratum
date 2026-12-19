@@ -1810,7 +1810,8 @@ async function drawOrganizations() {
       r.firmware_mismatch ? `<span class="badge partial">${formatCount(r.firmware_mismatch)} off target</span>` : '<span class="muted">On target</span>',
       formatCount(r.people), tagChips(r.tags),
       `<span class="row-actions"><button data-org="${escapeText(r.id)}">Open${icon('arrow')}</button>`+
-        (platformAdmin && r.id===tenant ? '<button data-org-edit>Edit</button>' : '')+'</span>'
+        (platformAdmin && r.id===tenant ? '<button data-org-edit>Edit</button>' : '')+
+        (platformAdmin && r.id!=='default' ? `<button class="danger" data-org-delete="${escapeText(r.id)}">Delete</button>` : '')+'</span>'
     ])) : empty('building','No organizations','Ask a platform administrator for access.');
   $('directory').innerHTML = `<p>Every organization you can open, with the health of its sites and devices. Open one to work in it.</p>`+
     summaryTiles([['Organizations',rows.length],['Sites',sum('sites')],['Devices',sum('devices')],['Online',sum('online'),'online'],
@@ -1818,6 +1819,8 @@ async function drawOrganizations() {
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Organizations</h2><span>${formatCount(rows.length)}</span></div></div>${body}</section>`;
   $('directory').onclick = e => {
     if (e.target.closest('[data-org-edit]')) return editOrg(activeOrganization());
+    const gone = e.target.closest('[data-org-delete]');
+    if (gone) return deleteOrg(orgSummary.find(r=>r.id===gone.dataset.orgDelete));
     const id = e.target.closest('[data-org]')?.dataset.org;
     if (id) id===tenant ? navigate(accessible('locations') ? 'locations' : 'dashboard') : switchTenant(id);
   };
@@ -2375,6 +2378,33 @@ function editOrg(row) {
       const result=await api(row?'organizations/current':'organizations',data);
       if(!row) switchTenant(result.id);
     },row?'Save changes':'Create and open');
+}
+// Delete an organization. Like deleting a device, the button unlocks after a
+// 10-second countdown. The server refuses while devices, connectors or archives remain.
+function deleteOrg(row) {
+  if (!row) return;
+  const holds = [[row.devices,'device','devices'],[row.connectors,'connector','connectors']].filter(h=>h[0]).map(([n,one,many])=>formatCount(n)+' '+(n===1?one:many));
+  const blocked = holds.length ? `<p class="error" role="alert">${escapeText(row.name)} still has ${holds.join(' and ')}. Delete or move them first. Nothing on the devices changes when you do.</p>` : '';
+  editor('Delete '+row.name, 'This cannot be undone.',
+    blocked+`<ul class="offboard-notes"><li>${formatCount(row.sites)} ${row.sites===1?'site':'sites'}, the access of ${formatCount(row.people)} ${row.people===1?'person':'people'}, alert rules, API tokens, firewall and syslog records and the change log of this organization are deleted permanently.</li>
+      <li>People keep their sign-in and their access to other organizations.</li>${row.id===tenant?'<li>You are working in this organization. Afterwards Stratum opens another one.</li>':''}</ul>`+
+    `<input type="hidden" name="id" value="${escapeText(row.id)}"><input type="hidden" name="confirm" value="${escapeText(row.name)}">`,
+    async data=>{
+      await api('organizations/delete',data);
+      orgSummary = null;
+      if (row.id===tenant) { const next = currentUser.organizations.find(o=>o.id!==row.id && o.access!=='none'); if (next) switchTenant(next.id,true) }
+    },'Delete');
+  const go = $('apply');
+  go.classList.add('danger');
+  let left = 10;
+  const tick = () => {
+    if (!$('manage').open || $('manage-title').textContent!=='Delete '+row.name) { clearInterval(timer); go.classList.remove('danger'); go.disabled = false; return }
+    go.textContent = left > 0 ? 'Delete in '+left+'s' : 'Delete organization';
+    go.disabled = left > 0 || !!holds.length;
+    if (left-- <= 0) clearInterval(timer);
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
 }
 function editSite(row) {
   // Creating a site can start from an existing one's alert rules, like cloning a network.

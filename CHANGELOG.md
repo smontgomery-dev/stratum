@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.46 · 2026-12-19 · `4e76dfad85bf`
+
+### Features and improvements
+
+- Platform administrators can delete an organization from the Organizations page. The Delete button unlocks after a 10-second countdown, and Stratum refuses while the organization still has devices, connectors or offboarded archives.
+
 ## 2026.12.19.45 · 2026-12-19 · `031bb962ed10`
 
 ### Features and improvements

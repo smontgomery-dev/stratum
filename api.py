@@ -2194,6 +2194,12 @@ def add_organization(data: Organization, user: ScopedUser):
         return access.save_organization(c, user, data)
 
 
+@app.post("/organizations/delete")
+def delete_organization(data: access.Removal, user: ScopedUser):
+    with engine.begin() as c:
+        return access.delete_organization(c, user, data)
+
+
 @app.get("/organizations/overview")
 def organizations_overview(user: ScopedUser):
     with engine.connect() as c:

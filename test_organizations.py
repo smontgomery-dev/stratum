@@ -270,3 +270,49 @@ def test_organizations_overview(client):
     assert [r["name"] for r in client.get("/organizations/overview").json()] == [
         "Customer B"
     ]
+
+
+def test_delete_organization(client):
+    import db
+
+    login(client)
+    made = client.post(
+        "/organizations", json={"name": "Scratch", "collector": "local", "networks": ""}
+    ).json()["id"]
+    gone = {"id": made, "confirm": "Scratch"}
+    assert (
+        client.post("/organizations/delete", json=dict(gone, confirm="x")).status_code
+        == 422
+    )
+    first = {"id": "default", "confirm": "Default organization"}
+    assert "cannot be deleted" in client.post("/organizations/delete", json=first).text
+    headers = {"X-Stratum-Organization": made}
+    assert client.post(
+        "/sites", json={"name": "Shed", "networks": ""}, headers=headers
+    ).is_success
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            """INSERT INTO site_connectors(id,tenant,site,name,expires)
+            VALUES('c1',:t,'Shed','box',1)""",
+            t=made,
+        )
+    refused = client.post("/organizations/delete", json=gone)
+    assert refused.status_code == 409 and "1 connector" in refused.text
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_connectors SET revoked=1 WHERE id='c1'")
+    login(client, "viewer")
+    assert client.post("/organizations/delete", json=gone).status_code == 403
+    login(client)
+    assert client.post("/organizations/delete", json=gone).json() is True
+    with db.engine.connect() as c:
+        for table in ("organizations", "sites", "site_connectors", "memberships"):
+            column = "id" if table == "organizations" else "tenant"
+            assert not db.run(
+                c, f"SELECT 1 FROM {table} WHERE {column}=:t", t=made
+            ).first()
+        assert db.run(
+            c, "SELECT 1 FROM audit WHERE action='delete organization'"
+        ).first()
+    assert client.post("/organizations/delete", json=gone).status_code == 404
+    assert client.get("/inventory").is_success
