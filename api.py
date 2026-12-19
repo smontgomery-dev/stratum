@@ -50,6 +50,7 @@ import firewall_logs
 import firmware
 import gateway
 import issues
+import lan_ai
 import log_destinations
 import offboard
 import package_connector
@@ -342,6 +343,16 @@ def commands_script():
 @app.get("/workflows.css", include_in_schema=False)
 def workflow_styles():
     return FileResponse(ASSETS / "workflows.css", media_type="text/css")
+
+
+@app.get("/local_ai.js", include_in_schema=False)
+def local_ai_script():
+    return FileResponse(ASSETS / "local_ai.js", media_type="application/javascript")
+
+
+@app.get("/local_ai.css", include_in_schema=False)
+def local_ai_style():
+    return FileResponse(ASSETS / "local_ai.css", media_type="text/css")
 
 
 @app.get("/settings.js", include_in_schema=False)
@@ -1740,6 +1751,36 @@ def recommendation_criteria(user: ScopedUser):
     return recommendations.criteria()
 
 
+@app.get("/settings/local-ai")
+def local_ai_settings(user: ScopedUser):
+    return lan_ai.settings(user)
+
+
+@app.post("/settings/local-ai/discover")
+def local_ai_discover(data: lan_ai.Server, user: ScopedUser):
+    return lan_ai.probe(user, data, discover=True)
+
+
+@app.post("/settings/local-ai/test")
+def local_ai_test(data: lan_ai.Server, user: ScopedUser):
+    return lan_ai.probe(user, data)
+
+
+@app.post("/settings/local-ai/save")
+def local_ai_save(data: lan_ai.Server, user: ScopedUser):
+    return lan_ai.save(user, data)
+
+
+@app.post("/settings/local-ai/pause")
+def local_ai_pause(data: lan_ai.Pause, user: ScopedUser):
+    return lan_ai.manage(user, data)
+
+
+@app.post("/settings/local-ai/remove")
+def local_ai_remove(data: lan_ai.Input, user: ScopedUser):
+    return lan_ai.manage(user, data)
+
+
 @app.get("/recommendations/ai")
 def ai_settings(user: ScopedUser):
     return ai_review.view(user)
@@ -1766,8 +1807,8 @@ def ai_site(data: ai_review.SiteSettings, user: ScopedUser):
 
 
 @app.get("/recommendations/ai/preview")
-def ai_preview(site: str, user: ScopedUser):
-    return ai_review.preview(user, site)
+def ai_preview(site: str, user: ScopedUser, task: ai_review.Task = "review"):
+    return ai_review.preview(user, site, task)
 
 
 @app.post("/recommendations/ai/reviews", status_code=202)
@@ -1809,9 +1850,13 @@ def suspicious_ai_review(data: ai_review.Run, user: ScopedUser):
 @app.get("/suspicious/ai")
 def suspicious_ai_reviews(user: ScopedUser, site: str = ""):
     view = ai_review.view(user)
+    central = view["central"]
+    conn = view["connection"] or (
+        central if central and central["enabled"] and central["revision"] else None
+    )
     return {
-        "connected": bool(view["connection"]),
-        "model": (view["connection"] or {}).get("model"),
+        "connected": bool(conn),
+        "model": (conn or {}).get("model"),
         "sites": {s["site"]: s["enabled"] for s in view["sites"]},
         "reports": ai_review.reports(user, site, kind="clients")["reports"],
     }

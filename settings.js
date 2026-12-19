@@ -10,7 +10,7 @@ const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale
   'rollback failed':['error','Undo failed'],running:['partial','Rolling back']};
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
-const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster'],['writes','Device writes'],['api','API access'],['ha','HA setup']];
+const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['local-ai','Local AI'],['cluster','Cluster'],['writes','Device writes'],['api','API access'],['ha','HA setup']];
 let settingsTab = 'updates', updateInfo = null, allVersions = false, rollbackOpen = false, lastOpen = null, loadedCommit = '', reloading = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
@@ -535,9 +535,24 @@ $('settings-view').addEventListener('click',async e=>{
   }
 });
 
+function openLocalAISettings() {
+  if (!platformAdmin || !accessible('settings')) return;
+  settingsTab = 'local-ai';
+  navigate('settings');
+}
+
 function settingsPage() {
   // Preserve the form, focus and reviewed plan across inventory refreshes.
   if (settingsTab==='ha' && $('ha-setup')) return;
+  if (settingsTab==='local-ai' && $('local-ai-root')) return;
+  const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
+    `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
+  if (settingsTab==='local-ai') {
+    draw('settings-view', tabs + '<section id="local-ai-root" aria-label="Local AI"></section>');
+    $('settings-view').querySelector('[data-settings-tab="local-ai"]').scrollIntoView({block:'nearest',inline:'nearest'});
+    localAISettings($('local-ai-root'));
+    return;
+  }
   if (['logging','authentication','cluster','writes','api','ha'].includes(settingsTab)) {
     if (settingsTab==='api') {
       // Redraw only when the data changes, so a half-filled form survives refreshes.
@@ -546,16 +561,12 @@ function settingsPage() {
       if (key===apiDrawn && $('api-access')) return;
       apiDrawn = apiInfo ? key : '';
     }
-    const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
-      `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
     draw('settings-view',tabs + (settingsTab==='ha' ? haSetup() : settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : settingsTab==='writes' ? writesTab() : settingsTab==='api' ? apiTab() : authenticationTab()));
     return;
   }
   readUpdates();
   const u = updateInfo;
   const simulated = preview();
-  const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
-    `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
   if (!u) {
     draw('settings-view',`${tabs}<div class="panel">${updateError ? empty('warning','Settings unavailable',updateError) : empty('sync','Loading settings','')}</div>`);
     return;

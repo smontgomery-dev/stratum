@@ -21,6 +21,8 @@
 !schedules.js
 !settings.js
 !signin_setup.js
+!local_ai.js
+!local_ai.css
 !sso.js
 !commands.js
 !syslog.js

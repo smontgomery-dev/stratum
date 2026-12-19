@@ -726,6 +726,7 @@ function render() {
   if (page!=='monitoring') $('monitoring-view').replaceChildren();
   $('diagram-view').hidden=page!=='diagram';
   $('settings-view').hidden=page!=='settings';
+  if (page!=='settings' && $('local-ai-root')) { $('settings-view').replaceChildren(); delete $('settings-view').dataset.html; }
   $('discovered-view').hidden=page!=='discovered';
   $('site-clients-view').hidden=page!=='site-clients';
   $('vlans-view').hidden=page!=='vlans';
@@ -1886,11 +1887,13 @@ function drawSiteSettings() {
     <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>
       <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
+        ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
         ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button>' : ''}</div></section>`;
   $('directory').onclick = e => {
     const go = e.target.closest('[data-go]')?.dataset.go;
     if (!go) return;
     if (go==='connectors') return manageConnectors(row);
+    if (go==='site-ai') return recommendationsView.siteAI(row.name);
     if (go==='members') peopleSite = row.name;
     navigate(go);
   };

@@ -30,6 +30,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).
+- [local-ai.md](local-ai.md) — one shared private AI server (Ollama, OpenAI-compatible, Open WebUI) with per-site opt-in, incident and capacity briefs.
 
 ## Changes and wizards
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.

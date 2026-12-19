@@ -28,6 +28,7 @@
   <script defer src="./siteclients.js"></script>
   <script defer src="./vlans.js"></script>
   <script defer src="./schedules.js"></script>
+  <script defer src="./local_ai.js"></script>
   <script defer src="./settings.js"></script>
   <script defer src="./signin_setup.js"></script>
   <link rel="stylesheet" href="./workflows.css">
@@ -40,6 +41,7 @@
   <script defer src="./suspicious.js"></script>
   <script defer src="./offboard.js"></script>
   <link rel="stylesheet" href="./appearance.css">
+  <link rel="stylesheet" href="./local_ai.css">
 </head>
 <body>
   <div id="access">
@@ -404,6 +406,12 @@
   <dialog id="noc-settings" aria-labelledby="noc-title">
     <div class="dialog-head"><h2 id="noc-title">Customize dashboard</h2><button class="icon" data-close aria-label="Close dashboard settings"><i data-icon="close"></i></button></div>
     <form id="noc-form"></form>
+  </dialog>
+  <dialog id="site-ai" aria-labelledby="site-ai-title">
+    <div class="dialog-head"><h2 id="site-ai-title">Local AI</h2>
+      <button type="button" class="icon" data-close aria-label="Close site AI"><i data-icon="close"></i></button>
+    </div>
+    <div id="site-ai-body"></div>
   </dialog>
   <dialog id="downloads" aria-labelledby="downloads-title">
     <div class="dialog-head">
