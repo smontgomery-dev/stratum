@@ -19,6 +19,11 @@ def test_normalization():
     assert routing.profile("iosxe", "16.9.4") == {}
     assert routing.profile("iosxe", "17.9.4a") == routing.XE
     assert routing.profile("iosxe", "17.12.1") == routing.XE
+    # IOS XE 26.x (after 17.18) keeps the 17.x exec output, as on a C9200 on 26.2.
+    for release in ("17.18.1", "26.1.1", "26.2", "26.2.1"):
+        assert routing.profile("iosxe", release) == routing.XE
+    for release in ("17.19", "26.3", "18.1", "260.2"):
+        assert routing.profile("iosxe", release) == {}
     assert routing.normalize("BGP", "% Invalid command") is None
     assert (
         routing.normalize("OSPF", "Neighbor ID Pri State Dead Time Address Interface")
@@ -163,7 +168,8 @@ def test_snapshot(client, monkeypatch):
 
     transport = httpx.MockTransport(reply)
     monkeypatch.setattr(
-        "drivers.RoutingMonitor", lambda p, v: RoutingMonitor(p, v, transport)
+        "drivers.RoutingMonitor",
+        lambda p, v, host_key=None: RoutingMonitor(p, v, transport, host_key),
     )
     driver = Nexus(transport)
     assert asyncio.run(poll.once(driver))

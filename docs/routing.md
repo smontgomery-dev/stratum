@@ -24,14 +24,16 @@ Select a path or neighbor count on **Protocols** to see records. **Routing table
 
 Upgrade with migration `007.sql` after following the backup and worker shutdown guidance in the [README](../README.md). The migration adds two normalized routing snapshots per switch and short-lived console reservations. Database access exposes network topology. Protect the database and backups accordingly.
 
-Enable `STRATUM_ROUTING=1` on the worker. For Compose set this variable in `.env` and recreate the worker. For Helm set `routing=true`. SSH-based reads require the worker's `DEVICE_KNOWN_HOSTS` path to an independently verified OpenSSH known-hosts file. Compose mounts `./trust/known_hosts` at `/trust/known_hosts`. Mount that file separately for Kubernetes. Permit the fixed reads below on the enrolled monitoring account. Do not grant configuration privileges to that account.
+Routing reads are **on by default** (fixed show commands over the monitoring login, no writes). To turn them off set `STRATUM_ROUTING=0` in `.env` (Compose) or `routing=false` (Helm). The server decides for its connector sites too: the poll job says whether to read routing, and a site's own `STRATUM_ROUTING` setting (the Windows app's "Collect read-only routing data" box) no longer blocks it.
+
+**SSH host keys.** Platforms read over SSH (Catalyst IOS XE and IOS, SONiC) log in only to a switch whose SSH host key an administrator confirmed in Stratum. Until then the poll reads the key without logging in, and **Routing** shows its SHA256 fingerprint with **Trust this SSH key and poll again** (`POST /devices/{uid}/ssh-key`, audited). Compare the fingerprint with what an SSH client shows on the same network. A key confirmed in the device page's Terminal setup is used too. The key is stored with the device (`devices.ssh_key`, migration 048), travels to connector sites in the poll job, and is cleared by **Replace hardware**. A changed key stops routing reads and is offered again as changed. An operator-managed `DEVICE_KNOWN_HOSTS` file is still honoured for devices with no key stored in Stratum. Permit the fixed reads below on the enrolled monitoring account. Do not grant configuration privileges to that account.
 
 After an inventory poll, a supported switch gets at most 18 additional seconds for routing. **Poll now** queues an inventory poll. Neither opening Routing nor looking up an address sends a new command. Check the routing timestamp separately from the inventory refresh. Each normalized table is limited to 4,096 rows and 4 Mi characters of output. The fixed commands generally cover the default VRF. The selector includes additional VRFs only when the display identifies them. Avoid full Internet tables. Check load and command duration in an isolated lab before enabling a profile.
 
 | Profile | Read transport and scope | Guided configuration |
 |---|---|---|
 | Nexus NX-OS 10.3(x) | NX-API HTTPS text. IPv4, IPv6, BGP, OSPF, OSPFv3, IS-IS, EIGRP, RIP and PIM | Cisco plans below |
-| Catalyst IOS XE 17.12.x | Pinned SSH exec. IPv4, IPv6, IPv4 BGP, OSPF, OSPFv3, EIGRP and PIM. IS-IS and RIP routes may be visible without peer records | Cisco plans below |
+| Catalyst IOS XE 16.12, 17.3–17.18, 26.1 and 26.2 (commands from the 17.12 guide) | Pinned SSH exec. IPv4, IPv6, IPv4 BGP, OSPF, OSPFv3, EIGRP and PIM. IS-IS and RIP routes may be visible without peer records | Cisco plans below |
 | Catalyst IOS 15.2 | Pinned SSH exec. IPv4 routes only | Manual SSH |
 | Arista EOS 4.3x | HTTPS eAPI text. IPv4, IPv6, BGP, OSPF, IS-IS and PIM | Manual SSH |
 | SONiC | Pinned SSH exec. IPv4, IPv6 and BGP where supported by the distribution and account shell | Manual SSH |

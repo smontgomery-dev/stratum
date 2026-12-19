@@ -2155,13 +2155,69 @@ class ConnectionMonitor(HttpsMonitor):
         return {**fields, "status": "online" if complete else "partial"}
 
 
+# Routing over SSH trusts the switch's host key the way HTTPS trusts a certificate
+# pin: an administrator confirms the key once (Routing page or Terminal setup) and
+# the server stores it with the device. The key travels to site connectors in the
+# poll job, so no known_hosts file is needed on either side. A device with no
+# confirmed key, or a changed one, is offered back as ``ssh_key`` to confirm.
+SSH_KEY = re.compile(
+    r"^(?:ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa|rsa-sha2-(?:256|512))"
+    r" [A-Za-z0-9+/]{16,4096}={0,3}$"
+)
+
+
+def ssh_key_line(value):
+    """The ``<kind> <base64>`` part of a public key or known_hosts line, or None."""
+    parts = str(value or "").split()
+    for i in range(len(parts) - 1):
+        line = f"{parts[i]} {parts[i + 1]}"
+        if SSH_KEY.match(line):
+            return line
+    return None
+
+
+def ssh_fingerprint(line):
+    """The SHA256:… fingerprint OpenSSH and the Terminal setup show for a key line."""
+    return asyncssh.import_public_key(line).get_fingerprint("sha256")
+
+
+def ssh_trust(line):
+    """asyncssh trust for exactly one confirmed host key, or None."""
+    line = ssh_key_line(line)
+    if not line:
+        return None
+    try:
+        return ([asyncssh.import_public_key(line)], [], [])
+    except (asyncssh.KeyImportError, ValueError):
+        return None
+
+
+async def ssh_offer(address, port=22, timeout=6):
+    """The host key a device presents, read without logging in, as ``kind base64``."""
+    policy = ssh_algorithms()
+    options = {
+        k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
+    }
+    try:
+        key = await asyncio.wait_for(
+            asyncssh.get_server_host_key(address, port, config=None, **options),
+            timeout,
+        )
+    except (OSError, TimeoutError, asyncssh.Error):
+        return None
+    return ssh_key_line(key.export_public_key("openssh").decode()) if key else None
+
+
 class RoutingMonitor(HttpsMonitor):
     """Supplemental read-only monitor. Only the release profile chooses commands."""
 
-    def __init__(self, platform, release, transport=None):
+    def __init__(self, platform, release, transport=None, host_key=None):
         super().__init__(transport)
         self.platform = platform
         self.commands = routing.profile(platform, release)
+        self.host_key = host_key
+        # The host key to confirm when SSH reads could not verify the device.
+        self.offer = None
 
     async def read(self, client, command):
         if self.platform == "nxos":
@@ -2219,41 +2275,51 @@ class RoutingMonitor(HttpsMonitor):
                             except (KeyError, ValueError, IndexError, TypeError):
                                 continue
                 else:
-                    hosts = os.getenv("DEVICE_KNOWN_HOSTS")
-                    if not hosts or not Path(hosts).is_file():
+                    trusted = ssh_trust(self.host_key)
+                    if trusted is None:
+                        hosts = os.getenv("DEVICE_KNOWN_HOSTS")
+                        trusted = hosts if hosts and Path(hosts).is_file() else None
+                    if trusted is None:
+                        self.offer = await ssh_offer(address)
                         return report
-                    async with ssh_connect(
-                        address,
-                        port=22,
-                        username=username,
-                        password=password,
-                        known_hosts=hosts,
-                        config=None,
-                        agent_path=None,
-                        client_keys=None,
-                        preferred_auth="password",
-                        login_timeout=6,
-                    ) as session:
-                        for key, command in self.commands.items():
-                            async with (
-                                asyncio.timeout(5),
-                                session.create_process(
-                                    command, encoding="utf-8", stderr=asyncssh.DEVNULL
-                                ) as proc,
-                            ):
-                                blocks = []
-                                length = 0
-                                while block := await proc.stdout.read(65536):
-                                    length += len(block)
-                                    if length > 4194304:
-                                        break
-                                    blocks.append(block)
-                                else:
-                                    await proc.wait_closed()
-                                    if proc.exit_status == 0:
-                                        report[key] = routing.normalize(
-                                            key, "".join(blocks)
-                                        )
+                    try:
+                        async with ssh_connect(
+                            address,
+                            port=22,
+                            username=username,
+                            password=password,
+                            known_hosts=trusted,
+                            config=None,
+                            agent_path=None,
+                            client_keys=None,
+                            preferred_auth="password",
+                            login_timeout=6,
+                        ) as session:
+                            for key, command in self.commands.items():
+                                async with (
+                                    asyncio.timeout(5),
+                                    session.create_process(
+                                        command,
+                                        encoding="utf-8",
+                                        stderr=asyncssh.DEVNULL,
+                                    ) as proc,
+                                ):
+                                    blocks = []
+                                    length = 0
+                                    while block := await proc.stdout.read(65536):
+                                        length += len(block)
+                                        if length > 4194304:
+                                            break
+                                        blocks.append(block)
+                                    else:
+                                        await proc.wait_closed()
+                                        if proc.exit_status == 0:
+                                            report[key] = routing.normalize(
+                                                key, "".join(blocks)
+                                            )
+                    except asyncssh.HostKeyNotVerifiable:
+                        # Refused before login. Offer the presented key to confirm.
+                        self.offer = await ssh_offer(address)
         except (TimeoutError, asyncssh.Error, httpx.HTTPError, OSError):
             pass
         return report
@@ -3799,7 +3865,12 @@ DRIVERS: dict[str, type[Monitor]] = {
 
 
 async def observe(
-    platform, address, credentials, with_routing, driver: Monitor | None = None
+    platform,
+    address,
+    credentials,
+    with_routing,
+    driver: Monitor | None = None,
+    host_key=None,
 ):
     """The same bounded monitoring path runs on either side of the WAN."""
     try:
@@ -3841,8 +3912,10 @@ async def observe(
         and result["status"] in ("online", "partial")
     ):
         try:
-            monitor = RoutingMonitor(platform, result.get("release"))
+            monitor = RoutingMonitor(platform, result.get("release"), host_key=host_key)
             result["_routing"] = await monitor.collect(address, *credentials)
+            if monitor.offer:
+                result["ssh_key"] = monitor.offer
         except Exception:  # noqa: BLE001 - preserve the device poll when optional reads fail
             logging.getLogger(__name__).warning("Routing observations unavailable")
     return result

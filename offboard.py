@@ -611,7 +611,7 @@ def replace(user, uid, data: Replace):
         run(
             c,
             """UPDATE devices SET address=:a,secret=:k,platform=:p,latest=NULL,due=0,
-            lease=NULL,until_at=0,remote_owner=NULL WHERE id=:i""",
+            lease=NULL,until_at=0,remote_owner=NULL,ssh_key=NULL WHERE id=:i""",
             a=address,
             k=secret,
             p=platform,

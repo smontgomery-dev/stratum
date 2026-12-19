@@ -1062,12 +1062,15 @@ def route_view(uid: str, user: ScopedUser):
             .mappings()
             .first()
         )
+        ssh = routing_ssh(c, uid, sample) if profile else None
         if not row or row["stamp"] != sample.get("stamp") or not profile:
             return {
                 "stamp": None,
                 "tables": {},
                 "previous": {},
                 "supported": bool(profile),
+                "enabled": routing.enabled(),
+                "ssh": ssh,
             }
         if now() > (target["due"] or row["stamp"] + 120) + 60:
             raise HTTPException(409, "Routing data is stale. Request a fresh poll.")
@@ -1077,7 +1080,60 @@ def route_view(uid: str, user: ScopedUser):
             "previous": json.loads(row["previous_view"] or "{}"),
             "previous_stamp": row["previous_stamp"],
             "supported": True,
+            "enabled": routing.enabled(),
+            "ssh": ssh,
         }
+
+
+def routing_ssh(c, uid, sample):
+    """The SSH host key waiting for confirmation before routing reads, or None.
+
+    ``changed`` is true when a different key was confirmed earlier.
+    """
+    offered = drivers.ssh_key_line(sample.get("ssh_key"))
+    if not offered:
+        return None
+    try:
+        fingerprint = drivers.ssh_fingerprint(offered)
+    except (ValueError, drivers.asyncssh.KeyImportError):
+        return None
+    return {
+        "fingerprint": fingerprint,
+        "algorithm": offered.split()[0],
+        "changed": bool(routing.host_key(c, uid)),
+    }
+
+
+class SshKeyTrust(BaseModel):
+    fingerprint: str = Field(max_length=120)
+
+
+@app.post("/devices/{uid}/ssh-key")
+def trust_ssh_key(uid: str, data: SshKeyTrust, user: ScopedUser):
+    """Trust the SSH host key the latest poll was offered, for routing reads, then poll."""
+    access.require_admin(user)
+    with engine.begin() as c:
+        row = (
+            run(
+                c,
+                """SELECT site,latest FROM devices WHERE id=:i
+                AND parent IS NULL AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+        if not row:
+            raise HTTPException(404, "Device not found")
+        offered = drivers.ssh_key_line(json.loads(row["latest"] or "{}").get("ssh_key"))
+        if not offered or drivers.ssh_fingerprint(offered) != data.fingerprint:
+            raise HTTPException(
+                409, "The switch now presents a different SSH key. Poll again and compare."
+            )
+        run(c, "UPDATE devices SET ssh_key=:k,due=0 WHERE id=:i", k=offered, i=uid)
+        audit(c, user, "trust SSH key", uid, row["site"])
+    return {"fingerprint": data.fingerprint}
 
 
 @app.get("/devices/{uid}/access")

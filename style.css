@@ -1018,6 +1018,10 @@ input[readonly] {color:var(--muted)}
   font-size:12px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere
 }
 .rt-stamp {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:11px 0 17px}
+#route-trust {padding:14px 16px;margin:0 0 17px;font-size:13px}
+#route-trust p {margin:0 0 6px;color:var(--secondary)}
+#route-trust #route-trust-reason {color:var(--text);font-weight:500}
+#route-trust button {margin-top:6px}
 #route-refresh {min-height:26px;color:var(--secondary);border:0;background:none;padding:0 4px;font-size:12px}
 #route-refresh:hover {color:var(--accent)}
 #route-refresh svg {width:14px;height:14px}

@@ -2,69 +2,57 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.19.19 · 2026-12-19 · `6b3f7949b6ae`
+## 2026.12.19.20 · 2026-12-19 · `6756f4e22e93`
 
 ### Features and improvements
 
-- Switch pages have a Save to startup button that copies the running configuration to the startup configuration on Cisco, Arista and HPE Aruba switches, once an administrator turns it on.
+- Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.
+- Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit.
 
-## 2026.12.19.18 · 2026-12-19 · `eb349bfd852c`
+## 2026.12.19.19 · 2026-12-19 · `dfff089f68d6`
 
 ### Features and improvements
 
 - Maintenance update · Console, Service, Documentation
 
-## 2026.12.19.17 · 2026-12-19 · `4e7b19166e92`
+## 2026.12.19.18 · 2026-12-19 · `7f76462be71a`
 
 ### Features and improvements
 
-- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+- Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.
+- Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit.
 
-### Bug fixes
-
-- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
-
-## 2026.12.19.16 · 2026-12-19 · `62e7b848c140`
+## 2026.12.19.17 · 2026-12-19 · `506c12cafa1e`
 
 ### Features and improvements
 
-- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+- Routing is collected by default, and Catalyst switches on IOS XE 26.1 and 26.2 are supported.
+- Trust a switch's SSH key from the Routing page to start routing reads, for directly polled and connector sites alike. No server files to edit.
+
+## 2026.12.19.16 · 2026-12-19 · `91403482290a`
 
 ### Bug fixes
 
-- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
-- Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet.
+- The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2.
 
-## 2026.12.19.15 · 2026-12-19 · `f1661513a976`
+## 2026.12.19.15 · 2026-12-19 · `9531b1ad8017`
+
+### Bug fixes
+
+- `routing.profile("iosxe", …)` capped at 17.18, so 26.x had no read profile: the worker sent no routing commands, `GET /devices/{uid}/routing` returned `supported: false` and connector results with routing tables were rejected. The gate now also matches 26.1 and 26.2, the same widening PR 14 makes to `drivers.XE_TABLES` (MAC tables, backups). Same fixed SSH exec commands; Cisco did not change the `show ip route` / neighbor table output after 17.18 that these parsers read.
+- The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2.
+
+## 2026.12.19.14 · 2026-12-19 · `4b0f5c415360`
 
 ### Features and improvements
 
-- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
 
-### Bug fixes
-
-- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
-- Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet.
-
-## 2026.12.19.14 · 2026-12-19 · `1f91ca2cc15f`
+## 2026.12.19.13 · 2026-12-19 · `71d49fd5816e`
 
 ### Features and improvements
 
-- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
-
-### Bug fixes
-
-- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
-
-## 2026.12.19.13 · 2026-12-19 · `01d7366c7191`
-
-### Features and improvements
-
-- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
-
-### Bug fixes
-
-- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
+- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
 
 ## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
 
