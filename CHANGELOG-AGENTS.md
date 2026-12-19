@@ -10,7 +10,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Branch `claude/routing-browser-test` · base `1abc2b1` (`codex/one-command` after PR #29) · tip is the commit adding this entry. The NOC thread found `tests/browser.cjs` failing at the device-page Routing check.
 - Cause — PR 17 turned routing on by default, so a supported switch with no snapshot now says "No routing snapshot yet" instead of "No current routing snapshot…enable routing collection". Test-only: the console behaves as intended.
 - tests/browser.cjs — expects the new text. The test server now sets `CONNECTOR_HOST` and a fresh `hub_status` heartbeat, so Sites → Connectors reads the hub as "manual" and shows the pairing form; the suite had stopped there since the connector readiness steps landed.
-- API and data — None. Migrations — None. Next free 049.
+- API and data — None. Migrations — None.
 - Checks — `node tests/browser.cjs` (Chrome) now passes both steps and runs to the sidebar icon check on Organizations. With that check skipped locally, it also passes every Routing step (snapshot, BGP plan, troubleshoot, changes, neighbors, mobile) and stops later in the offline demo's Add switch (`Simulated identity`, line ~1480).
 - Next — Sidebar icon check (`#sidebar nav button` all with icons, 22 illustrated icons, 23 positions) fails after the recent nav additions (Clients, VLANs, NOC); whoever owns the nav should update the icons or the counts. Then the demo Add switch step.
 - Watch — Only `tests/browser.cjs` changed.
@@ -114,7 +114,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Branch `claude/network-wide-tab` · base `83f8870` (`codex/one-command` after PR #17 merged) · tip is the commit adding this entry. Sam asked to call the Dashboard tab "Network-wide", as Meraki does.
 - Label only: sidebar button text and tooltip (index.html), the `titles.dashboard` entry and the Site settings link (app.js), and two doc mentions (README.md, docs/administration.md). The page id stays `dashboard`, so `#/dashboard` links, permissions, the `dashboard` icon and saved state are unchanged. The page heading stays "Network overview". NOC dashboard is untouched.
 - Feature — The Dashboard tab is now called Network-wide.
-- API and data — None. Migrations — None. Next free 049.
+- API and data — None. Migrations — None.
 - Checks — `node --check app.js`; test_app.py 14 passed. No test asserted the old label.
 - Next — None.
 - Watch — Branches that add text naming the "Dashboard" tab should say "Network-wide".
