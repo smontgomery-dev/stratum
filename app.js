@@ -1383,6 +1383,8 @@ async function inspect(id,requested) {
   $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
   $('move').onclick = () => moveDevice(d);
+  $('edit-device').hidden = !admin || !!d.parent || location.protocol==='file:';
+  $('edit-device').onclick = () => editDevice(d);
   // A UniFi switch or gateway is read through its console, so polls and moves go there.
   const unifiConsole = d.parent ? devices.find(x=>x.id===d.parent) : null;
   const timing = unifiConsole || d;
@@ -2561,6 +2563,42 @@ function moveDevice(d) {
   editor('Move device',d.name+' · The device and its poll history will be visible to the destination site.',
     dropdown('Destination site','name',locations.filter(s=>s.name!==d.site).map(s=>[s.name,s.name])),
     data=>api('devices/'+d.id+'/site',data),'Move device');
+}
+
+// Change an enrolled device in place. An empty sign-in field keeps what is stored.
+function editDevice(d) {
+  const snmp = isFirewall(d), unifi = d.platform==='unifi';
+  const secret = (label,key,hint) => `<label>${label}<input type="password" name="${key}" maxlength="500" autocomplete="new-password" placeholder="Unchanged"><small>${hint}</small></label>`;
+  const login = snmp ?
+    dropdown('SNMP version','snmp',[['3','SNMPv3 (encrypted)'],['2c','SNMPv2c (community)']],'3')+
+    field('SNMPv3 user','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
+    dropdown('Authentication protocol','auth',[['','Unchanged'],['sha256','SHA-256'],['sha','SHA-1'],['sha224','SHA-224'],['sha384','SHA-384'],['sha512','SHA-512']],'')+
+    secret('Authentication password, or v2c community','password','Leave empty to keep the stored one.')+
+    secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
+    : field(unifi?'UniFi site':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
+      secret(unifi?'API key':'Password','password','Leave empty to keep the stored one.');
+  editor('Edit '+d.name,'Change only what needs changing. Stratum polls the device again as soon as you save.',
+    field('Name','name',d.name,'required maxlength="64" pattern="[A-Za-z0-9_.\\-]{1,64}"')+
+    field('Management IPv4','address',d.address,'required maxlength="15" inputmode="decimal"')+login,
+    data=>{
+      const body={};
+      if (data.name && data.name!==d.name) body.name=data.name.trim();
+      if (data.address && data.address.trim()!==d.address) body.address=data.address.trim();
+      if (data.username?.trim()) body.username=data.username.trim();
+      if (snmp && data.snmp==='2c') {
+        if (!data.password) throw new Error('Enter the community.');
+        body.username='v2c'; body.password=data.password;
+      } else if (snmp) {
+        if (data.auth) {
+          if (!body.username) throw new Error('Enter the SNMPv3 user as well when you change the authentication protocol.');
+          body.username+=';auth='+data.auth;
+        }
+        if (data.privacy && !data.password) throw new Error('Enter the authentication password as well when you change the privacy password.');
+        if (data.password) body.password=data.password+'\n'+(data.privacy||data.password);
+      } else if (data.password) body.password=data.password;
+      if (!Object.keys(body).length) throw new Error('Nothing was changed.');
+      return api('devices/'+d.id+'/edit',body);
+    },'Save changes');
 }
 
 // Account security: two-step sign-in (TOTP), password and other sessions.

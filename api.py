@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import unquote
 
+from cryptography.fernet import InvalidToken
 from fastapi import (
     APIRouter,
     Depends,
@@ -2499,6 +2500,109 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         run(c, "DELETE FROM wireless_insights WHERE device=:id", id=uid)
         audit(c, user, "move device", uid, data.name)
         return True
+
+
+class DeviceEdit(BaseModel):
+    """Changes to an enrolled device. A field left out or empty keeps its value."""
+
+    name: str | None = Field(default=None, pattern=r"^[\w.-]{1,64}$")
+    address: IPv4Address | None = None
+    # The login name. Stored options after it (";pin=", ";port=") are kept unless
+    # the new value brings its own.
+    username: str | None = Field(default=None, max_length=180)
+    password: SecretStr | None = Field(default=None, max_length=512)
+
+
+@app.post("/devices/{uid}/edit")
+def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
+    access.require_admin(user)
+    with engine.begin() as c:
+        d = (
+            run(
+                c,
+                """SELECT name,address,site,secret,platform FROM devices WHERE id=:i
+                AND parent IS NULL AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+        if not d:
+            raise HTTPException(404, "Unknown device or managed by its UniFi console")
+        name = data.name or d["name"]
+        address = str(data.address) if data.address else d["address"]
+        username = (data.username or "").strip()
+        password = data.password.get_secret_value() if data.password else ""
+        changed = [
+            label
+            for label, new in (
+                ("name", name != d["name"]),
+                ("address", address != d["address"]),
+                ("username", bool(username)),
+                ("password", bool(password)),
+            )
+            if new
+        ]
+        if not changed:
+            return {"changed": []}
+        if address != d["address"]:
+            access.enrollment_target(c, user, d["site"], address, create_site=False)
+        secret = d["secret"]
+        if username or password:
+            try:
+                old_user, old_password = json.loads(vault().decrypt(secret.encode()))
+            except (ValueError, TypeError, InvalidToken):
+                old_user = old_password = ""
+            if username and ";" not in username:
+                username += "".join(";" + part for part in old_user.split(";")[1:])
+            if not (username or old_user) or not (password or old_password):
+                raise HTTPException(
+                    422, "The stored sign-in cannot be read. Enter both fields."
+                )
+            secret = (
+                vault()
+                .encrypt(
+                    json.dumps(
+                        [username or old_user, password or old_password]
+                    ).encode()
+                )
+                .decode()
+            )
+        try:
+            if not run(
+                c,
+                """UPDATE devices SET name=:n,address=:a,secret=:k,due=0 WHERE id=:id
+                   AND tenant=:t AND until_at<=:now
+                   AND NOT EXISTS(SELECT device FROM reserved_devices WHERE device=:id)
+                   AND NOT EXISTS(SELECT device FROM console_sessions WHERE device=:id AND expires>:now)""",
+                n=name,
+                a=address,
+                k=secret,
+                id=uid,
+                t=user["tenant"],
+                now=now(),
+            ).rowcount:
+                raise HTTPException(
+                    409,
+                    "A poll, console or vPC change is active for this device. Try again in a moment.",
+                )
+            if platforms.get(d["platform"]).role == "firewall":
+                # Its syslog registration follows the device.
+                run(
+                    c,
+                    """UPDATE firewalls SET name=:n,address=:a WHERE tenant=:t AND site=:s
+                    AND address=:old""",
+                    n=name,
+                    a=address,
+                    t=user["tenant"],
+                    s=d["site"],
+                    old=d["address"],
+                )
+        except IntegrityError:
+            raise HTTPException(409, "Name or address already registered") from None
+        audit(c, user, "edit device", f"{uid} {' '.join(changed)}", d["site"])
+    return {"changed": changed}
 
 
 @app.get("/devices/{uid}/offboard")

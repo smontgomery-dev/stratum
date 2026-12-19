@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+import drivers
 import snmp_trap as snmp
 from snmp_trap import _children, _enc, _enc_int, _enc_oid, _tlv
 
@@ -88,7 +89,7 @@ class Agent(asyncio.DatagramProtocol):
             after = [o for o in ordered if key(o) > key(oids[0])][:repeat]
             for oid in after:
                 value = self.data[oid]
-                if oid.startswith(IFX + "6.") or oid.startswith(IFX + "10."):
+                if oid.startswith((IFX + "6.", IFX + "10.")):
                     # Counters move between reads: 1 Mbit/s in, half that out.
                     self.steps += 1
                     value = number(snmp._uint(value[1]) + self.steps * 250_000, 0x46)
@@ -101,7 +102,7 @@ class Agent(asyncio.DatagramProtocol):
         )
 
     def report(self, oid, addr):
-        q = snmp.Query(credentials=self.credentials)
+        q = drivers.Query(credentials=self.credentials)
         q.engine, q.boots, q.engine_time = ENGINE, 4, 1000
         binds = _enc(0x30, _enc_oid(oid) + _enc(0x41, b"\x01"))
         pdu = _enc(0xA8, _enc_int(0) + _enc_int(0) + _enc_int(0) + _enc(0x30, binds))
@@ -135,11 +136,11 @@ class Agent(asyncio.DatagramProtocol):
             return self.report("1.3.6.1.6.3.15.1.1.4.0", addr)
         if data[usm[3][1] : usm[3][2]].decode() != self.credentials.username:
             return self.report("1.3.6.1.6.3.15.1.1.3.0", addr)
-        q = snmp.Query(credentials=self.credentials)
+        q = drivers.Query(credentials=self.credentials)
         try:
             # The manager's own reader verifies and decrypts a request just as well.
             q._read_v3(data)
-        except snmp.QueryError as problem:
+        except drivers.QueryError as problem:
             wrong = "privacy" in str(problem)
             return self.report(
                 "1.3.6.1.6.3.15.1.1." + ("6.0" if wrong else "5.0"), addr
@@ -183,7 +184,7 @@ def credentials(**change):
 
 def test_v3_get_and_walk():
     async def work(port):
-        q = await snmp.Query.open("127.0.0.1", port, credentials=credentials())
+        q = await drivers.Query.open("127.0.0.1", port, credentials=credentials())
         try:
             scalars = await q.get([SYS + "5.0", FORTI + "8.0", "1.3.9.9.0"])
             return scalars, await q.walk(IFX + "1")
@@ -207,9 +208,11 @@ def test_v3_get_and_walk():
 )
 def test_v3_says_what_is_wrong(change, reason):
     async def work(port):
-        q = await snmp.Query.open("127.0.0.1", port, credentials=credentials(**change))
+        q = await drivers.Query.open(
+            "127.0.0.1", port, credentials=credentials(**change)
+        )
         try:
-            with pytest.raises(snmp.QueryError, match=reason):
+            with pytest.raises(drivers.QueryError, match=reason):
                 await q.get([SYS + "5.0"])
         finally:
             q.close()
@@ -218,7 +221,6 @@ def test_v3_says_what_is_wrong(change, reason):
 
 
 def test_firewall_driver(monkeypatch):
-    import drivers
     import remote_results
 
     monkeypatch.setenv("MANAGEMENT_CIDRS", "127.0.0.0/8")
@@ -263,22 +265,20 @@ def test_firewall_driver(monkeypatch):
 
 
 def test_v2c_and_silence(monkeypatch):
-    import drivers
-
     monkeypatch.setattr(drivers, "permitted", lambda address: True)
-    monkeypatch.setattr(snmp.Query, "timeout", 0.2, raising=False)
+    monkeypatch.setattr(drivers.Query, "timeout", 0.2, raising=False)
 
     async def work(port):
         good = await drivers.SnmpFirewall().collect(
             "127.0.0.1", f"v2c;port={port}", "lab"
         )
-        original = snmp.Query.__init__
+        original = drivers.Query.__init__
 
         def quick(self, *a, **k):
             original(self, *a, **k)
             self.timeout = 0.2
 
-        monkeypatch.setattr(snmp.Query, "__init__", quick)
+        monkeypatch.setattr(drivers.Query, "__init__", quick)
         silent = await drivers.SnmpFirewall().collect(
             "127.0.0.1", f"v2c;port={port}", "wrong"
         )

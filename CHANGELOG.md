@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.54 · 2026-12-19 · `23294a3135c3`
+
+### Features and improvements
+
+- Every device has an Edit button: change its name, management address, username or password (SNMP user, protocol and passwords for a firewall) without deleting and adding it again. Fields left empty keep what is stored, and Stratum polls again as soon as you save.
+
+### Bug fixes
+
+- Firewalls polled over SNMP failed with "Check credentials, platform and API support" on site connectors installed before SNMP polling existed. The SNMP reader now ships with the part of the connector that always updates itself.
+
 ## 2026.12.19.53 · 2026-12-19 · `aa8f21fc9262`
 
 ### Features and improvements

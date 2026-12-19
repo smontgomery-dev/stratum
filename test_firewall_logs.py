@@ -388,3 +388,72 @@ def test_a_polled_firewall_also_accepts_its_logs(client):
         if f["address"] == "192.0.2.77"
     ]
     assert [(f["name"], f["vendor"]) for f in found] == [("edge-fw-01", "fortigate")]
+
+
+def test_edit_a_device_in_place(client):
+    """Name, address and sign-in change without deleting the device."""
+    import json
+
+    import api
+    import db
+
+    site_with_firewall(client)
+    body = {
+        "name": "edge-fw-02",
+        "address": "192.0.2.78",
+        "site": SITE,
+        "platform": "fortigate",
+        "username": "stratum;port=1161",
+        "password": "authentication-pw\nprivacy-password",
+    }
+    uid = client.post("/devices", json=body).json()["id"]
+
+    def stored():
+        with db.engine.connect() as c:
+            row = db.run(
+                c, "SELECT name,address,secret,due FROM devices WHERE id=:i", i=uid
+            ).one()
+        return row, json.loads(api.vault().decrypt(row.secret.encode()))
+
+    assert client.post(f"/devices/{uid}/edit", json={}).json() == {"changed": []}
+    # A new password alone keeps the user and its options.
+    changed = client.post(
+        f"/devices/{uid}/edit", json={"password": "new-auth-pw\nnew-priv-pw"}
+    )
+    assert changed.json() == {"changed": ["password"]}
+    row, secret = stored()
+    assert secret == ["stratum;port=1161", "new-auth-pw\nnew-priv-pw"] and row.due == 0
+    # A new user keeps the stored options and password. Name and address move the log registration too.
+    changed = client.post(
+        f"/devices/{uid}/edit",
+        json={"name": "edge-fw-main", "address": "192.0.2.79", "username": "monitor"},
+    )
+    assert changed.json() == {"changed": ["name", "address", "username"]}
+    row, secret = stored()
+    assert (row.name, row.address) == ("edge-fw-main", "192.0.2.79")
+    assert secret == ["monitor;port=1161", "new-auth-pw\nnew-priv-pw"]
+    logs = {
+        f["address"]: f["name"] for f in client.get("/firewalls").json()["firewalls"]
+    }
+    assert logs.get("192.0.2.79") == "edge-fw-main" and "192.0.2.78" not in logs
+    # Outside the site's networks, a taken address, a bad name and an unknown device are refused.
+    assert (
+        client.post(
+            f"/devices/{uid}/edit", json={"address": "198.51.100.9"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(f"/devices/{uid}/edit", json={"name": "bad name"}).status_code
+        == 422
+    )
+    assert client.post("/devices/nope/edit", json={"name": "x"}).status_code == 404
+    other = client.post(
+        "/devices", json=dict(body, name="second", address="192.0.2.80")
+    )
+    assert other.status_code == 201
+    assert (
+        client.post(f"/devices/{uid}/edit", json={"name": "second"}).status_code == 409
+    )
+    # The response and the audit trail never carry the secret.
+    assert "new-auth-pw" not in changed.text

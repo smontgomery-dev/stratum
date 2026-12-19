@@ -4328,6 +4328,328 @@ class UniFiMember:
         raise ValueError("Polled through its UniFi console")
 
 
+# ------------------------------------------------------------------ read-only queries
+#
+# This lives with the drivers, not in snmp_trap.py, because every site connector takes
+# drivers.py from a release while older launchers keep the snmp_trap.py they were built
+# with. Only the encoding helpers that file has always had are borrowed from it.
+#
+# A small SNMP manager for monitoring devices that offer nothing better (firewalls).
+# It sends GET and GETBULK only: there is no SET in this file. SNMPv3 authPriv uses
+# the same protocols the trap receiver accepts. v2c is offered because some devices
+# have nothing else; its community string crosses the network in plain text.
+
+REPORTS = {
+    "1.3.6.1.6.3.15.1.1.1.0": "The device does not accept this security level",
+    "1.3.6.1.6.3.15.1.1.2.0": "clock",
+    "1.3.6.1.6.3.15.1.1.3.0": "Unknown SNMPv3 user",
+    "1.3.6.1.6.3.15.1.1.4.0": "Unknown SNMP engine",
+    "1.3.6.1.6.3.15.1.1.5.0": "Wrong authentication password or protocol",
+    "1.3.6.1.6.3.15.1.1.6.0": "Wrong privacy password or protocol",
+}
+
+
+class QueryError(Exception):
+    """A query the device refused. str() is safe to show."""
+
+
+def _pdu(tag: int, request: int, a: int, b: int, oids) -> bytes:
+    binds = b"".join(_st._enc(0x30, _st._enc_oid(o) + b"\x05\x00") for o in oids)
+    return _st._enc(
+        tag,
+        _st._enc_int(request)
+        + _st._enc_int(a)
+        + _st._enc_int(b)
+        + _st._enc(0x30, binds),
+    )
+
+
+def _read_pdu(data: bytes, start: int, end: int):
+    fields = _st._children(data, start, end)
+    if len(fields) != 4:
+        raise QueryError("Malformed SNMP answer")
+    binds = []
+    for _, bs, be in _st._children(data, fields[3][1], fields[3][2])[:256]:
+        pair = _st._children(data, bs, be)
+        if len(pair) != 2 or pair[0][0] != 0x06:
+            raise QueryError("Malformed SNMP answer")
+        tag = pair[1][0]
+        raw = data[pair[1][1] : pair[1][2]]
+        kind, value = _st._value(tag, raw)
+        if tag == 0x04:
+            value = raw[:512]  # the caller decides: text, MAC or bytes
+        binds.append((_st._oid(data[pair[0][1] : pair[0][2]]), kind, value))
+    return (
+        _st._int(data[fields[0][1] : fields[0][2]]),
+        _st._int(data[fields[1][1] : fields[1][2]]),
+        binds,
+    )
+
+
+class Query:
+    """One device, one UDP socket. `await Query.open(...)`, then get() and walk()."""
+
+    def __init__(self, community=None, credentials=None):
+        if (community is None) == (credentials is None):
+            raise ValueError("Give a community or SNMPv3 credentials")
+        self.community = community
+        self.credentials = credentials
+        self.engine = b""
+        self.boots = 0
+        self.engine_time = 0
+        self.clock = 0.0
+        self.request = int.from_bytes(
+            hashlib.sha256(str(time.time_ns()).encode()).digest()[:3], "big"
+        )
+        self.salt = int.from_bytes(
+            hashlib.sha256(str(id(self)).encode()).digest()[:8], "big"
+        )
+        self.transport = None
+        self.waiting = None
+        self.timeout = 3.0
+
+    @classmethod
+    async def open(cls, address, port=161, *, community=None, credentials=None):
+
+        self = cls(community, credentials)
+        loop = asyncio.get_running_loop()
+
+        class Link(asyncio.DatagramProtocol):
+            def datagram_received(link, data, addr):
+                if self.waiting and not self.waiting.done():
+                    self.waiting.set_result(data)
+
+            def error_received(link, exc):
+                if self.waiting and not self.waiting.done():
+                    self.waiting.set_exception(
+                        QueryError("SNMP port closed or unreachable")
+                    )
+
+        self.transport, _ = await loop.create_datagram_endpoint(
+            Link, remote_addr=(str(address), int(port))
+        )
+        return self
+
+    def close(self):
+        if self.transport:
+            self.transport.close()
+
+    async def _exchange(self, message: bytes) -> bytes:
+
+        for _ in range(2):
+            self.waiting = asyncio.get_running_loop().create_future()
+            self.transport.sendto(message)
+            try:
+                return await asyncio.wait_for(self.waiting, self.timeout)
+            except TimeoutError:
+                continue
+        raise QueryError(
+            "No SNMP answer. Check that SNMP is enabled and allowed from the connector"
+        )
+
+    # -- v3 ---------------------------------------------------------------
+
+    def _v3(self, pdu: bytes, secure: bool) -> bytes:
+        creds = self.credentials
+        scoped = _st._enc(0x30, _st._enc(0x04, self.engine) + _st._enc(0x04, b"") + pdu)
+        self.request += 1
+        header = _st._enc(
+            0x30,
+            _st._enc_int(self.request & 0x7FFFFFFF)
+            + _st._enc_int(65507)
+            + _st._enc(0x04, b"\x07" if secure else b"\x04")
+            + _st._enc_int(3),
+        )
+        if not secure:
+            usm = _st._enc(
+                0x30,
+                _st._enc(0x04, self.engine)
+                + _st._enc_int(self.boots)
+                + _st._enc_int(self.engine_time)
+                + _st._enc(0x04, b"")
+                + _st._enc(0x04, b"")
+                + _st._enc(0x04, b""),
+            )
+            return _st._enc(
+                0x30, _st._enc_int(3) + header + _st._enc(0x04, usm) + scoped
+            )
+        hash_fn, mac_len = _st.AUTH[creds.auth]
+        engine_time = self.engine_time + int(time.monotonic() - self.clock)
+        self.salt = (self.salt + 1) % 2**64
+        salt = self.salt.to_bytes(8, "big")
+        priv_key = _st.localized_key(creds.priv_password, creds.auth, self.engine)[:16]
+        iv = self.boots.to_bytes(4, "big") + engine_time.to_bytes(4, "big") + salt
+        enc = _st.Cipher(_st.algorithms.AES(priv_key), _st.CFB(iv)).encryptor()
+        encrypted = enc.update(scoped) + enc.finalize()
+
+        def build(mac: bytes) -> bytes:
+            usm = _st._enc(
+                0x30,
+                _st._enc(0x04, self.engine)
+                + _st._enc_int(self.boots)
+                + _st._enc_int(engine_time)
+                + _st._enc(0x04, creds.username.encode())
+                + _st._enc(0x04, mac)
+                + _st._enc(0x04, salt),
+            )
+            return _st._enc(
+                0x30,
+                _st._enc_int(3)
+                + header
+                + _st._enc(0x04, usm)
+                + _st._enc(0x04, encrypted),
+            )
+
+        key = _st.localized_key(creds.auth_password, creds.auth, self.engine)
+        return build(
+            hmac.new(key, build(b"\x00" * mac_len), hash_fn).digest()[:mac_len]
+        )
+
+    def _open_v3(self, data: bytes):
+        """(pdu tag, error status, binds) of a v3 answer; learns the engine clock."""
+        try:
+            return self._read_v3(data)
+        except _st.Refused:
+            raise QueryError("Malformed SNMP answer") from None
+
+    def _read_v3(self, data: bytes):
+        creds = self.credentials
+        tag, s, e = _st._tlv(data, 0)
+        parts = _st._children(data, s, e)
+        if (
+            tag != 0x30
+            or len(parts) != 4
+            or _st._int(data[parts[0][1] : parts[0][2]]) != 3
+        ):
+            raise QueryError("Malformed SNMP answer")
+        header = _st._children(data, parts[1][1], parts[1][2])
+        flags = _st._uint(data[header[2][1] : header[2][2]]) if len(header) == 4 else 0
+        tag, ss, se = _st._tlv(data, parts[2][1])
+        usm = _st._children(data, ss, se)
+        if tag != 0x30 or len(usm) != 6:
+            raise QueryError("Malformed SNMP answer")
+        engine = data[usm[0][1] : usm[0][2]]
+        boots = _st._uint(data[usm[1][1] : usm[1][2]])
+        engine_time = _st._uint(data[usm[2][1] : usm[2][2]])
+        if not 5 <= len(engine) <= 32:
+            raise QueryError("Malformed SNMP answer")
+        if flags & 0x01:
+            hash_fn, mac_len = _st.AUTH[creds.auth]
+            a, b = usm[4][1], usm[4][2]
+            key = _st.localized_key(creds.auth_password, creds.auth, engine)
+            whole = data[:a] + b"\x00" * (b - a) + data[b:]
+            if b - a != mac_len or not hmac.compare_digest(
+                hmac.new(key, whole, hash_fn).digest()[:mac_len], data[a:b]
+            ):
+                raise QueryError("The device's answer failed authentication")
+        self.engine, self.boots, self.engine_time = engine, boots, engine_time
+        self.clock = time.monotonic()
+        body = data[parts[3][1] : parts[3][2]]
+        if flags & 0x02:
+            if parts[3][0] != 0x04 or not flags & 0x01:
+                raise QueryError("Malformed SNMP answer")
+            salt = data[usm[5][1] : usm[5][2]]
+            priv_key = _st.localized_key(creds.priv_password, creds.auth, engine)[:16]
+            iv = boots.to_bytes(4, "big") + engine_time.to_bytes(4, "big") + salt
+            dec = _st.Cipher(_st.algorithms.AES(priv_key), _st.CFB(iv)).decryptor()
+            body = dec.update(body) + dec.finalize()
+            try:
+                tag, s, e = _st._tlv(body, 0)
+            except _st.Refused:
+                raise QueryError("Wrong privacy password or protocol") from None
+        else:
+            body = data
+            tag, s, e = parts[3]
+        if tag != 0x30:
+            raise QueryError("Wrong privacy password or protocol")
+        scoped = _st._children(body, s, e)
+        if len(scoped) != 3:
+            raise QueryError("Malformed SNMP answer")
+        pdu_tag, ps, pe = scoped[2]
+        _, status, binds = _read_pdu(body, ps, pe)
+        if pdu_tag == 0xA2 and not flags & 0x02:
+            raise QueryError("The device answered without encryption")
+        return pdu_tag, status, binds
+
+    async def _ask(self, tag: int, a: int, b: int, oids):
+        if self.community is not None:
+            self.request += 1
+            message = _st._enc(
+                0x30,
+                _st._enc_int(1)
+                + _st._enc(0x04, self.community.encode())
+                + _pdu(tag, self.request & 0x7FFFFFFF, a, b, oids),
+            )
+            data = await self._exchange(message)
+            t, s, e = _st._tlv(data, 0)
+            parts = _st._children(data, s, e)
+            if t != 0x30 or len(parts) != 3 or parts[2][0] != 0xA2:
+                raise QueryError("Malformed SNMP answer")
+            _, status, binds = _read_pdu(data, parts[2][1], parts[2][2])
+            return binds if status == 0 else []
+        if not self.engine:
+            # Discovery: an empty request makes the device report its engine and clock.
+            tag0, _, _ = self._open_v3(
+                await self._exchange(self._v3(_pdu(0xA0, 0, 0, 0, []), False))
+            )
+            if tag0 != 0xA8:
+                raise QueryError("The device did not answer SNMPv3 discovery")
+        for _ in range(2):
+            self.request += 1
+            pdu = _pdu(tag, self.request & 0x7FFFFFFF, a, b, oids)
+            pdu_tag, status, binds = self._open_v3(
+                await self._exchange(self._v3(pdu, True))
+            )
+            if pdu_tag == 0xA8:
+                reason = REPORTS.get(
+                    binds[0][0] if binds else "", "The device refused the query"
+                )
+                if reason == "clock":
+                    continue  # _open_v3 took the device's clock: ask once more
+                raise QueryError(reason)
+            return binds if status == 0 else []
+        raise QueryError("The device keeps refusing the clock in the query")
+
+    async def get(self, oids) -> dict:
+        """{oid: value} for scalars. Missing ones are left out."""
+        out = {}
+        oids = list(oids)
+        for i in range(0, len(oids), 20):
+            for oid, kind, value in await self._ask(0xA0, 0, 0, oids[i : i + 20]):
+                if kind != "missing":
+                    out[oid] = value
+        return out
+
+    async def walk(self, prefix: str, limit=2048) -> dict:
+        """{index: value} for one table column, by GETBULK."""
+        out: dict = {}
+        cursor = prefix
+        while len(out) < limit:
+            binds = await self._ask(0xA5, 0, 25, [cursor])
+            if not binds:
+                break
+            for oid, kind, value in binds:
+                if not oid.startswith(prefix + ".") or kind == "missing":
+                    return out
+                out[oid[len(prefix) + 1 :]] = value
+            if binds[-1][0] == cursor:
+                break
+            cursor = binds[-1][0]
+        return out
+
+
+class _SnmpHelpers:
+    """snmp_trap's BER and USM helpers, imported on first use."""
+
+    def __getattr__(self, name):
+        import snmp_trap
+
+        return getattr(snmp_trap, name)
+
+
+_st = _SnmpHelpers()
+
+
 def snmp_login(username, password):
     """(port, Query arguments) from a device's stored credentials.
 
@@ -4336,8 +4658,6 @@ def snmp_login(username, password):
     lines (one line serves as both). SNMPv2c: username "v2c" and the community as
     the password.
     """
-    import snmp_trap
-
     user, *extra = str(username).split(";")
     options = dict(item.split("=", 1) for item in extra if "=" in item)
     port = int(options.get("port", 161))
@@ -4347,7 +4667,7 @@ def snmp_login(username, password):
         return port, {"community": str(password)}
     auth_password, _, priv_password = str(password).partition("\n")
     return port, {
-        "credentials": snmp_trap.Credentials.load(
+        "credentials": _st.Credentials.load(
             {
                 "username": user,
                 "auth": options.get("auth", "sha256"),
@@ -4407,7 +4727,7 @@ class SnmpFirewall:
         if not permitted(address):
             raise PermissionError(address)
         try:
-            import snmp_trap
+            import snmp_trap  # noqa: F401 - the client borrows its encoders
         except ImportError:
             return {
                 "status": "error",
@@ -4420,7 +4740,7 @@ class SnmpFirewall:
                 "status": "error",
                 "reason": "Check the SNMP settings of this device",
             }
-        opener = self.opener or snmp_trap.Query.open
+        opener = self.opener or Query.open
         try:
             session = await opener(address, port, **login)
         except OSError:
@@ -4430,8 +4750,13 @@ class SnmpFirewall:
             }
         try:
             return await self.read(session)
-        except snmp_trap.QueryError as problem:
+        except QueryError as problem:
             return {"status": "error", "reason": str(problem)[:200]}
+        except AttributeError:
+            return {
+                "status": "error",
+                "reason": "This site connector is too old to poll firewalls. Reinstall it from Sites.",
+            }
         finally:
             session.close()
 
