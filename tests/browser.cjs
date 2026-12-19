@@ -18,6 +18,9 @@ with tempfile.TemporaryDirectory() as folder:
     db.init()
     with db.engine.begin() as c:
         db.run(c,"INSERT INTO users(name,digest,role) VALUES ('tester',:pw,'admin')", pw=db.digest(os.environ.pop("TEST_PASSWORD")))
+        # A hub running with operator certificates (Connectors: "manual"), so pairing codes can be created.
+        db.run(c,"INSERT INTO hub_status(name,certificate_expires,updated) VALUES ('hub',NULL,:t)", t=db.now()+86400)
+    os.environ["CONNECTOR_HOST"]="hub.example.test"
     # Run the real claim loop with an isolated HTTP transport. No inventory poller.
     import asyncio, base64, httpx, connection_checks, drivers
     from contextlib import asynccontextmanager
@@ -383,7 +386,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#terminal-connect');
     await page.click('#terminal-close');
     await page.click('#switch-routes');
-    await page.locator('#route-message').getByText(/No current routing snapshot/).waitFor();
+    await page.locator('#route-message').getByText(/No routing snapshot yet/).waitFor();
     await page.click('[data-page=backups]');
     await page.waitForSelector('#capture');
     await page.click('[data-page=firmware]');

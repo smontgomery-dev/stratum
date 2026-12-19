@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–052 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Browser suite: routing message and connector step
+
+- Branch `claude/routing-browser-test` · base `1abc2b1` (`codex/one-command` after PR #29) · tip is the commit adding this entry. The NOC thread found `tests/browser.cjs` failing at the device-page Routing check.
+- Cause — PR 17 turned routing on by default, so a supported switch with no snapshot now says "No routing snapshot yet" instead of "No current routing snapshot…enable routing collection". Test-only: the console behaves as intended.
+- tests/browser.cjs — expects the new text. The test server now sets `CONNECTOR_HOST` and a fresh `hub_status` heartbeat, so Sites → Connectors reads the hub as "manual" and shows the pairing form; the suite had stopped there since the connector readiness steps landed.
+- API and data — None. Migrations — None.
+- Checks — `node tests/browser.cjs` (Chrome) now passes both steps and runs to the sidebar icon check on Organizations. With that check skipped locally, it also passes every Routing step (snapshot, BGP plan, troubleshoot, changes, neighbors, mobile) and stops later in the offline demo's Add switch (`Simulated identity`, line ~1480).
+- Next — Sidebar icon check (`#sidebar nav button` all with icons, 22 illustrated icons, 23 positions) fails after the recent nav additions (Clients, VLANs, NOC); whoever owns the nav should update the icons or the counts. Then the demo Add switch step.
+- Watch — Only `tests/browser.cjs` changed.
+
 ## 2026-12-19 · Claude · NOC dashboard: top clients and fleet panels
 
 - Branch `claude/noc-dashboard` · base `c2c7307` (`codex/one-command` after PR #27) · tip is the commit adding this entry. Sam asked for top clients by bandwidth on the NOC dashboard, plus anything else useful for NOC technicians because the page looked bare.
@@ -104,7 +114,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Branch `claude/network-wide-tab` · base `83f8870` (`codex/one-command` after PR #17 merged) · tip is the commit adding this entry. Sam asked to call the Dashboard tab "Network-wide", as Meraki does.
 - Label only: sidebar button text and tooltip (index.html), the `titles.dashboard` entry and the Site settings link (app.js), and two doc mentions (README.md, docs/administration.md). The page id stays `dashboard`, so `#/dashboard` links, permissions, the `dashboard` icon and saved state are unchanged. The page heading stays "Network overview". NOC dashboard is untouched.
 - Feature — The Dashboard tab is now called Network-wide.
-- API and data — None. Migrations — None. Next free 049.
+- API and data — None. Migrations — None.
 - Checks — `node --check app.js`; test_app.py 14 passed. No test asserted the old label.
 - Next — None.
 - Watch — Branches that add text naming the "Dashboard" tab should say "Network-wide".
