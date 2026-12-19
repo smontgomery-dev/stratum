@@ -697,7 +697,7 @@ def test_port_security_mac_by_hand(lab, client):
         "interface Gi1",
         " switchport port-security mac-address 0200.0000.0001",
     ]
-    assert "Paste these lines" in d["notes"][0]
+    assert "Apply to switch" in d["notes"][0]
     assert client.post(
         "/changeguard", json=dict(x, approve=plan["digest"])
     ).status_code in (409, 422)

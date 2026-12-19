@@ -818,6 +818,9 @@ dd {overflow-wrap:anywhere;font-size:13px}
 .site-stats div:nth-child(3) strong {color:var(--yellow)}
 dialog select {display:block;margin-top:7px;width:100%;padding:11px;font-size:14px}
 dialog small {display:block;margin:6px 0 14px}
+.plan-apply {display:flex;align-items:center;gap:12px;margin:10px 0 4px;flex-wrap:wrap}
+.plan-apply span {font-size:12.5px;color:var(--muted);flex:1;min-width:200px}
+#terminal-run.danger {background:var(--red);border-color:var(--red);color:#fff}
 .net-field {margin-top:16px}
 .net-label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 .net-list {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:13px}

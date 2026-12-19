@@ -52,6 +52,15 @@ class Intent(BaseModel, extra="forbid"):
 
 # Planned here, applied by hand: the plan carries reference configuration and no lines.
 MANUAL = (*reference.KINDS, "acl")
+# Compiled to exact lines on every Cisco IOS, IOS XE and NX-OS switch. Where
+# ChangeGuard does not drive the model or release, the plan carries them as
+# reference and the remote console applies them after a confirmation.
+CONSOLE_KINDS = ("vlan", "profile", "description", "neighbors", "lacp")
+CONSOLE_NOTE = (
+    "Choose Apply to switch: Stratum runs these lines in a console session you can watch, "
+    "saves the configuration and polls the switch. It stops at the first line the switch refuses. "
+    "There is no automatic rollback here; ChangeGuard's timed rollback covers Catalyst 9300 17.12 and Nexus 9000 10.3."
+)
 # Fields that take more than one line of text, with their limits.
 LONG_FIELDS = {("acl", "rules"): 12000}
 
@@ -539,13 +548,13 @@ def build_preview(c, user, x):
                 else []
             )
             if (
-                k == "vlan"
+                k in CONSOLE_KINDS
                 and not lines
                 and not unifi
                 and r.platform in ("iosxe", "ios", "nxos")
             ):
                 # ChangeGuard does not drive this model or release (or this site):
-                # give the exact lines to paste instead of an empty plan.
+                # give the exact lines, which the console applies after a confirmation.
                 text = commands.compile_lines(
                     k,
                     r.platform,
@@ -553,11 +562,9 @@ def build_preview(c, user, x):
                     selected,
                     f.get("gateway") == uid and f.get("svi"),
                 )
-                notes.append(
-                    "Stratum applies VLAN changes with ChangeGuard on Catalyst 9300 17.12 and Nexus 9000 10.3. "
-                    "Paste these lines on the switch in configuration mode (configure terminal), save, then Poll now."
-                )
-                if not selected:
+                if text:
+                    notes.append(CONSOLE_NOTE)
+                if k == "vlan" and not selected:
                     notes.append(
                         "No trunk ports were read from this switch, so only the VLAN is created. "
                         "Add it to the uplink trunks by hand: switchport trunk allowed vlan add "
@@ -567,12 +574,7 @@ def build_preview(c, user, x):
             if k == "port_security" and not lines:
                 # Not a ChangeGuard release, or a Nexus removal: plan the lines to apply by hand.
                 text = ["interface " + secure["head"], secure["line"]]
-                notes.append(
-                    "Stratum applies port security changes with ChangeGuard on Catalyst 9300 17.12 and Nexus 9000 10.3. "
-                    "Paste these lines on the switch, then Poll now to see the address list update."
-                    if not commands.supported(r.platform, release, model)
-                    else "Nexus removals are applied by hand. Paste these lines on the switch, then Poll now."
-                )
+                notes.append(CONSOLE_NOTE)
             plans.append(
                 {
                     "id": uid,
@@ -593,7 +595,11 @@ def build_preview(c, user, x):
                     **(
                         {"reference": text, "notes": notes}
                         if k in MANUAL
-                        or (k in ("port_security", "vlan") and not lines and text)
+                        or (
+                            k in ("port_security", *CONSOLE_KINDS)
+                            and not lines
+                            and text
+                        )
                         else {"notes": notes}
                         if notes
                         else {}

@@ -352,16 +352,18 @@ function terminalVisibility(open) {
   for (const id of ['switch-console','terminal-open']) $(id).setAttribute('aria-expanded',String(open));
 }
 
-async function openConsole(d,plan=[]) {
+// apply: the plan is a reviewed change, so Apply all lines is offered first.
+async function openConsole(d,plan=[],apply=false) {
   const panel=$('terminal-panel'),button=$('terminal-connect');
   if (!d || isController(d) || !(admin||routingDemo)) return;
   if (!$('detail').open || selected!==d.id) await inspect(d.id);
   if (!$('detail').open || selected!==d.id || $('terminal-dock').hidden) return;
   if (activeTerminal) {
-    activeTerminal.reveal(plan);
+    activeTerminal.reveal(plan,apply);
     return;
   }
   let socket=null,finished=false,access=null,ready=false,step=0,lost=0,beat=null,again=null;
+  let running=false,heard='',heardAt=0,armed=null;
   const state=(v,enabled=false)=>{
     $('terminal-state').textContent=v;
     $('terminal-state').classList.toggle('rt-good',enabled);
@@ -400,6 +402,7 @@ async function openConsole(d,plan=[]) {
     button.textContent='Connect';
     button.disabled=!access;
     $('terminal-step').disabled=true;
+    $('terminal-run').disabled=true;
     clearInterval(beat);
     clearTimeout(again);
     socket?.close();
@@ -425,11 +428,97 @@ async function openConsole(d,plan=[]) {
     $('terminal-setup').replaceChildren();
     helper(false);
     $('terminal-help').onclick=null;
-    $('terminal-step').onclick=$('terminal-size').onclick=$('terminal-copy').onclick=$('terminal-clear').onclick=button.onclick=$('terminal-close').onclick=null;
+    clearTimeout(armed);
+    $('terminal-run').hidden=true;
+    $('terminal-run').onclick=$('terminal-step').onclick=$('terminal-size').onclick=$('terminal-copy').onclick=$('terminal-clear').onclick=button.onclick=$('terminal-close').onclick=null;
   };
-  const reveal=lines=>{
+  // Apply all lines: runs the reviewed plan line by line, waiting for the prompt after
+  // each, and stops at the first line the switch refuses. Asks once before starting.
+  const runnable=()=>!routingDemo && plan.length>0;
+  const runLabel=()=>{
+    const run=$('terminal-run');
+    run.hidden=!runnable();
+    run.disabled=running || !ready || access!=='configure';
+    run.classList.toggle('primary',apply && !running);
+    run.classList.remove('danger');
+    run.textContent=running?'Applying…':'Apply all lines';
+  };
+  const plain=text=>text.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>]|\r/g,'');
+  const prompt=async limit=>{
+    const until=Date.now()+limit;
+    for (;;) {
+      await new Promise(r=>setTimeout(r,150));
+      if (!ready || finished) throw new Error('lost');
+      const last=plain(heard).split('\n').pop();
+      if (/^[\w.\-\/:()@+ ]{1,80}[#>] ?$/.test(last) && Date.now()-heardAt>350) return last.trim();
+      if (Date.now()>until) throw new Error('quiet');
+    }
+  };
+  const refusal=/(^|\n)\s*(% ?(Invalid|Incomplete|Ambiguous|Unknown|Unrecognized|Bad |Access denied|Permission denied|Authorization failed|Not allowed)|ERROR:|Syntax error|Invalid command|Command rejected|Command authorization failed)/i;
+  const say=async line=>{
+    heard='';heardAt=Date.now();
+    send({data:line+'\r'});
+    const at=await prompt(/^(write|copy) /.test(line)?90000:20000);
+    if (refusal.test(plain(heard))) throw new Error('refused');
+    return at;
+  };
+  const applyAll=async()=>{
+    if (running || !ready || access!=='configure') return;
+    running=true;
+    term.options.disableStdin=true;
+    $('terminal-step').disabled=true;
+    runLabel();
+    let at=0,line='';
+    const total=plan.length;
+    try {
+      let where=await say('');
+      if (where.includes('(config')) where=await say('end');
+      if (where.endsWith('>')) throw new Error('user');
+      for (;at<total;at++) {
+        line=plan[at].trim();
+        state('Applying '+(at+1)+' of '+total,true);
+        note('Applying line '+(at+1)+' of '+total+': '+line);
+        await say(line);
+      }
+      state('Connected · Configure',true);
+      note('Applied '+total+' lines on '+d.name+'. Polling the switch so the change shows in Stratum…');
+      try { await api('devices/'+d.id+'/refresh',{}); await sync(); note('Applied '+total+' lines on '+d.name+' and polled the switch.') }
+      catch { note('Applied '+total+' lines on '+d.name+'. Choose Poll now to see the change.') }
+    } catch(error) {
+      const done=at ? ' The '+at+' '+(at===1?'line':'lines')+' before it ran.' : '';
+      const saved=plan.slice(at).some(l=>/^(write|copy) /.test(l.trim())) ? ' The configuration was not saved to startup.' : '';
+      if (error.message==='user') note('This login opens in user mode (the prompt ends with >), so configuration is not allowed. Type enable, then choose Apply all lines again. Nothing was changed.');
+      else if (error.message==='lost') note('The connection was lost while applying line '+(at+1)+' of '+total+'.'+done+saved+' Check the switch before applying again.');
+      else {
+        // Leave configuration mode so the session is not left half way through.
+        if (ready && at>0) { try { await say('end') } catch { /* the note below says where it stopped */ } }
+        note((error.message==='refused' ? 'The switch refused line '+(at+1)+' of '+total+': '+line+'.' : 'The switch did not answer line '+(at+1)+' of '+total+': '+line+'.')+done+saved+' Read the terminal for its reason.');
+      }
+      if (ready) state('Connected · Configure',true);
+    } finally {
+      running=false;
+      if (ready) { term.options.disableStdin=false; $('terminal-step').disabled=step>=plan.length; term.focus() }
+      runLabel();
+    }
+  };
+  $('terminal-run').onclick=()=>{
+    const run=$('terminal-run');
+    if (running || !ready || access!=='configure') return;
+    if (!run.classList.contains('danger')) {
+      // Ask once: the second click within 8 seconds runs it.
+      run.classList.add('danger');
+      run.textContent='Confirm: run '+plan.length+' lines on '+d.name;
+      clearTimeout(armed);
+      armed=setTimeout(runLabel,8000);
+      return;
+    }
+    clearTimeout(armed);
+    applyAll();
+  };
+  const reveal=(lines,reviewed=false)=>{
     if (lines.length) {
       plan=lines;
+      apply=reviewed;
       step=0;
       $('terminal-plan').hidden=false;
       $('terminal-plan').open=true;
@@ -438,7 +527,9 @@ async function openConsole(d,plan=[]) {
       $('terminal-step').textContent='Type next line';
       $('terminal-step').disabled=!ready || access!=='configure';
       if (access==='observe') note('This session is for observation. A configure grant is required for the plan.');
+      else if (apply) note('Read the reviewed configuration above, then choose Apply all lines. Nothing runs until you confirm.');
     }
+    runLabel();
     panel.scrollIntoView({block:'nearest'});
     if (ready) term.focus();
     else if (!button.disabled) button.focus({preventScroll:true});
@@ -661,11 +752,16 @@ async function openConsole(d,plan=[]) {
           $('terminal-step').textContent='Type next line';
           button.disabled=false;
           button.textContent='Disconnect';
+          runLabel();
+          if (apply && configure && !lost) note('Read the reviewed configuration above, then choose Apply all lines. Nothing runs until you confirm.');
           state(configure?'Connected · Configure':'Connected · Observe',true);
           if (msg.legacy) note('This switch offers only older SSH algorithms (SHA-1), so the session uses them. Its pinned SSH key is still checked. Newer switch software removes the need.');
           send({resize:[term.cols,term.rows]});
           term.focus();
-        } else if (ready && typeof msg.data==='string') term.write(msg.data);
+        } else if (ready && typeof msg.data==='string') {
+          term.write(msg.data);
+          if (running) { heard=(heard+msg.data).slice(-6000); heardAt=Date.now() }
+        }
         // Why no session opened, in the server's own fixed words (drivers.SSH_FAILURES).
         else if (!ready && typeof msg.error==='string') { failure=msg.error; term.writeln('\r\n'+msg.error) }
       };

@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.38",
+    "date": "2026-12-19",
+    "id": "40df4a8b7e7f",
+    "features": [
+      "Wizards now apply their change on Cisco switches ChangeGuard does not drive (for example a Catalyst 9200). The review has Apply to switch, which opens the remote console with the reviewed lines; after one confirmation Stratum runs them line by line, stops at the first line the switch refuses, saves the configuration and polls the switch.",
+      "The VLAN, port profile, port description, discovery and LACP wizards give the exact lines on every Cisco IOS, IOS XE and NX-OS switch, not only the site-wide VLAN."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.37",
     "date": "2026-12-19",
     "id": "da133e929a16",

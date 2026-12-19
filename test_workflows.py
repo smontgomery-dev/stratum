@@ -391,7 +391,7 @@ def test_site_vlan_by_hand_on_unqualified_switch(client):
         " no shutdown",
     ]
     assert (
-        "AppGigabitEthernet" not in d["after"] and "Paste these lines" in d["notes"][0]
+        "AppGigabitEthernet" not in d["after"] and "Apply to switch" in d["notes"][0]
     )
     # Without any reported trunk the plan still creates the VLAN and says what is missing.
     with db.engine.begin() as c:

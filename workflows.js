@@ -95,11 +95,22 @@ const startWorkflow=(()=>{
       status.textContent=`SNMPv3 user ${cred.username} · SHA / AES-128 · created by Stratum and sent to the connector at ${cred.connectors.join(', ')} on its next check-in.`;
     }catch(error){status.textContent='SNMP secrets unavailable: '+error.message}
   }
+  // Plans whose exact lines the remote console can run: Cisco CLI, not the reference guides.
+  const applies=(plan,d)=>admin&&['iosxe','ios','nxos'].includes(d.platform)&&!referenceKinds.includes(plan.intent?.kind)&&d.reference?.length&&devices.some(x=>x.id===d.id);
+  for(const zone of [$('guide-form'),$('plan-history')])zone.addEventListener('click',event=>{
+    const button=event.target.closest('[data-apply-plan]');
+    if(!button)return;
+    const d=devices.find(x=>x.id===button.dataset.applyPlan);
+    if(!d)return;
+    const lines=button.closest('details').querySelector('pre').textContent.split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('!'));
+    if($('guide').open)$('guide').close();
+    openConsole(d,['configure terminal',...lines,'end',d.platform==='nxos'?'copy running-config startup-config':'write memory'],true);
+  });
   function diff(plan){
     return `<div class="vpc-risk">${esc(plan.risk)}</div>`+plan.devices.map(d=>{
       let commands='';
       const bgp=d.bgp;
-      if(d.reference)return `<article><b>${esc(d.name)} · ${esc(platforms[d.platform]||d.platform)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${d.reference.length?`<details open><summary>Configuration to apply by hand</summary><div class="cmd-code"><pre>${esc(d.reference.join('\n'))}</pre><button type="button" class="cmd-copy" data-copy-plan="${esc(d.id)}">${icon('copy')}Copy</button></div></details>`:''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}<span>Rollback · ${esc(d.rollback)}</span></article>`;
+      if(d.reference)return `<article><b>${esc(d.name)} · ${esc(platforms[d.platform]||d.platform)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${d.reference.length?`<details open><summary>${applies(plan,d)?'Configuration to apply':'Configuration to apply by hand'}</summary><div class="cmd-code"><pre>${esc(d.reference.join('\n'))}</pre><button type="button" class="cmd-copy" data-copy-plan="${esc(d.id)}">${icon('copy')}Copy</button></div>${applies(plan,d)?`<div class="plan-apply"><button type="button" class="primary" data-apply-plan="${esc(d.id)}">${icon('console')}Apply to switch</button><span>Opens the console on ${esc(d.name)} and asks once before running these lines and saving.</span></div>`:''}</details>`:''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}<span>Rollback · ${esc(d.rollback)}</span></article>`;
       if(d.lines?.length)commands=d.lines.join('\n');
       else if(plan.intent.kind==='neighbors'){
         const ports=plan.intent.members[d.id];
@@ -311,7 +322,7 @@ const startWorkflow=(()=>{
       const label=bootstrap?'Create site':'Approve rehearsal';
       const unifiRun=typeof plan.unifi_run==='string';
       const unifiNote=unifiRun?'<p class="guard-note">'+(plan.unifi_run?esc(plan.unifi_run):'After approval you can send this '+(kind==='poe'?'PoE power-cycle':'restart')+' through the UniFi console\'s API. Nothing else is sent.')+'</p>':'';
-      const shown=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
+      const shown=panel(title,heading(4,'ChangeGuard review')+diff(plan)+grantTemplate(plan)+unifiNote+(unifiRun?'':manual?'<p class="guard-note">Stratum does not push this configuration. Copy it into each switch in a maintenance window, then approve the rehearsal to keep a record.</p>':!bootstrap&&plan.devices.some(d=>applies(plan,d))?'<p class="guard-note">Use <b>Apply to switch</b> above to run the lines through the remote console. Approving below only keeps a record of the plan.</p>':!bootstrap&&plan.apply_blocked?'<p>'+esc(plan.apply_blocked)+'</p>':'')+(admin?'<label class="inline"><input type="checkbox" required>I approve this '+(bootstrap?'site creation':'rehearsal. No device writes.')+'</label>'+controls(label):'<p>Administrator approval required.</p>'+back),async()=>{
         if(!admin)return;
         const saved=await api('change-plans',{...x,approve:plan.digest});
         await sync();

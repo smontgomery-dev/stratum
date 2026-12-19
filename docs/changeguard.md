@@ -41,11 +41,15 @@ The same VLAN, port profile, discovery, LACP and BGP wizards can deploy to suppo
 
 An interrupted write is never reassigned. Losing the connection discards the session's authority to stage or confirm. A delayed heartbeat stops new commands after the short lease expires. Allow already-armed timers to expire. An eligible replacement with matching grants and host keys can verify the original configuration after the recovery delay. A missing or mismatched result keeps targets reserved. Restore connectivity, check every device independently, then choose **Verify rollback**. Keep grants in place through verification. Disabling remote deployment blocks new writes. Remove the grant file after all outstanding jobs are resolved.
 
-## Site-wide VLAN on other switches
+## Applying on other switches
 
-**Wizards → Site-wide VLAN** plans the VLAN for every switch at the site: create the VLAN, add it to each trunk the switch reports (`switchport trunk allowed vlan add`), and optionally a gateway SVI on one switch. ChangeGuard applies it on Catalyst 9300 17.12 and Nexus 9000 10.3. On other Cisco IOS, IOS XE and NX-OS switches (for example a Catalyst 9200 on 26.2) the review shows **Configuration to apply by hand** with the exact lines and a Copy button. Paste them in `configure terminal`, save the configuration, then choose **Poll now**. Approving the rehearsal keeps a record; it does not change the switch.
+ChangeGuard's timed rollback drives Catalyst 9300 17.12 and Nexus 9000 10.3. On every other Cisco IOS, IOS XE and NX-OS switch (for example a Catalyst 9200 on 26.2) the VLAN, site-wide VLAN, port profile, port description, discovery, LACP and port security wizards still produce the exact lines, and the review shows **Apply to switch** beside them.
 
-Trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At connector sites the connector must run this release to report trunks.
+**Apply to switch** opens the [remote console](routing.md) on that switch with the lines listed under **Reviewed configuration**: `configure terminal`, the plan, `end`, then `write memory` (`copy running-config startup-config` on NX-OS). Nothing runs until you choose **Apply all lines** and confirm it once. Stratum then sends one line at a time, waits for the prompt, and stops at the first line the switch refuses, saying which line it was, how many ran before it and that nothing was saved. When every line ran it polls the switch so the change shows at once. You watch the whole exchange in the terminal.
+
+This needs console access with **Configure** on the switch and a login that opens in privileged mode; the terminal says so when either is missing. There is no automatic rollback on this path. **Type next line** remains for going one line at a time, and Copy for pasting from your own SSH client. Approving the rehearsal keeps a record; it does not change the switch.
+
+For the site-wide VLAN, trunks come from the poll. Catalyst IOS XE reads `switchport mode` from RESTCONF (see [Catalyst IOS XE collection](administration.md#catalyst-ios-xe-collection)); internal ports such as AppGigabitEthernet are skipped. If a switch reports no trunk, the plan creates only the VLAN and says so. At connector sites the connector must run this release to report trunks.
 
 ## Countdown and recovery
 
