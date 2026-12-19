@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.40 · 2026-12-19 · `c094fc9c619b`
+
+### Bug fixes
+
+- A Catalyst 9800 or IOS XE switch that returns no RESTCONF data now says why: RESTCONF is not enabled (the web server answers HTTP 404), the account is refused (HTTP 403), or the login is wrong (HTTP 401), each with what to change.
+
 ## 2026.12.19.39 · 2026-12-19 · `b471a60bcdbd`
 
 ### Features and improvements

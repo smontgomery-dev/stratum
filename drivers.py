@@ -3383,6 +3383,43 @@ UNTRUSTED = "Certificate not trusted. Compare its SHA-256 fingerprint and trust 
 # off or the account is below privilege 15.
 RESTCONF_EMPTY = "RESTCONF returned no data. Enable restconf on the device and use a privilege 15 account."
 CHANGED = "Certificate changed since it was trusted. Compare the new fingerprint and trust it again."
+RESTCONF_OFF = (
+    "RESTCONF is not enabled on this device: its web server answered HTTP 404 for /restconf. "
+    "In configuration mode enter restconf (with ip http secure-server), wait a minute, then Poll now."
+)
+RESTCONF_DENIED = (
+    "The device refused this account for RESTCONF (HTTP 403). Use a privilege 15 account, "
+    "and with AAA set aaa authorization exec default local and ip http authentication local."
+)
+RESTCONF_LOGIN = "The device refused the username or password (HTTP 401)."
+
+
+async def restconf_problem(driver, address, credentials):
+    """Why IOS XE returned no data, from the status of one fixed read.
+
+    Only the status code is used. Nothing from the response is kept.
+    """
+    try:
+        async with driver.client(address, *credentials) as client:
+            response = await asyncio.wait_for(
+                client.get(
+                    "/restconf/data/Cisco-IOS-XE-native:native/hostname",
+                    headers={"Accept": "application/yang-data+json"},
+                ),
+                6,
+            )
+    except Exception:  # noqa: BLE001 - the diagnosis is optional; keep the general text
+        return RESTCONF_EMPTY
+    code = response.status_code
+    if code == 404:
+        return RESTCONF_OFF
+    if code == 403:
+        return RESTCONF_DENIED
+    if code == 401:
+        return RESTCONF_LOGIN
+    if code >= 400:
+        return f"RESTCONF answered HTTP {code}. " + RESTCONF_EMPTY
+    return RESTCONF_EMPTY
 
 
 async def certificate_problem(platform, address, exc):
@@ -4249,8 +4286,8 @@ async def observe(
     except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples
         result = {
             "status": "error",
-            "reason": RESTCONF_EMPTY
-            if platform in ("iosxe", "c9800")
+            "reason": await restconf_problem(driver, address, credentials)
+            if platform in ("iosxe", "c9800") and isinstance(driver, HttpsMonitor)
             else "Check credentials, platform and API support",
         }
     if (

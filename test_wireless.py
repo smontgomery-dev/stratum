@@ -597,3 +597,24 @@ def test_aruba_mobility(client, monkeypatch):
         remote_results.normalize(
             {"status": "partial", "_wlans": [dict(rows[0], key="secret")]}, "aos8"
         )
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [
+        (404, "RESTCONF_OFF"),
+        (403, "RESTCONF_DENIED"),
+        (204, "RESTCONF_EMPTY"),
+    ],
+)
+def test_controller_without_restconf_says_what_failed(monkeypatch, code, reason):
+    import drivers
+
+    monkeypatch.setattr(drivers, "permitted", lambda *a: True)
+    driver = drivers.Catalyst9800(
+        httpx.MockTransport(lambda request: httpx.Response(code, text="<html>"))
+    )
+    result = asyncio.run(
+        drivers.observe("c9800", "192.0.2.9", ("monitor", "x"), False, driver)
+    )
+    assert result == {"status": "error", "reason": getattr(drivers, reason)}

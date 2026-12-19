@@ -76,7 +76,7 @@ def test_self_signed_catalyst_is_pinned_and_polled(monkeypatch):
             # Pinned: the request passes TLS and carries only the login.
             pinned = drivers.with_pin("admin", server.pin)
             ok = await drivers.observe("iosxe", address, (pinned, PASSWORD), False)
-            assert ok["reason"] == drivers.RESTCONF_EMPTY
+            assert ok["reason"] == drivers.RESTCONF_OFF
             assert handler.requests and {login_of(r) for r in handler.requests} == {
                 "admin"
             }

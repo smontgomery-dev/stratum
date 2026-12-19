@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–057 (057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Say why RESTCONF returned no data
+
+- Branch `claude/project-thread-1x687q` · base `4cda310` · tip is the commit adding this entry. Local only; on the dev server by git bundle.
+- Fix — A Catalyst 9800 or IOS XE switch that returns no RESTCONF data now says why: RESTCONF is not enabled (the web server answers HTTP 404), the account is refused (HTTP 403), or the login is wrong (HTTP 401), each with what to change.
+- How — drivers.py `restconf_problem` makes one fixed read after an empty poll and maps its status code to `RESTCONF_OFF`, `RESTCONF_DENIED` or `RESTCONF_LOGIN`; nothing from the response is kept. `observe` uses it for `iosxe` and `c9800`.
+- Cause of the report — sam's mtx-wlc-01 answers 404 from its web server for every /restconf path: RESTCONF is off on the controller. The old text suggested an account problem as well.
+- API and data — None. The connector takes the change with its next signed update.
+- Checks — pytest test_wireless (new parametrized case), test_device_pins, test_connectors: 23 passed on SQLite. A read-only probe of the controller from the connector's PC returned 404 for /restconf and 200 for /.
+- Next — None.
+
 ## 2026-12-19 · Claude · One Add device wizard
 
 - Branch `claude/project-thread-1x687q` · base `4cda310` · tip is the commit adding this entry. Local only; on the dev server by git bundle.
