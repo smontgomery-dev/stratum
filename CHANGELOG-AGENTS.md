@@ -12,7 +12,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - stratumctl — New `set-networks CIDRS`, `updates on|off|forget-token` and `setup`. `updates on` asks once for a read-only fine-grained token when `git ls-remote` fails, verifies it and stores it in `.git/stratum-credentials` (0600) via a repo-local `credential.helper store`, so both the updater container and `upgrade` fetch without prompts. Works on `--lab` installs. `upgrade` runs `setup` at the end in a terminal (skipped with `--yes`, HA and fleet).
 - Feature — Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.
 - Feature — Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade.
-- Fix — "Network outside MANAGEMENT_CIDRS" now says which network is outside, which are allowed and the command to allow it.
+- Fix — Saving a network the server does not allow now says so in plain words, with the networks it allows and the command to allow it, instead of "Network outside MANAGEMENT_CIDRS".
 - Migrations — None. Next free 045.
 - Checks — New test_connector_setup.py (3) and two stratumctl sandbox tests in test_deploy.py. Full pytest, Ruff and node --check listed in the PR. Not run on a real Ubuntu host or with a real GitHub token.
 - Next — Codex: please check `store_git_token` against the HA/fleet paths (they are refused today) and consider the same credential for `install.sh` clones.

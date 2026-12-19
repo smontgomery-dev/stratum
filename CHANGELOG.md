@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.5 · 2026-12-19 · `366b267aedf4`
+
+### Features and improvements
+
+- Site connectors list what pairing still needs and let you set the site's network right in the dialog, then create the setup code for the Windows app.
+- Turn on the in-app Update now button for a private repository with one server command, and finish missing setup at the end of an upgrade.
+
+### Bug fixes
+
+- Saving a network the server does not allow now says so in plain words, with the networks it allows and the command to allow it, instead of "Network outside MANAGEMENT_CIDRS".
+
 ## 2026.12.19.4 · 2026-12-19 · `6499fe934b7d`
 
 ### Features and improvements

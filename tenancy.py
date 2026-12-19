@@ -260,12 +260,21 @@ def audit(c, user, action, subject, site=None):
 
 
 def outside_message(outside, allowed):
-    """Say which networks the server does not allow and how to allow them."""
-    where = ", ".join(map(str, allowed)) or "none are set yet"
+    """Say in plain words which networks the server does not allow and the fix."""
+    networks = ", ".join(outside)
+    command = "cd /opt/stratum && sudo ./stratumctl set-networks " + ",".join(
+        [*map(str, allowed), *outside]
+    )
+    if not allowed:
+        return (
+            f"This server does not allow any management networks yet, so {networks}"
+            f" cannot be used. The format is correct. On the server, run: {command}"
+            " Then save again."
+        )
     return (
-        f"Network outside MANAGEMENT_CIDRS: {', '.join(outside)} is not one of the "
-        f"server's management networks ({where}). On the server run: "
-        f"sudo ./stratumctl set-networks {','.join([*map(str, allowed), *outside])}"
+        f"{networks} is outside the networks this server allows"
+        f" ({', '.join(map(str, allowed))}). The format is correct. To allow it,"
+        f" run on the server: {command} Then save again."
     )
 
 

@@ -8,6 +8,7 @@ expires or is discarded, and is never returned by the API.
 """
 
 import json
+import os
 import re
 import secrets
 from ipaddress import IPv4Address, IPv4Network
@@ -147,7 +148,12 @@ def create(user, data):
             if not permitted(str(net.network_address)) or not permitted(
                 str(net.broadcast_address)
             ):
-                raise HTTPException(422, "Network outside MANAGEMENT_CIDRS")
+                raise HTTPException(
+                    422,
+                    tenancy.outside_message(
+                        [str(net)], tenancy.ranges(os.getenv("MANAGEMENT_CIDRS", ""))
+                    ),
+                )
         if run(
             c,
             """SELECT 1 FROM discovery_scans WHERE tenant=:t AND site=:s AND finished IS NULL""",

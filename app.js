@@ -2110,7 +2110,7 @@ function editOrg(row) {
     field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
     '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
     field('Management networks','networks',row?.networks,'placeholder="IPv4 CIDRs, comma separated"')+
-    '<small>Use a subset of MANAGEMENT_CIDRS. Leave empty to allow only platform administrators to enroll devices.</small>',
+    '<small>IPv4 networks such as 10.42.50.0/24, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup). Leave empty to allow only platform administrators to enroll devices.</small>',
     async data=>{
       const result=await api(row?'organizations/current':'organizations',data);
       if(!row) switchTenant(result.id);

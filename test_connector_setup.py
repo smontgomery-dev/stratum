@@ -14,15 +14,15 @@ def test_server_networks_error_names_the_fix(client, monkeypatch):
     )
     assert refused.status_code == 422
     detail = refused.json()["detail"]
-    assert detail.startswith("Network outside MANAGEMENT_CIDRS")
-    assert "none are set yet" in detail
-    assert "sudo ./stratumctl set-networks 10.42.50.0/24" in detail
+    assert detail.startswith("This server does not allow any management networks yet")
+    assert "cd /opt/stratum && sudo ./stratumctl set-networks 10.42.50.0/24" in detail
 
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
     detail = client.post(
         "/organizations",
         json={"name": "Montgomery", "collector": "local", "networks": "10.42.50.0/24"},
     ).json()["detail"]
+    assert detail.startswith("10.42.50.0/24 is outside the networks this server allows")
     assert "(192.0.2.0/24)" in detail
     assert "set-networks 192.0.2.0/24,10.42.50.0/24" in detail
 
