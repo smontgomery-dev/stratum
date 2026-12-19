@@ -194,6 +194,15 @@ With the built-in CA (the one-line install, the Windows setup code and every tun
 - **Event log:** `connector.certificate.rotated`, `connector.certificate.reverted`, `connector.hub.renewed` and `connector.hub.renewal_failed`.
 - **Limits:** connectors with operator-managed certificates, and connectors whose code predates this release, show **Certificate does not rotate**. They update their code automatically and then rotate. Sessions are capped at 12 hours so every connection proves a current certificate.
 
+## Client DHCP requests (optional)
+
+A connector can listen for client DHCP requests so Stratum learns hostnames and device fingerprints (DHCP option 55) even without access to the DHCP server. It only listens and never answers, so the real DHCP server is unaffected.
+
+1. Add `dhcp` to the connector's `CONNECTOR_INTAKE` (for example `udp,tls,snmp,dhcp`). Docker listens on UDP 6767 inside the container: publish host UDP 67 to it. A native install sets `CONNECTOR_INTAKE_PORTS` with `dhcp=67` and needs an inbound firewall rule for UDP 67.
+2. On each client VLAN's gateway add a second `ip helper-address` pointing at the connector, next to the one for the DHCP server.
+
+Requests are accepted only from relay addresses inside the site's management networks. Anything that is not a client request is dropped.
+
 ## Settings from the hub
 
 The hub sends each connector its site's management networks and the addresses of the site's [firewalls](firewall.md) whenever they change (the connector reports a digest, so nothing is resent otherwise). The connector applies them at once, without a restart, and keeps them in its state folder for the next start. A setting outside sane limits (a network wider than /8, a firewall that is not a single IPv4 address, more than 64 firewalls) is refused and the old one stays. `connector.config.applied` records each change.

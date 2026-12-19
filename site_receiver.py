@@ -27,6 +27,7 @@ exhaust memory. Messages are forwarded as received (at most 8 KiB each).
 from __future__ import annotations
 
 import asyncio
+import base64
 import collections
 import datetime
 import hashlib
@@ -56,7 +57,13 @@ RATE = 200  # messages per second per sender, with a burst of 2000
 BURST = 2000
 MAX_CONNECTIONS = 256
 IDLE = 600
-PORTS = {"udp": 5514, "tcp": 5515, "tls": 6514, "snmp": 5162}
+PORTS = {"udp": 5514, "tcp": 5515, "tls": 6514, "snmp": 5162, "dhcp": 6767}
+# Client DHCP requests copied here by an extra "ip helper-address" on the site's
+# gateways. Listen only: nothing is ever answered, so the real DHCP server is
+# unaffected. Off unless CONNECTOR_INTAKE names "dhcp". The hub reads the
+# hostname, vendor class and option 55 fingerprint from each packet.
+DHCP_TAG = "<134>1 - - stratum-dhcp-packet - - - "
+DHCP_MAX = 1500
 
 
 def note(name, message=None, level=logging.INFO, **fields):
@@ -170,6 +177,36 @@ class Intake:
             }
         )
 
+    def dhcp(self, data: bytes, source: str):
+        """One relayed client request, forwarded whole as a tagged syslog record."""
+        # BOOTREQUEST for Ethernet with the DHCP magic cookie; anything else is noise.
+        if (
+            not 240 <= len(data) <= DHCP_MAX
+            or data[0] != 1
+            or data[1] != 1
+            or data[2] != 6
+            or data[236:240] != b"\x63\x82\x53\x63"
+        ):
+            self.refused["DHCP malformed"] += 1
+            return
+        if not self.admit(source):
+            return
+        self.buffer_dhcp(data, source)
+
+    def buffer_dhcp(self, data: bytes, source: str):
+        if len(self.buffer) >= BUFFER:
+            self.buffer.popleft()
+            self.refused["buffer full"] += 1
+        self.buffer.append(
+            {
+                "source": source,
+                "raw": DHCP_TAG + base64.b64encode(data).decode("ascii"),
+                "transport": "udp",
+                "received": int(time.time()),
+            }
+        )
+        self.counts["dhcp"] += 1
+
     def trap(self, data: bytes, source: str):
         if not self.admit(source):
             return
@@ -272,7 +309,7 @@ class Intake:
         gate = asyncio.Semaphore(MAX_CONNECTIONS)
         for kind in sorted(kinds):
             try:
-                if kind in ("udp", "snmp"):
+                if kind in ("udp", "snmp", "dhcp"):
                     transport, _ = await loop.create_datagram_endpoint(
                         partial(Datagram, self, kind), local_addr=(host, ports[kind])
                     )
@@ -363,6 +400,8 @@ class Datagram(asyncio.DatagramProtocol):
     def datagram_received(self, data, addr):
         if self.kind == "snmp":
             self.intake.trap(data, str(addr[0]))
+        elif self.kind == "dhcp":
+            self.intake.dhcp(data, str(addr[0]))
         else:
             self.intake.syslog(data, str(addr[0]), "udp")
 

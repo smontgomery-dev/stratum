@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.61 · 2026-12-19 · `2692c552c022`
+
+### Features and improvements
+
+- A site connector can listen for client DHCP requests copied to it by a second `ip helper-address`, so Stratum can learn client hostnames and device fingerprints without access to the DHCP server. It never answers, and it is off until `dhcp` is added to the connector's `CONNECTOR_INTAKE`. See docs/connectors.md.
+
 ## 2026.12.19.60 · 2026-12-19 · `ac88d89b1f0a`
 
 ### Features and improvements

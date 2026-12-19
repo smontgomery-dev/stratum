@@ -290,9 +290,7 @@ def free_port(kind=socket.SOCK_DGRAM):
         return s.getsockname()[1]
 
 
-@pytest.mark.skipif(
-    not NET_SNMP_TRAP, reason="net-snmp snmptrap not installed"
-)
+@pytest.mark.skipif(not NET_SNMP_TRAP, reason="net-snmp snmptrap not installed")
 def test_net_snmp_trap_interop(tmp_path):
     """A real SNMPv3 authPriv trap from net-snmp's snmptrap reaches the receiver."""
 
@@ -604,3 +602,38 @@ def test_native_hosts_listen_on_configured_ports(tmp_path, monkeypatch):
             box.close()
 
     assert asyncio.run(run()) == {"udp": port}
+
+
+def test_dhcp_listener_forwards_client_requests(tmp_path):
+    """An extra ip helper-address copies client DHCP requests to the connector."""
+    import base64
+
+    import site_receiver
+
+    assert "dhcp" not in site_receiver.enabled()  # off unless asked for
+    packet = bytearray(300)
+    packet[0:3] = b"\x01\x01\x06"
+    packet[236:240] = b"\x63\x82\x53\x63"
+    packet[240:247] = b"\x37\x05\x01\x03\x06\x0f\x1f"
+    box = site_receiver.Intake(tmp_path, accept=lambda address: address == "10.0.0.1")
+    box.dhcp(bytes(packet), "10.0.0.1")
+    (record,) = box.peek()
+    assert record["source"] == "10.0.0.1" and record["transport"] == "udp"
+    tag = "<134>1 - - stratum-dhcp-packet - - - "
+    assert record["raw"].startswith(tag)
+    assert base64.b64decode(record["raw"][len(tag) :]) == bytes(packet)
+    assert box.status()["received"] == {"dhcp": 1}
+    # Replies, other hardware, short or oversized packets and unknown senders are dropped.
+    reply = bytearray(packet)
+    reply[0] = 2
+    for bad in (
+        bytes(reply),
+        bytes(packet[:200]),
+        bytes(packet) + bytes(1300),
+        b"junk",
+    ):
+        box.dhcp(bad, "10.0.0.1")
+    box.dhcp(bytes(packet), "192.0.2.9")
+    assert len(box.peek()) == 1
+    assert box.refused["DHCP malformed"] == 4
+    assert box.refused["outside management ranges"] == 1

@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.61",
+    "date": "2026-12-19",
+    "id": "2692c552c022",
+    "features": [
+      "A site connector can listen for client DHCP requests copied to it by a second `ip helper-address`, so Stratum can learn client hostnames and device fingerprints without access to the DHCP server. It never answers, and it is off until `dhcp` is added to the connector's `CONNECTOR_INTAKE`. See docs/connectors.md."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.60",
     "date": "2026-12-19",
     "id": "ac88d89b1f0a",
