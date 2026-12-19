@@ -26,6 +26,7 @@ import talkers
 import threat_feeds
 import threat_intel
 import unifi_members
+import vpn_tunnels
 import wireless
 from db import engine, init, installation_key, now, run, vault
 from drivers import (
@@ -268,6 +269,7 @@ def record(d, result, *, connection=None):
     details = result.pop("_ap_reports", {})
     wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
+    vpn = result.pop("_vpn", None)
     encrypted = []
     observations = []
     if details:
@@ -434,6 +436,22 @@ def record(d, result, *, connection=None):
                         ),
                         encrypted,
                     )
+            if vpn is not None and result.get("status") in ("online", "partial"):
+                try:
+                    with c.begin_nested():
+                        named = (
+                            run(
+                                c,
+                                "SELECT id,tenant,site FROM devices WHERE id=:i",
+                                i=d["id"],
+                            )
+                            .mappings()
+                            .first()
+                        )
+                        if named:
+                            vpn_tunnels.sync(c, dict(named), vpn, t)
+                except Exception:  # noqa: BLE001 - tunnels must not cost the poll result
+                    logging.getLogger(__name__).warning("VPN tunnel tracking skipped")
             if routing_report:
                 run(
                     c,

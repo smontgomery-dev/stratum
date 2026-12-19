@@ -23,6 +23,7 @@ from fastapi import HTTPException
 import db
 import issues as issue_store
 import lifecycle
+import platforms
 from db import now, run
 from tenancy import scope
 
@@ -497,8 +498,10 @@ def device_rules(c, f, d):
         return
     ports = latest.get("ports") or []
     neighbors = latest.get("neighbors") or []
-    switch = d["platform"] not in CONTROLLERS | {"fortigate", "firewall"} and bool(
-        ports
+    switch = (
+        d["platform"] not in CONTROLLERS
+        and not platforms.is_firewall(d["platform"])
+        and bool(ports)
     )
 
     # Redundancy

@@ -25,6 +25,7 @@ Raw lines are never stored. Formats (auto-detected per line):
 | FortiGate | type=traffic key=value | DHCP event log | type=dns |
 | Palo Alto | TRAFFIC CSV | (DHCP lines when logged) | — |
 | Cisco ASA / FTD | 106023, 106100, 302013-302016 | — | — |
+| WatchGuard Firebox | Fireware traffic log (msg_id 3000-xxxx) | dhcpd lines | — |
 | SonicWall, Sophos, Meraki MX | key=value logs | Meraki DHCP events | — |
 """
 
@@ -51,6 +52,7 @@ VENDORS = (
     "fortigate",
     "paloalto",
     "asa",
+    "watchguard",
     "sonicwall",
     "sophos",
     "meraki",
@@ -58,6 +60,14 @@ VENDORS = (
     "linux",
     "other",
 )
+# The syslog format to expect from a firewall added on Devices, by platform.
+LOG_FORMAT = {
+    "fortigate": "fortigate",
+    "asa": "asa",
+    "ftd": "asa",
+    "panos": "paloalto",
+    "watchguard": "watchguard",
+}
 PROTOCOLS = {
     "1": "icmp",
     "6": "tcp",
@@ -367,6 +377,37 @@ def _paloalto(body: str):
     return None
 
 
+_WATCHGUARD = re.compile(
+    rf"\b(Allow|Deny)\s+({_IP})\s+({_IP})\s+(\S+?)/(\w+)(?:\s+(\d+)\s+(\d+))?"
+)
+
+
+def _watchguard(body: str):
+    """Fireware traffic log: disposition, source, destination, service/protocol,
+    ports, interfaces, ..., (policy), then key="value" details."""
+    match = _WATCHGUARD.search(body[:2048])
+    if not match:
+        return None
+    kv = _kv(body[match.end() :])
+    policy = re.search(r"\(([^()]{1,80})\)", body[match.end() :])
+    rule = policy[1] if policy else None
+    if rule:
+        rule = re.sub(r"-00$", "", rule)  # Fireware adds -00 to policy names
+    service = match[4] if match[4].lower() not in ("tcp", "udp", "icmp") else None
+    return _traffic(
+        match[1],
+        match[5],
+        match[2],
+        match[3],
+        match[6],
+        match[7],
+        _bytes(kv.get("sent_bytes", 0), kv.get("rcvd_bytes", 0)),
+        rule=rule,
+        app=kv.get("app_name"),
+        service=service,
+    )
+
+
 def _fortigate(kv: dict):
     kind = kv.get("type", "")
     sub = kv.get("subtype", "")
@@ -584,7 +625,7 @@ _EVENTS = (
     (
         "vpn",
         re.compile(
-            r"\b(openvpn|ipsec|charon|wireguard|l2tp|sslvpn|globalprotect)\b",
+            r"\b(openvpn|ipsec|charon|wireguard|l2tp|sslvpn|globalprotect|iked|bovpn|mobile vpn)\b",
             re.IGNORECASE,
         ),
     ),
@@ -624,6 +665,8 @@ def _parse(raw) -> dict | None:
         record = _asa(body)
     elif ",TRAFFIC," in body or ",THREAT," in body or ",GLOBALPROTECT," in body:
         record = _paloalto(body)
+    elif 'msg_id="3000-' in body or 'msg_id="3001-' in body:
+        record = _watchguard(body)
     elif "dnsmasq" in body or "unbound" in body:
         record = _dns(body) or _dhcp(body)
     elif "DHCP" in body or "dhcp lease of ip" in body:

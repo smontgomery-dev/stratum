@@ -9,8 +9,12 @@ const firewallView = (() => {
   const esc = escapeText;
   const vendorNames = {
     auto:'Detect automatically', pfsense:'pfSense', opnsense:'OPNsense', unifi:'UniFi gateway', fortigate:'FortiGate',
-    paloalto:'Palo Alto Networks', asa:'Cisco ASA or Firepower', sonicwall:'SonicWall', sophos:'Sophos Firewall',
-    meraki:'Cisco Meraki MX', mikrotik:'MikroTik RouterOS', linux:'Linux (iptables or nftables)', other:'Other'};
+    paloalto:'Palo Alto Networks', asa:'Cisco ASA or Firepower', watchguard:'WatchGuard Firebox', sonicwall:'SonicWall', sophos:'Sophos Firewall',
+    meraki:'Cisco Meraki MX', mikrotik:'MikroTik RouterOS', linux:'Linux (iptables or nftables)', other:'Other',
+    // Polled firewalls, by device platform.
+    ftd:'Cisco Firepower Threat Defense', panos:'Palo Alto Networks', firewall:'Firewall'};
+  // A firewall that sends logs, as the device platform to poll it with.
+  const pollAs = {fortigate:'fortigate', asa:'asa', paloalto:'panos', watchguard:'watchguard'};
   const state = {hours:'24', firewall:'', tab:'traffic'};
   const options = (list, value) => list.map(([k,v]) => `<option value="${esc(k)}" ${String(value)===String(k)?'selected':''}>${esc(v)}</option>`).join('');
   const number = n => Number(n || 0).toLocaleString();
@@ -38,7 +42,8 @@ const firewallView = (() => {
       unifi: `In UniFi Network, turn on remote syslog (Activity Logging / SIEM server, or Remote Syslog Server on older releases) with <code>${ip}</code> port 514, and enable logging on the firewall rules you care about.`,
       fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port 514\nend</code></pre>Set <b>Log Allowed Traffic</b> on the policies you want to see; DNS and DHCP events follow the syslog filter.`,
       paloalto: `Device &gt; Server Profiles &gt; Syslog: add <code>${ip}</code>, UDP 514, BSD format. Then Objects &gt; Log Forwarding: send Traffic, Threat and GlobalProtect logs to that profile and attach it to your security rules.`,
-      asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}</code></pre>`,
+      asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}</code></pre>On Firepower Threat Defense, add the same host under Devices &gt; Platform Settings &gt; Syslog in the management center.`,
+      watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port 514, format <b>Syslog</b>, with the Traffic and Event types. Turn on <b>Send a log message</b> (Logging) in the policies you want to see.`,
       sonicwall: `Device &gt; Log &gt; Syslog: add a syslog server <code>${ip}</code>, port 514, and choose the default syslog format.`,
       sophos: `System services &gt; Log settings: add a syslog server <code>${ip}</code>, UDP 514, then tick Firewall, DHCP, DNS and IPS logs for it.`,
       meraki: `Network-wide &gt; General &gt; Reporting: add a syslog server <code>${ip}</code> port 514 with roles <b>Flows</b>, <b>Event Log</b> and <b>Security events</b>.`,
@@ -75,7 +80,7 @@ const firewallView = (() => {
       const badge = !f.connector ? '<span class="badge error">No connector at this site</span>'
         : fresh ? '<span class="badge online">Receiving</span>'
         : f.last_seen ? `<span class="badge stale">Last message ${esc(date(f.last_seen))}</span>` : '<span class="badge partial">Waiting for first message</span>';
-      return `<article><div class="op-row"><b>${esc(f.name)}</b><span>${esc(f.address)} · ${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
+      return `<article><div class="op-row"><span class="fw-firewalls-logo">${firewallVendors.badge(f.vendor)}</span><b>${esc(f.name)}</b><span>${esc(f.address)} · ${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
         ${admin ? `<button data-remove="${esc(f.id)}">Remove</button>` : ''}</div>
         <p><small>${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}</small></p>
         ${!f.last_seen ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor)}</p></details>` : ''}</article>`;
@@ -234,7 +239,7 @@ const firewallView = (() => {
       const facts = d && up ? [h.cpu != null && 'CPU '+h.cpu+'%', h.memory != null && 'Memory '+h.memory+'%', h.sessions != null && number(h.sessions)+' sessions'].filter(Boolean).join(' · ')
         : log ? number(log.messages)+' log lines received' : '';
       return `<article class="fw-card" tabindex="0" role="button" ${d ? `data-device="${esc(d.id)}"` : `data-logs="${esc(log.id)}"`}>
-        ${objectIcon('firewall')}<div><b>${esc(d?.name || log.name)}</b><small>${esc(vendorNames[d ? d.platform : log.vendor] || (d ? platforms[d.platform] : 'Firewall'))} · ${esc(d?.address || log.address)} · ${esc(d?.site || log.site)}</small>
+        ${firewallVendors.badge(d ? d.platform : log.vendor)}<div><b>${esc(d?.name || log.name)}</b><small>${esc(d ? platformRegistry[d.platform]?.label || vendorNames[d.platform] || 'Firewall' : vendorNames[log.vendor] || 'Firewall')} · ${esc(d?.address || log.address)} · ${esc(d?.site || log.site)}</small>
         <small>${esc(facts)}</small></div>
         <span class="badge ${tone}">${esc(word)}</span>
         ${!d && admin ? `<button data-poll-firewall="${esc(log.id)}">Add SNMP polling</button>` : ''}</article>`;
@@ -246,7 +251,7 @@ const firewallView = (() => {
     }
     for (const b of box.querySelectorAll('[data-poll-firewall]')) b.onclick = () => {
       const f = logs.find(x => x.id === b.dataset.pollFirewall);
-      enroll(false, {platform:f.vendor === 'fortigate' ? 'fortigate' : 'firewall', site:f.site, address:f.address,
+      enroll(false, {platform:pollAs[f.vendor] || 'firewall', site:f.site, address:f.address,
         name:f.name.replace(/[^\w.-]+/g,'-').replace(/^-+|-+$/g,''),
         note:f.name+' already sends logs. Add its SNMP details so Stratum can also show its health and interfaces.'});
     };
@@ -260,12 +265,16 @@ const firewallView = (() => {
     const stats = h ? item('CPU', h.cpu == null ? null : h.cpu+'%', load(h.cpu)) + item('Memory', h.memory == null ? null : h.memory+'%', load(h.memory)) +
       item('Disk', h.disk == null ? null : h.disk+'%', load(h.disk)) + item('Sessions', h.sessions == null ? null : number(h.sessions)) +
       item('New sessions', h.session_rate == null ? null : number(h.session_rate)+' /s') + item('VPN tunnels up', h.tunnels == null ? null : number(h.tunnels)) +
-      item('High availability', h.ha ? ({standalone:'Standalone','active-active':'Active-active','active-passive':'Active-passive'})[h.ha] : null) : '';
+      item('VPN tunnels down', h.tunnels_down ? number(h.tunnels_down) : null, 'error') + item('Remote VPN users', h.remote_users == null ? null : number(h.remote_users)) +
+      item('High availability', h.ha ? ({standalone:'Standalone','active-active':'Active-active','active-passive':'Active-passive'})[h.ha] +
+        (h.ha_role ? ' · '+({active:'active','standby':'standby',passive:'passive','active-primary':'active primary','active-secondary':'active secondary'})[h.ha_role] : '') : null) : '';
+    const tunnels = h && (h.tunnels != null || h.tunnels_down != null) ? `<p class="report-note"><button class="link" data-goto-vpn>Open VPN tunnels</button></p>` : '';
     const logs = log ? `<p class="report-note">${recent(log.last_seen) ? 'Receiving its logs' : log.last_seen ? 'Last log '+date(log.last_seen) : 'No logs received yet'} · ${number(log.messages)} lines.
       <button class="link" data-firewall-logs="${esc(log.id)}">Open firewall logs</button></p>` : '';
-    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + logs;
+    return (stats ? `<div class="fw-stats">${stats}</div>` : '') + tunnels + logs;
   }
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-goto-vpn]')) { $('detail').close(); navigate('vpn'); return }
     const b = e.target.closest('[data-firewall-logs]');
     if (!b) return;
     state.firewall = b.dataset.firewallLogs;

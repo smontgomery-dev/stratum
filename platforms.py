@@ -326,6 +326,58 @@ REGISTRY: dict[str, Platform] = {
             api="SNMP (read-only)",
         ),
         Platform(
+            "asa",
+            "ASA",
+            "Cisco",
+            "firewall",
+            "cli",
+            None,
+            None,
+            161,
+            _caps(POLL),
+            label="Cisco Secure Firewall ASA",
+            api="SNMP (read-only)",
+        ),
+        Platform(
+            "ftd",
+            "FTD",
+            "Cisco",
+            "firewall",
+            "cli",
+            None,
+            None,
+            161,
+            _caps(POLL),
+            label="Cisco Secure Firewall Threat Defense",
+            api="SNMP (read-only)",
+        ),
+        Platform(
+            "panos",
+            "PAN-OS",
+            "Palo Alto Networks",
+            "firewall",
+            "cli",
+            None,
+            None,
+            161,
+            _caps(POLL),
+            label="Palo Alto Networks",
+            api="SNMP (read-only)",
+        ),
+        Platform(
+            "watchguard",
+            "Fireware",
+            "WatchGuard",
+            "firewall",
+            "cli",
+            None,
+            None,
+            161,
+            _caps(POLL),
+            label="WatchGuard Firebox",
+            api="SNMP (read-only)",
+        ),
+        Platform(
             "firewall",
             "Firewall",
             "Other",
@@ -385,6 +437,11 @@ def with_capability(capability: str) -> tuple[str, ...]:
 def is_controller(platform: str) -> bool:
     p = REGISTRY.get(platform)
     return bool(p and p.role == "controller")
+
+
+def is_firewall(platform: str) -> bool:
+    p = REGISTRY.get(platform)
+    return bool(p and p.role == "firewall")
 
 
 def matrix() -> str:

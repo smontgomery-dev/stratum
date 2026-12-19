@@ -74,6 +74,7 @@ import threat_intel
 import unifi_actions
 import updates
 import vpc
+import vpn_tunnels
 import wireless
 import workflows
 from db import digest, engine, init, now, run, vault
@@ -275,6 +276,18 @@ def cves_script():
 @app.get("/app_icons.js", include_in_schema=False)
 def app_icons_script():
     return FileResponse(ASSETS / "app_icons.js", media_type="application/javascript")
+
+
+@app.get("/firewall_vendors.js", include_in_schema=False)
+def firewall_vendors_script():
+    return FileResponse(
+        ASSETS / "firewall_vendors.js", media_type="application/javascript"
+    )
+
+
+@app.get("/vpn.js", include_in_schema=False)
+def vpn_script():
+    return FileResponse(ASSETS / "vpn.js", media_type="application/javascript")
 
 
 @app.get("/app_logos.js", include_in_schema=False)
@@ -1651,7 +1664,7 @@ def enroll(data: Device, user: ScopedUser):
                     s=site,
                     n=data.name,
                     a=address,
-                    v="fortigate" if data.platform == "fortigate" else "auto",
+                    v=firewall_logs.LOG_FORMAT.get(data.platform, "auto"),
                     made=now(),
                     u=user["name"],
                 )
@@ -2567,6 +2580,7 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wireless_insights WHERE device=:id", id=uid)
+        run(c, "DELETE FROM firewall_tunnels WHERE device=:id", id=uid)
         audit(c, user, "move device", uid, data.name)
         return True
 
@@ -3099,6 +3113,11 @@ def firewall_summary(
     user: ScopedUser, site: str = "", hours: int = 24, firewall: str = ""
 ):
     return firewall_logs.summary(user, site=site, hours=hours, firewall=firewall)
+
+
+@app.get("/vpn/tunnels")
+def vpn_tunnel_list(user: ScopedUser, site: str = ""):
+    return vpn_tunnels.listing(user, site)
 
 
 @app.get("/firewalls/leases")

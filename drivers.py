@@ -4698,6 +4698,51 @@ class SnmpFirewall:
         "tunnels": "1.3.6.1.4.1.12356.101.12.1.1.0",
     }
     HA: ClassVar[dict] = {1: "standalone", 2: "active-active", 3: "active-passive"}
+    # fgVpnTunTable (FORTINET-FORTIGATE-MIB fgVpnTunEntry)
+    FORTI_VPN = "1.3.6.1.4.1.12356.101.12.2.2.1"
+    VENDORS: ClassVar[dict] = {
+        "1.3.6.1.4.1.12356.": "fortinet",
+        "1.3.6.1.4.1.9.": "cisco",
+        "1.3.6.1.4.1.25461.": "paloalto",
+        "1.3.6.1.4.1.3097.": "watchguard",
+    }
+    # Cisco ASA and FTD: ENTITY-MIB serial, CISCO-FIREWALL-MIB connections in use
+    # (cfwConnectionStatValue protocol ip(40), currentInUse(6)) and failover units,
+    # CISCO-IPSEC-FLOW-MONITOR-MIB active IKE tunnels, CISCO-REMOTE-ACCESS-MONITOR-MIB
+    # remote access sessions.
+    ASA: ClassVar[dict] = {
+        "serial": "1.3.6.1.2.1.47.1.1.1.1.11.1",
+        "sessions": "1.3.6.1.4.1.9.9.147.1.2.2.2.1.5.40.6",
+        "ha_primary": "1.3.6.1.4.1.9.9.147.1.2.1.1.1.3.6",
+        "ha_secondary": "1.3.6.1.4.1.9.9.147.1.2.1.1.1.3.7",
+        # cfwHardwareInformation names the unit: "... (this device)".
+        "ha_primary_unit": "1.3.6.1.4.1.9.9.147.1.2.1.1.1.2.6",
+        "ha_secondary_unit": "1.3.6.1.4.1.9.9.147.1.2.1.1.1.2.7",
+        "tunnels": "1.3.6.1.4.1.9.9.171.1.2.1.1.0",
+        "remote_users": "1.3.6.1.4.1.9.9.392.1.3.1.0",
+    }
+    ASA_CPU = "1.3.6.1.4.1.9.9.109.1.1.1.1.7"  # cpmCPUTotal1minRev
+    ASA_MEMORY = "1.3.6.1.4.1.9.9.48.1.1.1"  # ciscoMemoryPoolUsed .5, Free .6
+    ASA_IKE = "1.3.6.1.4.1.9.9.171.1.2.3.1"  # cikeTunnelEntry
+    ASA_IPSEC = "1.3.6.1.4.1.9.9.171.1.3.2.1"  # cipSecTunnelEntry
+    # PAN-COMMON-MIB panSys, panSession and GlobalProtect gateway objects.
+    PAN: ClassVar[dict] = {
+        "release": "1.3.6.1.4.1.25461.2.1.2.1.1.0",
+        "serial": "1.3.6.1.4.1.25461.2.1.2.1.3.0",
+        "ha_state": "1.3.6.1.4.1.25461.2.1.2.1.11.0",
+        "ha_mode": "1.3.6.1.4.1.25461.2.1.2.1.13.0",
+        "sessions": "1.3.6.1.4.1.25461.2.1.2.3.3.0",
+        "gp_tunnels": "1.3.6.1.4.1.25461.2.1.2.5.1.3.0",
+    }
+    # WATCHGUARD-SYSTEM-STATISTICS-MIB and WATCHGUARD-IPSEC-TUNNEL-MIB.
+    WG: ClassVar[dict] = {
+        "release": "1.3.6.1.4.1.3097.6.3.1.0",
+        "cpu": "1.3.6.1.4.1.3097.6.3.77.0",  # wgSystemCpuUtil1, hundredths of a percent
+        "sessions": "1.3.6.1.4.1.3097.6.3.80.0",
+    }
+    WG_VPN = "1.3.6.1.4.1.3097.6.5.1.2.1"
+    TUNNEL_LIMIT = 500
+    TUNNEL_ROWS = 2000
     IF = "1.3.6.1.2.1.2.2.1."
     IFX = "1.3.6.1.2.1.31.1.1.1."
     LOAD = "1.3.6.1.2.1.25.3.3.1.2"
@@ -4787,44 +4832,275 @@ class SnmpFirewall:
         )
         model = await session.get([self.MODEL])
         result["model"] = self.text(model.get(self.MODEL), 80)
-        if str(system.get(self.SYSTEM + "2.0") or "").startswith(self.FORTINET):
-            found = await session.get(self.FORTI.values())
-            value = {k: found.get(oid) for k, oid in self.FORTI.items()}
-            result["serial"] = self.text(value["serial"], 40)
-            release = self.text(value["release"], 80)
-            # "v7.4.4,build2662,240514 (GA.F)" reads better as 7.4.4.
-            match = re.match(r"v?(\d+\.\d+(?:\.\d+)?)", release or "")
-            result["release"] = match.group(1) if match else release
-            size, used = self.whole(value["disk_size"]), self.whole(value["disk_used"])
-            health.update(
-                cpu=self.whole(value["cpu"], 0, 100),
-                memory=self.whole(value["memory"], 0, 100),
-                disk=round(100 * used / size)
-                if size and used is not None and used <= size
-                else None,
-                sessions=self.whole(value["sessions"], 0, 10**9),
-                session_rate=self.whole(value["session_rate"], 0, 10**9),
-                tunnels=self.whole(value["tunnels"], 0, 10**6),
-                ha=self.HA.get(value["ha"]),
-            )
-            result["model"] = (
-                result["model"] or (described or "").split(" ")[0][:80] or None
-            )
-        else:
+        vendor = self.vendor(system.get(self.SYSTEM + "2.0"))
+        tunnels = None
+        if vendor == "fortinet":
+            tunnels = await self.fortinet(session, result, health, described)
+        elif vendor == "cisco":
+            tunnels = await self.cisco(session, result, health, described)
+        elif vendor == "paloalto":
+            await self.paloalto(session, result, health, described)
+        elif vendor == "watchguard":
+            tunnels = await self.watchguard(session, result, health, described)
+        if health["cpu"] is None:
             loads = [
                 v
                 for v in (await session.walk(self.LOAD, 256)).values()
                 if self.whole(v, 0, 100) is not None
             ]
             health["cpu"] = round(sum(loads) / len(loads)) if loads else None
-            result["model"] = result["model"] or (described or "")[:80] or None
-        result["health"] = health
+        result["model"] = result["model"] or (described or "")[:80] or None
         try:
             result["ports"] = await self.interfaces(session)
         except Exception:  # noqa: BLE001 - identity and health stand without interfaces
             result["ports"] = None
             result["status"] = "partial"
+        if vendor == "paloalto":
+            # PAN-OS has no IPsec SA table in SNMP: its route-based VPNs are the
+            # tunnel.N interfaces, whose link follows the tunnel (and tunnel monitor).
+            tunnels = [
+                {
+                    "name": p["port"],
+                    "peer": None,
+                    "kind": "interface",
+                    "status": "up" if p["state"] == "connected" else "down",
+                    "uptime_seconds": None,
+                    "in_bytes": None,
+                    "out_bytes": None,
+                    "description": p["description"],
+                }
+                for p in result["ports"] or []
+                if p["port"].startswith("tunnel.") and p["state"] != "disabled"
+            ]
+        if tunnels is not None:
+            tunnels = tunnels[: self.TUNNEL_LIMIT]
+            if tunnels or health["tunnels"] is None:
+                # The table is the better count; a scalar stands when it is empty.
+                health["tunnels"] = sum(t["status"] == "up" for t in tunnels)
+            if tunnels:
+                health["tunnels_down"] = sum(t["status"] == "down" for t in tunnels)
+            # An empty list matters too: every tunnel the hub knew is now down.
+            result["_vpn"] = tunnels
+        result["health"] = health
         return result
+
+    def vendor(self, object_id):
+        object_id = str(object_id or "")
+        for prefix, name in self.VENDORS.items():
+            if object_id.startswith(prefix):
+                return name
+        return None
+
+    @staticmethod
+    def address(value):
+        """An IP address from an IpAddress value or a 4 or 16 byte OCTET STRING."""
+        if isinstance(value, bytes) and len(value) in (4, 16):
+            return str(ipaddress.ip_address(value))
+        if isinstance(value, (bytes, str)):
+            text = (
+                value.decode("ascii", "replace") if isinstance(value, bytes) else value
+            )
+            try:
+                return str(ipaddress.ip_address(text.strip()))
+            except ValueError:
+                return None
+        return None
+
+    async def columns(self, session, table, numbers):
+        return {
+            n: await session.walk(f"{table}.{n}", self.TUNNEL_ROWS) for n in numbers
+        }
+
+    async def fortinet(self, session, result, health, described):
+        found = await session.get(self.FORTI.values())
+        value = {k: found.get(oid) for k, oid in self.FORTI.items()}
+        result["serial"] = self.text(value["serial"], 40)
+        release = self.text(value["release"], 80)
+        # "v7.4.4,build2662,240514 (GA.F)" reads better as 7.4.4.
+        match = re.match(r"v?(\d+\.\d+(?:\.\d+)?)", release or "")
+        result["release"] = match.group(1) if match else release
+        size, used = self.whole(value["disk_size"]), self.whole(value["disk_used"])
+        health.update(
+            cpu=self.whole(value["cpu"], 0, 100),
+            memory=self.whole(value["memory"], 0, 100),
+            disk=round(100 * used / size)
+            if size and used is not None and used <= size
+            else None,
+            sessions=self.whole(value["sessions"], 0, 10**9),
+            session_rate=self.whole(value["session_rate"], 0, 10**9),
+            tunnels=self.whole(value["tunnels"], 0, 10**6),
+            ha=self.HA.get(value["ha"]),
+        )
+        result["model"] = (
+            result["model"] or (described or "").split(" ")[0][:80] or None
+        )
+        # fgVpnTunTable: one row per phase 2 selector, named by its phase 1.
+        col = await self.columns(session, self.FORTI_VPN, (2, 4, 18, 19, 20))
+        tunnels: dict = {}
+        for index, status in col[20].items():
+            name = self.text(col[2].get(index), 64) or f"tunnel {index}"
+            t = tunnels.setdefault(
+                name,
+                {
+                    "name": name,
+                    "peer": self.address(col[4].get(index)),
+                    "kind": "ipsec",
+                    "status": "down",
+                    "uptime_seconds": None,
+                    "in_bytes": 0,
+                    "out_bytes": 0,
+                    "selectors": 0,
+                    "selectors_up": 0,
+                },
+            )
+            t["selectors"] += 1
+            if status == 2:  # down(1), up(2)
+                t["status"] = "up"
+                t["selectors_up"] += 1
+            t["in_bytes"] += self.whole(col[18].get(index)) or 0
+            t["out_bytes"] += self.whole(col[19].get(index)) or 0
+        return list(tunnels.values())
+
+    async def cisco(self, session, result, health, described):
+        """Cisco Secure Firewall ASA and Firepower Threat Defense."""
+        # "Cisco Adaptive Security Appliance Version 9.18(3)56" or
+        # "Cisco Firepower Threat Defense, Version 7.2.5 (Build 208), ASA Version 9.18(3)53"
+        match = re.search(r"Threat Defense,? Version (\d+(?:\.\d+)+)", described or "")
+        match = match or re.search(
+            r"Version (\d+\.\d+(?:\(\d+\)\d*)?)", described or ""
+        )
+        result["release"] = match.group(1) if match else None
+        found = await session.get(self.ASA.values())
+        value = {k: found.get(oid) for k, oid in self.ASA.items()}
+        result["serial"] = self.text(value["serial"], 40)
+        cpu = [
+            v
+            for v in (await session.walk(self.ASA_CPU, 64)).values()
+            if self.whole(v, 0, 100) is not None
+        ]
+        used = await session.walk(self.ASA_MEMORY + ".5", 64)
+        free = await session.walk(self.ASA_MEMORY + ".6", 64)
+        total_used = sum(self.whole(v) or 0 for v in used.values())
+        total = total_used + sum(self.whole(v) or 0 for v in free.values())
+        states = {self.whole(value["ha_primary"]), self.whole(value["ha_secondary"])}
+        health.update(
+            cpu=max(cpu) if cpu else None,
+            memory=round(100 * total_used / total) if total else None,
+            sessions=self.whole(value["sessions"], 0, 10**9),
+            tunnels=self.whole(value["tunnels"], 0, 10**6),
+            remote_users=self.whole(value["remote_users"], 0, 10**6),
+            # cfwHardwareStatusValue: active(9), standby(10) once failover is on.
+            ha="active-passive"
+            if states & {9, 10}
+            else "standalone"
+            if states - {None}
+            else None,
+        )
+        if states & {9, 10}:
+            for unit in ("primary", "secondary"):
+                if "this device" in (self.text(value[f"ha_{unit}_unit"]) or ""):
+                    health["ha_role"] = {9: "active", 10: "standby"}.get(
+                        self.whole(value[f"ha_{unit}"])
+                    )
+        # cikeTunnelTable lists the IKE (phase 1) tunnels that are up; IPsec SAs
+        # (cipSecTunnelTable) carry the 64-bit byte counters.
+        ike = await self.columns(session, self.ASA_IKE, (4, 7, 8, 16))
+        sa = await self.columns(session, self.ASA_IPSEC, (2, 27, 40))
+        traffic: dict = {}
+        for index, parent in sa[2].items():
+            pair = traffic.setdefault(parent, [0, 0])
+            pair[0] += self.whole(sa[27].get(index)) or 0
+            pair[1] += self.whole(sa[40].get(index)) or 0
+        tunnels = []
+        for index, remote in ike[8].items():
+            peer = self.address(remote)
+            name = self.text(ike[7].get(index), 64) or peer or f"tunnel {index}"
+            active = self.whole(ike[16].get(index))
+            moved = traffic.get(int(index)) if index.isdigit() else None
+            tunnels.append(
+                {
+                    "name": name,
+                    "peer": peer,
+                    "kind": "ipsec",
+                    "status": "up",
+                    "uptime_seconds": uptime_seconds(active // 100)
+                    if active is not None
+                    else None,
+                    "in_bytes": moved[0] if moved else None,
+                    "out_bytes": moved[1] if moved else None,
+                    "selectors": sum(1 for p in sa[2].values() if str(p) == index),
+                }
+            )
+        return tunnels
+
+    async def paloalto(self, session, result, health, described):
+        found = await session.get(self.PAN.values())
+        value = {k: found.get(oid) for k, oid in self.PAN.items()}
+        result["serial"] = self.text(value["serial"], 40)
+        result["release"] = self.text(value["release"], 40)
+        mode = (self.text(value["ha_mode"], 20) or "").lower()
+        state = (self.text(value["ha_state"], 20) or "").lower()
+        health.update(
+            sessions=self.whole(value["sessions"], 0, 10**9),
+            remote_users=self.whole(value["gp_tunnels"], 0, 10**6),
+            ha={
+                "disabled": "standalone",
+                "active-passive": "active-passive",
+                "active-active": "active-active",
+            }.get(mode),
+            ha_role=state
+            if state in ("active", "passive", "active-primary", "active-secondary")
+            else None,
+        )
+        # hrProcessorLoad.2 is the data plane; .1 the management plane.
+        load = await session.get([self.LOAD + ".2", self.LOAD + ".1"])
+        cpu = self.whole(load.get(self.LOAD + ".2"), 0, 100)
+        health["cpu"] = (
+            cpu if cpu is not None else self.whole(load.get(self.LOAD + ".1"), 0, 100)
+        )
+        if not result["model"]:
+            match = re.search(r"\b(PA-\w+)", described or "")
+            result["model"] = match.group(1) if match else None
+
+    async def watchguard(self, session, result, health, described):
+        found = await session.get(self.WG.values())
+        value = {k: found.get(oid) for k, oid in self.WG.items()}
+        release = self.text(value["release"], 80)
+        match = re.search(r"(\d+\.\d+(?:\.\d+)*)", release or "")
+        result["release"] = match.group(1) if match else release
+        cpu = self.whole(value["cpu"], 0, 10000)  # hundredths of a percent
+        health.update(
+            cpu=round(cpu / 100) if cpu is not None else None,
+            sessions=self.whole(value["sessions"], 0, 10**9),
+        )
+        # wgIpsecTunnelTable: one row per active IPsec SA pair. A gateway with no
+        # row has no tunnel up; the hub marks one it knew as down.
+        col = await self.columns(session, self.WG_VPN, (2, 3, 17, 28, 29))
+        tunnels: dict = {}
+        for index, remote in col[3].items():
+            peer = self.address(remote)
+            if not peer:
+                continue
+            t = tunnels.setdefault(
+                peer,
+                {
+                    "name": peer,
+                    "peer": peer,
+                    "kind": "ipsec",
+                    "status": "up",
+                    "uptime_seconds": None,
+                    "in_bytes": 0,
+                    "out_bytes": 0,
+                    "selectors": 0,
+                },
+            )
+            t["selectors"] += 1
+            t["in_bytes"] += 1024 * (self.whole(col[28].get(index)) or 0)
+            t["out_bytes"] += 1024 * (self.whole(col[29].get(index)) or 0)
+            age = self.whole(col[17].get(index), 0, UPTIME_MAX)
+            if age is not None:
+                t["uptime_seconds"] = max(t["uptime_seconds"] or 0, age)
+        return list(tunnels.values())
 
     async def interfaces(self, session):
         names = await session.walk(self.IFX + "1", self.PORT_LIMIT)
@@ -5224,6 +5500,10 @@ def _index_key(index):
 DRIVERS: dict[str, type[Monitor]] = {
     "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
+    "asa": SnmpFirewall,
+    "ftd": SnmpFirewall,
+    "panos": SnmpFirewall,
+    "watchguard": SnmpFirewall,
     "firewall": SnmpFirewall,
     "ios": ClassicCatalyst,
     "nxos": Nexus,
@@ -5285,7 +5565,9 @@ async def observe(
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
-        and platform not in ("c9800", "unifi", "aos8", "fortigate", "firewall", "snmp")
+        and platform not in ("c9800", "unifi", "aos8")
+        # Firewalls and switches read over SNMP have no routing reads.
+        and not issubclass(DRIVERS.get(platform, Monitor), SnmpFirewall)
         and result["status"] in ("online", "partial")
     ):
         try:
@@ -5305,7 +5587,18 @@ async def observe(
 # never device text, so the hub can trust nothing but the code.
 
 SAVE_TIMEOUT = 20
-SAVE_NOT_NEEDED = ("junos", "unifi", "unifi-device")
+SAVE_NOT_NEEDED = (
+    "junos",
+    "unifi",
+    "unifi-device",
+    # Firewalls are only read over SNMP: Stratum never changes them.
+    "fortigate",
+    "asa",
+    "ftd",
+    "panos",
+    "watchguard",
+    "firewall",
+)
 SAVE_CODES = (
     "saved",
     "not_needed",
