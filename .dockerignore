@@ -17,6 +17,8 @@
 !discovery.js
 !clients.js
 !settings.js
+!local_ai.js
+!local_ai.css
 !sso.js
 !commands.js
 !syslog.js
