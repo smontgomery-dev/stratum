@@ -43,6 +43,8 @@ services:
       <<: *common
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
       STRATUM_REMOTE_CHANGEGUARD: ${STRATUM_REMOTE_CHANGEGUARD:-0}
+      # 1 lets administrators save running config to startup (./stratumctl config-save on).
+      STRATUM_CONFIG_SAVE: ${STRATUM_CONFIG_SAVE:-0}
       STRATUM_ROUTING: ${STRATUM_ROUTING:-0}
       STRATUM_CONSOLE_ORIGIN: ${STRATUM_CONSOLE_ORIGIN:-}
       STRATUM_CONSOLE_GRANTS: ${STRATUM_CONSOLE_GRANTS:-}
