@@ -1,6 +1,6 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (CVEs and patching plans).
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (read-only API).
 
 ## Where the code is
 
@@ -28,7 +28,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Included in `claude/agent-handoff-tidy`. |
 | `main` | `abff8ed` (2026-12-15) | Behind everything above. Merges and tags need Sam's approval. |
 
-- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 054** (050 `sites.timezone`, `device_clocks`, `reboot_schedules`, `firmware_images`, `firmware_jobs` on `claude/scheduled-reboot`; 052 `threat_intel` on `claude/cve-exposure`; 053 reserved for the Colony API; 045 `console_access`, 046 `console_relays` on `claude/console-over-connector`, 047 `config_saves` on `claude/save-startup-config`, 048 `devices.ssh_key` on `claude/routing-iosxe-26`, 049 `write_settings` on `claude/save-startup-connector`). Re-check with `handoff.py` before claiming.
+- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Reserved through 056+** (053 `api_tokens`, `api_webhooks`, `api_webhook_events` on `claude/read-api`; 054–055 connector overhaul; 056+ suspicious clients) (050 `sites.timezone`, `device_clocks`, `reboot_schedules`, `firmware_images`, `firmware_jobs` on `claude/scheduled-reboot`; 052 `threat_intel` on `claude/cve-exposure`; 045 `console_access`, 046 `console_relays` on `claude/console-over-connector`, 047 `config_saves` on `claude/save-startup-config`, 048 `devices.ssh_key` on `claude/routing-iosxe-26`, 049 `write_settings` on `claude/save-startup-connector`). Re-check with `handoff.py` before claiming.
 - [PR #2](https://github.com/smontgomery-dev/stratum/pull/2) on 56c8b9c passed SQLite (646/15), all three image checks, both Docker rollback labs, failover and the 3,000-device fleet. Three PostgreSQL partition fixtures assumed TCP on Linux. See the latest PR checks for the Unix socket fix.
 
 ## Start
@@ -43,6 +43,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ```
 
 ## Work queue (in order)
+
+Read-only API — `claude/read-api` (migration **053**): Settings › API access tokens, `/api/v1/summary` and friends, signed status webhooks; see [read-api.md](../read-api.md). Open: Colony to switch its bridge to a token and `/api/v1/summary`; decide whether organization administrators should manage their own tokens.
 
 CVEs — `claude/cve-exposure` (migration **052**). Open: first live refresh on Sam's server (outbound HTTPS to services.nvd.nist.gov, www.cisa.gov, api.first.org must be allowed; otherwise set the mirror URLs), Helm values for the env vars, optional Cisco openVuln source for exact fixed releases, and handing plan waves to the scheduled firmware update.
 
