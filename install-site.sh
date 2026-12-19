@@ -74,12 +74,13 @@ trap 'rm -rf "$scratch"' EXIT
 
 if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     # Already paired: fetch the current files over mutual TLS, then run the newest script.
+    # The state volume holds the key the connector rotated to (connector_link.py).
     step "Getting the current version from $HUB"
     docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "The connector image is missing. Create a new command in Sites > Connectors"
     chown 10001 "$scratch"
     docker run --rm -e CONNECTOR_HOST="$HUB" -e CONNECTOR_TLS=/site-tls \
         -e CONNECTOR_TRANSPORT="$TRANSPORT" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
-        -v "$DIR/$SECRETS:/site-tls:ro" -v "$scratch:/out" "$IMAGE" \
+        -v "$DIR/$SECRETS:/site-tls:ro" -v stratum-site_updates:/state:ro -v "$scratch:/out" "$IMAGE" \
         python connector_enroll.py fetch /out install.sh bundle.tar.gz
     cp "$scratch/install.sh" "$DIR/install.sh"
     cp "$scratch/bundle.tar.gz" "$DIR/.bundle.tar.gz"

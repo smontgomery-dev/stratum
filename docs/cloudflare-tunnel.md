@@ -104,6 +104,15 @@ Stratum keeps the same certificates and keys and moves the proof inside the WebS
 
 Pairing works the same way: the hub proves its key before the site sends the one-time code and its certificate request, and the code travels encrypted. Paired sites fetch updated install files with a request signed by their key (valid five minutes) instead of a client certificate.
 
+### Keeping the link healthy through Cloudflare
+
+- **Keepalive:** the connector talks to the hub every 1.5 seconds and sends WebSocket pings every 20 seconds, well inside Cloudflare's 100-second idle limit. When Cloudflare restarts an edge and drops the WebSocket, the connector reconnects within seconds with a fresh key exchange.
+- **Large messages:** inside the encrypted channel, messages larger than 512 KiB (a big routing table, a software image stream, a busy syslog batch) are split into records and joined again on the other side. Each record is encrypted and authenticated in order, so a relay cannot drop, reorder or splice them. Hubs and connectors from before this release keep using single records with each other.
+- **Clear diagnostics:** when Cloudflare refuses the connection, the connector's own log (`docker compose logs` at the site, or the Windows status panel) says why: `cloudflare-blocked` (Bot Fight Mode or a WAF challenge; add the skip rule for `/stratum/`), `cloudflare-origin` (Cloudflare could not reach Stratum: 502 to 504, 520 to 524 or 530; check `cloudflared` and the API), `no-connector-path` (404: tunnel mode is off on the server; run `./stratumctl set-tunnel HOSTNAME`, with `--own-cloudflared` if you run cloudflared yourself) or `refused` (401/403 from Access: check the service token or the Bypass policy), as event `connector.link.blocked`.
+- **Handshake limit:** the server works on at most 64 new tunnel handshakes at a time (`CONNECTOR_HANDSHAKES`) and asks the rest to retry, so a burst of reconnects after an outage cannot starve the console.
+- **Certificates:** each connection re-proves the site's current certificate, and sessions last at most 12 hours. [Rotation](connectors.md#certificate-rotation) works the same through the tunnel and the direct hub.
+- **Proxies:** a site behind an HTTP proxy sets `CONNECTOR_PROXY` (see [connectors](connectors.md#outbound-proxy)). The tunnel channel's own checks do not depend on the proxy.
+
 ### Trade-offs
 
 | | Direct hub (TCP 443, mutual TLS) | Through Cloudflare Tunnel |

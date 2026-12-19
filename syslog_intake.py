@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 import db
 import events
+import firewall_logs
 from db import now, run
 
 issues: ModuleType | None
@@ -1378,8 +1379,13 @@ def accept_from_site(c, remote, message, allowed) -> dict:
     replies = {}
     records = message.get("syslog")
     if isinstance(records, list) and records:
-        if len(records) > 1000:
+        if len(records) > 2500:
             raise ValueError()
+        # Lines from the site's registered firewalls (firewall_logs.py).
+        records = firewall_logs.split(
+            c, remote, [r for r in records if isinstance(r, dict)]
+        )
+    if isinstance(records, list) and records:
         params = {"t": remote["tenant"], "s": remote["site"]}
         directory = _directories.get(remote["id"])
         if directory is None or directory.params != params:

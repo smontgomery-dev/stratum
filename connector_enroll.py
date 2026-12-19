@@ -33,6 +33,7 @@ from connector_link import (
     WIRE_LOG,
     TunnelRefused,
     access_headers,
+    active_identity,
     fetch_headers,
     harden,
     issued_by,
@@ -204,7 +205,10 @@ def fetch(host, folder, out, names, port=PORT):
 
     Direct: mutual TLS against the hub CA. Tunnel: the proxy's public certificate,
     with each request signed by this site's key (the files are checked by SHA-256
-    in install.sh either way)."""
+    in install.sh either way). When CONNECTOR_STATE names the launcher's state
+    folder, the key the connector rotated to is used; otherwise the pairing one."""
+    state = os.getenv("CONNECTOR_STATE")
+    folder = active_identity(folder, Path(state) if state else None)
     context = public_context() if tunnel_mode() else tls(folder, server=False)
     opener = urllib.request.build_opener(
         urllib.request.HTTPSHandler(context=context),

@@ -60,7 +60,7 @@ def modules():
     """Leave the connector modules as they were for the other tests."""
     import connector_runtime
 
-    saved = {m: sys.modules.get(m) for m in connector_runtime.MODULES}
+    saved = {m: sys.modules.get(m) for m in connector_runtime.modules()}
     finders = list(sys.meta_path)
     yield
     sys.meta_path[:] = finders
@@ -111,7 +111,9 @@ def test_hub_offers_one_connector_at_a_time(client, monkeypatch):
     hub.exchange(b, said(report(target, mode="current")))
     view = client.get(STATUS).json()
     assert [c["update"] for c in view["connectors"]] == ["current", "current"]
-    assert view["connectors"][0]["version"] == target[:12]
+    # Connectors are named by the Stratum release their code shipped with.
+    assert view["connectors"][0]["version"] == connector_release.label()
+    assert view["connectors"][0]["code"] == target[:12]
 
     # A rolled-back release is not offered again and shows on the site.
     hub.exchange(
@@ -220,9 +222,11 @@ def test_runtime_verifies_stages_and_rolls_back(client, tmp_path, modules, monke
     import connector_release
     import connector_runtime
 
-    offer = connector_release.current()
+    # This launcher is API 2: it runs the release with the site-side modules too.
+    offer = connector_release.current(2)
     runtime = connector_runtime.Runtime(tmp_path / "state")
-    assert runtime.base == connector_release.version()
+    assert runtime.base == connector_release.version(2)
+    assert set(offer["files"]) == set(connector_release.files(2))
     # The installed code already matches, so there is nothing to stage.
     assert not runtime.stage(offer)
 
@@ -360,7 +364,7 @@ def test_update_over_loopback(client, monkeypatch, tmp_path, modules):
     # Central runs newer connector code than the site.
     central = tmp_path / "central"
     central.mkdir()
-    for name in connector_release.FILES:
+    for name in connector_release.files(2):
         shutil.copy(connector_release.ROOT / name, central / name)
     with (central / "connector.py").open("a") as out:
         out.write("\nRELEASE_MARKER = 'central'\n")
@@ -402,7 +406,8 @@ def test_update_over_loopback(client, monkeypatch, tmp_path, modules):
     runtime = connector_runtime.Runtime(
         state, kind="native", pinned=site / "release.pub"
     )
-    target = connector_release.version()
+    # The launcher is API 2, so the hub offers the release with the site modules.
+    target = connector_release.version(2)
     assert runtime.base != target
 
     async def wait_for(fn):

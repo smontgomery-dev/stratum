@@ -7,6 +7,14 @@ against the CA fingerprint in its install token, and receives a client
 certificate for a key it generated itself. Private keys never travel.
 Operator-supplied certificates keep working exactly as before, without
 enrollment.
+
+Rotation (2026-12-19): nothing here lives for years any more. Site client
+certificates last CONNECTOR_CERT_DAYS (45) and connectors swap them for a new
+key every CONNECTOR_ROTATE_DAYS (7) over their authenticated link
+(connectors.renew). The hub's own server certificate lasts 90 days and is
+renewed with a new key 30 days before it ends; the hub and the API pick it up
+without a restart. A copied key is therefore only useful until its next
+rotation, and never beyond 45 days.
 """
 
 import base64
@@ -26,9 +34,30 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 import db
 
 CA_YEARS = 10
-HUB_DAYS = 825
-CLIENT_DAYS = 825
-RENEW_DAYS = 30
+HUB_DAYS = 90
+# Renewed halfway through its life, well before the console's 30-day warning.
+RENEW_DAYS = 45
+
+
+def _days(name, default, low, high):
+    try:
+        value = int(os.getenv(name, "") or default)
+    except ValueError:
+        value = default
+    return max(low, min(high, value))
+
+
+def client_days() -> int:
+    """Lifetime of a site client certificate. A connector offline this long pairs again."""
+    return _days("CONNECTOR_CERT_DAYS", 45, 7, 397)
+
+
+def rotate_days() -> int:
+    """How often a connected site swaps its key and certificate."""
+    return _days("CONNECTOR_ROTATE_DAYS", 7, 1, max(1, client_days() // 3))
+
+
+CLIENT_DAYS = 45  # default of client_days(); kept for older imports
 
 
 def root() -> Path:
@@ -218,6 +247,9 @@ def _hub_folder(name) -> Path:
         fresh = current.not_valid_after_utc - _now() > datetime.timedelta(
             days=RENEW_DAYS
         )
+        # Certificates from before rotation lasted 825 days: replace them now.
+        lifetime = current.not_valid_after_utc - current.not_valid_before_utc
+        fresh = fresh and lifetime <= datetime.timedelta(days=HUB_DAYS + 1)
         if same and fresh and (folder / "key.pem").is_file():
             return folder
     key = ec.generate_private_key(ec.SECP256R1())
@@ -241,7 +273,10 @@ def _hub_folder(name) -> Path:
 
 
 def sign(csr_pem: str, name: str):
-    """Client certificate for a site's own key. Returns (PEM, SHA-256 of DER, notAfter)."""
+    """Client certificate for a site's own key. Returns (PEM, SHA-256 of DER, notAfter).
+
+    Used for pairing and for every rotation. The request only contributes its
+    public key: the subject, usage and lifetime come from the hub."""
     if not isinstance(csr_pem, str) or len(csr_pem) > 8192:
         raise ValueError("Invalid request")
     request = x509.load_pem_x509_csr(csr_pem.encode("ascii"))
@@ -264,7 +299,7 @@ def sign(csr_pem: str, name: str):
         public,
         name[:64] or "connector",
         ExtendedKeyUsageOID.CLIENT_AUTH,
-        CLIENT_DAYS,
+        client_days(),
     )
     der = cert.public_bytes(serialization.Encoding.DER)
     return (

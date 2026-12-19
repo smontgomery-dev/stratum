@@ -6,6 +6,7 @@ import secrets
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+import connector_pki
 import db
 import tenancy
 from db import now, run
@@ -86,12 +87,25 @@ def status(user, site):
         t = now()
         leader = active(c, user["tenant"], site, t) if mode == "standby" else None
         entries = []
+        named = connector_updates.labels(
+            c,
+            [
+                r.code_version
+                for r in run(
+                    c,
+                    """SELECT code_version FROM site_connectors WHERE tenant=:tenant
+                    AND site=:site AND revoked IS NULL""",
+                    **params,
+                )
+            ],
+        )
         for item in run(
             c,
             """SELECT id,name,expires,last_seen,certificate,session_id,connected_at,
             last_result,results,code_version,code_mode,runtime_kind,runtime_api,can_update,
             update_problem,rejected,offered,offered_at,update_requested,certificate_expires,
-            uninstall_requested,lan_address FROM site_connectors
+            uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
+            can_rotate,rotation_problem FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -133,7 +147,8 @@ def status(user, site):
                     "certificate": certificate_state(item.certificate_expires, t)
                     if item.certificate
                     else None,
-                    **versions(item, release, found.updates or "auto", t),
+                    **versions(item, release, found.updates or "auto", t, named),
+                    "rotation": rotation_state(item, t),
                     "address": item.lan_address,
                     "uninstall": uninstall_state(item, state, t),
                 }
@@ -191,15 +206,50 @@ def uninstall_state(item, state, t):
     return "waiting"
 
 
-def versions(item, release, policy, t):
+def versions(item, release, policy, t, named=None):
     if not item.certificate:
         return {"version": None, "update": None, "update_note": None, "runtime": None}
-    state, note = connector_updates.describe(item, release["version"], policy, t)
+    target = (
+        release.get("version2", release["version"])
+        if (item.runtime_api or 0) >= 2
+        else release["version"]
+    )
+    state, note = connector_updates.describe(item, target, policy, t)
+    code = item.code_version
+    # Name the code by the Stratum release it shipped with, where known.
+    label = (named or {}).get(code) or (
+        release.get("label") if code and code == target else None
+    )
     return {
-        "version": item.code_version[:12] if item.code_version else None,
+        "version": label or (code[:12] if code else None),
+        "code": code[:12] if code else None,
         "update": state,
         "update_note": note,
         "runtime": item.runtime_kind,
+        "launcher": item.runtime_api,
+    }
+
+
+def rotation_state(item, t):
+    """How this connector's certificate is kept fresh, for the console."""
+    if not item.certificate:
+        return None
+    every = connector_pki.rotate_days() * 86400
+    issued = item.certificate_issued
+    if not item.can_rotate:
+        state = "manual"  # older connector code, or operator certificates
+    elif item.rotation_problem:
+        state = "problem"
+    elif item.rotate_requested or (item.next_issued and t - item.next_issued < 600):
+        state = "rotating"
+    else:
+        state = "automatic"
+    return {
+        "state": state,
+        "issued": issued,
+        "next": (issued + every) if issued and state != "manual" else None,
+        "every_days": connector_pki.rotate_days(),
+        "problem": item.rotation_problem,
     }
 
 
@@ -407,7 +457,7 @@ def authenticate(certificate, code, expires=None):
             row = run(
                 c,
                 """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t,
-                code_hash=NULL,certificate=:cert,certificate_expires=:x
+                code_hash=NULL,certificate=:cert,certificate_expires=:x,certificate_issued=:t
                 WHERE code_hash=:h AND expires>:t AND revoked IS NULL
                 RETURNING id,name,tenant,site""",
                 h=digest(code),
@@ -442,15 +492,186 @@ def waiting(code):
 
 
 def known(certificate):
-    """Whether a client certificate belongs to a paired, unrevoked connector."""
+    """Whether a client certificate belongs to a paired, unrevoked connector.
+
+    Gates only the install-file downloads, never the connector channel. A
+    certificate the connector rotated away from still counts until it expires,
+    so an older install script that still holds the pairing certificate can
+    rebuild the site. The files carry no secrets and are checked by SHA-256."""
     with db.engine.connect() as c:
         return bool(
             run(
                 c,
-                "SELECT 1 FROM site_connectors WHERE certificate=:f AND revoked IS NULL",
+                """SELECT 1 FROM site_connectors WHERE (certificate=:f OR next_certificate=:f)
+                AND revoked IS NULL UNION ALL
+                SELECT 1 FROM connector_certificates k JOIN site_connectors s ON s.id=k.connector
+                WHERE k.fingerprint=:f AND k.expires>:t AND s.revoked IS NULL""",
                 f=certificate,
+                t=now(),
             ).first()
         )
+
+
+# ------------------------------------------------------------------ rotation
+# A connected site swaps its key and certificate every CONNECTOR_ROTATE_DAYS
+# (connector_pki.rotate_days). Two steps, so a site can never lock itself out:
+#   1. renew(): the hub signs a request for a key the site just made and keeps
+#      the new fingerprint as next_certificate. The old certificate still works.
+#   2. promote(): the first connection that presents the new certificate makes
+#      it the only one. The old fingerprint is retired, and its sessions end.
+# Only hubs with the built-in CA rotate (tunnel mode always has it).
+
+ROTATE_AGAIN = 600  # a renewal the site did not use is offered again after this
+
+
+def rotation_due(remote, t):
+    if remote.get("rotate_requested"):
+        return True
+    if remote.get("next_issued") and t - remote["next_issued"] < ROTATE_AGAIN:
+        return False
+    issued = remote.get("certificate_issued")
+    if not issued:
+        return True  # paired before rotation existed
+    if t - issued >= connector_pki.rotate_days() * 86400:
+        return True
+    expires = remote.get("certificate_expires")
+    return bool(expires) and expires - t < connector_pki.client_days() * 86400 // 3
+
+
+def report_rotation(c, remote, info):
+    """Store whether the site can rotate, and its last problem, when it changes."""
+    problem = info.get("problem") if isinstance(info, dict) else None
+    problem = str(problem)[:120] if problem else None
+    if (remote.get("can_rotate"), remote.get("rotation_problem")) == (1, problem):
+        return
+    run(
+        c,
+        "UPDATE site_connectors SET can_rotate=1,rotation_problem=:p WHERE id=:i",
+        p=problem,
+        i=remote["id"],
+    )
+
+
+def renew(c, remote, csr):
+    """Sign a rotation request. The certificate is used from the site's next connection."""
+    t = now()
+    try:
+        pem, fingerprint, expires = connector_pki.sign(csr, remote["name"])
+    except (ValueError, TypeError):
+        run(
+            c,
+            "UPDATE site_connectors SET rotation_problem=:p WHERE id=:i",
+            p="The certificate request was refused.",
+            i=remote["id"],
+        )
+        return {"error": "The certificate request was refused."}
+    # A renewal the site never used is dropped, so it cannot even fetch files.
+    run(
+        c,
+        """DELETE FROM connector_certificates WHERE fingerprint IN
+        (SELECT next_certificate FROM site_connectors WHERE id=:i)""",
+        i=remote["id"],
+    )
+    run(
+        c,
+        """UPDATE site_connectors SET next_certificate=:f,next_expires=:x,next_issued=:t,
+        rotation_problem=NULL WHERE id=:i""",
+        f=fingerprint,
+        x=expires,
+        t=t,
+        i=remote["id"],
+    )
+    run(
+        c,
+        """INSERT INTO connector_certificates(fingerprint,connector,issued,expires)
+        VALUES(:f,:i,:t,:x)""",
+        f=fingerprint,
+        i=remote["id"],
+        t=t,
+        x=expires,
+    )
+    return {"cert": pem, "ca": connector_pki.ca_pem()}
+
+
+def promote(certificate):
+    """Make a rotated certificate the connector's only one, on its first use."""
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """SELECT id,name,tenant,site,certificate,certificate_expires,certificate_issued,
+            next_expires,next_issued FROM site_connectors
+            WHERE next_certificate=:f AND revoked IS NULL""",
+            f=certificate,
+        ).first()
+        if not row:
+            return False
+        t = now()
+        if not run(
+            c,
+            """UPDATE site_connectors SET certificate=:f,certificate_expires=:x,
+            certificate_issued=:i,next_certificate=NULL,next_expires=NULL,next_issued=NULL,
+            rotate_requested=NULL,rotation_problem=NULL,session_id=NULL
+            WHERE id=:id AND next_certificate=:f""",
+            f=certificate,
+            x=row.next_expires,
+            i=row.next_issued or t,
+            id=row.id,
+        ).rowcount:
+            return False
+        # A retired certificate may still fetch install files for a while (known()),
+        # never longer than a current certificate would last.
+        cap = t + connector_pki.client_days() * 86400
+        if (
+            row.certificate
+            and not run(
+                c,
+                """UPDATE connector_certificates SET retired=:t,
+                expires=CASE WHEN expires>:cap THEN :cap ELSE expires END WHERE fingerprint=:f""",
+                t=t,
+                cap=cap,
+                f=row.certificate,
+            ).rowcount
+        ):
+            run(
+                c,
+                """INSERT INTO connector_certificates(fingerprint,connector,issued,expires,retired)
+                    VALUES(:f,:i,:s,:x,:t)""",
+                f=row.certificate,
+                i=row.id,
+                s=row.certificate_issued or 0,
+                x=min(row.certificate_expires or cap, cap),
+                t=t,
+            )
+        # Retired certificates are kept until they expire, then forgotten.
+        run(c, "DELETE FROM connector_certificates WHERE expires<:t", t=t)
+        tenancy.log(
+            c,
+            "connector",
+            "rotate connector certificate",
+            row.name,
+            row.tenant,
+            row.site,
+        )
+    return True
+
+
+def request_rotation(user, uid):
+    """An administrator asks a connector to rotate at its next check-in."""
+    tenancy.require_admin(user, platform=True)
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """UPDATE site_connectors SET rotate_requested=:t,next_issued=NULL
+            WHERE id=:i AND tenant=:tenant
+            AND revoked IS NULL AND certificate IS NOT NULL RETURNING name,site""",
+            t=now(),
+            i=uid,
+            tenant=user["tenant"],
+        ).first()
+        if not row:
+            raise HTTPException(404, "Connector unavailable.")
+        tenancy.audit(c, user, "rotate connector certificate", row.name, row.site)
+    return True
 
 
 def enroll(code, sign):
@@ -472,14 +693,24 @@ def enroll(code, sign):
         pem, fingerprint, expires = sign(row.name)
         if not run(
             c,
-            """UPDATE site_connectors SET code_hash=NULL,certificate=:cert,certificate_expires=:x
-            WHERE id=:i AND code_hash=:h AND certificate IS NULL""",
+            """UPDATE site_connectors SET code_hash=NULL,certificate=:cert,certificate_expires=:x,
+            certificate_issued=:t WHERE id=:i AND code_hash=:h AND certificate IS NULL""",
             cert=fingerprint,
             x=expires,
+            t=now(),
             i=row.id,
             h=digest(code),
         ).rowcount:
             raise PermissionError()
+        run(
+            c,
+            """INSERT INTO connector_certificates(fingerprint,connector,issued,expires)
+            VALUES(:f,:i,:t,:x)""",
+            f=fingerprint,
+            i=row.id,
+            t=now(),
+            x=expires,
+        )
         networks = run(
             c,
             "SELECT networks FROM sites WHERE tenant=:t AND name=:s",
@@ -495,8 +726,10 @@ def heartbeat(c, identity):
         c,
         """UPDATE site_connectors SET last_seen=:now
         WHERE id=:uid AND session_id=:session AND revoked IS NULL
-        RETURNING id,tenant,site,uninstall_requested,lan_address,guard_targets,
-        code_version,code_mode,runtime_kind,runtime_api,can_update,update_problem,rejected""",
+        RETURNING id,name,tenant,site,uninstall_requested,lan_address,guard_targets,
+        code_version,code_mode,runtime_kind,runtime_api,can_update,update_problem,rejected,
+        certificate_expires,certificate_issued,next_issued,rotate_requested,can_rotate,
+        rotation_problem""",
         now=now(),
         **identity,
     ).first()

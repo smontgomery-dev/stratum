@@ -190,19 +190,6 @@ def show():
         9,
         DIM,
     ).pack(fill="x", pady=(5, 0))
-    routing = tk.BooleanVar(value=profile.get("routing", False))
-    tk.Checkbutton(
-        card,
-        text="Collect read-only routing data",
-        variable=routing,
-        selectcolor=BG,
-        bg=PANEL,
-        activebackground=PANEL,
-        fg=FG,
-        activeforeground=FG,
-        font=("Segoe UI", 10),
-        padx=0,
-    ).pack(anchor="w", pady=(11, 8))
     result = label(
         body,
         "Check connection status from the Stratum icon in the system tray.",
@@ -251,7 +238,7 @@ def show():
             nets.get().strip(),
             Path(folder.get().strip()),
             code.get().strip(),
-            routing.get(),
+            True,  # routing reads are decided on the Stratum server
         )
         if action in ("save", "test"):
             try:

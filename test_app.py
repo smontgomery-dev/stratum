@@ -206,6 +206,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./workflows.js",
         "./commands.js",
         "./syslog.js",
+        "./firewall.js",
         "./issues.js",
         "./recommendations.js",
         "./cves.js",
