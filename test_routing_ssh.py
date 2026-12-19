@@ -34,6 +34,32 @@ def test_routing_is_on_unless_turned_off(monkeypatch):
     assert routing.enabled()
 
 
+@pytest.mark.parametrize("bits", [2048, 3072, 4096])
+def test_rsa_host_keys_cross_the_connector_boundary(bits):
+    """Switches often present RSA 3072 or 4096 keys, longer than the 512
+    characters other report strings are held to. A site must still report one."""
+    import drivers
+    import remote_results
+
+    line = drivers.ssh_key_line(
+        asyncssh.generate_private_key("ssh-rsa", key_size=bits)
+        .export_public_key("openssh")
+        .decode()
+    )
+    assert line and (bits == 2048 or len(line) > 512)
+    for platform in ("iosxe", "nxos"):
+        result = remote_results.normalize(
+            {"status": "online", "ssh_key": line}, platform
+        )
+        assert result["ssh_key"] == line
+    check = remote_results.Check.model_validate({"status": "online", "ssh_key": line})
+    assert check.ssh_key == line
+    with pytest.raises(ValueError):
+        remote_results.normalize(
+            {"status": "online", "ssh_key": "ssh-rsa " + "A" * 5000}, "iosxe"
+        )
+
+
 def test_key_line_parsing():
     import drivers
 

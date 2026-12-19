@@ -565,9 +565,7 @@ def rejected(exc) -> dict:
         return {}
     where = []
     for error in exc.errors(include_input=False, include_url=False)[:6]:
-        path = ".".join(
-            str(part)[:40] for part in error.get("loc", ())[:6]
-        )
+        path = ".".join(str(part)[:40] for part in error.get("loc", ())[:6])
         where.append(f"{path}:{str(error.get('type', ''))[:40]}")
     return {"model": exc.title[:40], "where": ", ".join(where)[:400]}
 

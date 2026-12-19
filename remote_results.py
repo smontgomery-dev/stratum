@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 import routing
 from drivers import SSH_KEY, UPTIME_MAX
 
+# "ecdsa-sha2-nistp521 " + 4096 base64 characters + padding, with room to spare.
+SSH_KEY_MAX = 4200
+
 
 class Record(BaseModel):
     model_config = ConfigDict(
@@ -30,7 +33,11 @@ class Identity(Record):
     # The certificate an untrusted HTTPS device presented, to confirm and pin.
     fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     # The SSH host key a switch presented when routing reads could not verify it.
-    ssh_key: str | None = Field(default=None, pattern=SSH_KEY.pattern)
+    # Its own length limit: an RSA 3072 or 4096 key is longer than the 512
+    # characters every other string here is held to (SSH_KEY allows 4096 of base64).
+    ssh_key: str | None = Field(
+        default=None, pattern=SSH_KEY.pattern, max_length=SSH_KEY_MAX
+    )
 
 
 class Check(Identity):
