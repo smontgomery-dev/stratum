@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.23 · 2026-12-19 · `07f538ef4491`
+
+### Features and improvements
+
+- Device pages show each switch's uptime and when it last restarted, for Cisco, Arista, Juniper, Aruba CX, SONiC and UniFi devices.
+- Stratum logs "Device restarted" when a switch's uptime resets between polls.
+
 ## 2026.12.19.22 · 2026-12-19 · `4c4462cdb7e3`
 
 ### Features and improvements

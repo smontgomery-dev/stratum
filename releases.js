@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.23",
+    "date": "2026-12-19",
+    "id": "07f538ef4491",
+    "features": [
+      "Device pages show each switch's uptime and when it last restarted, for Cisco, Arista, Juniper, Aruba CX, SONiC and UniFi devices.",
+      "Stratum logs \"Device restarted\" when a switch's uptime resets between polls."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.22",
     "date": "2026-12-19",
     "id": "4c4462cdb7e3",

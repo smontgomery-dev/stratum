@@ -159,6 +159,57 @@ def transition(c, d, result):
     return None
 
 
+# A reboot moves the boot moment forward by the old uptime. Allow this much
+# drift between polls (poll latency, clock steps on boot_time platforms).
+RESTART_SLACK = 120
+
+
+def booted_at(sample):
+    """Unix seconds when the device started, from one stored poll result."""
+    if not isinstance(sample, dict):
+        return None
+    uptime, stamp = sample.get("uptime_seconds"), sample.get("stamp")
+    if isinstance(uptime, bool) or not isinstance(uptime, int):
+        return None
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+        return None
+    return stamp - uptime
+
+
+def restarted(c, d, prior, result):
+    """Event fields when the device started again since the last poll that reported uptime.
+
+    A reboot usually fails one or more polls, so look past error results to the
+    newest sample with an uptime.
+    """
+    now_booted = booted_at(result)
+    if now_booted is None:
+        return None
+    try:
+        before = json.loads((prior or {}).get("latest") or "{}")
+    except ValueError:
+        before = {}
+    then = booted_at(before)
+    if then is None:
+        row = run(
+            c,
+            """SELECT payload FROM samples WHERE device=:i AND status IN ('online','partial')
+            ORDER BY stamp DESC LIMIT 1""",
+            i=d["id"],
+        ).first()
+        try:
+            then = booted_at(json.loads(row[0])) if row else None
+        except ValueError:
+            then = None
+    if then is None or now_booted - then <= RESTART_SLACK:
+        return None
+    return {
+        "device_id": d["id"],
+        "uptime_seconds": result["uptime_seconds"],
+        "booted": now_booted,
+    }
+
+
 def record(d, result, *, connection=None):
     t = now()
     due = t + max(30, int(os.getenv("INTERVAL", "120")))
@@ -244,6 +295,15 @@ def record(d, result, *, connection=None):
         ).rowcount:
             if change:
                 events.emit(change[0], **change[1])
+            if prior is not None:
+                restart = restarted(c, d, prior, result)
+                if restart:
+                    named = run(
+                        c, "SELECT name,site,tenant FROM devices WHERE id=:i", i=d["id"]
+                    ).first()
+                    if named:
+                        restart.update(device=named[0], site=named[1], tenant=named[2])
+                    events.emit("poll.restarted", **restart)
             if d.get("backup"):
                 backups.record(c, d["id"], result.get("release"), config, t)
             if d.get("save"):

@@ -88,6 +88,7 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1401 | `poll.recovered` | poll | info | Device poll recovered |
 | 1402 | `poll.worker.failed` | poll | error | Polling worker error |
 | 1403 | `check.failed` | poll | warning | Connection test worker error |
+| 1404 | `poll.restarted` | poll | warning | Device restarted |
 | 1500 | `alert.delivered` | alert | info | Alert delivered |
 | 1501 | `alert.failed` | alert | warning | Alert delivery failed |
 | 1502 | `alert.evaluation.failed` | alert | error | Alert evaluation failed |

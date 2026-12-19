@@ -165,7 +165,7 @@ window.demoTerminal=function(term,d) {
     if (platform==='c9800') {
       const lab = hostname.startsWith('lab');
       const count = lab ? 1 : 7;
-      return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),
+      return {stamp,status,model,hostname,release:'17.12',serial:'SIM-'+(index+1),uptime_seconds:Math.floor(86400*41+stamp%86400),
         ports:null,joined_aps:count,clients:lab ? 0 : 120+Math.floor(stamp/120)%9,neighbors};
     }
     const juniper = platform==='junos', dell = platform==='os10', cx = platform==='aoscx', procurve = platform==='aoss';
@@ -209,7 +209,7 @@ window.demoTerminal=function(term,d) {
     const versions = {iosxe:'17.12',eos:'4.30',ios:'15.2(7)E',junos:'23.4R2-S3',os10:'10.5.6.2',aoscx:'FL.10.13.1050',aoss:'WC.16.11.0018',sonic:model?'SONiC.202405':null,
       nxos:model?.endsWith('PQ') ? '9.3(8)' : '10.3(4)'};
     return {stamp,status,model,hostname,serial:platform==='sonic'&&!model||dell?null:'SIM-'+(index+1),
-      release:versions[platform],ports,neighbors,learned_count:ports?.reduce((s,p)=>s+p.mac_count,0)};
+      release:versions[platform],uptime_seconds:dell||procurve?null:Math.floor(86400*(3+index*11)+stamp%86400),ports,neighbors,learned_count:ports?.reduce((s,p)=>s+p.mac_count,0)};
   }
   // Simulated UniFi Network site: a gateway, two switches and three APs, one offline.
   function unifiSample(stamp,status) {
@@ -250,7 +250,7 @@ window.demoTerminal=function(term,d) {
       const up = byId.get(m.uplink);
       return {id:console.id+'-'+m.id,parent:console.id,platform:'unifi-device',address:m.address,name:m.name,site:console.site,
         due:console.due,until_at:0,latest:{stamp:console.latest.stamp,status:m.state==='online'?'online':'error',
-          reason:m.state==='online'?undefined:'Offline in UniFi',model:m.model,hostname:m.name,serial:null,release:m.firmware,
+          reason:m.state==='online'?undefined:'Offline in UniFi',model:m.model,hostname:m.name,serial:null,release:m.firmware,uptime_seconds:m.uptime??null,
           ports:(m.ports||[]).map(p=>({port:p.port,state:p.state==='up'?'connected':'notconnect',speed:speed(p.speed_mbps),
             vlan:null,description:null,rx_bps:null,tx_bps:null,connector:p.connector,max_speed:speed(p.max_mbps),
             poe:p.poe?.enabled?p.poe:null})),

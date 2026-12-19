@@ -42,6 +42,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Device uptime — `claude/device-uptime` (merged into `codex/one-command`): `uptime_seconds` in every poll result and the `poll.restarted` event (1404). See the top CHANGELOG-AGENTS entry. Open: OS10 and AOS-S report null until a source is verified on a lab switch.
+
 Port security MACs — `claude/port-security-macs` (open PR). After merge and upgrade, Sam's C9200 on 26.2 should show its MAC table and secure MACs on the next poll. ChangeGuard is not qualified on C9200 or 26.x, so MAC changes there are lines to paste; qualifying it needs a lab switch (archive rollback timer and `configure confirm`).
 
 Site-wide VLAN — `claude/site-vlan-wizard`: Catalyst IOS XE now reports trunks (switchport mode from RESTCONF native config) and the wizard gives paste-ready lines on switches ChangeGuard does not drive. Open: confirm on Sam's C9200 26.2 after the connector updates; qualify ChangeGuard on C9200/26.x.

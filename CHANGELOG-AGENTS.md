@@ -5,6 +5,25 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–049 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings). Next free 050. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Device uptime in every poll result
+
+- Branch `claude/device-uptime` · base `75c620d` (`codex/one-command` after PR #24) · tip is the commit adding this entry. Sam asked for device uptime in the polling, at every vendor and at connector sites (C9200 on IOS XE 26.2 behind the Windows connector). Also item 2 of Sam's Colony API list.
+- API and data — Every poll result (`devices.latest`, `samples.payload`, connection-free identity reads) gains `uptime_seconds`: integer seconds since the device last started, as of the result's `stamp`, or null. `booted_at = stamp - uptime_seconds`. No new reads except where noted:
+  - NX-OS `show version` `kern_uptm_days/hrs/mins/secs`; EOS `show version` `uptime`; classic IOS `<host> uptime is …` (one system line, else null).
+  - IOS XE and Catalyst 9800: one new RESTCONF GET `Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware/device-system-data`, `current-time − boot-time` (both device clock, so clock skew does not matter). 404 → null, poll unaffected. Covers 26.x.
+  - Junos: new RPC `get-system-uptime-information`, `system-booted-time/time-length` `junos:seconds`; dual RE / VC → null.
+  - AOS-CX: `boot_time` added to the existing `/system` attributes (poller clock). SONiC: optional `openconfig-system:system/state/boot-time` (timeticks64 ns; seconds accepted).
+  - UniFi members: from the console's existing `uptimeSec`. OS10, AOS-S and ArubaOS 8: null (no verified source; AOS-S `show uptime` needs a manager account via /cli).
+- Connectors — `remote_results.Identity.uptime_seconds` (int, 0–20 years, optional); connectors get it with the next bundle, older ones send none. Connection tests (`ConnectionMonitor`) are unchanged.
+- Restart detection — `poll.restarted()` compares the boot moment (`stamp − uptime_seconds`) with the last result that had uptime, looking past error polls to the newest online/partial sample, and emits new event **`poll.restarted` (1404, warning)** with `device_id`, `uptime_seconds`, `booted`, name, site, tenant. 120 s slack. Works for central and connector polls (both go through `poll.record`).
+- Console — device page fact **Uptime**: "3 days 5 h · restarted <date>" (app.js `uptimeText`); demo data has uptime.
+- Feature — Device pages show each switch's uptime and when it last restarted, for Cisco, Arista, Juniper, Aruba CX, SONiC and UniFi devices.
+- Feature — Stratum logs "Device restarted" when a switch's uptime resets between polls.
+- Migrations — None (JSON field). Next free 050 (scheduled reboot 050, coordinator reserved 051 for this branch but it is not used).
+- Checks — Full root pytest on SQLite before rebase: 744 passed, 18 skipped, then the 5 call-count/fixture tests updated; after rebase test_platforms, test_wireless, test_uptime pass (26). New `test_uptime.py` (helpers, each vendor, connector contract, restart across failed polls). Ruff check/format on changed Python. Browser: demo device page at 1440×900 shows Uptime. Not run: PostgreSQL, real hardware.
+- Next — Scheduled reboot can confirm a reboot with `uptime_seconds` / the `poll.restarted` event. Colony API: expose `uptime_seconds` in `/api/v1/summary`. Verify OS10 and AOS-S sources on a lab switch before filling them.
+- Watch — IOS XE polls make one more RESTCONF GET (test_platforms call count 11). `ios_xe_identity` returns `uptime_seconds`; `Catalyst9800.collect` keeps it numeric (other identity fields go through `wireless_text`).
+
 ## 2026-12-19 · Claude · Save to startup at connector sites, turned on in Settings
 
 - Branch `claude/save-startup-connector` · base `83f8870` (`codex/one-command` after PR #17) · tip is the commit adding this entry. Sam's switch is at a connector site and Sam wants no server commands, so the save now travels through site connectors and the on/off switch lives in the app.
