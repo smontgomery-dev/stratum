@@ -25,6 +25,8 @@ firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypte
 | Palo Alto Networks | TRAFFIC | | | THREAT, GlobalProtect |
 | FortiGate | traffic | DNS filter | DHCP events | IPS, antivirus, web filter, VPN, admin sign-in |
 | WatchGuard Firebox (Fireware) | traffic log, msg_id 3000-xxxx, with bytes when logged | | dhcpd lines | BOVPN / IKE (iked) lines |
+| Juniper SRX (RT_FLOW session create, close and deny; structured-data or plain) | yes, with bytes on close | | | |
+| Check Point (Log Exporter, syslog format) | yes, with bytes when logged | | | |
 | SonicWall, Sophos Firewall | yes | | | |
 | Cisco Meraki MX | flows | | DHCP leases | |
 
@@ -53,6 +55,13 @@ Add a firewall on **Devices → Add device → Firewall** to read it over SNMP t
 | Cisco Secure Firewall ASA (`asa`) and Threat Defense (`ftd`) | release from sysDescr, ENTITY-MIB serial | CPU (1 min), memory pools, connections in use, failover mode and this unit's role, remote access sessions | cikeTunnelTable and cipSecTunnelTable: tunnels that are up, with uptime, bytes and IPsec SA count |
 | Palo Alto Networks (`panos`) | PAN-OS release, serial | data-plane CPU, sessions, GlobalProtect users, HA mode and state | `tunnel.N` interfaces, up or down (PAN-OS has no IPsec SA table in SNMP) |
 | WatchGuard Firebox (`watchguard`) | Fireware release | CPU (1 min), active connections | wgIpsecTunnelTable: gateways with an SA pair up, bytes, SA count |
+| SonicWall (`sonicwall`) | model, serial, SonicOS release (SNWL-COMMON-MIB) | CPU, memory, connections | sonicSAStatTable: active SAs by policy name, with bytes |
+| Sophos Firewall (`sophos`) | model, appliance key, SFOS release | memory, disk | sfosIPSecVpnTunnelTable: each switched-on connection, up or down |
+| Check Point (`checkpoint`) | svnVersion | CPU, memory, connections (fwNumConn) | tunnelTable: each peer, up when active |
+| Juniper SRX (`srx`) | Junos release and model from sysDescr | CPU, memory and flow sessions per SPU | `st0.N` interfaces, up or down |
+| MikroTik (`mikrotik`) | RouterOS release, serial | CPU (HOST-RESOURCES) | none |
+| pfSense (`pfsense`), OPNsense (`opnsense`) | pfSense release from sysDescr | CPU (HOST-RESOURCES), pf states where the agent publishes BEGEMOT-PF-MIB | none |
+| Barracuda CloudGen (`barracuda`) | sysDescr | CPU (HOST-RESOURCES) | none |
 | Other firewall (`firewall`) | sysDescr | CPU (HOST-RESOURCES) | none |
 
 Every polled firewall also gets its interfaces with link state, RX/TX rate (the **Traffic** column on **Network → Interfaces**) and its interface addresses (IP-MIB ipAddrTable, shown under **Network**; loopback is left out).
@@ -78,6 +87,6 @@ A table the firewall does not publish shows as **Unavailable**; a MIB that answe
 
 **Network → VPN tunnels** lists every tunnel across the chosen site (or all sites) with its firewall, peer, state, how long it has been up or down, traffic and phase 2 count. ASA, Threat Defense and WatchGuard list only tunnels that are up, so a tunnel Stratum saw before and that is missing from a poll shows as **Down** from that poll on, with the time it was last up. A tunnel down for 14 days is forgotten. When the firewall stops answering, its tunnels stay at their last state and are marked as at last poll. Monitor-only accounts see tunnel state without peer addresses.
 
-Vendor marks on firewall cards and lists come from the bundled Simple Icons set (CC0) where it has the vendor (Fortinet, Cisco, Palo Alto Networks, Ubiquiti, MikroTik, pfSense, OPNsense, Linux). WatchGuard, SonicWall, Sophos and Meraki are not in that set and show initials in the brand colour. Logos are trademarks of their owners and identify the product only.
+Vendor marks on firewall cards, lists and the Add device vendor tiles come from the bundled Simple Icons set (CC0) where it has the vendor (Fortinet, Cisco, Palo Alto Networks, SonicWall, Juniper, Ubiquiti, MikroTik, pfSense, OPNsense, Dell, Linux). WatchGuard, Sophos, Check Point, Barracuda, Arista, HPE Aruba and SONiC are not in a freely licensed set and show a monogram in the brand colour; Cisco Meraki shows the Cisco logo on Meraki green. Logos are trademarks of their owners and identify the product only.
 
-The OIDs were taken from the vendors' MIBs (FORTINET-FORTIGATE-MIB, CISCO-IPSEC-FLOW-MONITOR-MIB, CISCO-FIREWALL-MIB, CISCO-REMOTE-ACCESS-MONITOR-MIB, PAN-COMMON-MIB, WATCHGUARD-SYSTEM-STATISTICS-MIB, WATCHGUARD-IPSEC-TUNNEL-MIB) and tested against simulated answers, not yet against each vendor's hardware. A value a firewall does not answer reads as empty, never as an error.
+The OIDs were taken from the vendors' MIBs (FORTINET-FORTIGATE-MIB, SNWL-COMMON-MIB, SONICWALL-FIREWALL-IP-STATISTICS-MIB, SFOS-FIREWALL-MIB, CHECKPOINT-MIB, JUNIPER-SRX5000-SPU-MONITORING-MIB, MIKROTIK-MIB, BEGEMOT-PF-MIB, CISCO-IPSEC-FLOW-MONITOR-MIB, CISCO-FIREWALL-MIB, CISCO-REMOTE-ACCESS-MONITOR-MIB, PAN-COMMON-MIB, WATCHGUARD-SYSTEM-STATISTICS-MIB, WATCHGUARD-IPSEC-TUNNEL-MIB) and tested against simulated answers, not yet against each vendor's hardware. A value a firewall does not answer reads as empty, never as an error.

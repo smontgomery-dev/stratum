@@ -836,3 +836,228 @@ def test_fortigate_api_token_is_set_in_device_edit(client):
         client.post(f"/devices/{other}/edit", json={"api_token": TOKEN}).status_code
         == 422
     )
+
+
+# SonicWall, Sophos, Check Point, Juniper SRX, MikroTik, pfSense, OPNsense and
+# Barracuda (2026-12-19). Answers follow the vendors' MIBs, not captures.
+def test_sonicwall_health_and_tunnels():
+    sa = "1.3.6.1.4.1.8741.1.3.2.1.1.1."
+    data = system("1.3.6.1.4.1.8741.1", "SonicWALL TZ 370 (SonicOS 7.1.1-7058)")
+    data.update(
+        {
+            "1.3.6.1.4.1.8741.2.1.1.1.0": b"TZ 370",
+            "1.3.6.1.4.1.8741.2.1.1.2.0": b"2CB8ED000000",
+            "1.3.6.1.4.1.8741.2.1.1.3.0": b"SonicOS 7.1.1-7058",
+            "1.3.6.1.4.1.8741.1.3.1.2.0": 420,
+            "1.3.6.1.4.1.8741.1.3.1.3.0": 9,
+            "1.3.6.1.4.1.8741.1.3.1.4.0": 44,
+            sa + "2.1": "198.51.100.60",
+            sa + "9.1": 1000,
+            sa + "11.1": 500,
+            sa + "14.1": b"to-branch",
+            sa + "2.2": "198.51.100.60",
+            sa + "9.2": 10,
+            sa + "11.2": 5,
+            sa + "14.2": b"to-branch",
+        }
+    )
+    clean, _ = read(interfaces(data, [("X1", True)]), "sonicwall")
+    assert (clean["model"], clean["release"]) == ("TZ 370", "7.1.1-7058")
+    h = clean["health"]
+    assert (h["cpu"], h["memory"], h["sessions"], h["tunnels"]) == (9, 44, 420, 1)
+    (tunnel,) = clean["_vpn"]
+    assert (tunnel["name"], tunnel["peer"], tunnel["selectors"]) == (
+        "to-branch",
+        "198.51.100.60",
+        2,
+    )
+    assert (tunnel["in_bytes"], tunnel["out_bytes"]) == (505, 1010)
+
+
+def test_sophos_connections_up_down_and_switched_off():
+    vpn = "1.3.6.1.4.1.2604.5.1.6.1.1.1.1."
+    data = system("1.3.6.1.4.1.2604.5", "Sophos Firewall")
+    data.update(
+        {
+            "1.3.6.1.4.1.2604.5.1.1.2.0": b"XGS2100",
+            "1.3.6.1.4.1.2604.5.1.1.3.0": b"SFOS 21.0.1 MR-1-Build277",
+            "1.3.6.1.4.1.2604.5.1.1.4.0": b"X21000000000000",
+            "1.3.6.1.4.1.2604.5.1.2.4.2.0": 31,
+            "1.3.6.1.4.1.2604.5.1.2.5.2.0": 58,
+            vpn + "2.1": b"HQ-to-Branch",
+            vpn + "9.1": 1,
+            vpn + "10.1": 1,
+            vpn + "2.2": b"HQ-to-DC",
+            vpn + "9.2": 0,
+            vpn + "10.2": 1,
+            vpn + "2.3": b"Old",
+            vpn + "9.3": 0,
+            vpn + "10.3": 0,
+        }
+    )
+    clean, _ = read(interfaces(data, [("Port1", True)]), "sophos")
+    assert (clean["model"], clean["release"]) == ("XGS2100", "21.0.1")
+    assert (clean["health"]["memory"], clean["health"]["disk"]) == (58, 31)
+    assert [(t["name"], t["status"]) for t in clean["_vpn"]] == [
+        ("HQ-to-Branch", "up"),
+        ("HQ-to-DC", "down"),
+    ]
+
+
+def test_check_point_health_and_tunnel_table():
+    vpn = "1.3.6.1.4.1.2620.500.9002.1."
+    data = system("1.3.6.1.4.1.2620.1.6.123.1.49", "Linux cp-gw 3.10.0 x86_64")
+    data.update(
+        {
+            "1.3.6.1.4.1.2620.1.6.4.1.0": b"R81.20",
+            "1.3.6.1.4.1.2620.1.6.7.2.4.0": 17,
+            "1.3.6.1.4.1.2620.1.6.7.4.3.0": 8000,
+            "1.3.6.1.4.1.2620.1.6.7.4.5.0": 2000,
+            "1.3.6.1.4.1.2620.1.1.25.3.0": 5150,
+            vpn + "1.198.51.100.70.0": "198.51.100.70",
+            vpn + "2.198.51.100.70.0": b"branch-gw",
+            vpn + "3.198.51.100.70.0": 3,
+            vpn + "1.203.0.113.71.0": "203.0.113.71",
+            vpn + "2.203.0.113.71.0": b"dc-gw",
+            vpn + "3.203.0.113.71.0": 131,
+        }
+    )
+    clean, _ = read(interfaces(data, [("eth0", True)]), "checkpoint")
+    h = clean["health"]
+    assert clean["release"] == "R81.20"
+    assert (h["cpu"], h["memory"], h["sessions"]) == (17, 75, 5150)
+    assert {t["name"]: t["status"] for t in clean["_vpn"]} == {
+        "branch-gw": "up",
+        "dc-gw": "down",
+    }
+
+
+def test_juniper_srx_sessions_and_st0_tunnels():
+    spu = "1.3.6.1.4.1.2636.3.39.1.12.1.1.1."
+    data = system(
+        "1.3.6.1.4.1.2636.1.1.1.2.133",
+        "Juniper Networks, Inc. srx340 internet router, kernel JUNOS 22.4R3-S2.11, Build date: 2024",
+    )
+    data.update({spu + "4.0": 12, spu + "5.0": 60, spu + "6.0": 900})
+    clean, _ = read(
+        interfaces(data, [("ge-0/0/0", True), ("st0.0", True), ("st0.1", False)]), "srx"
+    )
+    assert (clean["release"], clean["model"]) == ("22.4R3-S2.11", "SRX340")
+    h = clean["health"]
+    assert (h["cpu"], h["memory"], h["sessions"]) == (12, 60, 900)
+    assert [(t["name"], t["status"]) for t in clean["_vpn"]] == [
+        ("st0.0", "up"),
+        ("st0.1", "down"),
+    ]
+
+
+def test_mikrotik_pfsense_and_generic_reads():
+    data = system("1.3.6.1.4.1.14988.1", "RouterOS RB5009UG+S+")
+    data.update(
+        {
+            "1.3.6.1.4.1.14988.1.1.4.4.0": b"7.16.2",
+            "1.3.6.1.4.1.14988.1.1.7.3.0": b"HEX00000000",
+            "1.3.6.1.2.1.25.3.3.1.2.1": 10,
+            "1.3.6.1.2.1.25.3.3.1.2.2": 20,
+        }
+    )
+    clean, _ = read(interfaces(data, [("ether1", True)]), "mikrotik")
+    assert (clean["release"], clean["serial"], clean["health"]["cpu"]) == (
+        "7.16.2",
+        "HEX00000000",
+        15,
+    )
+    data = system(
+        "1.3.6.1.4.1.12325.1.1.2.1.1",
+        "pfSense edge.example 2.7.2-RELEASE FreeBSD 14.0-CURRENT amd64",
+    )
+    data["1.3.6.1.4.1.12325.1.200.1.3.1.0"] = 777
+    clean, _ = read(interfaces(data, [("em0", True)]), "pfsense")
+    assert (clean["release"], clean["health"]["sessions"]) == ("2.7.2", 777)
+    assert "_vpn" not in clean
+    # OPNsense with Net-SNMP and Barracuda read as any firewall does.
+    for platform, oid in (
+        ("opnsense", "1.3.6.1.4.1.8072.3.2.8"),
+        ("barracuda", "1.3.6.1.4.1.10704.1"),
+    ):
+        clean, _ = read(interfaces(system(oid, "edge"), [("lan", True)]), platform)
+        assert clean["status"] == "online" and clean["ports"][0]["port"] == "lan"
+
+
+@pytest.mark.parametrize(
+    "line,src,dst,dport,action,size",
+    [
+        (
+            '<14>1 2026-12-19T10:00:00Z srx RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.129 reason="TCP FIN" source-address="192.0.2.10" source-port="51234" destination-address="198.51.100.20" destination-port="443" service-name="junos-https" protocol-id="6" policy-name="trust-to-untrust" bytes-from-client="1200" bytes-from-server="5400" application="SSL"]',
+            "192.0.2.10",
+            "198.51.100.20",
+            443,
+            "allow",
+            6600,
+        ),
+        (
+            "<14>Dec 19 10:00:00 srx RT_FLOW: RT_FLOW_SESSION_DENY: session denied 192.0.2.10/51234->198.51.100.20/23 0x0 junos-telnet 6(0) deny-all trust untrust UNKNOWN UNKNOWN N/A(N/A) ge-0/0/1.0 No",
+            "192.0.2.10",
+            "198.51.100.20",
+            23,
+            "block",
+            0,
+        ),
+        (
+            '<134>1 2026-12-19T10:00:00Z cp-gw CheckPoint 1234 - [action:"Drop"; ifdir:"inbound"; origin:"192.0.2.1"; product:"VPN-1 & FireWall-1"; rule_name:"Cleanup"; src:"198.51.100.9"; dst:"192.0.2.50"; proto:"6"; s_port:"40000"; service:"3389"]',
+            "198.51.100.9",
+            "192.0.2.50",
+            3389,
+            "block",
+            0,
+        ),
+        (
+            '<134>1 2026-12-19T10:00:00Z cp-gw CheckPoint 1234 - [action:"Accept"; product:"VPN-1 & FireWall-1"; src:"192.0.2.50"; dst:"198.51.100.9"; proto:"17"; s_port:"40000"; service:"53"; sent_bytes:"100"; received_bytes:"300"]',
+            "192.0.2.50",
+            "198.51.100.9",
+            53,
+            "allow",
+            400,
+        ),
+    ],
+)
+def test_srx_and_check_point_syslog(line, src, dst, dport, action, size):
+    record = fw.parse(line)
+    assert (record["src"], record["dst"], record["dport"]) == (src, dst, dport)
+    assert (record["action"], record["bytes"]) == (action, size)
+
+
+def test_every_firewall_platform_is_registered_everywhere():
+    import config_save
+    import platforms
+    import routing
+
+    firewalls = {k for k, p in platforms.REGISTRY.items() if p.role == "firewall"}
+    assert {
+        "sonicwall",
+        "sophos",
+        "pfsense",
+        "opnsense",
+        "checkpoint",
+        "srx",
+        "mikrotik",
+        "barracuda",
+    } <= firewalls
+    for key in firewalls:
+        assert drivers.DRIVERS[key] is drivers.SnmpFirewall, key
+        assert key in routing.FIREWALLS and key in config_save.NOT_NEEDED, key
+        assert key in drivers.SAVE_NOT_NEEDED, key
+        assert fw.LOG_FORMAT.get(key, "auto") in fw.VENDORS, key
+    from pathlib import Path
+
+    enroll = Path("enroll.js").read_text()
+    page = Path("index.html").read_text()
+    marks = Path("firewall_vendors.js").read_text()
+    for key in firewalls:
+        vendor = __import__("re").search(
+            rf"\n    {key}:\{{vendor:'(\w+)',kind:'firewall'", enroll
+        )
+        assert vendor, key
+        assert f'data-vendor="{vendor[1]}"' in page, key
+        if vendor[1] != "other":
+            assert __import__("re").search(rf"\b{vendor[1]}: ", marks), vendor[1]

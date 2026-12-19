@@ -45,7 +45,22 @@ NOT_NEEDED = {
     "unifi": "UniFi saves changes on its own. Nothing to save.",
     "unifi-device": "UniFi saves changes on its own. Nothing to save.",
     **dict.fromkeys(
-        ("fortigate", "asa", "ftd", "panos", "watchguard", "firewall"),
+        (
+            "fortigate",
+            "asa",
+            "ftd",
+            "panos",
+            "watchguard",
+            "sonicwall",
+            "sophos",
+            "pfsense",
+            "opnsense",
+            "checkpoint",
+            "srx",
+            "mikrotik",
+            "barracuda",
+            "firewall",
+        ),
         "Stratum only reads this firewall over SNMP and never changes it. Nothing to save.",
     ),
     **dict.fromkeys(

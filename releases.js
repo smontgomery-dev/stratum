@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.70",
+    "date": "2026-12-19",
+    "id": "f2e1ede645a9",
+    "features": [
+      "Add device shows each vendor's logo on its tile, and firewalls can now be SonicWall, Sophos, Check Point, Juniper SRX, pfSense, OPNsense, MikroTik or Barracuda, read over SNMP with their logs. Cisco Meraki MX and UniFi gateways are listed under Firewall with clear names."
+    ],
+    "fixes": [
+      "Long vendor names such as Palo Alto Networks no longer spill out of their tile."
+    ]
+  },
+  {
     "version": "2026.12.19.69",
     "date": "2026-12-19",
     "id": "0159052182b1",

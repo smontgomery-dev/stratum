@@ -40,7 +40,22 @@ FIREWALL = {
     "BGP": "SNMP BGP4-MIB bgpPeerTable",
     "OSPF": "SNMP OSPF-MIB ospfNbrTable",
 }
-FIREWALLS = ("fortigate", "asa", "ftd", "panos", "watchguard", "firewall")
+FIREWALLS = (
+    "fortigate",
+    "asa",
+    "ftd",
+    "panos",
+    "watchguard",
+    "sonicwall",
+    "sophos",
+    "pfsense",
+    "opnsense",
+    "checkpoint",
+    "srx",
+    "mikrotik",
+    "barracuda",
+    "firewall",
+)
 MAX_ROWS = 4096
 
 

@@ -57,6 +57,8 @@ VENDORS = (
     "sophos",
     "meraki",
     "mikrotik",
+    "checkpoint",
+    "juniper",
     "linux",
     "other",
 )
@@ -67,6 +69,14 @@ LOG_FORMAT = {
     "ftd": "asa",
     "panos": "paloalto",
     "watchguard": "watchguard",
+    "sonicwall": "sonicwall",
+    "sophos": "sophos",
+    "pfsense": "pfsense",
+    "opnsense": "opnsense",
+    "checkpoint": "checkpoint",
+    "srx": "juniper",
+    "mikrotik": "mikrotik",
+    "barracuda": "other",
 }
 PROTOCOLS = {
     "1": "icmp",
@@ -408,6 +418,75 @@ def _watchguard(body: str):
     )
 
 
+def _checkpoint(body: str):
+    """Check Point Log Exporter, syslog format: [key:"value"; key:"value"; ...]."""
+    kv = {k.lower(): v for k, v in re.findall(r'(\w+):"([^"]*)"', body)}
+    if not kv.get("src") or not kv.get("dst"):
+        return None
+    return _traffic(
+        kv.get("action") or "allow",
+        kv.get("proto"),
+        kv["src"],
+        kv["dst"],
+        kv.get("s_port"),
+        kv.get("service"),
+        _bytes(
+            kv.get("bytes") or 0,
+            0
+            if kv.get("bytes")
+            else kv.get("sent_bytes") or kv.get("client_outbound_bytes") or 0,
+            0
+            if kv.get("bytes")
+            else kv.get("received_bytes") or kv.get("server_outbound_bytes") or 0,
+        ),
+        rule=kv.get("rule_name") or kv.get("rule"),
+        app=kv.get("appi_name") or kv.get("app_desc"),
+        service=kv.get("service_id"),
+    )
+
+
+_SRX_FLOW = re.compile(
+    rf"RT_FLOW_SESSION_(CREATE|CLOSE|DENY)\S*:.*?({_IP4}|[0-9A-Fa-f:]{{3,39}})/(\d+)->"
+    rf"({_IP4}|[0-9A-Fa-f:]{{3,39}})/(\d+)\s+(?:0x\S+\s+)?(\S+)"
+)
+
+
+def _srx(body: str):
+    """Juniper SRX session logs (RT_FLOW), structured-data or plain format."""
+    denied = "RT_FLOW_SESSION_DENY" in body
+    if "source-address=" in body:
+        kv = _kv(body)
+        return _traffic(
+            "block" if denied else "allow",
+            kv.get("protocol-id"),
+            kv.get("source-address"),
+            kv.get("destination-address"),
+            kv.get("source-port"),
+            kv.get("destination-port"),
+            _bytes(kv.get("bytes-from-client", 0), kv.get("bytes-from-server", 0)),
+            rule=kv.get("policy-name"),
+            app=None
+            if kv.get("application") in (None, "UNKNOWN", "INCONCLUSIVE")
+            else kv["application"],
+            service=kv.get("service-name"),
+        )
+    match = _SRX_FLOW.search(body)
+    if not match:
+        return None
+    proto = re.search(r"\s(\d{1,3})\(\d+\)\s", body) or re.search(
+        r"->\S+\s+(?:0x\S+\s+)?\S+\s+\S+\s+\S+\s+(\d{1,3})\s", body
+    )
+    return _traffic(
+        "block" if denied else "allow",
+        proto[1] if proto else None,
+        match[2],
+        match[4],
+        match[3],
+        match[5],
+        service=None if match[6] in ("None", "junos-ip") else match[6],
+    )
+
+
 def _fortigate(kv: dict):
     kind = kv.get("type", "")
     sub = kv.get("subtype", "")
@@ -667,6 +746,10 @@ def _parse(raw) -> dict | None:
         record = _paloalto(body)
     elif 'msg_id="3000-' in body or 'msg_id="3001-' in body:
         record = _watchguard(body)
+    elif "RT_FLOW_SESSION_" in body:
+        record = _srx(body)
+    elif 'product:"' in body and 'src:"' in body:
+        record = _checkpoint(body)
     elif "dnsmasq" in body or "unbound" in body:
         record = _dns(body) or _dhcp(body)
     elif "DHCP" in body or "dhcp lease of ip" in body:

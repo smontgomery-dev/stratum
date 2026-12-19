@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.70 · 2026-12-19 · `f2e1ede645a9`
+
+### Features and improvements
+
+- Add device shows each vendor's logo on its tile, and firewalls can now be SonicWall, Sophos, Check Point, Juniper SRX, pfSense, OPNsense, MikroTik or Barracuda, read over SNMP with their logs. Cisco Meraki MX and UniFi gateways are listed under Firewall with clear names.
+
+### Bug fixes
+
+- Long vendor names such as Palo Alto Networks no longer spill out of their tile.
+
 ## 2026.12.19.69 · 2026-12-19 · `0159052182b1`
 
 ### Features and improvements

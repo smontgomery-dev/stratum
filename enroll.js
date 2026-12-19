@@ -39,6 +39,22 @@ const enroll = (() => {
       requirement:'Device, Setup, Operations, SNMP Setup: version V3 with a view on .1 (or .1.3.6.1) and a user with SHA-256 authentication and AES-128 privacy. Add SNMP to the interface management profile on the interface that faces the site connector, and permit the connector address. Stratum only reads: data-plane CPU, sessions, GlobalProtect users, HA state, interfaces and tunnel.N interfaces as VPN tunnels.'},
     watchguard:{vendor:'watchguard',kind:'firewall',name:'WatchGuard Firebox',os:'Fireware',protocol:'SNMP',port:161,example:'edge-firebox-01',
       requirement:'System, SNMP: version SNMPv3 with an authentication protocol of SHA-256 (or SHA) and privacy protocol AES. Add the site connector to the SNMP Managers list (or an SNMP policy that allows it). Stratum only reads: CPU, connections, interfaces and every active branch office VPN tunnel.'},
+    sonicwall:{vendor:'sonicwall',kind:'firewall',name:'SonicWall',os:'SonicOS',protocol:'SNMP',port:161,example:'edge-sonicwall-01',
+      requirement:'Device, Settings, SNMP: enable SNMP, then Configure, User/Group: add an SNMPv3 user with SHA authentication and AES privacy (choose SHA-1 under Authentication protocol in the next step if SonicOS offers no SHA-256). Tick SNMP under the management services of the interface that faces the site connector. Stratum only reads: CPU, memory, connections, interfaces, routes and active VPN tunnels.'},
+    sophos:{vendor:'sophos',kind:'firewall',name:'Sophos Firewall',os:'SFOS (XG and XGS)',protocol:'SNMP',port:161,example:'edge-sophos-01',
+      requirement:'Administration, SNMP: enable the agent and add an SNMPv3 user with SHA-256 (or SHA-512) authentication and AES privacy, with the site connector as an accepted host. Tick SNMP for the zone that faces the connector under Administration, Device access. Stratum only reads: memory, disk, interfaces, routes and each IPsec connection as up or down.'},
+    checkpoint:{vendor:'checkpoint',kind:'firewall',name:'Check Point Quantum',os:'Gaia',protocol:'SNMP',port:161,example:'edge-cp-01',
+      requirement:'Gaia Portal, System Management, SNMP: enable the SNMP agent, version v3-Only, and add a USM user with SHA-256 authentication and AES privacy (read-only). Allow SNMP from the site connector in the security policy. Stratum only reads: CPU, memory, connections, interfaces, routes and the VPN tunnel table.'},
+    srx:{vendor:'juniper',kind:'firewall',name:'Juniper SRX',os:'Junos OS',protocol:'SNMP',port:161,example:'edge-srx-01',
+      requirement:'Configure an SNMPv3 USM user with authentication-sha256 and privacy-aes128, a VACM group with a read view, and allow snmp under host-inbound-traffic system-services on the zone or interface that faces the site connector. Stratum only reads: CPU, memory, flow sessions, interfaces, routes, BGP and OSPF neighbors, and st0 tunnel interfaces as VPN tunnels.'},
+    pfsense:{vendor:'netgate',kind:'firewall',name:'Netgate pfSense',os:'pfSense CE and Plus',protocol:'SNMP',port:161,example:'edge-pfsense-01',
+      requirement:'For SNMPv3 install the NET-SNMP package (Services, SNMP (NET-SNMP)): add a read-only user with SHA authentication and AES privacy, and allow UDP 161 from the site connector. The built-in SNMP service only speaks v2c: choose SNMPv2c in the next step for it. Stratum only reads: processor load, firewall states, interfaces and routes.'},
+    opnsense:{vendor:'opnsense',kind:'firewall',name:'OPNsense',os:'OPNsense',protocol:'SNMP',port:161,example:'edge-opnsense-01',
+      requirement:'Install the os-net-snmp plugin (Services, Net-SNMP): enable it and add an SNMPv3 user with SHA authentication and AES privacy, then allow UDP 161 from the site connector in the firewall rules. Stratum only reads: processor load, interfaces and routes.'},
+    mikrotik:{vendor:'mikrotik',kind:'firewall',name:'MikroTik',os:'RouterOS',protocol:'SNMP',port:161,example:'edge-mikrotik-01',
+      requirement:'IP, SNMP: enable it and add a community with security private, SHA1 authentication and AES encryption (RouterOS names an SNMPv3 user a community; choose SHA-1 under Authentication protocol in the next step), restricted to the site connector address. Stratum only reads: RouterOS version, processor load, interfaces, routes and BGP and OSPF neighbors where RouterOS publishes them.'},
+    barracuda:{vendor:'barracuda',kind:'firewall',name:'Barracuda CloudGen Firewall',os:'CloudGen',protocol:'SNMP',port:161,example:'edge-barracuda-01',
+      requirement:'Enable the SNMP service on the box (Infrastructure Services, SNMP Settings) with an SNMPv3 user, authentication and AES privacy, and add the site connector as a peer. Stratum reads the name, uptime, processor load, interfaces and routes; Barracuda\'s own counters are not read yet.'},
     firewall:{vendor:'other',kind:'firewall',name:'Other firewall',os:'Any vendor',protocol:'SNMP',port:161,example:'edge-fw-01',
       requirement:'Allow read-only SNMP from the site connector. SNMPv3 with authentication and AES privacy is recommended. Stratum reads the name, uptime, processor load and interfaces.'},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
@@ -197,6 +213,14 @@ const enroll = (() => {
       known?'Existing site in '+activeOrganization().name:'A new site will be created in '+activeOrganization().name+'.';
     message('enroll-site-help',hint);
   }
+  // Vendor tiles: the vendor's mark, then its name. Drawn once, when the marks have loaded.
+  let decorated=false;
+  function decorate() {
+    if (decorated || typeof firewallVendors==='undefined') return;
+    decorated=true;
+    for (const b of $('enroll-vendors').querySelectorAll('button'))
+      b.innerHTML=firewallVendors.vendor(b.dataset.vendor)+`<span>${e(b.textContent)}</span>`;
+  }
   function selectPlatform(key) {
     if (key!==platform()) {
       clearTest();
@@ -217,8 +241,12 @@ const enroll = (() => {
       b.setAttribute('aria-pressed',String(b.dataset.vendor===item.vendor));
       b.hidden=!Object.values(profiles).some(p=>p.vendor===b.dataset.vendor && fits(p)) || (demo && b.dataset.vendor==='meraki');
     }
+    decorate();
     const options=Object.entries(profiles).filter(([,p])=>p.vendor===item.vendor && fits(p));
-    $('enroll-profiles').innerHTML=options.map(([id,p])=>
+    // Under Firewall, a UniFi console and a Meraki organization bring their gateways.
+    const shown=(id,p)=>kind!=='firewall'?p:id==='unifi'?{...p,name:'UniFi gateway',os:'Cloud Gateway, Dream Machine or UXG, through its UniFi console'}:
+      id==='meraki'?{...p,name:'Cisco Meraki MX',os:'Through the Meraki dashboard'}:p;
+    $('enroll-profiles').innerHTML=options.map(([id,raw])=>[id,shown(id,raw)]).map(([id,p])=>
       `<button type="button" aria-pressed="${id===key}" data-profile="${id}">
         <span class="enroll-radio"></span><span>${e(p.name)} <b>${e(p.os)}</b></span>
         <small>${e(p.protocol)} · ${portOf(id,p)}</small>

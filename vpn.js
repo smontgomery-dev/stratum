@@ -26,6 +26,7 @@ const vpnView = (() => {
   const vendorNote = {
     asa:'Lists only tunnels that are up', ftd:'Lists only tunnels that are up', watchguard:'Lists only tunnels that are up',
     fortigate:'Reports each tunnel as up or down', panos:'Tunnel interface state',
+    sonicwall:'Lists only tunnels that are up', sophos:'Reports each connection as up or down', checkpoint:'Reports each tunnel as up or down', srx:'Tunnel interface state (st0)',
   };
 
   function row(t, firewall) {
