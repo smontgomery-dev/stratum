@@ -56,6 +56,7 @@ const icons = {
 };
 // Small filled object symbols for navigation and inventory. Keep action icons outlined.
 const navigationIcons = {
+  'connector-traffic':'<path class="steel" d="M1 10h3v5H1zm5-4h3v9H6zm5-5h3v14h-3z"/><path class="gold" d="M11 1h3v4h-3z"/>',
   // The five Security pages share this one drawn style, in the sidebar and in each page header.
   security:'<path class="steel" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="gold" d="M5 7.5h6v4.5H5z"/><path class="wire cut" d="M6.3 7.5V6a1.7 1.7 0 0 1 3.4 0v1.5"/>',
   cves:'<path class="wire" d="M4.5 7 2 5.5M11.5 7 14 5.5M4 10H1.2M12 10h2.8M4.5 12.5 2 14.5M11.5 12.5l2.5 2M6 2.2 5 .8M10 2.2l1-1.4"/><circle class="steel" cx="8" cy="3.6" r="2.3"/><ellipse fill="#ce5952" cx="8" cy="10" rx="4.2" ry="5"/><path class="wire cut" d="M8 5.6v9"/>',
@@ -110,7 +111,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',firewall:'Firewall logs',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -118,7 +119,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['organizations','locations','health','inventory','firmware','members','audit','settings','events'];
+const orgPages = ['organizations','locations','health','connector-traffic','inventory','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward

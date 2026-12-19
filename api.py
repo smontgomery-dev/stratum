@@ -50,6 +50,7 @@ import events
 import firewall_logs
 import firmware
 import gateway
+import hub_traffic
 import issues
 import lan_ai
 import log_destinations
@@ -352,6 +353,11 @@ def workflow_script():
 @app.get("/syslog.js", include_in_schema=False)
 def syslog_script():
     return FileResponse(ASSETS / "syslog.js", media_type="application/javascript")
+
+
+@app.get("/traffic.js", include_in_schema=False)
+def traffic_script():
+    return FileResponse(ASSETS / "traffic.js", media_type="application/javascript")
 
 
 @app.get("/firewall.js", include_in_schema=False)
@@ -3033,6 +3039,12 @@ def firewall_add(data: firewall_logs.Firewall, user: ScopedUser):
 @app.post("/firewalls/{uid}/remove")
 def firewall_remove(uid: str, user: ScopedUser):
     return firewall_logs.remove(user, uid)
+
+
+@app.get("/traffic/connectors")
+def connector_traffic(user: ScopedUser, site: str = "", hours: int = 24):
+    """Sites and site connectors ranked by what they send the hub (hub_traffic.py)."""
+    return hub_traffic.summary(user, site=site, hours=hours)
 
 
 @app.get("/firewalls/summary")

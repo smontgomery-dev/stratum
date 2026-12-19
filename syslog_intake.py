@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field, SecretStr
 import db
 import events
 import firewall_logs
+import hub_traffic
 from db import now, run
 
 issues: ModuleType | None
@@ -1378,13 +1379,16 @@ def accept_from_site(c, remote, message, allowed) -> dict:
 
     replies = {}
     records = message.get("syslog")
+    firewall_lines = 0
     if isinstance(records, list) and records:
         if len(records) > 2500:
             raise ValueError()
         # Lines from the site's registered firewalls (firewall_logs.py).
-        records = firewall_logs.split(
-            c, remote, [r for r in records if isinstance(r, dict)]
-        )
+        received = [r for r in records if isinstance(r, dict)]
+        records = firewall_logs.split(c, remote, received)
+        firewall_lines = len(received) - len(records)
+    # What this connector sent, for the Connector traffic page (hub_traffic.py).
+    hub_traffic.record(c, remote, hub_traffic.counts(message, firewall_lines))
     if isinstance(records, list) and records:
         params = {"t": remote["tenant"], "s": remote["site"]}
         directory = _directories.get(remote["id"])
