@@ -1,0 +1,337 @@
+import json
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+
+import threat_intel
+from test_app import login
+from test_workflows import enroll
+
+
+def nvd_cve(
+    cid, score, *, kev=False, summary="A vulnerability in the web UI", fixed=None
+):
+    cve = {
+        "id": cid,
+        "published": "2025-01-02T00:00:00.000",
+        "lastModified": "2025-02-03T00:00:00.000",
+        "vulnStatus": "Analyzed",
+        "descriptions": [{"lang": "en", "value": summary}],
+        "metrics": {
+            "cvssMetricV31": [
+                {
+                    "type": "Primary",
+                    "cvssData": {
+                        "baseScore": score,
+                        "baseSeverity": "CRITICAL"
+                        if score >= 9
+                        else "HIGH"
+                        if score >= 7
+                        else "MEDIUM",
+                        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                    },
+                }
+            ]
+        },
+        "weaknesses": [{"description": [{"lang": "en", "value": "CWE-20"}]}],
+        "configurations": [
+            {
+                "nodes": [
+                    {
+                        "cpeMatch": [
+                            {
+                                "vulnerable": True,
+                                "criteria": "cpe:2.3:o:cisco:ios_xe:*:*:*:*:*:*:*:*",
+                                **({"versionEndExcluding": fixed} if fixed else {}),
+                            }
+                        ]
+                    }
+                ]
+            }
+        ],
+        "references": [
+            {"url": "javascript:alert(1)", "tags": ["Vendor Advisory"]},
+            {
+                "url": "https://sec.cloudapps.cisco.com/advisory/" + cid,
+                "tags": ["Vendor Advisory"],
+            },
+            {"url": "https://example.net/blog", "tags": []},
+        ],
+    }
+    if kev:
+        cve.update(
+            cisaExploitAdd="2025-01-05",
+            cisaActionDue="2025-01-26",
+            cisaRequiredAction="Apply mitigations per vendor instructions.",
+            cisaVulnerabilityName="Cisco IOS XE Web UI",
+        )
+    return cve
+
+
+# What the mocked NVD knows: CVEs affecting each queried IOS XE release.
+AFFECTED = {
+    "17.9.4a": [
+        nvd_cve("CVE-2025-0001", 10.0, kev=True, fixed="17.9.5"),
+        nvd_cve("CVE-2025-0002", 7.5, summary="SNMP crash"),
+        nvd_cve("CVE-2025-0003", 5.3, summary="A local attacker with CLI access"),
+    ],
+    "17.12.4": [
+        nvd_cve("CVE-2025-0003", 5.3, summary="A local attacker with CLI access")
+    ],
+}
+
+
+def feeds(calls, *, fail_epss=False, nvd_status=200):
+    def handler(request):
+        calls.append(request)
+        if request.url.host == "services.nvd.nist.gov":
+            if nvd_status != 200:
+                return httpx.Response(nvd_status)
+            q = parse_qs(urlsplit(str(request.url)).query, keep_blank_values=True)
+            assert "isVulnerable" in q and "noRejected" in q
+            version = q["cpeName"][0].split(":")[5]
+            items = AFFECTED.get(version, [])
+            start = int(q["startIndex"][0])
+            page = items[start : start + 2]
+            return httpx.Response(
+                200,
+                json={
+                    "resultsPerPage": 2,
+                    "startIndex": start,
+                    "totalResults": len(items),
+                    "vulnerabilities": [{"cve": c} for c in page],
+                },
+            )
+        if request.url.host == "www.cisa.gov":
+            return httpx.Response(
+                200,
+                json={
+                    "catalogVersion": "2026.12.18",
+                    "vulnerabilities": [
+                        {
+                            "cveID": "CVE-2025-0001",
+                            "dateAdded": "2025-01-05",
+                            "dueDate": "2025-01-26",
+                            "requiredAction": "Apply mitigations per vendor instructions.",
+                            "knownRansomwareCampaignUse": "Known",
+                            "vulnerabilityName": "Cisco IOS XE Web UI",
+                        },
+                        {"cveID": "CVE-2000-9999", "dueDate": "2000-01-01"},
+                    ],
+                },
+            )
+        if request.url.host == "api.first.org":
+            if fail_epss:
+                return httpx.Response(500)
+            ids = request.url.params["cve"].split(",")
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "cve": i,
+                            "epss": "0.92" if i.endswith("1") else "0.001",
+                            "percentile": "0.99",
+                        }
+                        for i in ids
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+def set_release(client, uid, release):
+    import db
+
+    with db.engine.begin() as c:
+        latest = json.loads(
+            db.run(c, "SELECT latest FROM devices WHERE id=:i", i=uid).scalar()
+        )
+        latest["release"] = release
+        db.run(
+            c, "UPDATE devices SET latest=:l WHERE id=:i", l=json.dumps(latest), i=uid
+        )
+
+
+def test_cpe_names():
+    cases = {
+        ("iosxe", "17.09.04a"): ["cpe:2.3:o:cisco:ios_xe:17.9.4a:*:*:*:*:*:*:*"],
+        ("c9800", "17.12.4"): ["cpe:2.3:o:cisco:ios_xe:17.12.4:*:*:*:*:*:*:*"],
+        ("nxos", "10.3(4a)"): ["cpe:2.3:o:cisco:nx-os:10.3\\(4a\\):*:*:*:*:*:*:*"],
+        ("ios", "15.2(7)E8"): ["cpe:2.3:o:cisco:ios:15.2\\(7\\)e8:*:*:*:*:*:*:*"],
+        ("junos", "23.4R2-S3.9"): ["cpe:2.3:o:juniper:junos:23.4:r2-s3:*:*:*:*:*:*"],
+        ("eos", "4.30.2F"): ["cpe:2.3:o:arista:eos:4.30.2:*:*:*:*:*:*:*"],
+        ("os10", "10.5.6.2"): [
+            "cpe:2.3:o:dell:smartfabric_os10:10.5.6.2:*:*:*:*:*:*:*"
+        ],
+        ("aoscx", "FL.10.13.1050"): [
+            "cpe:2.3:o:hpe:arubaos-cx:10.13.1050:*:*:*:*:*:*:*",
+            "cpe:2.3:o:arubanetworks:arubaos-cx:10.13.1050:*:*:*:*:*:*:*",
+        ],
+    }
+    for (platform, release), expected in cases.items():
+        assert threat_intel.cpe_names(platform, release) == (expected, "")
+    # A train alone cannot be matched; neither can platforms without a CPE.
+    assert threat_intel.cpe_names("iosxe", "17.12")[0] == []
+    assert "full release" in threat_intel.cpe_names("iosxe", "17.12")[1]
+    assert threat_intel.cpe_names("sonic", "4.2.0")[0] == []
+    assert threat_intel.cpe_names("iosxe", "")[0] == []
+    # Release text from a device never breaks out of its CPE field.
+    names, _ = threat_intel.cpe_names("nxos", "10.3(4a):*:evil")
+    assert names == ["cpe:2.3:o:cisco:nx-os:10.3\\(4a\\):*:*:*:*:*:*:*"]
+
+
+def test_priority():
+    assert threat_intel.priority({"score": 5.0}, kev={"due": "x"})[0] == 1
+    assert threat_intel.priority({"score": 9.8})[0] == 1
+    assert threat_intel.priority({"score": 5.0}, epss=[0.4, 0.9])[0] == 2
+    assert threat_intel.priority({"score": 7.0})[0] == 2
+    assert threat_intel.priority({"score": 4.0})[0] == 3
+    assert threat_intel.priority({"score": None})[0] == 4
+
+
+def test_refresh_report_and_plans(client, monkeypatch):
+    login(client)
+    a = enroll(client)
+    b = enroll(client, name="lab-2", address="192.0.2.21")
+    c = enroll(client, name="train-only", address="192.0.2.22")
+    set_release(client, a, "17.09.04a")
+    set_release(client, b, "17.09.04a")
+    # Before any refresh: nothing matched, and the page says what to do.
+    data = client.get("/cves").json()
+    assert data["findings"] == [] and data["state"]["finished"] is None
+    assert any(s.get("action") == "refresh" for s in data["next_steps"])
+
+    assert client.post(
+        "/firmware", json={"platform": "iosxe", "version": "17.12.4"}
+    ).is_success
+    assert client.post("/cves/refresh").is_success
+    calls, sleeps = [], []
+    result = threat_intel.run_due(feeds(calls), sleeps.append)
+    assert result["matched"] == 3 and not result["errors"]
+    hosts = [r.url.host for r in calls]
+    # Two pages for 17.9.4a, one for the 17.12.4 target, then KEV and EPSS once each.
+    assert hosts.count("services.nvd.nist.gov") == 3
+    assert hosts.count("www.cisa.gov") == 1 and hosts.count("api.first.org") == 1
+    # Only vendor, product and release leave the server: no names, sites or addresses.
+    sent = " ".join(str(r.url) for r in calls)
+    for private in ("lab", "192.0.2", "sandbox"):
+        assert private not in sent
+    assert sleeps  # NVD's public rate limit is respected between requests.
+    # Not due again until the daily interval passes.
+    assert threat_intel.run_due(feeds([]), sleeps.append) is None
+
+    data = client.get("/cves").json()
+    ids = [f["id"] for f in data["findings"]]
+    assert ids == ["CVE-2025-0001", "CVE-2025-0002", "CVE-2025-0003"]
+    top = data["findings"][0]
+    assert top["priority"] == 1 and top["kev"]["ransomware"] is True
+    assert top["epss"] == [0.92, 0.99] and top["fixed"] == ["17.9.5"]
+    assert sorted(top["devices"]) == sorted([a, b])
+    assert all(r["url"].startswith("https://") for r in top["refs"])
+    by_id = {d["id"]: d for d in data["devices"]}
+    assert by_id[a]["state"] == "scanned" and len(by_id[a]["cves"]) == 3
+    assert by_id[c]["state"] == "unsupported" and "full release" in by_id[c]["note"]
+
+    [plan] = data["plans"]
+    assert (
+        plan["priority"] == 1
+        and plan["counts"]["kev"] == 1
+        and plan["counts"]["total"] == 3
+    )
+    assert plan["target"]["version"] == "17.12.4"
+    assert plan["target"]["cleared"] == 2 and plan["target"]["remaining"] == [
+        "CVE-2025-0003"
+    ]
+    assert plan["pilot"] in (a, b) and sum(len(w) for w in plan["waves"]) == 1
+    titles = [s["title"] for s in plan["steps"]]
+    assert titles[0] == "Confirm exposure" and titles[-1] == "Verify"
+    mitigate = plan["steps"][1]
+    assert any("web UI" in m for m in mitigate["items"])
+    assert any("SNMP" in m for m in mitigate["items"])
+    assert "CISA requires" in mitigate["text"]
+    assert "clears 2 of 3" in plan["steps"][2]["text"]
+    assert any("known-exploited" in s["text"] for s in data["next_steps"])
+
+    # Viewers read the page but cannot refresh or change the schedule.
+    login(client, "viewer")
+    assert client.get("/cves").is_success
+    assert client.post("/cves/refresh").status_code == 403
+    assert client.post("/cves/settings", json={"auto": False}).status_code == 403
+
+
+def test_errors_and_switches(client, monkeypatch):
+    login(client)
+    uid = enroll(client)
+    set_release(client, uid, "17.9.4a")
+    monkeypatch.setenv("STRATUM_NVD_API_KEY", "secret-key-value")
+    calls = []
+    result = threat_intel.run_due(feeds(calls, nvd_status=500), lambda s: None)
+    assert result["failed"] == 1
+    assert result["errors"] == ["NVD (services.nvd.nist.gov): HTTP 500"]
+    assert calls[0].headers["apiKey"] == "secret-key-value"
+    data = client.get("/cves").json()
+    assert "secret-key-value" not in json.dumps(data)
+    assert data["state"]["api_key"] is True
+    assert any(s["tone"] == "error" for s in data["next_steps"])
+    # A failed EPSS source keeps NVD results.
+    assert client.post("/cves/refresh").is_success
+    result = threat_intel.run_due(feeds([], fail_epss=True), lambda s: None)
+    assert result["matched"] == 3 and result["errors"] == [
+        "FIRST EPSS (api.first.org): HTTP 500"
+    ]
+    # The daily refresh can be switched off; requests still run.
+    assert client.post("/cves/settings", json={"auto": False}).json() == {
+        "auto": True
+    } | {"auto": False}
+    import db
+
+    with db.engine.connect() as c:
+        assert threat_intel.due(c, db.now() + 10 * 86400) is False
+    # STRATUM_THREAT_INTEL=0 turns every outbound call off.
+    monkeypatch.setenv("STRATUM_THREAT_INTEL", "0")
+    assert client.post("/cves/refresh").status_code == 409
+    assert threat_intel.run_due(feeds([]), lambda s: None) is None
+    assert client.get("/cves").json()["enabled"] is False
+
+
+def test_site_scope(client):
+    login(client)
+    assert client.get("/cves?site=nowhere").status_code == 404
+    assert client.get("/cves.js").status_code == 200
+    assert client.get("/cves.png").headers["content-type"] == "image/png"
+
+
+def test_saved_nvd_key(client, monkeypatch):
+    login(client)
+    uid = enroll(client)
+    set_release(client, uid, "17.9.4a")
+    monkeypatch.delenv("STRATUM_NVD_API_KEY", raising=False)
+    assert (
+        client.post(
+            "/cves/settings", json={"auto": True, "nvd_key": "bad key!"}
+        ).status_code
+        == 422
+    )
+    assert client.post(
+        "/cves/settings", json={"auto": True, "nvd_key": "0f1e2d3c-aaaa"}
+    ).is_success
+    import db
+
+    with db.engine.connect() as c:
+        stored = db.run(
+            c, "SELECT body FROM threat_intel WHERE name='_nvd_key'"
+        ).scalar()
+    assert "0f1e2d3c-aaaa" not in stored  # Encrypted at rest.
+    data = client.get("/cves").json()
+    assert data["state"]["api_key"] is True and "0f1e2d3c" not in json.dumps(data)
+    calls = []
+    threat_intel.run_due(feeds(calls), lambda s: None)
+    assert calls[0].headers["apiKey"] == "0f1e2d3c-aaaa"
+    # Saving the schedule alone keeps the key; an empty key removes it.
+    assert client.post("/cves/settings", json={"auto": False}).is_success
+    assert client.get("/cves").json()["state"]["api_key"] is True
+    assert client.post("/cves/settings", json={"auto": False, "nvd_key": ""}).is_success
+    assert client.get("/cves").json()["state"]["api_key"] is False

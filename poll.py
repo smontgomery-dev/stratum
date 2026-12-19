@@ -22,6 +22,7 @@ import reboots
 import routing
 import software_updates
 import talkers
+import threat_intel
 import unifi_members
 from db import engine, init, installation_key, now, run, vault
 from drivers import (
@@ -617,6 +618,7 @@ async def main():
         unifi_actions.worker(),
         schedule_worker(),
         software_updates.worker(),
+        threat_intel.worker(),
         *(worker() for _ in range(concurrency())),
     )
 
