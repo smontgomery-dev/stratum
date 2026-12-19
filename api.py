@@ -1264,11 +1264,25 @@ def console_access(uid: str, user: ScopedUser):
         configured = bool(
             run(c, "SELECT 1 FROM console_access WHERE device=:i", i=uid).first()
         )
+        stored = (
+            run(
+                c,
+                "SELECT access,secret FROM console_access WHERE device=:i",
+                i=uid,
+            )
+            .mappings()
+            .first()
+        )
         return {
             "access": entry["access"] if entry else None,
             # Why the device page cannot set up a console for this device, or None.
             "setup": gateway.unavailable(row),
             "configured": configured,
+            # Why saved console access cannot be used now (Device writes), or None.
+            "blocked": gateway.blocked(c, stored["access"], bool(stored["secret"]))
+            if stored and not entry
+            else None,
+            "configure_allowed": config_save.enabled(c, "console"),
             "monitoring_login": row["platform"] != "unifi-device",
         }
 
@@ -1355,6 +1369,10 @@ async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
     username, password = data.username.strip(), data.password.get_secret_value()
     if bool(username) != bool(password):
         raise HTTPException(422, "Enter both the SSH username and password.")
+    with engine.connect() as c:
+        reason = gateway.blocked(c, data.access, bool(username))
+    if reason:
+        raise HTTPException(409, reason)
     if not username and row["platform"] == "unifi-device":
         raise HTTPException(422, "Enter the device's SSH login.")
     secret = (
@@ -1391,6 +1409,10 @@ async def console_auto(uid: str, user: ScopedUser):
     access.require_admin(user, organization=True)
     if os.getenv("STRATUM_CONSOLE_AUTO", "on") == "off":
         raise HTTPException(409, "Confirm the switch's SSH key to turn on the console.")
+    with engine.connect() as c:
+        if not config_save.enabled(c, "console"):
+            # The automatic setup uses the monitoring login in configure mode.
+            raise HTTPException(409, gateway.CONSOLE_OFF)
     with engine.connect() as c:
         found = gateway.device(c, user, uid)
         existing = run(

@@ -31,6 +31,10 @@ def paired(client):
         for d in client.get("/inventory").json()["devices"]
         if d["address"] == device["address"]
     )
+    # Configure-mode console is a device write (Settings, Device writes).
+    assert client.post(
+        "/settings/device-writes", json={"name": "console", "enabled": True}
+    ).is_success
     return identity, uid
 
 

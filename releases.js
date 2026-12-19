@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.66",
+    "date": "2026-12-19",
+    "id": "519f4b26b95a",
+    "features": [
+      "Settings › Device writes has a Configure-mode console switch, off by default. While it is off, the switch console opens only in Observe mode with its own read-only login."
+    ],
+    "fixes": [
+      "The switch console no longer gives a configure-mode shell with the monitoring login while device writes are off, and Observe no longer uses the monitoring login."
+    ]
+  },
+  {
     "version": "2026.12.19.65",
     "date": "2026-12-19",
     "id": "bad107e9601a",
