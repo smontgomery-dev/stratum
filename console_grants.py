@@ -1,4 +1,7 @@
-"""Turn on the remote console for one switch without editing grant files by hand.
+"""Turn on the remote console for one switch from the server's command line.
+
+The device page's Terminal panel does the same without any command (migration 045,
+gateway.stored_grant); this remains for scripted setups and HA-free installs.
 
 ``./stratumctl console-grant SWITCH`` runs this in a one-off API container with the
 install's ``console-secrets`` folder mounted at /grant-out. It finds the switch, reads
@@ -20,7 +23,8 @@ from pathlib import Path
 import asyncssh
 
 import db
-from drivers import permitted, ssh_algorithms
+import gateway
+from drivers import permitted
 
 OUT = Path(os.getenv("GRANT_OUT", "/grant-out"))
 # The paths the API container sees (compose.yaml mounts ./console-secrets there).
@@ -74,23 +78,9 @@ def problem(row):
     return None
 
 
-async def host_key(address, port=22):
-    """The key the console gateway will be offered, under the same algorithm policy."""
-    policy = ssh_algorithms()
-    options = {
-        k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
-    }
-    key = await asyncio.wait_for(
-        asyncssh.get_server_host_key(address, port, config=None, **options), 15
-    )
-    if key is None:
-        raise asyncssh.Error(0, "no host key")
-    return key
-
-
-def known_hosts_line(address, key):
-    kind, blob = key.export_public_key("openssh").decode().split()[:2]
-    return f"{address} {kind} {blob}"
+# The same key read and known_hosts form the device page uses.
+host_key = gateway.host_key
+known_hosts_line = gateway.known_hosts_line
 
 
 def merge_grants(existing, device_id, entries):

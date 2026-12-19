@@ -540,5 +540,5 @@ const monitor = (() => {
     body.querySelectorAll('.pin-card').forEach((card,i)=>bindTrend(card,traces[i]));
   }
 
-  return {clients,diagram,explain,forDevice,identity,includesPort,matches,port,noc,pair,wall};
+  return {clients,diagram,explain,forDevice,identity,includesPort,matches,port,noc,pair,tag,valid,wall};
 })();
