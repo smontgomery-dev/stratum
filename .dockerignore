@@ -17,6 +17,7 @@
 !monitor.js
 !discovery.js
 !siteclients.js
+!vlans.js
 !settings.js
 !signin_setup.js
 !sso.js

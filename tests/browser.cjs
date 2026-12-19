@@ -1358,6 +1358,18 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/Wired/.test(r.innerText))));
     await shot('site-clients');
     await page.selectOption('#sclient-kind','');
+    // VLANs at a site: one row per VLAN with gateway subnets and client-address subnets.
+    await page.click('nav [data-page=vlans]');
+    await page.waitForSelector('#vlans-view .vlan-list tbody tr');
+    assert.equal(await page.innerText('#title'),'VLANs');
+    assert.deepEqual(await page.locator('#vlans-view .vlan-list thead th').allInnerTexts(),['VLAN','Subnets','Clients','Wired','Wireless','SSIDs','Switches']);
+    const vlanNames = await page.locator('#vlans-view .vlan-list [data-vlan]').allInnerTexts();
+    assert.equal(new Set(vlanNames).size,vlanNames.length);
+    assert.match(await page.innerText('#vlans-view .vlan-list'),/Gateway/);
+    await page.locator('#vlans-view .vlan-list [data-vlan]').first().click();
+    await page.waitForSelector('#vlans-view .vlan-detail tbody tr');
+    await shot('site-vlans');
+    await page.click('#vlans-view [data-vclose]');
     // Discovery settings are a reviewed plan only. Nothing is sent to the switch.
     await page.evaluate(()=>configureSwitch(devices.find(d=>d.name==='dc2-core-01'),undefined,'Neighbor discovery'));
     await page.selectOption('#config-form [name=protocols]','LLDP and CDP');

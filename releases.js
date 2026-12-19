@@ -1,36 +1,21 @@
 const stratumReleases = [
   {
-    "version": "2026.12.19.17",
-    "date": "2026-12-19",
-    "id": "eb8081ffdc09",
-    "features": [
-      "Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it."
-    ],
-    "fixes": [
-      "The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead."
-    ]
-  },
-  {
     "version": "2026.12.19.16",
     "date": "2026-12-19",
-    "id": "d42451b48668",
+    "id": "88a7fb0885cc",
     "features": [
-      "Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it."
+      "Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it."
     ],
-    "fixes": [
-      "The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead."
-    ]
+    "fixes": []
   },
   {
     "version": "2026.12.19.15",
     "date": "2026-12-19",
-    "id": "cc65c89e7484",
+    "id": "88bba1668d08",
     "features": [
-      "Clients is now the one place for wired and wireless clients, with an Ethernet or Wi-Fi icon for each and filters for wired, wireless and SSID. Wired clients and the Wireless clients tab open it."
+      "Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it."
     ],
-    "fixes": [
-      "The Clients page no longer tells administrators that wired clients need an administrator account; it names the switches that have not reported a MAC table instead."
-    ]
+    "fixes": []
   },
   {
     "version": "2026.12.19.14",

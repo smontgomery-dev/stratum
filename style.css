@@ -1748,6 +1748,16 @@ button.tap:hover {border-color:color-mix(in srgb,var(--orange) 60%,transparent);
 .client-where {display:flex;flex-direction:column;min-width:0}
 .client-where small {color:var(--muted)}
 
+/* Site VLANs: subnets from gateways and client addresses */
+.site-vlans .panel-title h2,.vlan-detail .panel-title h2 {display:flex;align-items:center;gap:8px}
+.vlan-subnets {display:flex;flex-direction:column;gap:4px;min-width:0}
+.vlan-subnet {display:flex;flex-direction:column;min-width:0}
+.vlan-subnet small {color:var(--muted);font-size:11px}
+.vlan-subnet.inferred .mono {color:var(--muted)}
+.vlan-detail {margin-top:14px}
+.vlan-detail .panel-title button {display:inline-grid;place-items:center;width:30px;height:30px;padding:0}
+[data-vlan][aria-expanded=true] {color:var(--accent)}
+
 /* People and access */
 #directory .access-levels {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
 .access-card {display:grid;align-content:start;gap:6px;padding:16px 18px;background:var(--panel);border:1px solid var(--line);border-radius:13px}
