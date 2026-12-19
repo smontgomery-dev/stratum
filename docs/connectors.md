@@ -17,7 +17,7 @@ Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) add
 
 Sign in as a platform administrator and open **Sites → Download connector**, even if the site list is empty. The same button is available inside a site's **Connectors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
 
-- **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). Use it with a direct TLS hub. Tunnel deployments offer Docker only.
+- **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). It works with a direct TLS hub and, from 0.5.0, through [Cloudflare Tunnel](cloudflare-tunnel.md#windows-app-through-the-tunnel).
 - **Docker · ZIP** contains the build files, source and guides for Linux, Raspberry Pi and Windows. Extract it and follow the [manual setup](#1-prepare-the-installation) with your own certificates. Building requires network access for the base image and dependencies. With a built-in CA, the [one-line install](#one-line-site-install) handles setup and downloads its own bundle.
 
 Use a trusted connection to the console. Expand **Verify downloads** to compare the SHA-256 with `Get-FileHash .\Stratum-Site-Connector-x64.msi` on Windows or `sha256sum stratum-site-connector.zip` on Linux. Create a pairing code only when ready to move the site off the local polling worker.
@@ -36,9 +36,9 @@ The connector name and **Create setup code** appear only when both are done, so 
 Connectors open a direct TLS connection to the hub on **TCP 443** and prove themselves with their own certificate. Nothing in between may end that TLS session.
 
 - **On the server's own network**, the server's LAN address works as is, for example `10.10.10.254`.
-- **From other sites**, use a public DNS name that points straight at your public IP, and forward TCP 443 on your router to the server. In Cloudflare this record must be **DNS only** (grey cloud). A proxied record (orange cloud) or a Cloudflare Tunnel hostname ends TLS at Cloudflare, so the Windows app cannot pair through it. If the console's own name is proxied, add a second name such as `hub.example.net` for connectors.
+- **From other sites**, use a public DNS name that points straight at your public IP, and forward TCP 443 on your router to the server. In Cloudflare this record must be **DNS only** (grey cloud). A proxied record (orange cloud) or a Cloudflare Tunnel hostname ends TLS at Cloudflare, so the direct hub cannot pair through it. Use [Cloudflare Tunnel mode](cloudflare-tunnel.md) instead, or add a second, DNS-only name such as `hub.example.net` for connectors.
 - Give the hub both names so either works: `sudo ./stratumctl set-hub hub.example.net 10.10.10.254`. The first name goes into setup codes, and every name is in the hub certificate (`CONNECTOR_HOST`, `CONNECTOR_ALIASES`). In the Connectors dialog, the **Windows app** tab then asks where the site computer is and shows the matching setup code. `sudo ./stratumctl setup` asks for the public name when the hub only has a private address, and `set-hub` warns when a name resolves to Cloudflare.
-- [Cloudflare Tunnel mode](cloudflare-tunnel.md) carries Docker connectors through the tunnel instead; the Windows app needs the direct path above.
+- [Cloudflare Tunnel mode](cloudflare-tunnel.md) carries Docker connectors and the Windows app (MSI 0.5.0 and later) through the tunnel instead, with no inbound port.
 
 Paste the whole setup code (`HOST CODE.FINGERPRINT`) into the Windows app. The bare one-time code is only for manual installs with your own certificates, and the dialog keeps it behind **Manual install with your own certificates**.
 

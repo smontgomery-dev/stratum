@@ -1743,7 +1743,7 @@ def connector_downloads(user: ScopedUser):
     installer = ASSETS / WINDOWS_CONNECTOR
     return {
         "tunnel": tunnel,
-        "windows": windows_checksum() if not tunnel and installer.is_file() else None,
+        "windows": windows_checksum() if installer.is_file() else None,
         "docker": hashlib.sha256(connector_zip()).hexdigest(),
     }
 
@@ -1751,7 +1751,7 @@ def connector_downloads(user: ScopedUser):
 @app.get("/connectors/download/{filename}")
 def download_connector(filename: str, user: ScopedUser):
     access.require_admin(user, platform=True)
-    if filename == WINDOWS_CONNECTOR and not site_install.tunnel():
+    if filename == WINDOWS_CONNECTOR:
         path = ASSETS / WINDOWS_CONNECTOR
         if path.is_file():
             return FileResponse(

@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.8 · 2026-12-19 · `8b9e95bfc024`
+
+### Features and improvements
+
+- The Windows site connector pairs and runs through Cloudflare Tunnel: paste the setup code that starts with https://.
+- `./stratumctl set-tunnel HOST --own-cloudflared` switches connectors to the tunnel when your own cloudflared already publishes Stratum.
+
 ## 2026.12.19.7 · 2026-12-19 · `cf5ddd723a5b`
 
 ### Features and improvements

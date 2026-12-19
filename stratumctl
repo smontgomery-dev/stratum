@@ -70,6 +70,8 @@ Usage: ./stratumctl COMMAND
                          Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
                          Reads the tunnel token from CLOUDFLARE_TUNNEL_TOKEN or asks.
                          Remote sites then connect to the same hostname.
+                         --own-cloudflared: your own cloudflared already publishes
+                         Stratum at HOSTNAME. Only connectors switch to the tunnel.
   tunnel off             Stop publishing through Cloudflare Tunnel
   reset-mfa NAME         Turn off two-step sign-in for an account that lost its device
   set-mfa all|admins|off Who must use Stratum's own two-step sign-in
@@ -378,11 +380,22 @@ setup_cmd() {
 
 # Cloudflare Tunnel: the console and the site connector channel share one hostname.
 set_tunnel() {
-    host=${1:-}; start=1
-    [ "${2:-}" = --no-start ] && start=
+    host=${1:-}; start=1; own=
+    [ $# -gt 0 ] && shift
+    for option in "$@"; do
+        case $option in
+            --no-start) start= ;;
+            --own-cloudflared) own=1 ;;
+            *) fail "Use: ./stratumctl set-tunnel HOSTNAME [--own-cloudflared] [--no-start]" ;;
+        esac
+    done
     host=$(printf '%s' "$host" | sed 's#^https://##; s#/.*$##' | tr '[:upper:]' '[:lower:]')
     case $host in ''|*[!a-z0-9.-]*|*..*|.*|*.) fail "Give the public hostname, such as stratum.example.net" ;; esac
     case $host in *.*) ;; *) fail "Use a full DNS name, such as stratum.example.net" ;; esac
+    if [ -n "$own" ]; then
+        tunnel_own "$host" "$start"
+        return
+    fi
     token=${CLOUDFLARE_TUNNEL_TOKEN:-}
     if [ -z "$token" ] && [ -n "$(env_get CLOUDFLARE_TUNNEL_TOKEN)" ]; then
         token=$(env_get CLOUDFLARE_TUNNEL_TOKEN)
@@ -419,6 +432,36 @@ set_tunnel() {
         docker compose up -d --build --wait --wait-timeout 300
         tunnel_check
     fi
+}
+
+# A cloudflared the operator already runs (another host, or outside Compose)
+# publishes the console. Only switch connectors to the tunnel transport: the
+# hostname's service must reach this server's console, the same as the console's
+# own public hostname, so no Cloudflare change is needed when HOST is that name.
+tunnel_own() {
+    host=$1; start=$2
+    if [ "$(env_get CONNECTOR_TUNNEL)" != 1 ]; then
+        env_set BEFORE_TUNNEL_PUBLIC_URL "$(env_get STRATUM_PUBLIC_URL)"
+        env_set BEFORE_TUNNEL_CONNECTOR_HOST "$(env_get CONNECTOR_HOST)"
+        env_set BEFORE_TUNNEL_CONNECTOR_BIND "$(env_get CONNECTOR_BIND)"
+    fi
+    # The console keeps its own address if it has one.
+    [ -n "$(env_get STRATUM_PUBLIC_URL)" ] || env_set STRATUM_PUBLIC_URL "https://$host"
+    env_set CONNECTOR_HOST "$host"
+    env_set CONNECTOR_TUNNEL 1
+    env_set CONNECTOR_BIND 127.0.0.1
+    [ -n "$start" ] || return 0
+    docker compose up -d --build --wait --wait-timeout 300
+    # Through the tunnel the channel answers a plain GET with 4xx, never a
+    # Cloudflare 5xx or a block page. Only a hint: the server may not reach itself.
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$host/stratum/connector/v1" 2>/dev/null || true)
+    case $code in
+        4[0-9][0-9]) say "Remote sites and the Windows app (0.5.0 or later) now connect through $host." ;;
+        *) say "Remote sites connect through https://$host. From here it answered ${code:-nothing}:"
+           say "check that its Cloudflare service points at this server's console, and that"
+           say "WAF and Bot Fight Mode skip the path /stratum/." ;;
+    esac
+    say "Create a new setup code in Sites > Connectors. It starts with https://$host."
 }
 
 # cloudflared has no health check, so "up --wait" passes even while a bad token

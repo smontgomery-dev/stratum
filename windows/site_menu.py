@@ -55,13 +55,13 @@ def start():
     scm.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 25)
 
 
-def apply(host, networks, source, code, routing, settings=SETTINGS):
+def apply(host, networks, source, code, routing, settings=SETTINGS, transport=None):
     check_inputs(host, networks, source, code)
     sid = service_identity()
     was_running = running() == win32service.SERVICE_RUNNING
     stop()
     try:
-        save(settings, sid, host, networks, source, code, routing)
+        save(settings, sid, host, networks, source, code, routing, transport)
     except Exception:
         if was_running:
             start()

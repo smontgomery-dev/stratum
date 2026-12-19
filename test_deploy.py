@@ -1,5 +1,6 @@
 """One-line install (install.sh, stratumctl) and moving to another database."""
 
+import functools
 import os
 import re
 import shutil
@@ -562,6 +563,48 @@ def test_tunnel_off_restores_direct_access(sandbox):
     assert values["CONNECTOR_HOST"] == before["CONNECTOR_HOST"] == "hub.example.net"
     assert values["CONNECTOR_BIND"] == ""
     assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
+
+
+def test_tunnel_with_own_cloudflared(sandbox):
+    """Sam's case: a cloudflared outside Compose already publishes the console."""
+    done, target = run_install(
+        sandbox, "--networks", "10.0.0.0/8", "--hub", "hub.example.net"
+    )
+    assert done.returncode == 0, done.stderr
+    before = settings(target)
+    stub(sandbox[0] / "bin", "curl", "printf 403\n")
+    ctl = (target / "stratumctl").as_posix()
+    run = functools.partial(
+        subprocess.run, env=sandbox[1], capture_output=True, text=True, check=False
+    )
+    on = run(
+        [BASH, ctl, "set-tunnel", "https://Stratum.Example.NET", "--own-cloudflared"]
+    )
+    assert on.returncode == 0, on.stderr
+    assert (
+        "Windows app (0.5.0 or later) now connect through stratum.example.net"
+        in on.stdout
+    )
+    assert "https://stratum.example.net" in on.stdout
+    values = settings(target)
+    assert values["CONNECTOR_TUNNEL"] == "1"
+    assert values["CONNECTOR_HOST"] == "stratum.example.net"
+    assert values["CONNECTOR_BIND"] == "127.0.0.1"
+    # No token asked for and no second cloudflared started.
+    assert "CLOUDFLARE_TUNNEL_TOKEN" not in values
+    assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
+    # A Cloudflare error page is reported with what to check.
+    stub(sandbox[0] / "bin", "curl", "printf 530\n")
+    again = run([BASH, ctl, "set-tunnel", "stratum.example.net", "--own-cloudflared"])
+    assert again.returncode == 0 and "answered 530" in again.stdout
+    assert "/stratum/" in again.stdout
+    bad = run([BASH, ctl, "set-tunnel", "stratum.example.net", "--own"])
+    assert bad.returncode != 0 and "--own-cloudflared" in bad.stderr
+    off = run([BASH, ctl, "tunnel", "off"])
+    assert off.returncode == 0, off.stderr
+    values = settings(target)
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    assert values["CONNECTOR_TUNNEL"] == "0"
 
 
 def test_tunnel_that_keeps_restarting_is_reported(sandbox):
