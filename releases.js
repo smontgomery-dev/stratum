@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.24",
+    "date": "2026-12-19",
+    "id": "c12e23ffbcb9",
+    "features": [
+      "Administrators can schedule a device restart at the site's local time. Stratum checks the device clock and NTP first and refuses if the time is off.",
+      "Catalyst 9000 switches can be updated on a schedule: upload a Cisco image, Stratum copies and checks it on the switch ahead of time, activates it at the chosen time and rolls back on its own if the switch does not come back.",
+      "Operations › Scheduled tasks lists upcoming and finished restarts and software updates, and the uploaded software images."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.23",
     "date": "2026-12-19",
     "id": "07f538ef4491",

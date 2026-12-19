@@ -122,6 +122,7 @@ def test_web(client):
             "/discovery.js",
             "/siteclients.js",
             "/vlans.js",
+            "/schedules.js",
             "/settings.js",
             "/signin_setup.js",
         )
@@ -198,6 +199,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./discovery.js",
         "./siteclients.js",
         "./vlans.js",
+        "./schedules.js",
         "./settings.js",
         "./signin_setup.js",
         "./workflows.css",

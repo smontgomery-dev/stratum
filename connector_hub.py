@@ -31,9 +31,11 @@ import drivers
 import events
 import guard_remote
 import poll
+import reboots
 import remote_results
 import routing
 import site_install
+import software_updates
 import syslog_intake
 import unifi_actions
 from connector_link import (
@@ -55,6 +57,10 @@ def allowed(remote, address):
         and permitted(address, remote["networks"])
         and permitted(address, remote["parent"])
     )
+
+
+# Matches connector.LONG_POLL.
+LONG_POLL = 150
 
 
 def claim_poll(c, remote, capacity=1):
@@ -89,6 +95,16 @@ def claim_poll(c, remote, capacity=1):
         )
         return None
     username, password = json.loads(db.vault().decrypt(row["secret"].encode()))
+    clock = reboots.clock_job(c, row["id"])
+    order = reboots.claim(c, row["id"])
+    if clock or order:
+        # Room for the clock read, a save and the restart after the poll itself.
+        run(
+            c,
+            "UPDATE devices SET until_at=:u WHERE id=:i",
+            u=now() + LONG_POLL,
+            i=row["id"],
+        )
     return {
         "id": row["lease"],
         "platform": row["platform"],
@@ -100,6 +116,10 @@ def claim_poll(c, remote, capacity=1):
         "routing": routing.enabled(),
         # The confirmed SSH host key for routing reads; older connectors ignore it.
         "host_key": drivers.ssh_key_line(routing.host_key(c, row["id"])),
+        # A device clock check and a scheduled restart; older connectors ignore both and
+        # the restart is reported as needing a connector update.
+        "clock": clock,
+        "restart": order,
     }
 
 
@@ -179,6 +199,8 @@ def accept(c, remote, kind, report):
         payload = dict(report["result"])
         config = payload.pop("_config", None)
         saved = payload.pop("_save", None)
+        clock = payload.pop("_clock", None)
+        restarted = payload.pop("_restart", None)
         result = remote_results.normalize(
             payload,
             device["platform"],
@@ -191,6 +213,12 @@ def accept(c, remote, kind, report):
             # Only a fixed outcome code is accepted; older connectors send none.
             result["_save"] = saved if isinstance(saved, str) else None
             device = dict(device, save=True)
+        if reboots.clock_pending(c, device["id"]):
+            result["_clock"] = clock if isinstance(clock, dict) else None
+            device = dict(device, clock=True)
+        if reboots.sending(c, device["id"]):
+            result["_restart"] = restarted if isinstance(restarted, dict) else None
+            device = dict(device, restart=True)
         poll.record(device, result, connection=c)
         connectors.delivered(c, remote["id"])
 
@@ -261,6 +289,19 @@ def exchange(identity, message):
             console = console_relay.claim(c, remote, allowed)
             if console:
                 jobs["console"] = console
+        # Software updates: one long step at a time. Older connectors send no
+        # "software" key and are never given one.
+        software = message.get("software")
+        if isinstance(software, dict):
+            software_updates.accept_remote(c, remote, software.get("reports"))
+            if not standby and not leaving and software.get("busy") is False:
+                step = software_updates.claim_remote(c, remote)
+                if step and allowed(remote, step["address"]):
+                    jobs["software"] = step
+                elif step:
+                    software_updates.finish(
+                        c, step["id"], {"code": "unreachable"}, owner=remote["id"]
+                    )
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)
         if remote["role"] != "shared":
@@ -375,6 +416,34 @@ async def console_stream(ws, certificate: bytes, hello: str):
         await console_relay.forward(rid, token, ws)
 
 
+SOFTWARE_FRAME = 1024 * 1024
+
+
+async def software_stream(ws, certificate: bytes, hello: str):
+    """Send an image to the connector holding its stage step, from an offset so an
+    interrupted download resumes. Header frame first, then binary frames."""
+    _, lease, start = hello.split(":", 2)
+    offset = int(start) if start.isdecimal() else 0
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+
+    def check():
+        with db.engine.begin() as c:
+            return software_updates.stream_check(c, fingerprint, lease)
+
+    image = await asyncio.to_thread(check)
+    if not image or offset > image["size"]:
+        raise PermissionError()
+    path = software_updates.path_of(image)
+    await ws.send(
+        json.dumps({"size": image["size"], "sha256": image["sha256"], "offset": offset})
+    )
+    with path.open("rb") as source:
+        source.seek(offset)
+        while block := await asyncio.to_thread(source.read, SOFTWARE_FRAME):
+            await ws.send(block)
+    await ws.send(json.dumps({"done": True}))
+
+
 async def converse(ws, certificate: bytes, expires: int):
     """A paired site's session, after its certificate was proven (TLS or tunnel)."""
     identity = None
@@ -389,6 +458,10 @@ async def converse(ws, certificate: bytes, expires: int):
         if hello.startswith("console:"):
             # A console stream for a switch at this site (console_relay.py).
             await console_stream(ws, certificate, hello)
+            return
+        if hello.startswith("software:"):
+            # A software image for a stage step this connector holds.
+            await software_stream(ws, certificate, hello)
             return
         identity = await asyncio.to_thread(
             connectors.authenticate,

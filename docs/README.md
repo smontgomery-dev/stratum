@@ -38,6 +38,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [acls.md](acls.md) — vendor-neutral access lists.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.
+- [scheduled-tasks.md](scheduled-tasks.md) — scheduled restarts at site local time, and Catalyst 9000 software updates staged ahead of the window.
 
 ## Agents
 - [agents/NEXT.md](agents/NEXT.md) — current state and ordered work queue.

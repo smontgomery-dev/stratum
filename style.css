@@ -2164,3 +2164,78 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .writes-option input {margin-top:3px;flex:none;width:16px;height:16px;accent-color:var(--accent)}
 .writes-option strong {font-weight:600}
 .writes-body .report-note-muted {margin:14px 0 0 28px;color:var(--muted);font-size:12px}
+
+/* Scheduled restarts and software updates (schedules.js) */
+#task-dialog {width:min(640px,96vw);padding:22px 24px}
+#task-dialog .dialog-head {margin-bottom:6px}
+#task-dialog p {margin:6px 0 12px}
+#task-dialog .task-tabs {margin:4px 0 14px}
+#task-dialog .task-tabs button svg {width:16px;height:16px;margin-right:6px;vertical-align:-3px}
+.task-lead {color:var(--secondary);font-size:13px;line-height:1.5}
+.task-zone,.task-clock {display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0;font-size:13px}
+.task-zone>svg,.task-clock>svg {width:18px;height:18px;flex:none;margin-top:1px;color:var(--muted)}
+.task-zone>span,.task-zone>div,.task-clock>div {flex:1;min-width:0}
+.task-zone.missing {border-color:var(--yellow);background:color-mix(in srgb,var(--yellow) 7%,transparent)}
+.task-zone p,.task-clock p {margin:3px 0 0 !important;color:var(--muted);font-size:12.5px}
+.task-clock.ok {border-color:color-mix(in srgb,var(--green) 45%,var(--line))}
+.task-clock.ok>svg {color:var(--green)}
+.task-clock.bad {border-color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent)}
+.task-clock.bad>svg {color:var(--red)}
+.task-clock.bad p:first-of-type {color:var(--text)}
+.task-clock button {flex:none;align-self:center}
+.task-clock .spinner {width:16px;height:16px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:task-spin .9s linear infinite;flex:none;margin-top:1px}
+@keyframes task-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.task-clock .spinner {animation:none}}
+.task-row {display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.task-row>label {flex:1;min-width:150px}
+.task-row input {width:100%}
+.task-form label.check {display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:13px}
+.task-form label.check input {display:inline-block;margin:2px 0 0;width:auto}
+.task-form label.check small {display:block;margin:2px 0 0;color:var(--muted)}
+.task-preview {font-size:13px;color:var(--secondary);margin:14px 0 0 !important;min-height:1.2em;font-variant-numeric:tabular-nums}
+.task-preview.bad {color:var(--red)}
+.task-notice {color:var(--green);font-size:13px}
+.task-card {border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0;background:var(--raised)}
+.task-card-head {display:flex;gap:12px;align-items:flex-start}
+.task-card-head>svg {width:20px;height:20px;flex:none;color:var(--accent);margin-top:2px}
+.task-card-head>div {flex:1;min-width:0}
+.task-card-head strong {display:block;font-size:14px}
+.task-card-head small {display:block;color:var(--muted);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.task-steps {list-style:none;margin:14px 0 4px;padding:0}
+.task-steps li {display:flex;gap:12px;position:relative;padding:0 0 12px;font-size:13px;color:var(--muted)}
+.task-steps li>span {width:10px;height:10px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:4px;background:var(--panel);position:relative;z-index:1}
+.task-steps li:not(:last-child)::after {content:"";position:absolute;left:5px;top:16px;bottom:0;width:2px;background:var(--line)}
+.task-steps li.done {color:var(--text)}
+.task-steps li.done>span {background:var(--green);border-color:var(--green)}
+.task-steps li.done::after {background:color-mix(in srgb,var(--green) 55%,var(--line))}
+.task-steps li.now {color:var(--text);font-weight:520}
+.task-steps li.now>span {border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
+.task-steps small {display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:1px}
+.task-outcome {font-size:13px}
+.task-bar {height:6px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0}
+.task-bar span {display:block;height:100%;background:var(--accent);transition:width .4s}
+.task-log summary,.task-history summary,.task-upload-open summary {cursor:pointer;font-size:13px;color:var(--secondary);margin-top:8px}
+.task-upload-open summary svg {width:15px;height:15px;margin-right:6px;vertical-align:-3px}
+.task-log ul {list-style:none;margin:8px 0 0;padding:0;font-size:12.5px;max-height:180px;overflow:auto}
+.task-log li {display:flex;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)}
+.task-log time {color:var(--muted);flex:none;font-variant-numeric:tabular-nums;min-width:120px}
+.task-past {display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.task-past small {grid-column:2;color:var(--muted)}
+.task-problems {list-style:none;margin:6px 0 10px;padding:0}
+.task-problems li {display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:5px 0;color:var(--text)}
+.task-problems svg {width:16px;height:16px;color:var(--yellow);flex:none;margin-top:1px}
+.task-upload {border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:13px}
+.task-upload small {color:var(--muted)}
+.badge.error {--tone:var(--red)}
+.badge.muted {--tone:var(--muted)}
+#task-state {display:flex;flex-direction:column;gap:6px;margin:10px 0 0}
+#task-state .task-line {display:flex;align-items:center;gap:10px;justify-content:flex-start;text-align:left;font-size:13px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--raised);min-height:0}
+#task-state .task-line svg {width:14px;height:14px;margin-left:auto;color:var(--muted)}
+#tasks-view {display:grid;gap:16px}
+#tasks-view[hidden] {display:none}
+#tasks-view > p {margin:0;color:var(--muted)}
+#software-library > p {margin:0 19px 12px}
+#software-library .library-upload {margin:14px 19px 18px;align-items:end}
+#software-library .task-upload {margin:14px 19px 18px}
+#software-library td small.block {display:block;margin:2px 0 0}
+#software-library code {font-size:12px}
