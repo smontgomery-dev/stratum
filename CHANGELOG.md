@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.6 · 2026-12-19 · `2dc3d7de6356`
+
+### Features and improvements
+
+- Add a site's management network in Stratum without editing the server; it is allowed on the server as you save it.
+- The site Connectors dialog says when the connector hub is not running and only offers a setup code the Windows app accepts.
+
+### Bug fixes
+
+- Upgrades from a private repository ask once for a read-only token instead of failing on a username prompt.
+
 ## 2026.12.19.5 · 2026-12-19 · `366b267aedf4`
 
 ### Features and improvements

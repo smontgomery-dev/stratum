@@ -25,15 +25,48 @@ class Monitor(Protocol):
     async def collect(self, address: str, username: str, password: str) -> dict: ...
 
 
+def networks_file() -> Path:
+    """Management networks a platform administrator allowed in the console.
+
+    Central services share this file in the state volume. Site connectors never
+    have it and keep using their own MANAGEMENT_CIDRS.
+    """
+    return Path(os.getenv("STATE", "state")) / "management-networks"
+
+
+_added = {"key": None, "value": ""}
+
+
+def added_networks() -> str:
+    path = networks_file()
+    try:
+        info = path.stat()
+    except OSError:
+        return ""
+    key = (str(path), info.st_mtime_ns, info.st_size)
+    if _added["key"] != key:
+        try:
+            text = path.read_text(encoding="ascii")
+        except (OSError, UnicodeDecodeError):
+            return ""
+        _added.update(key=key, value=",".join(text.split()))
+    return _added["value"]
+
+
+def server_networks() -> str:
+    """MANAGEMENT_CIDRS from the environment plus networks added in the console."""
+    return ",".join(
+        n for n in (os.getenv("MANAGEMENT_CIDRS", "").strip(), added_networks()) if n
+    )
+
+
 def permitted(address, networks=None):
     ip = ipaddress.IPv4Address(address)
     return not (
         ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
     ) and any(
         ip in ipaddress.ip_network(s.strip())
-        for s in (
-            os.getenv("MANAGEMENT_CIDRS", "") if networks is None else networks
-        ).split(",")
+        for s in (server_networks() if networks is None else networks).split(",")
         if s.strip()
     )
 

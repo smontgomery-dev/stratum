@@ -26,11 +26,10 @@ Use a trusted connection to the console. Expand **Verify downloads** to compare 
 
 **Sites → Connectors** on a site lists what pairing still needs and fixes what it can:
 
-1. **Server management networks.** `MANAGEMENT_CIDRS`, the networks Stratum may manage. Organizations and sites can only use networks inside it. If it is empty, run `cd /opt/stratum && sudo ./stratumctl setup` on the server (or `sudo ./stratumctl set-networks 10.42.50.0/24`).
-2. **This site's management network.** Enter it in the dialog and choose **Save network**. For a platform administrator, a network inside the server networks but outside the organization's is added to the organization too (audited as *extend organization networks*).
-3. **Connector hub.** The address site connectors dial on TCP 443. `sudo ./stratumctl setup` asks for it and suggests the server's IPv4 address, or use `sudo ./stratumctl set-hub ADDRESS`.
+1. **This site's management network.** Enter it in the dialog and choose **Save network** (or use **Edit** on the site). For a platform administrator, a network that the server or the organization does not include yet is added to both as it is saved. Server-wide networks added this way are stored in `/state/management-networks`, combined with `MANAGEMENT_CIDRS` from `.env`, and audited as *allow management networks*. Only `.env` can narrow the list. Ranges wider than /8, loopback, link-local, multicast and reserved ranges are refused. Organization administrators still need a platform administrator to add a network.
+2. **Connector hub.** The address site connectors dial on TCP 443. The dialog shows *Not running* when the hub has not checked in for 90 seconds (it beats every 30). Run `cd /opt/stratum && sudo ./stratumctl setup` on the server: it asks for the address (suggesting the server's IPv4) or restarts a stopped hub, and waits until the hub is ready. `sudo ./stratumctl set-hub ADDRESS` does the same directly; it refuses when another program holds TCP 443 and puts `CONNECTOR_HOST` back if the hub cannot start.
 
-Then name the connector and choose **Create setup code**. The **Windows app** tab has the setup code to paste into the app's guided setup; the other tabs have one-line installs. `./stratumctl upgrade` asks the same setup questions at the end when anything is missing.
+The connector name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use. The **Windows app** tab has the setup code to paste into the app's guided setup; the other tabs have one-line installs. A hub with operator certificates shows **Create pairing code** for the site's `pairing-code` file instead.
 
 ## One-line site install
 

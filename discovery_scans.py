@@ -8,7 +8,6 @@ expires or is discarded, and is never returned by the API.
 """
 
 import json
-import os
 import re
 import secrets
 from ipaddress import IPv4Address, IPv4Network
@@ -150,9 +149,7 @@ def create(user, data):
             ):
                 raise HTTPException(
                     422,
-                    tenancy.outside_message(
-                        [str(net)], tenancy.ranges(os.getenv("MANAGEMENT_CIDRS", ""))
-                    ),
+                    tenancy.outside_message([str(net)], tenancy.allowed_networks()),
                 )
         if run(
             c,

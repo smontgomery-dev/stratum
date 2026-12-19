@@ -214,6 +214,7 @@ def sandbox(tmp_path):
         echo "$*" >> '{log.as_posix()}'
         case "$*" in
           "compose version --short") echo "${{FAKE_COMPOSE:-2.29.1}}" ;;
+          *site_install.enabled*) exit 0 ;;
           "compose exec -T api python -c"*) exit 1 ;;
           "volume inspect "*) [ -n "${{FAKE_VOLUMES:-}}" ] && exit 0; exit 1 ;;
           *"system_backup.py probe"*) echo '{{"engine": "postgresql", "ok": true, "version": 170002}}' ;;
@@ -614,6 +615,49 @@ def test_stratumctl_set_hub(sandbox):
     )
     assert bad.returncode != 0
     assert settings(target)["CONNECTOR_HOST"] == "192.0.2.10"
+
+
+def test_set_hub_refuses_a_busy_port_and_reverts_a_failed_start(sandbox):
+    done, target = run_install(sandbox, "--sqlite", "--networks", "10.0.0.0/8")
+    assert done.returncode == 0, done.stderr
+    ctl = (target / "stratumctl").as_posix()
+    bin_dir = sandbox[0] / "bin"
+    # Another program listens on 443: nothing changes.
+    stub(bin_dir, "ss", "echo 'LISTEN 0 511 0.0.0.0:443 0.0.0.0:*'\n")
+    busy = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert busy.returncode != 0 and "TCP 443 is used by another program" in busy.stderr
+    assert settings(target)["CONNECTOR_HOST"] == ""
+    # The hub cannot start: CONNECTOR_HOST goes back and the profile stays off.
+    stub(bin_dir, "ss", "exit 0\n")
+    stub(
+        bin_dir,
+        "docker",
+        """\
+        case "$*" in
+          "compose up"*) grep -q '^COMPOSE_PROFILES=.*connectors' .env && exit 1 ;;
+        esac
+        exit 0
+    """,
+    )
+    failed = subprocess.run(
+        [BASH, ctl, "set-hub", "192.0.2.10"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode != 0 and "did not start" in failed.stderr
+    values = settings(target)
+    assert (
+        values["CONNECTOR_HOST"] == ""
+        and "connectors" not in values["COMPOSE_PROFILES"]
+    )
 
 
 def test_stratumctl_set_networks(sandbox):

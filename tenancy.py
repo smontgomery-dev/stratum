@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 
 import events
 from db import digest, now, run
-from drivers import permitted
+from drivers import networks_file, permitted, server_networks
 
 TAG = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 PRIVILEGES = ("full", "read", "monitor")
@@ -268,27 +268,56 @@ def outside_message(outside, allowed):
     if not allowed:
         return (
             f"This server does not allow any management networks yet, so {networks}"
-            f" cannot be used. The format is correct. On the server, run: {command}"
-            " Then save again."
+            " cannot be used. The format is correct. A platform administrator can"
+            f" add it, or on the server run: {command}"
         )
     return (
         f"{networks} is outside the networks this server allows"
-        f" ({', '.join(map(str, allowed))}). The format is correct. To allow it,"
-        f" run on the server: {command} Then save again."
+        f" ({', '.join(map(str, allowed))}). The format is correct. A platform"
+        f" administrator can add it, or on the server run: {command}"
     )
 
 
-def check_networks(c, data, tenant):
+def allowed_networks():
+    return ranges(server_networks())
+
+
+def allow_networks(c, user, networks):
+    """A platform administrator allows new management networks for this server.
+
+    They are added to the state volume file next to MANAGEMENT_CIDRS, which
+    only the server's .env can narrow. Writes go through a temporary file.
+    """
+    require_admin(user, platform=True)
+    path = networks_file()
+    current = ranges(",".join(path.read_text().split())) if path.is_file() else []
+    merged = list(dict.fromkeys([*map(str, current), *map(str, networks)]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text("\n".join(merged) + "\n", encoding="ascii")
+    os.replace(temporary, path)
+    log(c, user["name"], "allow management networks", ", ".join(map(str, networks)))
+
+
+def check_networks(c, data, tenant, user=None):
     # Only platform owners define routable networks. Do not delegate overlapping ranges.
     requested = ranges(data.networks)
-    allowed = ranges(os.getenv("MANAGEMENT_CIDRS", ""))
+    for net in requested:
+        if (
+            net.prefixlen < 8
+            or not (net.is_private or net.is_global)
+            or (net.is_loopback or net.is_link_local or net.is_multicast)
+        ):
+            raise HTTPException(
+                422,
+                f"{net} cannot be a management network. Use a range such as 10.42.50.0/24.",
+            )
+    allowed = allowed_networks()
     outside = [
-        str(net)
-        for net in requested
-        if not any(net.subnet_of(parent) for parent in allowed)
+        net for net in requested if not any(net.subnet_of(parent) for parent in allowed)
     ]
-    if outside:
-        raise HTTPException(422, outside_message(outside, allowed))
+    if outside and not (user and user.get("platform_admin")):
+        raise HTTPException(422, outside_message(list(map(str, outside)), allowed))
     peers = run(
         c,
         "SELECT networks FROM organizations WHERE collector=:pool AND id<>:t",
@@ -315,6 +344,8 @@ def check_networks(c, data, tenant):
             for net in ranges(row[0])
         ):
             raise HTTPException(409, "Update site networks first")
+    if outside:
+        allow_networks(c, user, outside)
 
 
 def save_organization(c, user, data, edit=False):
@@ -322,7 +353,7 @@ def save_organization(c, user, data, edit=False):
     tenant = user["tenant"] if edit else secrets.token_hex(12)
     # Serialize changes to shared collector allocations on both databases.
     run(c, "UPDATE organizations SET name=name WHERE id='default'")
-    check_networks(c, data, tenant)
+    check_networks(c, data, tenant, user)
     if edit:
         if not run(
             c,
@@ -382,7 +413,7 @@ def check_site(c, user, data, original=None):
         # first; do it for them with the same checks instead of a dead end.
         wider = ",".join(map(str, [*parents, *missing]))
         check_networks(
-            c, SimpleNamespace(networks=wider, collector=org.collector), tenant
+            c, SimpleNamespace(networks=wider, collector=org.collector), tenant, user
         )
         run(c, "UPDATE organizations SET networks=:r WHERE id=:t", r=wider, t=tenant)
         log(c, user["name"], "extend organization networks", wider, tenant)

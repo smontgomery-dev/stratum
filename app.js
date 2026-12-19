@@ -1852,36 +1852,35 @@ function manageConnectors(site) {
         <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
     return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
   }
-  // Pairing needs server networks, a site network and the hub. Say which is
-  // missing and fix the site network right here instead of a dead end.
+  // Pairing needs a site network and a running hub. Say which is missing and
+  // fix the site network right here instead of a dead end. A platform
+  // administrator's network is allowed on the server as it is saved.
   function readiness(setup, remote) {
     const box = $('connector-setup');
     if (!setup) { box.hidden = true; return true; }
-    const server = !!setup.server_networks, network = !!site.networks, hub = setup.hub === 'ready';
+    const network = !!site.networks, hub = ['ready','manual'].includes(setup.hub);
     const mark = (step, done, text, tone) => {
       const li = box.querySelector(`[data-step="${step}"]`);
       const badge = li.querySelector('.badge');
       badge.className = 'badge ' + (done ? 'online' : tone || 'pending');
-      badge.textContent = done ? 'Done' : tone === 'stale' ? 'Waiting' : 'To do';
+      badge.textContent = done ? 'Done' : tone === 'error' ? 'Not running' : 'To do';
       li.querySelector('small').textContent = text;
     };
-    mark('server', server, server ? 'Stratum may manage ' + setup.server_networks + '.'
-      : 'None are set, so no organization or site can be given a network. Run the command below on the server.');
     mark('site', network, network ? site.networks
-      : server ? 'The network the site connector will poll, inside ' + setup.server_networks + '.'
-      : 'Set the server networks first.', server ? 'pending' : 'stale');
+      : 'The IPv4 network of the switches this connector will poll, such as 10.42.50.0/24.'
+        + (setup.server_networks ? ' Allowed on this server: ' + setup.server_networks + '.' : ''));
     mark('hub', hub, {
       ready: 'Connectors dial this server on TCP 443.',
-      starting: 'Its address is set but it is not ready yet. If it stays like this, check: sudo docker compose ps hub',
-      off: 'Site connectors have no address to reach this server. Run the command below on the server.'
-    }[setup.hub] || '', setup.hub === 'starting' ? 'stale' : 'pending');
+      manual: 'Runs with your own certificates. Save the code in the site’s pairing-code file; the Windows app needs the built-in certificates.',
+      starting: 'Starting. This takes a few seconds after Stratum starts.',
+      down: 'It is set up but not running, so connectors cannot pair. Run the command below on the server; it restarts the hub and says what is wrong.',
+      off: 'Connectors have no address to reach this server. Run the command below on the server; it asks for the address.'
+    }[setup.hub] || '', setup.hub === 'down' ? 'error' : 'pending');
     const networkForm = $('site-network');
-    networkForm.hidden = network || !server;
-    if (!networkForm.hidden && !$('site-network-value').value && document.activeElement !== $('site-network-value'))
-      $('site-network-value').value = setup.server_networks.split(',').length === 1 ? setup.server_networks : '';
-    box.querySelector('.setup-command').hidden = server && setup.hub !== 'off';
-    box.hidden = (server && network && hub) || (remote && network);
-    return network && setup.hub !== 'off';
+    networkForm.hidden = network;
+    box.querySelector('.setup-command').hidden = hub || setup.hub === 'starting';
+    box.hidden = network && hub && (setup.hub === 'ready' || remote);
+    return network && hub;
   }
   function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[],setup}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
@@ -1951,7 +1950,7 @@ function manageConnectors(site) {
     $('connector-help').textContent = !ready ? 'Finish the steps below, then name the connector and create its setup code here.' :
       remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
       'Name the connector and create a setup code. Paste it into the Windows app, or run the command on Linux. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
-    $('issue-code').textContent = setup?.hub === 'ready' ? 'Create setup code' : 'Create pairing code';
+    $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
     form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
   }

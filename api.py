@@ -31,6 +31,7 @@ import connector_updates
 import connectors
 import device_pages
 import discovery_scans
+import drivers
 import events
 import firmware
 import gateway
@@ -952,7 +953,7 @@ def inventory(request: Request, user: ScopedUser):
         ],
         "networks": org_nets if user["role"] == "admin" and not user["scope"] else "",
         "enrollment_enabled": bool(
-            os.getenv("MANAGEMENT_CIDRS", "").strip()
+            drivers.server_networks()
             and (
                 user["platform_admin"]
                 or (org_nets and (not user["scope"] or current[0].networks))
@@ -1688,21 +1689,32 @@ def list_connectors(site: str, user: ScopedUser):
     return {**result, "setup": connector_setup(user)}
 
 
+def connector_hub_heartbeat():
+    return 30  # connector_hub.HEARTBEAT_SECONDS, without importing the hub here
+
+
 def connector_setup(user):
     """What pairing a site still needs, so the console can say how to finish."""
     with engine.connect() as c:
         org = run(
             c, "SELECT networks FROM organizations WHERE id=:t", t=user["tenant"]
         ).scalar_one_or_none()
-    if site_install.enabled():
-        hub = "ready"
-    elif site_install.tunnel() or os.getenv("CONNECTOR_HOST", "").strip():
-        # Configured, but the hub has not started yet or uses operator certificates.
-        hub = "starting"
-    else:
+        beat = run(c, "SELECT updated FROM hub_status WHERE name='hub'").scalar()
+    alive = bool(beat) and now() - beat < 3 * connector_hub_heartbeat()
+    if site_install.tunnel():
+        # Sites reach the API through the tunnel; there is no separate hub.
+        hub = "ready" if site_install.enabled() else "starting"
+    elif not os.getenv("CONNECTOR_HOST", "").strip():
         hub = "off"
+    elif not alive:
+        hub = "down"
+    elif site_install.enabled():
+        hub = "ready"
+    else:
+        # Running with operator certificates: codes work, one-line installs do not.
+        hub = "manual"
     return {
-        "server_networks": os.getenv("MANAGEMENT_CIDRS", "").strip(),
+        "server_networks": drivers.server_networks(),
         "organization_networks": org or "",
         "hub": hub,
     }

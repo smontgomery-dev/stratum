@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.6",
+    "date": "2026-12-19",
+    "id": "2dc3d7de6356",
+    "features": [
+      "Add a site's management network in Stratum without editing the server; it is allowed on the server as you save it.",
+      "The site Connectors dialog says when the connector hub is not running and only offers a setup code the Windows app accepts."
+    ],
+    "fixes": [
+      "Upgrades from a private repository ask once for a read-only token instead of failing on a username prompt."
+    ]
+  },
+  {
     "version": "2026.12.19.5",
     "date": "2026-12-19",
     "id": "366b267aedf4",
