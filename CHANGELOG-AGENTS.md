@@ -19,6 +19,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — pytest (test_updater.py: build-first order, failed build changes nothing, refused fetch explained, heartbeat, updater restart, restart keeps last run), full pytest, Ruff. Real Docker Compose lab (SQLite, local Git origin, lab-only updater image because the sandbox cannot reach the Alpine mirror): installed, `stratumctl updates on`, three updates through the page in a browser (about 55 s each, including one that restarted the updater), a failed build (nothing stopped), and a release failing `update_check.py` that restored the backup and previous version by itself. Not run: PostgreSQL, a real GitHub token, the Alpine updater image. `tests/browser.cjs` stops at the Sites connector step (`#connector-name`) on this base before reaching Settings, before and after this change; its Settings section passes when run alone.
 - Next — Codex: please run `tests/browser.cjs` end to end once the connector thread lands, and check the Alpine `Dockerfile.updater` image on the release-candidate CI. The first upgrade onto this branch must use `sudo ./stratumctl upgrade` so the updater image is rebuilt; after that the updater refreshes itself.
 - Watch — Touches `updater.py` and `settings.js` (coordination files). No connector files changed. CHANGELOG-AGENTS entries from 2026-12-17 moved to the archive (log was over 25 KB).
+## 2026-12-19 · Claude · One command to turn on the remote console for a switch
+
+- Branch `claude/console-grant` · base `8003a76` (`codex/one-command` after PR #9) · tip is the commit adding this entry. Sam's Catalyst came online and the Terminal said an administrator must grant SSH access, which needed a hand-written grant file.
+- stratumctl — `console-grant SWITCH [--days N] [--for USER] [--observe] [--remove]`: runs new `console_grants.py` in a one-off `api` container as root with `./console-secrets` at `/grant-out`; reads the host key with `asyncssh.get_server_host_key` under the gateway's kex and host key policy (no login), asks to confirm the SHA-256 fingerprint and for the console login, writes `grants.json` and `known_hosts` (0600, uid 10001), replacing this switch's earlier entries. Sets `STRATUM_CONSOLE_GRANTS=/console-secrets/grants.json` and recreates `api` when it was unset. Refuses connector-polled sites, controllers, UniFi and HA nodes.
+- Console — the Terminal notice names the command.
+- Feature — `./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key.
+- API and data — None. Migrations — None. Next free 045.
+- Checks — pytest: new `test_console_grants.py` (grant and key files, replace and remove, refusal paths, the API's `/access` accepts the grant, host key from a real asyncssh server), test_deploy, test_hardening. Not run: the command on a Docker host, Sam's switch.
+- Next — Console through site connectors is not supported (the gateway requires the server's own collector).
+- Watch — The browser must use the origin in `STRATUM_CONSOLE_ORIGIN` or the public URL, so a LAN `http://` address cannot open the console.
 
 ## 2026-12-19 · Claude · Quick Delete button and a clearer RESTCONF error
 

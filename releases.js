@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.12",
+    "date": "2026-12-19",
+    "id": "cf422b74e2ff",
+    "features": [
+      "Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away."
+    ],
+    "fixes": [
+      "Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.",
+      "A failed update is offered again instead of showing \"up to date\", and the updater restarts on its own new code after an update that changes it."
+    ]
+  },
+  {
     "version": "2026.12.19.11",
     "date": "2026-12-19",
     "id": "ee5106588e93",

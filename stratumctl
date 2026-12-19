@@ -73,6 +73,10 @@ Usage: ./stratumctl COMMAND
                          --own-cloudflared: your own cloudflared already publishes
                          Stratum at HOSTNAME. Only connectors switch to the tunnel.
   tunnel off             Stop publishing through Cloudflare Tunnel
+  console-grant SWITCH [--days N] [--for USER] [--observe] [--remove]
+                         Turn on the remote console (Terminal) for one switch the
+                         server polls itself. Shows the SSH key to confirm, asks for
+                         the console login. Default 30 days, all administrators
   reset-mfa NAME         Turn off two-step sign-in for an account that lost its device
   set-mfa all|admins|off Who must use Stratum's own two-step sign-in
   set-sso TEAM AUD       Require Cloudflare Access (for example Duo SSO) for the console.
@@ -86,6 +90,25 @@ admin() {
     name=${1:-admin}
     case $name in *[!A-Za-z0-9._@-]*|'') fail "Use letters, digits, dot, dash, underscore or @" ;; esac
     docker compose exec "$(app_service)" python db.py "$name" admin
+}
+
+console_grant() {
+    [ -n "${1:-}" ] || fail "Use: ./stratumctl console-grant SWITCH [--days N] [--for USER] [--observe] [--remove]"
+    is_ha_node && fail "Run console-grant on a single-host installation"
+    tty_ok || fail "Run this in a terminal: it asks you to confirm the switch key and enter its login"
+    mkdir -p console-secrets
+    # A one-off API container as root, so it can write the files for the API user only.
+    if ! docker compose run --rm --no-deps --user root \
+        -v "$(pwd)/console-secrets:/grant-out" api python console_grants.py "$@"; then
+        fail "Console access was not changed"
+    fi
+    if [ "$(env_get STRATUM_CONSOLE_GRANTS)" != /console-secrets/grants.json ]; then
+        env_set STRATUM_CONSOLE_GRANTS /console-secrets/grants.json
+        step "Restarting the API so it reads console grants"
+        docker compose up -d --no-deps --no-build --wait --wait-timeout 120 api ||
+            fail "The API did not become healthy. See: docker compose logs api"
+    fi
+    say "Open the switch in Stratum and choose Terminal. Use the https:// address you normally sign in with."
 }
 
 status() {
@@ -1435,6 +1458,7 @@ case ${1:-help} in
     setup) setup_cmd ;;
     set-tunnel) shift; set_tunnel "$@" ;;
     tunnel) case ${2:-} in off) tunnel_off ;; check) tunnel_check ;; *) fail "Use: ./stratumctl tunnel off" ;; esac ;;
+    console-grant) shift; console_grant "$@" ;;
     reset-mfa) shift; reset_mfa "$@" ;;
     set-mfa) shift; set_mfa "$@" ;;
     set-sso) shift; set_sso "$@" ;;

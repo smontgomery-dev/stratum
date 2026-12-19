@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
+
+### Features and improvements
+
+- Settings › Updates is now one simple card that says whether Stratum is up to date and offers the one button to press, with the last update and rollback folded away.
+
+### Bug fixes
+
+- Updates no longer report the updater as stopped during a long build, keep monitoring running while the new version builds, and explain GitHub token problems in plain words.
+- A failed update is offered again instead of showing "up to date", and the updater restarts on its own new code after an update that changes it.
+
 ## 2026.12.19.11 · 2026-12-19 · `ee5106588e93`
 
 ### Features and improvements

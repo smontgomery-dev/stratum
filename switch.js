@@ -504,7 +504,8 @@ async function openConsole(d,plan=[]) {
   }
   if (!access || (plan.length && access!=='configure')) {
     state('Monitoring only');
-    note('An administrator must grant '+(plan.length?'configuration':'SSH')+' access to this switch for your account. Monitoring credentials cannot open a console.');
+    note('An administrator must grant '+(plan.length?'configuration':'SSH')+' access to this switch for your account. Monitoring credentials cannot open a console. '+
+      'On the Stratum server, run ./stratumctl console-grant '+(d.name||'SWITCH')+' to turn it on.');
     term.writeln('No session opened.');
     reveal([]);
     return;
