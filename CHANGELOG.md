@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.36 · 2026-12-19 · `f1572e39963b`
+
+### Bug fixes
+
+- A remote console session that is cut off (a server or connector restart, a network drop) no longer freezes. The terminal says the connection was lost and opens the session again by itself, up to three times, keeping what was on screen.
+
 ## 2026.12.19.35 · 2026-12-19 · `df35e25b0575`
 
 ### Features and improvements

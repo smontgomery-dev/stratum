@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.36",
+    "date": "2026-12-19",
+    "id": "f1572e39963b",
+    "features": [],
+    "fixes": [
+      "A remote console session that is cut off (a server or connector restart, a network drop) no longer freezes. The terminal says the connection was lost and opens the session again by itself, up to three times, keeping what was on screen."
+    ]
+  },
+  {
     "version": "2026.12.19.35",
     "date": "2026-12-19",
     "id": "df35e25b0575",

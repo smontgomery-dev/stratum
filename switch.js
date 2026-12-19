@@ -361,7 +361,7 @@ async function openConsole(d,plan=[]) {
     activeTerminal.reveal(plan);
     return;
   }
-  let socket=null,finished=false,access=null,ready=false,step=0;
+  let socket=null,finished=false,access=null,ready=false,step=0,lost=0,beat=null,again=null;
   const state=(v,enabled=false)=>{
     $('terminal-state').textContent=v;
     $('terminal-state').classList.toggle('rt-good',enabled);
@@ -400,8 +400,15 @@ async function openConsole(d,plan=[]) {
     button.textContent='Connect';
     button.disabled=!access;
     $('terminal-step').disabled=true;
+    clearInterval(beat);
+    clearTimeout(again);
     socket?.close();
     socket=null;
+  };
+  // After a lost session: 3, 10 and 20 seconds, so a restarting server has time to come back.
+  const retry=()=>{
+    clearTimeout(again);
+    again=setTimeout(()=>{if (!finished && !socket) button.onclick(null)},[3000,10000,20000][lost-1] || 20000);
   };
   const dispose=()=>{
     activeTerminal=null;
@@ -586,7 +593,9 @@ async function openConsole(d,plan=[]) {
     if (data.length>8192) return note('Input exceeds 8,192 characters. Send smaller blocks.');
     send({data});
   });
-  button.onclick=async()=>{
+  button.onclick=async event=>{
+    // A click starts over; a reconnect after a lost session keeps counting.
+    if (event) lost=0;
     if (socket) {
       stop();
       state('Disconnected');
@@ -602,13 +611,49 @@ async function openConsole(d,plan=[]) {
       const url=new URL('./'+endpoint+'/console',location.href);
       url.protocol=location.protocol==='https:'?'wss:':'ws:';
       const ws=socket=new WebSocket(url);
-      let failure='';
+      let failure='',ended='',seen=Date.now(),since=0;
+      // The end of this socket, whether the browser reports it or the heartbeat stops.
+      const closed=()=>{
+        if (ws!==socket || finished) return;
+        clearInterval(beat);
+        const was=ready;
+        stop();
+        if (!was) {
+          state('Connection unavailable');
+          note(failure||'Check your grant, the pinned host key and gateway connectivity.');
+          return;
+        }
+        const why={idle:'Closed after 5 minutes without input.',limit:'Closed at the 30 minute session limit.',closed:'The switch closed the session.'}[ended];
+        if (why || lost>=3) {
+          state('Disconnected');
+          term.writeln('\r\n'+(why||'Connection lost.'));
+          note((why||'The connection to the switch was lost.')+' Select Connect to open a new session.');
+          return;
+        }
+        // Lost without a reason (a server or connector restart, a network drop): open it again.
+        lost++;
+        state('Reconnecting…');
+        term.writeln('\r\nConnection lost. Reconnecting…');
+        note('The connection to the switch was lost. Reconnecting ('+lost+' of 3)…');
+        retry();
+      };
       ws.onopen=()=>{if (ws===socket) send(ticket)};
       ws.onmessage=event=>{
         if (ws!==socket || finished) return;
+        seen=Date.now();
         const msg=JSON.parse(event.data);
+        if (msg.alive) return;
+        if (typeof msg.ended==='string') { ended=msg.ended; return }
         if (msg.ready) {
-          term.reset();
+          since=Date.now();
+          clearInterval(beat);
+          // The server sends a heartbeat every 5 seconds while the session is open.
+          beat=setInterval(()=>{
+            if (ws!==socket) return clearInterval(beat);
+            if (Date.now()-since>60000) lost=0;
+            if (Date.now()-seen>20000) closed();
+          },5000);
+          if (lost) term.writeln('\r\nReconnected.'); else term.reset();
           step=0;
           ready=true;
           term.options.disableStdin=false;
@@ -624,20 +669,21 @@ async function openConsole(d,plan=[]) {
         // Why no session opened, in the server's own fixed words (drivers.SSH_FAILURES).
         else if (!ready && typeof msg.error==='string') { failure=msg.error; term.writeln('\r\n'+msg.error) }
       };
-      ws.onclose=()=>{
-        if (ws!==socket || finished) return;
-        state(ready?'Disconnected':'Connection unavailable');
-        note(ready?'Session ended. Reconnect to continue.':failure||'Check your grant, the pinned host key and gateway connectivity.');
-        failure='';
-        stop();
-      };
+      ws.onclose=closed;
     } catch(error) {
       if (finished) return;
       stop();
+      if (lost && lost<3) {
+        // Still coming back (the server restarting, or the old session not released yet).
+        lost++;
+        state('Reconnecting…');
+        note('The connection to the switch was lost. Reconnecting ('+lost+' of 3)…');
+        return retry();
+      }
       state('Unavailable');
       note(error.message);
     }
   };
   // The session opens with the terminal. Connect stays for opening it again.
-  button.onclick();
+  button.onclick(null);
 }

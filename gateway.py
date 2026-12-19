@@ -314,10 +314,31 @@ async def pump(ws, proc, uid, key, cookie):
             if loop.time() - last >= 300:
                 return
             await asyncio.to_thread(authorize, uid, key, cookie)
+            # A heartbeat: the browser tells a quiet session from a lost one.
+            await ws.send_json({"alive": True})
 
     tasks = [asyncio.create_task(f()) for f in (input_stream, output_stream, watchdog)]
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=1800)
+        done, _ = await asyncio.wait(
+            tasks, return_when=asyncio.FIRST_COMPLETED, timeout=1800
+        )
+        # Why it ended, so the browser does not reconnect a session that was
+        # closed on purpose: by the switch, by the idle limit or by the time limit.
+        shown = tasks[1]
+        why = (
+            "limit"
+            if not done
+            else "idle"
+            if loop.time() - last >= 300
+            else "closed"
+            if shown in done and not shown.exception()
+            else None
+        )
+        if why:
+            try:
+                await ws.send_json({"ended": why})
+            except (RuntimeError, WebSocketDisconnect, OSError):
+                pass
     finally:
         for task in tasks:
             task.cancel()

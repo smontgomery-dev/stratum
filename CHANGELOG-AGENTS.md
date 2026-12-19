@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–057 (057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · A lost console session reconnects
+
+- Branch `claude/project-thread-1x687q` · base `4cda310` · tip is the commit adding this entry. Local only; on the dev server by git bundle.
+- Fix — A remote console session that is cut off (a server or connector restart, a network drop) no longer freezes. The terminal says the connection was lost and opens the session again by itself, up to three times, keeping what was on screen.
+- How — gateway.py `pump` sends `{"alive": true}` every 5 seconds and, when a session ends on purpose, `{"ended": "closed" | "idle" | "limit"}`. switch.js treats 20 seconds without a frame as a lost session, reconnects after 3, 10 and 20 seconds (also when the ticket request fails while the server is coming back), and does not reconnect a session the switch, the idle limit or the 30 minute limit closed. A click on Connect starts the count again.
+- Cause of the report — the session sam had open at 14:38Z froze because a deploy restarted the API and the connector under it, and the browser was never told.
+- API and data — Two new frames on the console WebSocket. No migration.
+- Checks — pytest test_console_relay, test_console_setup, test_network: 20 passed on SQLite; `node --check switch.js`. Not run: the reconnect in a browser against a real restart, tests/browser.cjs.
+- Next — Before a deploy, check `console_sessions` for an open session.
+
 ## 2026-12-19 · Claude · Console on older switches and prompt logins
 
 - Branch `claude/project-thread-1x687q` · base `4cda310` · tip is the commit adding this entry. Local only; on the dev server by git bundle.
