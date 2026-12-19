@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.16 · 2026-12-19 · `88a7fb0885cc`
+
+### Features and improvements
+
+- Network › VLANs lists every VLAN at a site with its subnets and the wired and wireless clients on it.
+
 ## 2026.12.19.15 · 2026-12-19 · `88bba1668d08`
 
 ### Features and improvements

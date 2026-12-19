@@ -74,7 +74,7 @@ Choose **Devices → Add switch**, select Cisco, Arista, Dell, HPE Aruba, Junipe
 
 ## Find a wired client and watch traffic
 
-Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Wired clients** searches all switches in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
+Choose a site and open **Network diagram → Clients**. Search for a MAC such as `022a.1000.0501` in the Central DC demo. Select a result to inspect that port. **Clients** searches all switches and controllers in the selected scope. A forwarding entry can point to an uplink. Verify the downstream switch before assuming an endpoint plugs into that port.
 
 To try [shared-port discovery](docs/port-discovery.png), choose **East DC → Devices → dc2-core-01 → Gi1/0/12**. The simulated phone advertises its identity. Select **Trace MAC** beside the second address to compare [same-site sightings](docs/mac-sightings.png) and open the other switchport.
 
@@ -263,6 +263,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check monitor.js
     node --check ap.js
     node --check visuals.js
+    node --check switch_models.js
     node --check demo.js
     node --check tests/browser.cjs
     node tests/switch_face.cjs

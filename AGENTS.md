@@ -44,7 +44,7 @@ Everything runs from the repository root, and the layout is flat **on purpose**:
 | Deployment and HA | `Dockerfile*`, `compose*.yaml`, `chart/`, `k8s.yaml`, `install*.sh`, `install*.ps1`, `stratumctl`, `updater.py`, `updates.py`, `update_check.py`, `system_backup.py`, `migrate_database.py`, `ha.py`, `ha_setup.py`, `cluster.py`, `fleet_init.py`, `ha-proxy.cfg` |
 | Windows connector MSI | `windows/` (build, service, tray, verify scripts) |
 | Console (browser) | `index.html`, `app.js` (scope, navigation, device detail), `monitor.js`, `operations.js` (diagram), `switch.js`, `network.js`, `ap.js`, `vpc.js`, `clients.js`, `discovery.js`, `enroll.js`, `settings.js`, `issues.js`, `syslog.js`, `recommendations.js`, `offboard.js`, `workflows.js`, `commands.js`, `visuals.js`, `appearance.js`, `sso.js`; `style.css`, `appearance.css`, `workflows.css`; `vendor/` (xterm); `demo.js` (offline demo only, not in the image) |
-| Generated, do not edit by hand | `releases.js`, `CHANGELOG.md` (release hook), `platforms.js` (`python platforms.py --js`) |
+| Generated, do not edit by hand | `releases.js`, `CHANGELOG.md` (release hook), `platforms.js` (`python platforms.py --js`), `switch_models.js` (`python switch_models.py <devicetype-library clone>`) |
 | Database | `001.sql`–`044.sql` numbered migrations, append only |
 | Tests | `conftest.py`, `test_*.py` (pytest); `tests/` (browser, switch face, image smoke, HA, fleet, connector labs; `tests/compat/`, `tests/fixtures/` sanitized device data) |
 | Agent tooling | `handoff.py`, `release_notes.py`, `.githooks/` |
