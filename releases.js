@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.56",
+    "date": "2026-12-19",
+    "id": "6a5376d43608",
+    "features": [
+      "Add organization takes an optional first administrator (new account with a password, or an existing account), created in the same step. The Organizations list shows each organization's administrators and has **Add administrator** on every row for platform administrators, without switching organization."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.55",
     "date": "2026-12-19",
     "id": "0e8892719c93",

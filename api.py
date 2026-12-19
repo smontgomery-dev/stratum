@@ -75,7 +75,17 @@ import vpc
 import wireless
 import workflows
 from db import digest, engine, init, now, run, vault
-from tenancy import Member, Organization, Site, audit, log, require_admin, scope
+from tenancy import (
+    Member,
+    NewOrganization,
+    Organization,
+    OrganizationAdministrator,
+    Site,
+    audit,
+    log,
+    require_admin,
+    scope,
+)
 
 
 def prepare_tunnel():
@@ -2224,7 +2234,7 @@ def audit_entries(user: ScopedUser, limit: int = 200, before: int = 0):
 
 
 @app.post("/organizations", status_code=201)
-def add_organization(data: Organization, user: ScopedUser):
+def add_organization(data: NewOrganization, user: ScopedUser):
     with engine.begin() as c:
         return access.save_organization(c, user, data)
 
@@ -2233,6 +2243,12 @@ def add_organization(data: Organization, user: ScopedUser):
 def delete_organization(data: access.Removal, user: ScopedUser):
     with engine.begin() as c:
         return access.delete_organization(c, user, data)
+
+
+@app.post("/organizations/administrators")
+def add_organization_administrator(data: OrganizationAdministrator, user: ScopedUser):
+    with engine.begin() as c:
+        return access.add_administrator(c, user, data.organization, data)
 
 
 @app.get("/organizations/overview")

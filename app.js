@@ -1798,6 +1798,16 @@ function summaryTiles(tiles) {
   return '<div class="org-metrics panel">'+tiles.map(([label,value,tone=''])=>
     `<div class="metric ${tone}"><span>${label}</span><strong>${formatCount(value)}</strong></div>`).join('')+'</div>';
 }
+// Administrators column: names of Full organization members where the caller manages
+// people there, otherwise how many people have access.
+function orgAdmins(r) {
+  if (!Array.isArray(r.administrators)) return formatCount(r.people);
+  if (!r.administrators.length) return '<span class="muted">None yet</span>';
+  const shown = r.administrators.slice(0,2).map(escapeText).join(', ');
+  const more = r.administrators.length > 2 ? ` <span class="tag" title="${escapeText(r.administrators.slice(2).join(', '))}">+${r.administrators.length-2}</span>` : '';
+  const others = r.people - r.administrators.length;
+  return shown+more+(others>0 ? `<br><small class="muted">${formatCount(r.people)} people in all</small>` : '');
+}
 async function drawOrganizations() {
   $('create').hidden = !platformAdmin;
   $('create').innerHTML = icon('plus')+'Add organization';
@@ -1818,9 +1828,10 @@ async function drawOrganizations() {
       formatCount(r.sites), formatCount(r.devices), formatCount(r.online), formatCount(r.attention), formatCount(r.offline),
       r.connectors ? `${formatCount(r.connected)} of ${formatCount(r.connectors)}` : '—',
       r.firmware_mismatch ? `<span class="badge partial">${formatCount(r.firmware_mismatch)} off target</span>` : '<span class="muted">On target</span>',
-      formatCount(r.people), tagChips(r.tags),
+      orgAdmins(r), tagChips(r.tags),
       `<span class="row-actions"><button data-org="${escapeText(r.id)}">Open${icon('arrow')}</button>`+
         (platformAdmin && r.id===tenant ? '<button data-org-edit>Edit</button>' : '')+
+        (platformAdmin ? `<button data-org-admin="${escapeText(r.id)}">Add administrator</button>` : '')+
         (platformAdmin && r.id!=='default' ? `<button class="danger" data-org-delete="${escapeText(r.id)}">Delete</button>` : '')+'</span>'
     ])) : empty('building','No organizations','Ask a platform administrator for access.');
   $('directory').innerHTML = `<p>Every organization you can open, with the health of its sites and devices. Open one to work in it.</p>`+
@@ -1829,6 +1840,8 @@ async function drawOrganizations() {
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Organizations</h2><span>${formatCount(rows.length)}</span></div></div>${body}</section>`;
   $('directory').onclick = e => {
     if (e.target.closest('[data-org-edit]')) return editOrg(activeOrganization());
+    const adding = e.target.closest('[data-org-admin]');
+    if (adding) return addOrgAdmin(orgSummary.find(r=>r.id===adding.dataset.orgAdmin));
     const gone = e.target.closest('[data-org-delete]');
     if (gone) return deleteOrg(orgSummary.find(r=>r.id===gone.dataset.orgDelete));
     const id = e.target.closest('[data-org]')?.dataset.org;
@@ -2383,11 +2396,40 @@ function editOrg(row) {
     field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
     '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
     networkField(row?.networks,'No networks yet. Only platform administrators can enroll devices.')+
-    '<small>The networks this organization\'s devices live in, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup).</small>',
+    '<small>The networks this organization\'s devices live in, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup).</small>'+
+    (row?'':`<fieldset class="grants-editor"><legend>First administrator (optional)</legend>
+      <small>They get Full access to this organization only, and can add its sites and people. They never see other organizations.</small>
+      ${administratorFields()}</fieldset>`),
     async data=>{
-      const result=await api(row?'organizations/current':'organizations',data);
+      const body = row ? data : withAdministrator(data);
+      const result=await api(row?'organizations/current':'organizations',body);
+      orgSummary = null;
       if(!row) switchTenant(result.id);
     },row?'Save changes':'Create and open');
+}
+// Username and password of an organization administrator a platform administrator adds.
+function administratorFields(required='') {
+  return field('Username','admin_username','',required+' maxlength="100" autocomplete="off" pattern="[\\w.@\\-]+"')+
+    field('Password for a new account','admin_password','','type="password" minlength="14" maxlength="512" autocomplete="new-password"')+
+    '<small>New accounts need at least 14 characters. Leave the password blank to add an existing account; it keeps its password and its other organizations.</small>';
+}
+function withAdministrator(data) {
+  const {admin_username:username='', admin_password:password='', ...rest} = data;
+  if (!username.trim()) return rest;
+  return {...rest, administrator:{username:username.trim(), ...(password ? {password} : {})}};
+}
+// Add an administrator to any organization without opening it (platform administrators).
+function addOrgAdmin(row) {
+  if (!row) return;
+  editor('Add administrator to '+row.name,
+    'Full access to '+row.name+' only. Everything else about their access is managed inside '+row.name+'.',
+    administratorFields('required'),
+    async data=>{
+      const {administrator} = withAdministrator(data);
+      await api('organizations/administrators',{organization:row.id,...administrator});
+      orgSummary = null;
+      if (row.id===tenant) members = await api('members') || members;
+    },'Add administrator');
 }
 // Delete an organization. Like deleting a device, the button unlocks after a
 // 10-second countdown. The server refuses while devices, connectors or archives remain.

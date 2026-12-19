@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.56 · 2026-12-19 · `6a5376d43608`
+
+### Features and improvements
+
+- Add organization takes an optional first administrator (new account with a password, or an existing account), created in the same step. The Organizations list shows each organization's administrators and has **Add administrator** on every row for platform administrators, without switching organization.
+
 ## 2026.12.19.55 · 2026-12-19 · `0e8892719c93`
 
 ### Bug fixes

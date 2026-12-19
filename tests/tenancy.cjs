@@ -1,0 +1,123 @@
+// Run in the repository root with Playwright and Chromium (TEST_BROWSER=chrome or msedge to
+// use an installed browser). A platform administrator creates an organization with its first
+// administrator, adds another administrator from the list, and that administrator signs in
+// and sees only their own organization. Temporary SQLite, no devices.
+const {chromium} = require('playwright');
+const {spawn} = require('node:child_process');
+const {once} = require('node:events');
+const {randomUUID} = require('node:crypto');
+const {createInterface} = require('node:readline');
+const assert = require('node:assert/strict');
+
+const server = `
+import os, socket, tempfile
+import uvicorn
+from fastapi import FastAPI
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ.update(STATE=tmp,LOCAL_HTTP="1",DATABASE_URL="sqlite:///"+tmp+"/tenancy.db",
+        STRATUM_KEY="",STRATUM_PUBLIC_URL="",STRATUM_REQUIRE_MFA="off",STRATUM_ACCESS_TEAM="",
+        MANAGEMENT_CIDRS="192.0.2.0/24")
+    import api, db
+    db.init()
+    with db.engine.begin() as c:
+        db.run(c,"INSERT INTO users(name,digest,role) VALUES ('operator',:pw,'admin')",
+            pw=db.digest(os.environ['TEST_PASSWORD']))
+        db.run(c,"INSERT INTO sites(tenant,name) VALUES ('default','Head office')")
+    app=FastAPI()
+    app.mount("/console",api.app)
+    sock=socket.socket()
+    sock.bind(("127.0.0.1",0))
+    service=uvicorn.Server(uvicorn.Config(app,log_level="error"))
+    @app.post("/quit")
+    def stop():
+        service.should_exit=True
+    print(sock.getsockname()[1],flush=True)
+    service.run(sockets=[sock])
+    db.engine.dispose()
+`;
+
+(async()=>{
+  const password = randomUUID();
+  const proc = spawn(process.env.TEST_PYTHON || 'python',['-c',server],
+    {stdio:['ignore','pipe','inherit'],env:{...process.env,TEST_PASSWORD:password}});
+  let origin, browser, page;
+  const errors=[];
+  const shot = async name => {
+    if (process.env.TENANCY_SCREENSHOTS) {
+      await page.mouse.move(2,2);
+      await page.screenshot({path:process.env.TENANCY_SCREENSHOTS+'/'+name+'.png',animations:'disabled'});
+    }
+  };
+  const signIn = async (name,secret) => {
+    await page.goto(origin+'/console/');
+    await page.waitForSelector('#connection.ready');
+    await page.fill('#username',name);
+    await page.fill('#password',secret);
+    await page.click('#enter');
+    await page.waitForSelector('#shell:not([hidden])');
+    const notes = page.locator('#release-notes[open] footer button');
+    if (await notes.count()) await notes.click();
+  };
+  try {
+    const lines = createInterface({input:proc.stdout});
+    const [port] = await Promise.race([once(lines,'line'),once(proc,'exit').then(()=>{throw Error('Server exited')})]);
+    origin='http://127.0.0.1:'+Number(port);
+    browser=await chromium.launch({channel:process.env.TEST_BROWSER,headless:true});
+    page=await browser.newPage({viewport:{width:1376,height:850}});
+    page.setDefaultTimeout(11000);
+    page.on('pageerror',e=>{errors.push(e.message); console.error(e.message)});
+    await signIn('operator',password);
+    await page.click('nav [data-page=organizations]');
+    await page.waitForSelector('#directory .org-table tbody tr');
+    await page.click('#create');
+    await page.fill('#editor [name=name]','Bravo Logistics');
+    await page.fill('#editor [name=collector]','bravo');
+    await page.fill('#editor [name=admin_username]','bravo-admin');
+    await page.fill('#editor [name=admin_password]',password);
+    await shot('create-organization');
+    await page.click('#apply');
+    // Creating opens the new organization.
+    await page.waitForFunction(()=>document.querySelector('#tenant option:checked')?.textContent==='Bravo Logistics');
+    await page.click('nav [data-page=organizations]');
+    const row = page.locator('#directory .org-table tbody tr',{hasText:'Bravo Logistics'});
+    await row.getByText('bravo-admin').waitFor();
+    await row.locator('[data-org-admin]').click();
+    await page.fill('#editor [name=admin_username]','bravo-second');
+    await page.fill('#editor [name=admin_password]',password);
+    await shot('add-administrator');
+    await page.click('#apply');
+    await row.getByText('bravo-admin, bravo-second').waitFor();
+    // Default has no administrators besides the platform's own.
+    assert.match(await page.locator('#directory .org-table tbody tr',{hasText:'Default'}).innerText(),/None yet/);
+    await shot('organizations');
+    await page.click('#logout');
+    await signIn('bravo-admin',password);
+    // Only Bravo: no list of organizations, no way to create one.
+    assert.equal(await page.locator('#tenant option').count(),1);
+    assert.equal(await page.locator('#tenant option').innerText(),'Bravo Logistics');
+    await page.click('nav [data-page=members]');
+    await page.locator('#people-list tr',{hasText:'bravo-second'}).waitFor();
+    assert.equal(await page.locator('#people-list tr',{hasText:'operator'}).count(),0);
+    await shot('bravo-people');
+    const blocked = await page.evaluate(async()=>{
+      const r = await fetch('./organizations',{method:'POST',headers:{'Content-Type':'application/json','X-Stratum':'1'},
+        body:JSON.stringify({name:'Mine',collector:'mine'})});
+      const other = await fetch('./inventory',{headers:{'X-Stratum-Organization':'default'}});
+      return [r.status, other.status];
+    });
+    assert.deepEqual(blocked,[403,403]);
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors,[]);
+    console.log('Tenancy browser flow passed');
+  } catch(err) {
+    if(page) await shot('failure');
+    throw err;
+  } finally {
+    if(browser) await browser.close();
+    const cleanup=setTimeout(()=>proc.kill(),5000);
+    cleanup.unref();
+    if(origin) await fetch(origin+'/quit',{method:'POST'}).catch(()=>proc.kill());
+    else proc.kill();
+  }
+})().catch(err=>{console.error(err);process.exitCode=1});
