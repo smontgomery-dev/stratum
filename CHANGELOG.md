@@ -2,17 +2,25 @@
 
 Generated from public release entries. Newest first.
 
-## 2026.12.19.14 · 2026-12-19 · `4b0f5c415360`
+## 2026.12.19.14 · 2026-12-19 · `cfb932e36eac`
 
 ### Features and improvements
 
-- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
+- Switch faces now look like the real switch: port blocks, uplink modules, rear ports and console placed where the model has them, in the vendor's colours, for about 35 Cisco, Arista, Juniper, Dell and Aruba families, and with each model's full port list for 900 models.
 
-## 2026.12.19.13 · 2026-12-19 · `71d49fd5816e`
+### Bug fixes
+
+- The Catalyst 9200 and 9300 uplink module shows one row of SFP cages instead of RJ45 jacks plus a second row of 10G ports.
+
+## 2026.12.19.13 · 2026-12-19 · `c8d66f62b84d`
 
 ### Features and improvements
 
-- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
+- Switch faces now look like the real switch: port blocks, uplink modules, rear ports and console placed where the model has them, in the vendor's colours, for about 35 Cisco, Arista, Juniper, Dell and Aruba families, and with each model's full port list for 900 models.
+
+### Bug fixes
+
+- The Catalyst 9200 and 9300 uplink module shows one row of SFP cages instead of RJ45 jacks plus a second row of 10G ports.
 
 ## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
 

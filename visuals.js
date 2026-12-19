@@ -167,8 +167,8 @@ const switchFace = (() => {
     [/^S5232F-ON\b/, [[1,32,'QSFP28'],[33,34,'SFP+']]],
     [/^N3248TE-ON\b/, [[1,48,T1]]],
     // HPE Aruba fixed models whose names do not state the port mix
-    [/^(?:JL\w+\s+)?8325-48Y8C\b/, [[1,48,'SFP28'],[49,56,'QSFP28']]],
-    [/^(?:JL\w+\s+)?8325-32C\b/, [[1,32,'QSFP28']]]
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-48Y8C\b/, [[1,48,'SFP28'],[49,56,'QSFP28']]],
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, [[1,32,'QSFP28']]]
   ];
   const labels = {
     live:'Connected', slow:'10 / 100 Mbps', down:'Disconnected', disabled:'Disabled',
@@ -255,7 +255,93 @@ const switchFace = (() => {
     const copper = Number(m[1]), fiber = Number(m[3]);
     return [[1,copper,/^SR/i.test(m[2])?MG:T1],[copper+1,copper+fiber,'SFP'+(m[4]||'')]];
   }
+  // Built-in ports of each model from switch_models.js (generated from the
+  // NetBox device-type library): interface names and media per front socket.
+  const norm = s => String(s||'').toUpperCase().replace(/[^A-Z0-9+]/g,'');
+  const table = () => typeof switchModels==='object' ? switchModels : {};
+  let modelIndex = null;
+  function indexModels() {
+    if (modelIndex) return modelIndex;
+    modelIndex = new Map();
+    const add = (key,id) => {
+      if (key.length<4) return;
+      const ids = modelIndex.get(key) || [];
+      if (!ids.includes(id)) ids.push(id);
+      modelIndex.set(key,ids);
+    };
+    for (const [id,[name]] of Object.entries(table())) {
+      add(id,id);
+      add(norm(name.replace(/^(?:Catalyst|Nexus|Aruba|HPE)\s+/i,'').replace(/\s+(?:Front-to-Back|Back-to-Front)$/i,'')),id);
+      // Arista airflow (-F, -R, -DC-F) and Juniper airflow (-AFO2) suffixes do not change ports.
+      add(id.replace(/(?:DC)?[FR]$|AF[IO]\d?$/,''),id);
+    }
+    return modelIndex;
+  }
+  const modelCache = new Map();
+  // Returns {id, name, platform, ports:[[interface, media]]} or null.
+  function modelData(model) {
+    const raw = cleanModel(model);
+    if (modelCache.has(raw)) return modelCache.get(raw);
+    const all = table(), index = indexModels();
+    // Several entries only match when they describe the same ports.
+    const pick = ids => ids?.length && new Set(ids.map(id=>all[id][1])).size===1 ? ids[0] : null;
+    const key = norm(raw.replace(/\s+(?:switch|swch)$/i,''));
+    const part = /\b(JL\d{3}[A-Z]|R\d[A-Z]\d{2}A)\b/i.exec(raw)?.[1]?.toUpperCase();
+    let id = part ? pick([...index.keys()].filter(k=>k.startsWith(part)).flatMap(k=>index.get(k))) : null;
+    if (!id) id = pick(index.get(key));
+    if (!id && key.length>=6) {
+      // A shortened report (QFX5120-48Y-AFO for QFX5120-48Y-AFO2), or a licence suffix (C9300-48P-E).
+      id = pick([...index.keys()].filter(k=>k.startsWith(key)).flatMap(k=>index.get(k)));
+      const shorter = [...index.keys()].filter(k=>k.length>=6 && key.startsWith(k) && key.length-k.length<=2)
+        .sort((a,b)=>b.length-a.length)[0];
+      if (!id && shorter) id = pick(index.get(shorter));
+    }
+    let result = null;
+    if (id) {
+      const [name,runs,platform] = all[id];
+      const ports = [];
+      for (const run of runs.split(';')) {
+        const [span,media] = run.split('=');
+        const m = /^(.*)\{(\d+)-(\d+)\}(.*)$/.exec(span);
+        if (!m) ports.push([span,media]);
+        else for (let n=+m[2];n<=+m[3];n++) ports.push([m[1]+n+m[4],media]);
+      }
+      result = {id,name,platform,ports};
+    }
+    modelCache.set(raw,result);
+    return result;
+  }
+  // Media of each built-in socket keyed "P|number" (main ports) or "module|number".
+  const socketCache = new Map();
+  function sockets(model) {
+    const data = modelData(model);
+    if (!data) return null;
+    if (socketCache.has(data.id)) return socketCache.get(data.id);
+    // Models whose main families reuse numbers (Fa0/1 and Gi0/1) cannot be keyed by
+    // number. Module cages listed twice (Gi1/1/1, Te1/1/1) keep the later family.
+    let map = new Map();
+    for (const [name,media] of data.ports) {
+      const at = parse(name,data.platform,model);
+      if (!at || at.number==null) continue;
+      const key = (at.primary?'P':at.module)+'|'+at.number;
+      if (at.primary && map.has(key)) {map = null; break}
+      map.set(key,media);
+    }
+    socketCache.set(data.id,map);
+    return map;
+  }
   function hardware(model) {
+    const map = sockets(model);
+    if (map) {
+      const banks = [];
+      const numbers = [...map.keys()].filter(k=>k.startsWith('P|')).map(k=>+k.slice(2)).sort((a,b)=>a-b);
+      for (const n of numbers) {
+        const media = map.get('P|'+n), last = banks.at(-1);
+        if (last && last[1]===n-1 && last[2]===media) last[1] = n;
+        else banks.push([n,n,media]);
+      }
+      if (banks.length) return banks;
+    }
     const name = cleanModel(model);
     for (const [match,banks] of catalog) {
       const m = match.exec(name);
@@ -320,6 +406,115 @@ const switchFace = (() => {
     return banks;
   }
 
+  // Physical front panels, checked against vendor drawings and photos in the
+  // NetBox device-type library. Tokens, left to right:
+  //   a-b      built-in ports a..b in two rows (odd or first number on top)
+  //   a-b:1    one row; a-b:3 three rows (2U panels)
+  //   a-*      from a to the model's last built-in port
+  //   M@a-b    ports of module or PIC M; M@* every socket of that module
+  //   nm       a network-module slot holding every port of module 1
+  //   [ ]      a recessed module plate; | a divider; ~N blank space N ports wide
+  //   id mgmt con mc usb   model label, management, console, both stacked, USB
+  //   rear     the tokens after it are on the rear panel
+  const blocks = (first,last,size,rows='') => {
+    const out = [];
+    for (let n=first;n<=last;n+=size) out.push(`${n}-${Math.min(last,n+size-1)}${rows}`);
+    return out.join(' ');
+  };
+  const panels = [
+    // Cisco Catalyst: blocks of 12, uplink network module or fixed uplinks on the right
+    [/^C9[23]00X?-(24|48)/, m=>`id ${blocks(1,+m[1],12)} nm`],
+    [/^C9[23]00LM?-(24|48)/, m=>`id ${blocks(1,+m[1],12)} | [ 1@*:1 ]`],
+    [/^C9300X-(12|24)Y/, m=>`id ${blocks(1,+m[1],12)} nm`],
+    [/^WS-C3[68]50-(24|48)/, m=>`id ${blocks(1,+m[1],12)} nm`],
+    [/^WS-C2960XR?-48/, ()=>`mc id ${blocks(1,48,12)} | 49-50 51-52`],
+    [/^WS-C2960XR?-24/, ()=>'mc id ~12 1-12 13-24 | 25-26 27-28'],
+    [/^C9500-48Y4C/, ()=>'id mc 1-24 25-48 | 49-52'],
+    [/^C9500-24Y4C/, ()=>'id mc 1-24 ~10 | 25-28'],
+    [/^C9500-16X/, ()=>'id mc ~12 1-8 9-16 nm'],
+    [/^C9500-32C/, ()=>`id mc ${blocks(1,32,2)}`],
+    // Cisco Nexus
+    [/^N9K-C93(?:180YC|108TC)-(?:EX|FX3P|FX3|FX)\b/, ()=>`id ${blocks(1,48,16)} | ${blocks(49,54,2)}`],
+    [/^N9K-C9348GC-FXP\b/, ()=>`id ${blocks(1,48,12)} | 49-52 53-54`],
+    [/^N9K-C9336C-FX2\b/, ()=>`id ${blocks(1,36,2)}`],
+    [/^N9K-C93240YC-FX2\b/, ()=>`id ${blocks(1,48,24,':3')} | ${blocks(49,60,3,':3')} mc`],
+    [/^N3K-C3172(?:PQ|TQ)\b/, ()=>'id 1-24 25-48 | 49-54'],
+    // Arista: 48-port leaf switches carry the 100G cages in the middle
+    [/^DCS-7(?:050SX3|280SR3[AKM]?|050TX3)-48(?:YC8|C8)\b/, ()=>'id 1-12 13-24 | 49-56 | 25-36 37-48'],
+    [/^DCS-7050CX3M?-32S\b/, ()=>`id 33-34 | ${blocks(1,32,4)} | mc`],
+    [/^(?:CCS|DCS)-720XP-48ZC2\b/, ()=>'id 1-16 17-24 25-40 41-48 | 49-52 53-54'],
+    [/^(?:CCS|DCS)-720XP-24ZY4\b/, ()=>'id 1-16 ~12 17-24 | 25-28'],
+    [/^DCS-7010TX?-48\b/, ()=>`id ${blocks(1,48,16)} | 49-52 mc`],
+    // Juniper: Junos numbers from 0; uplink PICs on the right, EX4300/EX4400 QSFP PIC 1 on the rear
+    [/^EX(?:2300|3400)-(24|48)(?:T|P)\b/, m=>`${blocks(0,+m[1]-1,12)} | 1@*:1 id`],
+    [/^EX4[34]00-(24|48)(?:T|P|F)\b/, m=>`${blocks(0,+m[1]-1,12)} | [ 2@*:1 ] id rear 1@*:1`],
+    [/^QFX5120-48[YT]M?\b/, ()=>`id ${blocks(0,47,16)} | 48-*`],
+    [/^QFX5110-48S\b/, ()=>`mgmt ${blocks(0,47,12)} | 48-*`],
+    [/^QFX5100-48[ST]\b/, ()=>`id ${blocks(0,47,12)} | 48-*`],
+    // Dell
+    [/^S5248F-ON\b/, ()=>`id ${blocks(1,48,16)} | 49-52 53-56`],
+    [/^S5232F-ON\b/, ()=>`id ${blocks(1,32,4)} | 33-34`],
+    [/^N3248(?:TE|P|PXE)-ON\b/, ()=>`id ${blocks(1,48,12)} | 49-*`],
+    // HPE Aruba: identity and console on the right; 6100 and 2930F uplinks on the left
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?6[23]00[FM][ -](24|48)G\b/, m=>m[1]==='48' ? `${blocks(1,48,12)} | 49-52 mc id` : '~24 1-12 13-24 | 25-28 mc id'],
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?(?:6100|2930F)[ -](24|48)G\b/, m=>m[1]==='48' ? `49-50 51-52 | ${blocks(1,48,12)} con id` : '25-26 27-28 | ~18 1-12 13-24 con id'],
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, ()=>`${blocks(1,32,8)} | mc id`],
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-48Y8C\b/, ()=>`${blocks(1,48,6)} | 49-52 53-56 id mc`],
+    [/^(?:[A-Z]{1,2}\d\w*\s+)?8360-48Y6C\b/, ()=>`${blocks(1,48,16)} | 49-54 id mc`]
+  ];
+  function panelFor(model) {
+    const name = cleanModel(model);
+    for (const [match,dsl] of panels) {
+      const m = match.exec(name);
+      if (m) return dsl(m);
+    }
+    return null;
+  }
+
+  // Chassis finish and printed name per vendor family.
+  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi'};
+  function skin(model,platform) {
+    const name = cleanModel(model);
+    if (/^WS-C2960/.test(name)) return 'graphite';
+    if (/^(?:C9|WS-C3[68]50|N[39]K)/.test(name) || ['iosxe','nxos'].includes(platform)) return 'silver';
+    if (platform==='ios') return 'graphite';
+    if (/^(?:CCS|DCS)-720/.test(name)) return 'slate';
+    if (platform==='eos') return 'slate';
+    if (['junos','aoscx','aoss'].includes(platform)) return 'graphite';
+    if (/^unifi/.test(platform||'')) return 'white';
+    return 'black';
+  }
+
+  // Shared cages: a Catalyst uplink module lists Gi1/1/1, Te1/1/1 and more for
+  // the same socket. Show the interface in use, or the fastest family.
+  const familyRank = ['hu','fo','tw','te','gi','fa'];
+  const toneRank = {live:0,slow:0,fault:1,warn:1,blocked:1,down:2,unknown:3,disabled:4};
+  const shared = platform => platform==='iosxe' || platform==='ios';
+  function cages(items) {
+    const fam = a => String(a.family||'').toLowerCase().replace(/^twe.*/,'tw').slice(0,2);
+    const active = new Set(items.filter(a=>['live','slow'].includes(state(a.p))).map(fam));
+    const order = a => familyRank.includes(fam(a)) ? familyRank.indexOf(fam(a)) : familyRank.length;
+    const rank = a => [toneRank[state(a.p)] ?? 3, active.has(fam(a)) ? 0 : 1, order(a)];
+    const best = new Map();
+    for (const a of items) {
+      const held = best.get(a.number);
+      if (!held) {best.set(a.number,a); continue}
+      const x = rank(a), y = rank(held);
+      const i = x.findIndex((v,k)=>v!==y[k]);
+      if (i>=0 && x[i]<y[i]) best.set(a.number,a);
+    }
+    return [...best.values()].sort((a,b)=>a.number-b.number);
+  }
+  // Media of a module socket named only by its family (Gi1/1/1 is an SFP cage).
+  function moduleMedia(a) {
+    const f = String(a.family||'').toLowerCase();
+    if (/^(?:hu|hundred)/.test(f)) return 'QSFP28';
+    if (/^(?:fo|forty)/.test(f)) return 'QSFP+';
+    if (/^twe|^twentyfive/.test(f)) return 'SFP28';
+    if (/^(?:te|ten)/.test(f)) return 'SFP+';
+    if (/^(?:gi|gigabit)/.test(f)) return 'SFP';
+    return familyMedia(f);
+  }
   function layout(d) {
     const ports = d.latest?.ports || [];
     const model = d.latest?.model, platform = d.platform;
@@ -359,49 +554,194 @@ const switchFace = (() => {
       mod.families.get(fam).push(a);
     }
     const map = hardware(model);
+    const look = {skin:skin(model,platform),vendor:vendors[platform]||'',model:modelData(model)?.name || cleanModel(model) || ''};
     const ordered = [...units.values()].sort((a,b)=>collator.compare(a.unit,b.unit));
     return ordered.map(u=>{
-      const banks = [];
-      const modules = [...u.modules.values()].sort((a,b)=>Number(b.primary)-Number(a.primary) || collator.compare(a.module,b.module));
-      for (const mod of modules) {
-        // Merge families whose numbers do not collide; the largest group leads.
-        const groups = [];
-        for (const list of [...mod.families.values()].sort((a,b)=>b.length-a.length)) {
-          const numbers = new Set(list.map(a=>a.number));
-          const fit = groups.find(g=>!list.some(a=>g.numbers.has(a.number)) && !g.items.some(a=>numbers.has(a.number)));
-          if (fit) {fit.items.push(...list); list.forEach(a=>fit.numbers.add(a.number))}
-          else groups.push({items:[...list],numbers});
-        }
-        groups.forEach((g,gi)=>{
-          const items = g.items.sort((a,b)=>a.number-b.number);
-          const first = mod.primary && gi===0, lead = first && !u.foreign;
-          const caption = first ? '' : gi>0 ? items[0].familyLabel : moduleName(mod.module,platform);
-          const end = map ? map.at(-1)[1] : null;
-          const inMap = a => map.find(([first,last])=>a.number>=first && a.number<=last);
-          // Fill unreported sockets only when the reported ports reach the end of the
-          // first built-in bank (a smaller stack member keeps its own count) and
-          // nothing lands in a gap of the map.
-          const fits = lead && map && items.some(a=>a.number>=map[0][1]) &&
-            items.every(a=>inMap(a) || a.number>end);
-          if (fits) {
-            const byNumber = new Map(items.map(a=>[a.number,a]));
-            for (const [first,last,media] of map) banks.push({media,caption,slots:Array.from({length:last-first+1},(_,i)=>
-              byNumber.get(first+i) || {number:first+i,brokenOut:u.breakout.some(b=>b.number===first+i)})});
-            // Cages after a data-centre port map are uplinks the map does not list.
-            const optic = kindOf(map.at(-1)[2])!=='rj45';
-            for (const bank of reportedBanks(items.filter(a=>a.number>end),()=>optic?'QSFP':'')) banks.push({...bank,caption});
-          } else {
-            for (const bank of reportedBanks(items,a=>lead && map ? inMap(a)?.[2] : '')) banks.push({...bank,caption});
-          }
-        });
-      }
-      if (u.breakout.length) {
-        const slots = u.breakout.sort((a,b)=>a.number-b.number || Number(a.lane)-Number(b.lane))
-          .map(a=>({...a,label:a.number+'/'+a.lane}));
-        banks.push({media:'Breakout',caption:'',slots,breakout:true});
-      }
-      return {unit:u.unit,title:units.size>1 || u.title.startsWith('Slot') || u.title.startsWith('FEX') ? u.title : '',banks};
+      const title = units.size>1 || u.title.startsWith('Slot') || u.title.startsWith('FEX') ? u.title : '';
+      const panel = !u.foreign && profiled(u,model,platform);
+      if (panel) return {unit:u.unit,title,...look,...panel};
+      const banks = generic(u,map,platform);
+      return {unit:u.unit,title,...look,banks,items:chunked(banks),rear:[]};
     }).filter(u=>u.banks.length);
+  }
+
+  // Reported ports in number order, with the model's port map where it fits.
+  function generic(u,map,platform) {
+    const banks = [];
+    const modules = [...u.modules.values()].sort((a,b)=>Number(b.primary)-Number(a.primary) || collator.compare(a.module,b.module));
+    for (const mod of modules) {
+      if (!mod.primary && shared(platform)) {
+        const items = cages([...mod.families.values()].flat());
+        for (const bank of reportedBanks(items,a=>reportedMedia(a.p) || moduleMedia(a))) banks.push({...bank,caption:moduleName(mod.module,platform)});
+        continue;
+      }
+      // Merge families whose numbers do not collide; the largest group leads.
+      const groups = [];
+      for (const list of [...mod.families.values()].sort((a,b)=>b.length-a.length)) {
+        const numbers = new Set(list.map(a=>a.number));
+        const fit = groups.find(g=>!list.some(a=>g.numbers.has(a.number)) && !g.items.some(a=>numbers.has(a.number)));
+        if (fit) {fit.items.push(...list); list.forEach(a=>fit.numbers.add(a.number))}
+        else groups.push({items:[...list],numbers});
+      }
+      groups.forEach((g,gi)=>{
+        const items = g.items.sort((a,b)=>a.number-b.number);
+        const first = mod.primary && gi===0, lead = first && !u.foreign;
+        const caption = first ? '' : gi>0 ? items[0].familyLabel : moduleName(mod.module,platform);
+        const end = map ? map.at(-1)[1] : null;
+        const inMap = a => map.find(([first,last])=>a.number>=first && a.number<=last);
+        // Fill unreported sockets only when the reported ports reach the end of the
+        // first built-in bank (a smaller stack member keeps its own count) and
+        // nothing lands in a gap of the map.
+        const fits = lead && map && items.some(a=>a.number>=map[0][1]) &&
+          items.every(a=>inMap(a) || a.number>end);
+        if (fits) {
+          const byNumber = new Map(items.map(a=>[a.number,a]));
+          for (const [first,last,media] of map) banks.push({media,caption,slots:Array.from({length:last-first+1},(_,i)=>
+            byNumber.get(first+i) || {number:first+i,brokenOut:u.breakout.some(b=>b.number===first+i)})});
+          // Cages after a data-centre port map are uplinks the map does not list.
+          const optic = kindOf(map.at(-1)[2])!=='rj45';
+          for (const bank of reportedBanks(items.filter(a=>a.number>end),()=>optic?'QSFP':'')) banks.push({...bank,caption});
+        } else {
+          for (const bank of reportedBanks(items,a=>lead && map ? inMap(a)?.[2] : '')) banks.push({...bank,caption});
+        }
+      });
+    }
+    if (u.breakout.length) banks.push(breakoutBank(u.breakout));
+    return banks;
+  }
+  function breakoutBank(list) {
+    const slots = list.sort((a,b)=>a.number-b.number || Number(a.lane)-Number(b.lane)).map(a=>({...a,label:a.number+'/'+a.lane}));
+    return {media:'Breakout',caption:'',slots,breakout:true};
+  }
+  // Without a known panel: blocks of up to 12 pairs, a divider where media or module change.
+  function chunked(banks) {
+    const items = [];
+    banks.forEach((bank,i)=>{
+      const kind = bank.breakout ? 'sfp' : kindOf(bank.media);
+      const previous = banks[i-1];
+      if (previous && (kindOf(previous.media)!==kind || previous.caption!==bank.caption || bank.breakout)) items.push({type:'divider'});
+      for (let n=0;n<bank.slots.length;n+=12)
+        items.push({type:'bank',rows:2,name:(bank.caption?bank.caption+' ':'')+(bank.media||'Ports'),
+          slots:bank.slots.slice(n,n+12).map(s=>({...s,kind:bank.breakout?'sfp':kindOf(slotMedia(s,bank.media))}))});
+    });
+    return items;
+  }
+  const slotMedia = (s,fallback) => (s.p && reportedMedia(s.p)) || s.media || fallback || '';
+
+  // Places the unit's ports on the model's real panel. Returns null when the
+  // model has no panel or the unit does not look like that model (a smaller
+  // stack member), so the generic face is drawn instead.
+  function profiled(u,model,platform) {
+    const dsl = panelFor(model);
+    if (!dsl) return null;
+    const data = sockets(model), map = hardware(model);
+    const main = new Map(), modules = new Map();
+    for (const mod of u.modules.values()) {
+      const list = [...mod.families.values()].flat();
+      if (mod.primary) {
+        for (const a of list) {
+          if (main.has(a.number)) return null;
+          main.set(a.number,a);
+        }
+      } else modules.set(mod.module,list);
+    }
+    if (!main.size) return null;
+    const firstEnd = map ? map[0][1] : null;
+    if (firstEnd!=null && Math.max(...main.keys())<firstEnd) return null;
+    const known = (module) => {
+      const out = new Set();
+      if (data) for (const key of data.keys()) {
+        const [m,n] = key.split('|');
+        if (m===(module??'P')) out.add(+n);
+      }
+      if (module==null && !data && map) for (const [first,last] of map) for (let n=first;n<=last;n++) out.add(n);
+      return out;
+    };
+    const mainKnown = known(null);
+    const lastMain = Math.max(...mainKnown, ...main.keys());
+    const used = new Set();
+    const items = [], rear = [], placed = [];
+    let target = items;
+    const mediaFor = (module,number,item) => (item && reportedMedia(item.p)) ||
+      data?.get((module??'P')+'|'+number) ||
+      (module==null ? map?.find(([a,b])=>number>=a && number<=b)?.[2] : null) ||
+      (item ? (module!=null && shared(platform) ? moduleMedia(item) : familyMedia(item.family)) : '');
+    function bank(module,numbers,rows,name) {
+      let slots;
+      if (module==null) slots = numbers.map(n=>main.get(n) || {number:n,brokenOut:u.breakout.some(b=>b.number===n)});
+      else {
+        const list = modules.get(module) || [];
+        list.forEach(a=>used.add(a));
+        const chosen = shared(platform) ? cages(list) : list.sort((a,b)=>a.number-b.number);
+        const byNumber = new Map(chosen.map(a=>[a.number,a]));
+        slots = numbers.map(n=>byNumber.get(n) || {number:n});
+      }
+      slots = slots.map(s=>{
+        if (s.p) used.add(s);
+        const media = mediaFor(module,s.number,s.p?s:null);
+        const slot = {...s,media,kind:kindOf(media||'RJ45'),caption:module==null?'':moduleName(module,platform)};
+        placed.push(slot);
+        return slot;
+      });
+      if (slots.length) target.push({type:'bank',rows:slots.length===1?1:rows,name,slots});
+    }
+    for (const token of dsl.split(/\s+/)) {
+      if (token==='rear') {target = rear; continue}
+      if (token==='|') {target.push({type:'divider'}); continue}
+      if (token==='[' || token===']') {target.push({type:token==='['?'open':'close'}); continue}
+      if (/^~\d+$/.test(token)) {target.push({type:'gap',cols:+token.slice(1)}); continue}
+      if (['id','mgmt','con','mc','usb'].includes(token)) {target.push({type:'deco',what:token}); continue}
+      if (token==='nm') {
+        const numbers = [...new Set([...known('1'),...cages(modules.get('1')||[]).map(a=>a.number)])].sort((a,b)=>a-b);
+        target.push({type:'open',label:'Network module'});
+        bank('1',numbers,numbers.length>4?2:1,'Network module');
+        if (!numbers.length) target.push({type:'gap',cols:4});
+        target.push({type:'close'});
+        continue;
+      }
+      const m = /^(?:(\w+)@)?(\d+|\*)(?:-(\d+|\*))?(?::([123]))?$/.exec(token);
+      if (!m) continue;
+      const module = m[1] ?? null, rows = Number(m[4]||2);
+      let numbers;
+      if (m[2]==='*') {
+        const reported = module==null ? [...main.keys()] :
+          (shared(platform) ? cages(modules.get(module)||[]) : modules.get(module)||[]).map(a=>a.number);
+        numbers = [...new Set([...known(module),...reported])].sort((a,b)=>a-b);
+      } else {
+        const first = +m[2], last = m[3]==='*' ? lastMain : m[3]!=null ? +m[3] : first;
+        numbers = Array.from({length:Math.max(0,last-first+1)},(_,i)=>first+i);
+      }
+      bank(module,numbers,rows,module==null?'Ports':moduleName(module,platform));
+    }
+    // Reported ports the panel does not show (another module, breakouts) follow as reported.
+    const rest = new Map();
+    for (const a of main.values()) if (!used.has(a)) rest.set('',[...(rest.get('')||[]),a]);
+    for (const [module,list] of modules) {
+      const left = list.filter(a=>!used.has(a));
+      if (left.length) rest.set(module,shared(platform) ? cages(left) : left);
+    }
+    const extra = [];
+    for (const [module,list] of rest) for (const b of reportedBanks(list.sort((a,b)=>a.number-b.number),
+      a=>mediaFor(module||null,a.number,a))) extra.push({...b,caption:module?moduleName(module,platform):''});
+    if (u.breakout.length) extra.push(breakoutBank(u.breakout));
+    if (extra.length) items.push({type:'divider'},...chunked(extra));
+    return {banks:[...summaryBanks(placed),...extra],items,rear};
+  }
+  // Placed sockets in number order, split where module or media change, for the caption.
+  const cageOrder = ['QSFP-DD','QSFP56','QSFP28','QSFP+','QSFP','SFP56','SFP28','SFP+','SFP'];
+  function summaryBanks(slots) {
+    const ordered = [...slots].sort((a,b)=>collator.compare(a.caption,b.caption) || a.number-b.number);
+    const banks = [];
+    for (const s of ordered) {
+      const media = slotMedia(s,s.media), last = banks.at(-1);
+      // Module cages are one bank: a Catalyst module lists 1G and 10G names for the same cage.
+      const same = last && last.caption===s.caption && last.slots.at(-1).number===s.number-1 && (last.media===media || s.caption);
+      if (same) {
+        last.slots.push(s);
+        if (cageOrder.indexOf(media)>=0 && (cageOrder.indexOf(last.media)<0 || cageOrder.indexOf(media)<cageOrder.indexOf(last.media))) last.media = media;
+      } else banks.push({media,caption:s.caption,slots:[s]});
+    }
+    return banks;
   }
 
   function moduleName(module,platform) {
@@ -419,40 +759,62 @@ const switchFace = (() => {
     }).join('   ·   ');
   }
 
-  function jack(slot,kind) {
+  // A socket with its number above (top row), below (bottom row) or only in
+  // the tooltip (middle row of a three-row panel).
+  function jack(slot,row) {
     const {p,index} = slot;
     const label = slot.label ?? slot.number;
+    const kind = slot.kind || 'rj45';
     const tone = state(p);
     const graphic = `<span>${escapeText(label)}</span>${socket(tone,kind)}`;
-    if (!p) return `<span class="jack absent" title="${escapeText(label)} · ${slot.brokenOut?'Broken out into lanes':'Not reported'}">${graphic}</span>`;
+    if (!p) return `<span class="jack ${row} absent" title="${escapeText(label)} · ${slot.brokenOut?'Broken out into lanes':'Not reported'}">${graphic}</span>`;
     const hint = [p.port,p.security_locked?'Port security locked':linkName(p.state),p.speed,p.vlan!=null?'VLAN '+p.vlan:null,p.description].filter(Boolean).join(' · ');
-    return `<button class="jack${p.security_locked?' security-lock':''}" data-port="${index}" aria-pressed="false"
+    return `<button class="jack ${row}${p.security_locked?' security-lock':''}" data-port="${index}" aria-pressed="false"
       aria-label="${escapeText(hint)}" title="${escapeText(hint)}">${graphic}</button>`;
+  }
+  const rowOf = (i,rows) => rows===1 ? 'top' : i%rows===0 ? 'top' : i%rows===rows-1 ? 'bottom' : 'middle';
+
+  // Management, console and USB ports are drawn for position only.
+  function deco(what,unit) {
+    const port = (text,title) => `<span class="deco-port" title="${title}">${socket('deco','rj45')}<small>${text}</small></span>`;
+    if (what==='id') return `<div class="face-id"><b>${escapeText(unit.vendor)}</b><span>${escapeText(unit.model)}</span><i class="leds"></i></div>`;
+    if (what==='mgmt') return `<div class="face-deco">${port('MGMT','Management port')}</div>`;
+    if (what==='con') return `<div class="face-deco">${port('CON','Console port')}</div>`;
+    if (what==='mc') return `<div class="face-deco stacked">${port('MGMT','Management port')}${port('CON','Console port')}</div>`;
+    if (what==='usb') return '<div class="face-deco"><i class="usb" title="USB"></i></div>';
+    return '';
+  }
+
+  function drawItems(items,unit) {
+    let html = '';
+    for (const item of items) {
+      if (item.type==='divider') html += '<i class="bank-divider" aria-hidden="true"></i>';
+      else if (item.type==='gap') html += `<i class="face-gap" style="--cols:${item.cols}" aria-hidden="true"></i>`;
+      else if (item.type==='open') html += `<div class="face-plate"${item.label?` title="${escapeText(item.label)}"`:''}>`;
+      else if (item.type==='close') html += '</div>';
+      else if (item.type==='deco') html += deco(item.what,unit);
+      else if (item.type==='bank') {
+        const wide = item.slots.some(s=>s.kind==='qsfp');
+        const optic = item.slots.every(s=>s.kind!=='rj45');
+        html += `<div class="socket-bank rows-${item.rows}${optic?' optic':''}${wide?' wide':''}" role="group" aria-label="${escapeText(item.name)}">
+          ${item.slots.map((s,i)=>jack(s,rowOf(i,item.rows))).join('')}</div>`;
+      }
+    }
+    return html;
   }
 
   function chassis(unit) {
-    const body = unit.banks.map((bank,i)=>{
-      const kind = bank.breakout ? 'sfp' : kindOf(bank.media);
-      const name = (bank.caption?bank.caption+' ':'')+(bank.media||'Ports');
-      const blocks = [];
-      for (let n=0;n<bank.slots.length;n+=12) {
-        const chunk = bank.slots.slice(n,n+12);
-        blocks.push(`<div class="socket-bank ${kind}${kind==='qsfp'?' wide':''}" role="group" aria-label="${escapeText(name)}">
-          ${chunk.map(s=>jack(s,kind)).join('')}</div>`);
-      }
-      const previous = unit.banks[i-1];
-      const divider = previous && (kindOf(previous.media)!==kind || previous.caption!==bank.caption || bank.breakout) ?
-        '<i class="bank-divider" aria-hidden="true"></i>' : '';
-      return divider+blocks.join('');
-    }).join('');
     const title = unit.title ? `<b>${escapeText(unit.title)}</b>` : '';
+    const hasId = unit.items.some(i=>i.type==='deco' && i.what==='id');
+    const front = (hasId ? [] : [{type:'deco',what:'id'}]).concat(unit.items);
+    const panel = (items,side) => `<div class="chassis skin-${unit.skin}${side?' '+side:''}">
+        <div class="rack-ear" aria-hidden="true"></div>
+        <div class="face-ports">${drawItems(items,unit)}</div>
+        <div class="rack-ear" aria-hidden="true"></div>
+      </div>`;
+    const rear = unit.rear.length ? `<div class="face-label rear-label"><span>Rear panel</span></div>${panel(unit.rear,'rear')}` : '';
     return `<div class="face-unit"><div class="face-label">${title}<span>${escapeText(summary(unit))}</span></div>
-      <div class="chassis">
-        <div class="rack-ear" aria-hidden="true"></div>
-        <div class="grille" aria-hidden="true"><img src="./stratum.png" alt=""><span>STRATUM</span></div>
-        <div class="face-ports">${body}</div>
-        <div class="rack-ear" aria-hidden="true"></div>
-      </div></div>`;
+      ${panel(front,'')}${rear}</div>`;
   }
 
   function legend(units) {
@@ -473,9 +835,10 @@ const switchFace = (() => {
     if (!at) return false;
     const map = at.primary ? hardware(model) : null;
     const bank = map?.find(([first,last])=>at.number>=first && at.number<=last);
-    const media = bank ? bank[2] : familyMedia(at.family);
+    const listed = sockets(model)?.get((at.primary?'P':at.module)+'|'+at.number);
+    const media = listed || (bank ? bank[2] : !at.primary && shared(platform||'iosxe') && /^(?:gi|te|tw|fo|hu)/i.test(at.family||'') ? moduleMedia(at) : familyMedia(at.family));
     return kindOf(media||'RJ45')!=='rj45';
   }
 
-  return {render,symbol,glyph,state,layout,optical,parse,hardware};
+  return {render,symbol,glyph,state,layout,optical,parse,hardware,modelData,panelFor};
 })();
