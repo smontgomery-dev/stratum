@@ -48,6 +48,7 @@ const appIcons = (() => {
     ['Tailscale','TS','#4b5563','vpn',['tailscale'],['tailscale.com','tailscale.io']],
     ['ZeroTier','ZT','#ffb441','vpn',['zerotier'],['zerotier.com']],
     ['NordVPN','N','#4687ff','vpn',['nordvpn'],['nordvpn.com']],
+    ['Private Internet Access','PIA','#4bb749','vpn',['private.internet.access','privateinternetaccess','pia','piavpn'],['privateinternetaccess.com','piavpn.com']],
     ['ScreenConnect','SC','#d12d2d','remote',['screenconnect','connectwise'],['screenconnect.com','connectwise.com']],
     ['TeamViewer','TV','#0e8ee9','remote',['teamviewer'],['teamviewer.com']],
     ['AnyDesk','AD','#ef443b','remote',['anydesk'],['anydesk.com']],
@@ -72,7 +73,7 @@ const appIcons = (() => {
     ['Signal','S','#3a76f0','chat',['signal'],['signal.org']],
     ['Discord','D','#5865f2','chat',['discord'],['discord.com','discordapp.com','discord.gg','discord.media','discordapp.net']],
     ['Slack','S','#4a154b','chat',['slack'],['slack.com','slack-edge.com','slackb.com']],
-    ['Microsoft Teams','T','#6264a7','chat',['teams'],['teams.microsoft.com','teams.live.com']],
+    ['Microsoft Teams','T','#6264a7','chat',['teams','microsoft.teams','ms.teams'],['teams.microsoft.com','teams.live.com']],
     ['Zoom','Z','#2d8cff','voice',['zoom'],['zoom.us','zoom.com']],
     ['Webex','W','#00bceb','voice',['webex'],['webex.com']],
     ['Skype','S','#00aff0','voice',['skype'],['skype.com']],
@@ -82,13 +83,14 @@ const appIcons = (() => {
     ['Pinterest','P','#bd081c','social',['pinterest'],['pinterest.com','pinimg.com']],
     ['Snapchat','SC','#f5d90a','social',['snapchat'],['snapchat.com','sc-cdn.net']],
     ['Gmail','M','#ea4335','mail',['gmail'],['mail.google.com','gmail.com']],
-    ['Outlook','O','#0078d4','mail',['outlook','exchange'],['outlook.com','outlook.office.com','outlook.office365.com','hotmail.com']],
-    ['Microsoft 365','365','#d83b01','cloud',['office','microsoft.365','sharepoint'],['office.com','office365.com','office.net','sharepoint.com','microsoftonline.com']],
-    ['OneDrive','OD','#0078d4','storage',['onedrive'],['onedrive.com','1drv.com','onedrive.live.com']],
-    ['Windows Update','WU','#0078d4','update',['windows.update','microsoft.update','wsus'],['windowsupdate.com','update.microsoft.com','delivery.mp.microsoft.com']],
-    ['Azure','Az','#0089d6','cloud',['azure'],['azure.com','azureedge.net','windows.net','azure.net','cloudapp.net']],
+    ['Outlook','O','#0078d4','mail',['outlook','exchange','microsoft.outlook','ms.outlook','microsoft.exchange'],['outlook.com','outlook.office.com','outlook.office365.com','hotmail.com']],
+    ['Microsoft 365','365','#d83b01','cloud',['office','office365','microsoft.office','microsoft.office.365','ms.office','ms.office.365','microsoft.sharepoint','microsoft.portal','office.365','o365','m365','microsoft.365','microsoft365','sharepoint'],['office.com','office365.com','office.net','sharepoint.com','microsoftonline.com']],
+    ['OneDrive','OD','#0078d4','storage',['onedrive','microsoft.onedrive','ms.onedrive'],['onedrive.com','1drv.com','onedrive.live.com']],
+    ['Windows Update','WU','#0078d4','update',['windows.update','microsoft.update','microsoft.windows.update','ms.windows.update','ms.update','wsus'],['windowsupdate.com','update.microsoft.com','delivery.mp.microsoft.com']],
+    ['Azure','Az','#0089d6','cloud',['azure','microsoft.azure','ms.azure'],['azure.com','azureedge.net','windows.net','azure.net','cloudapp.net']],
     ['Microsoft','MS','#0078d4','cloud',['microsoft','msn','bing'],['microsoft.com','msn.com','bing.com','live.com','msftconnecttest.com','msedge.net']],
     ['Google Drive','GD','#1fa463','storage',['google.drive','google.docs'],['drive.google.com','docs.google.com']],
+    ['Google Search','G','#4285f4','web',['google.search','google.web.search'],['www.google.com']],
     ['Google','G','#4285f4','web',['google'],['google.com','googleapis.com','gstatic.com','googleusercontent.com','1e100.net','gvt1.com','gvt2.com','doubleclick.net','google-analytics.com']],
     ['iCloud','iC','#3693f3','cloud',['icloud'],['icloud.com','icloud-content.com']],
     ['Apple','A','#8e8e93','cloud',['apple','ios','app.store'],['apple.com','mzstatic.com','cdn-apple.com','aaplimg.com','apple-dns.net']],
@@ -110,6 +112,8 @@ const appIcons = (() => {
     ['Epic Games','E','#4b5563','game',['epic.games','fortnite'],['epicgames.com','epicgames.dev','unrealengine.com']],
     ['Roblox','R','#335fff','game',['roblox'],['roblox.com','rbxcdn.com']],
     ['Battle.net','B','#148eff','game',['battle.net','blizzard'],['battle.net','blizzard.com']],
+    // CDK Global (dealer management). No open logo set carries it, so it keeps initials.
+    ['CDK Global','CDK','#00a94f','cloud',['cdk','cdk.global','cdkglobal','fortellis'],['cdk.com','cdkglobal.com','fortellis.io','dmotorworks.com']],
     ['Salesforce','SF','#00a1e0','cloud',['salesforce'],['salesforce.com','force.com']],
     ['Adobe','A','#fa0f00','cloud',['adobe'],['adobe.com','adobe.io','adobelogin.com']],
     ['Atlassian','A','#0052cc','cloud',['atlassian','jira','confluence'],['atlassian.com','atlassian.net']],
@@ -152,6 +156,10 @@ const appIcons = (() => {
     3389:'remote',3478:'voice',4500:'vpn',5060:'voice',5061:'voice',5222:'chat',5228:'Google',5432:'storage',5900:'remote',6881:'BitTorrent',
     7844:'Cloudflare',8080:'web',8443:'secure',8883:'device',27015:'Steam',32400:'Plex',41641:'Tailscale',51820:'WireGuard'};
   const logos = typeof appLogos === 'undefined' ? {} : appLogos;
+  // Full-colour logos (complete SVG documents), preferred over the single-colour ones.
+  const colourLogos = typeof appColourLogos === 'undefined' ? {} : appColourLogos;
+  const images = {};
+  const image = name => images[name] ||= 'data:image/svg+xml,' + encodeURIComponent(colourLogos[name]);
   if (typeof appLogoProducts !== 'undefined') for (const [name, words, hosts] of appLogoProducts)
     if (!products.some(p => p[0] === name)) products.push([name, name.slice(0,2), logos[name]?.[0] || '#64748b', 'app', words, hosts]);
   const byName = Object.fromEntries(products.map(p => [p[0], p]));
@@ -162,6 +170,8 @@ const appIcons = (() => {
     return .2126*r + .7152*g + .0722*b > .45 ? '#111' : '#fff';
   };
   const tile = p => {
+    // Shown as an image, so the drawing can never run script or share gradient ids with another logo.
+    if (colourLogos[p[0]]) return `<span class="app-icon brand colour" title="${e(p[0])}"><img src="${image(p[0])}" alt=""></span>`;
     const logo = logos[p[0]], colour = logo?.[0] || p[2];
     return `<span class="app-icon brand" style="background:${colour};color:${ink(colour)}" title="${e(p[0])}">${logo ?
       `<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="${logo[1]}"/></svg>` : e(p[1])}</span>`;
@@ -197,6 +207,8 @@ const appIcons = (() => {
     host: name => draw(lookupHost(name)),
     device: () => picture('device'),
     // The product or category a name resolves to, for tests and tooltips.
-    resolve: lookup, resolveHost: lookupHost, count: products.length
+    resolve: lookup, resolveHost: lookupHost, count: products.length,
+    // Which picture a product gets: 'colour', 'logo' (single colour) or 'initials'.
+    kind: name => colourLogos[name] ? 'colour' : logos[name] ? 'logo' : byName[name] ? 'initials' : null
   };
 })();

@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.59 · 2026-12-19 · `067a213da074`
+
+### Features and improvements
+
+- Microsoft 365, Teams, Outlook, OneDrive, Azure, Gmail, Google Search, Netflix, YouTube, Private Internet Access and about 40 other applications now show their full-colour logo in Internet traffic and firewall views. CDK Global is recognised by its hosts and app names.
+- New Administration → Connector traffic page: ranks every site and connector by data sent, log lines, SNMP traps, firewall logs and device results over the last hour to 7 days, names the loudest site and what makes it loud, and charts it per 10 minutes.
+
 ## 2026.12.19.58 · 2026-12-19 · `1bbeb780734e`
 
 ### Features and improvements

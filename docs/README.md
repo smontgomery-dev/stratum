@@ -30,6 +30,8 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Monitoring
 - [monitoring.md](monitoring.md) — issues and top talkers.
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
+- [connector-traffic.md](connector-traffic.md) — which site and connector send the hub the most.
+- [application-logos.md](application-logos.md) — the bundled application logo set, its sources and licences.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).
 - [local-ai.md](local-ai.md) — one shared private AI server (Ollama, OpenAI-compatible, Open WebUI) with per-site opt-in, incident and capacity briefs.
