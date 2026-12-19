@@ -107,6 +107,7 @@ CATALOG: dict[str, Event] = {
     "poll.recovered": Event(1401, "poll", I, "Device poll recovered"),
     "poll.worker.failed": Event(1402, "poll", E, "Polling worker error"),
     "check.failed": Event(1403, "poll", W, "Connection test worker error"),
+    "poll.restarted": Event(1404, "poll", W, "Device restarted"),
     "alert.delivered": Event(1500, "alert", I, "Alert delivered"),
     "alert.failed": Event(1501, "alert", W, "Alert delivery failed"),
     "alert.evaluation.failed": Event(1502, "alert", E, "Alert evaluation failed"),

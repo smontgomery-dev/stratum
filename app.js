@@ -83,6 +83,14 @@ const escapeText = value => String(value ?? '—').replaceAll('&','&amp;').repla
   .replaceAll('"','&quot;').replaceAll("'",'&#39;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
+// Uptime as the device reported it at the last poll, with the restart moment.
+function uptimeText(v){
+  const s=v?.uptime_seconds;
+  if (!Number.isInteger(s) || s<0 || !v.stamp) return '—';
+  const d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60);
+  const span=d ? `${d} day${d===1?'':'s'} ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+  return span+' · restarted '+date(v.stamp-s);
+}
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
@@ -1371,7 +1379,7 @@ async function inspect(id,requested) {
     const list = v.ports;
     const facts = {'Status':labels[status(d)],'Platform':platforms[d.platform],'Release':v.release,
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
-      'Serial':v.serial,'Hostname':v.hostname,'Last poll':date(v.stamp)};
+      'Serial':v.serial,'Hostname':v.hostname,'Uptime':uptimeText(v),'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';

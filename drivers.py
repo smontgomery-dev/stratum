@@ -9,6 +9,8 @@ import logging
 import os
 import re
 import ssl
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import ClassVar, Protocol
 from urllib.parse import unquote
@@ -218,6 +220,72 @@ class HttpsMonitor:
         )
 
 
+# Twenty years. Anything longer is a counter or clock problem, not an uptime.
+UPTIME_MAX = 20 * 365 * 86400
+
+
+def uptime_seconds(value):
+    """Whole seconds since the device last started, or None when not plausible."""
+    if isinstance(value, bool):
+        return None
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return seconds if 0 <= seconds <= UPTIME_MAX else None
+
+
+def uptime_since(booted, current=None):
+    """Uptime from a boot moment in Unix seconds, against the device or poller clock."""
+    try:
+        booted = float(booted)
+        current = time.time() if current is None else float(current)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return uptime_seconds(current - booted) if booted > 0 else None
+
+
+def yang_moment(value):
+    """A YANG date-and-time string as Unix seconds."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value.strip()).timestamp()
+    except ValueError:
+        return None
+
+
+UPTIME_TEXT = re.compile(
+    r"(\d+)\s+(year|week|day|hour|minute|second)s?\b", re.IGNORECASE
+)
+UPTIME_UNITS = {
+    "year": 365 * 86400,
+    "week": 7 * 86400,
+    "day": 86400,
+    "hour": 3600,
+    "minute": 60,
+    "second": 1,
+}
+
+
+def uptime_text(value):
+    """'1 year, 2 weeks, 3 days, 4 hours, 5 minutes' as seconds."""
+    parts = UPTIME_TEXT.findall(value or "")
+    if not parts:
+        return None
+    return uptime_seconds(sum(int(n) * UPTIME_UNITS[unit.lower()] for n, unit in parts))
+
+
+def nxos_uptime(v):
+    """NX-API show version: kern_uptm_days/hrs/mins/secs (kernel uptime)."""
+    keys = ("kern_uptm_days", "kern_uptm_hrs", "kern_uptm_mins", "kern_uptm_secs")
+    values = [uptime_seconds(v.get(k)) for k in keys]
+    if any(x is None for x in values):
+        return None
+    days, hours, minutes, seconds = values
+    return uptime_seconds(days * 86400 + hours * 3600 + minutes * 60 + seconds)
+
+
 def nxos_release(value):
     if not isinstance(value, str):
         return None
@@ -251,6 +319,7 @@ class Nexus(HttpsMonitor):
             ),
             "serial": v.get("proc_board_id"),
             "hostname": v.get("host_name"),
+            "uptime_seconds": nxos_uptime(v),
         }
 
     async def collect(self, address: str, username: str, password: str) -> dict:
@@ -327,6 +396,7 @@ class StructuredMonitor(HttpsMonitor):
                 "release": None,
                 "serial": None,
                 "hostname": None,
+                "uptime_seconds": None,
                 "ports": None,
                 "status": "online",
             }
@@ -378,6 +448,8 @@ class Arista(StructuredMonitor):
             "release": v.get("version"),
             # vEOS and cEOS report an empty serial number.
             "serial": v.get("serialNumber") or None,
+            # Seconds since boot (float), EOS show version.
+            "uptime_seconds": uptime_seconds(v.get("uptime")),
         }
 
     async def interfaces(self, client):
@@ -431,11 +503,22 @@ async def ios_xe_identity(client):
     ]
     # Multiple chassis may indicate a stack. Don't attribute a member serial to the stack.
     unit = chassis[0] if len(chassis) == 1 else {}
+    # boot-time and current-time both come from the device clock, so the
+    # difference is right even when the device and poller clocks disagree.
+    system = await optional(
+        client,
+        hardware + "device-hardware-data/device-hardware/device-system-data",
+        hardware + "device-system-data",
+    )
+    system = system if isinstance(system, dict) else {}
+    booted = yang_moment(system.get("boot-time"))
+    current = yang_moment(system.get("current-time"))
     return {
         "hostname": name,
         "release": release,
         "model": unit.get("part-number"),
         "serial": unit.get("serial-number"),
+        "uptime_seconds": uptime_since(booted, current) if booted and current else None,
     }
 
 
@@ -1123,7 +1206,9 @@ class Catalyst9800(HttpsMonitor):
         deadline = asyncio.get_running_loop().time() + 23
         async with self.client(address, username, password) as client:
             identity = await ios_xe_identity(client)
+            uptime = identity.pop("uptime_seconds", None)
             result = {k: wireless_text(v) for k, v in identity.items()}
+            result["uptime_seconds"] = uptime
             joined = wireless_count(
                 await optional(
                     client,
@@ -1164,7 +1249,7 @@ class Catalyst9800(HttpsMonitor):
         if clients is None and (associated is not None or points == []):
             clients = associated or 0
 
-        has_identity = any(result.values())
+        has_identity = any(v for k, v in result.items() if k != "uptime_seconds")
         if not has_identity and joined is None and clients is None and not points:
             raise ValueError("No supported controller responses")
         missing = []
@@ -1217,11 +1302,16 @@ class Sonic(StructuredMonitor):
             and str(row["state"].get("type")).split(":")[-1] == "CHASSIS"
         ]
         unit = chassis[0] if len(chassis) == 1 else {}
+        # OpenConfig boot-time is nanoseconds since the epoch (timeticks64).
+        booted = await optional(
+            client, system + "system/state/boot-time", system + "boot-time"
+        )
         return {
             "hostname": name,
             "model": unit.get("model-name") or unit.get("part-no"),
             "serial": unit.get("serial-no"),
             "release": version or unit.get("software-version"),
+            "uptime_seconds": uptime_since(openconfig_seconds(booted)),
         }
 
     async def interfaces(self, client):
@@ -1244,6 +1334,43 @@ class Sonic(StructuredMonitor):
                 )
             )
         return ports
+
+
+def openconfig_seconds(value):
+    """timeticks64 boot-time in Unix seconds. Older models sent seconds, not nanoseconds."""
+    if isinstance(value, bool):
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    # Unix seconds stay below 1e11 until the year 5138; scale ns, us or ms down.
+    while seconds > 1e11:
+        seconds /= 1e3
+    return seconds
+
+
+def junos_uptime(reply):
+    """get-system-uptime-information: system-booted-time/time-length junos:seconds.
+
+    Dual routing engines and Virtual Chassis answer per member. Report one value
+    only when there is one member, as for model and serial.
+    """
+    try:
+        if "system-uptime-information" in reply:
+            members = reply["system-uptime-information"]
+        else:
+            items = reply["multi-routing-engine-results"][0][
+                "multi-routing-engine-item"
+            ]
+            members = [i["system-uptime-information"][0] for i in items]
+        if len(members) != 1:
+            return None
+        booted = members[0]["system-booted-time"][0]
+        length = booted["time-length"][0]
+        return uptime_seconds((length.get("attributes") or {}).get("junos:seconds"))
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None
 
 
 def junos_value(node, key):
@@ -1314,7 +1441,17 @@ class Junos(StructuredMonitor):
             if len(models) == 1 and len(members) == 1
             else None,
             "serial": None,
+            "uptime_seconds": None,
         }
+        try:
+            result["uptime_seconds"] = junos_uptime(
+                await self._rpc(client, "get-system-uptime-information")
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 429):
+                raise
+        except (ValueError, TypeError):
+            pass
         try:
             inventory = await self._rpc(client, "get-chassis-inventory")
             chassis = inventory["chassis-inventory"][0]["chassis"]
@@ -1407,6 +1544,8 @@ class DellOS10(StructuredMonitor):
             "model": os10_text(software.get("sw-platform")),
             # The service tag is not part of this response. Leave it unavailable.
             "serial": None,
+            # No documented OS10 REST uptime leaf has been verified yet.
+            "uptime_seconds": None,
         }
 
     async def interfaces(self, client):
@@ -1641,7 +1780,9 @@ class ArubaCX(ArubaSession):
 
     async def identity(self, client):
         system = await self._get(
-            client, "/system", attributes="hostname,platform_name,software_version"
+            client,
+            "/system",
+            attributes="hostname,platform_name,software_version,boot_time",
         )
         if not isinstance(system, dict):
             raise TypeError("System unavailable")
@@ -1656,6 +1797,8 @@ class ArubaCX(ArubaSession):
             "model": aruba_text(info.get("product_name"))
             or aruba_text(system.get("platform_name")),
             "serial": aruba_text(info.get("serial_number")),
+            # boot_time is Unix seconds on the switch clock.
+            "uptime_seconds": uptime_since(system.get("boot_time")),
         }
 
     @staticmethod
@@ -1828,6 +1971,9 @@ class ArubaOS(ArubaSession):
             "release": aruba_text(status.get("firmware_version")),
             "model": aruba_text(status.get("product_model")),
             "serial": aruba_text(status.get("serial_number")),
+            # REST v7 /system/status has no uptime. "show uptime" needs a manager
+            # account through /cli, so it stays unavailable.
+            "uptime_seconds": None,
         }
 
     async def interfaces(self, client):
@@ -1969,6 +2115,12 @@ class ClassicCatalyst:
                     break
         if not any(result.values()):
             raise ValueError("Unrecognized IOS version output")
+        # "<hostname> uptime is 1 year, 2 weeks, 3 days, 4 hours, 5 minutes".
+        # A stack prints this once for the system, then per-member lines.
+        lines = set(re.findall(r"^\S+ uptime is (.+)$", output, re.MULTILINE))
+        result["uptime_seconds"] = (
+            uptime_text(next(iter(lines))) if len(lines) == 1 else None
+        )
         return result
 
     @staticmethod
