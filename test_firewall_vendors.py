@@ -402,3 +402,46 @@ def test_polled_tunnels_reach_the_vpn_page(client, monkeypatch):
     assert (
         client.get("/vpn/tunnels", params={"site": "elsewhere"}).json()["tunnels"] == []
     )
+
+
+def test_fortigate_uptime_is_counted_from_polls(client, monkeypatch):
+    """FORTINET-FORTIGATE-MIB has no tunnel uptime: Stratum counts it from its polls."""
+    import db
+    import vpn_tunnels
+
+    site_with_firewall(client)
+    body = {
+        "name": "edge-fgt",
+        "address": "192.0.2.91",
+        "site": SITE,
+        "platform": "fortigate",
+        "username": "stratum",
+        "password": "authentication-pw\nprivacy-password",
+    }
+    uid = client.post("/devices", json=body).json()["id"]
+    device = {"id": uid, "tenant": "default", "site": SITE}
+    clean, _ = read(fortigate(), "fortigate")
+    with db.engine.connect() as c:
+        tenant = db.run(c, "SELECT tenant FROM devices WHERE id=:i", i=uid).scalar()
+    device["tenant"] = tenant
+    start = 1_800_000_000
+    with db.engine.begin() as c:
+        vpn_tunnels.sync(c, device, clean["_vpn"], start)
+        # to-dc comes up at the next poll; to-branch was up from the first one.
+        up = [dict(t, status="up") for t in clean["_vpn"]]
+        vpn_tunnels.sync(c, device, up, start + 120)
+    monkeypatch.setattr(vpn_tunnels, "now", lambda: start + 3720)
+    tunnels = {t["name"]: t for t in client.get("/vpn/tunnels").json()["tunnels"]}
+    branch, dc = tunnels["to-branch"], tunnels["to-dc"]
+    assert (branch["uptime"], branch["uptime_at_least"]) == (3720, True)
+    assert (dc["uptime"], dc["uptime_at_least"], dc["uptime_observed"]) == (
+        3600,
+        False,
+        True,
+    )
+    # ASA reports its own uptime: that value stands.
+    with db.engine.connect() as c:
+        stored = db.run(
+            c, "SELECT uptime FROM firewall_tunnels WHERE name='to-dc'"
+        ).scalar()
+    assert stored == 0

@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.64",
+    "date": "2026-12-19",
+    "id": "17fb16c1ce5d",
+    "features": [],
+    "fixes": [
+      "VPN tunnels from a FortiGate or Palo Alto firewall show how long they have been up, counted from the poll that saw them come up. A tunnel that was already up when Stratum first polled it shows \"up at least\"."
+    ]
+  },
+  {
     "version": "2026.12.19.63",
     "date": "2026-12-19",
     "id": "88e2c9014e83",

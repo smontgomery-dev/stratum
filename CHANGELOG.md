@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.64 · 2026-12-19 · `17fb16c1ce5d`
+
+### Bug fixes
+
+- VPN tunnels from a FortiGate or Palo Alto firewall show how long they have been up, counted from the poll that saw them come up. A tunnel that was already up when Stratum first polled it shows "up at least".
+
 ## 2026.12.19.63 · 2026-12-19 · `88e2c9014e83`
 
 ### Features and improvements
