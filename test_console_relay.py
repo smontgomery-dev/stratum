@@ -254,8 +254,11 @@ async def shell(process):
 
 def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
     monkeypatch.setattr(connector, "permitted", lambda address, networks=None: True)
+    # Kept outside the scenario: each run points the same real function at its own
+    # server (wrapping the previous run's wrapper would dial a closed port).
+    real = connector.drivers.ssh_connect
 
-    async def scenario(pin):
+    async def scenario(pin, password="console-only"):
         server = await asyncssh.listen(
             "127.0.0.1",
             0,
@@ -272,7 +275,6 @@ def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
             yield Link(to_site, from_site)
 
         monkeypatch.setattr(connector, "outbound", outbound)
-        real = connector.drivers.ssh_connect
         monkeypatch.setattr(
             connector.drivers,
             "ssh_connect",
@@ -283,7 +285,7 @@ def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
             "kind": "session",
             "address": "127.0.0.1",
             "username": "netops",
-            "password": "console-only",
+            "password": password,
             "host_key": pin,
             "token": "t" * 43,
         }
@@ -295,7 +297,7 @@ def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
                 await asyncio.wait_for(from_site.get(), 5) == "console:r1:" + "t" * 43
             )
             first = json.loads(await asyncio.wait_for(from_site.get(), 10))
-            if first.get("closed"):
+            if first.get("closed") or first.get("error"):
                 return first
             assert first == {"ready": True}
             await to_site.put(json.dumps({"data": "show clock\n"}))
@@ -311,10 +313,48 @@ def test_connector_runs_ssh_with_the_pinned_key(monkeypatch):
 
     blob = KEY.export_public_key("openssh").decode().split()[1]
     assert "echo show clock" in asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {blob}"))
-    # A different pinned key: the login is never sent and the stream closes.
+    # A different pinned key: the login is never sent, and the site says why with
+    # a fixed code before the stream closes.
     other = asyncssh.generate_private_key("ssh-ed25519")
     wrong = other.export_public_key("openssh").decode().split()[1]
-    assert asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {wrong}")) == {"closed": True}
+    assert asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {wrong}")) == {
+        "error": "host_key"
+    }
+    # A refused login is told apart from a changed key.
+    refused = asyncio.run(scenario(f"127.0.0.1 ssh-ed25519 {blob}", "wrong"))
+    assert refused == {"error": "login"}
+
+
+def test_terminal_says_why_the_site_could_not_open_a_session(client, monkeypatch):
+    import drivers
+
+    identity, uid = paired(client)
+    site_answers(identity, monkeypatch)
+    fingerprint = KEY.get_fingerprint("sha256")
+    client.post(f"/devices/{uid}/console-setup", json={"fingerprint": fingerprint})
+
+    def answers(*frames):
+        def expect(rid):
+            future = asyncio.get_running_loop().create_future()
+            to_site, to_api = asyncio.Queue(), asyncio.Queue()
+            for frame in frames:
+                to_api.put_nowait(json.dumps(frame))
+            future.set_result((Link(to_api, to_site), asyncio.Event()))
+            return future
+
+        monkeypatch.setattr(console_relay, "expect", expect)
+        ticket = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+        ws = f"wss://test/devices/{uid}/console"
+        with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
+            stream.send_json(ticket.json())
+            return stream.receive_json()
+
+    assert answers({"error": "login"}) == {"error": drivers.SSH_FAILURES["login"]}
+    # An unknown code or an older connector that only closes: the general reason.
+    assert answers({"error": "<b>device text</b>"}) == {
+        "error": drivers.SSH_FAILURES["site"]
+    }
+    assert answers({"closed": True}) == {"error": drivers.SSH_FAILURES["site"]}
 
 
 def test_connector_reports_host_keys(monkeypatch):

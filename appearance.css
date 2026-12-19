@@ -333,7 +333,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 #sidebar nav button .illustrated,#sidebar .mode .illustrated,#release-open .illustrated {width:18px;height:18px}
 #sidebar nav button svg.object-icon {margin-inline:1px}
 @media(min-width:901px) {
-  .compact #sidebar nav button :is(.illustrated,.security-shield) {width:22px;height:22px}
+  .compact #sidebar nav button .illustrated {width:22px;height:22px}
 }
 #sidebar .mode {gap:8px}
 #sidebar #release-open {gap:8px;padding-inline:10px}
@@ -384,25 +384,12 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   #sidebar nav button {min-height:40px}
 }
 
-#shell:has([data-more="security"] .active) #title::before {
-  content:"";display:inline-block;vertical-align:middle;width:34px;height:34px;margin:-4px 10px 0 0;
-  background:url("./security.png") center/contain no-repeat
-}
-#sidebar nav button .security-shield {
-  display:inline-block;flex:none;width:18px;height:18px;background:url("./security.png") center/contain no-repeat
-}
-#sidebar nav button .cves-bug {
-  display:inline-block;flex:none;width:18px;height:18px;background:url("./cves.png") center/contain no-repeat
-}
-@media(min-width:901px) {.compact #sidebar nav button .cves-bug {width:22px;height:22px}}
-#shell:has([data-page="cves"].active) #title::before {background-image:url("./cves.png")}
+/* Each Security page shows its own sidebar icon beside its title (app.js navigate). */
+#title svg.object-icon {width:30px;height:30px;vertical-align:middle;margin:-5px 11px 0 0}
 #sidebar #cve-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
 #sidebar #security-count {color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
 #security-view {padding:0;overflow:hidden}
-.security-tabs,.security-tools,#security-pages {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px}
-.security-tabs {padding-block:0;border-bottom:1px solid var(--line);gap:24px}
-.security-tabs button {border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:15px 0;color:var(--secondary)}
-.security-tabs [aria-pressed=true] {border-color:var(--orange);color:var(--accent)}
+.security-tools,#security-pages {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px}
 .security-tools :is(select,input) {width:auto;min-width:0;max-width:100%;font-size:13px;min-height:36px;margin:0}
 .security-tools input {margin-left:auto;width:230px}
 #security-view p {margin:0;padding:0 18px 15px;font-size:12px}

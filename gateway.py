@@ -323,6 +323,14 @@ async def pump(ws, proc, uid, key, cookie):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+async def refuse(ws, code):
+    """Tell the browser why no session opened: fixed text, never device output."""
+    try:
+        await ws.send_json({"error": drivers.SSH_FAILURES[code]})
+    except (RuntimeError, WebSocketDisconnect, OSError):
+        pass
+
+
 async def relayed(ws, uid, key, cookie, entry):
     """A switch at a connector site: the site's connector runs SSH, this relays."""
     with db.engine.begin() as c:
@@ -342,14 +350,20 @@ async def relayed(ws, uid, key, cookie, entry):
     try:
         link, finished = await asyncio.wait_for(future, console_relay.LIFETIME)
     except TimeoutError:
-        await ws.send_json({"error": "The site connector did not answer."})
+        await refuse(ws, "site")
         return
     finally:
         console_relay.forget(rid)
     try:
-        frame = json.loads(await asyncio.wait_for(link.recv(), 20))
+        try:
+            frame = json.loads(await asyncio.wait_for(link.recv(), 20))
+        except TimeoutError:
+            frame = {"error": "unreachable"}
         if not isinstance(frame, dict) or not frame.get("ready"):
-            raise PermissionError()
+            # The connector says why with a fixed code. Older ones only close.
+            code = frame.get("error") if isinstance(frame, dict) else None
+            await refuse(ws, code if code in drivers.SSH_FAILURES else "site")
+            return
         await asyncio.to_thread(authorize, uid, key, cookie)
         await ws.send_json({"ready": True})
         await pump(ws, console_relay.RemoteProcess(link), uid, key, cookie)
@@ -365,7 +379,7 @@ async def terminal(ws, uid):
         return
     await ws.accept()
     cookie = ws.cookies["session"]
-    claimed = False
+    claimed = opened = False
     key = ""
     try:
         msg = await asyncio.wait_for(ws.receive_json(), 5)
@@ -400,14 +414,18 @@ async def terminal(ws, uid):
             ) as proc,
         ):
             await asyncio.to_thread(authorize, uid, key, cookie)
+            opened = True
             await ws.send_json({"ready": True})
             await pump(ws, proc, uid, key, cookie)
+    except PermissionError:
+        pass  # no grant, an expired ticket or five idle minutes
+    except (asyncssh.Error, OSError) as exc:
+        # Never include terminal contents, passwords or vendor exceptions.
+        if claimed and not opened:
+            await refuse(ws, drivers.ssh_failure(exc))
     except (
         WebSocketDisconnect,
-        PermissionError,
         HTTPException,
-        asyncssh.Error,
-        OSError,
         ValueError,
         KeyError,
         AttributeError,

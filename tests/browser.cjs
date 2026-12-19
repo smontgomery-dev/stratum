@@ -671,11 +671,13 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#sidebar .illustrated').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
-    // Security › Suspicious clients renders simulated findings and the shared tab bar.
+    // Security › Suspicious clients is its own page: its own title and sidebar icon, no shared tab bar.
     await page.click('nav [data-page=suspicious]');
     await page.waitForSelector('#suspect-body details[data-finding]');
-    assert.equal(await page.innerText('#title'),'Security');
-    assert.deepEqual(await page.locator('.security-tabs button').allInnerTexts(),['Port security','ACLs','CVEs','Suspicious clients']);
+    assert.equal((await page.innerText('#title')).trim(),'Suspicious clients');
+    assert.equal(await page.locator('.security-tabs').count(),0);
+    assert.equal(await page.locator('#title svg.object-icon').innerHTML(),await page.locator('nav [data-page=suspicious] svg.object-icon').innerHTML());
+    assert.deepEqual(await page.locator('nav [data-more=security] button:visible span').allInnerTexts(),['Port security','ACLs','CVEs','Suspicious clients','Firewall logs']);
     await page.click('nav [data-page=organizations]');
     await page.waitForSelector('#directory .org-table tbody tr');
     // The current organization opens its overview: every site with its health.
@@ -719,7 +721,8 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#security-results [data-interface]');
     await page.waitForSelector('.secure-entries code');
     await page.keyboard.press('Escape');
-    await page.click('.security-tabs [data-page=acls]');
+    await page.click('nav [data-page=acls]');
+    assert.equal((await page.innerText('#title')).trim(),'Access control lists');
     await page.fill('#security-search','MGMT-IN');
     assert.equal(await page.locator('#security-results details').count(),1);
     assert.match(await page.innerText('#security-results'),/permit tcp/);

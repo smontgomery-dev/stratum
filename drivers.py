@@ -162,6 +162,36 @@ def known_hosts_line(address, key):
     return f"{address} {kind} {blob}"
 
 
+# Why a console session did not open, as fixed text for the administrator. A
+# site connector reports only the code; device and library text never travels.
+SSH_FAILURES = {
+    "login": "The switch refused the SSH login. Check the console login under Change SSH login or key.",
+    "host_key": "The switch presented a different SSH key than the one confirmed. Read and confirm the key again.",
+    "algorithms": "The switch offers no SSH algorithm Stratum accepts. Enable current SSH algorithms on the switch.",
+    "unreachable": "No SSH answer from the switch. Check that SSH is enabled and reachable on port 22.",
+    "shell": "The switch accepted the login but did not open a terminal.",
+    "site": "The site connector could not open the SSH session. Check that it is connected and up to date.",
+    "failed": "The SSH session could not be opened.",
+}
+
+
+def ssh_failure(exc) -> str:
+    """The SSH_FAILURES code for an exception from opening a console session."""
+    import asyncssh
+
+    if isinstance(exc, asyncssh.PermissionDenied):
+        return "login"
+    if isinstance(exc, (asyncssh.HostKeyNotVerifiable, asyncssh.KeyImportError)):
+        return "host_key"
+    if isinstance(exc, asyncssh.KeyExchangeFailed):
+        return "algorithms"
+    if isinstance(exc, (asyncssh.ChannelOpenError, asyncssh.ProcessError)):
+        return "shell"
+    if isinstance(exc, (OSError, TimeoutError, asyncssh.DisconnectError)):
+        return "unreachable"
+    return "failed"
+
+
 # A switch whose HTTPS certificate no CA bundle verifies, such as the self-signed
 # certificate every Catalyst ships with, is trusted by its SHA-256 fingerprint. The
 # administrator confirms the fingerprint once and it is stored after the login as

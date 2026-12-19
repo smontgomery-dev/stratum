@@ -591,6 +591,7 @@ async function openConsole(d,plan=[]) {
       const url=new URL('./'+endpoint+'/console',location.href);
       url.protocol=location.protocol==='https:'?'wss:':'ws:';
       const ws=socket=new WebSocket(url);
+      let failure='';
       ws.onopen=()=>{if (ws===socket) send(ticket)};
       ws.onmessage=event=>{
         if (ws!==socket || finished) return;
@@ -608,11 +609,14 @@ async function openConsole(d,plan=[]) {
           send({resize:[term.cols,term.rows]});
           term.focus();
         } else if (ready && typeof msg.data==='string') term.write(msg.data);
+        // Why no session opened, in the server's own fixed words (drivers.SSH_FAILURES).
+        else if (!ready && typeof msg.error==='string') { failure=msg.error; term.writeln('\r\n'+msg.error) }
       };
       ws.onclose=()=>{
         if (ws!==socket || finished) return;
         state(ready?'Disconnected':'Connection unavailable');
-        note(ready?'Session ended. Reconnect to continue.':'Check your grant, the pinned host key and gateway connectivity.');
+        note(ready?'Session ended. Reconnect to continue.':failure||'Check your grant, the pinned host key and gateway connectivity.');
+        failure='';
         stop();
       };
     } catch(error) {

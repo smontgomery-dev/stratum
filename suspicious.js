@@ -15,12 +15,6 @@ const suspiciousView = (() => {
   const query = () => $('site').value ? '?site='+encodeURIComponent($('site').value) : '';
   const ago = s => { if (!s) return '—'; const m = Math.max(0,Math.round((now()-s)/60)); return m<60 ? m+' min ago' : m<2880 ? Math.round(m/60)+' h ago' : Math.round(m/1440)+' days ago' };
 
-  function tabs() {
-    return `<div class="security-tabs"><button data-page="security" aria-pressed="false">Port security</button>
-      ${admin||preview()?'<button data-page="acls" aria-pressed="false">ACLs</button>':''}<button data-page="cves" aria-pressed="false">CVEs</button>
-      <button data-page="suspicious" aria-pressed="true">Suspicious clients</button></div>`;
-  }
-
   function tile(label, value, hint, tone='') {
     return `<article class="op-box"><small>${esc(label)}</small><b class="${tone}" style="font-size:26px;display:block">${formatCount(value)}</b><small>${esc(hint)}</small></article>`;
   }
@@ -170,7 +164,7 @@ const suspiciousView = (() => {
   async function page(root, current) {
     root.classList.add('ops');
     if (!root.querySelector('#suspect-body')) {
-      root.innerHTML = `<section id="security-view" class="op-box">${tabs()}
+      root.innerHTML = `<section id="security-view" class="op-box">
         <div id="suspect-body"><p role="status">Looking for suspicious clients…</p></div></section>`;
     }
     const [d, ai] = await Promise.all([api('suspicious'+query()), admin ? api('suspicious/ai'+query()).catch(()=>null) : null]);

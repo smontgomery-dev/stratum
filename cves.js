@@ -268,9 +268,6 @@ const cveView = (() => {
     root.classList.add('ops');
     if (!root.querySelector('#cve-body')) {
       root.innerHTML = `<section id="security-view" class="op-box">
-        <div class="security-tabs"><button data-page="security" aria-pressed="false">Port security</button>
-        ${admin||preview()?'<button data-page="acls" aria-pressed="false">ACLs</button>':''}<button data-page="cves" aria-pressed="true">CVEs</button>
-        <button data-page="suspicious" aria-pressed="false">Suspicious clients</button></div>
         <div id="cve-body"><p role="status">Loading threat intelligence…</p></div></section>`;
     }
     if (preview()) {

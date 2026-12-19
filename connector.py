@@ -256,6 +256,7 @@ async def console_session(host, port, context, folder, job):
         await ws.send(f"console:{job['id']}:{job['token']}")
         if await asyncio.wait_for(ws.recv(), 8) != "console":
             return
+        opened = False
         try:
             async with (
                 drivers.ssh_connect(
@@ -279,6 +280,7 @@ async def console_session(host, port, context, folder, job):
                     errors="replace",
                 ) as proc,
             ):
+                opened = True
                 await ws.send(json.dumps({"ready": True}))
 
                 async def down():
@@ -310,6 +312,11 @@ async def console_session(host, port, context, folder, job):
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
+        except Exception as exc:  # noqa: BLE001 - a fixed code, never device text
+            if not opened:
+                # Tell the administrator why (drivers.SSH_FAILURES), not just that.
+                with suppress(Exception):
+                    await ws.send(json.dumps({"error": drivers.ssh_failure(exc)}))
         finally:
             with suppress(Exception):
                 await ws.send(json.dumps({"closed": True}))

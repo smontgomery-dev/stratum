@@ -56,6 +56,9 @@ const icons = {
 };
 // Small filled object symbols for navigation and inventory. Keep action icons outlined.
 const navigationIcons = {
+  // The five Security pages share this one drawn style, in the sidebar and in each page header.
+  security:'<path class="steel" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="gold" d="M5 7.5h6v4.5H5z"/><path class="wire cut" d="M6.3 7.5V6a1.7 1.7 0 0 1 3.4 0v1.5"/>',
+  cves:'<path class="wire" d="M4.5 7 2 5.5M11.5 7 14 5.5M4 10H1.2M12 10h2.8M4.5 12.5 2 14.5M11.5 12.5l2.5 2M6 2.2 5 .8M10 2.2l1-1.4"/><circle class="steel" cx="8" cy="3.6" r="2.3"/><ellipse fill="#ce5952" cx="8" cy="10" rx="4.2" ry="5"/><path class="wire cut" d="M8 5.6v9"/>',
   firewall:'<path class="steel" d="M1 2h14v12H1z"/><path class="cut" d="M2 3h12v10H2z"/><path fill="#ce5952" d="M2 3h5v3H2zm7 0h5v3H9zM5 7h6v3H5zM2 10h5v3H2zm7 0h5v3H9z"/>',
   acls:'<path class="steel" d="M1 1h14v14H1z"/><path class="cut" d="M2 2h12v12H2z"/><path class="wire" d="M7 5h5M7 8h5M7 11h5"/><path class="leaf" d="M3 4h2v2H3zm0 3h2v2H3z"/><path fill="#ce5952" d="M3 10h2v2H3z"/>',
   backups: '<path class="gold" d="M1 2h5l2 2h7v10H1z"/><path class="wire cut" d="M8 12V6L5.5 8.5M8 6l2.5 2.5"/>',
@@ -72,6 +75,7 @@ const navigationIcons = {
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
 const illustratedIcons = new Set(["dashboard","organizations","locations","monitoring","noc","devices","interfaces","wireless","wired","routing","diagram","wizards","recommendations","commands","syslog","health","inventory","firmware","site","settings","release","polling","account"]);
+const securityPages = ['security','acls','cves','suspicious','firewall'];
 function objectIcon(name) {
   if(illustratedIcons.has(name))return `<i class="object-icon illustrated art-${name}" aria-hidden="true"></i>`;
   return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}</svg>`;
@@ -97,7 +101,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',firewall:'Firewall',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',firewall:'Firewall logs',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -820,7 +824,8 @@ function navigate(next,filter='',view={}) {
     else b.removeAttribute('aria-current');
   });
   revealPage();
-  if (['security','acls','cves','suspicious'].includes(page)) $('title').textContent='Security';
+  // Each Security page is its own page: its own title, with the icon its sidebar entry has.
+  if (securityPages.includes(page)) $('title').insertAdjacentHTML('afterbegin',objectIcon(page));
   const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
   const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};

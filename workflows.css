@@ -179,6 +179,6 @@ textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10re
 #suspect-body .view-note{margin-top:18px}
 #suspect-body b.error{color:var(--red)}#suspect-body b.partial{color:var(--orange)}
 #sidebar #suspect-count{color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
-@media(max-width:740px){#security-view .security-tabs{flex-wrap:nowrap;overflow-x:auto;gap:18px;scrollbar-width:none}#security-view .security-tabs button{flex:none;white-space:nowrap}
+@media(max-width:740px){
   #suspect-body{padding:4px 12px 12px}#suspect-body>.op-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#suspect-body>.op-grid .op-box{padding:12px}
   #suspect-body details.suspect :is(th,td):nth-child(4){display:none}}
