@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.21",
+    "date": "2026-12-19",
+    "id": "c32dd0b00f47",
+    "features": [
+      "Save to startup works for switches at connector sites, and a platform administrator turns it on in Settings › Device writes."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.20",
     "date": "2026-12-19",
     "id": "6756f4e22e93",

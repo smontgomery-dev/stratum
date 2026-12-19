@@ -77,8 +77,6 @@ Usage: ./stratumctl COMMAND
                          Turn on the remote console (Terminal) for one switch the
                          server polls itself. Shows the SSH key to confirm, asks for
                          the console login. Default 30 days, all administrators
-  config-save on|off     Let administrators save a switch's running configuration
-                         to startup from its device page. Off by default
   reset-mfa NAME         Turn off two-step sign-in for an account that lost its device
   set-mfa all|admins|off Who must use Stratum's own two-step sign-in
   set-sso TEAM AUD       Require Cloudflare Access (for example Duo SSO) for the console.
@@ -111,26 +109,6 @@ console_grant() {
             fail "The API did not become healthy. See: docker compose logs api"
     fi
     say "Open the switch in Stratum and choose Terminal. Use the https:// address you normally sign in with."
-}
-
-# Allow administrators to save a switch's running configuration to startup from
-# its device page (config_save.py). The only device write this turns on.
-config_save_cmd() {
-    [ -f .env ] || fail "Install Stratum first"
-    case ${1:-} in
-        on) value=1 ;;
-        off) value=0 ;;
-        *) fail "Use ./stratumctl config-save on|off" ;;
-    esac
-    env_set STRATUM_CONFIG_SAVE "$value"
-    step "Restarting the API so it reads the setting"
-    docker compose up -d --no-deps --no-build --wait --wait-timeout 120 api ||
-        fail "The API did not become healthy. See: docker compose logs api"
-    if [ "$value" = 1 ]; then
-        say "Save to startup is on. Open a switch and choose Save to startup."
-    else
-        say "Save to startup is off."
-    fi
 }
 
 status() {
@@ -1481,7 +1459,6 @@ case ${1:-help} in
     set-tunnel) shift; set_tunnel "$@" ;;
     tunnel) case ${2:-} in off) tunnel_off ;; check) tunnel_check ;; *) fail "Use: ./stratumctl tunnel off" ;; esac ;;
     console-grant) shift; console_grant "$@" ;;
-    config-save) shift; config_save_cmd "$@" ;;
     reset-mfa) shift; reset_mfa "$@" ;;
     set-mfa) shift; set_mfa "$@" ;;
     set-sso) shift; set_sso "$@" ;;

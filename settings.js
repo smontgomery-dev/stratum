@@ -10,7 +10,7 @@ const rollbackStates = {succeeded:['online','Rolled back'],'rolled back':['stale
   'rollback failed':['error','Undo failed'],running:['partial','Rolling back']};
 const checkChoices = [[0,'Only when I check'],[6,'Every 6 hours'],[24,'Daily'],[168,'Weekly']];
 const keepChoices = [1,3,5,10,20];
-const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster'],['ha','HA setup']];
+const settingsTabs = [['updates','Updates'],['backups','Backups'],['database','Database'],['logging','Logging'],['authentication','Authentication'],['cluster','Cluster'],['writes','Device writes'],['ha','HA setup']];
 let settingsTab = 'updates', updateInfo = null, allVersions = false, rollbackOpen = false, lastOpen = null, loadedCommit = '', reloading = false, updateError = '', updateRead = 0, updateBusy = false, settingsNote = '';
 
 function readUpdates(force=false) {
@@ -188,6 +188,39 @@ const roleBadge = role => {
     unavailable:['error','Unavailable'],silent:['stale','No heartbeat']}[role] || ['pending',escapeText(role)];
   return `<span class="badge ${tone}">${label}</span>`;
 };
+// Device writes: the one switch Stratum may change today is Save to startup.
+let writesInfo = null, writesNote = '', writesRead = 0;
+function readWrites(force=false) {
+  if (!force && Date.now() - writesRead < 15000) return;
+  writesRead = Date.now();
+  api('settings/device-writes').then(data=>{ if (data) { writesInfo = data; writesNote = '' } })
+    .catch(err=>{ writesNote = err.message })
+    .finally(()=>{ if (page==='settings' && settingsTab==='writes') settingsPage() });
+}
+function writesTab() {
+  if (preview()) return `<section class="panel">${empty('lock','Device writes need the Stratum server','')}</section>`;
+  readWrites();
+  const w = writesInfo;
+  if (!w) return `<section class="panel">${empty('sync','Loading device writes',writesNote)}</section>`;
+  const changed = w.actor ? `<p class="report-note-muted">Last changed by ${escapeText(w.actor)} on ${date(w.updated)}.</p>` : '';
+  const forced = w.forced ? '<p class="report-note-muted">Device writes are on for this whole installation (ChangeGuard), so this stays on.</p>' : '';
+  return `<section class="panel writes-panel"><div class="panel-title"><h2>Device writes</h2>
+      <span class="badge ${w.enabled ? 'online' : 'stale'}">${w.enabled ? 'On' : 'Off'}</span></div>
+    <div class="writes-body"><p>Stratum only reads from devices unless you turn a write on here.</p>
+    <label class="writes-option"><input type="checkbox" id="writes-save" ${w.enabled ? 'checked' : ''} ${w.forced || !platformAdmin ? 'disabled' : ''}>
+      <span><strong>Save to startup</strong><br>Administrators can save a switch's running configuration to its startup configuration from the device page. Works for switches the server polls and switches at connector sites.</span></label>
+    ${forced}${changed}${platformAdmin ? '' : '<p class="report-note-muted">Only a platform administrator can change this.</p>'}
+    ${writesNote && w ? `<p class="alert">${escapeText(writesNote)}</p>` : ''}</div></section>`;
+}
+$('settings-view').addEventListener('change', async e=>{
+  if (e.target.id !== 'writes-save') return;
+  const box = e.target;
+  box.disabled = true;
+  try { writesInfo = await api('settings/device-writes',{enabled:box.checked}); writesNote = '' }
+  catch (err) { writesNote = err.message; box.checked = !box.checked }
+  settingsPage();
+});
+
 function clusterTab() {
   if (preview()) return `<section class="panel">${empty('list','Cluster health needs the Stratum server','')}</section>`;
   readCluster();
@@ -400,10 +433,10 @@ $('settings-view').addEventListener('click',async e=>{
 function settingsPage() {
   // Preserve the form, focus and reviewed plan across inventory refreshes.
   if (settingsTab==='ha' && $('ha-setup')) return;
-  if (['logging','authentication','cluster','ha'].includes(settingsTab)) {
+  if (['logging','authentication','cluster','writes','ha'].includes(settingsTab)) {
     const tabs = `<div class="settings-tabs" role="tablist" aria-label="Settings">${settingsTabs.map(([id,name])=>
       `<button role="tab" data-settings-tab="${id}" aria-selected="${settingsTab===id}">${name}</button>`).join('')}</div>`;
-    draw('settings-view',tabs + (settingsTab==='ha' ? haSetup() : settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : authenticationTab()));
+    draw('settings-view',tabs + (settingsTab==='ha' ? haSetup() : settingsTab==='logging' ? loggingTab() : settingsTab==='cluster' ? clusterTab() : settingsTab==='writes' ? writesTab() : authenticationTab()));
     return;
   }
   readUpdates();

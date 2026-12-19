@@ -25,7 +25,7 @@ from db import engine, init, installation_key, now, run, vault
 from drivers import (
     DRIVERS as DRIVERS,  # noqa: PLC0414 - public registry shared with the site monitor
 )
-from drivers import Monitor, observe
+from drivers import Monitor, observe, save_startup
 
 
 def concurrency():
@@ -75,7 +75,7 @@ def claim():
         return dict(
             row,
             backup=backups.due(c, row["id"]),
-            save=config_save.due(c, row["id"]),
+            save=config_save.claim(c, row["id"]),
             host_key=routing.host_key(c, row["id"]),
         )
 
@@ -248,7 +248,12 @@ def record(d, result, *, connection=None):
                 backups.record(c, d["id"], result.get("release"), config, t)
             if d.get("save"):
                 config_save.record(
-                    c, d["id"], *(saved or ("failed", config_save.UNREACHABLE))
+                    c,
+                    d["id"],
+                    *config_save.outcome(
+                        d["platform"],
+                        "unreachable" if result.get("status") == "error" else saved,
+                    ),
                 )
             if prior is not None:
                 monitor(c, d, prior, result, t, learned, details, routing_report)
@@ -393,7 +398,7 @@ async def once(driver: Monitor | None = None):
         )
         if d.get("save") and result.get("status") != "error":
             # Saved before the backup read so a backup taken now matches startup.
-            result["_save"] = await config_save.save(
+            result["_save"] = await save_startup(
                 d["platform"],
                 d["address"],
                 credentials,
