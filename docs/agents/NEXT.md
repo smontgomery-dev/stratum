@@ -8,6 +8,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 |---|---|---|
 | `codex/release-candidate` | `29c6d93` until the PR merges | **Shared base for Codex and Claude.** Combined release candidate (SSO, deploy fixes, ACLs, UniFi API, switch face, HA). |
 | `codex/one-command` | see `git log -1` | **Newest deployment tip.** Includes Claude 64cf9e5. Fresh Ubuntu uses the [README one-liner](../../README.md#install-with-one-command) with a read-only GitHub token. Keep codex/one-command available until the documented branch changes. The stratum-linux package remains available. |
+| `claude/site-clients` | see `git log -1` | Open PR into `codex/one-command`. **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
 | `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
 | `claude/windows-tunnel` | see `git log -1` | Windows app (MSI 0.5.0) pairs and runs through Cloudflare Tunnel with an `https://` setup code; MSI offered in tunnel mode. PR into `codex/one-command`. |
 | `claude/connector-public-hub` | see `git log -1` | Hub aliases (public name plus LAN IP), setup code per name, bare code hidden. Merged into `codex/one-command`. |
@@ -34,6 +35,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ```
 
 ## Work queue (in order)
+
+Site clients — `claude/site-clients` adds **Network → Clients** (docs/administration.md#clients-at-a-site). Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
 
 Self-signed switch certificates — `claude/switch-cert-pin` pins a switch's HTTPS certificate by SHA-256 fingerprint (device page **Trust this certificate**, or Test connection). Sam's Catalyst `mtx-coreswitch-01` needs it merged into `codex/one-command`, an upgrade, then one click. Design and limits: [administration.md](../administration.md#switches-with-a-self-signed-certificate) and the top CHANGELOG-AGENTS entry. Open: a browser check of both trust screens.
 
@@ -74,7 +77,7 @@ Deployment milestones also need `docker compose config`, `helm lint chart`, `tes
 
 ## Files that need coordination
 
-`ha.py`, `cluster.py`, `db.py` fence, `poll.py` `main()` task list, `api.py` (inventory, audit, wired, system routes), `device_pages.py`, `settings.js` tab list, `events.py` catalog with docs/logging.md, `stratumctl`, `install.sh`, `updater.py`, `system_backup.py`, Dockerfile `COPY` lists (test_deploy checks imports), `compose*.yaml`, migrations 043–044.
+`siteclients.js` reads `monitor.valid`, `monitor.explain` and `monitor.matches` (keep those exports), `ha.py`, `cluster.py`, `db.py` fence, `poll.py` `main()` task list, `api.py` (inventory, audit, wired, system routes), `device_pages.py`, `settings.js` tab list, `events.py` catalog with docs/logging.md, `stratumctl`, `install.sh`, `updater.py`, `system_backup.py`, Dockerfile `COPY` lists (test_deploy checks imports), `compose*.yaml`, migrations 043–044.
 
 ## Decisions to keep
 

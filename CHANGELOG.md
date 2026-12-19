@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.13 · 2026-12-19 · `71d49fd5816e`
+
+### Features and improvements
+
+- Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to.
+
 ## 2026.12.19.12 · 2026-12-19 · `cf422b74e2ff`
 
 ### Features and improvements

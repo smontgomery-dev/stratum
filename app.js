@@ -63,6 +63,7 @@ const navigationIcons = {
   offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
   members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
   audit: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M8 4v4l3 2"/>',
+  clients: '<path class="steel" d="M1 3h10v7H1z"/><path class="wire cut" d="M0 12h12"/><path class="leaf" d="M11 6h5v10h-5z"/><circle class="gold" cx="13.5" cy="14" r=".8"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
@@ -84,7 +85,7 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard',wired:'Wired clients',clients:'Wireless clients','site-clients':'Clients',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -715,6 +716,7 @@ function render() {
   $('settings-view').hidden=page!=='settings';
   $('discovered-view').hidden=page!=='discovered';
   $('clients-view').hidden=page!=='clients';
+  $('site-clients-view').hidden=page!=='site-clients';
   healthIndicator();
   const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
   $('security-count').hidden=!lockCount;
@@ -722,7 +724,7 @@ function render() {
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
-  if (operation || ['monitoring','noc','wired','health','diagram','settings','discovered','clients'].includes(page)) {
+  if (operation || ['monitoring','noc','wired','health','diagram','settings','discovered','clients','site-clients'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (operation) return showOperation();
@@ -731,6 +733,7 @@ function render() {
     if (page==='wired') return monitor.clients($('wired-view'));
     if (page==='discovered') return discovery.page();
     if (page==='clients') return wirelessClients.page();
+    if (page==='site-clients') return siteClients.page();
     return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : settingsPage();
   }
   if (page==='routing') {
@@ -824,7 +827,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
-  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','wired','health','diagram','settings','discovered','clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','wired','health','diagram','settings','discovered','clients','site-clients',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
@@ -1493,7 +1496,7 @@ function accessible(next) {
   // The list of organizations shows when there is more than one to choose from.
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
-  if (['wired','clients','ssids'].includes(next) && currentUser.monitor_only) return false;
+  if (['wired','clients','site-clients','ssids'].includes(next) && currentUser.monitor_only) return false;
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;
@@ -1729,6 +1732,7 @@ function drawOrgOverview() {
     const h = health.get(s.name);
     const connector = s.remote ? (s.connected ? `<span class="badge online">${s.connected} connected</span>` : '<span class="badge stale">Waiting</span>') : '<span class="muted">Local worker</span>';
     const actions = [`<button data-site="${escapeText(s.name)}" data-do="open">Open${icon('arrow')}</button>`];
+    if (accessible('site-clients')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="clients">Clients</button>`);
     if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
     if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
@@ -1756,6 +1760,7 @@ function drawOrgOverview() {
     const row = locations.find(s=>s.name===button.dataset.site);
     switch (button.dataset.do) {
       case 'open': chooseSite(row.name); navigate('dashboard'); break;
+      case 'clients': chooseSite(row.name); navigate('site-clients'); break;
       case 'edit': editSite(row); break;
       case 'connectors': manageConnectors(row); break;
       case 'remove': editor('Remove site','Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
@@ -1781,7 +1786,7 @@ function drawSiteSettings() {
     ['Collection',row.remote ? (row.connected ? row.connected+' connector'+(row.connected===1?'':'s')+' connected' : 'Waiting for a site connector') : 'Local polling worker'],
     ['Devices',`${formatCount(h.local.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
     ['Your access',escapeText(roleName())]];
-  const links = [['dashboard','Dashboard'],['devices','Devices'],['diagram','Network diagram']];
+  const links = [['dashboard','Dashboard'],['devices','Devices'],['site-clients','Clients'],['diagram','Network diagram']];
   if (accessible('members')) links.push(['members','Administrators']);
   $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another in the site selector.</p>
     <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>

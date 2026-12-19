@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.13",
+    "date": "2026-12-19",
+    "id": "71d49fd5816e",
+    "features": [
+      "Network › Clients lists every wired and wireless client at a site with its IP address and MAC address, and what it connects to."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.12",
     "date": "2026-12-19",
     "id": "cf422b74e2ff",

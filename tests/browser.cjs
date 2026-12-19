@@ -1338,6 +1338,20 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#clients-view [data-station]').first().click();
     await page.waitForSelector('#signal-chart svg');
     await page.click('#client-panel [data-close]');
+    // Clients at a site: wired and wireless together, one row per MAC, with IP and MAC.
+    await page.click('nav [data-page=site-clients]');
+    await page.waitForSelector('#site-clients-view .wclient-list tbody tr');
+    assert.equal(await page.innerText('#title'),'Clients');
+    assert.match(await page.innerText('#site-clients-view .wclient-meta'),/switches reporting MAC tables[\s\S]*1 of 1 controller reporting/);
+    assert.deepEqual(await page.locator('#site-clients-view thead th').allInnerTexts(),['Client','IP address','MAC address','Type','Connected to','Last poll']);
+    const macs = await page.locator('#site-clients-view tbody td[data-column="MAC address"]').allInnerTexts();
+    assert.equal(new Set(macs).size,macs.length);
+    await page.selectOption('#sclient-kind','wireless');
+    assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/Wireless/.test(r.innerText))));
+    await page.selectOption('#sclient-kind','wired');
+    assert(await page.locator('#site-clients-view tbody tr').evaluateAll(rows=>rows.length>0 && rows.every(r=>/Wired/.test(r.innerText))));
+    await shot('site-clients');
+    await page.selectOption('#sclient-kind','');
     // Discovery settings are a reviewed plan only. Nothing is sent to the switch.
     await page.evaluate(()=>configureSwitch(devices.find(d=>d.name==='dc2-core-01'),undefined,'Neighbor discovery'));
     await page.selectOption('#config-form [name=protocols]','LLDP and CDP');
