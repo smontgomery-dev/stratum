@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.9",
+    "date": "2026-12-19",
+    "id": "4cd6add5bc59",
+    "features": [],
+    "fixes": [
+      "Switches and wireless controllers with a self-signed HTTPS certificate, such as the built-in one on Cisco Catalyst and Catalyst 9800, can be trusted by their SHA-256 fingerprint from the device page or while adding them.",
+      "A switch that refuses the connection now says which port was refused instead of \"Connection or TLS failure\"."
+    ]
+  },
+  {
     "version": "2026.12.19.8",
     "date": "2026-12-19",
     "id": "8b9e95bfc024",

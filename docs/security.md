@@ -47,7 +47,7 @@ This page records the December 2026 review done before publishing Stratum on the
 | Browser → Cloudflare | HTTPS with Cloudflare's certificate (set minimum TLS 1.2, Always Use HTTPS); HSTS from Stratum |
 | Site connector → hub, direct | TLS 1.2+ with mutual certificates, TLS 1.2 limited to ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 preferred |
 | Site connector → hub, tunnel | the same TLS to Cloudflare, plus X25519 + HKDF-SHA256 + AES-256-GCM inside, ECDSA P-256 signatures |
-| Stratum → switches, HTTPS | TLS 1.2+ with certificate verification (`DEVICE_CA` for private CAs) |
+| Stratum → switches, HTTPS | TLS 1.2+ with certificate verification (`DEVICE_CA` for private CAs), or a SHA-256 certificate pin an administrator confirmed for a self-signed certificate |
 | Stratum → switches, SSH | verified host keys; Curve25519/ML-KEM/ECDH/DH-SHA2 key exchange, AES-GCM/ChaCha20/AES-CTR, SHA-2 MACs, Ed25519/ECDSA/RSA-SHA2 host keys. SHA-1 algorithms only with `STRATUM_SSH_LEGACY=1` (older IOS 15 switches may need it) |
 | Passwords | scrypt; one-time codes TOTP SHA-1 per RFC 6238 (what authenticator apps support) |
 | Data at rest | Fernet (AES-128-CBC + HMAC-SHA256) with the installation key |
