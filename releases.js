@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.11",
+    "date": "2026-12-19",
+    "id": "5dab8f7c54c7",
+    "features": [
+      "`./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.10",
     "date": "2026-12-19",
     "id": "cf810c783d60",

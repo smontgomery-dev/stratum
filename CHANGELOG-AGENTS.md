@@ -5,6 +5,29 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · One command to turn on the remote console for a switch
+
+- Branch `claude/console-grant` · base `8003a76` (`codex/one-command` after PR #9) · tip is the commit adding this entry. Sam's Catalyst came online and the Terminal said an administrator must grant SSH access, which needed a hand-written grant file.
+- stratumctl — `console-grant SWITCH [--days N] [--for USER] [--observe] [--remove]`: runs new `console_grants.py` in a one-off `api` container as root with `./console-secrets` at `/grant-out`; reads the host key with `asyncssh.get_server_host_key` under the gateway's kex and host key policy (no login), asks to confirm the SHA-256 fingerprint and for the console login, writes `grants.json` and `known_hosts` (0600, uid 10001), replacing this switch's earlier entries. Sets `STRATUM_CONSOLE_GRANTS=/console-secrets/grants.json` and recreates `api` when it was unset. Refuses connector-polled sites, controllers, UniFi and HA nodes.
+- Console — the Terminal notice names the command.
+- Feature — `./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key.
+- API and data — None. Migrations — None. Next free 045.
+- Checks — pytest: new `test_console_grants.py` (grant and key files, replace and remove, refusal paths, the API's `/access` accepts the grant, host key from a real asyncssh server), test_deploy, test_hardening. Not run: the command on a Docker host, Sam's switch.
+- Next — Console through site connectors is not supported (the gateway requires the server's own collector).
+- Watch — The browser must use the origin in `STRATUM_CONSOLE_ORIGIN` or the public URL, so a LAN `http://` address cannot open the console.
+
+## 2026-12-19 · Claude · Quick Delete button and a clearer RESTCONF error
+
+- Branch `claude/device-delete` · base `f887d2d` (`codex/one-command` after PR #8) · tip is the commit adding this entry. Sam asked for an easy delete with a 10-second confirm timer, and the trusted 9800 then failed with the generic "Check credentials, platform and API support".
+- Console — Device page **Delete** (admins, not UniFi members): one dialog, the Delete button unlocks after a 10-second countdown (Sam asked for it), then calls the existing `POST /devices/{uid}/offboard` with `history=delete`, `snmp=keep` and the device name. No API change. Offboard stays for archives and removal lines.
+- Drivers — `observe()` on IOS XE and Catalyst 9800 now says `RESTCONF_EMPTY` ("RESTCONF returned no data. Enable restconf … privilege 15 account.") instead of the generic reason when the reads return nothing usable.
+- Feature — Device pages have a Delete button that removes a device and its history after a 10-second countdown.
+- Fix — Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account.
+- Migrations — None. Next free 045.
+- Checks — pytest: test_device_pins, test_offboard, test_compat_matrix, test_wireless, test_wireless_matrix, test_app, test_connection (260 passed). Not run: browser check of the dialog.
+- Next — Classic IOS polls need `DEVICE_KNOWN_HOSTS`; an SSH host-key "trust on confirm" like the HTTPS pin would remove that step. Not started.
+- Watch — None.
+
 ## 2026-12-19 · Claude · Trust self-signed switch certificates by fingerprint
 
 - Branch `claude/switch-cert-pin` · base `b0b15e5` (`codex/one-command` after PR #7) · tip is the commit adding this entry. Sam's Catalyst (IOS XE, RESTCONF) showed "Connection or TLS failure": its built-in self-signed certificate cannot be verified by any `DEVICE_CA` bundle, so every poll stopped at the handshake.

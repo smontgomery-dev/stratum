@@ -2921,6 +2921,9 @@ def _refused(exc):
 
 
 UNTRUSTED = "Certificate not trusted. Compare its SHA-256 fingerprint and trust it on the device page."
+# IOS XE answers HTTPS (the web UI) but returns no RESTCONF data when restconf is
+# off or the account is below privilege 15.
+RESTCONF_EMPTY = "RESTCONF returned no data. Enable restconf on the device and use a privilege 15 account."
 CHANGED = "Certificate changed since it was trusted. Compare the new fingerprint and trust it again."
 
 
@@ -3783,7 +3786,9 @@ async def observe(
     except Exception:  # noqa: BLE001 - never expose vendor errors or credentials in samples
         result = {
             "status": "error",
-            "reason": "Check credentials, platform and API support",
+            "reason": RESTCONF_EMPTY
+            if platform in ("iosxe", "c9800")
+            else "Check credentials, platform and API support",
         }
     if (
         platform in DiscoveryMonitor.PROFILES

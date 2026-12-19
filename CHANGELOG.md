@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.11 · 2026-12-19 · `5dab8f7c54c7`
+
+### Features and improvements
+
+- `./stratumctl console-grant SWITCH` turns on the remote console for a switch after you confirm its SSH key.
+
 ## 2026.12.19.10 · 2026-12-19 · `cf810c783d60`
 
 ### Features and improvements
