@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.73",
+    "date": "2026-12-19",
+    "id": "abf34ae4b4c7",
+    "features": [
+      "The DHCP/DNS agent is now a role of the Stratum Site Connector installer: on a Windows DHCP or DNS server it sends leases, client classes and DNS names to the site connector on the same network, which passes them to Stratum. The DHCP server needs no internet access.",
+      "DHCP/DNS agents are added with a one-time setup code that works for 24 hours; a new code stops the old agent at once."
+    ],
+    "fixes": [
+      "A relayed DHCP packet no longer replaces the DHCP server shown as a client's source in the drill-down."
+    ]
+  },
+  {
     "version": "2026.12.19.72",
     "date": "2026-12-19",
     "id": "9ee06dcd7b35",

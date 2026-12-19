@@ -1483,7 +1483,7 @@ def accept_from_site(c, remote, message, allowed) -> dict:
         received = [r for r in records if isinstance(r, dict)]
         records = firewall_logs.split(c, remote, received)
         firewall_lines = len(received) - len(records)
-        # The DHCP/DNS agent's reports and relayed DHCP packets (client_identity.py).
+        # Relayed client DHCP packets (client_identity.py).
         records = client_identity.split(c, remote, records)
     # What this connector sent, for the Connector traffic page (hub_traffic.py).
     hub_traffic.record(c, remote, hub_traffic.counts(message, firewall_lines))
@@ -1517,6 +1517,9 @@ def accept_from_site(c, remote, message, allowed) -> dict:
             replies["snmp"] = config
         if secrets.randbelow(200) == 0:
             prune(c)
+    # DHCP/DNS agents behind this connector: pairings and reports (dhcp_role.py).
+    if "dhcp" in message:
+        replies.update(client_identity.exchange(c, remote, message["dhcp"]))
     return replies
 
 

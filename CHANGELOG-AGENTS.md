@@ -5,6 +5,15 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060 and 063 (063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Merge: DHCP/DNS agent pushes to the on-site connector
+
+- Branch `claude/project-thread-1x687q` · merge of `3ff71a4` (cloud threads) into the dev-server line.
+- Feature — The DHCP/DNS agent is now a role of the Stratum Site Connector installer: on a Windows DHCP or DNS server it sends leases, client classes and DNS names to the site connector on the same network, which passes them to Stratum. The DHCP server needs no internet access.
+- Feature — DHCP/DNS agents are added with a one-time setup code that works for 24 hours; a new code stops the old agent at once.
+- Fix — A relayed DHCP packet no longer replaces the DHCP server shown as a client's source in the drill-down.
+- How — Merge commit only: both sides' entries follow below unchanged. The generated release files are rebuilt from this side's history, so the lines above repeat the merged features for the public notes.
+- Checks — pytest test_client_identity and test_app after the merge.
+
 ## 2026-12-19 · Claude · Merge: CVEs from open, keyless sources
 
 - Branch `claude/project-thread-1x687q` · merge of `919581f` (cloud threads) into the dev-server line.
@@ -42,6 +51,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - How — Merge commit only: both sides' entries follow below unchanged. The generated release files are rebuilt from this side's history, so the lines above repeat the merged features for the public notes.
 - Migrations — 063 comes with the merge.
 - Checks — pytest test_meraki, test_firewall_vendors, test_registry, test_snmp_query, test_app, test_console_setup and test_changeguard after the merge.
+## 2026-12-19 · Claude · DHCP/DNS agent as a site connector MSI role
+
+- Branch `claude/client-drilldown-dhcp` · base `claude/project-thread-1x687q` · tip is the commit adding this entry. Sam asked for the DHCP/DNS agent to live with the connectors, ship in the connector MSI as a second role, use the connector API, update with the hub and push to the on-site connector instead of the hub.
+- Feature — The DHCP/DNS agent is now a role of the Stratum Site Connector installer: on a Windows DHCP or DNS server it sends leases, client classes and DNS names to the site connector on the same network, which passes them to Stratum. The DHCP server needs no internet access.
+- Feature — DHCP/DNS agents are added with a one-time setup code that works for 24 hours; a new code stops the old agent at once.
+- Fix — A relayed DHCP packet no longer replaces the DHCP server shown as a client's source in the drill-down.
+- How — New `dhcp_role.py`: agent link (TLS 1.2+, JSON lines, TCP 6516, certificate pinned from the setup code), `Collector` (changed leases every 2 minutes, all leases and DNS names hourly), `pair`/`run_once`/`run_agent` for the agent, `Listener` for the connector (`outgoing`/`delivered`/`apply`, secrets checked against hashes from the hub, at most 400 queued reports), `release`/`install` callbacks for updates. `client_identity.exchange` handles `message["dhcp"]` from `syslog_intake.accept_from_site` (pairings, reports for agents of the connector's own site) and answers in `jobs["dhcp"]`. Removed `stratum-dhcp-agent.ps1`, the agent download, `/dhcp-servers/{id}/token`, `/dhcp-servers/agent.ps1`, `/dhcp/report` and its Cloudflare Access exemption, and TLS syslog reports from a registered address. The DHCP/DNS agents dialog (`clientDetail.manage()`) moved off Clients so Sites › Connectors can open it.
+- API and data — `POST /dhcp-servers` takes `{site,name}` and returns `code` and `setup`; `POST /dhcp-servers/{id}/code`; listing adds `state`, `hostname`, `paired`, `connector` and the site's connectors.
+- Migrations — 068: `dhcp_servers` gains `connector`, `pair_expires`, `paired`, `hostname`; the unique address index becomes a plain `(tenant,site)` index.
+- Checks — test_client_identity (17) on SQLite and PostgreSQL 16, including pairing and reports through a real `Listener` and `connector_hub.exchange`; test_app, test_firewall_logs, test_syslog, test_deploy, test_connectors, test_connector_updates, test_suspicious, test_wired, test_hardening, test_tunnel, test_redundancy on SQLite. ruff. Not run: Windows, the MSI, full suite.
+- Next — Connector work (PC thread): `dhcp_role` in `connector_runtime.EXTRA`, the listener in `connector.py`, port 6516 in compose and site install, the MSI role choice and service, firewall rule, tray status, signed-bundle updates, the Sites › Connectors button. Details in NEXT.md and docs/dhcp-dns-agent.md.
+- Watch — Until the connector runs the listener, agents cannot pair; Clients still works from switches and controllers.
 ## 2026-12-19 · Claude · CVEs with open, keyless sources and true zeros for new releases
 
 - Branch `claude/threat-intel-keyless` · base `2281f14` (`claude/project-thread-1x687q`) · tip is the commit adding this entry; merged into `claude/project-thread-1x687q`. Sam wants the CVEs page on open-source threat intel without API keys, and the dev server showed 0 CVEs for a C9200 on IOS XE 26.2, a 9800 on 17.18 and a FortiGate on 8.0.3.

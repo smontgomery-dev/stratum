@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.73 · 2026-12-19 · `abf34ae4b4c7`
+
+### Features and improvements
+
+- The DHCP/DNS agent is now a role of the Stratum Site Connector installer: on a Windows DHCP or DNS server it sends leases, client classes and DNS names to the site connector on the same network, which passes them to Stratum. The DHCP server needs no internet access.
+- DHCP/DNS agents are added with a one-time setup code that works for 24 hours; a new code stops the old agent at once.
+
+### Bug fixes
+
+- A relayed DHCP packet no longer replaces the DHCP server shown as a client's source in the drill-down.
+
 ## 2026.12.19.72 · 2026-12-19 · `9ee06dcd7b35`
 
 ### Features and improvements

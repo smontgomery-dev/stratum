@@ -2477,8 +2477,6 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #dhcp-servers td small {display:block;color:var(--muted)}
 #dhcp-servers .warn-text {color:var(--yellow)}
 .drill-row-actions {display:flex;gap:6px;justify-content:flex-end}
-.dhcp-download {display:inline-flex;align-items:center;gap:8px;color:var(--accent);font-size:13px;font-weight:550}
-.dhcp-download svg {width:16px;height:16px}
 .dhcp-issued {background:var(--tint);border:1px solid var(--accent-line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
 .dhcp-issued input {font-size:12px}
 .dhcp-add {margin-top:18px;border-top:1px solid var(--line);padding-top:6px}

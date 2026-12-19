@@ -1,8 +1,8 @@
-# DHCP and DNS servers, client drill-down
+# DHCP/DNS agent and client drill-down
 
 **Network → Clients** lists what switches and controllers see: a MAC on a port or a
 station on an access point, often without an IP address or a name. Stratum also reads
-the site's Windows DHCP and DNS servers, so Clients shows every client's IP address,
+the site's Windows DHCP and DNS servers through a **DHCP/DNS agent**, so Clients shows every client's IP address,
 host name and likely device type, and each client opens a drill-down with everything
 Stratum knows about it.
 
@@ -42,69 +42,74 @@ Click a client (its name, MAC or anywhere on its row). The panel shows:
 The browser asks with `POST /clients/detail {site, mac | ip}` so addresses stay out of
 URLs and access logs. Viewers address a client by IP only and see shortened MACs.
 
-## Add a server
+## How it fits together
 
-1. Make sure the server's IPv4 address is inside the site's management networks
-   (Site settings).
-2. Open **Network → Clients → DHCP and DNS servers**, enter a name and the address and
-   choose **Add and create token**. Copy the token: Stratum keeps only its SHA-256 hash.
-3. Choose **Download the agent (PowerShell)** and copy `stratum-dhcp-agent.ps1` to the
-   DHCP or DNS server (Windows Server 2016 or later, with the DHCP Server and/or DNS
-   Server role and their PowerShell modules).
-4. In an elevated PowerShell in that folder, run one of the commands the dialog shows:
+The DHCP/DNS agent is a role of the **Stratum Site Connector MSI**. During setup the
+installer asks which role this machine has:
 
-```powershell
-# HTTPS straight to Stratum (works through Cloudflare Tunnel)
-.\stratum-dhcp-agent.ps1 -Install -Hub https://stratum.example.com -Token sdhcp_...
+- **Site connector**: polls devices and talks to Stratum (as today).
+- **DHCP/DNS agent**: runs on a Windows DHCP or DNS server and pushes leases, client
+  classes and DNS names to the **site connector on the same network**. It never talks
+  to the hub, so the DHCP server needs no internet access and no inbound rule.
 
-# Or through the site connector: syslog over TLS to TCP 6514
-.\stratum-dhcp-agent.ps1 -Install -Connector 10.0.0.20
+```
+DHCP/DNS server ──TLS, TCP 6516──> site connector ──its existing hub channel──> Stratum
+  (agent role)       agent link     (dhcp_role.Listener)   message["dhcp"]     client_identity.exchange
 ```
 
-The first report is sent during install, and the result is printed in plain words.
-The dialog then shows the server as **Reporting** with its lease and name counts.
+Both ends live in `dhcp_role.py`, which ships in every signed connector release, so the
+agent updates with the hub: the agent asks its connector for the connector's release
+and installs it (the bundle is signed by the hub and checked before install).
 
-Other commands: `-Test` (report once and print the result), `-Status` (task state and
-the last log lines), `-Uninstall` (removes the task and folder; remove the server in
-Stratum to delete what it reported).
+## Add an agent
 
-### How the agent runs
+1. The site needs a site connector that reported its LAN address (Sites › Connectors
+   shows it). Stratum gives agents that address.
+2. Open **Sites › Connectors › Add DHCP/DNS agent** (the dialog is
+   `clientDetail.manage()`), enter a name and choose **Add**. Stratum shows a one-time
+   **setup code**. It works once, for 24 hours; Stratum keeps only its SHA-256 hash.
+3. On the DHCP or DNS server (Windows Server 2016 or later, with the DHCP Server and/or
+   DNS Server role), run the Stratum Site Connector MSI, choose **DHCP/DNS agent** and
+   paste the setup code. The installer pairs at once and shows the result in plain words.
+4. The agent shows as **Reporting** with its lease and name counts.
 
-- Installed to `%ProgramData%\Stratum\DhcpAgent`, readable by SYSTEM and Administrators
-  only. The token is encrypted with DPAPI (machine scope).
-- The scheduled task **Stratum DHCP agent** runs as SYSTEM every 2 minutes and at
-  startup, so it comes back after a reboot. Only one run at a time; each run is limited
-  to 10 minutes.
-- Each run reads `Get-DhcpServerv4Scope` and `Get-DhcpServerv4Lease`, and the vendor and
-  user class of new leases and renewals from today's and yesterday's DHCP audit log
-  (`DhcpSrvLog-<day>.log`, event IDs 10 and 11). Changed leases are sent every run and all
-  leases every hour. DNS A records from primary forward zones (not `_msdcs` or
-  TrustAnchors, at most 50,000) are sent every hour.
-- Log: `%ProgramData%\Stratum\DhcpAgent\agent.log` (1 MB, one previous file kept).
+**New setup code** replaces the agent's secret at once (run setup again on the server
+with the new code). **Remove** deletes the agent and everything it reported.
 
-### Transport and security
+The setup code (`stratum-dhcp:…`) carries the pairing code, the connector LAN addresses,
+the SHA-256 fingerprint of the connector's certificate and the site. It holds no secret
+that is useful after pairing.
 
-| Mode | Path | Authentication |
-|---|---|---|
-| HTTPS | `POST /dhcp/report`, TLS 1.2 or 1.3 | `Authorization: Bearer sdhcp_…`, one token per server, stored as a SHA-256 hash. A new token replaces the old one at once. Failed tokens are throttled per address and logged as `auth.token.rejected`. Reports are limited to 8 MB, 20,000 leases and 50,000 names. |
-| Connector | RFC 5424 syslog over TLS (RFC 5425) to the site connector, TCP 6514 | The connector's certificate is pinned on first use (or give `-ConnectorFingerprint`); a changed certificate is refused. Stratum stores leases and names only from the server's registered address. |
+### Pairing and reports
 
-- If Stratum uses its own certificate, add `-HubFingerprint <SHA-256 of the certificate>`.
-  The agent never turns certificate checks off.
-- Behind Cloudflare Access, `/dhcp/report` is exempt from the Access sign-in, like
-  connector traffic, because the agent authenticates with its own token.
-- No raw packet, raw report or token is logged or stored.
+1. The agent connects to the connector on TCP 6516 (TLS 1.2 or later), checks the
+   certificate against the pinned fingerprint, and sends the pairing code.
+2. The connector passes the pairing to Stratum in its next exchange. Stratum checks the
+   code (same site, not expired, not used), creates a secret, stores only its hash and
+   answers through the connector. The agent stores the secret with DPAPI (machine scope).
+3. Stratum sends the connector the list of paired agents and secret hashes. The connector
+   checks each agent's hello against that list and never stores a secret.
+4. Every 2 minutes the agent sends changed leases (all leases every hour) and DNS A
+   records (every hour). The connector queues at most 400 reports and relays them in its
+   exchanges; Stratum accepts reports only for agents of that connector's site.
+
+### What the agent reads
+
+`Get-DhcpServerv4Scope` and `Get-DhcpServerv4Lease`, the vendor and user class of new
+leases and renewals from today's and yesterday's DHCP audit log (`DhcpSrvLog-<day>.log`,
+event IDs 10 and 11), and A records from primary forward zones (not `_msdcs` or
+TrustAnchors, at most 50,000). Scripts are fixed text run through `powershell.exe`; no
+raw output is logged.
 
 ### Plain-language errors
 
 | Message | Fix |
 |---|---|
-| Stratum did not accept the token | Choose **New token** for the server and run `-Install` again with it. |
-| Could not reach … | Use the address you open Stratum with; check DNS and outbound TCP 443. |
-| The certificate of … is not trusted | Add `-HubFingerprint` with the value shown, after checking it matches the one in your browser. |
-| Stratum refused the request (403) | Behind Cloudflare Access: add a bypass for `/dhcp/report`, or use `-Connector`. |
-| The site connector's certificate changed | The connector was reinstalled: run `-Install` again to pin the new certificate. |
-| … is not inside this site's management networks (when adding) | Add the server's address or a /32 under Site settings first. |
+| Stratum did not accept this setup code | It was used, expired or belongs to another site: choose **New setup code**. |
+| The site connector's certificate is not the one Stratum expects | The connector was reinstalled or another machine answers at that address: create a new setup code. |
+| Stratum did not answer through the site connector | The connector cannot reach Stratum right now: check it under Sites › Connectors. |
+| Stratum does not know this agent any more | The agent was removed or given a new code: run setup again with a new code. |
+| Could not reach the site connector | Allow TCP 6516 inbound on the connector host and check the address. |
 
 ## DHCP fingerprints from relayed packets
 
@@ -112,37 +117,44 @@ The audit log has no parameter request list (option 55), which is the strongest 
 fingerprint. A site connector that receives a copy of client DHCP requests (an extra
 `ip helper-address` pointing at the connector) can forward them as `stratum-dhcp-packet`
 records. The hub already reads them (`client_identity.packet`: DISCOVER, REQUEST and
-INFORM only; option 55, 60, 12, 81, requested address) and they combine with the agent's
-data. The connector listener for UDP 67 is not built yet; it belongs to the connector
-work (`site_receiver.py`).
+INFORM only; option 55, 60, 12, 81, requested address) and they add detail to what the
+agent reported without taking over its source. The connector listener for UDP 67 is not
+built yet.
 
 ## Data and retention
 
-Migration **065**: `dhcp_servers` (name, address, token hash and hint, last report,
-counts, scopes, last problem), `client_identities` (one row per site and MAC: IP, host
-name, vendor and user class, option 55, fingerprint, lease state, expiry, scope, source),
-`client_dns_names` (A records by IP). Names not reported for 3 days and clients not seen
-for 30 days are pruned. Removing a server deletes what it reported.
+Migration **065**: `dhcp_servers`, `client_identities` (one row per site and MAC: IP,
+host name, vendor and user class, option 55, fingerprint, lease state, expiry, scope,
+source), `client_dns_names` (A records by IP). Migration **068** turns `dhcp_servers`
+into agents: `connector`, `pair_expires`, `paired`, `hostname`, and the address is no
+longer unique (it is what the agent reported). Names not reported for 3 days and clients
+not seen for 30 days are pruned.
 
 ## API
 
 | Route | Who | Purpose |
 |---|---|---|
-| `GET /dhcp-servers?site=` | Administrators | Servers with status and counts |
-| `POST /dhcp-servers` `{site,name,address}` | Administrators | Add; returns the token once |
-| `POST /dhcp-servers/{id}/token` | Administrators | New token |
+| `GET /dhcp-servers?site=` | Administrators | Agents with state, counts and the site's connectors |
+| `POST /dhcp-servers` `{site,name}` | Administrators | Add; returns the setup code once |
+| `POST /dhcp-servers/{id}/code` | Administrators | New setup code (the old secret stops working) |
 | `POST /dhcp-servers/{id}/remove` | Administrators | Remove with its data |
-| `GET /dhcp-servers/agent.ps1` | Administrators | The agent |
-| `POST /dhcp/report` | The agent (token) | Leases and names |
 | `GET /clients/identities?site=` | Anyone with client access | Identities for Clients (viewers get shortened MACs) |
 | `POST /clients/detail` `{site, mac or ip}` | Anyone with client access | The drill-down |
+
+Agents have no hub route: pairings and reports arrive as `message["dhcp"]` in the
+connector exchange and answers go back as `jobs["dhcp"]`.
+
+## Connector and installer work
+
+`dhcp_role.py` is complete and tested; wiring it into `connector.py`, the Windows
+service and the MSI (role choice, firewall rule, tray status, Sites › Connectors button
+and download) belongs to the connector work. See NEXT.md.
 
 ## Tested
 
 `test_client_identity.py` on SQLite and PostgreSQL 16: fingerprints, packet parsing,
-registry rules, tokens, HTTPS reports, reports through the connector (only from the
-registered address), viewer masking and removal. The agent was parsed with PowerShell 7
-and its TLS syslog path (with certificate pinning) and HTTPS path were run against the
-real connector receiver and API on Linux. Not yet run on a Windows DHCP server: the
-`DhcpServer` / `DnsServer` cmdlets, the audit log reader, DPAPI and the scheduled task
-need a pilot on Sam's server.
+setup codes, the collector (changes only, hourly full sends, restarts), the audit log
+reader, pairing through a real `Listener` and the hub exchange (wrong code, wrong pin,
+one-time codes, forged secrets, new codes), reports only for the connector's own site,
+drill-down and viewer masking. Not yet run on a Windows DHCP server: the cmdlets, the
+audit log, DPAPI and the MSI role need a pilot on Sam's server.

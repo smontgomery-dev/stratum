@@ -3283,7 +3283,9 @@ def firewall_leases(user: ScopedUser, site: str = ""):
     return firewall_logs.leases(user, site)
 
 
-# ------------------------------------------- DHCP and DNS servers (client_identity.py)
+# ------------------------------------- DHCP/DNS agents (client_identity.py, dhcp_role.py)
+# Agents are the DHCP/DNS role of the Windows connector MSI. They pair and report
+# through the site connector, never to the hub directly (syslog_intake.accept_from_site).
 @app.get("/dhcp-servers")
 def dhcp_server_list(user: ScopedUser, site: str = ""):
     return client_identity.listing(user, site)
@@ -3294,49 +3296,14 @@ def dhcp_server_add(data: client_identity.Server, user: ScopedUser):
     return client_identity.add(user, data)
 
 
-@app.post("/dhcp-servers/{uid}/token")
-def dhcp_server_token(uid: str, user: ScopedUser):
-    return client_identity.new_token(user, uid)
+@app.post("/dhcp-servers/{uid}/code")
+def dhcp_server_code(uid: str, user: ScopedUser):
+    return client_identity.new_code(user, uid)
 
 
 @app.post("/dhcp-servers/{uid}/remove")
 def dhcp_server_remove(uid: str, user: ScopedUser):
     return client_identity.remove(user, uid)
-
-
-@app.get("/dhcp-servers/agent.ps1", include_in_schema=False)
-def dhcp_agent_script(user: ScopedUser):
-    access.require_admin(user)
-    return FileResponse(
-        ASSETS / "stratum-dhcp-agent.ps1",
-        media_type="text/plain; charset=utf-8",
-        filename="stratum-dhcp-agent.ps1",
-    )
-
-
-@app.post("/dhcp/report", include_in_schema=False)
-async def dhcp_report(request: Request):
-    """Leases and DNS names from the DHCP/DNS agent, authenticated by its own token."""
-    header = request.headers.get("authorization", "")
-    server = None
-    if header.lower().startswith("bearer "):
-        server = await asyncio.to_thread(client_identity.authenticate, header[7:])
-    if not server:
-        ip = security.client_ip(request)
-        events.emit("auth.token.rejected", ip=ip)
-        if security.throttle(ip):
-            raise HTTPException(429, "Too many attempts", headers={"Retry-After": "60"})
-        raise HTTPException(
-            401,
-            "Stratum did not accept this agent's token. Create a new one under "
-            "Clients › DHCP and DNS servers and reinstall the agent with it.",
-        )
-    body = bytearray()
-    async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > client_identity.REPORT_BYTES:
-            raise HTTPException(413, "Report too large. Update the agent.")
-    return await asyncio.to_thread(client_identity.report, server, bytes(body))
 
 
 @app.get("/clients/identities")
