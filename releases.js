@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.10",
+    "date": "2026-12-19",
+    "id": "7546d11872fd",
+    "features": [
+      "Device pages have a Delete button that removes a device and its history after a 10-second countdown."
+    ],
+    "fixes": [
+      "Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account."
+    ]
+  },
+  {
     "version": "2026.12.19.9",
     "date": "2026-12-19",
     "id": "4cd6add5bc59",

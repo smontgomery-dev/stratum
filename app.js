@@ -1275,6 +1275,8 @@ async function inspect(id,requested) {
   // Offboard and Replace remove or rewrite the record. UniFi members go with their console.
   $('offboard').hidden = $('replace-hardware').hidden = !admin || !!d.parent || location.protocol==='file:';
   $('offboard').onclick = () => offboardView.offboard(d);
+  $('delete-device').hidden = !admin || !!d.parent || location.protocol==='file:';
+  $('delete-device').onclick = () => offboardView.remove(d);
   $('replace-hardware').onclick = () => offboardView.replace(d);
   if (d.parent) $('move').hidden = $('switch-config').hidden = true;
   $('poll').dataset.target = timing.id;

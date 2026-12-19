@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.10 · 2026-12-19 · `7546d11872fd`
+
+### Features and improvements
+
+- Device pages have a Delete button that removes a device and its history after a 10-second countdown.
+
+### Bug fixes
+
+- Catalyst and Catalyst 9800 polls that get no RESTCONF data now say to enable restconf and use a privilege 15 account.
+
 ## 2026.12.19.9 · 2026-12-19 · `4cd6add5bc59`
 
 ### Bug fixes
