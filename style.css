@@ -2474,3 +2474,4 @@ button.danger.primary {background:var(--red);color:var(--text)}
   #client-drill dl.drill-facts {grid-template-columns:1fr}
   .drill-metrics strong {font-size:15px}
 }
+.port-rate {display:block;font-variant-numeric:tabular-nums;white-space:nowrap}

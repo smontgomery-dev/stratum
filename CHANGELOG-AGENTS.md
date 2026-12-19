@@ -18,6 +18,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Cloud SNMP traps are not supported (they need a public receiver); alerts come from the Dashboard API instead. Uptime, port rates and LLDP/CDP are not in the org-wide reads. Clients are read for the first 20 switch networks only. A Meraki member without an IPv4 (no LAN IP, MX without an active uplink) is not listed.
 - Next — Check against a real organization (port IDs on stacks and modules, firmware strings, alert titles); Auto VPN peer status (`appliance/vpn/statuses`) for the VPN tunnels page; MR access points.
 
+## 2026-12-19 · Claude · Firewall routing and interface bandwidth
+
+- Branch `claude/firewall-vendors-asa-pan-wg` · base `4de3858` (`claude/project-thread-1x687q`) · tip is the commit adding this entry. Sam's FortiGate-60F showed every routing protocol Unavailable ("No collection profile") and no bandwidth or network on Interfaces.
+- Feature — Network › Routing shows firewalls' routing tables and their BGP and OSPF neighbors, read over SNMP during the normal poll. A table the firewall does not publish shows as Unavailable.
+- Feature — Network › Interfaces has a Traffic column with receive and transmit rates, and firewall interfaces show their IP addresses under Network.
+- How — `drivers.SnmpFirewall.routing` (inetCidrRouteTable → ipCidrRouteTable → ipRouteTable, bgpPeerTable, ospfNbrTable), set on by `observe` when routing reads are on and only for `SnmpFirewall` itself (not `SnmpSwitch`). `routing.FIREWALL` profile for fortigate, asa, ftd, panos, watchguard, firewall. Interfaces walk ipAddrTable. Routing page hides Configure, Remote console and SSH wording for firewalls; its selector label is Device.
+- API and data — sample ports gain `address`; `remote_results.Port.address`. `_routing` from firewalls uses keys IPv4, IPv6, BGP, OSPF. `GET /devices/{uid}/routing` returns `supported: true` for firewalls. No migration (069 not used).
+- Checks — test_firewall_vendors (4 new routing tests), test_snmp_query (firewall driver now reads routing), test_snmp_switch, test_firewall_logs, test_app, test_registry, test_routing_ssh, test_issues. Interfaces and Routing pages checked in headless Chrome. `test_connectors::test_assignment` fails on the base too in this container. Not run: full suite, real hardware.
+- Watch — PAN-OS publishes no routing MIBs over SNMP; its routing needs the XML API (follow-up). FortiOS may not publish OSPF-MIB; if the PC thread sees OSPF Unavailable on the 60F, a read-only FortiOS REST token is the next step.
+
 ## 2026-12-19 · Claude · VPN tunnel uptime for FortiGate and Palo Alto
 
 - Branch `claude/firewall-vendors-asa-pan-wg` · base `4de3858` (`claude/project-thread-1x687q`) · tip is the commit adding this entry. On the dev server the FortiGate's three tunnels had no uptime: FORTINET-FORTIGATE-MIB has no tunnel uptime object (fgVpnTunTable and fgVpn2TunTable carry only lifetime and timeout settings, per Fortinet's SNMP tip for IPsec monitoring), and PAN-OS tunnel interfaces have none either.

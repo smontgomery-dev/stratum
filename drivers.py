@@ -4742,6 +4742,47 @@ class SnmpFirewall:
     }
     WG_VPN = "1.3.6.1.4.1.3097.6.5.1.2.1"
     TUNNEL_LIMIT = 500
+    ADDR = "1.3.6.1.2.1.4.20.1"  # IP-MIB ipAddrTable
+    # Routing over SNMP: IP-FORWARD-MIB inetCidrRouteTable (IPv4 and IPv6), else
+    # ipCidrRouteTable, else RFC 1213 ipRouteTable; BGP4-MIB bgpPeerTable;
+    # OSPF-MIB ospfNbrTable. Set by observe() when routing reads are on.
+    routing_wanted = False
+    ROUTE_ROWS = 2000
+    INET_ROUTE = "1.3.6.1.2.1.4.24.7.1"
+    CIDR_ROUTE = "1.3.6.1.2.1.4.24.4.1"
+    OLD_ROUTE = "1.3.6.1.2.1.4.21.1"
+    BGP_PEER = "1.3.6.1.2.1.15.3.1"
+    BGP_LOCAL_AS = "1.3.6.1.2.1.15.2.0"
+    OSPF_NBR = "1.3.6.1.2.1.14.10.1"
+    OSPF_ADMIN = "1.3.6.1.2.1.14.1.2.0"
+    # IANAipRouteProtocol
+    ROUTE_PROTOCOLS: ClassVar[dict] = {
+        2: "Connected",
+        3: "Static",
+        8: "RIP",
+        9: "IS-IS",
+        13: "OSPF",
+        14: "BGP",
+        16: "EIGRP",
+    }
+    BGP_STATES: ClassVar[dict] = {
+        1: "Idle",
+        2: "Connect",
+        3: "Active",
+        4: "OpenSent",
+        5: "OpenConfirm",
+        6: "Established",
+    }
+    OSPF_STATES: ClassVar[dict] = {
+        1: "DOWN",
+        2: "ATTEMPT",
+        3: "INIT",
+        4: "2WAY",
+        5: "EXSTART",
+        6: "EXCHANGE",
+        7: "LOADING",
+        8: "FULL",
+    }
     TUNNEL_ROWS = 2000
     IF = "1.3.6.1.2.1.2.2.1."
     IFX = "1.3.6.1.2.1.31.1.1.1."
@@ -4882,7 +4923,199 @@ class SnmpFirewall:
             # An empty list matters too: every tunnel the hub knew is now down.
             result["_vpn"] = tunnels
         result["health"] = health
+        if self.routing_wanted and result["status"] != "error":
+            try:
+                result["_routing"] = await asyncio.wait_for(self.routing(session), 12)
+            except (TimeoutError, QueryError):
+                result["_routing"] = dict.fromkeys(self.ROUTING_KEYS)
         return result
+
+    ROUTING_KEYS = ("IPv4", "IPv6", "BGP", "OSPF")
+
+    @staticmethod
+    def _octets(parts):
+        """An InetAddress index part (length, then octets) -> (address, rest)."""
+        size = parts[0]
+        raw = bytes(parts[1 : 1 + size])
+        rest = parts[1 + size :]
+        if size == 4 or size == 16:
+            return str(ipaddress.ip_address(raw)), rest
+        if size == 0:
+            return None, rest
+        raise ValueError("address")
+
+    async def routing(self, session):
+        """Routes and BGP and OSPF neighbors in the shape routing.normalize returns."""
+        self.names = getattr(self, "names", None) or {
+            k: self.text(v, 64)
+            for k, v in (await session.walk(self.IFX + "1", self.PORT_LIMIT)).items()
+        }
+        names = self.names
+        out = dict.fromkeys(self.ROUTING_KEYS)
+        routes = await self.inet_routes(session, names)
+        if routes is None:
+            routes = await self.cidr_routes(session, names)
+        if routes is None:
+            routes = await self.old_routes(session, names)
+        if routes is not None:
+            out["IPv4"] = [r for r in routes if ":" not in r["prefix"]]
+            v6 = [r for r in routes if ":" in r["prefix"]]
+            out["IPv6"] = v6 if v6 or routes and self._inet else None
+        out["BGP"] = await self.bgp(session)
+        out["OSPF"] = await self.ospf(session)
+        return out
+
+    def _route(self, prefix, hop, index, proto, metric):
+        if hop in ("0.0.0.0", "::"):
+            hop = None
+        return {
+            "vrf": "default",
+            "prefix": prefix,
+            "next_hop": hop,
+            "interface": self.names_get(index),
+            "protocol": self.ROUTE_PROTOCOLS.get(proto, "Other"),
+            "distance": None,
+            "metric": metric
+            if isinstance(metric, int) and 0 <= metric < 2**31
+            else None,
+        }
+
+    def names_get(self, index):
+        names = getattr(self, "names", None) or {}
+        return names.get(str(index)) if index else None
+
+    _inet = False
+
+    async def inet_routes(self, session, names):
+        protos = await session.walk(self.INET_ROUTE + ".9", self.ROUTE_ROWS)
+        if not protos:
+            return None
+        ifaces = await session.walk(self.INET_ROUTE + ".7", self.ROUTE_ROWS)
+        metrics = await session.walk(self.INET_ROUTE + ".12", self.ROUTE_ROWS)
+        rows = []
+        for index, proto in protos.items():
+            try:
+                parts = [int(n) for n in index.split(".")]
+                dest, parts = self._octets(parts[1:])
+                length, parts = parts[0], parts[1:]
+                policy, parts = parts[0], parts[1:]
+                parts = parts[policy:]
+                hop, _ = self._octets(parts[1:])
+                prefix = str(ipaddress.ip_network(f"{dest}/{length}", strict=False))
+            except (ValueError, IndexError, TypeError):
+                continue
+            rows.append(
+                self._route(prefix, hop, ifaces.get(index), proto, metrics.get(index))
+            )
+        self._inet = True
+        return rows
+
+    async def cidr_routes(self, session, names):
+        protos = await session.walk(self.CIDR_ROUTE + ".7", self.ROUTE_ROWS)
+        if not protos:
+            return None
+        ifaces = await session.walk(self.CIDR_ROUTE + ".5", self.ROUTE_ROWS)
+        metrics = await session.walk(self.CIDR_ROUTE + ".11", self.ROUTE_ROWS)
+        rows = []
+        for index, proto in protos.items():
+            parts = index.split(".")
+            if len(parts) != 13:
+                continue
+            try:
+                net = ipaddress.ip_network(
+                    ".".join(parts[:4]) + "/" + ".".join(parts[4:8]), strict=False
+                )
+            except ValueError:
+                continue
+            rows.append(
+                self._route(
+                    str(net),
+                    ".".join(parts[9:13]),
+                    ifaces.get(index),
+                    proto,
+                    metrics.get(index),
+                )
+            )
+        return rows
+
+    async def old_routes(self, session, names):
+        protos = await session.walk(self.OLD_ROUTE + ".9", self.ROUTE_ROWS)
+        if not protos:
+            return None
+        ifaces = await session.walk(self.OLD_ROUTE + ".2", self.ROUTE_ROWS)
+        hops = await session.walk(self.OLD_ROUTE + ".7", self.ROUTE_ROWS)
+        masks = await session.walk(self.OLD_ROUTE + ".11", self.ROUTE_ROWS)
+        metrics = await session.walk(self.OLD_ROUTE + ".3", self.ROUTE_ROWS)
+        rows = []
+        for index, proto in protos.items():
+            try:
+                net = ipaddress.ip_network(f"{index}/{masks.get(index)}", strict=False)
+            except ValueError:
+                continue
+            hop = hops.get(index)
+            rows.append(
+                self._route(
+                    str(net),
+                    hop if isinstance(hop, str) else None,
+                    ifaces.get(index),
+                    proto,
+                    metrics.get(index),
+                )
+            )
+        return rows
+
+    async def bgp(self, session):
+        states = await session.walk(self.BGP_PEER + ".2", self.ROUTE_ROWS)
+        if not states:
+            local = (await session.get([self.BGP_LOCAL_AS])).get(self.BGP_LOCAL_AS)
+            # BGP4-MIB answers but no peer is configured: an empty list, not unavailable.
+            return [] if isinstance(local, int) and local > 0 else None
+        remote = await session.walk(self.BGP_PEER + ".9", self.ROUTE_ROWS)
+        rows = []
+        for peer, state in states.items():
+            try:
+                peer = str(ipaddress.ip_address(peer))
+            except ValueError:
+                continue
+            asn = self.whole(remote.get(peer), 1, 2**32 - 1)
+            rows.append(
+                {
+                    "vrf": "default",
+                    "protocol": "BGP",
+                    "peer": peer,
+                    "state": self.BGP_STATES.get(state, "Unknown"),
+                    "interface": None,
+                    "asn": str(asn) if asn else None,
+                    "prefixes": None,
+                }
+            )
+        return rows
+
+    async def ospf(self, session):
+        states = await session.walk(self.OSPF_NBR + ".6", self.ROUTE_ROWS)
+        if not states:
+            admin = (await session.get([self.OSPF_ADMIN])).get(self.OSPF_ADMIN)
+            return [] if admin in (1, 2) else None  # enabled(1), disabled(2)
+        rows = []
+        for index, state in states.items():
+            # Index: ospfNbrIpAddr (4) and ospfNbrAddressLessIndex.
+            peer = ".".join(index.split(".")[:4])
+            try:
+                peer = str(ipaddress.ip_address(peer))
+            except ValueError:
+                continue
+            rows.append(
+                {
+                    "vrf": "default",
+                    "protocol": "OSPF",
+                    "peer": peer,
+                    "state": self.OSPF_STATES.get(state, "Unknown"),
+                    "interface": None,
+                    "asn": None,
+                    "prefixes": None,
+                }
+            )
+        return rows
 
     def vendor(self, object_id):
         object_id = str(object_id or "")
@@ -5131,12 +5364,28 @@ class SnmpFirewall:
                 return None
             return min(int((b - a) * 8 / elapsed), 10**13)
 
+        addresses: dict = {}
+        try:
+            # IP-MIB ipAddrTable: each interface address, for the Network column.
+            owner = await session.walk(self.ADDR + ".2", self.PORT_LIMIT)
+            masks = await session.walk(self.ADDR + ".3", self.PORT_LIMIT)
+            for ip, index in owner.items():
+                try:
+                    net = ipaddress.ip_network(f"{ip}/{masks.get(ip)}", strict=False)
+                except ValueError:
+                    continue
+                if not ip.startswith("127."):
+                    addresses.setdefault(str(index), []).append(f"{ip}/{net.prefixlen}")
+        except QueryError:
+            addresses = {}
+        self.names = {}
         ports, seen = [], set()
         for index, raw in names.items():
             name = self.text(raw, 64)
             if not name or name in seen:
                 continue
             seen.add(name)
+            self.names[index] = name
             state = (
                 "connected"
                 if oper.get(index) == 1
@@ -5154,6 +5403,7 @@ class SnmpFirewall:
                     "description": self.text(alias.get(index), 120),
                     "rx_bps": bps(first_in, last_in, index),
                     "tx_bps": bps(first_out, last_out, index),
+                    "address": ", ".join(addresses.get(index, [])[:4]) or None,
                 }
             )
         return ports
@@ -5561,6 +5811,9 @@ async def observe(
     try:
         if driver is None:
             driver = DRIVERS[platform]()
+        if type(driver) is SnmpFirewall:
+            # Firewalls read routes over SNMP in the same session as the poll.
+            driver.routing_wanted = bool(with_routing)
         result = await asyncio.wait_for(driver.collect(address, *credentials), 25)
     except UniFiProblem as e:
         result = {"status": "error", "reason": e.reason}

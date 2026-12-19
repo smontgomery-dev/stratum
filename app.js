@@ -581,10 +581,20 @@ async function loadNetworks() {
   wlanLoading=false;
   drawTable();
 }
+// Bits per second as people read them: 950 kb/s, 12.4 Mb/s, 1.2 Gb/s.
+function bitRate(n) {
+  if (n==null || !Number.isFinite(Number(n))) return '—';
+  n=Number(n);
+  const units=['b/s','kb/s','Mb/s','Gb/s','Tb/s'];
+  let i=0;
+  while (n>=1000 && i<units.length-1) { n/=1000; i++ }
+  return (i&&n<100?n.toFixed(1):Math.round(n))+' '+units[i];
+}
 function portMode(p) {
   if (p.mode==='trunk'||String(p.vlan).toLowerCase()==='trunk') return 'Trunk';
   if (p.mode==='routed'||String(p.vlan).toLowerCase()==='routed') return 'Routed';
   if (p.mode==='access') return 'Access';
+  if (!p.vlan && p.address) return 'Routed';
   return p.vlan ? 'VLAN '+p.vlan : 'Unknown';
 }
 function portInventory(state) {
@@ -608,11 +618,13 @@ function portInventory(state) {
 function portCells({p,d}) {
   const detail=v=>v!=null&&v!==''?'<small class="port-sub">'+escapeText(v)+'</small>':'';
   const mode=portMode(p), native=p.native_vlan??p.native;
-  const network=detail([mode==='Access'&&p.vlan?'VLAN '+p.vlan:'',mode==='Trunk'&&native?'Native '+native:'',p.vni?'VNI '+p.vni:'',p.tagged?.length?'Tagged '+p.tagged.join(', '):''].filter(Boolean).join(' · '));
+  const network=detail([p.address||'',mode==='Access'&&p.vlan?'VLAN '+p.vlan:'',mode==='Trunk'&&native?'Native '+native:'',p.vni?'VNI '+p.vni:'',p.tagged?.length?'Tagged '+p.tagged.join(', '):''].filter(Boolean).join(' · '));
   const editable=(admin||preview())&&!d.parent && ['nxos','iosxe'].includes(d.platform);
   const action=editable?'<button class="port-action" data-configure="'+escapeText(d.id)+'" data-port="'+escapeText(p.port)+'" aria-label="Configure '+escapeText(d.name+' '+p.port)+'">'+icon('configure')+'Configure</button>':
     '<button class="port-action" data-device="'+escapeText(d.id)+'" data-interface="'+escapeText(p.port)+'">Details</button>';
-  return [portLink(p,d)+detail(p.description),deviceLink(d)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),
+  const traffic=p.rx_bps==null&&p.tx_bps==null?'<span class="port-rate">—</span>':
+    `<span class="port-rate">↓ ${escapeText(bitRate(p.rx_bps))}</span><small class="port-sub">↑ ${escapeText(bitRate(p.tx_bps))}</small>`;
+  return [portLink(p,d)+detail(p.description),deviceLink(d)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),traffic,
     escapeText(mode)+network,formatCount(p.mac_count)+detail(p.security_locked?'Locked':p.secure_count?'Secured':null),lastPoll(d),action];
 }
 $('port-switch').onchange=()=>{offset=0;drawTable()};
@@ -645,9 +657,9 @@ function drawTable() {
     values = ({p,d})=>[p.name,joinLabels[apState(p)],p.address,d.name,d.site,d.latest.stamp];
     cells = ({p,d})=>[apLink(d,p),apBadge(p),escapeText(p.address),deviceLink(d),escapeText(d.site),lastPoll(d)];
   } else if (page === 'interfaces') {
-    headers = ['Interface','Switch','Link','Network','MACs','Last poll','Action'];
+    headers = ['Interface','Switch','Link','Traffic','Network','MACs','Last poll','Action'];
     rows = portInventory(state);
-    values = ({p,d}) => [p.port,d.name,p.state,portMode(p),p.mac_count,d.latest.stamp,p.port,p.speed,p.description,d.address,d.site,linkName(p.state),p.security_locked?"locked":"",p.vlan,p.vni,p.native_vlan];
+    values = ({p,d}) => [p.port,d.name,p.state,(p.rx_bps ?? -1)+(p.tx_bps ?? 0),portMode(p),p.mac_count,d.latest.stamp,p.address,p.port,p.speed,p.description,d.address,d.site,linkName(p.state),p.security_locked?"locked":"",p.vlan,p.vni,p.native_vlan];
     cells = portCells;
   } else {
     rows = scoped().filter(d=>!state || status(d)===state ||

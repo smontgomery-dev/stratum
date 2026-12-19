@@ -445,3 +445,185 @@ def test_fortigate_uptime_is_counted_from_polls(client, monkeypatch):
             c, "SELECT uptime FROM firewall_tunnels WHERE name='to-dc'"
         ).scalar()
     assert stored == 0
+
+
+# Firewall routing over SNMP (IP-FORWARD-MIB, BGP4-MIB, OSPF-MIB) and interface
+# addresses (IP-MIB), 2026-12-19.
+INET = "1.3.6.1.2.1.4.24.7.1."
+CIDR = "1.3.6.1.2.1.4.24.4.1."
+OLD = "1.3.6.1.2.1.4.21.1."
+BGP = "1.3.6.1.2.1.15."
+OSPF = "1.3.6.1.2.1.14."
+ADDR = "1.3.6.1.2.1.4.20.1."
+
+
+def inet_index(dest, length, hop):
+    def part(address):
+        import ipaddress
+
+        raw = ipaddress.ip_address(address).packed
+        kind = 1 if len(raw) == 4 else 2
+        return f"{kind}.{len(raw)}." + ".".join(str(b) for b in raw)
+
+    # Policy zeroDotZero is an OID index part: its length (2), then 0.0.
+    return f"{part(dest)}.{length}.2.0.0.{part(hop)}"
+
+
+def routed_fortigate():
+    data = fortigate()
+    interfaces(data, [("wan1", True), ("internal", True), ("ipsec-dc", True)])
+    routes = [
+        ("0.0.0.0", 0, "198.51.100.1", 1, 3, 0),
+        ("192.0.2.0", 24, "0.0.0.0", 2, 2, 0),
+        ("10.20.0.0", 16, "192.0.2.2", 2, 13, 20),
+        ("10.30.0.0", 16, "169.254.0.2", 3, 14, 0),
+        ("2001:db8:1::", 64, "::", 2, 2, 0),
+    ]
+    for dest, length, hop, ifindex, proto, metric in routes:
+        i = inet_index(dest, length, hop)
+        data[INET + "7." + i] = ifindex
+        data[INET + "9." + i] = proto
+        data[INET + "12." + i] = metric
+    data.update(
+        {
+            BGP + "2.0": 65010,
+            BGP + "3.1.2.169.254.0.2": 6,
+            BGP + "3.1.9.169.254.0.2": 65020,
+            BGP + "3.1.2.169.254.0.6": 3,
+            BGP + "3.1.9.169.254.0.6": 65030,
+            OSPF + "1.2.0": 1,
+            OSPF + "10.1.6.192.0.2.2.0": 8,
+            OSPF + "10.1.6.192.0.2.3.0": 2,
+            ADDR + "2.192.0.2.1": 2,
+            ADDR + "3.192.0.2.1": "255.255.255.0",
+            ADDR + "2.198.51.100.10": 1,
+            ADDR + "3.198.51.100.10": "255.255.255.248",
+            ADDR + "2.127.0.0.1": 9,
+            ADDR + "3.127.0.0.1": "255.0.0.0",
+        }
+    )
+    return data
+
+
+def read_routing(data, platform="fortigate"):
+    driver = drivers.SnmpFirewall()
+    driver.routing_wanted = True
+    result = asyncio.run(driver.read(Session(data)))
+    return remote_results.normalize(result, platform, routing_enabled=True)
+
+
+def test_firewall_routes_and_neighbors_over_snmp():
+    clean = read_routing(routed_fortigate())
+    tables = clean["_routing"]
+    assert set(tables) == {"IPv4", "IPv6", "BGP", "OSPF"}
+    v4 = {r["prefix"]: r for r in tables["IPv4"]}
+    assert v4["0.0.0.0/0"]["protocol"] == "Static"
+    assert v4["0.0.0.0/0"]["next_hop"] == "198.51.100.1"
+    assert v4["0.0.0.0/0"]["interface"] == "wan1"
+    assert v4["192.0.2.0/24"]["protocol"] == "Connected"
+    assert v4["192.0.2.0/24"]["next_hop"] is None
+    assert (v4["10.20.0.0/16"]["protocol"], v4["10.20.0.0/16"]["metric"]) == (
+        "OSPF",
+        20,
+    )
+    assert v4["10.30.0.0/16"]["interface"] == "ipsec-dc"
+    assert [r["prefix"] for r in tables["IPv6"]] == ["2001:db8:1::/64"]
+    bgp = {p["peer"]: p for p in tables["BGP"]}
+    assert (bgp["169.254.0.2"]["state"], bgp["169.254.0.2"]["asn"]) == (
+        "Established",
+        "65020",
+    )
+    assert bgp["169.254.0.6"]["state"] == "Active"
+    ospf = {p["peer"]: p["state"] for p in tables["OSPF"]}
+    assert ospf == {"192.0.2.2": "FULL", "192.0.2.3": "ATTEMPT"}
+    # Interface addresses fill in the Network column; loopback is left out.
+    ports = {p["port"]: p for p in clean["ports"]}
+    assert ports["wan1"]["address"] == "198.51.100.10/29"
+    assert ports["internal"]["address"] == "192.0.2.1/24"
+    assert ports["ipsec-dc"].get("address") is None
+
+
+def test_firewall_routing_falls_back_to_older_route_tables():
+    data = fortigate()
+    data.update(
+        {
+            CIDR + "7.10.40.0.0.255.255.0.0.0.192.0.2.9": 14,
+            CIDR + "5.10.40.0.0.255.255.0.0.0.192.0.2.9": 1,
+            CIDR + "11.10.40.0.0.255.255.0.0.0.192.0.2.9": 0,
+        }
+    )
+    tables = read_routing(data)["_routing"]
+    assert [
+        (r["prefix"], r["protocol"], r["next_hop"], r["interface"])
+        for r in tables["IPv4"]
+    ] == [("10.40.0.0/16", "BGP", "192.0.2.9", "wan1")]
+    # Without inetCidrRouteTable, IPv6 cannot be read; BGP4-MIB and OSPF-MIB are silent.
+    assert tables["IPv6"] is None and tables["BGP"] is None and tables["OSPF"] is None
+
+    data = fortigate()
+    data.update(
+        {
+            OLD + "9.10.50.0.0": 13,
+            OLD + "2.10.50.0.0": 1,
+            OLD + "7.10.50.0.0": "192.0.2.7",
+            OLD + "11.10.50.0.0": "255.255.0.0",
+            OLD + "3.10.50.0.0": 110,
+            BGP + "2.0": 65010,
+            OSPF + "1.2.0": 2,
+        }
+    )
+    tables = read_routing(data)["_routing"]
+    assert tables["IPv4"] == [
+        {
+            "vrf": "default",
+            "prefix": "10.50.0.0/16",
+            "next_hop": "192.0.2.7",
+            "interface": "wan1",
+            "protocol": "OSPF",
+            "distance": None,
+            "metric": 110,
+        }
+    ]
+    # The MIBs answer with nothing configured: empty lists, not unavailable.
+    assert tables["BGP"] == [] and tables["OSPF"] == []
+
+
+def test_firewall_routing_only_when_asked():
+    result = asyncio.run(drivers.SnmpFirewall().read(Session(routed_fortigate())))
+    assert "_routing" not in result
+    with pytest.raises(ValueError):
+        # A connector cannot send routing tables the server did not ask for.
+        driver = drivers.SnmpFirewall()
+        driver.routing_wanted = True
+        sample = asyncio.run(driver.read(Session(routed_fortigate())))
+        remote_results.normalize(sample, "fortigate", routing_enabled=False)
+
+
+def test_firewall_routing_reaches_the_routing_page(client):
+    import db
+    import poll
+
+    site_with_firewall(client)
+    body = {
+        "name": "edge-fgt-routing",
+        "address": "192.0.2.92",
+        "site": SITE,
+        "platform": "fortigate",
+        "username": "stratum",
+        "password": "authentication-pw\nprivacy-password",
+    }
+    made = client.post("/devices", json=body)
+    assert made.status_code == 201, made.text
+    uid = made.json()["id"]
+    before = client.get(f"/devices/{uid}/routing").json()
+    assert before["supported"] is True and before["ssh"] is None
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET lease='L' WHERE id=:i", i=uid)
+    poll.record(
+        {"id": uid, "lease": "L", "platform": "fortigate"},
+        read_routing(routed_fortigate()),
+    )
+    view = client.get(f"/devices/{uid}/routing").json()
+    assert view["stamp"] and view["supported"]
+    assert len(view["tables"]["IPv4"]) == 4
+    assert {p["peer"] for p in view["tables"]["BGP"]} == {"169.254.0.2", "169.254.0.6"}
