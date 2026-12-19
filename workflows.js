@@ -107,7 +107,9 @@ const startWorkflow=(()=>{
     openConsole(d,['configure terminal',...lines,'end',d.platform==='nxos'?'copy running-config startup-config':'write memory'],true);
   });
   function diff(plan){
-    return `<div class="vpc-risk">${esc(plan.risk)}</div>`+plan.devices.map(d=>{
+    // Switches left out of a site-wide VLAN, by name.
+    const left=(plan.intent?.exclude||[]).map(id=>devices.find(d=>d.id===id)?.name||id);
+    return `<div class="vpc-risk">${esc(plan.risk)}</div>`+(left.length?`<p class="guard-note">Left out of this plan: ${esc(left.join(', '))}. They keep their current VLANs and trunks.</p>`:'')+plan.devices.map(d=>{
       let commands='';
       const bgp=d.bgp;
       if(d.reference)return `<article><b>${esc(d.name)} · ${esc(platforms[d.platform]||d.platform)}</b><pre class="removed">− ${esc(d.before)}</pre><pre class="added">+ ${esc(d.after)}</pre>${d.reference.length?`<details open><summary>${applies(plan,d)?'Configuration to apply':'Configuration to apply by hand'}</summary><div class="cmd-code"><pre>${esc(d.reference.join('\n'))}</pre><button type="button" class="cmd-copy" data-copy-plan="${esc(d.id)}">${icon('copy')}Copy</button></div>${applies(plan,d)?`<div class="plan-apply"><button type="button" class="primary" data-apply-plan="${esc(d.id)}">${icon('console')}Apply to switch</button><span>Opens the console on ${esc(d.name)} and asks once before running these lines and saving.</span></div>`:''}</details>`:''}${(d.notes||[]).map(n=>`<p class="guard-note">${esc(n)}</p>`).join('')}<span>Rollback · ${esc(d.rollback)}</span></article>`;
@@ -136,7 +138,7 @@ const startWorkflow=(()=>{
   function start(kind,preset={}){
     const title=catalog[kind][1],all=kind==='vlan',bootstrap=kind==='bootstrap';
     let mode='Two switches';
-    const x={kind,site:preset.site||$('site').value,members:{...preset.members},fields:preset.fields||{}};
+    const x={kind,site:preset.site||$('site').value,members:{...preset.members},fields:preset.fields||{},exclude:[...preset.exclude||[]]};
     const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
     const back='<button type="button" data-back>Back</button>';
     const controls=text=>'<footer>'+back+action(text,true)+'</footer>';
@@ -201,11 +203,15 @@ const startWorkflow=(()=>{
         '<div id="guide-devices"></div><footer>'+action('Continue',true)+'</footer>',({site})=>{
         x.site=site;
         x.members={};
+        x.exclude=[];
         for(const box of form.querySelectorAll('article')){
-          if(box.querySelector('input').checked)x.members[box.dataset.id]=Array.from(box.querySelector('select')?.selectedOptions||[],o=>o.value)
+          if(box.querySelector('input').checked)x.members[box.dataset.id]=Array.from(box.querySelector('select')?.selectedOptions||[],o=>o.value);
+          else if(all)x.exclude.push(box.dataset.id);
         }
+        // A gateway switch that was left out cannot own the SVI.
+        if(all&&x.exclude.includes(x.fields.gateway))x.fields={...x.fields,gateway:''};
         if(kind==='routing'&&Object.keys(x.members).length!==(mode==='Two switches'?2:1))throw Error(mode==='Two switches'?'Select two switches.':'Select one local switch.');
-        if(!bootstrap&&!Object.keys(x.members).length)throw Error('Choose a device.');
+        if(!bootstrap&&!Object.keys(x.members).length)throw Error(all?'Include at least one switch.':'Choose a device.');
         details()
       });
       function list(){
@@ -214,9 +220,18 @@ const startWorkflow=(()=>{
         const eligible=d=>kind==='firmware'||kind==='restart'||(kind==='wireless'?can(d.platform,'wireless_plan'):
           kind==='acl'?can(d.platform,'acl_plan')&&!isController(d):!isController(d));
         const rows=devices.filter(d=>d.site===form.elements.site.value&&eligible(d)&&(!preset.platform||d.platform===preset.platform));
-        $('guide-devices').innerHTML=(all?'<p>All switches included. Select additional uplinks where trunk data is missing.</p>':'')+rows.map(d=>
-          `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?'checked disabled':Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
+        // Site-wide VLAN: every switch starts included. Clear one to leave it out of the plan.
+        $('guide-devices').innerHTML=(all&&rows.length?`<p>Choose the switches that get this VLAN. All are included until you clear one. Select additional uplinks where trunk data is missing.</p>
+          <div class="guide-pick"><button type="button" data-pick="all">Include all</button><button type="button" data-pick="none">Clear all</button><span id="guide-count"></span></div>`:'')+rows.map(d=>
+          `<article data-id="${esc(d.id)}"><label class="inline"><input type="checkbox" ${all?(x.exclude.includes(d.id)?'':'checked'):Object.hasOwn(x.members,d.id)||preset.ids?.includes(d.id)?'checked':''}> ${esc(d.name)} · ${esc(status(d))}</label>
           ${['profile','lacp','neighbors','vlan','poe','edge','acl'].includes(kind)&&!(kind==='acl'&&d.parent)?`<label>${all?'Additional uplinks':kind==='neighbors'?'Ports · optional':kind==='acl'?'Attach to · optional':kind==='poe'?'PoE ports':kind==='edge'?'Access ports':'Member ports'}<select multiple size="4">${(d.latest.ports||[]).filter(p=>kind!=='poe'||p.poe).map(p=>`<option value="${esc(p.port)}" ${x.members[d.id]?.includes(p.port)?'selected':''}>${esc(p.port)} · ${esc(p.description||p.vlan||p.state)}</option>`).join('')}</select></label>`:''}</article>`).join('')||'<p>No matching devices at this site.</p>';
+        if(all){
+          const boxes=()=>[...$('guide-devices').querySelectorAll('article input[type=checkbox]')];
+          const count=()=>{const n=boxes().filter(b=>b.checked).length,c=$('guide-count');if(c)c.textContent=n+' of '+boxes().length+' switches included'};
+          $('guide-devices').onchange=event=>{if(event.target.type==='checkbox')count()};
+          for(const b of $('guide-devices').querySelectorAll('[data-pick]'))b.onclick=()=>{for(const c of boxes())c.checked=b.dataset.pick==='all';count()};
+          count();
+        }
       }
       if(kind==='routing'){
         const help=()=>{

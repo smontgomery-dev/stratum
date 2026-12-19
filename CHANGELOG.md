@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.58 · 2026-12-19 · `1bbeb780734e`
+
+### Features and improvements
+
+- Any switch can be added over SNMP: Add device offers an SNMP entry under Cisco, Arista, Dell, HPE Aruba and Juniper next to the API one, and Other → Any switch for every other vendor. Stratum reads its name, model, serial, software version, ports with link state, speed, traffic and access VLAN, trunks, LLDP neighbors and learned MACs from standard MIBs, with SNMPv3 (authentication and AES privacy) or SNMPv2c. It only reads. See docs/snmp-switches.md.
+- The site-wide VLAN wizard lets you choose the switches: all start included, clear any to leave them out (or Clear all, then tick the ones you want). Left-out switches get no lines, cannot own the gateway and are named in the review.
+- Add organization takes an optional first administrator (new account with a password, or an existing account), created in the same step. The Organizations list shows each organization's administrators and has **Add administrator** on every row for platform administrators, without switching organization.
+
 ## 2026.12.19.57 · 2026-12-19 · `04d2955a6bc5`
 
 ### Features and improvements

@@ -22,6 +22,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [drivers.md](drivers.md) — platform drivers and capabilities (checked by test_registry).
 - [compatibility-matrix.md](compatibility-matrix.md) — tested OS releases and what still needs a lab.
 - [aruba.md](aruba.md) — HPE Aruba AOS-CX and AOS-S.
+- [snmp-switches.md](snmp-switches.md) — any switch polled over SNMPv3 from standard MIBs, next to the vendor APIs.
 - [unifi.md](unifi.md) — Ubiquiti UniFi consoles.
 - [switch-face.md](switch-face.md) — how the switch face is drawn per model, and how to add a model.
 - [discovery.md](discovery.md) — passive discovery, switch settings and scans.

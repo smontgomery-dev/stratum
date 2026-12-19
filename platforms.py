@@ -298,6 +298,21 @@ REGISTRY: dict[str, Platform] = {
             api="UniFi Network API",
         ),
         Platform(
+            "snmp",
+            "SNMP",
+            "Any",
+            "switch",
+            "cli",
+            None,
+            None,
+            161,
+            # Polled over standard MIBs. No backups, ACLs, routing or ChangeGuard:
+            # those use the vendor's API, so pick the vendor platform when it has one.
+            _caps(POLL, DISCOVERY),
+            label="Switch over SNMP",
+            api="SNMP (read-only)",
+        ),
+        Platform(
             "fortigate",
             "FortiOS",
             "Fortinet",

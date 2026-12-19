@@ -66,6 +66,28 @@ class Organization(Site):
     collector: str = Field(default="local", pattern=r"^[a-zA-Z0-9_.-]{1,48}$")
 
 
+class Administrator(BaseModel):
+    """An organization administrator a platform administrator adds directly.
+
+    A new account needs a password. An existing account is linked without one,
+    and keeps its password and its access to other organizations.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(pattern=r"^[\w.@-]{1,100}$")
+    password: SecretStr | None = Field(default=None, min_length=14, max_length=512)
+
+
+class NewOrganization(Organization):
+    """A new organization, optionally with its first administrator."""
+
+    administrator: Administrator | None = None
+
+
+class OrganizationAdministrator(Administrator):
+    organization: str = Field(pattern=r"^[a-z0-9]{1,64}$")
+
+
 class SiteGrant(BaseModel):
     site: str = Field(min_length=1, max_length=80)
     privilege: Literal["full", "read", "monitor"]
@@ -401,7 +423,26 @@ def save_organization(c, user, data, edit=False):
         data.name,
         tenant,
     )
+    first = None if edit else getattr(data, "administrator", None)
+    if first:
+        add_administrator(c, user, tenant, first)
     return {"id": tenant}
+
+
+def add_administrator(c, user, tenant, data):
+    """Give an account Full access to any organization (platform administrators).
+
+    This is how a new organization gets its own administrators without the
+    platform administrator switching into it. Everything else about their
+    access then belongs to that organization's administrators.
+    """
+    require_admin(user, platform=True)
+    if not run(c, "SELECT 1 FROM organizations WHERE id=:t", t=tenant).first():
+        raise HTTPException(404, "Unknown organization")
+    member = Member(username=data.username, access="full", password=data.password)
+    # assign() works on the active organization; act in the target one instead.
+    target = {**user, "tenant": tenant, "scope": "", "role": "admin"}
+    return assign(c, target, member)
 
 
 class Removal(BaseModel):
@@ -839,6 +880,8 @@ def overview(c, user, offline_seconds):
             "connectors": 0,
             "connected": 0,
             "people": 0,
+            # Names of Full organization members, for those who manage people there.
+            "administrators": [] if o["access"] == "full" else None,
             "firmware_mismatch": 0,
             "tags": [],
         }
@@ -901,6 +944,12 @@ def overview(c, user, offline_seconds):
     ):
         if tenant in rows:
             rows[tenant]["people"] = int(total)
+    for tenant, username in run(
+        c,
+        "SELECT tenant,username FROM memberships WHERE access='full' ORDER BY username",
+    ):
+        if tenant in rows and rows[tenant]["administrators"] is not None:
+            rows[tenant]["administrators"].append(username)
     for row in rows.values():
         row["tags"].sort()
         row["status"] = (
