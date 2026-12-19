@@ -8,7 +8,8 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [ha.md](ha.md) — two-host failover, cluster health and remaining single points of failure.
 - [updates.md](updates.md) — in-app updates and rollback from Settings.
 - [cloudflare-tunnel.md](cloudflare-tunnel.md) — publishing through Cloudflare Tunnel.
-- [security.md](security.md) — security model and internet exposure review.
+- [security.md](security.md) — security model, internet exposure review and the December 2026 audits.
+- [protocols.md](protocols.md) — every protocol, port, cryptographic choice and dependency used by the hub and site connectors.
 - [sso.md](sso.md) — Single sign-on: Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 / OpenID Connect provider.
 - [administration.md](administration.md) — organizations, sites, accounts and device onboarding.
 - [read-api.md](read-api.md) — read-only API tokens, `/api/v1/summary`, status webhooks and reaching Stratum from the LAN (schema: [api-v1.openapi.json](api-v1.openapi.json), checked by test_read_api).

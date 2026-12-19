@@ -45,10 +45,12 @@ Stratum reads Microsoft's group claim (`http://schemas.microsoft.com/ws/2008/06/
 ## Microsoft 365 as an app registration (OpenID Connect)
 
 1. **App registrations → New registration**, *Accounts in this organizational directory only*. Redirect URI: platform **Web**, the address from Stratum.
-2. **Certificates & secrets → New client secret**. Copy the secret's **Value**.
+2. Choose how Stratum proves itself to Microsoft (step 4 of the guided setup):
+   - **Certificate (recommended).** Select **Create certificate**, then **Download .cer** and upload it under **Certificates & secrets → Certificates → Upload certificate**. Stratum creates an RSA 3072 key that never leaves the server (encrypted with the installation key) and signs a short-lived client assertion (RFC 7523, PS256 with the `x5t#S256` thumbprint, 5 minutes) for each sign-in, so no shared secret is copied, pasted or sent to Microsoft. The certificate lasts one year. To renew, **Create the next certificate**, upload it next to the old one, then **switch to it**; sign-in keeps working throughout, and Settings warns 30 days before expiry.
+   - **Client secret.** **Certificates & secrets → New client secret**, copy the secret's **Value**. Settings shows a reminder that a certificate is safer.
 3. **Token configuration → Add groups claim** → Security groups, ID token: *Group ID*. For tenants with many groups, choose *Groups assigned to the application* (Entra ID P1) or use **App roles**.
 4. **API permissions**: the default `User.Read` is enough. It is used only when someone is in more than 200 groups, to read their groups from Microsoft Graph.
-5. In Stratum enter the directory (tenant) ID, application (client) ID and secret. **Check** confirms Microsoft recognizes the tenant.
+5. In Stratum enter the directory (tenant) ID and application (client) ID (and the secret, if you chose one). **Check** confirms Microsoft recognizes the tenant.
 
 ## Duo, Okta, Google Workspace and other providers
 
@@ -100,6 +102,6 @@ This turns every sign-in method off, allows every local account again and ends S
 - The flow is bound to the browser that started it by a `SameSite=Strict` cookie, and each flow can be finished once, within 10 minutes. The identity provider's redirect lands on a short page that continues from Stratum's own origin, so the Strict cookie is sent.
 - SAML: the signature is verified with a saved certificate (RSA or ECDSA with SHA-256 or stronger) and only signed content is read. Issuer, audience, recipient, `InResponseTo` and validity times are checked with 3 minutes of clock skew. Encrypted assertions and IdP-initiated responses without a request are refused (the Sign on URL makes portal tiles start a normal sign-in).
 - Metadata URLs must be HTTPS. Stratum does not follow redirects and reads at most 1 MB. Only platform administrators can set one.
-- OpenID Connect: PKCE (S256), `state` and `nonce`; the ID token's RS256 signature, issuer, audience and expiry are checked, and for Microsoft the tenant. A provider's discovery document must name the configured issuer.
-- Client secrets are stored encrypted with the installation key and never returned by the API.
+- OpenID Connect uses the authorization code flow only (no implicit or hybrid flow), with PKCE (S256), a random `state` (stored hashed) and `nonce`. The ID token must be RS256-signed by a key of at least 2048 bits from the provider's published keys, of type JWT with no critical headers; issuer, audience (and `azp` when there are several audiences), `exp`, `nbf` and `iat` are checked with 3 minutes of clock skew. For Microsoft the token's `tid` must be the configured tenant, also when the tenant was entered as a domain name, and multi-tenant endpoints (`common`, `organizations`, `consumers`) are refused. Accounts are linked by tenant and object ID (`oid`), never by name or email, so an existing local account cannot be taken over. A provider's discovery document must name the configured issuer. Unknown key ids re-read the provider's keys at most once a minute.
+- Microsoft 365 can use a certificate instead of a client secret (above). Client secrets and certificate keys are stored encrypted with the installation key and never returned by the API; only the public certificate is shown.
 - Turning a method off or removing it ends the sessions it started. Refusals are logged as event 1208 (`auth.sso.failed`) and in the change log.

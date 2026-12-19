@@ -124,6 +124,9 @@ class Connection(BaseModel):
     issuer: str = Field(default="", max_length=512)
     client_id: str = Field(default="", max_length=255)
     client_secret: SecretStr | None = Field(default=None, max_length=2048)
+    # Microsoft Entra: prove the app with a certificate Stratum creates (the key
+    # never leaves Stratum) instead of a shared client secret.
+    credential: Literal["secret", "certificate"] = "secret"
     username_claim: str = Field(default="preferred_username", max_length=128)
     groups_claim: str = Field(default="groups", max_length=128)
     scopes: str = Field(default="openid profile email", max_length=300)
@@ -160,6 +163,8 @@ def blank(cid: str, protocol: str, vendor: str = "other") -> dict:
     item = Connection.model_validate(
         {"id": cid, "protocol": protocol, "vendor": vendor}
     ).model_dump(mode="json", exclude={"metadata_xml", "client_secret"})
+    item["client_certificate"] = None
+    item["next_certificate"] = None
     item["label"] = VENDORS.get(vendor, "single sign-on")
     item["groups_attribute"] = (
         f"{MS_GROUPS}, {MS_ROLES}" if vendor == "entra" else "groups"
@@ -244,9 +249,24 @@ def ready(item: dict, secret: dict) -> tuple[bool, str]:
             return False, "Enter the directory (tenant) ID and application (client) ID."
     elif not item["issuer"] or not item["client_id"]:
         return False, "Enter the issuer URL and client ID."
+    if item.get("credential") == "certificate":
+        if not secret.get(key_name(item["id"])) or not item.get("client_certificate"):
+            return False, "Create the sign-in certificate and upload it to Microsoft."
+        if certificate_info(item["client_certificate"])["expires"] <= now():
+            return False, "The sign-in certificate has expired. Create a new one."
+        return True, ""
     if not secret.get(item["id"]):
         return False, "Enter a client secret."
     return True, ""
+
+
+def key_name(cid: str) -> str:
+    """Where a connection's certificate key is kept among the encrypted secrets."""
+    return cid + "#key"
+
+
+def next_key_name(cid: str) -> str:
+    return cid + "#next"
 
 
 def _https(url, what):
@@ -489,10 +509,17 @@ def _clean(c, item: Connection, before: dict | None, secret: dict) -> dict:
         }
         if item.client_secret and item.client_secret.get_secret_value().strip():
             secret[item.id] = item.client_secret.get_secret_value().strip()
+        if item.credential == "certificate" and item.vendor != "entra":
+            raise HTTPException(
+                422, f"{name}: certificate sign-in is offered for Microsoft 365"
+            )
     check_mappings(c, item.mappings)
     data["mappings"] = [m.model_dump(mode="json") for m in item.mappings]
     data["label"] = name
     stored |= data
+    # Created by Stratum (new_certificate), never sent by the browser.
+    stored["client_certificate"] = keep.get("client_certificate")
+    stored["next_certificate"] = keep.get("next_certificate")
     ok, missing = ready(stored, secret)
     if stored["enabled"] and not ok:
         raise HTTPException(422, f"{name}: {missing}")
@@ -519,7 +546,7 @@ def save(c, user, data: Settings, request) -> dict:
         ],
         "local": data.local,
     }
-    secret = {k: v for k, v in secret.items() if k in ids}
+    secret = {k: v for k, v in secret.items() if k.split("#")[0] in ids}
     if (
         new["local"] == "admins"
         and not run(
@@ -631,6 +658,9 @@ def public(c, request) -> dict:
                     "expires": 0,
                 }
         item["has_secret"] = bool(secret.get(item["id"]))
+        for which in ("client_certificate", "next_certificate"):
+            pem = raw.get(which)
+            item[which] = dict(certificate_info(pem), pem=pem) if pem else None
         ok, missing = ready(raw, secret)
         item["status"] = {
             "ready": ok,
@@ -667,6 +697,22 @@ def public(c, request) -> dict:
             "STRATUM_PUBLIC_URL is not set, so these addresses come from this request. "
             "Set it so they never change."
         )
+    for item in items:
+        mine = item.get("client_certificate")
+        if item["enabled"] and item.get("credential") == "certificate" and mine:
+            days = (mine["expires"] - now()) // 86400
+            if days < 30:
+                warnings.append(
+                    f"{item['label']}'s sign-in certificate expires in {max(days, 0)} "
+                    "days. Create the next one, upload it to Microsoft, then switch."
+                )
+        elif (
+            item["enabled"] and item["protocol"] == "oidc" and item["vendor"] == "entra"
+        ):
+            warnings.append(
+                f"{item['label']} signs in with a client secret. A certificate is "
+                "safer: Stratum keeps its key and Microsoft never sends it back."
+            )
     if not local_admins:
         warnings.append(
             "No platform administrator has a local password. Create one with "
@@ -785,10 +831,143 @@ def denied(c, exc: Denied, ip: str):
     log(c, exc.username or "sso", "sso sign-in failed", ip)
 
 
+# ------------------------------------------------- certificate credentials
+
+CLIENT_CERT_DAYS = 365
+ASSERTION_SECONDS = 300
+
+
+def _make_certificate(cid: str) -> tuple[str, str]:
+    """(private key PEM, certificate PEM): RSA 3072, self-signed, one year."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    name = x509.Name(
+        [x509.NameAttribute(NameOID.COMMON_NAME, f"Stratum sign-in {cid}")]
+    )
+    start = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(start)
+        .not_valid_after(start + _days(CLIENT_CERT_DAYS))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), True)
+        .add_extension(
+            x509.KeyUsage(True, False, False, False, False, False, False, False, False),
+            True,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    return (
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ).decode(),
+        cert.public_bytes(serialization.Encoding.PEM).decode(),
+    )
+
+
+def _days(n):
+    from datetime import timedelta
+
+    return timedelta(days=n)
+
+
+def new_certificate(c, cid: str, actor: str) -> None:
+    """Create the connection's sign-in certificate.
+
+    With none in use it becomes the certificate at once. Otherwise it waits as
+    the next one, so sign-in keeps working until the administrator has uploaded
+    it to Microsoft and switches (activate_certificate)."""
+    config, secret, _ = read(c)
+    item = connection(config, cid)
+    if not item or item["protocol"] != "oidc" or item["vendor"] != "entra":
+        raise HTTPException(404, "No Microsoft 365 sign-in method with that id")
+    key, cert = _make_certificate(cid)
+    if item.get("client_certificate") and secret.get(key_name(cid)):
+        item["next_certificate"] = cert
+        secret[next_key_name(cid)] = key
+        detail = "next certificate created"
+    else:
+        item["client_certificate"] = cert
+        item["next_certificate"] = None
+        secret[key_name(cid)] = key
+        secret.pop(next_key_name(cid), None)
+        detail = "certificate created"
+    _store(c, config, secret, actor)
+    log(c, actor, "update single sign-on", f"{item['label']} {detail}")
+
+
+def activate_certificate(c, cid: str, actor: str) -> None:
+    """Start using the next certificate. The old one can then be deleted in Entra."""
+    config, secret, _ = read(c)
+    item = connection(config, cid)
+    if (
+        not item
+        or not item.get("next_certificate")
+        or not secret.get(next_key_name(cid))
+    ):
+        raise HTTPException(409, "Create the next certificate first")
+    item["client_certificate"] = item.pop("next_certificate")
+    item["next_certificate"] = None
+    secret[key_name(cid)] = secret.pop(next_key_name(cid))
+    _store(c, config, secret, actor)
+    log(c, actor, "update single sign-on", f"{item['label']} switched certificate")
+
+
+def client_assertion(key_pem: str, cert_pem: str, client_id: str, audience: str) -> str:
+    """A signed JWT that proves the app to Microsoft (RFC 7523, PS256, x5t#S256)."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    key = serialization.load_pem_private_key(key_pem.encode(), None)
+    der = x509.load_pem_x509_certificate(cert_pem.encode()).public_bytes(
+        serialization.Encoding.DER
+    )
+
+    def part(value) -> str:
+        raw = value if isinstance(value, bytes) else json.dumps(value).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    t = int(time.time())
+    header = {
+        "alg": "PS256",
+        "typ": "JWT",
+        "x5t#S256": part(hashlib.sha256(der).digest()),
+    }
+    claims = {
+        "aud": audience,
+        "iss": client_id,
+        "sub": client_id,
+        "jti": str(uuid.uuid4()),
+        "nbf": t,
+        "iat": t,
+        "exp": t + ASSERTION_SECONDS,
+    }
+    signing = f"{part(header)}.{part(claims)}"
+    signature = key.sign(
+        signing.encode(),
+        padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32),
+        hashes.SHA256(),
+    )
+    return f"{signing}.{part(signature)}"
+
+
 # ------------------------------------------------------------ OpenID Connect
 
 _discovery: dict[str, tuple[float, dict]] = {}
 _jwks: dict[str, tuple[float, dict]] = {}
+_jwks_refreshed: dict[str, float] = {}
+JWKS_REFRESH_SECONDS = 60  # an unknown key id refetches the keys at most this often
+MIN_RSA_BITS = 2048
 
 
 def _client():
@@ -835,6 +1014,15 @@ def _jwk_keys(uri: str, refresh=False) -> dict:
     cached = _jwks.get(uri)
     if cached and cached[0] > time.monotonic() and not refresh:
         return cached[1]
+    if (
+        refresh
+        and cached
+        and time.monotonic() - _jwks_refreshed.get(uri, 0) < JWKS_REFRESH_SECONDS
+    ):
+        # Forged tokens with made-up key ids must not make Stratum hammer the
+        # identity provider: Microsoft announces new keys well before use.
+        return cached[1]
+    _jwks_refreshed[uri] = time.monotonic()
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
 
     def number(value):
@@ -849,9 +1037,9 @@ def _jwk_keys(uri: str, refresh=False) -> dict:
             and item.get("kid")
             and item.get("use", "sig") == "sig"
         ):
-            keys[item["kid"]] = RSAPublicNumbers(
-                number(item["e"]), number(item["n"])
-            ).public_key()
+            key = RSAPublicNumbers(number(item["e"]), number(item["n"])).public_key()
+            if key.key_size >= MIN_RSA_BITS:
+                keys[item["kid"]] = key
     _jwks[uri] = (time.monotonic() + 3600, keys)
     return keys
 
@@ -873,6 +1061,8 @@ def verify_id_token(
     try:
         header = json.loads(_b64(head))
         claims = json.loads(_b64(body))
+        if header.get("typ", "JWT") != "JWT" or "crit" in header:
+            raise SignInError(f"{who} returned an ID token of an unexpected type.")
         if header.get("alg") != "RS256":
             raise SignInError(
                 f"{who} signed the ID token with an unexpected algorithm. "
@@ -897,6 +1087,14 @@ def verify_id_token(
     audiences = [audiences] if isinstance(audiences, str) else audiences or []
     if audience not in audiences or claims.get("iss") != issuer:
         raise SignInError("The ID token was issued for another application or tenant.")
+    if len(audiences) > 1 and claims.get("azp") != audience:
+        # OpenID Connect Core 3.1.3.7: with several audiences the authorized
+        # party must be this application.
+        raise SignInError("The ID token was issued for another application.")
+    if not isinstance(claims.get("iat"), int | float) or claims["iat"] > t + SKEW:
+        raise SignInError(
+            "The ID token has no valid issue time. Check the server clock."
+        )
     if not isinstance(claims.get("exp"), int | float) or claims["exp"] < t - SKEW:
         raise SignInError("The ID token has expired. Check the server clock.")
     if isinstance(claims.get("nbf"), int | float) and claims["nbf"] > t + SKEW:
@@ -988,7 +1186,21 @@ def oidc_callback(c, request, cid: str, params: dict) -> str:
         "code_verifier": flow["verifier"],
     }
     auth = None
-    if entra:
+    if entra and item.get("credential") == "certificate":
+        form |= {
+            "client_id": item["client_id"],
+            "client_assertion_type": (
+                "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+            ),
+            "client_assertion": client_assertion(
+                secret.get(key_name(cid), ""),
+                item["client_certificate"],
+                item["client_id"],
+                doc["token_endpoint"],
+            ),
+            "scope": _scopes(item),
+        }
+    elif entra:
         form |= {
             "client_id": item["client_id"],
             "client_secret": secret.get(cid, ""),
@@ -1023,10 +1235,16 @@ def oidc_callback(c, request, cid: str, params: dict) -> str:
         who,
     )
     if entra:
-        if (
-            GUID.match(item["tenant_id"])
-            and str(claims.get("tid", "")).lower() != item["tenant_id"]
-        ):
+        # The issuer names the tenant (it was checked against the tenant's own
+        # discovery document), and tid must agree, also when the tenant was
+        # entered as a domain name.
+        tid = str(claims.get("tid", "")).lower()
+        expected = (
+            item["tenant_id"]
+            if GUID.match(item["tenant_id"])
+            else str(doc["issuer"]).rstrip("/").split("/")[-2].lower()
+        )
+        if not GUID.match(tid) or tid != expected:
             raise SignInError("This account belongs to another Microsoft tenant.")
         groups = _listed(claims.get("groups"))
         overage = "groups" in (claims.get("_claim_names") or {}) or claims.get(

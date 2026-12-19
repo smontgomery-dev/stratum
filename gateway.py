@@ -201,12 +201,15 @@ def authorize(uid, key, cookie, opening=False):
                 """SELECT g.*,u.role,u.name FROM console_sessions g
           JOIN sessions s ON s.token=g.session_hash AND s.owner=g.actor
           JOIN users u ON u.name=s.owner WHERE g.device=:id AND g.ticket=:k AND g.session_hash=:s
-          AND s.expires>:t AND g.expires>:t AND g.connected=:active""",
+          AND s.expires>:t AND g.expires>:t AND g.connected=:active
+          AND (:active=1 OR s.seen IS NULL OR s.seen>:idle)""",
                 id=uid,
                 k=key,
                 s=digest(cookie),
                 t=t,
                 active=int(not opening),
+                # A console opens only from a session that is not idle-expired.
+                idle=t - security.idle_seconds(),
             )
             .mappings()
             .first()

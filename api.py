@@ -655,13 +655,15 @@ def second_factor(c, username, code):
     )
     if remaining is None:
         return False
-    run(
+    if not run(
         c,
         "UPDATE users SET mfa_recovery=:r WHERE name=:n AND mfa_recovery=:old",
         r=json.dumps(remaining),
         n=username,
         old=row["mfa_recovery"],
-    )
+    ).rowcount:
+        # Another sign-in spent a code at the same moment: never accept one twice.
+        return False
     log(c, username, "recovery code used", f"{len(remaining)} left")
     return True
 
@@ -1307,7 +1309,8 @@ async def console_host_key(user, uid):
 @app.post("/devices/{uid}/console-setup/key")
 async def console_setup_key(uid: str, user: ScopedUser):
     """Read the device's SSH host key (no login) for the administrator to confirm."""
-    access.require_admin(user)
+    # Console logins reach the switch CLI: organization administrators only.
+    access.require_admin(user, organization=True)
     _, _, fingerprint, algorithm = await console_host_key(user, uid)
     return {"fingerprint": fingerprint, "algorithm": algorithm}
 
@@ -1323,7 +1326,8 @@ class ConsoleSetup(BaseModel):
 @app.post("/devices/{uid}/console-setup")
 async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
     """Trust the confirmed SSH host key and store the console login."""
-    access.require_admin(user)
+    # Console logins reach the switch CLI: organization administrators only.
+    access.require_admin(user, organization=True)
     row, line, fingerprint, _ = await console_host_key(user, uid)
     if fingerprint != data.fingerprint:
         raise HTTPException(
@@ -1365,7 +1369,7 @@ async def console_auto(uid: str, user: ScopedUser):
     change is still refused, and SSH uses the monitoring login. Set
     STRATUM_CONSOLE_AUTO=off to require the confirmed setup instead.
     """
-    access.require_admin(user)
+    access.require_admin(user, organization=True)
     if os.getenv("STRATUM_CONSOLE_AUTO", "on") == "off":
         raise HTTPException(409, "Confirm the switch's SSH key to turn on the console.")
     with engine.connect() as c:
@@ -1402,7 +1406,7 @@ async def console_auto(uid: str, user: ScopedUser):
 
 @app.post("/devices/{uid}/console-setup/remove")
 def console_remove(uid: str, user: ScopedUser):
-    access.require_admin(user)
+    access.require_admin(user, organization=True)
     with engine.begin() as c:
         row = gateway.device(c, user, uid)
         run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
@@ -2533,6 +2537,32 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         if address and previous_site != data.name:
             run(c, "DELETE FROM backup_jobs WHERE device=:id", id=uid)
             run(c, "UPDATE devices SET latest=NULL,due=0 WHERE id=:id", id=uid)
+            # Approved writes and console access belong to the old site and its
+            # administrators: the new site's connector must not run them.
+            reason = "moved to " + data.name
+            run(
+                c,
+                """UPDATE reboot_schedules SET state='cancelled',finished=:t,
+                cancelled_by=:a WHERE device=:id AND state='scheduled'""",
+                t=now(),
+                a=reason,
+                id=uid,
+            )
+            run(
+                c,
+                f"""UPDATE firmware_jobs SET state='cancelled',finished=:t,
+                cancelled_by=:a,lease=NULL WHERE device=:id
+                AND state IN {software_updates.CANCELLABLE!r}""",
+                t=now(),
+                a=reason,
+                id=uid,
+            )
+            run(
+                c,
+                "DELETE FROM config_saves WHERE device=:id AND state='queued'",
+                id=uid,
+            )
+            run(c, "DELETE FROM console_access WHERE device=:id", id=uid)
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
@@ -3270,6 +3300,26 @@ def save_sso_settings(data: sso.Settings, user: ScopedUser, request: Request):
         return sso.save(c, user, data, request)
 
 
+class SignInCertificate(BaseModel):
+    # False: create one (the next one when a certificate is in use).
+    activate: bool = False
+
+
+@app.post("/settings/authentication/{provider}/certificate")
+def sso_certificate(
+    provider: str, data: SignInCertificate, user: ScopedUser, request: Request
+):
+    """Microsoft 365 certificate credential: Stratum keeps the private key and
+    shows only the certificate to upload in the app registration."""
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        if data.activate:
+            sso.activate_certificate(c, provider, user["name"])
+        else:
+            sso.new_certificate(c, provider, user["name"])
+        return sso.public(c, request)
+
+
 @app.post("/settings/authentication/test/{provider}")
 def test_sso(provider: str, user: ScopedUser, request: Request):
     """Check what can be checked without a person signing in. A SAML method with
@@ -3303,6 +3353,12 @@ def reader(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ):
     if credentials is None:
+        if request.headers.get("authorization", "").lower().startswith("bearer"):
+            # A malformed or empty bearer header skips the Cloudflare Access check
+            # (security.access_required), so it must never fall back to a cookie.
+            raise HTTPException(
+                401, "API token missing", headers={"WWW-Authenticate": "Bearer"}
+            )
         # The console's own session works too, in the selected organization.
         return active(request, who(request))
     user = read_api.authenticate(credentials.credentials.strip())

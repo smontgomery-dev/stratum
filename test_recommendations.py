@@ -261,7 +261,9 @@ def test_ai_connection_rules(client, switch, ai):
     assert client.get("/recommendations/ai").json()["connection"] is None
     for url, ok in (
         ("http://10.20.0.5:3000", True),
-        ("http://127.0.0.1:11434", True),
+        ("http://127.0.0.1:11434", False),  # loopback: the hub itself
+        ("http://169.254.169.254", False),  # cloud metadata
+        ("http://10.20.0.5:3000", True),
         ("http://1.1.1.1:3000", False),  # plain http outside private networks
         ("https://1.1.1.1", True),
         ("ftp://10.0.0.1", False),

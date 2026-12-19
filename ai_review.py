@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field, SecretStr
 import db
 import lan_ai
 import recommendations
+import security
 import suspicious
 from db import now, run, vault
 from tenancy import audit, log, require_admin, scope
@@ -109,6 +110,15 @@ def check_url(url):
         )
     if parts.scheme == "http" and not _private(parts.hostname):
         raise HTTPException(422, "Use https for an AI server outside private networks")
+    if security.internal_target(parts.hostname):
+        # Organization administrators set this address, so it must not reach the
+        # hub's own loopback services or cloud metadata (security audit 2026-12).
+        raise HTTPException(
+            422,
+            "Use the AI server's LAN or public address. Loopback, link-local and "
+            "metadata addresses are refused. A platform administrator can connect "
+            "a server on this host under Settings, Local AI.",
+        )
     return url.strip().rstrip("/")
 
 
@@ -131,6 +141,8 @@ def connection(c, tenant):
 
 
 def _client(conn, timeout=None):
+    # Checked again at use: the name may resolve elsewhere than when it was saved.
+    check_url(conn["url"])
     headers = {"Content-Type": "application/json"}
     if conn.get("secret"):
         key = vault().decrypt(conn["secret"].encode()).decode()

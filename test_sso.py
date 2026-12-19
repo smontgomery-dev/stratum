@@ -494,9 +494,15 @@ def entra(monkeypatch):
             )
         if request.url.path.endswith("/token"):
             form = parse_qs(request.content.decode())
-            assert form["client_secret"] == ["s3cret-value"] and form["code"] == [
-                "the-code"
-            ]
+            if "client_assertion" in form:
+                state["assertion"] = form["client_assertion"][0]
+                assert "client_secret" not in form
+                assert form["client_assertion_type"] == [
+                    "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+                ]
+            else:
+                assert form["client_secret"] == ["s3cret-value"]
+            assert form["code"] == ["the-code"]
             assert form["redirect_uri"] == ["https://test/auth/oidc/entra/callback"]
             state["verifier"] = form["code_verifier"][0]
             claims = {
@@ -505,6 +511,7 @@ def entra(monkeypatch):
                 "tid": TENANT,
                 "oid": "0b1c",
                 "exp": time.time() + 600,
+                "iat": time.time() - 5,
                 "nbf": time.time() - 5,
                 "nonce": state["nonce"],
                 "preferred_username": "Sam@Example.net",
@@ -524,6 +531,7 @@ def entra(monkeypatch):
     monkeypatch.setattr(sso, "transport", httpx.MockTransport(handler))
     sso._discovery.clear()
     sso._jwks.clear()
+    sso._jwks_refreshed.clear()
     return state
 
 
@@ -631,6 +639,10 @@ def test_entra_rejects_wrong_tokens(client, entra):
         ({"aud": "someone-else"}, "another application"),
         ({"tid": "99999999-2222-3333-4444-555555555555"}, "another Microsoft tenant"),
         ({"exp": time.time() - 3600}, "expired"),
+        ({"iat": None}, "no valid issue time"),
+        ({"iat": time.time() + 3600}, "no valid issue time"),
+        ({"aud": [CLIENT, "other-api"]}, "another application"),
+        ({"tid": None}, "another Microsoft tenant"),
     ):
         entra["claims"] = {"roles": ["Stratum.Admin"]} | claims
         page, _ = entra_sign_in(client, entra)
@@ -652,6 +664,114 @@ def test_entra_rejects_wrong_tokens(client, entra):
         },
     )
     assert "AADSTS50105" in denied.text
+
+
+def _b64url(data):
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+
+def test_entra_certificate_credential(client, entra):
+    """Microsoft 365 without a client secret: Stratum's own certificate signs a
+    client assertion (PS256, x5t#S256) and the next certificate waits until the
+    administrator switches."""
+    sign_in(client)
+    configure_entra(client, [{"group": "Stratum.Admin", "level": "platform"}])
+    base = settings(
+        entra={
+            "enabled": True,
+            "tenant_id": TENANT,
+            "client_id": CLIENT,
+            "credential": "certificate",
+            "mappings": [{"group": "Stratum.Admin", "level": "platform"}],
+        }
+    )
+    # Not ready until the certificate exists.
+    refused = client.post("/settings/authentication", json=base)
+    assert refused.status_code == 422 and "certificate" in refused.text
+    off = json.loads(json.dumps(base))
+    off["connections"][0]["enabled"] = False
+    assert client.post("/settings/authentication", json=off).is_success
+    made = client.post("/settings/authentication/entra/certificate", json={})
+    assert made.is_success, made.text
+    item = made.json()["connections"][0]
+    first = item["client_certificate"]
+    assert first["pem"].startswith("-----BEGIN CERTIFICATE-----")
+    assert "PRIVATE" not in made.text and item["next_certificate"] is None
+    assert client.post("/settings/authentication", json=base).is_success
+
+    client.post("/logout")
+    client.cookies.clear()
+    entra["claims"] = {"roles": ["Stratum.Admin"]}
+    page, _ = entra_sign_in(client, entra)
+    assert page.status_code == 200, page.text
+    head, body, signature = entra["assertion"].split(".")
+    header, claims = json.loads(_b64url(head)), json.loads(_b64url(body))
+    cert = x509.load_pem_x509_certificate(first["pem"].encode())
+    der = cert.public_bytes(serialization.Encoding.DER)
+    assert header["alg"] == "PS256" and header["typ"] == "JWT"
+    import hashlib
+
+    assert _b64url(header["x5t#S256"]) == hashlib.sha256(der).digest()
+    assert claims["iss"] == claims["sub"] == CLIENT
+    assert claims["aud"].endswith(f"/{TENANT}/oauth2/v2.0/token")
+    assert claims["exp"] - claims["nbf"] <= 600 and claims["jti"]
+    cert.public_key().verify(
+        _b64url(signature),
+        f"{head}.{body}".encode(),
+        padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32),
+        hashes.SHA256(),
+    )
+    client.get(finish_url(page), follow_redirects=False)
+    assert client.get("/inventory").json()["user"]["platform_admin"]
+
+    # Rotation: the next certificate waits, sign-in keeps the current one.
+    nxt = client.post("/settings/authentication/entra/certificate", json={}).json()
+    item = nxt["connections"][0]
+    assert item["client_certificate"]["sha256"] == first["sha256"]
+    assert item["next_certificate"]["sha256"] != first["sha256"]
+    switched = client.post(
+        "/settings/authentication/entra/certificate", json={"activate": True}
+    ).json()["connections"][0]
+    assert (
+        switched["client_certificate"]["sha256"] == item["next_certificate"]["sha256"]
+    )
+    assert switched["next_certificate"] is None
+    # Saving the form again keeps the certificate (the browser never sends it).
+    assert client.post("/settings/authentication", json=base).is_success
+    kept = client.get("/settings/authentication").json()["connections"][0]
+    assert (
+        kept["client_certificate"]["sha256"] == switched["client_certificate"]["sha256"]
+    )
+
+
+def test_unknown_key_ids_do_not_hammer_microsoft(client, entra):
+    import sso
+
+    sign_in(client)
+    configure_entra(client, [{"group": "Stratum.Admin", "level": "platform"}])
+    client.post("/logout")
+    client.cookies.clear()
+    entra["claims"] = {"roles": ["Stratum.Admin"]}
+    page, _ = entra_sign_in(client, entra)
+    assert page.status_code == 200
+    keys = sso.discovery({"vendor": "entra", "tenant_id": TENANT, "label": "M"})[
+        "jwks_uri"
+    ]
+    before = entra["seen"].count(urlsplit(keys).path)
+    for _ in range(5):
+        with pytest.raises(sso.SignInError):
+            sso.verify_id_token(
+                jwt(
+                    rsa.generate_private_key(public_exponent=65537, key_size=2048),
+                    {"aud": CLIENT},
+                    kid="forged",
+                ),
+                keys,
+                "x",
+                CLIENT,
+                "n",
+            )
+    assert entra["seen"].count(urlsplit(keys).path) - before <= 1
 
 
 def test_break_glass_local_sign_in(client, duo_keys, monkeypatch, tmp_path):
@@ -932,6 +1052,7 @@ def test_generic_openid_connect(client, monkeypatch):
                 "aud": "0oaclient",
                 "sub": "00u1",
                 "exp": time.time() + 600,
+                "iat": time.time() - 5,
                 "nonce": state["nonce"],
                 "email": "Riley@Example.org",
                 "groups": ["Stratum Admins"],

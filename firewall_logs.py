@@ -225,7 +225,9 @@ _MIKROTIK = re.compile(
 
 def _kernel(body: str):
     """iptables / nftables kernel log (UniFi gateways, Linux), MikroTik RouterOS."""
-    match = _IPTABLES.search(body)
+    # One SRC= per kernel line: a hostile line full of them would make the lazy
+    # pattern below quadratic while the intake transaction is open.
+    match = _IPTABLES.search(body) if body.count("SRC=") <= 4 else None
     if match:
         prefix = body[: match.start()].upper()
         blocked = re.search(r"DROP|DENY|BLOCK|REJECT|-D\]|-R\]|\bD\]", prefix)
@@ -1173,7 +1175,19 @@ def summary(user, site="", hours=24, firewall=""):
 
         for event in out["events"]:
             event["message"] = mask_users(event["message"])
+        for lease in out["leases"]:
+            lease["mac"] = _masked_mac(lease["mac"])
+    if user.get("monitor_only"):
+        # Monitor-only access shows traffic totals but no client details
+        # (tenancy.require_clients), as on every other client view.
+        for key in ("clients", "talkers", "dns_clients", "leases", "blocked"):
+            out[key] = []
+        out["clients_named"] = {}
     return out
+
+
+def _masked_mac(mac):
+    return "••:••:••:" + mac[-8:] if mac else mac
 
 
 def _names(c, user, site):
@@ -1191,9 +1205,12 @@ def _names(c, user, site):
 
 def leases(user, site=""):
     """DHCP leases seen from firewalls: for the Clients page (MAC, IP, host name)."""
+    from tenancy import require_clients
+
+    require_clients(user)
     where, params = _where(user, site, "l")
     with db.engine.connect() as c:
-        return {
+        out = {
             "leases": [
                 dict(r)
                 for r in run(
@@ -1204,3 +1221,7 @@ def leases(user, site=""):
                 ).mappings()
             ]
         }
+    if user["role"] != "admin":
+        for lease in out["leases"]:
+            lease["mac"] = _masked_mac(lease["mac"])
+    return out
