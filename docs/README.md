@@ -36,7 +36,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [routing.md](routing.md) — routing views and switch access.
 - [vpc.md](vpc.md) — guided Nexus vPC setup.
 - [acls.md](acls.md) — vendor-neutral access lists.
-- [port-security.md](port-security.md) — port security and interface descriptions.
+- [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 
 ## Agents
 - [agents/NEXT.md](agents/NEXT.md) — current state and ordered work queue.

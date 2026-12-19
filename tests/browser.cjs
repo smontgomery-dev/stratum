@@ -724,6 +724,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.secure-entries code').count(),2);
     assert.match(await page.innerText('.secure-entries'),/02:42:16:ab:00:36/);
     assert(!page.url().includes('02:42'));
+    // Administrators add a static secure MAC, or remove a static one (Nexus sticky entries are removed by hand).
+    assert.equal(await page.locator('#secure-add').count(),1);
+    assert.equal(await page.locator('[data-secure-remove]').count(),1);
+    await page.click('#secure-add');
+    await page.fill('#guide input[name=mac]','0011.2233.4455');
+    await page.click('#guide footer .primary');
+    await page.waitForFunction(()=>/Sign in/.test(document.querySelector('#guide [role=alert]').textContent));
+    await page.keyboard.press('Escape');
     const blink = () => page.locator('.jack.security-lock .socket').evaluate(el=>getComputedStyle(el).animationName);
     assert.equal(await blink(),'security-blink');
     await page.emulateMedia({reducedMotion:'reduce'});

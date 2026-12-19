@@ -2009,9 +2009,13 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .secure-entries {max-height:150px;overflow:auto;margin-top:8px}
 .secure-entries>div {display:grid;grid-template-columns:minmax(130px,1fr) minmax(66px,1fr) auto;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
 .secure-entries code {font:12px var(--mono);color:var(--text)}
-.secure-entries span:last-child {text-transform:capitalize}
+.secure-entries span:nth-of-type(2) {text-transform:capitalize}
+.managed .secure-entries>div {grid-template-columns:minmax(130px,1fr) minmax(66px,1fr) minmax(56px,auto) auto}
+#secure-add {font-size:12px;min-height:28px;padding:4px 10px}
+#secure-add svg {width:14px;height:14px;color:currentColor}
+.secure-remove {font-size:12px;min-height:26px;padding:3px 9px}
 @media(max-width:480px) {
-  .secure-entries>div {grid-template-columns:1fr auto}
+  .secure-entries>div, .managed .secure-entries>div {grid-template-columns:1fr auto}
   .secure-entries code {grid-column:1/-1}
   .secure-head span {margin-left:0}
   #edit-description {margin-left:0}

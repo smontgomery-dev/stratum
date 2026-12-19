@@ -12,6 +12,8 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/clients-hub` | see `git log -1` | Open PR into `codex/one-command`. Clients is the single client list with cable/Wi-Fi icons; Wired clients and Wireless › Clients removed. Builds on merged `claude/site-clients`: **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
 | `claude/m365-sign-in-setup` | see `git log -1` | Open PR into `codex/one-command`. Settings › Authentication is a list of sign-in methods with a guided setup (Microsoft 365 enterprise app SAML or app registration, Duo, Okta, Google, any SAML 2.0 / OpenID Connect). Settings API body is now `{connections, local}`. See the top CHANGELOG-AGENTS entry. |
 | `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
+| `claude/port-security-macs` | see `git log -1` | Open PR into `codex/one-command`. Port panel **Add MAC** / **Remove** (ChangeGuard intent `port_security`; lines to paste outside C9300 17.12 / N9K 10.3) and IOS XE 26.1/26.2 table reads (MAC, neighbors, secure MACs). See the top CHANGELOG-AGENTS entry. |
+
 | `claude/real-switch-faces` | see `git log -1` | Open PR into `codex/one-command`. Switch faces drawn after the real model (`switch_models.js` from the NetBox device-type library, `panels` in visuals.js); see [switch-face.md](../switch-face.md). |
 | `claude/windows-tunnel` | see `git log -1` | Windows app (MSI 0.5.0) pairs and runs through Cloudflare Tunnel with an `https://` setup code; MSI offered in tunnel mode. PR into `codex/one-command`. |
 | `claude/connector-public-hub` | see `git log -1` | Hub aliases (public name plus LAN IP), setup code per name, bare code hidden. Merged into `codex/one-command`. |
@@ -38,6 +40,10 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 ```
 
 ## Work queue (in order)
+
+Port security MACs — `claude/port-security-macs` (open PR). After merge and upgrade, Sam's C9200 on 26.2 should show its MAC table and secure MACs on the next poll. ChangeGuard is not qualified on C9200 or 26.x, so MAC changes there are lines to paste; qualifying it needs a lab switch (archive rollback timer and `configure confirm`).
+
+Site clients — `claude/site-clients` adds **Network → Clients** (docs/administration.md#clients-at-a-site). Open: check on Sam's lab that wired MACs of wireless stations collapse into the wireless row (MAC formats from C9800/UniFi vs. switch tables), and that wired IPs appear where the gateway is a managed switch. If sites grow past a few thousand clients, move the merge server-side into one `GET /sites/clients` endpoint.
 
 Site VLANs — `claude/site-vlans` adds **Network → VLANs** (docs/administration.md#vlans-at-a-site): VLANs at a site with gateway subnets from routing snapshots and /24s from client IPs. Browser-only (`vlans.js`). Open: check on Sam's lab; a controller-reported client VLAN (C9800 / UniFi) would remove the "VLAN not reported" group.
 

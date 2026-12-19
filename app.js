@@ -973,15 +973,21 @@ function portSecurity(p,report,d) {
   const fresh = ['online','partial'].includes(status(d));
   const entries = report.secure.get(p.port) || [];
   const count = fresh ? p.secure_count : null;
+  // Administrators add and remove static addresses on IOS XE and NX-OS access ports.
+  const trunk = String(p.vlan).toLowerCase()==='trunk' || p.mode==='trunk' || p.uplink;
+  const manage = (admin || preview()) && fresh && !d.parent && ['iosxe','nxos'].includes(d.platform) && !trunk;
   const message = !fresh ? 'Waiting for a current poll.' :
     count==null ? 'Secure MAC table unavailable.' :
-    count===0 ? 'No secure addresses reported.' :
+    count===0 ? 'No secure addresses on this port.' :
     !(admin || preview()) ? 'Administrator access required to view addresses.' :
     !entries.length ? 'Address report unavailable. Waiting for the next poll.' : '';
   const label = p.security_locked ? (fresh?'Security lockout':'Last reported locked') : 'Port security';
-  const rows = entries.map(e=>`<div><code>${escapeText(e.mac)}</code><span>VLAN ${escapeText(e.vlan)}</span><span>${escapeText(e.type)}</span></div>`).join('');
-  return `<section class="secure-panel${p.security_locked?' locked':''}">
-    <div class="secure-head">${icon('shield')}<b>${label}</b><span>Allowed MACs${count==null?'':' · '+formatCount(count)}</span></div>
+  const removable = e => manage && (e.type==='static' || (e.type==='sticky' && d.platform==='iosxe'));
+  const rows = entries.map(e=>`<div><code>${escapeText(e.mac)}</code><span>VLAN ${escapeText(e.vlan)}</span><span>${escapeText(e.type)}</span>${
+    removable(e)?`<button type="button" class="secure-remove" data-secure-remove="${escapeText(e.mac)}" aria-label="Remove ${escapeText(e.mac)}">Remove</button>`:manage?'<i></i>':''}</div>`).join('');
+  return `<section class="secure-panel${p.security_locked?' locked':''}${manage?' managed':''}">
+    <div class="secure-head">${icon('shield')}<b>${label}</b><span>Allowed MACs${count==null?'':' · '+formatCount(count)}</span>${
+      manage?`<button type="button" id="secure-add">${icon('plus')}Add MAC</button>`:''}</div>
     ${p.security_locked?'<p>The switch disabled this port after a port-security violation.</p>':''}
     ${message?`<p>${message}</p>`:`<div class="secure-entries">${rows}</div>`}
   </section>`;
@@ -1072,6 +1078,11 @@ function showPorts(list,history,saved,requested,model,wired) {
     if($('edit-vlan'))$('edit-vlan').onclick=()=>configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Access VLAN');
     const edit=$('edit-description');
     if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
+    if($('secure-add'))$('secure-add').onclick=()=>startWorkflow('port_security',{device:d,port:p,site:d.site,fields:{action:'add'}});
+    for(const b of info.querySelectorAll('[data-secure-remove]')){
+      const entry=(wired?.secure.get(p.port)||[]).find(e=>e.mac===b.dataset.secureRemove);
+      b.onclick=()=>startWorkflow('port_security',{device:d,port:p,site:d.site,entry});
+    }
     if (scroll) info.querySelector('.port-current').scrollIntoView({block:'nearest'});
     steps();
     writeRoute();

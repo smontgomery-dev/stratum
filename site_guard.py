@@ -36,13 +36,14 @@ def compile_devices(job):
             "description",
             "port_vlan",
             "port_vxlan",
+            "port_security",
         )
     )
     targets = {d["id"]: SimpleNamespace(name=d["name"]) for d in devices}
     check(len(targets) == len(devices))
     if kind in ("vlan", "profile"):
         check(0 < int(fields["vlan"]) <= 4094)
-    if kind in ("description", "port_vlan", "port_vxlan"):
+    if kind in ("description", "port_vlan", "port_vxlan", "port_security"):
         check(len(devices) == 1)
     if kind == "lacp":
         check(len(devices) == 2 and 0 < int(fields["channel"]) <= 4096)
