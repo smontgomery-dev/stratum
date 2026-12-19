@@ -423,7 +423,7 @@ def test_edit_a_device_in_place(client):
     assert changed.json() == {"changed": ["password"]}
     row, secret = stored()
     assert secret == ["stratum;port=1161", "new-auth-pw\nnew-priv-pw"] and row.due == 0
-    # A new user keeps the stored options and password. Name and address move the log registration too.
+    # A new user keeps the stored options and password. The log registration is renamed with it.
     changed = client.post(
         f"/devices/{uid}/edit",
         json={"name": "edge-fw-main", "address": "192.0.2.79", "username": "monitor"},
@@ -435,7 +435,8 @@ def test_edit_a_device_in_place(client):
     logs = {
         f["address"]: f["name"] for f in client.get("/firewalls").json()["firewalls"]
     }
-    assert logs.get("192.0.2.79") == "edge-fw-main" and "192.0.2.78" not in logs
+    # The log registration takes the new name and keeps the address the logs come from.
+    assert logs.get("192.0.2.78") == "edge-fw-main" and "192.0.2.79" not in logs
     # Outside the site's networks, a taken address, a bad name and an unknown device are refused.
     assert (
         client.post(

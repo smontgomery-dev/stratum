@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.55",
+    "date": "2026-12-19",
+    "id": "0e8892719c93",
+    "features": [],
+    "fixes": [
+      "Changing a firewall's management address no longer moves where Stratum expects its logs from. A FortiGate answers SNMP only on the interface the request arrives on, which is often not the address it sends syslog from; the Devices card still pairs the two."
+    ]
+  },
+  {
     "version": "2026.12.19.54",
     "date": "2026-12-19",
     "id": "23294a3135c3",

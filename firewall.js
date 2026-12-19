@@ -210,6 +210,8 @@ const firewallView = (() => {
   // receives its logs, or both. A card opens the device, or its logs when it is not polled.
   let stripKey = '', stripAt = 0, stripData = null;
   const recent = t => t && now() - t < 900;
+  // A firewall's logs can come from another of its addresses than the one polled, so the name pairs them too.
+  const same = (f, d) => f.site === d.site && (f.address === d.address || f.name === d.name);
   async function strip(box) {
     const key = tenant+'|'+$('site').value;
     if (key !== stripKey || Date.now()-stripAt > 30000) {
@@ -219,8 +221,8 @@ const firewallView = (() => {
     }
     const polled = devices.filter(d => isFirewall(d) && (!$('site').value || d.site === $('site').value));
     const logs = stripData || [];
-    const cards = polled.map(d => ({d, log:logs.find(f => f.address === d.address && f.site === d.site)}))
-      .concat(logs.filter(f => !polled.some(d => d.address === f.address && d.site === f.site)).map(log => ({log})));
+    const cards = polled.map(d => ({d, log:logs.find(f => same(f, d))}))
+      .concat(logs.filter(f => !polled.some(d => same(f, d))).map(log => ({log})));
     if (!cards.length) { box.hidden = true; return }
     box.hidden = false;
     box.innerHTML = `<div class="fw-strip">${cards.map(({d, log}) => {
@@ -252,7 +254,7 @@ const firewallView = (() => {
   // The health block in a firewall's device panel.
   function health(d) {
     const h = d.latest?.health;
-    const log = (stripData || []).find(f => f.address === d.address && f.site === d.site);
+    const log = (stripData || []).find(f => same(f, d));
     const item = (label, value, tone='') => value == null ? '' : `<div class="fw-stat"><small>${label}</small><b class="${tone}">${value}</b></div>`;
     const load = n => n == null ? '' : n >= 90 ? 'error' : n >= 75 ? 'partial' : '';
     const stats = h ? item('CPU', h.cpu == null ? null : h.cpu+'%', load(h.cpu)) + item('Memory', h.memory == null ? null : h.memory+'%', load(h.memory)) +

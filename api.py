@@ -2588,16 +2588,17 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
                     "A poll, console or vPC change is active for this device. Try again in a moment.",
                 )
             if platforms.get(d["platform"]).role == "firewall":
-                # Its syslog registration follows the device.
+                # Its syslog registration keeps the device's name. The address stays:
+                # a firewall often sends logs from another interface than the one polled.
                 run(
                     c,
-                    """UPDATE firewalls SET name=:n,address=:a WHERE tenant=:t AND site=:s
-                    AND address=:old""",
+                    """UPDATE firewalls SET name=:n WHERE tenant=:t AND site=:s
+                    AND (address=:old OR name=:was)""",
                     n=name,
-                    a=address,
                     t=user["tenant"],
                     s=d["site"],
                     old=d["address"],
+                    was=d["name"],
                 )
         except IntegrityError:
             raise HTTPException(409, "Name or address already registered") from None
