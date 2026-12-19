@@ -1824,17 +1824,30 @@ function manageConnectors(site) {
   }
   // One-line site installs carry the pairing code, so they are shown once like the code.
   function showInstall(install,expires) {
+    // The same code works at each hub name: off site and next to the server.
+    const hosts = install.apps || (install.app ? [{host:install.host, code:install.app}] : []);
+    const choice = $('install-host');
+    choice.innerHTML = hosts.map((h,i)=>`<option value="${i}">${escapeText(i===0
+      ? 'Anywhere, through '+h.host : 'On the server’s network, through '+h.host)}</option>`).join('');
     const pick = os => {
-      $('install-command').value = install[os];
+      $('install-host-label').hidden = os!=='app' || hosts.length<2;
+      $('install-command').value = os==='app' && hosts.length ? hosts[Number(choice.value)||0].code : install[os];
       $('copy-install').textContent = os==='app' ? 'Copy setup code' : 'Copy command';
       $('install-help').textContent = ({
         app:'Install the Stratum Site Connector MSI on the site computer and paste this into its guided setup.',
         windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.',
         linux:'Paste into a terminal (it uses sudo). Installs Docker if needed, pairs and starts the connector.'
-      })[os] + ' Works once, until ' + date(expires) + '.';
+      })[os] + ' Works once, until ' + date(expires) + '.'
+        + (hosts.length===1 && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hosts[0].host)
+          ? ' '+hosts[0].host+' is a private address, so this works only from networks that can reach the server directly. For sites elsewhere, see docs/connectors.md#reach-the-hub-from-other-sites.' : '');
       $('install-os').querySelectorAll('[data-os]').forEach(b=>b.setAttribute('aria-selected',b.dataset.os===os));
     };
     $('install-os').onclick = e => { const b = e.target.closest('[data-os]'); if (b) pick(b.dataset.os) };
+    choice.onchange = () => pick('app');
+    // The bare one-time code is only for manual installs: the Windows app needs
+    // the whole setup code above, so keep the bare code out of the way.
+    $('show-manual').hidden = false;
+    $('show-manual').onclick = () => { $('connector-code').hidden = false; $('show-manual').hidden = true };
     $('copy-install').onclick = async () => {
       $('install-command').select();
       try { await navigator.clipboard.writeText($('install-command').value); $('copy-install').textContent = 'Copied' }
@@ -1981,7 +1994,7 @@ function manageConnectors(site) {
           ? 'For a manual install with your own certificates, save this code in the site’s pairing-code file instead. It is shown only once.'
           : 'Save this code in the site’s pairing-code file by '+date(result.expires)+'. It is shown only once.';
         if (result.install) showInstall(result.install,result.expires);
-        $('connector-code').hidden=false;
+        $('connector-code').hidden=!!result.install;
         form.reset();
       }
     } catch(err) {

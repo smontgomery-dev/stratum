@@ -31,6 +31,17 @@ Use a trusted connection to the console. Expand **Verify downloads** to compare 
 
 The connector name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use. The **Windows app** tab has the setup code to paste into the app's guided setup; the other tabs have one-line installs. A hub with operator certificates shows **Create pairing code** for the site's `pairing-code` file instead.
 
+## Reach the hub from other sites
+
+Connectors open a direct TLS connection to the hub on **TCP 443** and prove themselves with their own certificate. Nothing in between may end that TLS session.
+
+- **On the server's own network**, the server's LAN address works as is, for example `10.10.10.254`.
+- **From other sites**, use a public DNS name that points straight at your public IP, and forward TCP 443 on your router to the server. In Cloudflare this record must be **DNS only** (grey cloud). A proxied record (orange cloud) or a Cloudflare Tunnel hostname ends TLS at Cloudflare, so the Windows app cannot pair through it. If the console's own name is proxied, add a second name such as `hub.example.net` for connectors.
+- Give the hub both names so either works: `sudo ./stratumctl set-hub hub.example.net 10.10.10.254`. The first name goes into setup codes, and every name is in the hub certificate (`CONNECTOR_HOST`, `CONNECTOR_ALIASES`). In the Connectors dialog, the **Windows app** tab then asks where the site computer is and shows the matching setup code. `sudo ./stratumctl setup` asks for the public name when the hub only has a private address, and `set-hub` warns when a name resolves to Cloudflare.
+- [Cloudflare Tunnel mode](cloudflare-tunnel.md) carries Docker connectors through the tunnel instead; the Windows app needs the direct path above.
+
+Paste the whole setup code (`HOST CODE.FINGERPRINT`) into the Windows app. The bare one-time code is only for manual installs with your own certificates, and the dialog keeps it behind **Manual install with your own certificates**.
+
 ## One-line site install
 
 Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel hostname and the hub's key is proven inside the connection instead of by TLS. Everything below applies the same way.

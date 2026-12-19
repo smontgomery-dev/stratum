@@ -156,4 +156,10 @@ def commands(code):
         # The Windows app's guided setup takes the address and token as one paste.
         # It pairs over direct mutual TLS only, so a tunnel hub leaves it out.
         result["app"] = f"{host} {token}"
+        # The same code works at every name in the hub certificate, for example
+        # the public name off site and the LAN address next to the server.
+        result["apps"] = [
+            {"host": name, "code": f"{name} {token}"}
+            for name in [host, *connector_pki.aliases()]
+        ]
     return result

@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.7",
+    "date": "2026-12-19",
+    "id": "cf5ddd723a5b",
+    "features": [
+      "Connectors can reach the hub at a public name and at the server's LAN address, and the Windows app tab shows the right setup code for each."
+    ],
+    "fixes": [
+      "The Connectors dialog no longer shows the bare one-time code next to the Windows app setup code."
+    ]
+  },
+  {
     "version": "2026.12.19.6",
     "date": "2026-12-19",
     "id": "2dc3d7de6356",

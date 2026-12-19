@@ -44,6 +44,21 @@ def host() -> str:
     return os.getenv("CONNECTOR_HOST", "").strip().lower()
 
 
+def aliases() -> list[str]:
+    """Other names or addresses that reach the same hub (CONNECTOR_ALIASES).
+
+    For example the public name for remote sites plus the LAN address for a
+    connector on the server's own network. Each goes into the hub certificate.
+    """
+    primary = host()
+    names = []
+    for item in os.getenv("CONNECTOR_ALIASES", "").replace(" ", ",").split(","):
+        item = item.strip().lower()
+        if item and item != primary and item not in names:
+            names.append(item)
+    return names
+
+
 @contextlib.contextmanager
 def _locked():
     """The API (tunnel) and the hub may both start first. One creates, the other waits."""
@@ -142,11 +157,15 @@ def pin() -> str | None:
     return hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
 
 
-def _subject_names(name):
+def _subject_name(name):
     try:
-        return [x509.IPAddress(ipaddress.ip_address(name))]
+        return x509.IPAddress(ipaddress.ip_address(name))
     except ValueError:
-        return [x509.DNSName(name)]
+        return x509.DNSName(name)
+
+
+def _subject_names(name, extra=()):
+    return [_subject_name(n) for n in (name, *extra)]
 
 
 def _issue(ca_key, ca_cert, public_key, common, usage, days, names=()):
@@ -186,7 +205,7 @@ def _hub_folder(name) -> Path:
     ca_key, ca_cert = _authority()
     folder = root() / "hub"
     cert_path = folder / "cert.pem"
-    wanted = _subject_names(name)
+    wanted = _subject_names(name, aliases() if name == host() else ())
     if cert_path.is_file():
         current = x509.load_pem_x509_certificate(cert_path.read_bytes())
         try:
