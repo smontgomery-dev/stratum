@@ -44,6 +44,10 @@ NOT_NEEDED = {
     "junos": "Junos keeps every committed change across reboots. Nothing to save.",
     "unifi": "UniFi saves changes on its own. Nothing to save.",
     "unifi-device": "UniFi saves changes on its own. Nothing to save.",
+    **dict.fromkeys(
+        ("fortigate", "asa", "ftd", "panos", "watchguard", "firewall"),
+        "Stratum only reads this firewall over SNMP and never changes it. Nothing to save.",
+    ),
 }
 # Shown instead of a button. Each line is the vendor's documented save command.
 MANUAL = {

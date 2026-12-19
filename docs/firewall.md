@@ -24,6 +24,7 @@ firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypte
 | Cisco ASA and Firepower (FTD) | 106023, 106100, 302013/14/15/16 with bytes | | | VPN, AAA, threat detection |
 | Palo Alto Networks | TRAFFIC | | | THREAT, GlobalProtect |
 | FortiGate | traffic | DNS filter | DHCP events | IPS, antivirus, web filter, VPN, admin sign-in |
+| WatchGuard Firebox (Fireware) | traffic log, msg_id 3000-xxxx, with bytes when logged | | dhcpd lines | BOVPN / IKE (iked) lines |
 | SonicWall, Sophos Firewall | yes | | | |
 | Cisco Meraki MX | flows | | DHCP leases | |
 
@@ -41,3 +42,23 @@ Other firewalls still show their messages counted on the firewall card; open an 
 - The connector at the site must run this release's code. It updates itself; older connectors still forward the lines at the switch allowance.
 - Counts come from what the firewall logs. A rule without logging is invisible, and a busy firewall that logs every allowed connection can exceed the allowance (the Syslog page shows `rate limited`).
 - Parsers are tested with sample lines from vendor documentation formats, not yet with every release of each firewall.
+
+# Firewalls polled over SNMP, and VPN tunnels
+
+Add a firewall on **Devices → Add device → Firewall** to read it over SNMP through its site connector. Stratum sends GET and GETBULK only. SNMPv3 with authentication and AES privacy is the default; SNMPv2c is offered for devices that have nothing else.
+
+| Platform | Identity | Health | VPN tunnels |
+|---|---|---|---|
+| FortiGate (`fortigate`) | FortiOS release, serial | CPU, memory, disk, sessions, session rate, HA mode | fgVpnTunTable: every phase 1, up or down, phase 2 selectors up, bytes |
+| Cisco Secure Firewall ASA (`asa`) and Threat Defense (`ftd`) | release from sysDescr, ENTITY-MIB serial | CPU (1 min), memory pools, connections in use, failover mode and this unit's role, remote access sessions | cikeTunnelTable and cipSecTunnelTable: tunnels that are up, with uptime, bytes and IPsec SA count |
+| Palo Alto Networks (`panos`) | PAN-OS release, serial | data-plane CPU, sessions, GlobalProtect users, HA mode and state | `tunnel.N` interfaces, up or down (PAN-OS has no IPsec SA table in SNMP) |
+| WatchGuard Firebox (`watchguard`) | Fireware release | CPU (1 min), active connections | wgIpsecTunnelTable: gateways with an SA pair up, bytes, SA count |
+| Other firewall (`firewall`) | sysDescr | CPU (HOST-RESOURCES) | none |
+
+Every polled firewall also gets its interfaces with link state and traffic rate.
+
+**Network → VPN tunnels** lists every tunnel across the chosen site (or all sites) with its firewall, peer, state, how long it has been up or down, traffic and phase 2 count. ASA, Threat Defense and WatchGuard list only tunnels that are up, so a tunnel Stratum saw before and that is missing from a poll shows as **Down** from that poll on, with the time it was last up. A tunnel down for 14 days is forgotten. When the firewall stops answering, its tunnels stay at their last state and are marked as at last poll. Monitor-only accounts see tunnel state without peer addresses.
+
+Vendor marks on firewall cards and lists come from the bundled Simple Icons set (CC0) where it has the vendor (Fortinet, Cisco, Palo Alto Networks, Ubiquiti, MikroTik, pfSense, OPNsense, Linux). WatchGuard, SonicWall, Sophos and Meraki are not in that set and show initials in the brand colour. Logos are trademarks of their owners and identify the product only.
+
+The OIDs were taken from the vendors' MIBs (FORTINET-FORTIGATE-MIB, CISCO-IPSEC-FLOW-MONITOR-MIB, CISCO-FIREWALL-MIB, CISCO-REMOTE-ACCESS-MONITOR-MIB, PAN-COMMON-MIB, WATCHGUARD-SYSTEM-STATISTICS-MIB, WATCHGUARD-IPSEC-TUNNEL-MIB) and tested against simulated answers, not yet against each vendor's hardware. A value a firewall does not answer reads as empty, never as an error.

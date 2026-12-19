@@ -46,6 +46,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Firewall vendors and VPN tunnels — `claude/firewall-vendors-asa-pan-wg` (migration **061**; 062 reserved, unused): ASA, FTD, PAN-OS and WatchGuard over SNMP, Network → VPN tunnels, vendor logos, WatchGuard syslog. Open: confirm the OIDs listed under Watch in its CHANGELOG-AGENTS entry on real units; raise an issue when a tunnel goes down. See [firewall.md](../firewall.md).
+
 Multi-tenancy — `claude/multi-tenancy` (no migration; 068 was reserved and is unused): platform administrators create an organization with its first administrator and add administrators to any organization from **Organizations** (`POST /organizations/administrators`). `test_tenant_isolation.py` calls every route as another organization's administrator with this organization's site, device and people and fails on any leak or change; keep it passing when adding routes. Open: per-organization branding and limits, invitations by email instead of a typed password, organization administrators managing their own API tokens, and whether `/cves/refresh` (shared threat intel, any administrator can trigger it) should be platform-only.
 
 Connector overhaul — `claude/connector-overhaul` (migrations **054**, **055**). Open: rebuild the Windows MSI from this branch (workflow_dispatch on `windows-connector.yml`) and replace `Stratum-Site-Connector-x64.msi` (update its SHA in docs/windows-connector.md and tests) so Windows sites get launcher API 2 and lose the routing box; until then MSI 0.5.0 rotates through API 1 updates. Run the rotation once through Sam's real Cloudflare tunnel and check Monitor → Firewall with his firewall. CA rollover (CA lasts to ~2036) is not implemented.

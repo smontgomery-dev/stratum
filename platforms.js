@@ -74,6 +74,17 @@ const platformRegistry = Object.freeze({
   "role": "switch",
   "vendor": "HPE Aruba"
  },
+ "asa": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Cisco Secure Firewall ASA",
+  "name": "ASA",
+  "role": "firewall",
+  "vendor": "Cisco"
+ },
  "c9800": {
   "acl": null,
   "api": "IOS XE RESTCONF",
@@ -143,6 +154,17 @@ const platformRegistry = Object.freeze({
   "name": "FortiOS",
   "role": "firewall",
   "vendor": "Fortinet"
+ },
+ "ftd": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Cisco Secure Firewall Threat Defense",
+  "name": "FTD",
+  "role": "firewall",
+  "vendor": "Cisco"
  },
  "ios": {
   "acl": {
@@ -308,6 +330,17 @@ const platformRegistry = Object.freeze({
   "role": "switch",
   "vendor": "Dell"
  },
+ "panos": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Palo Alto Networks",
+  "name": "PAN-OS",
+  "role": "firewall",
+  "vendor": "Palo Alto Networks"
+ },
  "snmp": {
   "acl": null,
   "api": "SNMP (read-only)",
@@ -396,5 +429,16 @@ const platformRegistry = Object.freeze({
   "name": "UniFi",
   "role": "member",
   "vendor": "Ubiquiti"
+ },
+ "watchguard": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "WatchGuard Firebox",
+  "name": "Fireware",
+  "role": "firewall",
+  "vendor": "WatchGuard"
  }
 });

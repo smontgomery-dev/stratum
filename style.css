@@ -2419,3 +2419,14 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .api-secret .update-command {margin:0}
 .settings-form.api-new {padding-top:18px;border-top:1px solid var(--border)}
 #api-access .api-actions {display:flex;gap:8px;justify-content:flex-end}
+/* Firewall vendor marks and Network › VPN tunnels */
+.fw-card .fw-logo {width:34px;height:34px;border-radius:9px}
+.fw-card .fw-logo svg.logo {width:20px;height:20px}
+.vpn-firewall {display:inline-flex;align-items:center;gap:8px;text-align:left}
+.vpn-firewall .fw-logo, .vpn-sources .fw-logo {width:26px;height:26px;border-radius:7px;font-size:10px}
+.vpn-firewall .fw-logo svg.logo, .vpn-sources .fw-logo svg.logo {width:16px;height:16px}
+.vpn-table tr.vpn-down td {background:color-mix(in srgb,var(--red,#ce5952) 6%,transparent)}
+.vpn-table td small {color:var(--muted)}
+.vpn-sources {list-style:none;padding:0;display:grid;gap:10px}
+.vpn-sources li {display:flex;gap:10px;align-items:flex-start}
+.fw-firewalls-logo {display:inline-flex;vertical-align:middle;margin-right:6px}

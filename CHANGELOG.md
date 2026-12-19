@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.64 · 2026-12-19 · `46e7d0b033b9`
+
+### Features and improvements
+
+- Add device → Firewall now offers Cisco Secure Firewall ASA, Cisco Secure Firewall Threat Defense (Firepower), Palo Alto Networks and WatchGuard Firebox next to FortiGate. Stratum reads each over SNMP through the site connector: software version, serial, CPU, memory, connections, failover or HA state, remote VPN users and interfaces. Stratum only reads.
+- New Network → VPN tunnels page lists every site-to-site VPN tunnel your firewalls report, with its peer, up or down, how long, traffic and phase 2 count. A tunnel that disappears from a firewall that lists only live tunnels shows as down from that moment, with when it was last up.
+- Firewalls show their vendor's logo on Devices, Firewall logs and VPN tunnels.
+- Firewall logs read WatchGuard Fireware traffic logs.
+
 ## 2026.12.19.63 · 2026-12-19 · `ae706893a424`
 
 ### Bug fixes

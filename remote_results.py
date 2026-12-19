@@ -100,10 +100,33 @@ class Health(Record):
     session_rate: int | None = Field(ge=0, le=10**9)
     tunnels: int | None = Field(ge=0, le=10**6)
     ha: Literal["standalone", "active-active", "active-passive"] | None
+    # Firewalls polled with drivers from 2026-12-19 on; older ones send none.
+    tunnels_down: int | None = Field(default=None, ge=0, le=10**6)
+    remote_users: int | None = Field(default=None, ge=0, le=10**6)
+    ha_role: (
+        Literal["active", "standby", "passive", "active-primary", "active-secondary"]
+        | None
+    ) = None
+
+
+class Tunnel(Record):
+    """One VPN tunnel a firewall reports (drivers.SnmpFirewall)."""
+
+    name: str = Field(min_length=1, max_length=64)
+    peer: str | None = Field(default=None, max_length=45)
+    kind: Literal["ipsec", "interface"]
+    status: Literal["up", "down"]
+    uptime_seconds: int | None = Field(default=None, ge=0, le=UPTIME_MAX)
+    in_bytes: int | None = Field(default=None, ge=0, le=2**64)
+    out_bytes: int | None = Field(default=None, ge=0, le=2**64)
+    selectors: int | None = Field(default=None, ge=0, le=100000)
+    selectors_up: int | None = Field(default=None, ge=0, le=100000)
+    description: str | None = Field(default=None, max_length=120)
 
 
 class Switch(Identity):
     health: Health | None = None
+    vpn: list[Tunnel] | None = Field(default=None, alias="_vpn", max_length=500)
     secure: list[SecureAddress] | None = Field(
         default=None, alias="_secure", max_length=30000
     )
