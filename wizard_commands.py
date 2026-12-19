@@ -237,6 +237,58 @@ def port_security_lines(platform, port, action, mac, source="static", voice=Fals
     return [name, " " + line]
 
 
+LOCK_ACTIONS = ("lock", "sticky", "unlock")
+VIOLATIONS = ("shutdown", "restrict", "protect")
+
+
+def port_lock_lines(
+    platform, port, action, maximum=1, violation="shutdown", access=False
+):
+    """Turn port security on (lock), on with sticky learning (sticky) or off (unlock)
+    on one access port. Returns (lines before the interface, interface name, lines).
+
+    lock:    the port learns up to `maximum` addresses and forgets them when it goes down.
+    sticky:  the same, and the addresses it learns are written into the configuration,
+             so they survive a restart once the configuration is saved.
+    unlock:  port security off; sticky learning off.
+    """
+    require(
+        platform in ("iosxe", "nxos"), "Port security plans cover IOS XE and NX-OS."
+    )
+    require(action in LOCK_ACTIONS, "Choose lock, sticky lock or unlock.")
+    name = port
+    before = []
+    if platform == "nxos":
+        name = re.sub(r"^Eth(?=\d)", "Ethernet", name, flags=re.IGNORECASE)
+        before = ["feature port-security"]
+    if action == "unlock":
+        return (
+            [],
+            name,
+            [
+                " no switchport port-security mac-address sticky",
+                " no switchport port-security",
+            ],
+        )
+    require(
+        isinstance(maximum, int) and 1 <= maximum <= 1024,
+        "Allow between 1 and 1024 addresses.",
+    )
+    require(violation in VIOLATIONS, "Choose shutdown, restrict or protect.")
+    lines = []
+    if access and platform == "iosxe":
+        # IOS XE refuses port security on a port left in dynamic mode.
+        lines.append(" switchport mode access")
+    lines += [
+        f" switchport port-security maximum {maximum}",
+        f" switchport port-security violation {violation}",
+        (" " if action == "sticky" else " no ")
+        + "switchport port-security mac-address sticky",
+        " switchport port-security",
+    ]
+    return before, name, lines
+
+
 def interface_name(name):
     """A physical or port-channel interface that wizard lines may configure."""
     return bool(
@@ -262,6 +314,10 @@ def compile_lines(k, platform, f, ports, p):
         return lines
     if k == "port_security":
         require(len(ports) == 1, "Choose one switch port.")
+        if f.get("action") in LOCK_ACTIONS:
+            # Several lines with no single line to verify: applied from the console
+            # after a review, never by ChangeGuard.
+            return []
         # Compiled from the fields alone so a site connector reproduces the same lines.
         require(
             set(f) <= {"action", "mac", "voice", "source"}

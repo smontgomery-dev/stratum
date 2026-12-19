@@ -185,9 +185,9 @@ def test_terminal_is_relayed_through_the_site(client, monkeypatch):
     ws = f"wss://test/devices/{uid}/console"
     with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
         stream.send_json(ticket.json())
-        assert stream.receive_json() == {"ready": True}
+        assert stream.receive_json()["ready"] is True
         stream.send_json({"data": "show clock\r"})
-        assert stream.receive_json() == {"data": "switch# "}
+        assert stream.receive_json()["data"] == "switch# "
     job = seen[0]
     assert job["kind"] == "session" and job["host_key"] == LINE
     # The monitoring login, without its certificate pin.

@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.68 · 2026-12-19 · `c3956e796fee`
+
+### Features and improvements
+
+- The switch console keeps your session when the browser's connection drops. It reconnects by itself within a second, continues the same session on the switch and shows everything the switch sent in the meantime.
+- Lock a port from its details: choose Lock or Sticky lock, how many devices are allowed and what happens when another one connects, review the exact lines, then apply them from the console. Turn off removes the lock.
+
+### Bug fixes
+
+- Console sessions now close after 15 minutes without input or four hours in total, instead of 5 and 30 minutes. Opening the console again from the same sign-in takes it over instead of answering that the switch is in use.
+- The console notices a switch that stopped answering within a minute (SSH keepalives) and says why a session ended.
+
 ## 2026.12.19.67 · 2026-12-19 · `7d212a973cf4`
 
 ### Bug fixes

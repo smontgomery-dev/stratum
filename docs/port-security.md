@@ -21,6 +21,31 @@ Select **Edit description**, enter 1–64 plain characters and review the before
 
 Writes are disabled by default. An administrator can rehearse a supported plan. Live changes require [ChangeGuard](changeguard.md), the correct device grant for `description`, and explicit approval. Remote connectors must support this intent and have a local grant. Nexus requires approved configuration files. Confirm before the 60-second device timer expires. Verify the resulting description on the next poll. Demo edits stay in memory until reload.
 
+## Lock, sticky lock and turn off
+
+Administrators see three buttons in the port-security box of an IOS XE or NX-OS access port: **Lock port**, **Sticky lock** and **Turn off**. Trunks, uplinks, UniFi members and stale polls show none.
+
+| Choice | Effect | Fields |
+|---|---|---|
+| **Lock** | The port accepts a set number of devices. It forgets them when it goes down. | Devices allowed (1–1024), what happens when another device connects |
+| **Sticky lock** | The same, and the switch writes the devices it sees into its configuration, so they are kept after a restart once the configuration is saved. | The same |
+| **Turn off** | Port security and sticky learning are removed from the port. | None |
+
+"When another device connects" is the violation mode: **Shut the port down** (`shutdown`, the Cisco default; the port stays down until it is bounced), **Block it and log it** (`restrict`) or **Block it silently** (`protect`). On IOS XE, **Set the port to access mode first** adds `switchport mode access`, which the switch needs on a port still in dynamic mode.
+
+The intent is `port_security` with `action` `lock`, `sticky` or `unlock`, and `maximum`, `violation`, `access` ([wizard_commands.py](../wizard_commands.py) `port_lock_lines`). The review shows before, after, the exact lines and warnings (a maximum below the addresses already learned, a port already locked out, what shutdown means). **Apply to switch** runs the lines in the console, which asks once, stops at the first refused line and saves the configuration. ChangeGuard never deploys these plans: they are several lines with no single line to verify, so there is no timed rollback. Nexus plans start with `feature port-security`.
+
+```
+interface GigabitEthernet1/0/1
+ switchport mode access
+ switchport port-security maximum 2
+ switchport port-security violation restrict
+ switchport port-security mac-address sticky
+ switchport port-security
+```
+
+Syntax follows Cisco's Catalyst 9300 port security guide and the NX-OS 10.3 security guide (linked below). Checks use simulated polls ([test_changeguard.py](../test_changeguard.py) `test_port_lock_and_sticky_lock`); try a lock on a spare port before rolling it out.
+
 ## Adding and removing allowed MACs
 
 Administrators see **Add MAC** in the port-security box of an IOS XE or NX-OS access port, and **Remove** beside each static address (and each sticky address on IOS XE). Trunks, uplinks, UniFi members and stale polls show no buttons. The ChangeGuard intent is `port_security` with fields `action` (`add` or `remove`), `mac`, optional `voice=yes` (IOS XE voice VLAN) and `source` (`static` or `sticky`, removals only). Plans read the newest encrypted secure-address report to refuse duplicates and to require that a removal names a static or sticky entry from the last poll; dynamic entries are cleared by the switch. The lines compile from the fields alone, so a site connector reproduces them:

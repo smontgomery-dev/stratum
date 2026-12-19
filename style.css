@@ -2175,6 +2175,19 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .secure-entries span:nth-of-type(2) {text-transform:capitalize}
 .managed .secure-entries>div {grid-template-columns:minmax(130px,1fr) minmax(66px,1fr) minmax(56px,auto) auto}
 #secure-add {font-size:12px;min-height:28px;padding:4px 10px}
+.secure-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.secure-actions button {font-size:12px;min-height:28px;padding:4px 10px}
+.secure-actions svg {width:14px;height:14px;color:currentColor}
+.secure-panel .secure-hint {margin-top:7px}
+.lock-kinds {display:grid;gap:8px;margin:12px 0}
+#guide-form .lock-kinds label {display:flex;flex-direction:row;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;transition:border-color .15s,background .15s}
+#guide-form .lock-kinds label:has(:checked) {border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+#guide-form .lock-kinds input {flex:none;width:auto;min-height:0;margin:3px 0 0}
+.lock-kinds span {display:grid;gap:2px}
+.lock-kinds small {color:var(--secondary)}
+.lock-options {display:grid;gap:10px;transition:opacity .15s}
+.lock-options.off {opacity:.4}
+.lock-options p {margin:0;font-size:12px;color:var(--secondary)}
 #secure-add svg {width:14px;height:14px;color:currentColor}
 .secure-remove {font-size:12px;min-height:26px;padding:3px 9px}
 @media(max-width:480px) {

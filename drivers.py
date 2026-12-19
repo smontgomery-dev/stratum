@@ -213,6 +213,11 @@ async def console_shell(address, username, password, known_hosts, legacy=True):
                     preferred_auth="password,keyboard-interactive",
                     connect_timeout=8,
                     login_timeout=8,
+                    # Notice a switch that stopped answering within a minute, and
+                    # keep firewalls between here and the switch from dropping a
+                    # quiet session.
+                    keepalive_interval=15,
+                    keepalive_count_max=4,
                 ) as session,
                 session.create_process(
                     term_type="xterm-256color",

@@ -246,6 +246,14 @@ async def console_key(job):
         CONSOLE_RESULTS.append({"id": job["id"], "error": "unreadable"})
 
 
+def console_limit(job) -> int:
+    """Seconds a console may stay open: what the hub says, within 5 minutes to 12 hours."""
+    limit = job.get("limit")
+    if not isinstance(limit, int) or isinstance(limit, bool):
+        return 1800
+    return max(300, min(43200, limit))
+
+
 async def console_session(host, port, context, folder, job):
     """One terminal: SSH to the switch (pinned host key), relayed to the hub."""
     import asyncssh
@@ -293,8 +301,11 @@ async def console_session(host, port, context, folder, job):
 
                 tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
                 try:
+                    # The hub ends the session at its limit; this is the backstop.
                     await asyncio.wait(
-                        tasks, return_when=asyncio.FIRST_COMPLETED, timeout=1800
+                        tasks,
+                        return_when=asyncio.FIRST_COMPLETED,
+                        timeout=console_limit(job) + 60,
                     )
                 finally:
                     for task in tasks:
@@ -330,7 +341,7 @@ def console_work(host, port, context, folder, job):
 
     async def guarded():
         with suppress(Exception):
-            await asyncio.wait_for(work, 1900)
+            await asyncio.wait_for(work, console_limit(job) + 160)
 
     task = asyncio.create_task(guarded())
     CONSOLE_SESSIONS.add(task)

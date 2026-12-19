@@ -364,6 +364,11 @@ async function openConsole(d,plan=[],apply=false) {
   }
   let socket=null,finished=false,access=null,ready=false,step=0,lost=0,beat=null,again=null;
   let running=false,heard='',heardAt=0,armed=null;
+  // Resume: the server keeps the switch session when the browser's connection drops.
+  // kept is the ticket of the open session, got how much of its output arrived here,
+  // keepUntil how long the server holds it, limits what the server enforces.
+  let kept=null,got=0,keepUntil=0,tries=0,limits={idle:900,limit:14400,grace:90};
+  const minutes=s=>{const m=Math.round(s/60);return m>=120&&m%60===0?(m/60)+' hours':m+' minutes'};
   const state=(v,enabled=false)=>{
     $('terminal-state').textContent=v;
     $('terminal-state').classList.toggle('rt-good',enabled);
@@ -396,7 +401,9 @@ async function openConsole(d,plan=[],apply=false) {
   observer.observe($('terminal'));
   resize();
   const send=payload=>{if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify(payload))};
-  const stop=()=>{
+  // bye: the administrator closed it, so the switch session ends too. Without it
+  // (a lost connection) the server keeps the session for this browser to pick up.
+  const stop=(bye=false)=>{
     ready=false;
     term.options.disableStdin=true;
     button.textContent='Connect';
@@ -405,6 +412,7 @@ async function openConsole(d,plan=[],apply=false) {
     $('terminal-run').disabled=true;
     clearInterval(beat);
     clearTimeout(again);
+    if (bye) { send({bye:true}); kept=null }
     socket?.close();
     socket=null;
   };
@@ -419,7 +427,7 @@ async function openConsole(d,plan=[],apply=false) {
     panel.classList.remove('expanded');
     $('terminal-size').setAttribute('aria-pressed','false');
     finished=true;
-    stop();
+    stop(true);
     observer.disconnect();
     term.dispose();
     $('terminal').replaceChildren();
@@ -675,7 +683,7 @@ async function openConsole(d,plan=[],apply=false) {
   }
   const configure=access==='configure';
   const warning=configure?'Manual configuration · No automatic rollback. Verify the prompt before each command.':'Observation account · Permissions are enforced by the switch.';
-  note(warning+' Sessions expire after 5 minutes idle or 30 minutes total.');
+  note(warning+' Sessions close after 15 minutes without input.');
   button.disabled=false;
   state(configure?'Configure access':'Observe access');
   term.writeln('Opening the SSH session…');
@@ -688,35 +696,58 @@ async function openConsole(d,plan=[],apply=false) {
   });
   button.onclick=async event=>{
     // A click starts over; a reconnect after a lost session keeps counting.
-    if (event) lost=0;
-    if (socket) {
-      stop();
+    if (event) { lost=0; tries=0 }
+    // An automatic retry picks the kept session up; a click always starts a new one.
+    const resume=!event && kept && Date.now()<keepUntil;
+    if (socket || (event && kept && !ready && button.textContent==='Disconnect')) {
+      stop(true);
       state('Disconnected');
       term.writeln('\r\nSession closed.');
       return;
     }
-    button.disabled=true;
-    state('Connecting…');
-    note(warning);
+    if (!resume) {
+      kept=null;
+      button.disabled=true;
+      state('Connecting…');
+      note(warning);
+    }
     try {
-      const ticket=await api(endpoint+'/console',{purpose:access});
+      const ticket=resume?kept:await api(endpoint+'/console',{purpose:access});
       if (finished || !ticket) return;
       const url=new URL('./'+endpoint+'/console',location.href);
       url.protocol=location.protocol==='https:'?'wss:':'ws:';
       const ws=socket=new WebSocket(url);
-      let failure='',ended='',seen=Date.now(),since=0;
+      let failure='',ended='',seen=Date.now(),since=0,gone=false;
       // The end of this socket, whether the browser reports it or the heartbeat stops.
       const closed=()=>{
         if (ws!==socket || finished) return;
         clearInterval(beat);
         const was=ready;
         stop();
+        if (ended) kept=null;
+        if (kept && !ended && Date.now()<keepUntil) {
+          // The session is still open on the switch: pick it up, quickly at first.
+          button.textContent='Disconnect';
+          button.disabled=false;
+          state('Reconnecting…');
+          if (was) term.writeln('\r\n\x1b[33mConnection interrupted. Your session is kept. Reconnecting…\x1b[0m');
+          note('The connection to Stratum was interrupted. Your switch session is kept open and will continue where it was.');
+          clearTimeout(again);
+          again=setTimeout(()=>{if (!finished && !socket) button.onclick(null)},[400,1000,2000,3000][tries++] || 5000);
+          return;
+        }
+        if (kept || gone) {
+          // No longer there (too long ago, or the server restarted): open a new session.
+          kept=null;
+          if (!ended) { lost++; state('Reconnecting…'); term.writeln('\r\nThe session could not be kept. Opening a new one…'); note('The earlier session ended. Opening a new one…'); return retry() }
+        }
         if (!was) {
           state('Connection unavailable');
           note(failure||'Check your grant, the pinned host key and gateway connectivity.');
           return;
         }
-        const why={idle:'Closed after 5 minutes without input.',limit:'Closed at the 30 minute session limit.',closed:'The switch closed the session.'}[ended];
+        const why={idle:'Closed after '+minutes(limits.idle)+' without input.',limit:'Closed at the '+minutes(limits.limit)+' session limit.',closed:'The switch closed the session.',
+          user:'Session closed.',replaced:'Closed because the console was opened again.',revoked:'Closed because your access or sign-in ended.',gone:'Closed after the connection stayed lost.'}[ended];
         if (why || lost>=3) {
           state('Disconnected');
           term.writeln('\r\n'+(why||'Connection lost.'));
@@ -730,14 +761,26 @@ async function openConsole(d,plan=[],apply=false) {
         note('The connection to the switch was lost. Reconnecting ('+lost+' of 3)…');
         retry();
       };
-      ws.onopen=()=>{if (ws===socket) send(ticket)};
+      ws.onopen=()=>{if (ws===socket) send(resume?{...ticket,resume:got}:ticket)};
       ws.onmessage=event=>{
         if (ws!==socket || finished) return;
         seen=Date.now();
+        // The server holds the session this long after the last thing heard from it.
+        keepUntil=seen+limits.grace*1000-5000;
         const msg=JSON.parse(event.data);
         if (msg.alive) return;
         if (typeof msg.ended==='string') { ended=msg.ended; return }
+        if (msg.resume===false) {
+          // The server no longer has it (it restarted, or the time ran out).
+          kept=null; keepUntil=0; gone=true;
+          return;
+        }
         if (msg.ready) {
+          kept=ticket;
+          tries=0;
+          for (const k of ['idle','limit','grace']) if (msg[k]>0) limits[k]=msg[k];
+          if (!msg.resumed) got=0;
+          if (msg.reset) { got=0; term.reset() }
           since=Date.now();
           clearInterval(beat);
           // The server sends a heartbeat every 5 seconds while the session is open.
@@ -746,8 +789,9 @@ async function openConsole(d,plan=[],apply=false) {
             if (Date.now()-since>60000) lost=0;
             if (Date.now()-seen>20000) closed();
           },5000);
-          if (lost) term.writeln('\r\nReconnected.'); else term.reset();
-          step=0;
+          if (msg.resumed) { if (!msg.reset) term.writeln('\x1b[32mReconnected. Continuing your session.\x1b[0m') }
+          else if (lost) term.writeln('\r\nReconnected with a new session.'); else term.reset();
+          if (!msg.resumed) step=0;
           ready=true;
           term.options.disableStdin=false;
           $('terminal-step').disabled=!configure;
@@ -755,12 +799,15 @@ async function openConsole(d,plan=[],apply=false) {
           button.disabled=false;
           button.textContent='Disconnect';
           runLabel();
-          if (apply && configure && !lost) note('Read the reviewed configuration above, then choose Apply all lines. Nothing runs until you confirm.');
+          if (msg.resumed) note(warning+' Reconnected to the same session.');
+          else note(warning+' Sessions close after '+minutes(limits.idle)+' without input or '+minutes(limits.limit)+' in total.');
+          if (apply && configure && !lost && !msg.resumed) note('Read the reviewed configuration above, then choose Apply all lines. Nothing runs until you confirm.');
           state(configure?'Connected · Configure':'Connected · Observe',true);
           if (msg.legacy) note('This switch offers only older SSH algorithms (SHA-1), so the session uses them. Its pinned SSH key is still checked. Newer switch software removes the need.');
           send({resize:[term.cols,term.rows]});
           term.focus();
         } else if (ready && typeof msg.data==='string') {
+          if (msg.at>0) got=msg.at;
           term.write(msg.data);
           if (running) { heard=(heard+msg.data).slice(-6000); heardAt=Date.now() }
         }

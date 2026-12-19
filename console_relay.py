@@ -111,6 +111,9 @@ def claim(c, remote, allowed):
             host_key=payload["host_key"],
             token=payload["token"],
         )
+        if isinstance(payload.get("limit"), int):
+            # How long the session may stay open (gateway.time_limit).
+            job["limit"] = payload["limit"]
     return job
 
 
@@ -241,7 +244,7 @@ async def forward(rid, token, link):
 
 
 class RemoteProcess:
-    """The parts of an asyncssh process that gateway.pump uses, over the relay."""
+    """The parts of an asyncssh process that gateway.Live uses, over the relay."""
 
     def __init__(self, link):
         self.link = link

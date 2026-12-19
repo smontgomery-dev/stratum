@@ -117,7 +117,7 @@ def build_preview(c, user, x):
         "management": "ntp syslog vrf",
         "setup": "ntp vrf protocols snmp",
         "acl": "name family rules direction",
-        "port_security": "action mac voice source",
+        "port_security": "action mac voice source maximum violation access",
     }[k].split()
     check(
         all(
@@ -165,7 +165,7 @@ def build_preview(c, user, x):
         "static": "A static route overrides learned paths for its prefix. Check for a more specific route and a reachable next hop.",
         "setup": "Turning on an API, LLDP or SNMP exposes management details. Use a management VRF or ACL and read-only accounts.",
         "management": "Clock changes can shift log and certificate times. Check that the servers are reachable from each switch.",
-        "port_security": "A port with port security turned on accepts only its secure addresses up to its maximum. Removing an address, or adding one past the maximum, can block or shut down the device on this port.",
+        "port_security": "A port with port security turned on accepts only its secure addresses up to its maximum. Turning it on, lowering the maximum, removing an address or adding one past the maximum can block or shut down a device on this port.",
         "acl": "An ACL drops everything it does not permit. Permit management and routing protocols first, attach to one port, then widen. Apply from the console or an out-of-band session.",
     }
     plans = []
@@ -584,7 +584,11 @@ def build_preview(c, user, x):
                     )
             if k == "port_security" and not lines:
                 # Not a ChangeGuard release, or a Nexus removal: plan the lines to apply by hand.
-                text = ["interface " + secure["head"], secure["line"]]
+                text = (
+                    [*secure["top"], "interface " + secure["head"], *secure["lines"]]
+                    if "lines" in secure
+                    else ["interface " + secure["head"], secure["line"]]
+                )
                 notes.append(CONSOLE_NOTE)
             plans.append(
                 {
@@ -664,6 +668,8 @@ def port_security_plan(c, r, d, ports, selected, targets, f):
         "Choose an access port. Stratum does not plan secure addresses on trunks.",
     )
     action = f.get("action", "")
+    if action in commands.LOCK_ACTIONS:
+        return port_lock_plan(r, port, f)
     check(action in ("add", "remove"), "Choose add or remove.")
     check(
         f.get("voice", "") in ("", "yes")
@@ -732,6 +738,80 @@ def port_security_plan(c, r, d, ports, selected, targets, f):
             "This port is shut down after a violation. Adding the address does not bring it back: bounce the port (shutdown, no shutdown) after the change."
         )
     context = {"head": head, "line": line}
+    return context, before, after, undo, notes
+
+
+def port_lock_plan(r, port, f):
+    """Turn port security on, on with sticky learning, or off, on one access port."""
+    action = f["action"]
+    check(
+        set(f) <= {"action", "maximum", "violation", "access"}
+        and f.get("access", "") in ("", "yes"),
+        "Check form values",
+    )
+    maximum = f.get("maximum", "1")
+    check(
+        action == "unlock" or (maximum.isdecimal() and 1 <= int(maximum) <= 1024),
+        "Allow between 1 and 1024 addresses.",
+    )
+    violation = f.get("violation", "shutdown")
+    try:
+        top, head, lines = commands.port_lock_lines(
+            r.platform,
+            port["port"],
+            action,
+            int(maximum) if action != "unlock" else 1,
+            violation,
+            f.get("access") == "yes",
+        )
+    except commands.InvalidPlan as exc:
+        raise HTTPException(422, str(exc)) from None
+    count = port.get("secure_count")
+    name = port["port"]
+    before = f"{name} · {'unknown' if count is None else count} secure addresses" + (
+        " · locked out" if port.get("security_locked") else ""
+    )
+    notes = []
+    if action == "unlock":
+        after = f"{name} · port security off"
+        undo = f"Turn port security on again on {name}. Addresses it had learned are learned again from traffic."
+    else:
+        effect = {
+            "shutdown": "shuts the port down",
+            "restrict": "drops the traffic and counts it",
+            "protect": "drops the traffic silently",
+        }[violation]
+        kind = "sticky lock" if action == "sticky" else "lock"
+        after = (
+            f"{name} · {kind} · up to {maximum} address{'' if maximum == '1' else 'es'}"
+            f" · another address {effect}"
+        )
+        undo = f"Run no switchport port-security on {name}" + (
+            ", and no switchport port-security mac-address sticky to forget the learned addresses."
+            if action == "sticky"
+            else "."
+        )
+        if isinstance(count, int) and count > int(maximum):
+            notes.append(
+                f"This port already has {count} secure addresses, more than the new maximum of {maximum}. The switch refuses a maximum below what it has learned: remove addresses first or allow more."
+            )
+        if action == "sticky":
+            notes.append(
+                "Sticky addresses are written into the running configuration as devices are seen. The console saves the configuration at the end; addresses learned later are kept across a restart only after the next save."
+            )
+        if violation == "shutdown":
+            notes.append(
+                "With shutdown, one unknown device disables the port until someone bounces it (shutdown, no shutdown) or errdisable recovery is configured."
+            )
+    if port.get("security_locked"):
+        notes.append(
+            "This port is shut down after a violation. Bounce it (shutdown, no shutdown) after the change to bring it back."
+        )
+    if r.platform == "nxos":
+        notes.append(
+            "On Nexus the plan first turns on the port-security feature, which is harmless when it is already on."
+        )
+    context = {"head": head, "top": top, "lines": lines}
     return context, before, after, undo, notes
 
 

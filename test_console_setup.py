@@ -97,7 +97,7 @@ def test_setup_with_the_monitoring_login_opens_the_terminal(
     ws = f"wss://test/devices/{uid}/console"
     with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
         stream.send_json(ticket.json())
-        assert stream.receive_json() == {"ready": True}
+        assert stream.receive_json()["ready"] is True
     # The monitoring login without its certificate pin, and the confirmed key only.
     assert seen["username"] == "monitor" and seen["password"] == device["password"]
     pinned = seen["known_hosts"]
@@ -188,7 +188,7 @@ def test_first_open_turns_the_console_on_without_questions(
     ws = f"wss://test/devices/{uid}/console"
     with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
         stream.send_json(ticket.json())
-        assert stream.receive_json() == {"ready": True}
+        assert stream.receive_json()["ready"] is True
     # Password login only: no Kerberos from the account the service runs as.
     assert seen["gss_host"] is None
     client.post("/logout")
@@ -249,3 +249,88 @@ def test_configure_console_follows_device_writes(client, switch_key, monkeypatch
         ).status_code
         == 403
     )
+
+
+def test_session_survives_a_dropped_browser_and_resumes(
+    client, switch_key, monkeypatch
+):
+    """A lost browser connection keeps the SSH session; the browser gets what it missed."""
+    import time
+
+    uid = enrolled(client)
+    key = client.post(f"/devices/{uid}/console-setup/key", json={}).json()
+    client.post(
+        f"/devices/{uid}/console-setup", json={"fingerprint": key["fingerprint"]}
+    )
+    fake_ssh(monkeypatch, {})
+    ticket = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+    ws = f"wss://test/devices/{uid}/console"
+    origin = {"origin": "https://test"}
+    with client:  # one event loop for every connection below, as in the server
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json(ticket.json())
+            hello = stream.receive_json()
+            assert hello["ready"] is True and hello["at"] == 0 and hello["grace"] > 0
+            assert hello["idle"] >= 60 and hello["limit"] > hello["idle"]
+            stream.send_json({"data": "conf t\r"})
+            first = stream.receive_json()
+            assert first == {"data": "switch# ", "at": 8}
+            # Typed just before the link dropped: its answer is never received.
+            stream.send_json({"data": "vlan 20\r"})
+            time.sleep(0.3)
+        # The browser is gone, the switch session is not.
+        assert "console closed" not in client.get("/audit").text
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json({**ticket.json(), "resume": first["at"]})
+            again = stream.receive_json()
+            assert again["ready"] is True and again["resumed"] is True
+            assert "reset" not in again
+            assert stream.receive_json() == {"data": "switch# ", "at": 16}
+            stream.send_json({"data": "name users\r"})
+            assert stream.receive_json() == {"data": "switch# ", "at": 24}
+        # Coming back with nothing (a reloaded page lost count) replays what is kept.
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json({**ticket.json(), "resume": 10**9})
+            again = stream.receive_json()
+            assert again["resumed"] is True and again["reset"] is True
+            assert stream.receive_json()["data"] == "switch# " * 3
+            # Closing the terminal ends the session on the switch as well.
+            stream.send_json({"bye": True})
+            assert stream.receive_json() == {"ended": "user"}
+        deadline = time.monotonic() + 5
+        while "console closed" not in client.get("/audit").text:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        # Nothing is kept afterwards, and another ticket cannot pick a session up.
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json({**ticket.json(), "resume": 0})
+            assert stream.receive_json() == {"resume": False}
+        # A session left behind by a closed tab gives way when the same sign-in
+        # opens the console again, instead of holding the switch for the grace time.
+        ticket = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json(ticket.json())
+            assert stream.receive_json()["ready"] is True
+        fresh = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+        assert fresh.status_code == 200
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json({**ticket.json(), "resume": 0})
+            assert stream.receive_json() == {"resume": False}
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json(fresh.json())
+            assert stream.receive_json()["ready"] is True
+            # A second tab of the same sign-in takes the console over; the first
+            # terminal is told why instead of the second one hearing "reserved".
+            second = client.post(
+                f"/devices/{uid}/console", json={"purpose": "configure"}
+            )
+            assert second.status_code == 200
+            frame = stream.receive_json()
+            while frame.get("alive"):
+                frame = stream.receive_json()
+            assert frame == {"ended": "replaced"}
+        with client.websocket_connect(ws, headers=origin) as stream:
+            stream.send_json(second.json())
+            assert stream.receive_json()["ready"] is True
+            stream.send_json({"bye": True})
+            assert stream.receive_json() == {"ended": "user"}

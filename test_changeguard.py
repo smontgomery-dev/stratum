@@ -701,3 +701,85 @@ def test_port_security_mac_by_hand(lab, client):
     assert client.post(
         "/changeguard", json=dict(x, approve=plan["digest"])
     ).status_code in (409, 422)
+
+
+def test_port_lock_and_sticky_lock(lab, client):
+    """Lock, sticky lock and unlock plan fixed lines that the console applies after review."""
+    uid, _clock, _grants, _sw = lab
+    secure_poll(uid, [])
+    base = {"kind": "port_security", "site": "sandbox", "members": {uid: ["Gi1"]}}
+
+    def plan(fields, code=200):
+        r = client.post("/change-plans", json=dict(base, fields=fields))
+        assert r.status_code == code, r.text
+        return r.json()
+
+    lock = plan({"action": "lock", "maximum": "2", "violation": "restrict"})
+    d = lock["devices"][0]
+    # Never a ChangeGuard deployment, even on a release ChangeGuard drives.
+    assert d["lines"] == [] and lock["apply_blocked"]
+    assert d["reference"] == [
+        "interface Gi1",
+        " switchport port-security maximum 2",
+        " switchport port-security violation restrict",
+        " no switchport port-security mac-address sticky",
+        " switchport port-security",
+    ]
+    assert "up to 2 addresses" in d["after"] and "Apply to switch" in d["notes"][-1]
+    assert client.post(
+        "/changeguard",
+        json=dict(base, fields=lock["intent"]["fields"], approve=lock["digest"]),
+    ).status_code in (409, 422)
+
+    sticky = plan({"action": "sticky", "maximum": "1", "access": "yes"})
+    d = sticky["devices"][0]
+    assert d["reference"] == [
+        "interface Gi1",
+        " switchport mode access",
+        " switchport port-security maximum 1",
+        " switchport port-security violation shutdown",
+        " switchport port-security mac-address sticky",
+        " switchport port-security",
+    ]
+    assert "sticky lock" in d["after"]
+    assert any("Sticky addresses" in n for n in d["notes"])
+    assert any("bounces it" in n for n in d["notes"])
+
+    off = plan({"action": "unlock"})
+    assert off["devices"][0]["reference"] == [
+        "interface Gi1",
+        " no switchport port-security mac-address sticky",
+        " no switchport port-security",
+    ]
+
+    for bad in (
+        {"action": "lock", "maximum": "0"},
+        {"action": "lock", "maximum": "5000"},
+        {"action": "lock", "maximum": "2; reload"},
+        {"action": "lock", "violation": "reload"},
+        {"action": "sticky", "mac": "0200.0000.0001"},
+        {"action": "lock", "access": "maybe"},
+    ):
+        plan(bad, 422)
+
+
+def test_port_lock_lines_per_platform():
+    import wizard_commands as commands
+
+    top, name, lines = commands.port_lock_lines(
+        "nxos", "Eth1/5", "sticky", 3, "protect", True
+    )
+    assert top == ["feature port-security"] and name == "Ethernet1/5"
+    assert lines == [
+        " switchport port-security maximum 3",
+        " switchport port-security violation protect",
+        " switchport port-security mac-address sticky",
+        " switchport port-security",
+    ]
+    for args in (
+        ("ios", "Gi1", "lock"),
+        ("iosxe", "Gi1", "open"),
+        ("iosxe", "Gi1", "lock", 0),
+    ):
+        with pytest.raises(commands.InvalidPlan):
+            commands.port_lock_lines(*args)

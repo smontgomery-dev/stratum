@@ -59,6 +59,21 @@ Keep the gateway off by leaving `STRATUM_CONSOLE_GRANTS` unset. Access requires 
 
 **Switches at connector sites.** The site connector reads the SSH key and runs the SSH session; Stratum relays the terminal ([console_relay.py](../console_relay.py), migration 046 `console_relays`). The API queues an encrypted request; the connector takes it in its next exchange (about 1.5 s), only for addresses inside its site's management networks, and for a terminal opens a second authenticated connection to the hub that presents a one-time token. The connector checks the switch's key against the pinned line before it sends the login. Through Cloudflare Tunnel the stream arrives in the API itself; with a direct hub, the hub forwards it to the API at `STRATUM_API_URL` (default `http://api:8000`). The connector needs the code release that includes this (it updates itself from the hub). HA installs with several API nodes are not supported for connector consoles yet: the terminal and the stream must reach the same API process.
 
+**Session reliability.** The SSH session belongs to the server (or the site connector), not to the browser tab ([gateway.py](../gateway.py) `Live`).
+
+| Event | What happens |
+|---|---|
+| The browser's connection drops (Wi-Fi change, laptop sleep, proxy or tunnel reset) | The switch session stays open for 90 seconds. The terminal reconnects by itself, first after 0.4 s, and continues the same session. Output the switch sent meanwhile is replayed from a 256 KiB buffer, so nothing is lost or shown twice. |
+| The page was reloaded or more than 256 KiB was missed | The terminal is redrawn from what is kept. |
+| The browser stays away longer than 90 seconds | The switch session is closed and the device is released. |
+| **Disconnect**, or closing the terminal panel | The switch session ends at once. |
+| The same sign-in opens the console on that switch again (another tab, a closed tab) | The earlier session ends and the new one opens, instead of "already in use". |
+| The switch goes quiet | SSH keepalives every 15 s; a switch that stops answering four in a row is reported as closed. |
+| The API or the connector restarts | The session is lost. The terminal opens a new one by itself, up to three times. |
+| Access is revoked, the sign-in ends, or the device grant expires | Checked on every input and every 5 s. The session ends and the terminal says why. |
+
+Limits: `STRATUM_CONSOLE_IDLE_MINUTES` (default 15, 1–120) without keyboard input, `STRATUM_CONSOLE_LIMIT_MINUTES` (default 240, 5–720) in total. Both are set on the API; the connector follows the limit the server sends. Large output is flow-controlled end to end: 8 KiB reads from the switch, numbered frames to the browser, and the SSH window fills when the browser cannot keep up. One input message is at most 8,192 characters. Soak-tested on a Catalyst 9300 (IOS XE 17.12): 120 commands, twelve `show running-config` + `show interfaces` + `show logging` runs with the browser connection cut at random points, 70 s away, four minutes idle; the terminal's stream matched the switch's byte for byte.
+
 **From the command line.** `./stratumctl console-grant SWITCH` writes an operator grant file instead (below), for scripted setups.
 
 1. Use an isolated management network, TLS and trusted operators. Restrict API egress to approved management endpoints on SSH port 22. Configure the proxy to forward WebSocket upgrades, preserve the public host and scheme and keep the same URL prefix as the app. Set `LOCAL_HTTP=0` outside loopback. Set `STRATUM_CONSOLE_ORIGIN` to the exact HTTPS origin including a nonstandard port if present, without a path or trailing slash. Avoid third-party page scripts, session recording and logging WebSocket contents. See the [xterm.js security guidance](https://xtermjs.org/docs/guides/security/).
@@ -83,6 +98,6 @@ Keep the gateway off by leaving `STRATUM_CONSOLE_GRANTS` unset. Access requires 
 ```
 
 4. Set `STRATUM_CONSOLE_GRANTS` to the absolute path of the grant file on the API only. Compose mounts the ignored `./console-secrets` directory read-only at `/console-secrets`. Set `STRATUM_CONSOLE_GRANTS=/console-secrets/grants.json` in `.env` and recreate the API. Helm accepts `consoleSecret` naming a separate Secret containing `grants.json` and `known_hosts`, with `consoleOrigin` set to the public HTTPS origin. Keep passwords out of Git, chart values and logs.
-5. Verify scope, expiry, host key rejection and actual device authorization in an isolated lab. A requested ticket expires in 30 seconds and can be claimed only once by its browser session. Access is rechecked before input and every five seconds. Remove the matching grant to revoke access, allowing for secret propagation. Sessions expire after five minutes without keyboard input or thirty minutes total. Inspect **Audit log** for request, open and close events. Stratum does not retain keystrokes or device output. Use protected device-side AAA accounting when command accountability is required.
+5. Verify scope, expiry, host key rejection and actual device authorization in an isolated lab. A requested ticket expires in 30 seconds and can be claimed only once by its browser session. Access is rechecked before input and every five seconds. Remove the matching grant to revoke access, allowing for secret propagation. Sessions close after 15 minutes without keyboard input or four hours in total (see **Session reliability** above). Inspect **Audit log** for request, open and close events. Stratum does not retain keystrokes or device output. Use protected device-side AAA accounting when command accountability is required.
 
 The terminal bundles @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0 with their [terminal](../vendor/xterm-LICENSE.txt) and [fit addon](../vendor/addon-fit-LICENSE.txt) licenses. It runs without a CDN.

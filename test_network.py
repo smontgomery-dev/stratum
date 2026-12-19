@@ -278,16 +278,18 @@ def test_scoped_terminal(client, monkeypatch, tmp_path):
         pass
     with client.websocket_connect(ws, headers={"origin": "https://test"}) as stream:
         stream.send_json(ticket)
-        assert stream.receive_json() == {"ready": True}
+        assert stream.receive_json()["ready"] is True
         stream.send_json({"resize": [85, 30]})
         stream.send_json({"data": "show version\r"})
-        assert stream.receive_json() == {"data": "switch# "}
+        assert stream.receive_json()["data"] == "switch# "
         with client.websocket_connect(ws, headers={"origin": "https://test"}) as replay:
             replay.send_json(ticket)
             with pytest.raises(WebSocketDisconnect):
                 replay.receive_json()
         policy.write_text("[]")
         stream.send_json({"data": "blocked"})
+        # Refused before it reaches the switch, and the browser is told why.
+        assert stream.receive_json() == {"ended": "revoked"}
         with pytest.raises(WebSocketDisconnect):
             stream.receive_json()
     assert sent == ["show version\r"]

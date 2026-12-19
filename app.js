@@ -1028,6 +1028,8 @@ function portSecurity(p,report,d) {
       manage?`<button type="button" id="secure-add">${icon('plus')}Add MAC</button>`:''}</div>
     ${p.security_locked?'<p>The switch disabled this port after a port-security violation.</p>':''}
     ${message?`<p>${message}</p>`:`<div class="secure-entries">${rows}</div>`}
+    ${manage?`<div class="secure-actions"><button type="button" data-secure-lock="lock">${icon('shield')}Lock port</button><button type="button" data-secure-lock="sticky">${icon('shield')}Sticky lock</button><button type="button" data-secure-lock="unlock">Turn off</button></div>
+    <p class="secure-hint">A lock limits how many devices this port accepts. A sticky lock also remembers the devices it sees.</p>`:''}
   </section>`;
 }
 
@@ -1117,6 +1119,8 @@ function showPorts(list,history,saved,requested,model,wired) {
     const edit=$('edit-description');
     if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
     if($('secure-add'))$('secure-add').onclick=()=>startWorkflow('port_security',{device:d,port:p,site:d.site,fields:{action:'add'}});
+    for(const b of info.querySelectorAll('[data-secure-lock]'))
+      b.onclick=()=>startWorkflow('port_security',{device:d,port:p,site:d.site,fields:{action:b.dataset.secureLock}});
     for(const b of info.querySelectorAll('[data-secure-remove]')){
       const entry=(wired?.secure.get(p.port)||[]).find(e=>e.mac===b.dataset.secureRemove);
       b.onclick=()=>startWorkflow('port_security',{device:d,port:p,site:d.site,entry});

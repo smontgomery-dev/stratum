@@ -173,6 +173,7 @@ const startWorkflow=(()=>{
       const d=preset.device,p=preset.port,e=preset.entry,remove=!!e;
       x.members={[d.id]:[p.port]};
       const xe=d.platform==='iosxe';
+      if(!remove&&['lock','sticky','unlock'].includes(x.fields.action))return editPortLock(d,p,xe);
       // An address on another VLAN than the access VLAN is on the voice VLAN, as on the server.
       const voice=e&&xe&&/^\d+$/.test(String(p.vlan??''))&&String(e.vlan)!==String(p.vlan);
       const target=`<div class="description-target">${icon('shield')}<div>
@@ -195,6 +196,46 @@ const startWorkflow=(()=>{
         if($('guide').open && form.isConnected)review(plan);
       });
       if(form.elements.mac){form.elements.mac.maxLength=17;form.elements.mac.focus()}
+      form.querySelector('[data-cancel]').onclick=()=>$('guide').close();
+    }
+    // Lock, sticky lock or turn off: one form whose fields follow the chosen kind.
+    function editPortLock(d,p,xe){
+      const kinds=[['lock','Lock','Accept only a set number of devices. The port forgets them when it goes down.'],
+        ['sticky','Sticky lock','The same, and the port remembers the devices it sees, also after a restart.'],
+        ['unlock','Turn off','Remove port security from this port. Any device can connect.']];
+      const f=x.fields;
+      const target=`<div class="description-target">${icon('shield')}<div>
+        <strong>${esc(d.name)} · ${esc(p.port)}</strong><small>${esc(d.site)} · ${esc(d.address)} · ${p.vlan!=null?'VLAN '+esc(p.vlan):'VLAN unknown'}${p.secure_count!=null?' · '+esc(p.secure_count)+' secure now':''}</small></div></div>`;
+      const form=panel('Port security',target+
+        `<div class="lock-kinds" role="radiogroup" aria-label="Kind of lock">${kinds.map(([v,l,t])=>`<label><input type="radio" name="action" value="${v}" ${f.action===v?'checked':''}><span><b>${l}</b><small>${t}</small></span></label>`).join('')}</div>
+        <div class="lock-options">
+          <label>Devices allowed<input type="number" name="maximum" min="1" max="1024" step="1" value="${esc(f.maximum||'1')}" required></label>
+          <label>When another device connects<select name="violation">${[['shutdown','Shut the port down'],['restrict','Block it and log it'],['protect','Block it silently']].map(([v,l])=>`<option value="${v}" ${(f.violation||'shutdown')===v?'selected':''}>${l}</option>`).join('')}</select></label>
+          ${xe?`<label class="inline"><input type="checkbox" name="access" value="yes" ${f.access==='no'?'':'checked'}> Set the port to access mode first (needed when it is still on automatic)</label>`:''}
+          <p data-lock-help></p>
+        </div>
+        <footer><button type="button" data-cancel>Cancel</button>${action('Review change',true)}</footer>`,async values=>{
+        if(preview())throw Error('Sign in to plan changes against a current poll.');
+        const kind=values.action;
+        if(kind==='unlock')x.fields={action:kind};
+        else{
+          const n=Number(values.maximum);
+          if(!Number.isInteger(n)||n<1||n>1024)throw Error('Allow between 1 and 1024 devices.');
+          x.fields={action:kind,maximum:String(n),violation:values.violation,...(values.access==='yes'?{access:'yes'}:{})};
+        }
+        const plan=await api('change-plans',x);
+        if($('guide').open && form.isConnected)review(plan);
+      });
+      const show=()=>{
+        const kind=form.elements.action.value, off=kind==='unlock';
+        form.querySelector('.lock-options').classList.toggle('off',off);
+        for(const el of form.querySelectorAll('.lock-options :is(input,select)'))el.disabled=off;
+        const n=Number(form.elements.maximum.value)||1;
+        form.querySelector('[data-lock-help]').textContent=off?'':
+          (kind==='sticky'?`The first ${n===1?'device':n+' devices'} seen on this port ${n===1?'is':'are'} remembered. `:`Up to ${n===1?'one device':n+' devices'} at a time. `)+
+          ({shutdown:'Anything else shuts the port down until it is bounced.',restrict:'Anything else is blocked and logged. The port stays up.',protect:'Anything else is blocked without a log entry. The port stays up.'}[form.elements.violation.value]);
+      };
+      form.oninput=show;show();
       form.querySelector('[data-cancel]').onclick=()=>$('guide').close();
     }
     function scope(){
