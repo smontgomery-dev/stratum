@@ -197,26 +197,36 @@ function readWrites(force=false) {
     .catch(err=>{ writesNote = err.message })
     .finally(()=>{ if (page==='settings' && settingsTab==='writes') settingsPage() });
 }
+const writeOptions = [
+  ['save_startup','Save to startup','Administrators can save a switch\'s running configuration to its startup configuration from the device page. Works for switches the server polls and switches at connector sites.'],
+  ['restart','Scheduled restarts','Administrators can schedule a restart in the site\'s time zone from the device page (Schedule). Stratum checks the device clock and NTP first and does nothing if the clock is off. Cisco, Arista, Juniper and HPE Aruba CX.'],
+  ['firmware','Scheduled software updates','Administrators can upload Cisco Catalyst 9000 images and schedule an update. The image is copied to the switch ahead of time; at the scheduled time the switch activates it and rolls back on its own if Stratum cannot confirm it.'],
+];
 function writesTab() {
   if (preview()) return `<section class="panel">${empty('lock','Device writes need the Stratum server','')}</section>`;
   readWrites();
   const w = writesInfo;
   if (!w) return `<section class="panel">${empty('sync','Loading device writes',writesNote)}</section>`;
-  const changed = w.actor ? `<p class="report-note-muted">Last changed by ${escapeText(w.actor)} on ${date(w.updated)}.</p>` : '';
+  const latest = Object.values(w.writes || {save_startup:w}).filter(x=>x.updated).sort((a,b)=>b.updated-a.updated)[0];
+  const changed = latest?.actor ? `<p class="report-note-muted">Last changed by ${escapeText(latest.actor)} on ${date(latest.updated)}.</p>` : '';
+  const anyOn = Object.values(w.writes || {save_startup:w}).some(x=>x.enabled);
   const forced = w.forced ? '<p class="report-note-muted">Device writes are on for this whole installation (ChangeGuard), so this stays on.</p>' : '';
   return `<section class="panel writes-panel"><div class="panel-title"><h2>Device writes</h2>
-      <span class="badge ${w.enabled ? 'online' : 'stale'}">${w.enabled ? 'On' : 'Off'}</span></div>
+      <span class="badge ${anyOn ? 'online' : 'stale'}">${anyOn ? 'On' : 'Off'}</span></div>
     <div class="writes-body"><p>Stratum only reads from devices unless you turn a write on here.</p>
-    <label class="writes-option"><input type="checkbox" id="writes-save" ${w.enabled ? 'checked' : ''} ${w.forced || !platformAdmin ? 'disabled' : ''}>
-      <span><strong>Save to startup</strong><br>Administrators can save a switch's running configuration to its startup configuration from the device page. Works for switches the server polls and switches at connector sites.</span></label>
+    ${writeOptions.map(([name,title,text])=>{
+      const item = (w.writes || {})[name] || (name==='save_startup' ? w : {enabled:false});
+      return `<label class="writes-option"><input type="checkbox" data-write="${name}" ${item.enabled ? 'checked' : ''} ${w.forced || !platformAdmin ? 'disabled' : ''}>
+      <span><strong>${title}</strong><br>${text}</span></label>`;
+    }).join('')}
     ${forced}${changed}${platformAdmin ? '' : '<p class="report-note-muted">Only a platform administrator can change this.</p>'}
     ${writesNote && w ? `<p class="alert">${escapeText(writesNote)}</p>` : ''}</div></section>`;
 }
 $('settings-view').addEventListener('change', async e=>{
-  if (e.target.id !== 'writes-save') return;
+  if (!e.target.dataset.write) return;
   const box = e.target;
   box.disabled = true;
-  try { writesInfo = await api('settings/device-writes',{enabled:box.checked}); writesNote = '' }
+  try { writesInfo = await api('settings/device-writes',{enabled:box.checked,name:box.dataset.write}); writesNote = '' }
   catch (err) { writesNote = err.message; box.checked = !box.checked }
   settingsPage();
 });

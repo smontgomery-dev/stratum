@@ -1,6 +1,6 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (real switch faces).
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (scheduled restarts and software updates).
 
 ## Where the code is
 
@@ -11,6 +11,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/site-vlans` | see `git log -1` | Open PR into `codex/one-command`. **Network → VLANs**: VLANs at a site with subnets and clients. Browser-only (`vlans.js`), no API or migration. |
 | `claude/clients-hub` | see `git log -1` | Open PR into `codex/one-command`. Clients is the single client list with cable/Wi-Fi icons; Wired clients and Wireless › Clients removed. Builds on merged `claude/site-clients`: **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
 | `claude/m365-sign-in-setup` | see `git log -1` | Open PR into `codex/one-command`. Settings › Authentication is a list of sign-in methods with a guided setup (Microsoft 365 enterprise app SAML or app registration, Duo, Okta, Google, any SAML 2.0 / OpenID Connect). Settings API body is now `{connections, local}`. See the top CHANGELOG-AGENTS entry. |
+| `claude/scheduled-reboot` | see `git log -1` | **Schedule** on device pages: restarts at site local time (IOS XE, NX-OS, EOS, AOS-CX, Junos) and Catalyst 9000 software updates (stage ahead, activate with auto-abort, commit). Clock and NTP checked first. Operations › Scheduled tasks; Settings › Device writes switches. Migration 050. See the top CHANGELOG-AGENTS entry and [scheduled-tasks.md](../scheduled-tasks.md). |
 | `claude/save-startup-connector` | see `git log -1` | **Save to startup** on switch device pages, central and connector sites (config_save.py, `drivers.save_startup`, migrations 047 and 049). Turned on in Settings › Device writes. See the top CHANGELOG-AGENTS entry and [save-config.md](../save-config.md). |
 | `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
 | `claude/port-security-macs` | see `git log -1` | Open PR into `codex/one-command`. Port panel **Add MAC** / **Remove** (ChangeGuard intent `port_security`; lines to paste outside C9300 17.12 / N9K 10.3) and IOS XE 26.1/26.2 table reads (MAC, neighbors, secure MACs). See the top CHANGELOG-AGENTS entry. |
@@ -26,7 +27,7 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/deployment-hardening` | `8097d26` | Fleet performance, `./stratumctl` upgrades and backups, cluster health, security fixes. Included in `claude/agent-handoff-tidy`. |
 | `main` | `abff8ed` (2026-12-15) | Behind everything above. Merges and tags need Sam's approval. |
 
-- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 050** (045 `console_access`, 046 `console_relays` on `claude/console-over-connector`, 047 `config_saves` on `claude/save-startup-config`, 048 `devices.ssh_key` on `claude/routing-iosxe-26`, 049 `write_settings` on `claude/save-startup-connector`). Re-check with `handoff.py` before claiming.
+- Migrations in use 001–044 (043 `ha_nodes`/`ha_events`, 044 `samples.status` and dashboard indexes, both on `claude/deployment-hardening`). **Next free: 051** (050 `sites.timezone`, `device_clocks`, `reboot_schedules`, `firmware_images`, `firmware_jobs` on `claude/scheduled-reboot`; 045 `console_access`, 046 `console_relays` on `claude/console-over-connector`, 047 `config_saves` on `claude/save-startup-config`, 048 `devices.ssh_key` on `claude/routing-iosxe-26`, 049 `write_settings` on `claude/save-startup-connector`). Re-check with `handoff.py` before claiming.
 - [PR #2](https://github.com/smontgomery-dev/stratum/pull/2) on 56c8b9c passed SQLite (646/15), all three image checks, both Docker rollback labs, failover and the 3,000-device fleet. Three PostgreSQL partition fixtures assumed TCP on Linux. See the latest PR checks for the Unix socket fix.
 
 ## Start

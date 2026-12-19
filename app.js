@@ -66,6 +66,7 @@ const navigationIcons = {
   vlans: '<path class="steel" d="M1 2h14v3H1zm0 4.5h14v3H1zM1 11h14v3H1z"/><circle class="gold" cx="3.5" cy="3.5" r=".9"/><circle class="leaf" cx="3.5" cy="8" r=".9"/><circle class="gold" cx="3.5" cy="12.5" r=".9"/>',
   clients: '<path class="steel" d="M1 3h10v7H1z"/><path class="wire cut" d="M0 12h12"/><path class="leaf" d="M11 6h5v10h-5z"/><circle class="gold" cx="13.5" cy="14" r=".8"/>',
   events: '<path class="steel" d="M1 2h14v12H1z"/><path class="wire cut" d="M4 5h8M4 8h5M4 11h4"/><circle class="gold" cx="12" cy="11" r="3"/>',
+  tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
 const illustratedIcons = new Set(["dashboard","organizations","locations","monitoring","noc","devices","interfaces","wireless","wired","routing","diagram","wizards","recommendations","commands","syslog","health","inventory","firmware","site","settings","release","polling","account"]);
@@ -94,7 +95,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -726,6 +727,7 @@ function render() {
   $('discovered-view').hidden=page!=='discovered';
   $('site-clients-view').hidden=page!=='site-clients';
   $('vlans-view').hidden=page!=='vlans';
+  $('tasks-view').hidden=page!=='tasks';
   healthIndicator();
   const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
   $('security-count').hidden=!lockCount;
@@ -733,7 +735,7 @@ function render() {
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
-  if (operation || ['monitoring','noc','health','diagram','settings','discovered','site-clients','vlans'].includes(page)) {
+  if (operation || ['monitoring','noc','health','diagram','settings','discovered','site-clients','vlans','tasks'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (operation) return showOperation();
@@ -742,6 +744,7 @@ function render() {
     if (page==='discovered') return discovery.page();
     if (page==='site-clients') return siteClients.page();
     if (page==='vlans') return siteVlans.page();
+    if (page==='tasks') return scheduled.page();
     return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : settingsPage();
   }
   if (page==='routing') {
@@ -838,7 +841,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
-  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans','tasks',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);
@@ -1367,6 +1370,7 @@ async function inspect(id,requested) {
   $('delete-device').onclick = () => offboardView.remove(d);
   $('replace-hardware').onclick = () => offboardView.replace(d);
   saveStartup.show(d);
+  scheduled.detailStatus(d);
   if (d.parent) $('move').hidden = $('switch-config').hidden = true;
   $('poll').dataset.target = timing.id;
   $('schedule').textContent = d.address + ' · ' + d.site + ' · ' + (unifiConsole ? 'Read through '+unifiConsole.name+' · ' : '') +

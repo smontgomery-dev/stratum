@@ -29,6 +29,7 @@ Vendor references (checked 2026-12-19):
 """
 
 import os
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel
@@ -81,6 +82,15 @@ PENDING = ("queued", "sending")
 
 class Setting(BaseModel):
     enabled: bool
+    # Each device write has its own switch in Settings › Device writes.
+    name: Literal["save_startup", "restart", "firmware"] = "save_startup"
+
+
+WRITE_NAMES = {
+    "save_startup": "Save to startup",
+    "restart": "Scheduled restarts",
+    "firmware": "Scheduled software updates",
+}
 
 
 def support(platform):
@@ -102,26 +112,25 @@ def forced():
     return os.getenv("STRATUM_CHANGEGUARD") == "1"
 
 
-def enabled(c):
+def enabled(c, name=SETTING):
+    """True when the named device write is on (or ChangeGuard turns every write on)."""
     if forced():
         return True
     return bool(
-        run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=SETTING).scalar()
+        run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=name).scalar()
     )
 
 
-def setting(user):
-    require_admin(user, platform=True)
-    with db.engine.connect() as c:
-        row = (
-            run(
-                c,
-                "SELECT enabled,actor,updated FROM write_settings WHERE name=:n",
-                n=SETTING,
-            )
-            .mappings()
-            .first()
+def _setting(c, name):
+    row = (
+        run(
+            c,
+            "SELECT enabled,actor,updated FROM write_settings WHERE name=:n",
+            n=name,
         )
+        .mappings()
+        .first()
+    )
     return {
         "enabled": forced() or bool(row and row["enabled"]),
         "forced": forced(),
@@ -130,11 +139,20 @@ def setting(user):
     }
 
 
+def setting(user):
+    """Save to startup at the top level (older consoles read it there), and every
+    device write under "writes"."""
+    require_admin(user, platform=True)
+    with db.engine.connect() as c:
+        writes = {name: _setting(c, name) for name in WRITE_NAMES}
+    return dict(writes[SETTING], writes=writes)
+
+
 def save_setting(user, data):
     require_admin(user, platform=True)
     with db.engine.begin() as c:
         t = now()
-        values = {"n": SETTING, "e": int(data.enabled), "a": user["name"], "t": t}
+        values = {"n": data.name, "e": int(data.enabled), "a": user["name"], "t": t}
         if not run(
             c,
             "UPDATE write_settings SET enabled=:e,actor=:a,updated=:t WHERE name=:n",
@@ -148,7 +166,7 @@ def save_setting(user, data):
         log(
             c,
             user["name"],
-            "Save to startup " + ("turned on" if data.enabled else "turned off"),
+            WRITE_NAMES[data.name] + (" turned on" if data.enabled else " turned off"),
             "Settings",
         )
     return setting(user)

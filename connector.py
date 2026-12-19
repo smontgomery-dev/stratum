@@ -13,6 +13,7 @@ import random
 import re
 import socket
 import ssl
+import time
 import weakref
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from ipaddress import IPv4Network
@@ -49,8 +50,11 @@ from connector_link import (
 )
 from drivers import (
     ConnectionMonitor,
+    firmware_step,
     observe,
     permitted,
+    read_clock,
+    restart,
     run_unifi_action,
     save_startup,
 )
@@ -72,6 +76,21 @@ SCAN_PORTS = {
 SCAN_WIDTH = 32
 SCAN_SECONDS = 840
 LIMITS = {"poll": 60, "check": 22, "scan": 900, "action": 30}
+# A poll that also checks the clock or restarts the device gets the longer lease the
+# hub grants it (connector_hub.LONG_POLL).
+LONG_POLL = 150
+
+
+def limit(kind, job):
+    if (
+        kind == "poll"
+        and isinstance(job, dict)
+        and (job.get("restart") or job.get("clock"))
+    ):
+        return LONG_POLL
+    return LIMITS[kind]
+
+
 # Hub replies stay small, except a signed code update (compressed, about 100 KiB).
 MAX_REPLY = 2 * 1024 * 1024
 # A staged release is confirmed after this many exchanges with the hub.
@@ -81,6 +100,7 @@ REJECTED = ("Authentication failed", "Access denied")
 
 
 async def execute(kind, job):
+    received = time.time()
     try:
         address = job["address"]
         if not permitted(address):
@@ -103,6 +123,20 @@ async def execute(kind, job):
             result["_save"] = await save_startup(job["platform"], address, account)
         if job.get("backup"):
             await config_reader.capture(job["platform"], address, account, result)
+        if result.get("status") != "error":
+            # The job carries the server's time, so a wrong clock on this host
+            # does not count against the device.
+            if isinstance(job.get("clock"), dict):
+                clock = dict(job["clock"], received=received)
+                result["_clock"] = await read_clock(
+                    job["platform"], address, account, clock
+                )
+            if isinstance(job.get("restart"), dict):
+                # Last: the device goes down.
+                order = dict(job["restart"], received=received)
+                result["_restart"] = await restart(
+                    job["platform"], address, account, order
+                )
         return result
     except Exception:  # noqa: BLE001 - never send vendor responses or exception text to the hub
         return {"status": "error", "reason": "Monitoring unavailable"}
@@ -296,6 +330,135 @@ def console_work(host, port, context, folder, job):
     task.add_done_callback(CONSOLE_SESSIONS.discard)
 
 
+# Software updates (software_updates.py on the server): one step at a time. Reports go
+# back in the next exchanges; the image comes over its own authenticated stream.
+SOFTWARE: dict = {"task": None, "reports": []}
+SOFTWARE_KEEP = 14 * 86400
+
+
+def software_report(item):
+    """Queue a report; a newer progress line replaces an unsent older one."""
+    reports = SOFTWARE["reports"]
+    if "progress" in item:
+        reports[:] = [
+            r for r in reports if not ("progress" in r and r["id"] == item["id"])
+        ]
+    reports.append(item)
+    del reports[:-8]
+
+
+def software_message():
+    task = SOFTWARE["task"]
+    return {
+        "busy": task is not None and not task.done(),
+        "reports": SOFTWARE["reports"][:4],
+    }
+
+
+async def download_image(host, port, context, folder, job, report):
+    """The image for a stage step, from the hub, checked against its SHA-256.
+    Cached by hash so several switches at the site share one download."""
+    import hashlib
+    import shutil
+
+    if not re.fullmatch(r"[0-9a-f]{64}", str(job.get("sha256"))) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.bin", str(job.get("filename"))
+    ):
+        return None
+    cache = Path(folder) / "software"
+    place = cache / job["sha256"]
+    final = place / job["filename"]
+    if (place / "verified").is_file() and final.is_file():
+        return final
+    place.mkdir(parents=True, exist_ok=True)
+    # Older downloads nobody used for two weeks.
+    for other in cache.iterdir():
+        with suppress(OSError):
+            if other != place and time.time() - other.stat().st_mtime > SOFTWARE_KEEP:
+                shutil.rmtree(other, ignore_errors=True)
+    partial = place / (job["filename"] + ".part")
+    offset = partial.stat().st_size if partial.is_file() else 0
+    size = int(job["size"])
+    if offset > size:
+        partial.unlink()
+        offset = 0
+    if shutil.disk_usage(place).free < size - offset + 256 * 1024 * 1024:
+        return None
+    async with outbound(host, port, context, folder) as ws:
+        await ws.send(f"software:{job['id']}:{offset}")
+        header = json.loads(await asyncio.wait_for(ws.recv(), 15))
+        if header.get("size") != size or header.get("offset") != offset:
+            return None
+        with partial.open("ab") as out:
+            received = offset
+            while True:
+                frame = await asyncio.wait_for(ws.recv(), 120)
+                if isinstance(frame, str):
+                    if json.loads(frame).get("done"):
+                        break
+                    return None
+                out.write(frame)
+                received += len(frame)
+                if received > size:
+                    return None
+                report("download", received, size)
+    if partial.stat().st_size != size:
+        return None
+
+    def digest():
+        sha = hashlib.sha256()
+        with partial.open("rb") as source:
+            while block := source.read(4 * 1024 * 1024):
+                sha.update(block)
+        return sha.hexdigest()
+
+    if await asyncio.to_thread(digest) != job["sha256"]:
+        partial.unlink()
+        return None
+    os.replace(partial, final)
+    (place / "verified").write_text(job["sha256"])
+    return final
+
+
+async def software_step(host, port, context, folder, job):
+    job = dict(job, received=time.time())
+    lease = job["id"]
+    last = [0.0]
+
+    def report(step, done, total):
+        moment = time.monotonic()
+        if moment - last[0] < 3 and done < total:
+            return
+        last[0] = moment
+        software_report({"id": lease, "progress": [step, int(done), int(total)]})
+
+    try:
+        path = None
+        if job.get("step") == "stage":
+            try:
+                path = await download_image(host, port, context, folder, job, report)
+            except Exception:  # noqa: BLE001 - reported as a fixed code
+                path = None
+            if path is None:
+                software_report({"id": lease, "result": {"code": "download"}})
+                return
+        result = await firmware_step(job, path, report)
+    except Exception:  # noqa: BLE001 - never send device or exception text
+        result = {"code": "failed"}
+    software_report({"id": lease, "result": result})
+
+
+def software_work(host, port, context, folder, job):
+    if not isinstance(job, dict) or not permitted(str(job.get("address", ""))):
+        return
+    task = SOFTWARE["task"]
+    if task is not None and not task.done():
+        return
+    SOFTWARE["task"] = asyncio.create_task(
+        software_step(host, port, context, folder, job)
+    )
+
+
 def poll_message(pending):
     """Deliver one completed result, oldest first, within the existing frame limit."""
     for slot, task in pending.items():
@@ -474,9 +637,16 @@ async def channel(
             reported = CONSOLE_RESULTS[:4]
             if reported:
                 message["console"] = reported
+            software = software_message()
+            message["software"] = software
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
             del CONSOLE_RESULTS[: len(reported)]
+            # Delivered: drop exactly the reports this exchange carried.
+            for item in software["reports"]:
+                with suppress(ValueError):
+                    SOFTWARE["reports"].remove(item)
+            software_work(host, port, context, folder, jobs.pop("software", None))
             console_work(host, port, context, folder, jobs.pop("console", None))
             if jobs.get("uninstalled"):
                 raise Uninstalled()
@@ -531,7 +701,7 @@ async def channel(
                             slot = next(k for k in POLL_SLOTS if k not in pending)
                         pending[slot] = asyncio.create_task(perform(kind, jobs[kind]))
                         asyncio.get_running_loop().call_later(
-                            LIMITS[kind],
+                            limit(kind, jobs[kind]),
                             expire,
                             pending,
                             slot,

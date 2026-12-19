@@ -27,6 +27,7 @@
   <script defer src="./discovery.js"></script>
   <script defer src="./siteclients.js"></script>
   <script defer src="./vlans.js"></script>
+  <script defer src="./schedules.js"></script>
   <script defer src="./settings.js"></script>
   <script defer src="./signin_setup.js"></script>
   <link rel="stylesheet" href="./workflows.css">
@@ -130,6 +131,7 @@
           <summary title="Operations"><span>Operations</span><i data-icon="down"></i></summary>
           <button data-page="wizards" title="Wizards"><i data-nav-icon="wizards"></i><span>Wizards</span><small id="guard-count" hidden></small></button>
           <button data-page="recommendations" title="Recommendations"><i data-nav-icon="recommendations"></i><span>Recommendations</span></button>
+          <button data-page="tasks" title="Scheduled tasks"><i data-nav-icon="tasks"></i><span>Scheduled tasks</span></button>
           <button data-page="commands" title="Command helper"><i data-nav-icon="commands"></i><span>Command helper</span></button>
           <button data-page="syslog" title="Syslog and traps"><i data-nav-icon="syslog"></i><span>Syslog and traps</span></button>
         </details>
@@ -224,6 +226,7 @@
         <section id="discovered-view" hidden></section>
         <section id="site-clients-view" hidden></section>
         <section id="vlans-view" hidden></section>
+        <section id="tasks-view" hidden></section>
         <section id="wizards-view" class="ops" hidden>
           <div id="guard-active"></div><h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>
           <div class="op-grid" id="wizard-grid">
@@ -554,12 +557,14 @@
         <button id="switch-routes"><i data-icon="routing"></i>Routing</button>
         <button id="switch-commands" title="Common commands for this platform"><i data-icon="guide"></i>Commands</button>
         <button id="switch-config"><i data-icon="configure"></i>Configure</button>
+        <button id="switch-schedule" hidden title="Schedule a restart or a software update in the site's time zone"><i data-icon="history"></i>Schedule</button>
         <button id="switch-save" hidden title="Copy the running configuration to the startup configuration"><i data-icon="archive"></i>Save to startup</button>
         <button id="switch-console" class="primary" aria-controls="terminal-panel" aria-expanded="false"><i data-icon="console"></i>Remote console</button>
       </div>
     </div>
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <p id="save-state" role="status" hidden></p>
+    <div id="task-state" role="status" hidden></div>
     <div id="inspection">
       <div id="device-report"></div>
       <div id="terminal-dock" hidden>

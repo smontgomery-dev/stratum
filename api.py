@@ -43,10 +43,12 @@ import log_destinations
 import offboard
 import package_connector
 import platforms
+import reboots
 import recommendations
 import routing
 import security
 import site_install
+import software_updates
 import sso
 import syslog_intake
 import talkers
@@ -264,6 +266,11 @@ def discovery_script():
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/schedules.js", include_in_schema=False)
+def schedules_script():
+    return FileResponse(ASSETS / "schedules.js", media_type="application/javascript")
 
 
 @app.get("/vlans.js", include_in_schema=False)
@@ -934,7 +941,7 @@ def inventory(request: Request, user: ScopedUser):
         sites = (
             run(
                 c,
-                """SELECT name,location,networks,tags,
+                """SELECT name,location,networks,tags,timezone,
               EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=sites.tenant AND r.site=sites.name) AS remote,
               (SELECT COUNT(*) FROM site_connectors a WHERE a.tenant=sites.tenant AND a.site=sites.name
                   AND a.session_id IS NOT NULL AND a.revoked IS NULL AND a.last_seen>:cut) AS connected
@@ -974,7 +981,12 @@ def inventory(request: Request, user: ScopedUser):
         "sites": [
             dict(s)
             if user["role"] == "admin" and s in current
-            else {"name": s.name, "location": s.location, "tags": s.tags}
+            else {
+                "name": s.name,
+                "location": s.location,
+                "tags": s.tags,
+                "timezone": s.timezone,
+            }
             for s in sites
         ],
         "networks": org_nets if user["role"] == "admin" and not user["scope"] else "",
@@ -1131,7 +1143,8 @@ def trust_ssh_key(uid: str, data: SshKeyTrust, user: ScopedUser):
         offered = drivers.ssh_key_line(json.loads(row["latest"] or "{}").get("ssh_key"))
         if not offered or drivers.ssh_fingerprint(offered) != data.fingerprint:
             raise HTTPException(
-                409, "The switch now presents a different SSH key. Poll again and compare."
+                409,
+                "The switch now presents a different SSH key. Poll again and compare.",
             )
         run(c, "UPDATE devices SET ssh_key=:k,due=0 WHERE id=:i", k=offered, i=uid)
         audit(c, user, "trust SSH key", uid, row["site"])
@@ -2387,6 +2400,87 @@ def alert_dashboard(user: ScopedUser):
 @app.post("/alerts")
 def change_alerts(data: alerts.Rule, user: ScopedUser):
     return alerts.save(user, data)
+
+
+@app.get("/timezones")
+def timezones(user: ScopedUser):
+    return reboots.zone_list()
+
+
+@app.post("/sites/{site}/timezone")
+def site_timezone(site: str, data: reboots.TimeZone, user: ScopedUser):
+    return reboots.set_zone(user, site, data)
+
+
+@app.get("/devices/{uid}/restart")
+def restart_status(uid: str, user: ScopedUser):
+    return reboots.status(user, uid)
+
+
+@app.post("/devices/{uid}/restart")
+def restart_schedule(uid: str, data: reboots.Schedule, user: ScopedUser):
+    return reboots.schedule(user, uid, data)
+
+
+@app.post("/devices/{uid}/clock")
+def clock_check(uid: str, user: ScopedUser):
+    return reboots.request_clock(user, uid)
+
+
+@app.post("/restarts/{sid}/cancel")
+def restart_cancel(sid: str, user: ScopedUser):
+    return reboots.cancel(user, sid)
+
+
+@app.get("/restarts")
+def restart_list(user: ScopedUser, site: str = ""):
+    return reboots.site_view(user, site)
+
+
+@app.get("/software/images")
+def software_images(user: ScopedUser):
+    return software_updates.images(user)
+
+
+@app.post("/software/uploads")
+def software_upload(data: software_updates.Upload, user: ScopedUser):
+    return software_updates.begin_upload(user, data)
+
+
+@app.put("/software/uploads/{uid}")
+async def software_chunk(uid: str, offset: int, request: Request, user: ScopedUser):
+    return await software_updates.receive_chunk(user, uid, offset, request)
+
+
+@app.post("/software/uploads/{uid}/finish")
+async def software_finish(uid: str, data: software_updates.Finish, user: ScopedUser):
+    # Hashing a large image takes seconds; keep it off the event loop.
+    return await asyncio.to_thread(software_updates.finish_upload, user, uid, data)
+
+
+@app.post("/software/images/{iid}/delete")
+def software_delete(iid: str, user: ScopedUser):
+    return software_updates.delete_image(user, iid)
+
+
+@app.get("/devices/{uid}/software")
+def software_status(uid: str, user: ScopedUser):
+    return software_updates.status(user, uid)
+
+
+@app.post("/devices/{uid}/software")
+def software_schedule(uid: str, data: software_updates.Plan, user: ScopedUser):
+    return software_updates.schedule(user, uid, data)
+
+
+@app.post("/software/jobs/{jid}/cancel")
+def software_cancel(jid: str, user: ScopedUser):
+    return software_updates.cancel(user, jid)
+
+
+@app.get("/software/jobs")
+def software_jobs(user: ScopedUser, site: str = ""):
+    return software_updates.site_view(user, site)
 
 
 @app.get("/firmware")

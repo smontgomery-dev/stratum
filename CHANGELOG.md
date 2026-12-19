@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.24 · 2026-12-19 · `c12e23ffbcb9`
+
+### Features and improvements
+
+- Administrators can schedule a device restart at the site's local time. Stratum checks the device clock and NTP first and refuses if the time is off.
+- Catalyst 9000 switches can be updated on a schedule: upload a Cisco image, Stratum copies and checks it on the switch ahead of time, activates it at the chosen time and rolls back on its own if the switch does not come back.
+- Operations › Scheduled tasks lists upcoming and finished restarts and software updates, and the uploaded software images.
+
 ## 2026.12.19.23 · 2026-12-19 · `07f538ef4491`
 
 ### Features and improvements
