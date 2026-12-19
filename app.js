@@ -86,7 +86,7 @@ const date = stamp => stamp ? new Date(stamp*1000).toLocaleString() : '—';
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Dashboard',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',monitoring:'Monitoring',recommendations:'Recommendations',syslog:'Syslog and traps',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -1865,7 +1865,7 @@ function drawSiteSettings() {
     ['Collection',row.remote ? (row.connected ? row.connected+' connector'+(row.connected===1?'':'s')+' connected' : 'Waiting for a site connector') : 'Local polling worker'],
     ['Devices',`${formatCount(h.local.length)} · ${formatCount(h.online)} online · ${formatCount(h.issues)} need attention`],
     ['Your access',escapeText(roleName())]];
-  const links = [['dashboard','Dashboard'],['devices','Devices'],['site-clients','Clients'],['vlans','VLANs'],['diagram','Network diagram']];
+  const links = [['dashboard','Network-wide'],['devices','Devices'],['site-clients','Clients'],['vlans','VLANs'],['diagram','Network diagram']];
   if (accessible('members')) links.push(['members','Administrators']);
   $('directory').innerHTML = `<p>Settings for ${escapeText(row.name)}. Every site page shows this site; choose another in the site selector.</p>
     <section class="panel site-settings"><div class="panel-title"><h2>${objectIcon('locations')} ${escapeText(row.name)}</h2>${statusBadge(h.state)}</div>

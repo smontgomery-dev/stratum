@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–047 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key). Next free 049. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Rename the Dashboard tab to Network-wide
+
+- Branch `claude/network-wide-tab` · base `83f8870` (`codex/one-command` after PR #17 merged) · tip is the commit adding this entry. Sam asked to call the Dashboard tab "Network-wide", as Meraki does.
+- Label only: sidebar button text and tooltip (index.html), the `titles.dashboard` entry and the Site settings link (app.js), and two doc mentions (README.md, docs/administration.md). The page id stays `dashboard`, so `#/dashboard` links, permissions, the `dashboard` icon and saved state are unchanged. The page heading stays "Network overview". NOC dashboard is untouched.
+- Feature — The Dashboard tab is now called Network-wide.
+- API and data — None. Migrations — None. Next free 049.
+- Checks — `node --check app.js`; test_app.py 14 passed. No test asserted the old label.
+- Next — None.
+- Watch — Branches that add text naming the "Dashboard" tab should say "Network-wide".
+
 ## 2026-12-19 · Claude · Routing works out of the box: IOS XE 26.x, on by default, SSH key trusted in the app
 
 - Branch `claude/routing-iosxe-26` · base `78f11ec`, merged with `7bc3055` (`codex/one-command` after PR #15) · tip is the commit adding this entry. Sam's C9200-48P on IOS XE 26.2 showed "No collection profile" on Routing, and Sam wants it to work for every install with no `.env` or `known_hosts` edits.
