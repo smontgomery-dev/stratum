@@ -167,6 +167,9 @@ CATALOG: dict[str, Event] = {
     "console.refused": Event(
         1620, "connector", W, "Remote console session could not be opened"
     ),
+    "console.legacy": Event(
+        1621, "security", W, "Remote console used older SSH algorithms"
+    ),
     # Syslog and SNMP trap intake
     "syslog.listener.started": Event(1700, "syslog", I, "Syslog listener started"),
     "syslog.listener.failed": Event(

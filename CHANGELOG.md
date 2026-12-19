@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.35 · 2026-12-19 · `df35e25b0575`
+
+### Features and improvements
+
+- The remote console opens on older Cisco IOS and Nexus software that offers only SHA-1 era SSH, and on switches whose login is a keyboard-interactive prompt (TACACS+ or RADIUS logins, Arista, Junos). The terminal says when a session runs on the older algorithms.
+
 ## 2026.12.19.34 · 2026-12-19 · `6755517ff298`
 
 ### Features and improvements

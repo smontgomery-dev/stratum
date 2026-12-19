@@ -617,6 +617,7 @@ async function openConsole(d,plan=[]) {
           button.disabled=false;
           button.textContent='Disconnect';
           state(configure?'Connected · Configure':'Connected · Observe',true);
+          if (msg.legacy) note('This switch offers only older SSH algorithms (SHA-1), so the session uses them. Its pinned SSH key is still checked. Newer switch software removes the need.');
           send({resize:[term.cols,term.rows]});
           term.focus();
         } else if (ready && typeof msg.data==='string') term.write(msg.data);

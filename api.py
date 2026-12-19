@@ -1230,7 +1230,11 @@ async def console_host_key(user, uid):
     if gateway.remote(row):
         with engine.begin() as c:
             rid, _ = console_relay.request(
-                c, user["tenant"], row["site"], "key", {"address": row["address"]}
+                c,
+                user["tenant"],
+                row["site"],
+                "key",
+                {"address": row["address"], "legacy": drivers.console_legacy()},
             )
         answer = await console_relay.wait_result(rid)
         if not answer:
@@ -1253,7 +1257,7 @@ async def console_host_key(user, uid):
             raise HTTPException(502, unreadable) from None
     else:
         try:
-            key = await gateway.host_key(row["address"])
+            key = await gateway.console_key(row["address"])
         except (OSError, TimeoutError, gateway.asyncssh.Error):
             raise HTTPException(502, unreadable) from None
     return (

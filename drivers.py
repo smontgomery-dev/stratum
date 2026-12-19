@@ -125,7 +125,23 @@ MODERN_SSH = {
 }
 
 
-def ssh_algorithms() -> dict:
+# What older switch software still needs (Cisco IOS 12 and 15, early NX-OS): SHA-1
+# key exchange and MACs, CBC ciphers and ssh-rsa signatures. Polling never uses
+# these. Only the remote console falls back to them, after the modern set found
+# nothing in common, with the host key still pinned (console_shell below).
+LEGACY_SSH = {
+    "kex_algs": [
+        "diffie-hellman-group-exchange-sha1",
+        "diffie-hellman-group14-sha1",
+        "diffie-hellman-group1-sha1",
+    ],
+    "encryption_algs": ["aes256-cbc", "aes192-cbc", "aes128-cbc", "3des-cbc"],
+    "mac_algs": ["hmac-sha1"],
+    "server_host_key_algs": ["ssh-rsa"],
+}
+
+
+def ssh_algorithms(legacy=False) -> dict:
     if os.getenv("STRATUM_SSH_LEGACY") == "1":
         return {}
     # asyncssh refuses a whole connection (ValueError) when a named algorithm is
@@ -144,14 +160,14 @@ def ssh_algorithms() -> dict:
     return {
         key: [
             name
-            for name in value
+            for name in value + (LEGACY_SSH[key] if legacy else [])
             if key not in built or name.encode("ascii") in built[key]
         ]
         for key, value in MODERN_SSH.items()
     }
 
 
-def ssh_connect(*args, **kwargs):
+def ssh_connect(*args, legacy=False, **kwargs):
     """asyncssh.connect with the algorithm policy above. A certificate pin stays local."""
     import asyncssh
 
@@ -160,18 +176,87 @@ def ssh_connect(*args, **kwargs):
     # Stratum logs in with the stored password only. Without this, asyncssh on a
     # Windows connector also prepares Kerberos (SSPI) for the service account.
     kwargs.setdefault("gss_host", None)
-    return asyncssh.connect(*args, **ssh_algorithms(), **kwargs)
+    return asyncssh.connect(*args, **ssh_algorithms(legacy), **kwargs)
 
 
-async def host_key(address, port=22):
+def console_legacy() -> bool:
+    """Whether the remote console may fall back to LEGACY_SSH for an old switch."""
+    return os.getenv("STRATUM_CONSOLE_LEGACY", "on") != "off"
+
+
+@contextlib.asynccontextmanager
+async def console_shell(address, username, password, known_hosts, legacy=True):
+    """One interactive shell on a switch for the remote console: (process, old).
+
+    The same call for every platform, from the server and from a site connector.
+    The host key is pinned by the caller. The login answers a password prompt or
+    a keyboard-interactive one (TACACS+ and RADIUS logins, Arista, Junos). When
+    the switch shares no modern algorithm, one more attempt adds LEGACY_SSH and
+    old is True, so the caller can say so.
+    """
+    import asyncssh
+
+    entered = False
+    for old in (False, True):
+        try:
+            async with (
+                ssh_connect(
+                    address,
+                    legacy=old,
+                    port=22,
+                    username=username,
+                    password=password,
+                    known_hosts=known_hosts,
+                    config=None,
+                    agent_path=None,
+                    client_keys=None,
+                    preferred_auth="password,keyboard-interactive",
+                    connect_timeout=8,
+                    login_timeout=8,
+                ) as session,
+                session.create_process(
+                    term_type="xterm-256color",
+                    term_size=(100, 28),
+                    stderr=asyncssh.STDOUT,
+                    encoding="utf-8",
+                    errors="replace",
+                ) as proc,
+            ):
+                entered = True
+                yield proc, old
+            return
+        except asyncssh.KeyExchangeFailed:
+            if entered or old or not legacy:
+                raise
+
+
+async def console_key(address, legacy=True, read=None):
+    """The host key for the console to pin, read with LEGACY_SSH when needed."""
+    import asyncssh
+
+    read = read or host_key
+    try:
+        return await read(address)
+    except asyncssh.KeyExchangeFailed:
+        if not legacy:
+            raise
+        return await read(address, legacy=True)
+
+
+async def host_key(address, port=22, legacy=False):
     """The SSH host key a device offers, read without logging in, under the same
     algorithm policy as ssh_connect. The remote console pins it (gateway.py)."""
     import asyncssh
 
-    policy = ssh_algorithms()
+    policy = ssh_algorithms(legacy)
     options = {
         k: policy[k] for k in ("kex_algs", "server_host_key_algs") if k in policy
     }
+    if legacy and policy:
+        # The key arrives only after ciphers and MACs are agreed as well.
+        options["options"] = asyncssh.SSHClientConnectionOptions(
+            encryption_algs=policy["encryption_algs"], mac_algs=policy["mac_algs"]
+        )
     key = await asyncio.wait_for(
         asyncssh.get_server_host_key(address, port, config=None, **options), 15
     )

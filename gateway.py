@@ -18,7 +18,7 @@ import drivers
 import events
 import security
 import tenancy
-from drivers import account, permitted, ssh_connect
+from drivers import account, permitted
 
 
 def digest(value):
@@ -332,6 +332,18 @@ async def refuse(ws, code):
         pass
 
 
+async def ready(ws, uid, old, via):
+    """Tell the browser the session is open, and when it runs on older SSH algorithms."""
+    if old:
+        events.emit("console.legacy", device=uid, via=via)
+    await ws.send_json({"ready": True, **({"legacy": True} if old else {})})
+
+
+async def console_key(address):
+    """The host key to pin for a switch this server reaches itself."""
+    return await drivers.console_key(address, drivers.console_legacy(), host_key)
+
+
 async def relayed(ws, uid, key, cookie, entry):
     """A switch at a connector site: the site's connector runs SSH, this relays."""
     with db.engine.begin() as c:
@@ -345,6 +357,7 @@ async def relayed(ws, uid, key, cookie, entry):
                 "username": entry["username"],
                 "password": entry["password"],
                 "host_key": entry["host_key"],
+                "legacy": drivers.console_legacy(),
             },
         )
     future = console_relay.expect(rid)
@@ -375,7 +388,7 @@ async def relayed(ws, uid, key, cookie, entry):
             await refuse(ws, code)
             return
         await asyncio.to_thread(authorize, uid, key, cookie)
-        await ws.send_json({"ready": True})
+        await ready(ws, uid, frame.get("legacy") is True, "connector")
         await pump(ws, console_relay.RemoteProcess(link), uid, key, cookie)
     except Exception:  # noqa: BLE001 - a closed site link ends the session quietly
         pass
@@ -401,35 +414,20 @@ async def terminal(ws, uid):
         if entry.get("via") == "connector":
             await relayed(ws, uid, key, cookie, entry)
             return
-        async with (
-            ssh_connect(
-                entry["address"],
-                port=22,
-                username=entry["username"],
-                password=entry["password"],
-                known_hosts=known_hosts(entry),
-                config=None,
-                agent_path=None,
-                client_keys=None,
-                preferred_auth="password",
-                connect_timeout=8,
-                login_timeout=8,
-            ) as session,
-            session.create_process(
-                term_type="xterm-256color",
-                term_size=(100, 28),
-                stderr=asyncssh.STDOUT,
-                encoding="utf-8",
-                errors="replace",
-            ) as proc,
-        ):
+        async with drivers.console_shell(
+            entry["address"],
+            entry["username"],
+            entry["password"],
+            known_hosts(entry),
+            drivers.console_legacy(),
+        ) as (proc, old):
             await asyncio.to_thread(authorize, uid, key, cookie)
             opened = True
-            await ws.send_json({"ready": True})
+            await ready(ws, uid, old, "server")
             await pump(ws, proc, uid, key, cookie)
     except PermissionError:
         pass  # no grant, an expired ticket or five idle minutes
-    except (asyncssh.Error, OSError) as exc:
+    except (asyncssh.Error, OSError, ValueError) as exc:
         # Never include terminal contents, passwords or vendor exceptions.
         if claimed and not opened:
             code = drivers.ssh_failure(exc)
@@ -444,7 +442,6 @@ async def terminal(ws, uid):
     except (
         WebSocketDisconnect,
         HTTPException,
-        ValueError,
         KeyError,
         AttributeError,
         TypeError,

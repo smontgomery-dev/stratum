@@ -97,7 +97,13 @@ def claim(c, remote, allowed):
             i=row["id"],
         )
         return None
-    job = {"id": row["id"], "kind": row["kind"], "address": payload["address"]}
+    job = {
+        "id": row["id"],
+        "kind": row["kind"],
+        "address": payload["address"],
+        # Whether the console may fall back to older SSH algorithms (drivers.py).
+        "legacy": payload.get("legacy", True) is not False,
+    }
     if row["kind"] == "session":
         job.update(
             username=payload["username"],

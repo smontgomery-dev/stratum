@@ -238,7 +238,7 @@ async def console_key(job):
     try:
         if not permitted(job["address"]):
             raise PermissionError()
-        key = await drivers.host_key(job["address"])
+        key = await drivers.console_key(job["address"], job.get("legacy", True))
         CONSOLE_RESULTS.append(
             {"id": job["id"], "key": drivers.known_hosts_line(job["address"], key)}
         )
@@ -258,30 +258,18 @@ async def console_session(host, port, context, folder, job):
             return
         opened = False
         try:
-            async with (
-                drivers.ssh_connect(
-                    job["address"],
-                    port=22,
-                    username=job["username"],
-                    password=job["password"],
-                    known_hosts=asyncssh.import_known_hosts(job["host_key"] + "\n"),
-                    config=None,
-                    agent_path=None,
-                    client_keys=None,
-                    preferred_auth="password",
-                    connect_timeout=8,
-                    login_timeout=8,
-                ) as session,
-                session.create_process(
-                    term_type="xterm-256color",
-                    term_size=(100, 28),
-                    stderr=asyncssh.STDOUT,
-                    encoding="utf-8",
-                    errors="replace",
-                ) as proc,
-            ):
+            async with drivers.console_shell(
+                job["address"],
+                job["username"],
+                job["password"],
+                asyncssh.import_known_hosts(job["host_key"] + "\n"),
+                job.get("legacy", True),
+            ) as (proc, old):
                 opened = True
-                await ws.send(json.dumps({"ready": True}))
+                # "legacy": the switch offered only older SSH algorithms.
+                await ws.send(
+                    json.dumps({"ready": True, **({"legacy": True} if old else {})})
+                )
 
                 async def down():
                     while True:

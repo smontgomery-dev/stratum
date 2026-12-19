@@ -117,6 +117,7 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1618 | `connector.config.applied` | connector | info | Connector settings from Stratum applied |
 | 1619 | `connector.result.rejected` | connector | warning | Site poll result did not match this Stratum version |
 | 1620 | `console.refused` | connector | warning | Remote console session could not be opened |
+| 1621 | `console.legacy` | security | warning | Remote console used older SSH algorithms |
 | 1700 | `syslog.listener.started` | syslog | info | Syslog listener started |
 | 1701 | `syslog.listener.failed` | syslog | error | Syslog listener could not start |
 | 1702 | `syslog.tls.failed` | security | warning | Syslog TLS handshake failed |

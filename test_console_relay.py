@@ -41,7 +41,12 @@ def site_answers(identity, monkeypatch):
     async def wait(rid, timeout=console_relay.LIFETIME):
         jobs = hub.exchange(identity, dict(EMPTY))
         job = jobs["console"]
-        assert job == {"id": rid, "kind": "key", "address": device["address"]}
+        assert job == {
+            "id": rid,
+            "kind": "key",
+            "address": device["address"],
+            "legacy": True,
+        }
         hub.exchange(identity, dict(EMPTY, console=[{"id": rid, "key": LINE}]))
         return await original(rid, 2)
 
@@ -374,3 +379,69 @@ def test_connector_reports_host_keys(monkeypatch):
     assert connector.CONSOLE_RESULTS == [{"id": "k2", "error": "unreadable"}]
     connector.CONSOLE_RESULTS.clear()
     assert gateway.remote({"remote": 1})
+
+
+class Prompted(Server):
+    """A switch whose login is keyboard-interactive only (TACACS+, Arista, Junos)."""
+
+    def password_auth_supported(self):
+        return False
+
+    def kbdint_auth_supported(self):
+        return True
+
+    def get_kbdint_challenge(self, username, lang, submethods):
+        return "", "", "", [("Password: ", False)]
+
+    def validate_kbdint_response(self, username, responses):
+        return (username, list(responses)) == ("netops", ["console-only"])
+
+
+def test_console_shell_opens_old_and_prompting_switches(monkeypatch):
+    import drivers
+
+    real = drivers.ssh_connect
+    rsa = asyncssh.generate_private_key("ssh-rsa", key_size=2048)
+
+    async def scenario(legacy=True, **server):
+        listener = await asyncssh.listen(
+            "127.0.0.1", 0, process_factory=shell, **server
+        )
+        port = listener.sockets[0].getsockname()[1]
+        monkeypatch.setattr(
+            drivers,
+            "ssh_connect",
+            lambda address, **kw: real(address, **{**kw, "port": port}),
+        )
+        try:
+            key = await drivers.console_key(
+                "127.0.0.1",
+                legacy,
+                lambda address, legacy=False: drivers.host_key(address, port, legacy),
+            )
+            pin = asyncssh.import_known_hosts(
+                drivers.known_hosts_line("127.0.0.1", key) + "\n"
+            )
+            async with drivers.console_shell(
+                "127.0.0.1", "netops", "console-only", pin, legacy
+            ) as (proc, old):
+                return old, await asyncio.wait_for(proc.stdout.read(8), 5)
+        finally:
+            listener.close()
+
+    # Cisco IOS 15 and older: SHA-1 key exchange and MAC, CBC, ssh-rsa signatures.
+    old_ios = {
+        "server_host_keys": [rsa],
+        "server_factory": Server,
+        "kex_algs": ["diffie-hellman-group14-sha1"],
+        "encryption_algs": ["aes128-cbc"],
+        "mac_algs": ["hmac-sha1"],
+        "signature_algs": ["ssh-rsa"],
+    }
+    assert asyncio.run(scenario(**old_ios)) == (True, "switch# ")
+    # With the fallback turned off the modern policy still refuses it.
+    with pytest.raises(asyncssh.KeyExchangeFailed):
+        asyncio.run(scenario(False, **old_ios))
+    # A current switch never uses the old set, also when its login is a prompt.
+    current = {"server_host_keys": [KEY], "server_factory": Prompted}
+    assert asyncio.run(scenario(**current)) == (False, "switch# ")

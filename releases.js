@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.35",
+    "date": "2026-12-19",
+    "id": "df35e25b0575",
+    "features": [
+      "The remote console opens on older Cisco IOS and Nexus software that offers only SHA-1 era SSH, and on switches whose login is a keyboard-interactive prompt (TACACS+ or RADIUS logins, Arista, Junos). The terminal says when a session runs on the older algorithms."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.34",
     "date": "2026-12-19",
     "id": "6755517ff298",
