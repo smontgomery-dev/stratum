@@ -2158,3 +2158,9 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #terminal-setup .console-form label.inline {display:flex;gap:8px;align-items:center}
 #terminal-setup .actions {display:flex;gap:8px;justify-content:flex-end}
 #ports .chassis:is(.skin-silver,.skin-white) .jack.security-lock span {color:#c62828}
+.writes-body {padding:0 20px 20px}
+.writes-body > p {margin:0 0 16px;color:var(--muted);font-size:13px}
+.writes-option {display:flex;gap:12px;align-items:flex-start;font-size:13px;line-height:1.55;max-width:760px;cursor:pointer}
+.writes-option input {margin-top:3px;flex:none;width:16px;height:16px;accent-color:var(--accent)}
+.writes-option strong {font-weight:600}
+.writes-body .report-note-muted {margin:14px 0 0 28px;color:var(--muted);font-size:12px}

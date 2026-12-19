@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.22 · 2026-12-19 · `4c4462cdb7e3`
+
+### Features and improvements
+
+- Save to startup works for switches at connector sites, and a platform administrator turns it on in Settings › Device writes.
+
 ## 2026.12.19.21 · 2026-12-19 · `5e662d167dca`
 
 ### Features and improvements

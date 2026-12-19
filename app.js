@@ -1258,7 +1258,8 @@ function unifiReport(v) {
     (radios.length ? '<h3>Radios</h3>'+table(['Access point','Band','Channel','Width','Standard','TX retries'],radios) : '');
 }
 // Save running config to startup. The server sends one fixed save call on the
-// switch's next poll (config_save.py); OS10, SONiC and ArubaOS 8 get the command instead.
+// switch's next poll, centrally or by the site connector (config_save.py); OS10,
+// SONiC and ArubaOS 8 get the command instead.
 const saveStartup = (() => {
   const manual = {os10:'write memory', sonic:'sudo config save -y', aos8:'write memory'};
   let watching = '', watchTimer = 0;
@@ -1276,9 +1277,9 @@ const saveStartup = (() => {
   }
   function render(d, view) {
     if (selected !== d.id) return;
-    const last = view?.last;
-    $('switch-save').disabled = last?.state === 'queued';
-    if (last?.state === 'queued') say('Saving to startup on this poll…');
+    const last = view?.last, pending = ['queued','sending'].includes(last?.state);
+    $('switch-save').disabled = pending;
+    if (pending) say(last.state === 'sending' ? 'Saving to startup now…' : 'Saving to startup on this poll…');
     else if (last?.state === 'saved') say('Saved to startup '+date(last.finished)+' by '+last.actor+'.', 'saved');
     else if (last?.state === 'failed') say('Save to startup failed. '+last.reason, 'failed');
     else say('');
@@ -1294,7 +1295,7 @@ const saveStartup = (() => {
     const step = async () => {
       if (watching !== d.id || selected !== d.id || !$('detail').open) return;
       const view = await refresh(d);
-      if (view?.last?.state === 'queued' && Date.now() - started < 180000) watchTimer = setTimeout(step, 3000);
+      if (['queued','sending'].includes(view?.last?.state) && Date.now() - started < 180000) watchTimer = setTimeout(step, 3000);
     };
     watchTimer = setTimeout(step, 3000);
   }
@@ -1304,7 +1305,7 @@ const saveStartup = (() => {
     button.hidden = !admin || !!d.parent || location.protocol==='file:' || !(sends(d) || manual[d.platform]);
     if (button.hidden) return;
     button.disabled = false;
-    if (sends(d)) refresh(d).then(view => { if (view?.last?.state === 'queued') watch(d) });
+    if (sends(d)) refresh(d).then(view => { if (['queued','sending'].includes(view?.last?.state)) watch(d) });
     button.onclick = async () => {
       if (manual[d.platform]) return say((platforms[d.platform]||d.platform)+' has no API save that Stratum has verified. Run', '', manual[d.platform]);
       button.disabled = true;

@@ -6,21 +6,19 @@ A switch's device page has **Save to startup** for administrators. It copies the
 
 ## Turn it on
 
-It is a device write, so it is off by default. On the server:
+It is a device write, so it is off by default. A platform administrator turns it on in **Settings › Device writes › Save to startup**. The change applies at once, for every organization and site, and is recorded in the Change log. Installations that run ChangeGuard (`STRATUM_CHANGEGUARD=1`) already have device writes on, so the setting shows as on there. Until it is on, the button says where to turn it on.
 
-```sh
-cd /opt/stratum && sudo ./stratumctl config-save on
-```
-
-This sets `STRATUM_CONFIG_SAVE=1` in `.env` and restarts the API. `./stratumctl config-save off` turns it off again. Installations that already set `STRATUM_CHANGEGUARD=1` have device writes on and can save without this step. Until it is on, the button explains how to turn it on.
+![Settings › Device writes](save-config-settings.png)
 
 ## How it works
 
 1. An administrator chooses **Save to startup**. Stratum queues one save and polls the switch now.
-2. On that poll, after the switch answers, the server sends one fixed save call with the switch's stored login. Nothing else is sent and no configuration text is involved.
+2. Whoever polls the switch sends the save on that poll, right after the switch answers: the Stratum server for switches it polls itself, or the site connector for switches at a connector site. It sends one fixed save call with the switch's stored login. Nothing else is sent and no configuration text is involved.
 3. The page shows **Saved to startup** with the time and who asked, or **Save to startup failed** with the reason. Every request and outcome is in the Change log.
 
 A save that no poll picks up within 15 minutes expires and is never sent later. If the poll itself fails, nothing is sent and the page says the switch could not be reached.
+
+A site connector reports only an outcome code (saved, refused, not confirmed, unreachable). The server writes the sentence you see, so no switch or connector text is stored. Connectors update themselves to the server's version; until one has, a save at its site fails with "The site connector is too old to save" and nothing is sent.
 
 The login Stratum polls with needs write access for this one call. Read-only accounts get a clear "refused" message that names the access needed.
 
@@ -42,6 +40,5 @@ Calls follow the vendor references listed in `config_save.py`. They have been te
 
 ## Limits
 
-- Sites polled by a site connector are not supported yet. The button says so; use the Remote console there.
 - UniFi switches and gateways read through a console don't show the button.
-- Only one save per switch can be queued at a time.
+- Only one save per switch can be on its way at a time.

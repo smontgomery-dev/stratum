@@ -17,6 +17,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 import backups
+import config_save
 import connection_checks as checks
 import connector_address
 import connector_pki
@@ -95,6 +96,7 @@ def claim_poll(c, remote, capacity=1):
         "username": username,
         "password": password,
         "backup": backups.due(c, row["id"]),
+        "save": config_save.claim(c, row["id"]),
         "routing": routing.enabled(),
         # The confirmed SSH host key for routing reads; older connectors ignore it.
         "host_key": drivers.ssh_key_line(routing.host_key(c, row["id"])),
@@ -176,6 +178,7 @@ def accept(c, remote, kind, report):
     if device and allowed(remote, device["address"]):
         payload = dict(report["result"])
         config = payload.pop("_config", None)
+        saved = payload.pop("_save", None)
         result = remote_results.normalize(
             payload,
             device["platform"],
@@ -184,6 +187,10 @@ def accept(c, remote, kind, report):
         if backups.due(c, device["id"]):
             result["_config"] = config
             device = dict(device, backup=True)
+        if config_save.sending(c, device["id"]):
+            # Only a fixed outcome code is accepted; older connectors send none.
+            result["_save"] = saved if isinstance(saved, str) else None
+            device = dict(device, save=True)
         poll.record(device, result, connection=c)
         connectors.delivered(c, remote["id"])
 

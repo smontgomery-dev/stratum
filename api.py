@@ -354,7 +354,9 @@ def visuals():
 
 @app.get("/switch_models.js", include_in_schema=False)
 def switch_models():
-    return FileResponse(ASSETS / "switch_models.js", media_type="application/javascript")
+    return FileResponse(
+        ASSETS / "switch_models.js", media_type="application/javascript"
+    )
 
 
 @app.get("/style.css", include_in_schema=False)
@@ -1181,7 +1183,13 @@ async def console_host_key(user, uid):
             if host != row["address"]:
                 raise ValueError()
             key = gateway.asyncssh.import_public_key(f"{kind} {blob}")
-        except (KeyError, ValueError, TypeError, AttributeError, gateway.asyncssh.KeyImportError):
+        except (
+            KeyError,
+            ValueError,
+            TypeError,
+            AttributeError,
+            gateway.asyncssh.KeyImportError,
+        ):
             raise HTTPException(502, unreadable) from None
     else:
         try:
@@ -2630,6 +2638,16 @@ def sso_finish(request: Request, flow: str = ""):
         start_session(c, response, username)
     response.delete_cookie(sso.COOKIE, path="/", secure=security.secure_cookies())
     return response
+
+
+@app.get("/settings/device-writes")
+def device_writes(user: ScopedUser):
+    return config_save.setting(user)
+
+
+@app.post("/settings/device-writes")
+def save_device_writes(data: config_save.Setting, user: ScopedUser):
+    return config_save.save_setting(user, data)
 
 
 @app.get("/settings/authentication")
