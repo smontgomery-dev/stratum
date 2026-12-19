@@ -2,24 +2,21 @@ const stratumReleases = [
   {
     "version": "2026.12.19.14",
     "date": "2026-12-19",
-    "id": "cfb932e36eac",
+    "id": "5013b5595cd3",
     "features": [
-      "Switch faces now look like the real switch: port blocks, uplink modules, rear ports and console placed where the model has them, in the vendor's colours, for about 35 Cisco, Arista, Juniper, Dell and Aruba families, and with each model's full port list for 900 models."
+      "Maintenance update · Console, Service, Documentation"
     ],
-    "fixes": [
-      "The Catalyst 9200 and 9300 uplink module shows one row of SFP cages instead of RJ45 jacks plus a second row of 10G ports."
-    ]
+    "fixes": []
   },
   {
     "version": "2026.12.19.13",
     "date": "2026-12-19",
-    "id": "c8d66f62b84d",
+    "id": "a2cf6da2d72b",
     "features": [
-      "Switch faces now look like the real switch: port blocks, uplink modules, rear ports and console placed where the model has them, in the vendor's colours, for about 35 Cisco, Arista, Juniper, Dell and Aruba families, and with each model's full port list for 900 models."
+      "Settings › Authentication has a guided setup for single sign-on: Microsoft 365 as an enterprise application (SAML) or app registration, Duo, Okta, Google Workspace, or any SAML 2.0 or OpenID Connect provider, with every value to copy shown and the provider's metadata read for you.",
+      "Several sign-in methods can be on at once, and Microsoft 365 certificate changes are picked up from the metadata URL automatically."
     ],
-    "fixes": [
-      "The Catalyst 9200 and 9300 uplink module shows one row of SFP cages instead of RJ45 jacks plus a second row of 10G ports."
-    ]
+    "fixes": []
   },
   {
     "version": "2026.12.19.12",

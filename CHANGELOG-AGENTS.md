@@ -5,6 +5,21 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access). 045 `claude/console-in-app` console access. Next free 046. Check every branch before claiming the next one.
 
+## 2026-12-19 · Claude · Guided single sign-on setup with Microsoft 365 as an enterprise application
+
+- Branch `claude/m365-sign-in-setup` · base `fa74ce7` (`codex/one-command` after PR #10) · tip is the commit adding this entry. Sam asked for Microsoft 365 sign-in set up in the GUI as an Entra enterprise application, as a guided walkthrough with every field needed, and an Authentication setting to choose SAML or other common protocols.
+- sso.py — Settings are now a list of **connections** (`Settings.connections`, at most 12), each `{id, protocol: saml|oidc, vendor: entra|duo|okta|google|other, label, enabled, SAML fields, OIDC fields, mappings}`. The id (`[a-z0-9-]{2,32}`) is in its URLs and `users.sso_provider`. `read()` converts stored `{duo, entra}` settings to connections `duo`/`entra` (same URLs, accounts and secret; the secret blob becomes `{"client_secret": {id: value}}` on the next save). SAML is generic: `metadata_url` is fetched (HTTPS only, no redirects, 1 MB) on save when new, by **Check**, and once when a signature fails (certificate rollover); every signing certificate in the metadata is kept and tried. Entra SAML defaults: groups from the Microsoft groups and role claim URIs, display name claim, a clear error for the `groups.link` overage. OIDC is generic: discovery at `<issuer>/.well-known/openid-configuration` (issuer must match), `client_secret_basic`, configurable username claim, groups claim and scopes; vendor `entra` keeps the tenant discovery, `client_secret_post`, tid check and Graph overage. `check()` replaces the per-provider test in api.py.
+- api.py — `/auth/sso/{id}/start`, `/auth/oidc/{id}/callback`, `POST /auth/saml/{id}/acs` (the CSRF exemption is now a regex for this path), `/auth/saml/{id}/metadata` (404 for unknown ids), `/settings/authentication/test/{id}`. `/auth/providers` entries gain `vendor`. `/account` gains `sso_label`. Serves `signin_setup.js`.
+- Console — new `signin_setup.js` (Dockerfile, .dockerignore, index.html, test_app asset lists) holds the whole Authentication tab; the old Duo/Entra form and its handlers are gone from `settings.js` (only the `authView = null` reset on tab switch remains). Overview table of sign-in methods plus break-glass radios (auto-save). **Add sign-in method** → six steps: Choose (provider cards + SAML/OpenID Connect) → Create the app (vendor steps with copy buttons, SP metadata download) → Send groups (+ advanced claim names) → Connect (metadata URL / XML / by hand; shows what was read before continuing) → Access (group mappings) → Turn on (label, enable, Check, sign-in link). Each step saves with the method off; cancelling a new, unconnected method removes it. Sign-in page shows the Microsoft four-colour mark for vendor `entra`. CSS replaces the `#auth-settings` rules in style.css.
+- db.py — `--sso-off` turns off every connection (and legacy keys).
+- Feature — Settings › Authentication has a guided setup for single sign-on: Microsoft 365 as an enterprise application (SAML) or app registration, Duo, Okta, Google Workspace, or any SAML 2.0 or OpenID Connect provider, with every value to copy shown and the provider's metadata read for you.
+- Feature — Several sign-in methods can be on at once, and Microsoft 365 certificate changes are picked up from the metadata URL automatically.
+- API and data — `GET/POST /settings/authentication` body changed from `{duo, entra, local}` to `{connections: [...], local}` (old stored rows are upgraded on read; no other client used it). Routes above take any connection id. No table changes.
+- Migrations — None. Next free 045 (PR #12 claims 045 on `claude/console-in-app`; check before claiming).
+- Checks — `test_sso.py` 10 passed (new: Microsoft 365 enterprise app with Entra-shaped metadata, two certificates, rollover refresh, forged key refused, groups.link; metadata URL errors; generic OIDC with Basic auth and issuer mismatch; old settings upgrade, removal ending sessions, 404 metadata). Full pytest on SQLite (see PR). Ruff check and format clean; mypy on sso.py/api.py/db.py shows only the existing drivers.py and site_install.py errors. Chrome at 1440 px and 390 px: Microsoft 365 setup end to end with simulated metadata, every vendor/protocol combination to the Connect step, no page errors, start redirects to the Microsoft saml2 URL. Not run: PostgreSQL, a real Microsoft 365/Duo/Okta/Google tenant, `tests/browser.cjs` (stops at the Sites connector step on this base).
+- Next — Sam: after merge and upgrade, follow Settings › Authentication › Add sign-in method › Microsoft 365. Codex: please run PostgreSQL `test_sso.py`; LDAP or RADIUS were deliberately not added (see docs/sso.md).
+- Watch — 2026-12-18 entries moved to the archive (log was over 25 KB). Touches api.py SSO routes, `settings.js` (auth code removed), index.html (one script tag), Dockerfile line 20, style.css auth block. PR #12 also touches api.py, index.html and style.css in other places.
+
 ## 2026-12-19 · Claude · Draw each switch face after the real model
 
 - Branch `claude/real-switch-faces` · base `fa74ce7` (`codex/one-command` after PR #10), merged with `78f11ec` (after PRs #12 and #13) · tip is the commit adding this entry. Sam asked for the switch face to match each device's actual front panel; their C9200-48P showed its uplink module as four RJ45 jacks plus a separate Te row.
@@ -142,62 +157,3 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — New test_connector_setup.py (3) and two stratumctl sandbox tests in test_deploy.py. Full pytest, Ruff and node --check listed in the PR. Not run on a real Ubuntu host or with a real GitHub token.
 - Next — Codex: please check `store_git_token` against the HA/fleet paths (they are refused today) and consider the same credential for `install.sh` clones.
 - Watch — The token sits on the server inside `.git`, readable by the checkout owner (root for /opt/stratum). Use a read-only, single-repository token.
-
-## 2026-12-18 · Codex · Check connector links separately from public console assets
-
-- Branch `codex/one-command` · base `d557d13` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Check connector links separately from public console assets" -- CHANGELOG-AGENTS.md`).
-- API and data — No runtime changes. The asset test checks both download URLs under `/console/` and requires HTTP 401 without a session.
-- Migrations — None. Next free 045.
-- Checks — Local asset and connector download tests passed, Ruff clean. On d557d13 the [Linux SQLite job](https://github.com/smontgomery-dev/stratum/actions/runs/50418922113) passed the POSIX mode check and failed only the public asset assertion corrected here. All three images, the Ubuntu upgrade and both recovery jobs passed. Full suites rerun on push.
-- Next — Check PR #4 for the new Linux results. Keep protected links separate from the public asset list.
-- Watch — This follow-up changes tests and release records only. The Windows MSI is unchanged.
-
-## 2026-12-18 · Codex · Download Windows and Docker connectors from Sites
-
-- Branch `codex/one-command` · base `12510c0` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Download Windows and Docker connectors from Sites" -- CHANGELOG-AGENTS.md`).
-- API and data — Platform-admin GET `/connectors/downloads` and `/connectors/download/{filename}` serve SHA-256 values and two fixed packages. Direct TLS gets the bundled x64 MSI. Docker ZIP uses the CLI allowlist. No pairing, auth or DB changes.
-- Feature — Download the Windows service installer or Docker connector package from Sites and verify its checksum before pairing.
-- Migrations — None. Next free 045.
-- Checks — Windows service and in-place upgrade [passed](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671). Local connector tests 17 passed, 1 skipped. Browser downloads, 20 switch layouts, loopback install, 97 route smoke, Ruff, mypy, Compose and Helm passed. Local deployment suite hit a Unix mode assertion on Windows. Linux, PostgreSQL, container and HA checks deferred to PR #4.
-- Next — Verify Linux CI and plan MSI code signing. See docs/agents/NEXT.md for MSI refresh.
-- Watch — The checked-in 0.4.0 MSI adds 24 MB. Tunnel hubs use Docker only. No GUI password reset was added.
-
-## 2026-12-18 · Codex · Publish the lab console on all IPv4 interfaces after an upgrade
-
-- Branch `codex/one-command` · base `ad473a1` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Publish the lab console on all IPv4 interfaces after an upgrade" -- CHANGELOG-AGENTS.md`).
-- API and data — Standalone and lab CLI only. set-listen all|local stages the API binding, verifies it and saves STRATUM_LISTEN to .env. No database, authentication or monitoring changes.
-- Feature — Allow network access to an installed console after an upgrade and switch back to localhost without reinstalling.
-- Migrations — None. Next free 045.
-- Checks — Bash syntax, Ruff, Compose and Helm passed. Ubuntu VM upgrades the parent, tests outside HTTP and reboots in CI on push. Live server not modified.
-- Next — See README and docs/install.md. Pull with sudo ./stratumctl upgrade then run sudo ./stratumctl set-listen all. Check the PR #4 VM result.
-- Watch — All IPv4 interfaces serve cleartext HTTP. Use only on a trusted lab network. Other installations keep their saved binding.
-
-## 2026-12-18 · Codex · Match the browser login request in the Ubuntu reboot check
-
-- Branch `codex/one-command` · base `df44e2d` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Match the browser login request in the Ubuntu reboot check" -- CHANGELOG-AGENTS.md`).
-- API and data — CI only. Send the existing X-Stratum header with the same-origin VM login request. Application authentication unchanged.
-- Migrations — None. Next free 045.
-- Checks — Job 155537848943 passed Docker setup, limits, database and reboot checksum on 4 GB. Idle snapshot API 87 MiB, worker 83 MiB, DB 43 MiB. Missing request header correctly returned 403. Repeat the whole VM on push.
-- Next — Verify login on the new run and retain the private Git mirror for CI.
-- Watch — Idle numbers exclude user device load and build peaks. One-liner in README, lab branch codex/one-command.
-
-## 2026-12-18 · Codex · Run every lab assertion before and after reboot
-
-- Branch `codex/one-command` · base `510d3f3` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Run every lab assertion before and after reboot" -- CHANGELOG-AGENTS.md`).
-- API and data — CI only. Consume the SSH script before running Compose so a child process cannot swallow the remaining checks. No API or data changes.
-- Migrations — None. Next free 045.
-- Checks — Shell syntax, mypy (18 files) and Edge passed. VM job 155535813125 installed Docker 29.10.2 and started three healthy services but skipped saving the settings checksum. Rerun on push.
-- Next — Check ubuntu-lab in PR #4 for the checksum, login and memory measurements.
-- Watch — Do not record credentials in CI. The deployment branch remains codex/one-command.
-
-## 2026-12-18 · Codex · Install a local PostgreSQL lab on a 4 GB Ubuntu test host
-
-- Branch `codex/one-command` · base `7a01984` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Install a local PostgreSQL lab on a 4 GB Ubuntu test host" -- CHANGELOG-AGENTS.md`).
-- API and data — New install.sh --lab, compose.lab.yaml, doctor checks and isolated Ubuntu boot test. No application or schema changes. Includes Claude 64cf9e5.
-- Feature — Install a 4 GB Ubuntu lab from one command with PostgreSQL, two polling slots, memory limits and rotated logs.
-- Fix — SSH access hints now use the original sudo user.
-- Migrations — None. Next free 045.
-- Checks — Ruff, shell syntax, both Compose configs, Helm lint and templates, switch layouts passed. VM, database and failover CI run on push.
-- Next — See PR #4 ubuntu-lab job for install, reboot and login evidence.
-- Watch — CI mirrors the private checkout. Test real GitHub access separately. This preset is for a small inventory.
-
