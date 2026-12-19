@@ -14,10 +14,20 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import unquote
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+)
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
@@ -43,6 +53,7 @@ import log_destinations
 import offboard
 import package_connector
 import platforms
+import read_api
 import reboots
 import recommendations
 import routing
@@ -2800,3 +2811,204 @@ def _reason(exc):
         "Stratum could not reach the identity provider. Check outbound HTTPS from the "
         "server, then try again."
     )
+
+
+# ------------------------------------------------- read-only API v1 (read_api.py)
+# Other applications read Stratum here with Authorization: Bearer <token>. Only
+# GET routes live under /api/v1, and the protect middleware refuses every other
+# method without the console's header, so a token can never change anything.
+bearer = HTTPBearer(auto_error=False, description="API token from Settings › API access")
+v1 = APIRouter(prefix="/api/v1", tags=["v1"])
+
+
+def reader(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+):
+    if credentials is None:
+        # The console's own session works too, in the selected organization.
+        return active(request, who(request))
+    user = read_api.authenticate(credentials.credentials.strip())
+    if user:
+        return user
+    ip = security.client_ip(request)
+    events.emit("auth.token.rejected", ip=ip)
+    if security.throttle(ip):
+        raise HTTPException(429, "Too many attempts", headers={"Retry-After": "60"})
+    raise HTTPException(
+        401,
+        "API token invalid, expired or revoked",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+Reader = Annotated[dict, Depends(reader)]
+
+
+def _site_filter(user, site):
+    if site and user["scope"] and site != user["scope"]:
+        raise HTTPException(404, "Site unavailable")
+    if site and user.get("sites") is not None and site not in user["sites"]:
+        raise HTTPException(404, "Site unavailable")
+    return site or ""
+
+
+@v1.get("/summary", response_model=read_api.Summary)
+def v1_summary(user: Reader, site: str | None = None):
+    """Every device in the token's scope, with status and stale computed by Stratum."""
+    site = _site_filter(user, site)
+    with engine.connect() as c:
+        t, items = read_api.devices(c, user["tenant"], user["scope"], site)
+    return {
+        "generated": t,
+        "organization": user["tenant"],
+        "site": site or user["scope"] or None,
+        "stale_after_seconds": read_api.STALE_GRACE,
+        "totals": read_api.totals(items),
+        "devices": items,
+    }
+
+
+@v1.get("/sites", response_model=read_api.Sites)
+def v1_sites(user: Reader):
+    with engine.connect() as c:
+        rows = (
+            run(
+                c,
+                """SELECT name,location,tags FROM sites
+                WHERE tenant=:tenant AND (:scope='' OR name=:scope) ORDER BY name""",
+                **scope(user),
+            )
+            .mappings()
+            .all()
+        )
+        _, items = read_api.devices(c, user["tenant"], user["scope"])
+    if user.get("sites") is not None:
+        rows = [r for r in rows if r["name"] in user["sites"]]
+    return {
+        "organization": user["tenant"],
+        "sites": [
+            dict(
+                r,
+                location=r["location"] or None,
+                tags=r["tags"] or None,
+                totals=read_api.totals([d for d in items if d["site"] == r["name"]]),
+            )
+            for r in rows
+        ],
+    }
+
+
+@v1.get("/devices/{uid}", response_model=read_api.DeviceDetail)
+def v1_device(uid: str, user: Reader):
+    with engine.connect() as c:
+        row = (
+            run(
+                c,
+                """SELECT id,name,site,platform,due,latest FROM devices
+                WHERE id=:i AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+    if not row or (user.get("sites") is not None and row["site"] not in user["sites"]):
+        raise HTTPException(404, "Device unavailable")
+    latest = read_api._latest(row["latest"])
+
+    def text(value):
+        return None if value in (None, "") else str(value)
+
+    interfaces = [
+        {
+            "port": str(p["port"]),
+            "state": str(p.get("state") or ""),
+            "speed": text(p.get("speed")),
+            "description": text(p.get("description")),
+            "vlan": p.get("vlan") if isinstance(p.get("vlan"), int) else text(p.get("vlan")),
+        }
+        for p in latest.get("ports") or []
+        if isinstance(p, dict) and p.get("port")
+    ]
+    return read_api.describe_device(row, now()) | {"interfaces": interfaces}
+
+
+@v1.get("/token", response_model=read_api.Caller)
+def v1_caller(user: Reader):
+    """Who is calling and what it can read."""
+    return {
+        "kind": "token" if user.get("token") else "session",
+        "name": user.get("token_name") or user["name"],
+        "organization": user["tenant"],
+        "site": user["scope"] or None,
+        "expires": user.get("expires"),
+    }
+
+
+@lru_cache(maxsize=1)
+def v1_schema():
+    return get_openapi(
+        title="Stratum read API",
+        version="1.0.0",
+        summary="Read-only monitoring data for other applications.",
+        description=(
+            "Send `Authorization: Bearer <token>`. Tokens are created in Settings › "
+            "API access and are limited to one organization or site. Fields may be "
+            "added within v1; none are renamed or removed without /api/v2."
+        ),
+        routes=v1.routes,
+    )
+
+
+@v1.get("/openapi.json", include_in_schema=False)
+def v1_openapi(user: Reader):
+    return v1_schema()
+
+
+app.include_router(v1)
+
+
+@app.get("/settings/api-access")
+def api_access(user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.connect() as c:
+        return read_api.listing(c)
+
+
+@app.post("/settings/api-tokens")
+def create_api_token(data: read_api.NewToken, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        return read_api.create_token(c, user, data)
+
+
+@app.post("/settings/api-tokens/{token_id}/revoke")
+def revoke_api_token(token_id: str, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        read_api.revoke_token(c, user, token_id)
+        return read_api.listing(c)
+
+
+@app.post("/settings/api-webhooks")
+def create_api_webhook(data: read_api.NewWebhook, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        return read_api.create_webhook(c, user, data)
+
+
+@app.post("/settings/api-webhooks/{hook_id}/delete")
+def delete_api_webhook(hook_id: str, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        read_api.delete_webhook(c, user, hook_id)
+        return read_api.listing(c)
+
+
+@app.post("/settings/api-webhooks/{hook_id}/test")
+def test_api_webhook(hook_id: str, user: ScopedUser):
+    require_admin(user, platform=True)
+    with engine.begin() as c:
+        read_api.test_webhook(c, user, hook_id)
+        return read_api.listing(c)

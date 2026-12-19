@@ -403,6 +403,11 @@ def access_required(request) -> bool:
     updater talk to the API directly and are not Access users."""
     if not access_settings() or request.url.path.startswith(ACCESS_EXEMPT):
         return False
+    # Read API callers (read_api.py) are applications with their own token.
+    if request.url.path.startswith("/api/v1/") and request.headers.get(
+        "authorization", ""
+    ).lower().startswith("bearer "):
+        return False
     client = getattr(request, "client", None)
     return trusted(_parse(client.host) if client and client.host else None)
 

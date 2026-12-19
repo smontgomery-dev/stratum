@@ -101,6 +101,7 @@ CATALOG: dict[str, Event] = {
     "auth.password.changed": Event(1206, "auth", I, "Password changed"),
     "auth.sessions.revoked": Event(1207, "auth", I, "Sessions revoked"),
     "auth.sso.failed": Event(1208, "auth", W, "Single sign-on refused"),
+    "auth.token.rejected": Event(1209, "security", W, "API token refused"),
     "audit.change": Event(1300, "audit", I, "Configuration change in Stratum"),
     # Monitoring
     "poll.failed": Event(1400, "poll", W, "Device poll failed"),
@@ -111,6 +112,11 @@ CATALOG: dict[str, Event] = {
     "alert.delivered": Event(1500, "alert", I, "Alert delivered"),
     "alert.failed": Event(1501, "alert", W, "Alert delivery failed"),
     "alert.evaluation.failed": Event(1502, "alert", E, "Alert evaluation failed"),
+    "alert.webhook.delivered": Event(1503, "alert", I, "Status webhook delivered"),
+    "alert.webhook.failed": Event(1504, "alert", W, "Status webhook delivery failed"),
+    "alert.webhook.unavailable": Event(
+        1505, "alert", E, "Status webhook evaluation failed"
+    ),
     # Site connectors (hub side and site side)
     "connector.connected": Event(1600, "connector", I, "Site connector connected"),
     "connector.disconnected": Event(
