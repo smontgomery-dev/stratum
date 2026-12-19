@@ -14,9 +14,13 @@ from __future__ import annotations
 import json
 
 import db
-from db import run
+from db import now, run
 
+OBSERVED = frozenset({"fortigate", "panos", "firewall"})
 KEEP_DAYS = 14
+# FortiGate (FORTINET-FORTIGATE-MIB has no tunnel uptime) and Palo Alto (tunnel
+# interfaces) report no uptime: it is counted here from the poll that first saw the
+# tunnel up. A tunnel already up at its first poll shows "at least" that long.
 BIG = 2**63 - 1  # BIGINT
 
 
@@ -42,6 +46,10 @@ def sync(c, device: dict, tunnels: list, t: int):
         seen.add(name)
         status = tunnel["status"]
         prior = known.get(name)
+        uptime = tunnel.get("uptime_seconds")
+        if uptime is None and status == "up":
+            began = prior.since if prior and prior.status == "up" else t
+            uptime = max(0, t - began)
         values = {
             "d": device["id"],
             "n": name,
@@ -50,7 +58,7 @@ def sync(c, device: dict, tunnels: list, t: int):
             "status": status,
             "t": t,
             "up": t if status == "up" else (prior.last_up if prior else None),
-            "uptime": tunnel.get("uptime_seconds"),
+            "uptime": uptime,
             "rx": _bytes(tunnel.get("in_bytes")),
             "tx": _bytes(tunnel.get("out_bytes")),
             "sel": tunnel.get("selectors"),
@@ -145,6 +153,13 @@ def listing(user, site: str = "") -> dict:
                     "stamp": sample.get("stamp"),
                 }
             item.pop("due")
+            # Counted by Stratum since it saw the tunnel come up (or first saw it up),
+            # not read from the firewall. Read at listing time so it keeps counting.
+            observed = item["status"] == "up" and item["platform"] in OBSERVED
+            item["uptime_observed"] = observed
+            item["uptime_at_least"] = observed and item["since"] == item["first_seen"]
+            if observed:
+                item["uptime"] = max(0, now() - item["since"])
             # A firewall that stopped answering leaves its tunnels at their last state.
             item["stale"] = firewalls[item["device"]]["status"] not in (
                 "online",

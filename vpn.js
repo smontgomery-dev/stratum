@@ -32,7 +32,9 @@ const vpnView = (() => {
     const tone = t.stale ? 'stale' : t.status === 'up' ? 'online' : 'error';
     const word = t.stale ? (t.status === 'up' ? 'Up at last poll' : 'Down at last poll') : t.status === 'up' ? 'Up' : 'Down';
     const time = t.status === 'up'
-      ? (t.uptime != null ? 'Up '+span(t.uptime) : 'Up since '+date(t.since))
+      ? (t.uptime != null ? (t.uptime_at_least ? 'Up at least ' : 'Up ')+span(t.uptime) +
+          (t.uptime_observed ? `<br><small>${t.uptime_at_least ? 'Up when Stratum first polled it' : 'Counted by Stratum'} · since ${esc(date(t.since))}</small>` : '')
+        : 'Up since '+date(t.since))
       : 'Down since '+date(t.since) + (t.last_up ? '<br><small>Last up '+esc(date(t.last_up))+'</small>' : '');
     const selectors = t.selectors ? `${t.selectors_up != null ? number(t.selectors_up)+' of ' : ''}${number(t.selectors)}` : '—';
     return `<tr class="${t.status === 'down' ? 'vpn-down' : ''}">
