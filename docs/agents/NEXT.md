@@ -1,6 +1,6 @@
 # Current state and next steps
 
-Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude.
+Living handoff for Codex and Claude. Update this file whenever the work queue changes. Last updated 2026-12-19 by Claude (real switch faces).
 
 ## Where the code is
 
@@ -11,6 +11,8 @@ Living handoff for Codex and Claude. Update this file whenever the work queue ch
 | `claude/site-clients` | see `git log -1` | Open PR into `codex/one-command`. **Network → Clients**: every wired and wireless client at a site with IP and MAC, one row per MAC. Browser-only (`siteclients.js`), no API or migration. Needs a check against Sam's real switches and controllers. |
 | `claude/simple-updates-tab` | see `git log -1` | Open PR into `codex/one-command`. Settings › Updates is one status card; the updater builds before stopping services, keeps a heartbeat during long steps, explains Git failures, re-offers a failed update and restarts itself when its own code changes. Real Docker lab passed (see the top CHANGELOG-AGENTS entry). After merge, Sam runs `sudo ./stratumctl upgrade` once so the updater image is rebuilt. |
 | `claude/port-security-macs` | see `git log -1` | Open PR into `codex/one-command`. Port panel **Add MAC** / **Remove** (ChangeGuard intent `port_security`; lines to paste outside C9300 17.12 / N9K 10.3) and IOS XE 26.1/26.2 table reads (MAC, neighbors, secure MACs). See the top CHANGELOG-AGENTS entry. |
+
+| `claude/real-switch-faces` | see `git log -1` | Open PR into `codex/one-command`. Switch faces drawn after the real model (`switch_models.js` from the NetBox device-type library, `panels` in visuals.js); see [switch-face.md](../switch-face.md). |
 | `claude/windows-tunnel` | see `git log -1` | Windows app (MSI 0.5.0) pairs and runs through Cloudflare Tunnel with an `https://` setup code; MSI offered in tunnel mode. PR into `codex/one-command`. |
 | `claude/connector-public-hub` | see `git log -1` | Hub aliases (public name plus LAN IP), setup code per name, bare code hidden. Merged into `codex/one-command`. |
 | `claude/connector-setup-updates` | merged (PR #5) | **Merged into `codex/one-command`.** Connector setup readiness, hub heartbeat, console-added management networks (`/state/management-networks`), `stratumctl setup`, `set-networks`, `updates on` with a stored read-only token, and upgrade prompting for it. Sam's lab server needs this merged, then `upgrade` and `setup`. See the top CHANGELOG-AGENTS entry. |

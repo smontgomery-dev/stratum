@@ -97,7 +97,8 @@ const siteClients = (() => {
     if (!data) return 'Reading switch and controller reports…';
     const out = [];
     const current = data.controllers.filter(c=>c.current).length;
-    if (data.switches) out.push(!data.readWired ? 'Wired clients need an administrator account.' :
+    // readWired is false both for viewers and when no switch has reported a MAC table yet.
+    if (data.switches) out.push(!data.readWired ? (mayReadWired() ? `0 of ${data.switches} ${data.switches===1?'switch':'switches'} reporting MAC tables yet.` : 'Wired clients need an administrator account.') :
       !data.wired ? 'Could not read switch reports.' : `${data.reporting} of ${data.switches} ${data.switches===1?'switch':'switches'} reporting MAC tables.`);
     if (data.controllers.length || controllers().length) out.push(!data.wireless ? 'Could not read controller reports.' :
       `${current} of ${controllers().length} ${controllers().length===1?'controller':'controllers'} reporting.`);

@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.15 · 2026-12-19 · `f1661513a976`
+
+### Features and improvements
+
+- Add or remove allowed MAC addresses on a switch port's port security from the port panel, reviewed and applied through ChangeGuard or given as lines to paste.
+
+### Bug fixes
+
+- Catalyst switches on IOS XE 26.1 and 26.2 now show their MAC table, neighbors and port security addresses.
+- Network › Clients no longer tells an administrator they need an administrator account when no switch has reported a MAC table yet.
+
 ## 2026.12.19.14 · 2026-12-19 · `1f91ca2cc15f`
 
 ### Features and improvements
