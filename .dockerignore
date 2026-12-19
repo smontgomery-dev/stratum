@@ -45,3 +45,13 @@
 !releases.js
 !platforms.js
 !edge.cfg
+!Stratum-Site-Connector-x64.msi
+!docs/
+docs/**
+!docs/connectors.md
+!docs/changeguard.md
+!docs/connector.png
+!docs/windows-connector.md
+!docs/windows-connector.png
+!docs/windows-tray.png
+!docs/windows-tray-states.png

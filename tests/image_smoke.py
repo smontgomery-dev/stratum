@@ -33,6 +33,9 @@ def smoke(folder):
             "/login", json={"username": "smoke", "password": password}
         ).raise_for_status()
         client.get("/inventory").raise_for_status()
+        downloads = client.get("/connectors/downloads")
+        downloads.raise_for_status()
+        assert downloads.json()["windows"] and downloads.json()["docker"]
         paths = {r.path for r in api.app.routes if "GET" in getattr(r, "methods", [])}
         checked = 0
         for path in sorted(paths):

@@ -4,6 +4,10 @@ The x64 MSI is a **separate installation on a Windows computer at the remote sit
 
 ## Guided setup (recommended)
 
+From a platform administrator session, select **Sites → Download connector → Windows x64 · MSI**. Transfer the installer to the site computer. This option requires a direct TLS hub for pairing. For a tunnel, use the [Docker installation](connectors.md#one-line-site-install).
+
+The bundled x64 MSI 0.4.0 came from [Windows build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) at `12510c0`. Its SHA-256 is `4b8af0e0134e0e4d7aeb4d92111e36b34233fe924f8f303ba412a7aec874d66e`.
+
 Version 0.3.0 and later pair with a setup code, so there are no certificate files to prepare. This needs a hub with [built-in certificates](connectors.md#one-line-site-install).
 
 1. In Stratum, open **Sites → Connectors** for the site, enter a connector name and choose **Create pairing code**. Pick the **Windows app** tab and choose **Copy setup code**. It holds the hub address and a one-time code, and works for one hour.

@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–044 (030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes). Next free 045. Check every branch before claiming the next one.
 
+## 2026-12-18 · Codex · Download Windows and Docker connectors from Sites
+
+- Branch `codex/one-command` · base `12510c0` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Download Windows and Docker connectors from Sites" -- CHANGELOG-AGENTS.md`).
+- API and data — Platform-admin GET `/connectors/downloads` and `/connectors/download/{filename}` serve SHA-256 values and two fixed packages. Direct TLS gets the bundled x64 MSI. Docker ZIP uses the CLI allowlist. No pairing, auth or DB changes.
+- Feature — Download the Windows service installer or Docker connector package from Sites and verify its checksum before pairing.
+- Migrations — None. Next free 045.
+- Checks — Windows service and in-place upgrade [passed](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671). Local connector tests 17 passed, 1 skipped. Browser downloads, 20 switch layouts, loopback install, 97 route smoke, Ruff, mypy, Compose and Helm passed. Local deployment suite hit a Unix mode assertion on Windows. Linux, PostgreSQL, container and HA checks deferred to PR #4.
+- Next — Verify Linux CI and plan MSI code signing. See docs/agents/NEXT.md for MSI refresh.
+- Watch — The checked-in 0.4.0 MSI adds 24 MB. Tunnel hubs use Docker only. No GUI password reset was added.
+
 ## 2026-12-18 · Codex · Publish the lab console on all IPv4 interfaces after an upgrade
 
 - Branch `codex/one-command` · base `ad473a1` · tip is the commit adding this entry (see `git log -1 --first-parent -S "Publish the lab console on all IPv4 interfaces after an upgrade" -- CHANGELOG-AGENTS.md`).

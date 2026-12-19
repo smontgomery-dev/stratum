@@ -436,6 +436,17 @@ dialog .actions {margin-top:27px;justify-content:flex-end}
 .connector-path span:nth-child(2) svg {color:var(--green);width:14px}
 .connector-path span:nth-child(2)::before,.connector-path span:nth-child(2)::after {content:"";flex:1;height:1px;background:var(--stroke)}
 #connector-help {line-height:1.65;margin:13px 0 17px}
+#site-downloads {margin-top:14px}
+#connector-downloads {display:grid;gap:12px;margin-top:16px}
+#connector-downloads details {color:var(--muted);font-size:12px}
+#connector-downloads summary {cursor:pointer}
+#connector-downloads details div {margin-top:10px}
+#connector-downloads code {display:block;overflow-wrap:anywhere;color:var(--text);user-select:all}
+#connector-downloads a {padding:12px;gap:12px;color:var(--text);border:1px solid var(--border);border-radius:9px;background:var(--raised)}
+#connector-downloads a:hover {background:var(--hover);border-color:var(--accent);text-decoration:none}
+#connector-downloads svg {color:var(--accent)}
+#connector-downloads small {display:block;font-weight:400;line-height:1.4}
+#connector-downloads a small {margin-top:3px}
 #connector-list article {border-top:1px solid var(--line);padding:15px 0;display:flex;gap:12px;align-items:center;justify-content:space-between}
 #connector-list strong {margin-right:12px;overflow-wrap:anywhere}
 #connector-list small {margin:4px 0 0}

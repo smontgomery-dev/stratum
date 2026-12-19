@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.2 · 2026-12-19 · `c1dc5f76a705`
+
+### Features and improvements
+
+- Download the Windows service installer or Docker connector package from Sites and verify its checksum before pairing.
+
 ## 2026.12.19.1 · 2026-12-19 · `03f61aec6063`
 
 ### Features and improvements

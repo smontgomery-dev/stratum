@@ -392,6 +392,27 @@
     <div class="dialog-head"><h2 id="noc-title">Customize dashboard</h2><button class="icon" data-close aria-label="Close dashboard settings"><i data-icon="close"></i></button></div>
     <form id="noc-form"></form>
   </dialog>
+  <dialog id="downloads" aria-labelledby="downloads-title">
+    <div class="dialog-head">
+      <h2 id="downloads-title">Download connector</h2>
+      <button type="button" class="icon" data-close aria-label="Close downloads"><i data-icon="close"></i></button>
+    </div>
+    <p id="downloads-status" role="status"></p>
+    <section id="connector-downloads" hidden>
+      <a href="./connectors/download/Stratum-Site-Connector-x64.msi" download id="download-msi">
+        <i data-icon="download"></i><span>Windows x64 · MSI<small>Windows service with guided setup and tray icon</small></span>
+      </a>
+      <a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">
+        <i data-icon="download"></i><span>Docker · ZIP<small>Linux, Raspberry Pi and Windows · Build files and guides</small></span>
+      </a>
+      <details>
+        <summary>Verify downloads · SHA-256</summary>
+        <div id="windows-hash">Windows x64<code></code></div>
+        <div>Docker<code id="docker-hash"></code></div>
+      </details>
+      <small>Packages contain no credentials. When ready, open Sites → Connectors and create a pairing code for the site.</small>
+    </section>
+  </dialog>
   <dialog id="connectors" aria-labelledby="connector-title">
     <div class="dialog-head">
       <h2 id="connector-title">Remote connectors</h2>
@@ -403,6 +424,7 @@
       <span><i data-icon="lock"></i>TCP 443</span>
       <span><i data-icon="switch"></i>Stratum hub</span>
     </div>
+    <button type="button" id="site-downloads"><i data-icon="download"></i>Download connector</button>
     <p id="connector-help">Loading site assignment…</p>
     <section id="connector-failover" hidden>
       <div><strong id="redundancy-state"></strong><span id="redundancy-detail"></span></div>

@@ -567,7 +567,24 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#directory .org-link[data-site="Downtown"]').waitFor();
     assert.match(await page.locator('#directory tr',{hasText:'Downtown'}).innerText(),/branch[\s\S]*retail/);
     await shot('org-overview');
+    await page.click('#org-downloads');
+    await page.waitForSelector('#download-msi');
+    await shot('connector-downloads');
+    for (const [id,name] of [['msi','Stratum-Site-Connector-x64.msi'],['zip','stratum-site-connector.zip']]) {
+      const file = page.waitForEvent('download');
+      await page.click('#download-'+id);
+      const download = await file;
+      assert.equal(download.suggestedFilename(),name);
+      assert.equal(await download.failure(),null);
+      await download.delete();
+    }
+    await page.click('#downloads [data-close]');
     await page.click('[data-do=connectors]');
+    await page.click('#site-downloads');
+    await page.waitForSelector('#download-zip');
+    await page.click('#downloads [data-close]');
+    assert.equal(await page.inputValue('#pairing-code'),'');
+    assert.equal(await page.locator('#connector-list article').count(),0);
     await page.fill('#connector-name','downtown-01');
     await shot('connector');
     await page.click('#issue-code');

@@ -7,6 +7,7 @@ import os
 import secrets
 import time
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Literal
@@ -36,6 +37,7 @@ import gateway
 import issues
 import log_destinations
 import offboard
+import package_connector
 import platforms
 import recommendations
 import routing
@@ -1683,6 +1685,52 @@ def save_site(data: Site, user: ScopedUser, original: str | None = None):
 @app.get("/connectors")
 def list_connectors(site: str, user: ScopedUser):
     return connectors.status(user, site)
+
+
+# Site-independent artifacts. Never include a pairing code, hub key or site profile.
+WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
+DOCKER_CONNECTOR = "stratum-site-connector.zip"
+
+
+@lru_cache(maxsize=1)
+def connector_zip() -> bytes:
+    return package_connector.bundle()
+
+
+@lru_cache(maxsize=1)
+def windows_checksum():
+    with (ASSETS / WINDOWS_CONNECTOR).open("rb") as installer:
+        return hashlib.file_digest(installer, "sha256").hexdigest()
+
+
+@app.get("/connectors/downloads")
+def connector_downloads(user: ScopedUser):
+    access.require_admin(user, platform=True)
+    tunnel = site_install.tunnel()
+    installer = ASSETS / WINDOWS_CONNECTOR
+    return {
+        "tunnel": tunnel,
+        "windows": windows_checksum() if not tunnel and installer.is_file() else None,
+        "docker": hashlib.sha256(connector_zip()).hexdigest(),
+    }
+
+
+@app.get("/connectors/download/{filename}")
+def download_connector(filename: str, user: ScopedUser):
+    access.require_admin(user, platform=True)
+    if filename == WINDOWS_CONNECTOR and not site_install.tunnel():
+        path = ASSETS / WINDOWS_CONNECTOR
+        if path.is_file():
+            return FileResponse(
+                path, filename=WINDOWS_CONNECTOR, media_type="application/octet-stream"
+            )
+    if filename == DOCKER_CONNECTOR:
+        return Response(
+            connector_zip(),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{DOCKER_CONNECTOR}"'},
+        )
+    raise HTTPException(404, "Connector package unavailable.")
 
 
 @app.post("/connectors")

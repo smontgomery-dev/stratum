@@ -2,3 +2,4 @@
 *.sh text eol=lf
 stratumctl text eol=lf
 .githooks/* text eol=lf
+*.msi binary

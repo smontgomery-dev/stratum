@@ -31,6 +31,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Connector downloads — **Sites → Download connector** ships the 0.4.0 MSI from [build 50418116671](https://github.com/smontgomery-dev/stratum/actions/runs/50418116671) and builds the ZIP from the running release. For a Windows runtime update, rebuild with `windows-connector.yml`, verify both jobs and artifact digest, then replace the root MSI and update its SHA-256 in `test_connectors.py` and `docs/windows-connector.md`. Keep the ZIP guide list and `.dockerignore` in sync. Code signing remains open.
+
 Installer handoff — [ad473a1 passed all 14 jobs](https://github.com/smontgomery-dev/stratum/actions/runs/50411813790). For PR #4, tests/ubuntu_lab.sh now installs the parent, upgrades to the tip and checks opt-in external access before and after reboot, then loopback restoration. Use the [upgrade command](../install.md#update-an-installed-lab-and-allow-remote-access). Keep the README and install guide commands in sync.
 
 1. **Merge up.** PRs #1 → #2 → #3 are a linear stack with no conflicts, then `codex/one-command` on top. Until they merge, branch new deployment work from `codex/one-command`.

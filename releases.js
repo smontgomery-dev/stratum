@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.2",
+    "date": "2026-12-19",
+    "id": "c1dc5f76a705",
+    "features": [
+      "Download the Windows service installer or Docker connector package from Sites and verify its checksum before pairing."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.19.1",
     "date": "2026-12-19",
     "id": "03f61aec6063",

@@ -11,6 +11,7 @@ const icons = {
   vpc:'M2 4h7v5H2zM15 4h7v5h-7zM9 6.5h6M5 9v5l7 4 7-4V9M9 17v4h6v-4',
   wifi: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01',
   down: 'M6 9l6 6 6-6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   flask: 'M9 3h6M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3m-6 11h8',
   bars: 'M4 20V10h3v10zm7 0V4h3v16zm7 0V8h3v12z',
   sort: 'm8 9 4-4 4 4m-8 6 4 4 4-4',
@@ -1715,11 +1716,14 @@ function drawOrgOverview() {
   })) : empty('pin', locations.length ? 'No sites match' : 'No sites yet',
     locations.length ? 'Try another name, location or tag.' : canEdit ? 'Create a site for each location you monitor.' : 'Ask your administrator to create a site.');
   const focused = document.activeElement?.id === 'site-search';
+  const downloads = platformAdmin && location.protocol !== 'file:'
+    ? `<button id="org-downloads">${icon('download')}Download connector</button>` : '';
   $('directory').innerHTML = `<p>Every site in ${escapeText(org.name)}. Open a site to see its dashboard, devices and clients.</p>`+
     summaryTiles([['Sites',locations.length],['Devices',devices.length],['Online',total('online'),'online'],
       ['Needs attention',total('issues'),'attention'],['Connectors offline',locations.filter(s=>s.remote && !s.connected).length,'attention']])+
     `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Sites</h2><span>${formatCount(rows.length)} of ${formatCount(locations.length)}</span></div>
-      <div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${body}</section>`;
+      ${downloads}<div class="field filter">${icon('search')}<input id="site-search" type="search" aria-label="Search sites" placeholder="Search sites or tags" autocomplete="off"></div></div>${body}</section>`;
+  if (downloads) $('org-downloads').onclick = downloadConnectors;
   $('site-search').value = siteQuery;
   if (focused) { $('site-search').focus(); $('site-search').setSelectionRange(siteQuery.length,siteQuery.length) }
   $('site-search').oninput = e => { siteQuery = e.target.value; drawOrgOverview() };
@@ -1785,6 +1789,25 @@ function nextName(names) {
     if (!names.includes(candidate)) return candidate.slice(0,64);
   }
   return '';
+}
+
+async function downloadConnectors() {
+  const modal = $('downloads'), status = $('downloads-status');
+  $('connector-downloads').hidden = true;
+  $('connector-downloads').querySelector('details').open = false;
+  status.textContent = 'Checking available packages…';
+  modal.showModal();
+  try {
+    const packages = await api('connectors/downloads');
+    if (!modal.open || !packages) return;
+    $('download-msi').hidden = $('windows-hash').hidden = !packages.windows;
+    $('windows-hash').querySelector('code').textContent = packages.windows || '';
+    $('docker-hash').textContent = packages.docker;
+    status.textContent = packages.tunnel ? 'This hub uses a tunnel. Choose Docker for tunnel support.'
+      : packages.windows ? 'Choose a package for the remote site computer.'
+      : 'The Windows installer is unavailable on this server. Docker is available for Windows too.';
+    $('connector-downloads').hidden = false;
+  } catch (err) { status.textContent = err.message; }
 }
 
 function manageConnectors(site) {
@@ -1939,6 +1962,8 @@ function manageConnectors(site) {
     }
   }
   $('connector-site').textContent=[site.name,site.networks].filter(Boolean).join(' · ');
+  $('site-downloads').hidden = location.protocol === 'file:';
+  $('site-downloads').onclick = downloadConnectors;
   $('connector-help').textContent='Loading site assignment…';
   list.replaceChildren();
   message('connector-error');

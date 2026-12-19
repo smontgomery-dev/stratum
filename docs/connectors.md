@@ -13,6 +13,15 @@ site connector ─── outbound WSS 443 ───→ hub ─── database + 
 
 Monitoring is the default. [Remote ChangeGuard](changeguard.md#remote-sites) adds separately authorized wizard deployments over this same outbound channel. The hub and site host both need explicit setup. The site service has no HTTP listener, database, Stratum user account, installation key, terminal or port-forwarding facility. It runs the existing fixed device reads and wizard identity checks. Console access and vPC changes stay unavailable for remote sites. Routing reads require `STRATUM_ROUTING=1` at both ends.
 
+## Download a connector
+
+Sign in as a platform administrator and open **Sites → Download connector**, even if the site list is empty. The same button is available inside a site's **Connectors** dialog. Downloads come from the console. The site PC needs no GitHub access. Downloading leaves polling unchanged and never issues a code or exports keys.
+
+- **Windows x64 · MSI** installs the [service, tray and guided setup](windows-connector.md#guided-setup-recommended). Use it with a direct TLS hub. Tunnel deployments offer Docker only.
+- **Docker · ZIP** contains the build files, source and guides for Linux, Raspberry Pi and Windows. Extract it and follow the [manual setup](#1-prepare-the-installation) with your own certificates. Building requires network access for the base image and dependencies. With a built-in CA, the [one-line install](#one-line-site-install) handles setup and downloads its own bundle.
+
+Use a trusted connection to the console. Expand **Verify downloads** to compare the SHA-256 with `Get-FileHash .\Stratum-Site-Connector-x64.msi` on Windows or `sha256sum stratum-site-connector.zip` on Linux. Create a pairing code only when ready to move the site off the local polling worker.
+
 ## One-line site install
 
 Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel hostname and the hub's key is proven inside the connection instead of by TLS. Everything below applies the same way.
@@ -30,11 +39,11 @@ How pairing stays safe:
 - The command carries the pairing code and the SHA-256 of the hub's CA. Downloads pin the hub's server key, so the code is only sent to your hub.
 - The site makes its own key. It checks the CA against the fingerprint and that the hub's certificate was issued by it before it sends the code with a certificate request. The private key never leaves the site.
 - The code is spent in the same database transaction that records the new certificate, so it yields one connector at most. Only its hash is stored.
-- Install files are only served to a pending code or a paired connector.
+- The hub serves its one-line installer files only to a pending code or a paired connector. The separate console downloads require a platform administrator session.
 
 To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
 
-The Windows app (MSI 0.3.0) pairs the same way through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab.
+The Windows app pairs through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab on direct TLS hubs.
 
 Limits: Client certificates last 825 days and there is no renewal yet, so pair again before then (the dialog warns 30 days ahead). Docker Desktop on Windows starts only after a user signs in. Not yet run on a real Raspberry Pi, Windows host or Docker host.
 
