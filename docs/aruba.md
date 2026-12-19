@@ -39,7 +39,7 @@ Releases outside those ranges still poll identity and interfaces. Their discover
 
 ## Switch face
 
-AOS-CX ports are drawn per member and slot (`1/1/`). The port mix printed in the model name, such as `48G ... 4SFP56` on a 6300M or `48G-PoE+-4SFP+` on a 2930F, fills in unreported sockets and marks the uplinks as SFP. Other models show only the ports they report.
+AOS-CX ports are drawn per member and slot (`1/1/`). The 6100, 6200F, 6300F/M, 8325, 8360 and 2930F faces follow the real panel (uplinks on the left of the 6100 and 2930F, console and label on the right); see [switch-face.md](switch-face.md). The port mix printed in the model name, such as `48G ... 4SFP56` on a 6300M or `48G-PoE+-4SFP+` on a 2930F, or the JL part number, fills in unreported sockets and marks the uplinks as SFP. Other models show only the ports they report.
 
 ## Limits
 

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.19.16 · 2026-12-19 · `91403482290a`
+
+### Bug fixes
+
+- The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2.
+
 ## 2026.12.19.15 · 2026-12-19 · `9531b1ad8017`
 
 ### Bug fixes

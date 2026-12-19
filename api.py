@@ -344,6 +344,11 @@ def visuals():
     return FileResponse(ASSETS / "visuals.js", media_type="application/javascript")
 
 
+@app.get("/switch_models.js", include_in_schema=False)
+def switch_models():
+    return FileResponse(ASSETS / "switch_models.js", media_type="application/javascript")
+
+
 @app.get("/style.css", include_in_schema=False)
 def style():
     return FileResponse(ASSETS / "style.css", media_type="text/css")

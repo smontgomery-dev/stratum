@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.19.16",
+    "date": "2026-12-19",
+    "id": "91403482290a",
+    "features": [],
+    "fixes": [
+      "The Routing tab now collects routes and neighbors from Catalyst switches on IOS XE 26.1 and 26.2."
+    ]
+  },
+  {
     "version": "2026.12.19.15",
     "date": "2026-12-19",
     "id": "9531b1ad8017",
