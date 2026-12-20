@@ -669,14 +669,16 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.innerText('#title'),'Organizations');
     assert.equal(await page.locator('#directory .org-table tbody tr').count(),3);
     assert.match(await page.locator('#directory tr',{hasText:'Residential'}).innerText(),/Needs attention[\s\S]*Residential/);
-    assert(await page.isVisible('header #scope-bar #choose-org'));
-    assert(await page.isVisible('header #scope-bar #choose-site'));
+    // The organization and site switcher leads the sidebar, under the logo.
+    assert(await page.isVisible('#sidebar .brand + #scope-bar #choose-org'));
+    assert(await page.isVisible('#sidebar .brand + #scope-bar #choose-site'));
     await shot('organizations-list');
     assert.equal(await page.locator('#sidebar nav').evaluate(nav=>nav.scrollTop),0);
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
       b.title && b.querySelector('.object-icon path,.illustrated,.security-shield,.cves-bug'))));
-    assert.equal(await page.locator('#sidebar .illustrated').count(),22);
-    assert(await page.locator('#sidebar .illustrated').evaluateAll(icons=>
+    // Menu art only: the switcher reuses the Organizations and Sites art.
+    assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),22);
+    assert(await page.locator('#sidebar .illustrated:not(#scope-bar *)').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
     // Security › Suspicious clients is its own page: its own title and sidebar icon, no shared tab bar.

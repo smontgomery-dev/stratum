@@ -615,6 +615,15 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Checks — test_connectors, test_events, test_connector_updates, test_redundancy, test_tunnel on SQLite (47 passed). `test_connector_rotation::test_site_identity_store_confirm_and_revert` fails on this Windows PC with and without this change. ruff clean. Not run: PostgreSQL, Docker smoke, Helm.
 - Next — Read `where` on the dev server to see which field the old connector sends, then decide whether the model should accept it.
 
+## 2026-12-19 · Claude · Organization and site switcher back at the top of the sidebar
+
+- Branch `claude/site-switcher-top-bar` from `codex/one-command` `4cda310` · tip is the commit adding this entry.
+- Feature — The organization and site switcher sits at the top of the sidebar again, under the Stratum logo, as in Meraki. It is an accent card with ORGANIZATION and SITE labels so the current scope stands out. The desktop header now holds only the menu button, search and the page tools.
+- API and data — None. app.js `layoutNavigation()` always places `#scope-bar` after `#sidebar .brand` (it used to move into the header when the sidebar was expanded). Styles are in appearance.css after the illustrated-selector rules. The `header #scope-bar` rules stay for anyone who moves it back.
+- Migrations — None.
+- Checks — `node tests/browser.cjs` in Chrome passed (two assertions updated: the switcher is checked under the logo, and the menu-art count excludes the switcher's own Organizations and Sites art). Visual check of the demo at 1440 px expanded and compact, the open site picker, and 390 px mobile. Python tests not run (no Python change).
+- Watch — In the compact rail the header still shows the organization select, as before.
+
 ## 2026-12-19 · Codex + Claude · Shared local AI server with per-site opt-in
 
 - Branch `codex/local-ai` · Codex's draft `17a0b48` applied unchanged on `aa2cbc8` (the snapshot it was built against), migration renumbered in `884e89f`, then merged with `codex/one-command` `1a1e346` (after PR #32) · tip is the commit adding this entry. Codex built it as a loose patch outside git; Claude committed, integrated and reviewed it.
