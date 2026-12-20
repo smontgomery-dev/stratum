@@ -84,15 +84,32 @@ form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 .access-sign-in {display:grid;gap:10px;margin-bottom:12px;font-size:14px}
 .access-apps {display:grid;gap:12px;padding:0 20px 18px}
 .access-app {border:1px solid var(--border);border-radius:8px;padding:12px 14px;display:grid;gap:10px}
-.access-app header {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.access-app h3 {margin:0;font-size:15px}
+.access-app-head {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.access-app-head h4 {margin:0;font-size:15px}
+#access-panel > p, #access-panel > .alert {margin:0 20px 12px}
+.access-modes label.inline {display:flex;flex-direction:row;gap:10px;align-items:flex-start;font-size:13px;color:var(--text)}
+.access-modes label.inline input {width:auto;margin-top:2px}
 .access-facts {display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:13px}
 .access-facts dt {color:var(--muted)}
 .access-facts dd {margin:0;overflow-wrap:anywhere}
 .access-people {list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}
 .access-people li {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .access-invite {display:flex;gap:8px;flex-wrap:wrap}
-.access-modes {grid-template-columns:1fr}
+#access-mode.settings-form {grid-template-columns:1fr}
+.access-modes label.inline span {display:grid;gap:2px}
+.access-modes label.inline small {color:var(--muted);font-size:12px}
+.person-panel {position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:30;overflow:auto;background:var(--panel,var(--raised));border-left:1px solid var(--border);box-shadow:-8px 0 24px rgb(0 0 0 / .18);padding:18px 20px;display:grid;gap:14px;align-content:start}
+.person-panel header {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.person-panel h2 {margin:0;font-size:18px}
+.person-actions {display:grid;gap:8px}
+.person-actions button {justify-content:flex-start}
+.person-signin {display:grid;gap:2px}
+.person small.muted {display:block;font-size:12px}
+#editor-fields label.wizard-choice {display:flex;flex-direction:row;align-items:flex-start;gap:10px;padding:8px 0}
+#editor-fields label.wizard-choice input {width:auto;margin-top:3px}
+#editor-fields .auth-steps {padding:0 0 8px}
+.wizard-choice span {display:grid;gap:2px}
+.wizard-choice small {color:var(--muted)}
 .sso-divider {display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;margin:14px 0 18px}
 .sso-divider::before,.sso-divider::after {content:"";flex:1;border-top:1px solid var(--border)}
 #enter {width:100%;height:48px;margin-top:30px;font-size:15px;gap:12px}
@@ -150,6 +167,11 @@ aside .brand img {width:42px}
 #scope-results button:focus-visible {outline-offset:-2px}
 #scope-results button[aria-current=true] {background:var(--tint);color:var(--accent)}
 #scope-results p {margin:10px 12px 20px}
+#scope-results .scope-row {display:flex;align-items:stretch}
+#scope-results .scope-row > button:first-child {flex:1;min-width:0}
+#scope-results .scope-star {flex:0 0 40px;width:40px;justify-content:center;padding:0;font-size:16px;color:var(--muted)}
+#scope-results .scope-star[aria-pressed=true] {color:var(--orange)}
+#scope-results .scope-section {margin:10px 12px 4px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 #scope-results small {margin:3px 0 0;font-weight:400}
 #scope-results button[aria-current=true] svg:last-child,#scope-directory svg:last-child {margin-left:auto;width:16px}
 #scope-directory {border-top:1px solid var(--line);border-radius:0;padding:14px 18px;color:var(--secondary)}

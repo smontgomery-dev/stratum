@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.8 · 2026-12-20 · `07ec1aa98549`
+
+### Features and improvements
+
+- The organization and site switcher stays in place under the STRATUM logo. Each organization and site now has a star:
+
 ## 2026.12.20.7 · 2026-12-20 · `4d96a50a93b3`
 
 ### Bug fixes

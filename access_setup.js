@@ -57,8 +57,8 @@ function accessPanel() {
   if (!accessInfo) { readAccess(); return `<section class="panel"><div class="panel-title"><h2>Cloudflare Access</h2></div>${empty('sync','Loading Cloudflare Access',accessNote)}</section>` }
   const info = accessInfo;
   const ready = info.readiness || {};
-  const modes = info.limited ? '' : Object.entries(accessModes).map(([m,[name,text]])=>`<label class="inline"><input type="radio" name="access-mode" value="${m}" ${info.mode===m ? 'checked' : ''}> <b>${name}</b> · ${accessEsc(text)}</label>`).join('');
-  const apps = info.apps.map(a=>`<article class="access-app"><header><h3>${accessEsc(a.hostname)}</h3>${accessBadge(a)}<small>${a.internal ? 'Internal management' : accessEsc(a.organization || a.tenant)}</small></header>
+  const modes = info.limited ? '' : Object.entries(accessModes).map(([m,[name,text]])=>`<label class="inline"><input type="radio" name="access-mode" value="${m}" ${info.mode===m ? 'checked' : ''}><span><b>${name}</b><small>${accessEsc(text)}</small></span></label>`).join('');
+  const apps = info.apps.map(a=>`<article class="access-app"><div class="access-app-head"><h4>${accessEsc(a.hostname)}</h4>${accessBadge(a)}<small>${a.internal ? 'Internal management' : accessEsc(a.organization || a.tenant)}</small></div>
       <dl class="access-facts"><dt>Team</dt><dd>${accessEsc(a.team_domain)}</dd><dt>AUD</dt><dd>${a.audience ? 'set' : '<b>missing</b>'}</dd>
         <dt>Microsoft 365 tenant</dt><dd>${accessEsc(a.entra_tenant || 'not checked')}</dd><dt>Test</dt><dd>${a.tested ? accessEsc(a.test_detail) + ' · ' + accessWhen(a.tested) : 'not tested'}</dd>
         <dt>Last sign-in</dt><dd>${a.last_success ? accessEsc(a.last_user) + ' · ' + accessWhen(a.last_success) : 'none'}</dd><dt>Signing keys</dt><dd>${a.keys.count} cached${a.keys.error ? ' · ' + accessEsc(a.keys.error) : ''}</dd></dl>

@@ -127,6 +127,7 @@ def test_web(client):
             "/settings.js",
             "/signin_setup.js",
             "/access_setup.js",
+            "/administrators.js",
         )
     )
     assert client.get("/style.css").status_code == 200
@@ -206,6 +207,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./settings.js",
         "./signin_setup.js",
         "./access_setup.js",
+        "./administrators.js",
         "./local_ai.js",
         "./local_ai.css",
         "./workflows.css",

@@ -32,6 +32,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr, model_validator
 from sqlalchemy.exc import IntegrityError
 
+import administrators
 import ai_review
 import alerts
 import backups
@@ -459,6 +460,13 @@ def settings_script():
 @app.get("/signin_setup.js", include_in_schema=False)
 def signin_setup_script():
     return FileResponse(ASSETS / "signin_setup.js", media_type="application/javascript")
+
+
+@app.get("/administrators.js", include_in_schema=False)
+def administrators_script():
+    return FileResponse(
+        ASSETS / "administrators.js", media_type="application/javascript"
+    )
 
 
 @app.get("/access_setup.js", include_in_schema=False)
@@ -2569,6 +2577,37 @@ def add_organization(data: NewOrganization, user: ScopedUser):
 def organization_status(data: access.OrganizationStatus, user: ScopedUser):
     with engine.begin() as c:
         return access.set_status(c, user, data)
+
+
+@app.get("/administrators")
+def administrators_directory(user: ScopedUser, everyone: bool = False):
+    """The Administrators page. ``everyone`` (Global administrators): every account."""
+    with engine.connect() as c:
+        return administrators.directory(c, user, everyone)
+
+
+@app.post("/administrators")
+def add_administrator(data: administrators.NewAdministrator, user: ScopedUser):
+    with engine.begin() as c:
+        return administrators.create(c, user, data)
+
+
+@app.get("/administrators/addresses")
+def administrator_addresses(user: ScopedUser):
+    with engine.connect() as c:
+        return administrators.addresses(c, user)
+
+
+@app.post("/administrators/copy")
+def copy_administrator(data: administrators.Copy, user: ScopedUser):
+    with engine.begin() as c:
+        return administrators.copy(c, user, data)
+
+
+@app.post("/administrators/profile")
+def administrator_profile(data: administrators.Profile, user: ScopedUser):
+    with engine.begin() as c:
+        return administrators.profile(c, user, data)
 
 
 @app.post("/administrators/global")

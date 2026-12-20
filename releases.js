@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.8",
+    "date": "2026-12-20",
+    "id": "07ec1aa98549",
+    "features": [
+      "The organization and site switcher stays in place under the STRATUM logo. Each organization and site now has a star:"
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.20.7",
     "date": "2026-12-20",
     "id": "4d96a50a93b3",

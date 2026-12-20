@@ -1023,7 +1023,7 @@ async function sync() {
   if (isOffline()) return showOffline();
   try {
     const [result, logs, grants] = await Promise.all([api('inventory'),page === 'audit' ? api('audit') : null,
-      page === 'members' ? api('members') : null]);
+      page === 'members' ? api(peoplePath()) : null]);
     if (!result || id !== epoch) return;
     if (result.user.role!==currentUser.role || result.user.scope!==currentUser.scope ||
         result.user.tenant!==currentUser.tenant || result.user.name!==currentUser.name) return location.reload();
@@ -1754,6 +1754,11 @@ const scopePicker=(()=>{
   const orgButton=$('choose-org'), siteButton=$('choose-site'), directory=$('scope-directory');
   const tabs=[$('org-tab'),$('site-tab')];
   let sites=true, snapshot='';
+  // Favorites and recents, per browser: organizations, and each organization's sites.
+  const listKey=kind=>'scope.'+kind+'.'+(sites?'site.'+tenant:'org');
+  const listGet=kind=>{ try { return JSON.parse(preference.get(listKey(kind))||'[]') } catch { return [] } };
+  const listSet=(kind,list)=>preference.set(listKey(kind),JSON.stringify(list));
+  function remember(id) { listSet('recent',[id,...listGet('recent').filter(x=>x!==id)].slice(0,5)) }
   function position() {
     if (!dialog.open) return;
     const inHeader=$('scope-bar').closest('header');
@@ -1770,9 +1775,10 @@ const scopePicker=(()=>{
       if (!bySite.has(d.site)) bySite.set(d.site,[]);
       bySite.get(d.site).push(d);
     }
-    const rows=options.map(row=>{
-      const name=row.name || 'All sites', id=sites?row.name:row.id;
-      if (![name,row.location].join(' ').toLowerCase().includes(term)) return '';
+    const favorites=listGet('favorite'), recents=listGet('recent');
+    const line=row=>{
+      const name=row.display_name || row.name || 'All sites', id=sites?row.name:row.id;
+      if (![name,row.name,row.location].join(' ').toLowerCase().includes(term)) return '';
       let sub='',mark=objectIcon('organizations');
       if (sites && currentUser.sites && id!==currentUser.scope) {
         // Other granted sites load when chosen.
@@ -1788,9 +1794,21 @@ const scopePicker=(()=>{
         sub=[id?row.location:activeOrganization()?.name,local.length+' device'+(local.length===1?'':'s'),
           down || issues ? statusText : ''].filter(Boolean).join(' · ');
       }
-      return `<button data-scope-id="${escapeText(id)}" aria-current="${active===id}">
-        ${mark}<span>${escapeText(name)}${sub?`<small>${escapeText(sub)}</small>`:''}</span>${active===id?icon('check'):''}</button>`;
-    }).join('');
+      const starred=favorites.includes(id);
+      return `<div class="scope-row"><button data-scope-id="${escapeText(id)}" aria-current="${active===id}">
+        ${mark}<span>${escapeText(name)}${sub?`<small>${escapeText(sub)}</small>`:''}</span>${active===id?icon('check'):''}</button>${
+        id?`<button class="scope-star" data-star="${escapeText(id)}" aria-pressed="${starred}" title="${starred?'Remove from favorites':'Add to favorites'}" aria-label="${starred?'Remove':'Add'} ${escapeText(name)} ${starred?'from':'to'} favorites">${starred?'★':'☆'}</button>`:''}</div>`;
+    };
+    const idOf=row=>sites?row.name:row.id;
+    let rows;
+    if (term || (!favorites.length && !recents.length)) rows=options.map(line).join('');
+    else {
+      const fav=options.filter(r=>favorites.includes(idOf(r)));
+      const recent=recents.map(id=>options.find(r=>idOf(r)===id)).filter(r=>r && !favorites.includes(idOf(r)));
+      const shown=new Set([...fav,...recent]);
+      const section=(title,list)=>list.length?`<h3 class="scope-section">${title}</h3>`+list.map(line).join(''):'';
+      rows=section('Favorites',fav)+section('Recent',recent)+section(sites?'All sites':'All organizations',options.filter(r=>!shown.has(r)));
+    }
     const html=rows || '<p role="status">No matching '+(sites?'sites':'organizations')+'.</p>';
     if (snapshot!==html) {
       snapshot=html;
@@ -1850,18 +1868,29 @@ const scopePicker=(()=>{
   directory.onclick=()=>{dialog.close();navigate(sites?'locations':'organizations')};
   query.oninput=draw;
   query.onkeydown=e=>{
-    if (e.key==='Enter') {e.preventDefault();results.querySelector('button')?.click()}
-    if (e.key==='ArrowDown') {e.preventDefault();results.querySelector('button')?.focus()}
+    if (e.key==='Enter') {e.preventDefault();results.querySelector('[data-scope-id]')?.click()}
+    if (e.key==='ArrowDown') {e.preventDefault();results.querySelector('[data-scope-id]')?.focus()}
   };
   results.onkeydown=e=>{
     if (e.key==='ArrowDown' || e.key==='ArrowUp') {
       e.preventDefault();
-      (e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling||query)?.focus();
+      const rows=[...results.querySelectorAll('[data-scope-id]')], at=rows.indexOf(e.target.closest('.scope-row')?.firstElementChild);
+      (e.key==='ArrowDown'?rows[at+1]:rows[at-1]||query)?.focus();
     }
   };
   results.onclick=e=>{
+    const star=e.target.closest('[data-star]')?.dataset.star;
+    if (star!=null) {
+      const list=listGet('favorite');
+      listSet('favorite',list.includes(star)?list.filter(x=>x!==star):[...list,star]);
+      snapshot='';
+      draw();
+      results.querySelector(`[data-star="${CSS.escape(star)}"]`)?.focus();
+      return;
+    }
     const id=e.target.closest('[data-scope-id]')?.dataset.scopeId;
     if (id==null) return;
+    if (id) remember(id);
     if (!sites && id===tenant) {tab(true);query.focus();return}
     dialog.close();
     closeMenu();
@@ -2553,7 +2582,7 @@ function addOrgAdmin(row) {
       const {administrator} = withAdministrator(data);
       await api('organizations/administrators',{organization:row.id,...administrator});
       orgSummary = null;
-      if (row.id===tenant) members = await api('members') || members;
+      if (row.id===tenant) members = await api(peoplePath()) || members;
     },'Add administrator');
 }
 // Delete an organization. Like deleting a device, the button unlocks after a
@@ -2634,6 +2663,9 @@ function reaches(m, site) {
   const tags = String(locations.find(s=>s.name===site)?.tags || '').split(/\s+/);
   return m.sites.some(g=>g.site===site) || m.tags.some(g=>tags.includes(g.tag));
 }
+// The Administrators page reads /administrators (members plus sign-in facts,
+// administrators.py); the offline demo only has /members.
+const peoplePath = () => location.protocol==='file:' ? 'members' : 'administrators';
 function drawPeople() {
   const org = activeOrganization();
   const rules = delegated();
@@ -2643,21 +2675,26 @@ function drawPeople() {
   const counts = Object.fromEntries(Object.keys(accessLevels).map(k=>[k,members.filter(m=>m.access===k).length]));
   $('create').hidden = false;
   $('create').innerHTML = icon('plus')+(rules.site ? 'Give access to this site' : 'Add administrator');
-  $('create').onclick = () => editMember();
+  $('create').onclick = () => rules.site || typeof addAdministrator!=='function' ? editMember() : addAdministrator();
   const intro = rules.site
     ? `You manage read-only and monitor-only access to ${escapeText(rules.site)}. Organization administrators manage everything else.`
     : `People with access to ${escapeText(org.name)}. Accounts in other organizations are never listed here.`+
       (platformAdmin ? ' Platform administrators have access to every organization and are not listed.' : '');
   const levels = Object.entries(accessLevels).filter(([k])=>!rules.site || k==='none');
-  const table_ = rows.length ? table(['Person','Organization access','Sites',''],rows.map(m=>{
+  const rich = typeof personSignIn==='function';
+  const table_ = rows.length ? table(['Person','Organization access','Sites',...(rich ? ['Sign-in','Last sign-in'] : []),''],rows.map(m=>{
     const self = m.username===currentUser.name;
     return [
-      `<span class="person">${icon('user')}<b>${escapeText(m.username)}</b>${self?'<small>You</small>':''}</span>`,
+      `<span class="person">${icon('user')}<b>${escapeText(m.display_name || m.username)}</b>${self?'<small>You</small>':''}${
+        m.display_name || m.email ? `<small class="muted">${escapeText([m.display_name ? m.username : '', m.email].filter(Boolean).join(' · '))}</small>` : ''}${
+        m.disabled ? '<span class="badge error">Disabled</span>' : ''}</span>`,
       `<span class="access-level lvl-${m.access}">${{full:'Full',read:'Read-only',none:'None'}[m.access]}</span>`,
       `<span class="grants">${grantText(m)}</span>`,
-      canChange(m) ? `<span class="row-actions"><button data-person="${escapeText(m.username)}" data-do="edit">Change</button>`+
-        `<button data-person="${escapeText(m.username)}" data-do="revoke">Remove</button></span>`
-        : `<small class="muted">${self ? 'Ask another administrator' : 'Managed by organization admins'}</small>`
+      ...(rich ? [personSignIn(m), personLastSeen(m)] : []),
+      `<span class="row-actions">${rich ? `<button data-person="${escapeText(m.username)}" data-do="details">Details</button>` : ''}${
+        canChange(m) ? `<button data-person="${escapeText(m.username)}" data-do="edit">Change</button>`+
+        `<button data-person="${escapeText(m.username)}" data-do="revoke">Remove</button>`
+        : `<small class="muted">${self ? 'Ask another administrator' : 'Managed by organization admins'}</small>`}</span>`
     ];
   })) : empty('user',members.length ? 'No one matches' : 'No one has access yet',
     members.length ? 'Try another name or site.' : rules.site ? 'Give a colleague read-only access to this site.' : 'Add organization administrators, or people with access to some sites.');
@@ -2670,17 +2707,19 @@ function drawPeople() {
       <div class="panel-title"><div class="records-label"><h2>Administrators</h2><span>${formatCount(rows.length)} of ${formatCount(members.length)}</span></div>
         <div class="field filter">${icon('search')}<input id="people-search" type="search" aria-label="Search people" placeholder="Search people" autocomplete="off"></div>${sites}</div>
       <div id="people-list">${table_}</div>
-    </section>`;
+    </section><aside id="person-panel" class="person-panel" hidden></aside>`;
   const focused = document.activeElement?.id;
   $('directory').innerHTML = html;
   $('people-search').value = peopleQuery;
   if (focused==='people-search') { $('people-search').focus(); $('people-search').setSelectionRange(peopleQuery.length,peopleQuery.length) }
+  if (typeof drawPersonPanel==='function') drawPersonPanel();
   $('people-search').oninput = e => { peopleQuery = e.target.value; drawPeople() };
   if ($('people-site')) $('people-site').onchange = e => { peopleSite = e.target.value; drawPeople() };
   $('directory').onclick = e => {
     const button = e.target.closest('button[data-person]');
     if (!button) return;
     const row = members.find(m=>m.username===button.dataset.person);
+    if (button.dataset.do==='details') return openPerson(row.username);
     if (button.dataset.do==='edit') editMember(row);
     else editor('Remove access','Remove '+row.username+' from '+org.name+'? They lose access at once. Their account and access to other organizations stay.',
       '',()=>api('members/revoke?username='+encodeURIComponent(row.username),{}),'Remove access');

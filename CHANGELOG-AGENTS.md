@@ -5,6 +5,55 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 075 (071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Multi-tenant administration, phase 6: switcher favorites and recents
+
+- Branch `claude/cloudflare-access-sso` · base `462cec1` · same commit as phase 5. Local; merged into `claude/project-thread-1x687q` for the dev server.
+- Feature — The organization and site switcher stays in place under the STRATUM logo. Each organization and site now has a star:
+  - Starred organizations and sites are listed under Favorites at the top.
+  - The last five you chose appear under Recent.
+  - The rest follow under All organizations or All sites.
+  - Searching matches the display name too and lists everything that fits.
+- How — `scopePicker` in app.js keeps favorites and recents per browser in localStorage: `stratum.scope.favorite.org`, `stratum.scope.recent.org`, and `stratum.scope.favorite.site.<org>`. Each result is a row holding the choose button and a star button. Arrow keys move between the choose buttons.
+- API and data — none. Migrations — none.
+- Checks:
+  - In the browser on a local server: starring moves Contoso under Favorites, and choosing an organization lists it under Recent.
+  - `node --check`.
+  - The Playwright browser suite (`tests/browser.cjs`) was not run: Playwright is not installed on this machine.
+- Next — Phase 7: the new organization onboarding wizard with saved drafts.
+
+## 2026-12-20 · Claude · Multi-tenant administration, phase 5: Administrators page and Add administrator wizard
+
+- Branch `claude/cloudflare-access-sso` · base `462cec1` · tip is the commit adding this entry (one commit with phase 6). Local; merged into `claude/project-thread-1x687q` for the dev server.
+- Feature — The Administrators table shows each person's name, email, how they sign in, which Cloudflare Access address they use (bound, invited or waiting for approval), and when they last signed in.
+- Feature — Details opens a side panel with every action on one person:
+  - change access and assign sites;
+  - copy their permissions to another account;
+  - edit name and email;
+  - invite to a sign-in address;
+  - sign out everywhere;
+  - disable or enable the account, and make or remove Global administrator (Global administrators only);
+  - remove access.
+- Feature — Add administrator is a five-step wizard: person, role (Global administrator, organization administrator, organization read-only, site access), sites, sign-in and review.
+  - A new account invited through Cloudflare Access gets no Stratum password.
+  - New password accounts are offered only while Cloudflare Access sign-in is off.
+- How — New `administrators.py` (directory with sign-in facts, `create`, `copy`, `profile`, `addresses`) and `administrators.js` (table columns, side panel, wizard).
+  - `tenancy.assign(..., new_account=)` creates a password-less account (`sso.UNUSABLE_DIGEST`, `sso_provider='cloudflare-access'`) in the same transaction as the access grant and the invitation.
+- API and data:
+  - `GET /administrators[?everyone=true]`; `everyone` is Global only and lists all accounts with their organizations.
+  - `POST /administrators` {username, display_name, email, access, sites, tags, global_admin, sign_in: access|password|existing, app, password}.
+  - `GET /administrators/addresses`.
+  - `POST /administrators/copy` {source, target}.
+  - `POST /administrators/profile` {username, display_name, email}.
+- Migrations — none.
+- Checks:
+  - pytest test_administration (8, including the new directory and wizard test), test_app, test_tenant_isolation, test_cloudflare_access, test_sso and test_hardening on SQLite; test_administration on PostgreSQL.
+  - ruff.
+  - In the browser on a local server: the table, the side panel, all five wizard steps and Settings › Authentication › Cloudflare Access.
+- Next — Phase 6 (same commit).
+- Watch:
+  - An organization administrator edits the profile only of people whose access is entirely inside their organization.
+  - The email is a contact detail and never links a sign-in.
+
 ## 2026-12-20 · Claude · Build fix: access_setup.js in the build context
 
 - Branch `claude/project-thread-1x687q` · base `f15ac46`. Local and on the dev server only.

@@ -469,12 +469,15 @@ def save_organization(c, user, data, edit=False):
     run(c, "UPDATE organizations SET name=name WHERE id='default'")
     check_networks(c, data, tenant, user)
     profile = {k: getattr(data, k, None) for k in PROFILE}
-    if profile["customer_id"] and run(
-        c,
-        "SELECT 1 FROM organizations WHERE customer_id=:k AND id<>:t",
-        k=profile["customer_id"],
-        t=tenant,
-    ).first():
+    if (
+        profile["customer_id"]
+        and run(
+            c,
+            "SELECT 1 FROM organizations WHERE customer_id=:k AND id<>:t",
+            k=profile["customer_id"],
+            t=tenant,
+        ).first()
+    ):
         raise HTTPException(409, "That customer identifier is already in use")
     if edit:
         if not run(
@@ -556,17 +559,20 @@ def set_status(c, user, data):
     Suspended and archived organizations are closed to their own people at their
     next request; monitoring and connectors keep running so nothing is lost."""
     require_admin(user, platform=True)
-    row = run(
-        c, "SELECT name,status FROM organizations WHERE id=:t", t=data.id
-    ).first()
+    row = run(c, "SELECT name,status FROM organizations WHERE id=:t", t=data.id).first()
     if row is None:
         raise HTTPException(404, "Unknown organization")
     if data.id == "default" and data.status != "active":
-        raise HTTPException(409, "The first organization holds the server's own settings and stays active.")
+        raise HTTPException(
+            409,
+            "The first organization holds the server's own settings and stays active.",
+        )
     if data.status in ("suspended", "archived") and data.confirm != row.name:
         raise HTTPException(422, "Type the organization's name to confirm.")
     if data.status == "draft" and row.status != "draft":
-        raise HTTPException(409, "An organization that was active cannot become a draft again.")
+        raise HTTPException(
+            409, "An organization that was active cannot become a draft again."
+        )
     run(c, "UPDATE organizations SET status=:s WHERE id=:t", s=data.status, t=data.id)
     log(
         c,
@@ -607,7 +613,9 @@ def set_global(c, user, data):
     if data.username == user["name"]:
         raise HTTPException(403, "You cannot change your own Global administrator role")
     if not data.enabled and not active_globals(c, data.username):
-        raise HTTPException(409, "Stratum needs at least one active Global administrator")
+        raise HTTPException(
+            409, "Stratum needs at least one active Global administrator"
+        )
     role = "admin" if data.enabled else "viewer"
     run(
         c,
@@ -644,7 +652,9 @@ def set_disabled(c, user, data):
     if data.username == user["name"]:
         raise HTTPException(403, "You cannot disable your own account")
     if data.disabled and row.role == "admin" and not active_globals(c, data.username):
-        raise HTTPException(409, "Stratum needs at least one active Global administrator")
+        raise HTTPException(
+            409, "Stratum needs at least one active Global administrator"
+        )
     run(
         c,
         "UPDATE users SET disabled=:d WHERE name=:n",
@@ -658,8 +668,10 @@ def set_disabled(c, user, data):
         user["name"],
         "disable account" if data.disabled else "enable account",
         data.username,
-        detail={"before": "disabled" if row.disabled else "active",
-                "after": "disabled" if data.disabled else "active"},
+        detail={
+            "before": "disabled" if row.disabled else "active",
+            "after": "disabled" if data.disabled else "active",
+        },
     )
     return True
 
@@ -996,7 +1008,10 @@ def _managed(c, user, rules, username):
     return current
 
 
-def assign(c, user, data):
+def assign(c, user, data, new_account=None):
+    """Grant access in the active organization. ``new_account`` (a dict of
+    users columns) creates an account without a Stratum password, one that
+    signs in through Cloudflare Access (administrators.py)."""
     rules = delegation(user)
     access, sites, tags = data.grants()
     if rules["site"] and (
@@ -1019,7 +1034,18 @@ def assign(c, user, data):
     role = run(c, "SELECT role FROM users WHERE name=:n", n=data.username).scalar()
     if role == "admin":
         raise HTTPException(409, "Platform administrators already have full access")
-    if role is None:
+    if role is None and new_account:
+        run(
+            c,
+            """INSERT INTO users(name,digest,role,sso_provider,email,display_name)
+            VALUES(:n,:d,'viewer',:p,:e,:dn)""",
+            n=data.username,
+            d=new_account["digest"],
+            p=new_account["sso_provider"],
+            e=new_account.get("email", ""),
+            dn=new_account.get("display_name") or "",
+        )
+    elif role is None:
         if not data.password:
             raise HTTPException(
                 422, "A new account requires a password of at least 14 characters"
@@ -1076,7 +1102,10 @@ def assign(c, user, data):
         data.username,
         user["tenant"],
         rules["site"],
-        detail={"before": before, "after": access_snapshot(c, user["tenant"], data.username)},
+        detail={
+            "before": before,
+            "after": access_snapshot(c, user["tenant"], data.username),
+        },
     )
     return True
 
