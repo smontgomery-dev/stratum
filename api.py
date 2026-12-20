@@ -143,6 +143,39 @@ app = FastAPI(
 )
 ASSETS = Path(__file__).resolve().parent
 SAFE_METHODS = ("GET", "HEAD")
+# A cluster that takes site connectors through Cloudflare runs two listeners
+# per instance (cluster_node.py): the console (dashboard hostname) and the
+# connector port (connector hostname). Each answers only its own routes.
+CONNECTOR_ROUTES = ("/stratum/connector/", "/stratum/site/")
+
+
+class ListenerGuard:
+    """Keep dashboard routes off the connector port and connector routes off the
+    dashboard port. STRATUM_LISTENER unset (a single host) serves everything."""
+
+    def __init__(self, app):
+        self.app = app
+        self.listener = os.getenv("STRATUM_LISTENER", "")
+
+    async def __call__(self, scope, receive, send):
+        if self.listener and scope["type"] in ("http", "websocket"):
+            path = scope.get("path", "")
+            connector = path.startswith(CONNECTOR_ROUTES)
+            allowed = (
+                connector or path == "/health"
+                if self.listener == "connector"
+                else not connector
+            )
+            if not allowed:
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await Response(status_code=404)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(ListenerGuard)
 SAML_ACS = re.compile(r"^/auth/saml/[a-z0-9][a-z0-9-]{1,31}/acs$")
 PAUSE_EXEMPT = ("/login", "/logout", "/auth/", "/stratum/", "/settings/database")
 PAUSED = {
@@ -1783,8 +1816,9 @@ class TunnelLink:
         await self.ws.close(code, reason)
 
 
-# Connector console streams that arrive through the tunnel are relayed in this process.
-console_relay.LOCAL = True
+# Connector console streams that arrive through the tunnel are relayed in this
+# process. A separate connector listener (cluster) hands them to the console's.
+console_relay.LOCAL = os.getenv("STRATUM_LISTENER") != "connector"
 
 
 @app.websocket("/stratum/console-relay/{rid}")
@@ -3413,6 +3447,42 @@ def cluster_status(user: ScopedUser):
     import cluster
 
     return cluster.status(user)
+
+
+class ClusterRemoval(BaseModel):
+    node: str = Field(min_length=1, max_length=32, pattern=r"^[a-z0-9-]+$")
+
+
+@app.post("/system/cluster/code")
+def cluster_code(user: ScopedUser):
+    """A one-time code that lets one more instance join (cluster_link.py)."""
+    import cluster_link
+
+    updates.require_platform(user)
+    try:
+        with engine.begin() as c:
+            code = cluster_link.create_code(c, user["name"])
+            audit(c, user, "cluster join code created", "cluster")
+    except cluster_link.JoinError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    events.emit("cluster.code.created", actor=user["name"])
+    return code
+
+
+@app.post("/system/cluster/remove")
+def cluster_remove(request: ClusterRemoval, user: ScopedUser):
+    """Forget a stopped instance. A running one is refused (stop it first)."""
+    import cluster_link
+
+    updates.require_platform(user)
+    try:
+        with engine.begin() as c:
+            cluster_link.remove(c, request.node, user["name"])
+            audit(c, user, "cluster instance removed", request.node)
+    except cluster_link.JoinError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    events.emit("cluster.member.removed", node=request.node, actor=user["name"])
+    return {"removed": request.node}
 
 
 @app.get("/system/posture")

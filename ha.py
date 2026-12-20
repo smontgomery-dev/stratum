@@ -289,6 +289,7 @@ class Supervisor:
         env = dict(
             os.environ,
             STRATUM_HA_TOKEN=token,
+            STRATUM_API_URL="http://127.0.0.1:8000",
             STRATUM_CHANGEGUARD="0",
             STRATUM_REMOTE_CHANGEGUARD="0",
             CONNECTOR_TLS="/nonexistent",

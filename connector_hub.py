@@ -458,18 +458,21 @@ class Closed(Exception):
 async def console_stream(ws, certificate: bytes, hello: str):
     _, rid, token = hello.split(":", 2)
     fingerprint = hashlib.sha256(certificate).hexdigest()
+    # Through the tunnel the stream arrives in an API process. In a cluster the
+    # browser's terminal may wait in another instance's API: forward it there.
+    local = console_relay.LOCAL and not await asyncio.to_thread(
+        console_relay.elsewhere, rid
+    )
 
     def check():
         with db.engine.begin() as c:
             remote = console_relay.connector(c, fingerprint)
             # The API consumes the token when the hub forwards the stream.
-            console_relay.verify(
-                c, rid, token, remote["id"], consume=console_relay.LOCAL
-            )
+            console_relay.verify(c, rid, token, remote["id"], consume=local)
 
     await asyncio.to_thread(check)
     await ws.send("console")
-    if console_relay.LOCAL:
+    if local:
         await console_relay.arrive(rid, ws)
     else:
         await console_relay.forward(rid, token, ws)

@@ -211,6 +211,14 @@ CATALOG: dict[str, Event] = {
     "cluster.standby.recovered": Event(1903, "cluster", I, "Standby node ready again"),
     "cluster.degraded": Event(1904, "cluster", E, "Service degraded"),
     "cluster.recovered": Event(1905, "cluster", I, "Service recovered"),
+    "cluster.member.joined": Event(1906, "cluster", I, "Instance joined the cluster"),
+    "cluster.member.removed": Event(1907, "cluster", W, "Instance left the cluster"),
+    "cluster.peer.lost": Event(1908, "cluster", W, "Heartbeat from an instance lost"),
+    "cluster.peer.recovered": Event(
+        1909, "cluster", I, "Heartbeat from an instance restored"
+    ),
+    "cluster.join.refused": Event(1910, "cluster", W, "Cluster join refused"),
+    "cluster.code.created": Event(1911, "cluster", I, "Cluster join code created"),
     # External database, failover and the onboard fallback (dbfailover.py)
     "database.failover": Event(2000, "database", W, "Database moved to another server"),
     "database.unavailable": Event(2001, "database", E, "External database unreachable"),

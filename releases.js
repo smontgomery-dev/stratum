@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.17",
+    "date": "2026-12-20",
+    "id": "ec45e6f0726f",
+    "features": [
+      "High availability cluster: run 3 to 5 Stratum instances in tandem behind a load balancer, all on one external PostgreSQL database, so every instance shows the same data at the same moment.",
+      "The installer asks whether this host is a standalone installation, the first instance of a cluster, or an instance that joins one with a one-time join code from Settings › Cluster.",
+      "Dashboard and site connectors listen on separate ports with their own health checks (`/ready/console`, `/ready/connectors` on 8090), for two Cloudflare hostnames and FortiGate health monitors.",
+      "`./stratumctl upgrade` on a cluster instance waits its turn, so instances update one at a time."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.20.16",
     "date": "2026-12-20",
     "id": "c1d0dc965755",

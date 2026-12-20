@@ -145,6 +145,12 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1903 | `cluster.standby.recovered` | cluster | info | Standby node ready again |
 | 1904 | `cluster.degraded` | cluster | error | Service degraded |
 | 1905 | `cluster.recovered` | cluster | info | Service recovered |
+| 1906 | `cluster.member.joined` | cluster | info | Instance joined the cluster |
+| 1907 | `cluster.member.removed` | cluster | warning | Instance left the cluster |
+| 1908 | `cluster.peer.lost` | cluster | warning | Heartbeat from an instance lost |
+| 1909 | `cluster.peer.recovered` | cluster | info | Heartbeat from an instance restored |
+| 1910 | `cluster.join.refused` | cluster | warning | Cluster join refused |
+| 1911 | `cluster.code.created` | cluster | info | Cluster join code created |
 | 2000 | `database.failover` | database | warning | Database moved to another server |
 | 2001 | `database.unavailable` | database | error | External database unreachable |
 | 2002 | `database.recovered` | database | info | External database reachable again |
