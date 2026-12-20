@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.16 · 2026-12-20 · `c1d0dc965755`
+
+### Features and improvements
+
+- All data on an external PostgreSQL (Patroni cluster behind a FortiGate virtual server whose health check asks Patroni's `/primary`). Stratum connects with TLS, keepalives and `target_session_attrs=read-write`, drops broken connections after a failover and answers 503 with Retry-After for the few seconds it takes.
+- Settings › Database: status (serving node, replication, failovers, onboard copy age), Connect the external database with Test, and Prepare and switch: schema by migrations, live copy, a few seconds' pause to copy the last changes and verify row counts, switch. Every cluster node follows within seconds.
+- Onboard fallback: settings mirrored to `state/fallback.db` every 5 minutes; after 45 s without the database Stratum runs on it (monitoring on, changes paused, banner), and after 30 s of recovery switches back and replays the outage history exactly once.
+- `install-database.sh` on the Patroni leader: role and database (SCRAM, pg_monitor), TLS, sync replication, pg_hba and `/primary` checks, prints the pg_hba lines, FortiGate ldb-monitor and VIP commands and the settings for Stratum.
+
 ## 2026.12.20.15 · 2026-12-20 · `492febb70176`
 
 ### Features and improvements

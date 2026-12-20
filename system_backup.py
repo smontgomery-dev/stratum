@@ -66,7 +66,9 @@ def service(backups=None):
     settings = updater.Settings(
         state=Path(os.getenv("STATE", "/state")),
         repo=Path(os.getenv("STRATUM_REPO", "/repo")),
-        database=database_url(),
+        database=updater.database_in_use(
+            Path(os.getenv("STATE", "/state")), database_url()
+        ),
         project="stratum",
         backups=Path(backups or os.getenv("STRATUM_BACKUP_DIR", "/backups")),
     )

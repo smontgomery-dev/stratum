@@ -30,7 +30,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr, model_validator
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 import administrators
 import ai_review
@@ -48,6 +48,7 @@ import connector_address
 import connector_updates
 import connectors
 import console_relay
+import dbfailover
 import device_pages
 import discovery_scans
 import drivers
@@ -85,7 +86,7 @@ import vpc
 import vpn_tunnels
 import wireless
 import workflows
-from db import digest, engine, init, now, run, vault
+from db import digest, engine, failover_error, init, now, run, vault
 from tenancy import (
     Member,
     NewOrganization,
@@ -143,6 +144,13 @@ app = FastAPI(
 ASSETS = Path(__file__).resolve().parent
 SAFE_METHODS = ("GET", "HEAD")
 SAML_ACS = re.compile(r"^/auth/saml/[a-z0-9][a-z0-9-]{1,31}/acs$")
+PAUSE_EXEMPT = ("/login", "/logout", "/auth/", "/stratum/", "/settings/database")
+PAUSED = {
+    "fallback": "The main database is unreachable. Stratum is running on its onboard "
+    "copy: monitoring continues, and changes are paused until the database is back.",
+    "staging": "Stratum is moving to the external database. Changes are paused for "
+    "a moment.",
+}
 
 
 @app.middleware("http")
@@ -159,6 +167,22 @@ async def protect(request: Request, call_next):
         and (request.headers.get("x-stratum") != "1" or security.cross_site(request))
     ):
         return Response(status_code=403)
+    # On the onboard fallback, or during the last step of a move to the external
+    # database, changes wait: they would be lost when the external database
+    # comes back. Signing in, site connectors and the database page still work.
+    if (
+        request.method not in SAFE_METHODS
+        and not request.url.path.startswith(PAUSE_EXEMPT)
+        and await asyncio.to_thread(dbfailover.paused)
+    ):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": PAUSED[dbfailover.mode()],
+                "database": dbfailover.mode(),
+            },
+            headers={**security.headers(request), "Retry-After": "15"},
+        )
     # Sign-in through Cloudflare Access (cf_access.py): once switched on, an
     # Access address (and in enforced mode every address) answers only requests
     # that carry a valid token for that address's application. Site connectors
@@ -693,6 +717,27 @@ class Device(Credentials):
         return self
 
 
+@app.exception_handler(OperationalError)
+async def database_unreachable(request, exc):
+    # The database is failing over or briefly unreachable. The pool was reset
+    # (db.watch_failover); the next request connects through the virtual IP again.
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "The database is not answering right now, usually during a "
+            "failover. Try again in a few seconds."
+        },
+        headers={"Retry-After": "5"},
+    )
+
+
+@app.exception_handler(DBAPIError)
+async def database_error(request, exc):
+    if getattr(exc, "connection_invalidated", False) or failover_error(exc):
+        return await database_unreachable(request, exc)
+    raise exc
+
+
 @app.exception_handler(IntegrityError)
 async def conflict(request, exc):
     return JSONResponse(
@@ -1220,6 +1265,7 @@ def inventory(request: Request, user: ScopedUser):
             for s in sites
         ],
         "networks": org_nets if user["role"] == "admin" and not user["scope"] else "",
+        "database_mode": dbfailover.mode(),
         "enrollment_enabled": bool(
             drivers.server_networks()
             and (
@@ -3885,6 +3931,27 @@ def application_events(
         return events.query(
             c, user, level=level, category=category, search=q, since_ms=since
         )
+
+
+@app.get("/settings/database")
+def database_settings(user: ScopedUser):
+    access.require_admin(user, platform=True)
+    return dbfailover.public()
+
+
+@app.post("/settings/database/test")
+def test_database(data: dbfailover.Connection, user: ScopedUser):
+    return dbfailover.test(user, data)
+
+
+@app.post("/settings/database/connect")
+def connect_database(data: dbfailover.Connection, user: ScopedUser):
+    return dbfailover.connect(user, data)
+
+
+@app.post("/settings/database/mirror")
+def mirror_database(user: ScopedUser):
+    return dbfailover.mirror_now(user)
 
 
 @app.get("/settings/logging")

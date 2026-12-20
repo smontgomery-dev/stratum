@@ -58,6 +58,7 @@ Every event type has a permanent numeric **event ID** (like Windows event IDs) a
 | 1700–1799 | Syslog and SNMP trap intake |
 | 1800–1899 | Delivery of Stratum's own logs |
 | 1900–1999 | Cluster health: failover, replication and degraded service |
+| 2000–2099 | External database, failover and the onboard fallback ([database.md](database.md)) |
 | 9000 | Uncatalogued log lines |
 
 Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` calls use `app.log`. Rows marked "not stored" go to the container output only.
@@ -84,6 +85,9 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1207 | `auth.sessions.revoked` | auth | info | Sessions revoked |
 | 1208 | `auth.sso.failed` | auth | warning | Single sign-on refused |
 | 1209 | `auth.token.rejected` | security | warning | API token refused |
+| 1210 | `auth.permission.denied` | security | warning | Permission denied |
+| 1211 | `auth.access.failed` | security | warning | Cloudflare Access token refused |
+| 1212 | `auth.access.denied` | auth | warning | Cloudflare Access identity has no Stratum access |
 | 1300 | `audit.change` | audit | info | Configuration change in Stratum |
 | 1400 | `poll.failed` | poll | warning | Device poll failed |
 | 1401 | `poll.recovered` | poll | info | Device poll recovered |
@@ -141,6 +145,17 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1903 | `cluster.standby.recovered` | cluster | info | Standby node ready again |
 | 1904 | `cluster.degraded` | cluster | error | Service degraded |
 | 1905 | `cluster.recovered` | cluster | info | Service recovered |
+| 2000 | `database.failover` | database | warning | Database moved to another server |
+| 2001 | `database.unavailable` | database | error | External database unreachable |
+| 2002 | `database.recovered` | database | info | External database reachable again |
+| 2003 | `database.fallback` | database | error | Running on the onboard fallback database |
+| 2004 | `database.restored` | database | info | Back on the external database, outage history copied |
+| 2005 | `database.read_only` | database | error | Database server is a read-only standby |
+| 2006 | `database.staging` | database | info | Preparing the external database |
+| 2007 | `database.connected` | database | info | Switched to the external database |
+| 2008 | `database.staging.failed` | database | error | Preparing the external database failed |
+| 2009 | `database.test` | database | info | Database connection test |
+| 2010 | `database.mirror.failed` | database | warning | Onboard fallback copy failed |
 | 9000 | `app.log` | system | info | Application message |
 
 Sign-in and account events are produced from the audit trail, so every audited action also appears as `auth.*` or `audit.change` with the actor, site and subject. To add an event type, add it to `events.CATALOG` and call `events.emit("name", key=value)`; the catalog test checks names and categories.

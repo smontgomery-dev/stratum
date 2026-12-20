@@ -175,6 +175,22 @@ def http_get(url, timeout=5):
         return None, b""
 
 
+def database_in_use(state: Path, url: str) -> str:
+    """The database Stratum keeps its data in: the external one chosen in
+    Settings > Database (state/database.json, encrypted with the installation
+    key) when there is one, else DATABASE_URL. Backups and restores follow it."""
+    try:
+        chosen = json.loads((state / "database.json").read_text())["url"]
+        key = (
+            os.getenv("STRATUM_KEY", "").strip() or (state / "key").read_text().strip()
+        )
+        from cryptography.fernet import Fernet
+
+        return Fernet(key.encode()).decrypt(chosen.encode()).decode()
+    except Exception:  # noqa: BLE001 - no choice made, or no key: DATABASE_URL
+        return url
+
+
 @dataclass
 class Settings:
     state: Path = field(default_factory=lambda: Path(os.getenv("STATE", "/state")))
@@ -189,7 +205,10 @@ class Settings:
         default_factory=lambda: os.getenv("API_URL", "http://api:8000").rstrip("/")
     )
     database: str = field(
-        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:////state/stratum.db")
+        default_factory=lambda: database_in_use(
+            Path(os.getenv("STATE", "/state")),
+            os.getenv("DATABASE_URL", "sqlite:////state/stratum.db"),
+        )
     )
     project: str = field(
         default_factory=lambda: os.getenv("STRATUM_COMPOSE_PROJECT", "")

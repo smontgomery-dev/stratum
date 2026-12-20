@@ -1040,6 +1040,9 @@ async function sync() {
     if (logs) events = logs;
     enrollmentEnabled = result.enrollment_enabled;
     clearConnectionWarning();
+    // The worker serves from the onboard copy while the external database is down (dbfailover.py).
+    if (result.database_mode==='fallback') message('warning','The main database is unreachable. Stratum is running on its onboard copy: monitoring continues and changes are paused until the database is back.');
+    else if (result.database_mode==='staging') message('warning','Stratum is switching to the external database. Changes are paused for a moment.');
     setDevices(result.devices);
     window.reloadVpc?.(); window.refreshChanges?.();
     render();

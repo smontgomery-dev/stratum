@@ -6,6 +6,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [install.md](install.md) — one-command install of the main instance and remote sites.
 - [fleet.md](fleet.md) — Docker fleet deployment, sizing, retention and sustained load.
 - [ha.md](ha.md) — two-host failover, cluster health and remaining single points of failure.
+- [database.md](database.md) — external PostgreSQL on a Patroni cluster behind a FortiGate virtual server, `install-database.sh`, moving onto it and the onboard fallback.
 - [updates.md](updates.md) — in-app updates and rollback from Settings.
 - [cloudflare-tunnel.md](cloudflare-tunnel.md) — publishing through Cloudflare Tunnel.
 - [security.md](security.md) — security model, internet exposure review and the December 2026 audits.

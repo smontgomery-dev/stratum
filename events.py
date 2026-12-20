@@ -211,6 +211,32 @@ CATALOG: dict[str, Event] = {
     "cluster.standby.recovered": Event(1903, "cluster", I, "Standby node ready again"),
     "cluster.degraded": Event(1904, "cluster", E, "Service degraded"),
     "cluster.recovered": Event(1905, "cluster", I, "Service recovered"),
+    # External database, failover and the onboard fallback (dbfailover.py)
+    "database.failover": Event(2000, "database", W, "Database moved to another server"),
+    "database.unavailable": Event(2001, "database", E, "External database unreachable"),
+    "database.recovered": Event(
+        2002, "database", I, "External database reachable again"
+    ),
+    "database.fallback": Event(
+        2003, "database", E, "Running on the onboard fallback database"
+    ),
+    "database.restored": Event(
+        2004, "database", I, "Back on the external database, outage history copied"
+    ),
+    "database.read_only": Event(
+        2005, "database", E, "Database server is a read-only standby"
+    ),
+    "database.staging": Event(2006, "database", I, "Preparing the external database"),
+    "database.connected": Event(
+        2007, "database", I, "Switched to the external database"
+    ),
+    "database.staging.failed": Event(
+        2008, "database", E, "Preparing the external database failed"
+    ),
+    "database.test": Event(2009, "database", I, "Database connection test"),
+    "database.mirror.failed": Event(
+        2010, "database", W, "Onboard fallback copy failed"
+    ),
     # Records from plain logging calls
     "app.log": Event(9000, "system", I, "Application message"),
 }

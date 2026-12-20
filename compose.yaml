@@ -7,6 +7,15 @@ x-common: &common
   LOCAL_HTTP: ${LOCAL_HTTP:-1}
   STRATUM_KEY: ${STRATUM_KEY:-}
   DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
+  # External database (docs/database.md). When it stays unreachable for
+  # STRATUM_FALLBACK_AFTER seconds, Stratum keeps running on an onboard copy
+  # (STRATUM_FALLBACK_URL, by default /state/fallback.db). auto: on for one
+  # server, off in a cluster; set on for exactly one node of a cluster.
+  STRATUM_FALLBACK: ${STRATUM_FALLBACK:-auto}
+  STRATUM_FALLBACK_URL: ${STRATUM_FALLBACK_URL:-}
+  STRATUM_FALLBACK_AFTER: ${STRATUM_FALLBACK_AFTER:-45}
+  # 1 allows an unencrypted connection to the external database (lab only).
+  STRATUM_DATABASE_PLAINTEXT: ${STRATUM_DATABASE_PLAINTEXT:-0}
   # Address remote sites dial on TCP 443. The hub issues its own certificates for it.
   CONNECTOR_HOST: ${CONNECTOR_HOST:-}
   # Other names or addresses of the same hub, comma-separated (for example the LAN IP).
@@ -169,6 +178,8 @@ services:
     logging: *logging
     environment:
       DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
+      # Opens the external database chosen in Settings > Database, for backups.
+      STRATUM_KEY: ${STRATUM_KEY:-}
       STATE: /state
       STRATUM_REPO: ${STRATUM_DIR:-${PWD}}
       STRATUM_UPDATE_BRANCH: ${STRATUM_UPDATE_BRANCH:-main}

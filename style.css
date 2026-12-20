@@ -2108,8 +2108,10 @@ button.talker-where span {max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .log-results li {display:flex;gap:8px;color:var(--muted)}
 .log-results li.online b {color:var(--green)}
 .log-results li.error b {color:var(--red)}
-#log-settings textarea {width:100%;font:12px/1.4 Consolas,monospace}
-#log-settings .settings-form p {grid-column:1/-1;margin:0;color:var(--muted);font-size:12.5px}
+.log-results li.partial b {color:var(--yellow)}
+.view-note.error svg {color:var(--red)}
+#log-settings textarea,#db-connect textarea {width:100%;font:12px/1.4 Consolas,monospace}
+#log-settings .settings-form p,#db-connect .settings-form p {grid-column:1/-1;margin:0;color:var(--muted);font-size:12.5px}
 #log-settings label.inline {display:flex;flex-direction:row;align-items:center;gap:10px;grid-column:1/-1;color:var(--text)}
 #log-settings label.inline input {width:auto;margin:0}
 /* Recommendations (recommendations.js) */

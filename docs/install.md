@@ -130,6 +130,8 @@ To change other settings, edit `.env` and run `docker compose up -d`.
 
 ## Move to an external database later
 
+For a Patroni cluster behind a FortiGate virtual server, with an onboard copy that keeps Stratum running when the cluster is down, follow [database.md](database.md): it prepares the cluster with one command and moves Stratum from **Settings › Database** without stopping monitoring. The steps below do the move from the command line instead.
+
 Use this when the installation outgrows SQLite or the bundled PostgreSQL, or to use a managed service.
 
 1. Create an empty PostgreSQL database (version 17 or earlier while you use the in-app updater, since its `pg_dump` is version 17) and a user that owns it. The server must be reachable from this host's containers, so not `localhost`. On Docker Desktop use `host.docker.internal` for a server on the same computer.

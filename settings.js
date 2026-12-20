@@ -157,18 +157,70 @@ function backupsTab(u) {
     <p class="view-note">${icon('shield')}<span>Backups stay in the state volume under /state/backups, readable only by the updater. The newest ${escapeText(String(u.preferences?.keep || 5))} are kept. To restore one by hand, follow docs/updates.md.</span></p>`;
 }
 
+// Database: the external PostgreSQL behind the FortiGate virtual server, and the onboard fallback (dbfailover.py).
+let dbInfo = null, dbNote = '', dbRead = 0, dbTest = null, dbBusy = false;
+function readDatabase(force=false) {
+  const active = ['queued','running'].includes(dbInfo?.job?.state) || (dbInfo && dbInfo.mode!=='primary');
+  if (!force && Date.now() - dbRead < (active ? 2000 : 10000)) return;
+  dbRead = Date.now();
+  api('settings/database').then(data=>{ if (data) { dbInfo = data; dbNote = '' } })
+    .catch(err=>{ dbNote = err.message })
+    .finally(()=>{ if (page==='settings' && settingsTab==='database') settingsPage() });
+}
+const dbModes = {primary:['online','Main database'],fallback:['error','Onboard fallback'],staging:['partial','Moving']};
+const dbChecks = checks => `<ul class="log-results">${(checks||[]).map(c=>
+  `<li class="${c.ok ? (c.warning ? 'partial' : 'online') : 'error'}"><b>${escapeText(c.name)}</b> ${escapeText(c.detail || '')}</li>`).join('')}</ul>`;
+function databaseForm(form) {
+  const f = new FormData(form), get = k => (f.get(k) || '').trim();
+  return {host:get('host'),port:Number(get('port')) || 5432,database:get('database'),user:get('user'),
+    password:f.get('password') || '',sslmode:get('sslmode'),ca_pem:get('ca_pem') || null};
+}
 function databaseTab(u) {
-  const d = u.database || {};
-  const engine = d.engine==='postgresql' ? (d.bundled ? 'Bundled PostgreSQL' : 'External PostgreSQL') : d.engine==='sqlite' ? 'SQLite' : '—';
-  const next = d.engine==='postgresql' && !d.bundled
-    ? empty('check','Using an external database','Back it up with your database provider as well. Updates also save their own copy before installing.')
-    : empty('arrow','Move to an external database','When this installation grows, run ./stratumctl move-database in the install folder. It copies and verifies every table before switching and leaves the current data untouched.');
-  return `<section class="panel settings-database">${facts([
-      ['Database',escapeText(engine)],
-      ['Location',escapeText(d.location || '—')],
-      ['Schema',d.schema ? `Migration ${escapeText(d.schema)} <span>${formatCount(d.migrations)} applied</span>` : '—'],
-      ['Encryption key',d.key==='environment' ? 'STRATUM_KEY in .env' : d.key ? 'Key file in the state volume' : '—']])}</section>
-    <section class="panel">${next}</section>`;
+  readDatabase();
+  const d = u.database || {}, x = dbInfo;
+  const schema = facts([
+    ['Schema',d.schema ? `Migration ${escapeText(d.schema)} <span>${formatCount(d.migrations)} applied</span>` : '—'],
+    ['Encryption key',d.key==='environment' ? 'STRATUM_KEY in .env' : d.key ? 'Key file in the state volume' : '—']]);
+  if (!x) return `<section class="panel">${dbNote ? empty('warning','Database status unavailable',dbNote) : empty('sync','Reading the database status','')}</section>
+    <section class="panel settings-database">${schema}</section>`;
+  const s = x.status || {}, p = s.primary || {}, job = x.job || {}, mirror = s.mirror || {};
+  const [tone,label] = dbModes[x.mode] || ['pending',escapeText(x.mode)];
+  const banner = x.mode==='fallback'
+    ? `<p class="view-note error">${icon('warning')}<span>The main database has not answered since ${s.failing_since ? date(s.failing_since) : 'a moment ago'}. Stratum is running on its onboard copy: monitoring continues and history is kept here, and changes are paused. When the database answers for ${escapeText(String(x.recover_after))} seconds, Stratum switches back and sends it everything collected meanwhile.</span></p>`
+    : x.mode==='staging' ? `<p class="view-note">${icon('sync')}<span>Stratum is finishing the move. Polling and changes are paused for a moment.</span></p>` : '';
+  const replication = p.standbys==null ? '—'
+    : p.standbys===0 ? '<span class="badge error">No standby streaming</span>'
+    : `${escapeText(String(p.standbys))} standby${p.standbys>1 ? 's' : ''} <span>${p.synchronous ? 'synchronous' : 'asynchronous'}${p.replay_lag!=null ? ', '+escapeText(String(p.replay_lag))+' s behind' : ''}</span>`;
+  const failovers = s.failovers || [];
+  const status = `<section class="panel settings-database"><div class="panel-title"><h2>Where the data lives</h2><span class="badge ${tone}">${label}</span></div>${facts([
+      ['Database',escapeText(x.primary?.kind || '—')],
+      ['Address',`<span class="mono">${escapeText(x.primary?.where || '—')}</span>`],
+      ...(x.external ? [
+        ['Serving node',p.ok ? `<span class="mono">${escapeText(p.node || '—')}</span> <span>PostgreSQL ${escapeText(p.version || '')}${p.tls ? ', encrypted' : ''}</span>` : `<span class="badge error">${escapeText(p.error || 'Not answering')}</span>`],
+        ['Replication',replication],
+        ['Failovers',failovers.length ? `${failovers.length} <span>last ${date(failovers.at(-1).at)}: ${escapeText(failovers.at(-1).from)} → ${escapeText(failovers.at(-1).to)}</span>` : 'None seen']] : []),
+      ['Onboard fallback',x.fallback ? `${escapeText(x.fallback.kind)} <span class="mono">${escapeText(x.fallback.where)}</span>` : 'Off'],
+      ...(x.fallback && x.external ? [['Onboard copy',mirror.at ? `${ago(mirror.at)} old <span>${formatCount(mirror.rows)} rows in ${formatCount(mirror.tables)} tables, refreshed every ${Math.round(x.mirror_every/60)} min</span>` : s.mirror_error ? `<span class="badge error">${escapeText(s.mirror_error)}</span>` : 'Not yet taken']] : [])])}
+    ${schema}
+    ${x.fallback && x.external && x.mode==='primary' ? '<div class="actions"><button type="button" id="db-mirror">Refresh onboard copy</button></div>' : ''}</section>`;
+  const running = ['queued','running'].includes(job.state);
+  const progress = job.state ? `<section class="panel"><div class="panel-title"><h2>${running ? 'Preparing the external database' : job.state==='succeeded' ? 'Moved to the external database' : 'The move stopped'}</h2><span class="badge ${running ? 'partial' : job.state==='succeeded' ? 'online' : 'error'}">${escapeText(job.state)}</span></div>
+    ${stepList(job.steps || [])}${job.error ? `<p class="settings-form">${escapeText(job.error)} Nothing changed on this installation; it keeps using the database it had.</p>` : ''}</section>` : '';
+  const sslmodes = [['verify-full','Verify certificate and host name'],['verify-ca','Verify certificate'],['require','Encrypt without verifying'],
+    ...(x.plaintext_allowed ? [['disable','No encryption (lab only)']] : [])];
+  const form = running ? '' : `<form id="db-connect" class="settings-stack"><section class="panel"><div class="panel-title"><h2>${x.chosen ? 'Move to another external database' : 'Connect the external database'}</h2></div><div class="settings-form">
+      <label>Virtual server address<input name="host" maxlength="400" required placeholder="pg.example.net" autocomplete="off"></label>
+      <label>Port<input type="number" name="port" min="1" max="65535" value="5432"></label>
+      <label>Database<input name="database" maxlength="63" required value="stratum"></label>
+      <label>User<input name="user" maxlength="63" required value="stratum" autocomplete="off"></label>
+      <label>Password<input type="password" name="password" maxlength="512" autocomplete="new-password"></label>
+      <label>TLS<select name="sslmode">${sslmodes.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>
+      <label>CA certificate (PEM)<textarea name="ca_pem" rows="3" placeholder="Leave blank to use the system trust store"></textarea></label>
+      <p>Use the FortiGate virtual server, whose health check asks Patroni's /primary endpoint, so the address always reaches the writable node. The certificate must name that address on every node. Run install-database.sh on a Patroni node to create the user and print these settings.</p>
+      <p>Prepare and switch builds the schema on the new database, copies every table and its history while monitoring keeps running, pauses for a few seconds to copy the last changes and check the row counts, then switches. ${x.cluster ? 'Every node of the cluster follows within seconds.' : ''} The onboard database stays as the fallback.</p></div></section>
+    <div class="actions"><button type="button" id="db-test">Test</button><button class="primary" ${dbTest?.ok ? '' : 'disabled'}>Prepare and switch</button><small role="status">${escapeText(dbNote)}</small></div>
+    <div id="db-results">${dbTest ? dbChecks(dbTest.checks) : ''}</div></form>`;
+  return `<div id="db-status">${banner}${status}${progress}</div>${form}`;
 }
 
 // Cluster: active and standby roles, database, polling backlog, connectors and resources (cluster.py).
@@ -492,6 +544,14 @@ $('settings-view').addEventListener('change',e=>{
   fields.c.placeholder=lan?'10.80.0.13':'10.82.0.13';
 });
 $('settings-view').addEventListener('input',e=>{
+  const db = e.target.closest('#db-connect');
+  if (db) {
+    db.dataset.dirty = '1';
+    // A changed setting needs a new test before the switch.
+    dbTest = null;
+    db.querySelector('.primary').disabled = true;
+    $('db-results').innerHTML = '';
+  }
   const note=e.target.closest('#ha-setup')?.querySelector('[role=status][data-error]');
   if(note) { note.textContent=''; delete note.dataset.error }
 });
@@ -580,6 +640,12 @@ function settingsPage() {
   const body = settingsTab==='backups' ? backupsTab(u) : settingsTab==='database' ? databaseTab(u) : updatesTab(u,can,busy);
   // Keep an open select or the rollback list steady while the page refreshes.
   if (settingsTab==='updates' && document.activeElement?.closest?.('#update-preferences')) return;
+  // A half-filled connection form survives refreshes: only the status above it is redrawn.
+  if (settingsTab==='database' && $('db-connect')?.dataset.dirty && $('db-status')) {
+    const box = document.createElement('div');
+    box.innerHTML = body;
+    if (box.querySelector('#db-connect')) { $('db-status').replaceWith(box.querySelector('#db-status')); return }
+  }
   draw('settings-view',`${tabs}${note}${body}`);
 }
 
@@ -590,10 +656,31 @@ $('settings-view').addEventListener('click',async e=>{
     settingsNote = '';
     if (settingsTab==='logging') readLogging(true);
     if (settingsTab==='cluster') readCluster(true);
+    if (settingsTab==='database') { dbTest = null; dbNote = ''; readDatabase(true) }
     if (settingsTab==='api') { apiShown = null; apiDrawn = ''; readApiAccess(true) }
     if (settingsTab==='authentication') { authNote = ''; authTests = {}; authView = null; readAuthentication(true) }
     settingsPage();
     $('settings-view').querySelector(`[data-settings-tab="${settingsTab}"]`)?.focus();
+    return;
+  }
+  if (e.target.closest('#db-test')) {
+    const form = $('db-connect'), status = form.querySelector('[role=status]'), box = $('db-results');
+    if (!form.reportValidity()) return;
+    status.textContent = 'Testing…'; box.innerHTML = '';
+    try {
+      dbTest = await api('settings/database/test',databaseForm(form));
+      if (!form.isConnected) return;
+      status.textContent = !dbTest.ok ? 'The test found a problem' : dbTest.same ? 'Ready. This database already holds this installation.' : 'Ready. The database is empty and can be prepared.';
+      box.innerHTML = dbChecks(dbTest.checks);
+      form.querySelector('.primary').disabled = !dbTest.ok;
+    } catch(err) { status.textContent = err.message }
+    return;
+  }
+  if (e.target.closest('#db-mirror')) {
+    const button = e.target.closest('#db-mirror');
+    button.disabled = true;
+    try { dbInfo = await api('settings/database/mirror',{}); button.textContent = 'Refreshing within a few seconds' }
+    catch(err) { button.textContent = err.message }
     return;
   }
   if (e.target.closest('#log-test')) {
@@ -693,6 +780,20 @@ $('settings-view').addEventListener('submit',async e=>{
     settingsPage();
     return;
   }
+  if (e.target.id === 'db-connect') {
+    e.preventDefault();
+    const form = e.target, status = form.querySelector('[role=status]'), button = form.querySelector('.primary');
+    if (!dbTest?.ok || dbBusy) return;
+    const what = dbTest.same ? 'This database already holds this installation\'s data. Stratum will bring it up to date and switch to it.' : 'Stratum will build its tables on the new database, copy everything, and switch to it.';
+    if (!confirm(`${what}\n\nMonitoring keeps running. Changes pause for a few seconds at the end. The onboard database stays as the fallback.\n\nPrepare and switch now?`)) return;
+    dbBusy = true; button.disabled = true; status.textContent = 'Starting…';
+    try { dbInfo = await api('settings/database/connect',databaseForm(form)); dbTest = null; dbNote = '' }
+    catch(err) { dbNote = err.message; status.textContent = err.message; button.disabled = false; dbBusy = false; return }
+    dbBusy = false;
+    delete form.dataset.dirty;
+    settingsPage();
+    return;
+  }
   if (e.target.id === 'update-preferences') e.preventDefault();
 });
 // Arrow keys move between the Settings tabs.
@@ -704,4 +805,4 @@ $('settings-view').addEventListener('keydown',e=>{
   $('settings-view').querySelector(`[data-settings-tab="${next}"]`).click();
 });
 // Follow a running update every few seconds. Reads are throttled in readUpdates().
-setInterval(()=>{ if (page==='settings' && ['updates','cluster'].includes(settingsTab) && !$('shell').hidden && !document.hidden) settingsPage() },3000);
+setInterval(()=>{ if (page==='settings' && ['updates','cluster','database'].includes(settingsTab) && !$('shell').hidden && !document.hidden) settingsPage() },3000);

@@ -16,6 +16,7 @@ import backups
 import config_reader
 import config_save
 import connection_checks
+import dbfailover
 import events
 import issues
 import meraki
@@ -583,6 +584,10 @@ async def clock_and_restart(d, credentials, result, transport=None):
 
 async def worker():
     while True:
+        if dbfailover.mode() == "staging":
+            # Moving to the external database: the last copy step needs quiet.
+            await asyncio.sleep(2)
+            continue
         try:
             if await once():
                 continue
@@ -695,6 +700,7 @@ async def main():
         software_updates.worker(),
         threat_intel.worker(),
         threat_feeds.worker(),
+        dbfailover.worker(),
         *(worker() for _ in range(concurrency())),
     )
 
