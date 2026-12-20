@@ -122,6 +122,14 @@ CATALOG: dict[str, Event] = {
     "alert.webhook.unavailable": Event(
         1505, "alert", E, "Status webhook evaluation failed"
     ),
+    "alert.automation.finished": Event(1510, "alert", I, "Automation run finished"),
+    "alert.automation.step.failed": Event(1511, "alert", W, "Automation step failed"),
+    "alert.automation.delivery.failed": Event(
+        1512, "alert", W, "Automation notification failed"
+    ),
+    "alert.automation.worker.failed": Event(
+        1513, "alert", E, "Automation engine turn failed"
+    ),
     # Site connectors (hub side and site side)
     "connector.connected": Event(1600, "connector", I, "Site connector connected"),
     "connector.disconnected": Event(

@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.12 · 2026-12-20 · `03de54c2bcf5`
+
+### Features and improvements
+
+- Operations › Automations: workflows that run on their own when a device goes offline or comes back, reboots, runs hot on CPU or memory, raises a hardware alarm, changes configuration or fails a backup, an interface goes down, flaps, is err-disabled or runs above a utilization threshold, a BGP or OSPF neighbour drops, a site connector goes offline or a whole site is down, or on a daily, weekly, monthly, one-time or cron schedule in each site's time zone.
+- A guided builder (WHEN, IF, THEN, OTHERWISE, FINALLY, ON RECOVERY) with a plain-English summary before anything is enabled. New automations start disabled; Simulate runs one against current data and sends nothing.
+- Actions in this phase only read, report and notify: Microsoft Teams, email and signed webhooks; incidents that open and resolve themselves; poll now, connector, site, upstream, interface, trend and event checks; configuration backups and their verification; a health report. Device changes are not available to automations yet.
+- Five templates: device offline investigation, site outage correlation (one incident instead of one per device), high bandwidth utilization, nightly configuration backups and a daily network health report.
+- Execution history with a step-by-step timeline, retry of failed steps and cancel; scheduled automations also appear on Scheduled tasks. Organization stop and a platform emergency stop.
+
 ## 2026.12.20.11 · 2026-12-20 · `14d680e70540`
 
 ### Features and improvements

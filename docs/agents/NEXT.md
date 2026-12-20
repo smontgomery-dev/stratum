@@ -46,6 +46,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Automations — `claude/project-thread-kxf5it` (migration **074**, 075 claimed): phase 1 done locally, see [automations.md](../automations.md). Open: real Teams and SMTP delivery on the dev server; phase 2 approvals and write actions.
+
 Server security review (19 Dec) — `claude/project-thread-1x687q` (migration **070**, console access expiry). Done: console expiry and renew, bounded logs, worker/hub health checks, Health and `doctor` warnings, `set-listen ADDRESS`. Open, waiting on Sam: short-lived operator updater, encrypted off-server backups, off-host log destination, separate connector hostname, Cloudflare Access/Entra for people. See [security.md](../security.md#december-19-2026-server-review).
 
 Firewall vendors and VPN tunnels — `claude/firewall-vendors-asa-pan-wg` (migration **061**; 062 reserved, unused): ASA, FTD, PAN-OS and WatchGuard over SNMP, Network → VPN tunnels, vendor logos, WatchGuard syslog. Open: confirm the OIDs listed under Watch in its CHANGELOG-AGENTS entry on real units; raise an issue when a tunnel goes down. See [firewall.md](../firewall.md).

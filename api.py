@@ -35,6 +35,8 @@ from sqlalchemy.exc import IntegrityError
 import administrators
 import ai_review
 import alerts
+import automation_catalog
+import automations
 import backups
 import cf_access
 import changeguard
@@ -356,6 +358,11 @@ def cves_icon():
     return FileResponse(ASSETS / "cves.png", media_type="image/png")
 
 
+@app.get("/automations.js", include_in_schema=False)
+def automations_script():
+    return FileResponse(ASSETS / "automations.js", media_type="application/javascript")
+
+
 @app.get("/recommendations.js", include_in_schema=False)
 def recommendations_script():
     return FileResponse(
@@ -436,6 +443,11 @@ def offboard_script():
 @app.get("/commands.js", include_in_schema=False)
 def commands_script():
     return FileResponse(ASSETS / "commands.js", media_type="application/javascript")
+
+
+@app.get("/automations.css", include_in_schema=False)
+def automation_styles():
+    return FileResponse(ASSETS / "automations.css", media_type="text/css")
 
 
 @app.get("/workflows.css", include_in_schema=False)
@@ -2162,6 +2174,136 @@ def top_talkers(user: ScopedUser, site: str = "", hours: int = 1):
         raise HTTPException(422, "Choose 1 or 24 hours")
     with engine.connect() as c:
         return talkers.top(c, user, site=site, hours=hours)
+
+
+# ---------------------------------------------------------------- automations
+
+
+@app.get("/automations/catalog")
+def automation_catalog_view(user: ScopedUser):
+    return automation_catalog.public()
+
+
+@app.get("/automations/overview")
+def automation_overview(user: ScopedUser):
+    return automations.overview(user)
+
+
+@app.get("/automations")
+def automation_list(user: ScopedUser, archived: bool = False):
+    return automations.listing(user, archived)
+
+
+@app.post("/automations", status_code=201)
+def automation_create(data: automations.Body, user: ScopedUser):
+    return automations.create(user, data)
+
+
+@app.post("/automations/summary")
+def automation_summary(data: automations.Body, user: ScopedUser):
+    return automations.preview(user, data)
+
+
+@app.post("/automations/templates", status_code=201)
+def automation_from_template(data: automations.FromTemplate, user: ScopedUser):
+    return automations.from_template(user, data)
+
+
+@app.get("/automations/runs")
+def automation_runs(
+    user: ScopedUser, automation: str = "", state: str = "", every: bool = False
+):
+    return automations.history(user, automation, state, every)
+
+
+@app.get("/automations/runs/{rid}")
+def automation_run(rid: str, user: ScopedUser):
+    return automations.run_detail(user, rid)
+
+
+@app.post("/automations/runs/{rid}/cancel")
+def automation_run_cancel(rid: str, user: ScopedUser):
+    return automations.cancel(user, rid)
+
+
+@app.post("/automations/runs/{rid}/retry")
+def automation_run_retry(rid: str, user: ScopedUser):
+    return automations.retry(user, rid)
+
+
+@app.get("/automations/scheduled")
+def automation_scheduled(user: ScopedUser):
+    return automations.scheduled(user)
+
+
+@app.get("/automations/destinations")
+def automation_destinations(user: ScopedUser):
+    return automations.destinations(user)
+
+
+@app.post("/automations/destinations", status_code=201)
+def automation_destination_add(data: automations.Destination, user: ScopedUser):
+    return automations.save_destination(user, data)
+
+
+@app.post("/automations/destinations/{uid}/remove")
+def automation_destination_remove(uid: str, user: ScopedUser):
+    return automations.remove_destination(user, uid)
+
+
+@app.post("/automations/destinations/{uid}/test")
+def automation_destination_test(uid: str, user: ScopedUser):
+    return automations.test_destination(user, uid)
+
+
+@app.get("/automations/deliveries")
+def automation_deliveries(user: ScopedUser):
+    return automations.outbox(user)
+
+
+@app.get("/automations/settings")
+def automation_settings(user: ScopedUser):
+    return automations.settings_view(user)
+
+
+@app.post("/automations/settings/organization")
+def automation_org_settings(data: automations.OrgSettings, user: ScopedUser):
+    return automations.save_org_settings(user, data)
+
+
+@app.post("/automations/settings/platform")
+def automation_platform_settings(data: automations.PlatformSettings, user: ScopedUser):
+    return automations.save_platform_settings(user, data)
+
+
+@app.get("/automations/{uid}")
+def automation_detail(uid: str, user: ScopedUser):
+    return automations.detail(user, uid)
+
+
+@app.post("/automations/{uid}")
+def automation_update(uid: str, data: automations.Body, user: ScopedUser):
+    return automations.update(user, uid, data)
+
+
+@app.post("/automations/{uid}/status")
+def automation_status(uid: str, data: automations.Status, user: ScopedUser):
+    return automations.set_status(user, uid, data)
+
+
+@app.post("/automations/{uid}/duplicate", status_code=201)
+def automation_duplicate(uid: str, data: automations.Copy, user: ScopedUser):
+    return automations.duplicate(user, uid, data)
+
+
+@app.post("/automations/{uid}/run")
+def automation_run_now(uid: str, user: ScopedUser):
+    return automations.run_now(user, uid)
+
+
+@app.post("/automations/{uid}/simulate")
+def automation_simulate(uid: str, user: ScopedUser):
+    return automations.run_now(user, uid, simulate=True)
 
 
 @app.get("/recommendations")
