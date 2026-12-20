@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.5 · 2026-12-20 · `4514889888b9`
+
+### Features and improvements
+
+- Scheduled tasks has a Schedule a task button. Choose Restart or Software update, search and pick the device (it says which devices already have a task, are offline, restart only by hand or cannot be restarted), then set the time in the same dialog a device page opens. Choose another device goes back to the list.
+- Upcoming tasks show how long until they run and can be cancelled from the list. The page refreshes by itself (every 5 seconds while a task runs, otherwise every minute) and right after the dialog closes. Deleting a software image now asks first.
+
+### Bug fixes
+
+- An upcoming restart or update no longer drops off Scheduled tasks once 50 newer tasks exist at the site.
+- Choosing a time that daylight saving skips or repeats no longer fails on a Windows-hosted server (`%-d` date format).
+
 ## 2026.12.20.4 · 2026-12-20 · `cec1de02508f`
 
 ### Features and improvements

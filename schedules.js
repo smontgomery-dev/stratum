@@ -9,11 +9,13 @@
 //    be scheduled until the device clock is within two minutes of Stratum's and NTP, if
 //    configured, is synchronized.
 //  - Operations › Scheduled tasks lists every restart and update at the site, and holds
-//    the software image library (chunked uploads, so large images pass proxies).
+//    the software image library (chunked uploads, so large images pass proxies). Its
+//    Schedule a task button opens the same dialog on a device picker (GET /tasks/devices),
+//    so work can be planned without opening each device first.
 const scheduled = (() => {
   const esc = escapeText;
   const state = {device:null, tab:'restart', restart:null, software:null, zones:null, busy:false,
-    uploading:null, timer:0, opened:0, error:'', notice:''};
+    uploading:null, timer:0, opened:0, error:'', notice:'', picker:null, fromPicker:false};
   const ABORT_CHOICES = [30,45,60,90,120];
   const OPEN_UPDATE = ['staging','staged','activating','reloading','committing'];
   const OPEN_RESTART = ['scheduled','sending','sent','down'];
@@ -66,18 +68,25 @@ const scheduled = (() => {
     el.addEventListener('click', onClick);
     el.addEventListener('change', onChange);
     el.addEventListener('input', onInput);
-    el.addEventListener('close', () => { clearTimeout(state.timer); state.device = null; detailStatus() });
+    el.addEventListener('close', () => {
+      clearTimeout(state.timer); state.device = null; state.picker = null; state.fromPicker = false;
+      detailStatus();
+      // Whatever was scheduled or cancelled in the dialog shows on the page straight away.
+      if (readRoute().page === 'tasks') page();
+    });
     return el;
   }
 
-  async function open(d, tab = 'restart') {
+  async function open(d, tab = 'restart', fromPicker = false) {
     state.device = d; state.tab = tab; state.restart = state.software = null; state.error = state.notice = '';
+    state.fromPicker = fromPicker;
     state.opened = Date.now();
     const el = dialog();
     $('task-title').textContent = 'Schedule · ' + d.name;
     render();
     if (!el.open) el.showModal();
     await load();
+    if (state.device !== d) return;  // closed, or back to the device list
     // A fresh clock check every time the dialog opens, unless one is under way.
     const restarting = ['sending','sent','down'].includes(state.restart?.pending?.state)
       || ['activating','reloading','committing'].includes(state.software?.pending?.state);
@@ -106,6 +115,7 @@ const scheduled = (() => {
 
   async function checkClock() {
     const d = state.device;
+    if (!d) return;
     try { state.restart = await api('devices/'+d.id+'/clock', {}); state.error = '' }
     catch (err) { state.error = err.message }
     render(); follow();
@@ -217,14 +227,16 @@ const scheduled = (() => {
   function render() {
     const body = $('task-body');
     if (!body) return;
+    if (!state.device && state.picker) return pickerRender();
     const r = state.restart;
+    const back = state.fromPicker ? `<button class="link task-back" data-task="back">${icon('left')}Choose another device</button>` : '';
     if (!r) {
-      body.innerHTML = state.error ? `<p class="alert">${esc(state.error)}</p>` : `<div class="empty">${icon('sync')}<b>Loading</b></div>`;
+      body.innerHTML = back + (state.error ? `<p class="alert">${esc(state.error)}</p>` : `<div class="empty">${icon('sync')}<b>Loading</b></div>`);
       return;
     }
     const focused = document.activeElement?.id;
     const values = Object.fromEntries([...body.querySelectorAll('input,select')].filter(i=>i.id).map(i=>[i.id, i.type==='checkbox' ? i.checked : i.value]));
-    body.innerHTML = tabs() + (state.tab === 'software' ? softwareView() : restartView())
+    body.innerHTML = back + tabs() + (state.tab === 'software' ? softwareView() : restartView())
       + (state.error ? `<p class="alert" role="alert">${esc(state.error)}</p>` : '')
       + (state.notice ? `<p class="task-notice" role="status">${esc(state.notice)}</p>` : '');
     // Keep what the person typed across refreshes.
@@ -237,6 +249,97 @@ const scheduled = (() => {
     $('task-zone')?.querySelector('option:checked')?.scrollIntoView({block:'nearest'});
     if (focused && $(focused)) $(focused).focus();
     previewLine();
+  }
+
+  // ------------------------------------------------------------ device picker (Scheduled tasks page)
+  // Lists the devices in scope with what each one supports, so the person picks the task,
+  // then the device, and lands in the same dialog a device page opens.
+  async function pick(kind = 'restart') {
+    const keep = state.picker;
+    clearTimeout(state.timer);
+    state.device = null; state.fromPicker = false; state.error = state.notice = '';
+    state.picker = {kind, q:keep?.q || '', data:keep?.data || null, error:''};
+    const el = dialog();
+    $('task-title').textContent = 'Schedule a task';
+    render();
+    if (!el.open) el.showModal();
+    $('task-pick-find')?.focus();
+    const site = $('site')?.value && $('site').value !== 'all' ? $('site').value : '';
+    try { state.picker.data = await api('tasks/devices'+(site ? '?site='+encodeURIComponent(site) : '')) }
+    catch (err) { if (state.picker) state.picker.error = err.message }
+    if (state.picker && !state.device) pickerList();
+  }
+  function pickerRender() {
+    const p = state.picker;
+    $('task-body').innerHTML = `<p class="task-lead">Choose what to schedule, then the device. Times are set in the device’s site time zone on the next step.</p>
+      <div class="settings-tabs task-tabs" role="tablist" aria-label="Task">
+        <button role="tab" data-pick-kind="restart" aria-selected="${p.kind==='restart'}">${icon('power')}Restart</button>
+        <button role="tab" data-pick-kind="software" aria-selected="${p.kind==='software'}">${icon('chip')}Software update</button></div>
+      <div class="field filter task-pick-find">${icon('search')}<input id="task-pick-find" type="search" maxlength="80" spellcheck="false" autocomplete="off"
+        aria-label="Search devices" placeholder="Search by name, site, model or platform" value="${esc(p.q)}"></div>
+      <div id="task-pick-list" class="task-pick-list" aria-live="polite"></div>`;
+    pickerList();
+  }
+  // Why a device can or cannot take the chosen task: [enabled, hint, tone].
+  function pickHint(d, kind) {
+    if (kind === 'software') {
+      if (d.update_open) return [true, 'Update already scheduled', 'stale'];
+      return [true, d.online ? (d.release || '') : 'Offline', d.online ? '' : 'error'];
+    }
+    if (d.restart === 'api') {
+      if (d.restart_open) return [true, 'Restart already scheduled', 'stale'];
+      return [true, d.online ? '' : 'Offline', d.online ? '' : 'error'];
+    }
+    if (d.restart === 'manual') return [true, 'Restart by hand in the console', 'muted'];
+    if (d.restart === 'unifi') return [false, 'Restarts from Wizards › Restart device', 'muted'];
+    return [false, 'Stratum cannot restart this platform', 'muted'];
+  }
+  function pickerList() {
+    const box = $('task-pick-list'), p = state.picker;
+    if (!box || !p) return;
+    if (!p.data) { box.innerHTML = p.error ? `<p class="alert">${esc(p.error)}</p>` : `<div class="empty">${icon('sync')}<b>Loading devices</b></div>`; return }
+    const kind = p.kind, data = p.data;
+    const off = kind === 'restart' ? !data.restarts_on : !data.updates_on;
+    const banner = off ? `<p class="task-off">${icon('lock')}<span>${kind === 'restart' ? 'Scheduled restarts are' : 'Scheduled software updates are'} off, so nothing can be scheduled yet.
+      A platform administrator turns them on in ${typeof accessible === 'function' && accessible('settings')
+        ? '<button class="link" data-task="writes">Settings › Device writes</button>' : 'Settings › Device writes'}.</span></p>` : '';
+    const words = p.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const label = d => platforms[d.platform] || d.platform;
+    const pool = data.devices.filter(d => kind === 'restart' || d.software);
+    const shown = pool.filter(d => { const t = [d.name, d.site, d.model, label(d), d.release].join(' ').toLowerCase(); return words.every(w=>t.includes(w)) })
+      .map(d => ({d, hint:pickHint(d, kind)}))
+      .sort((a,b) => (b.hint[0]-a.hint[0]) || collator.compare(a.d.site, b.d.site) || collator.compare(a.d.name, b.d.name));
+    if (!pool.length) {
+      box.innerHTML = banner + empty(kind === 'software' ? 'chip' : 'switch', kind === 'software' ? 'No Catalyst 9000 switches here' : 'No devices here',
+        kind === 'software' ? 'Scheduled software updates are for Cisco Catalyst 9000 switches running IOS XE.' : 'Add devices from Devices first.');
+      return;
+    }
+    const sites = new Set(shown.map(x=>x.d.site));
+    let last = null;
+    const rows = shown.map(({d, hint:[ok, text, tone]}) => {
+      const head = sites.size > 1 && ok && d.site !== last ? `<li class="task-pick-site">${icon('pin')}${esc(d.site)}${data.zones[d.site] ? ' · '+esc(data.zones[d.site].replace(/_/g,' ')) : ' · <b>no time zone yet</b>'}</li>` : '';
+      if (ok) last = d.site;
+      const sub = [d.model, label(d), sites.size > 1 && !ok ? d.site : ''].filter(Boolean).map(esc).join(' · ');
+      return head + `<li><button type="button" class="task-pick" data-pick-device="${esc(d.id)}" ${ok ? '' : 'disabled'}>
+        <span class="state-dot ${d.online ? 'online' : 'offline'}" aria-hidden="true"></span>
+        <span class="task-pick-name"><strong>${esc(d.name)}</strong><small>${sub}</small></span>
+        ${text ? `<span class="task-pick-hint ${tone}">${esc(text)}</span>` : ''}${ok ? icon('right') : ''}</button></li>`;
+    });
+    const unsupported = shown.filter(x=>!x.hint[0]).length;
+    box.innerHTML = banner + (shown.length ? `<ul class="task-pick-items">${rows.join('')}</ul>` : `<p class="report-note-muted">No device matches “${esc(p.q)}”.</p>`)
+      + (kind === 'software' && pool.length < data.devices.length ? `<p class="report-note-muted">Only Cisco Catalyst 9000 switches (IOS XE) are listed: software updates are for them only.</p>`
+        : unsupported ? `<p class="report-note-muted">Greyed-out devices cannot be restarted from Stratum.</p>` : '');
+  }
+  function pickDevice(id) {
+    const t = state.picker?.data?.devices.find(x=>x.id===id);
+    if (!t) return;
+    const kind = state.picker.kind;
+    // The full device record when this browser has it, else enough of one for the dialog.
+    const d = devices.find(x=>x.id===id) || {id:t.id, name:t.name, site:t.site, platform:t.platform, parent:null};
+    state.picker = {...state.picker, back:true};
+    const keep = state.picker;
+    open(d, kind, true);
+    state.picker = keep;
   }
 
   // ------------------------------------------------------------ restart tab
@@ -365,7 +468,7 @@ const scheduled = (() => {
         <small>${u.hashing ? 'Computing MD5, SHA-256 and SHA-512 on the server…' : sizeText(u.sent)+' of '+sizeText(u.size)+' · '+pct+'%'}</small>
         ${u.hashing ? '' : '<button type="button" class="link" data-task="upload-stop">Stop</button>'}</div>`;
     }
-    return `<details class="task-upload-open"${state.software?.images?.length ? '' : ' open'}><summary>${icon('download')}Upload a Cisco image</summary>
+    return `<details class="task-upload-open"${state.software?.images?.length ? '' : ' open'}><summary>${icon('upload')}Upload a Cisco image</summary>
       <p>Use the original file name from Cisco, for example <code>cat9k_lite_iosxe.17.12.04.SPA.bin</code> for a Catalyst 9200 or
       <code>cat9k_iosxe.17.12.04.SPA.bin</code> for a 9300. Images are kept for the whole organization.</p>
       <label>Image file<input type="file" id="update-file" accept=".bin"></label>
@@ -414,11 +517,17 @@ const scheduled = (() => {
 
   async function onClick(e) {
     if (e.target.closest('[data-task-close]')) return $('task-dialog').close();
+    const kindTab = e.target.closest('[data-pick-kind]');
+    if (kindTab && state.picker) { state.picker.kind = kindTab.dataset.pickKind; pickerRender(); return $('task-pick-find')?.focus() }
+    const choice = e.target.closest('[data-pick-device]');
+    if (choice && !choice.disabled) return pickDevice(choice.dataset.pickDevice);
     const tab = e.target.closest('[data-task-tab]');
     if (tab) { state.tab = tab.dataset.taskTab; state.error = state.notice = ''; return render() }
     const btn = e.target.closest('[data-task]');
     if (!btn) return;
     const d = state.device, what = btn.dataset.task;
+    if (what === 'back') return pick(state.tab === 'software' ? 'software' : 'restart');
+    if (what === 'writes') { $('task-dialog').close(); settingsTab = 'writes'; return navigate('settings') }
     if (what === 'clock') return checkClock();
     if (what === 'clock-fix') {
       const server = $('task-ntp').value.trim();
@@ -453,6 +562,7 @@ const scheduled = (() => {
   function onInput(e) {
     if (/-(date|time)$/.test(e.target.id)) previewLine();
     if (e.target.id === 'task-zone-find') filterZones();
+    if (e.target.id === 'task-pick-find' && state.picker) { state.picker.q = e.target.value; pickerList() }
   }
 
   document.addEventListener('submit', e => {
@@ -542,49 +652,96 @@ const scheduled = (() => {
   }
 
   // ------------------------------------------------------------ Scheduled tasks page
-  const pageState = {restarts:null, jobs:null, images:null, error:'', key:''};
+  const pageState = {restarts:null, jobs:null, images:null, error:'', key:'', timer:0, library:''};
+  const CANCELLABLE = {restart:['scheduled'], software:['staging','staged']};
+  const FINISHED_SHOWN = 40;
+  const siteName = () => $('site')?.value && $('site').value !== 'all' ? $('site').value : '';
   async function page() {
     const view = $('tasks-view');
-    const key = tenant + '|' + ($('site')?.value || '');
-    if (pageState.key !== key) { pageState.restarts = pageState.jobs = pageState.images = null; pageState.key = key }
+    const key = tenant + '|' + siteName();
+    clearTimeout(pageState.timer);
+    if (pageState.key !== key) {
+      Object.assign(pageState, {restarts:null, jobs:null, images:null, error:'', key, library:''});
+      if (view) view.replaceChildren();
+    }
     draw_();
     if (preview()) return;
     try {
-      const site = $('site')?.value && $('site').value !== 'all' ? $('site').value : '';
-      const q = site ? '?site='+encodeURIComponent(site) : '';
+      const q = siteName() ? '?site='+encodeURIComponent(siteName()) : '';
       const [restarts, jobs, images] = await Promise.all([api('restarts'+q), api('software/jobs'+q), admin ? api('software/images') : []]);
+      if (pageState.key !== key) return;
       Object.assign(pageState, {restarts, jobs, images, error:''});
     } catch (err) { pageState.error = err.message }
-    if (readRoute().page === 'tasks' && view) draw_();
+    if (readRoute().page === 'tasks' && view) { draw_(); refreshLater() }
+  }
+  // Follow running tasks every few seconds; otherwise refresh once a minute so countdowns
+  // and states stay current. Waits while the page is hidden, a dialog is open or a file uploads.
+  function refreshLater() {
+    clearTimeout(pageState.timer);
+    const active = rowsOf().some(r => !['scheduled','staged'].includes(r.state) && [...OPEN_RESTART, ...OPEN_UPDATE].includes(r.state));
+    pageState.timer = setTimeout(() => {
+      if (readRoute().page !== 'tasks' || $('shell')?.hidden) return;
+      if (document.hidden || $('task-dialog')?.open || state.uploading) return refreshLater();
+      page();
+    }, active ? 5000 : 60000);
+  }
+  function rowsOf() {
+    return [
+      ...(pageState.restarts || []).map(r=>({kind:'restart', id:r.id, at:r.at, state:r.state, device:r.device, name:r.device_name, site:r.site,
+        when:localLabel(r), what:r.reason, by:r.actor, detail:r.outcome || (r.cancelled_by ? 'Cancelled by '+r.cancelled_by : '')})),
+      ...(pageState.jobs || []).map(j=>({kind:'software', id:j.id, at:j.at, state:j.state, device:j.device, name:j.device_name, site:j.site,
+        when:localLabel(j), what:j.image.version+' · '+j.image.filename, by:j.actor, detail:j.detail, progress:j.state==='staging' ? j.progress : null})),
+    ];
   }
   function draw_() {
     const view = $('tasks-view');
     if (!view) return;
     if (preview()) { view.innerHTML = `<section class="panel">${empty('history','Scheduled tasks need the Stratum server','Restarts and software updates run through the server and its site connectors.')}</section>`; return }
-    if (!pageState.restarts) { view.innerHTML = `<section class="panel">${empty('sync','Loading scheduled tasks',pageState.error)}</section>`; return }
-    const zoneOf = site => locations.find(s=>s.name===site)?.timezone || '';
-    const rows = [
-      ...pageState.restarts.map(r=>({kind:'Restart', at:r.at, state:r.state, device:r.device, name:r.device_name, site:r.site,
-        when:localLabel(r), what:r.reason, by:r.actor, detail:r.outcome || '', zone:r.timezone})),
-      ...pageState.jobs.map(j=>({kind:'Software update', at:j.at, state:j.state, device:j.device, name:j.device_name, site:j.site,
-        when:localLabel(j), what:j.image.version+' · '+j.image.filename, by:j.actor, detail:j.detail, zone:j.timezone, progress:j.state==='staging' ? j.progress : null})),
-    ];
-    const upcoming = rows.filter(r=>[...OPEN_RESTART, ...OPEN_UPDATE].includes(r.state)).sort((a,b)=>a.at-b.at);
-    const past = rows.filter(r=>!upcoming.includes(r)).sort((a,b)=>b.at-a.at).slice(0,40);
-    const line = r => [
-      `<button class="link" data-task-device="${esc(r.device)}" data-task-kind="${r.kind==='Restart' ? 'restart' : 'software'}">${esc(r.name)}</button>`,
-      esc(r.kind), `${esc(r.when)}${zoneOf(r.site) && zoneOf(r.site)!==r.zone ? '' : ''}<small class="muted"> ${esc(r.site)}</small>`,
-      chip(r.state) + (r.progress != null ? ` <small>${r.progress}%</small>` : ''), esc(r.what), `<small>${esc(r.detail)}</small>`];
-    const heads = ['Device','Task','When (site time)','State','What','Details'];
-    view.innerHTML = `<p>Restarts and software updates at ${$('site')?.value && $('site').value!=='all' ? esc($('site').value) : 'every site'}, in each site’s own time zone.
-      Schedule one from a device page with <b>Schedule</b>.</p>
-      <section class="panel"><div class="panel-title"><h2>Upcoming</h2><span class="count">${upcoming.length}</span></div>
-        ${upcoming.length ? table(heads, upcoming.map(line)) : empty('history','Nothing scheduled','Open a device and choose Schedule to plan a restart or a software update.')}</section>
-      <section class="panel"><div class="panel-title"><h2>Finished</h2><span class="count">${past.length}</span></div>
-        ${past.length ? table(heads, past.map(line)) : empty('check','No finished tasks yet','')}</section>
-      ${admin ? '<section class="panel" id="software-library"></section>' : ''}
-      ${pageState.error ? `<p class="alert">${esc(pageState.error)}</p>` : ''}`;
-    libraryDraw();
+    if (!$('tasks-upcoming')) {
+      view.innerHTML = `<div class="tasks-head"><p id="tasks-intro"></p>
+          ${admin ? `<button class="primary" data-task-new>${icon('plus')}Schedule a task</button>` : ''}</div>
+        <p class="alert" id="tasks-error" role="alert" hidden></p>
+        <section class="panel" id="tasks-upcoming"></section>
+        <section class="panel" id="tasks-finished"></section>
+        ${admin ? '<section class="panel" id="software-library"></section>' : ''}`;
+    }
+    $('tasks-intro').innerHTML = `Restarts and software updates at ${siteName() ? esc(siteName()) : 'every site'}, in each site’s own time zone.
+      ${admin ? 'Schedule one here with <b>Schedule a task</b>, or from a device page.' : 'Administrators schedule them.'}`;
+    $('tasks-error').hidden = !pageState.error;
+    $('tasks-error').textContent = pageState.error;
+    if (!pageState.restarts) {
+      $('tasks-upcoming').innerHTML = empty('sync', 'Loading scheduled tasks', '');
+      $('tasks-finished').hidden = true;
+      return;
+    }
+    const rows = rowsOf();
+    const open = r => (r.kind === 'restart' ? OPEN_RESTART : OPEN_UPDATE).includes(r.state);
+    const upcoming = rows.filter(open).sort((a,b)=>a.at-b.at);
+    const finished = rows.filter(r=>!open(r)).sort((a,b)=>b.at-a.at);
+    const known = new Set(devices.map(d=>d.id));
+    const name = r => known.has(r.device)
+      ? `<button class="link" data-task-device="${esc(r.device)}" data-task-kind="${r.kind}">${esc(r.name)}</button>` : esc(r.name);
+    const task = r => `<span class="task-kind">${icon(r.kind === 'restart' ? 'power' : 'chip')}${r.kind === 'restart' ? 'Restart' : 'Software update'}</span>`;
+    const cancel = r => admin && CANCELLABLE[r.kind].includes(r.state)
+      ? `<button class="link danger" data-task-cancel="${r.kind}" data-id="${esc(r.id)}" data-name="${esc(r.name)}">Cancel</button>` : '';
+    const upcomingLine = r => [name(r), task(r),
+      `${esc(r.when)}<small class="muted block">${esc(until(r.at))} · ${esc(r.site)}</small>`,
+      chip(r.state) + (r.progress != null ? ` <small>${r.progress}%</small>` : ''),
+      `${esc(r.what)}<small class="muted block">by ${esc(r.by)}${r.detail ? ' · '+esc(r.detail) : ''}</small>`, cancel(r)];
+    const finishedLine = r => [name(r), task(r), `${esc(r.when)}<small class="muted block">${esc(r.site)}</small>`, chip(r.state),
+      `${esc(r.what)}<small class="muted block">by ${esc(r.by)}</small>`, `<small>${esc(r.detail)}</small>`];
+    $('tasks-upcoming').innerHTML = `<div class="panel-title"><h2>Upcoming</h2><span class="count">${upcoming.length}</span></div>
+      ${upcoming.length ? table(['Device','Task','When (site time)','State','What',''], upcoming.map(upcomingLine))
+        : empty('history','Nothing scheduled', admin ? 'Plan a restart or a software update for any device at '+(siteName() || 'your sites')+'.' : 'No restart or software update is planned.',
+          admin ? `<button data-task-new>${icon('plus')}Schedule a task</button>` : '')}`;
+    $('tasks-finished').hidden = false;
+    $('tasks-finished').innerHTML = `<div class="panel-title"><h2>Finished</h2><span class="count">${finished.length}</span></div>
+      ${finished.length ? table(['Device','Task','When (site time)','State','What','Outcome'], finished.slice(0, FINISHED_SHOWN).map(finishedLine))
+        + (finished.length > FINISHED_SHOWN ? `<p class="report-note-muted tasks-more">The ${FINISHED_SHOWN} most recent are shown. A device’s Schedule dialog lists its own history.</p>` : '')
+        : empty('check','No finished tasks yet','Restarts and updates move here once they finish, fail or are cancelled.')}`;
+    // Redraw the image library only when it changed, so a file chosen for upload stays chosen.
+    const library = JSON.stringify(pageState.images);
+    if (pageState.library !== library) { pageState.library = library; libraryDraw() }
   }
   function libraryDraw() {
     const el = $('software-library');
@@ -596,17 +753,27 @@ const scheduled = (() => {
         `<code>${esc(i.filename)}</code>${i.present ? '' : ' <span class="badge error">File missing</span>'}`, esc(i.version), esc(i.models), esc(sizeText(i.size)),
         `<small class="mono" title="SHA-512 ${esc(i.sha512)}">MD5 ${esc(i.md5)}</small>${i.published ? ' <span class="badge online">Matches Cisco</span>' : ''}`,
         `${esc(date(i.stamp))}<small class="muted block">by ${esc(i.actor)}</small>`,
-        i.in_use ? '<small>In use</small>' : `<button class="link danger" data-image-delete="${esc(i.id)}">Delete</button>`])) : ''}
+        i.in_use ? '<small>In use</small>' : `<button class="link danger" data-image-delete="${esc(i.id)}" data-name="${esc(i.filename)}">Delete</button>`])) : ''}
       ${u ? uploadBlock() : `<div class="task-row library-upload"><label>Image file<input type="file" id="library-file" accept=".bin"></label>
-        <label>Cisco’s MD5 or SHA-512 (recommended)<input id="library-published" maxlength="140" spellcheck="false"></label>
-        <button data-library-upload>${icon('download')}Upload</button></div>`}`;
+        <label>Cisco’s MD5 or SHA-512 (recommended)<input id="library-published" maxlength="140" spellcheck="false" placeholder="From the Cisco download page"></label>
+        <button data-library-upload>${icon('upload')}Upload</button></div>`}`;
   }
   document.addEventListener('click', async e => {
+    if (e.target.closest('[data-task-new]')) return pick('restart');
     const dev = e.target.closest('[data-task-device]');
     if (dev) {
       const d = devices.find(x=>x.id===dev.dataset.taskDevice);
       if (d) open(d, dev.dataset.taskKind);
       return;
+    }
+    const stop = e.target.closest('[data-task-cancel]');
+    if (stop) {
+      const restart = stop.dataset.taskCancel === 'restart';
+      if (!confirm(`Cancel the ${restart ? 'restart' : 'software update'} of ${stop.dataset.name}?` + (restart ? '\n\nNothing has been sent to the device yet.' : '\n\nA copied image stays in the switch’s flash until you remove it.'))) return;
+      stop.disabled = true;
+      try { await api((restart ? 'restarts/' : 'software/jobs/')+stop.dataset.id+'/cancel', {}) }
+      catch (err) { pageState.error = err.message }
+      return page();
     }
     if (e.target.closest('[data-library-upload]')) {
       const file = $('library-file')?.files?.[0];
@@ -614,17 +781,18 @@ const scheduled = (() => {
       await uploadImage(file, $('library-published')?.value || '', async () => {
         try { pageState.images = await api('software/images') } catch {}
         pageState.error = state.error; state.error = '';
-        draw_();
+        pageState.library = ''; draw_();
       });
       return;
     }
     if (e.target.closest('#software-library [data-task="upload-stop"]') && state.uploading) { state.uploading.stop = true; return }
     const del = e.target.closest('[data-image-delete]');
     if (del) {
+      if (!confirm(`Delete ${del.dataset.name} from Stratum?\n\nOnly Stratum’s copy is removed; no switch is changed.`)) return;
       del.disabled = true;
-      try { await api('software/images/'+del.dataset.imageDelete+'/delete', {}); pageState.images = await api('software/images') }
+      try { await api('software/images/'+del.dataset.imageDelete+'/delete', {}); pageState.images = await api('software/images'); pageState.error = '' }
       catch (err) { pageState.error = err.message }
-      draw_();
+      pageState.library = ''; draw_();
     }
   });
 

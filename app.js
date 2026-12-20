@@ -12,6 +12,7 @@ const icons = {
   wifi: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01',
   down: 'M6 9l6 6 6-6',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  upload: 'M12 16V4m-5 5 5-5 5 5M4 15v5h16v-5',
   flask: 'M9 3h6M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3m-6 11h8',
   bars: 'M4 20V10h3v10zm7 0V4h3v16zm7 0V8h3v12z',
   sort: 'm8 9 4-4 4 4m-8 6 4 4 4-4',

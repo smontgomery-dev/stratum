@@ -120,12 +120,12 @@ def to_utc(day, clock, name):
         if back != naive:
             raise HTTPException(
                 422,
-                f"{naive:%H:%M} does not happen on {naive:%b %-d} in {name}: clocks move "
+                f"{naive:%H:%M} does not happen on {naive:%b} {naive.day} in {name}: clocks move "
                 "forward that night. Choose another time.",
             )
         raise HTTPException(
             422,
-            f"{naive:%H:%M} happens twice on {naive:%b %-d} in {name}: clocks move back "
+            f"{naive:%H:%M} happens twice on {naive:%b} {naive.day} in {name}: clocks move back "
             "that night. Choose a time outside that hour.",
         )
     return int(first.timestamp())
@@ -513,13 +513,18 @@ def cancel(user, sid):
 
 def site_view(user, site=""):
     """Every restart at the sites in scope, newest first, for Scheduled tasks."""
+    where = "r.tenant=:tenant AND (:scope='' OR r.site=:scope) AND (:site='' OR r.site=:site)"
     with db.engine.connect() as c:
+        # Open restarts first, so a long history never pushes an upcoming one out of the list.
         items = _schedules(
-            c,
-            "r.tenant=:tenant AND (:scope='' OR r.site=:scope) AND (:site='' OR r.site=:site)",
-            site=site,
-            **scope(user),
+            c, where + f" AND r.state IN {OPEN!r}", site=site, **scope(user)
         )
+        seen = {i["id"] for i in items}
+        items += [
+            i
+            for i in _schedules(c, where, site=site, **scope(user))
+            if i["id"] not in seen
+        ]
     if user.get("sites") is not None:
         items = [i for i in items if i["site"] in user["sites"]]
     return items

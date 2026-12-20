@@ -2422,11 +2422,44 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #task-state .task-line svg {width:14px;height:14px;margin-left:auto;color:var(--muted)}
 #tasks-view {display:grid;gap:16px}
 #tasks-view[hidden] {display:none}
-#tasks-view > p {margin:0;color:var(--muted)}
+.tasks-head {display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.tasks-head p {margin:0;color:var(--muted);flex:1;min-width:260px}
+.tasks-head button svg,#tasks-upcoming .empty button svg {width:16px;height:16px;margin-right:6px;vertical-align:-3px}
+#tasks-view .alert {margin:0}
+#tasks-view .empty {min-height:0;padding:28px 15px}
+#tasks-view .empty p:empty {display:none}
+#tasks-view small.block {display:block;margin:2px 0 0}
+#tasks-view .task-kind {display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+#tasks-view .task-kind svg {width:15px;height:15px;color:var(--muted)}
+#tasks-view .tasks-more {margin:10px 19px 16px}
+#tasks-upcoming td:last-child {text-align:right;white-space:nowrap}
+.task-back {display:inline-flex;align-items:center;gap:4px;font-size:13px;margin:0 0 8px;padding:0;min-height:0}
+.task-back svg {width:14px;height:14px}
+.task-pick-find {margin:2px 0 10px;width:100%;max-width:none}
+.task-pick-list {max-height:min(52dvh,460px);overflow:auto;margin:0 -4px;padding:0 4px}
+.task-pick-items {list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.task-pick-site {display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:10px 0 0;text-transform:none}
+.task-pick-site:first-child {margin-top:0}
+.task-pick-site svg {width:13px;height:13px}
+.task-pick {display:flex;align-items:center;gap:12px;width:100%;text-align:left;justify-content:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);min-height:0;font-size:13px}
+.task-pick:hover:not(:disabled) {border-color:var(--accent)}
+.task-pick:disabled {opacity:.55;cursor:default}
+.task-pick>svg {width:14px;height:14px;color:var(--muted);flex:none}
+.task-pick-name {flex:1;min-width:0}
+.task-pick-name strong {display:block;font-weight:560;overflow-wrap:anywhere}
+.task-pick-name small {display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.task-pick-hint {font-size:12px;color:var(--muted);text-align:right;flex:none;max-width:45%}
+.task-pick-hint.stale {color:var(--yellow)}
+.task-pick-hint.error {color:var(--red)}
+.state-dot {width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted)}
+.state-dot.online {background:var(--green)}
+.state-dot.offline {background:var(--red)}
+.task-off {display:flex;gap:10px;align-items:flex-start;border:1px solid var(--yellow);background:color-mix(in srgb,var(--yellow) 7%,transparent);border-radius:10px;padding:10px 12px;margin:0 0 10px !important;font-size:13px}
+.task-off svg {width:16px;height:16px;flex:none;margin-top:1px;color:var(--yellow)}
+.task-off .link {padding:0;min-height:0;font-size:inherit}
 #software-library > p {margin:0 19px 12px}
 #software-library .library-upload {margin:14px 19px 18px;align-items:end}
 #software-library .task-upload {margin:14px 19px 18px}
-#software-library td small.block {display:block;margin:2px 0 0}
 #software-library code {font-size:12px}
 /* Settings › API access */
 #api-access .muted {color:var(--muted)}

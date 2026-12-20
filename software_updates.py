@@ -606,16 +606,88 @@ def cancel(user, jid):
 
 
 def site_view(user, site=""):
+    where = "j.tenant=:tenant AND (:scope='' OR j.site=:scope) AND (:site='' OR j.site=:site)"
     with db.engine.connect() as c:
-        items = _jobs(
-            c,
-            "j.tenant=:tenant AND (:scope='' OR j.site=:scope) AND (:site='' OR j.site=:site)",
-            site=site,
-            **scope(user),
-        )
+        # Open updates first, so a long history never pushes an upcoming one out of the list.
+        items = _jobs(c, where + f" AND j.state IN {OPEN!r}", site=site, **scope(user))
+        seen = {i["id"] for i in items}
+        items += [
+            i for i in _jobs(c, where, site=site, **scope(user)) if i["id"] not in seen
+        ]
     if user.get("sites") is not None:
         items = [i for i in items if i["site"] in user["sites"]]
     return items
+
+
+def targets(user, site=""):
+    """The devices Scheduled tasks can plan work for, with what each one supports.
+
+    restart is reboots' support kind ("api", "manual", "unifi" or None); software is
+    true for Catalyst 9000 switches. Open tasks are flagged so the picker can say a
+    device already has one, since each device takes one restart and one update at a time.
+    """
+    params = dict(site=site, **scope(user))
+    with db.engine.connect() as c:
+        rows = (
+            run(
+                c,
+                """SELECT id,name,site,platform,parent,latest FROM devices WHERE tenant=:tenant
+            AND (:scope='' OR site=:scope) AND (:site='' OR site=:site) ORDER BY site,name""",
+                **params,
+            )
+            .mappings()
+            .all()
+        )
+        restarts = {
+            r[0]
+            for r in run(
+                c,
+                f"""SELECT device FROM reboot_schedules WHERE tenant=:tenant AND state IN {reboots.OPEN!r}
+                AND (:scope='' OR site=:scope) AND (:site='' OR site=:site)""",
+                **params,
+            )
+        }
+        updates = {
+            r[0]
+            for r in run(
+                c,
+                f"""SELECT device FROM firmware_jobs WHERE tenant=:tenant AND state IN {OPEN!r}
+                AND (:scope='' OR site=:scope) AND (:site='' OR site=:site)""",
+                **params,
+            )
+        }
+        allowed = user.get("sites")
+        rows = [r for r in rows if allowed is None or r["site"] in allowed]
+        zones = {
+            name: reboots.site_zone(c, user["tenant"], name)
+            for name in {r["site"] for r in rows}
+        }
+        restart_on = config_save.enabled(c, reboots.SETTING)
+        update_on = config_save.enabled(c, SETTING)
+    devices = []
+    for r in rows:
+        latest = json.loads(r["latest"] or "{}")
+        devices.append(
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "site": r["site"],
+                "platform": r["platform"],
+                "model": latest.get("model"),
+                "release": latest.get("release"),
+                "online": latest.get("status") in ("online", "partial"),
+                "restart": reboots._support(r)[0],
+                "software": r["platform"] == "iosxe" and not r["parent"],
+                "restart_open": r["id"] in restarts,
+                "update_open": r["id"] in updates,
+            }
+        )
+    return {
+        "restarts_on": restart_on,
+        "updates_on": update_on,
+        "zones": zones,
+        "devices": devices,
+    }
 
 
 # ---------------------------------------------------------------- steps
