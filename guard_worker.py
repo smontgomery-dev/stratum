@@ -28,7 +28,11 @@ def current(c, row, plan, remote=None):
         ).first()
     )
     account = (
-        run(c, "SELECT name,role FROM users WHERE name=:a", a=row["actor"])
+        run(
+            c,
+            "SELECT name,role FROM users WHERE name=:a AND disabled IS NULL",
+            a=row["actor"],
+        )
         .mappings()
         .first()
     )

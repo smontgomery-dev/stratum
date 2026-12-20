@@ -161,8 +161,11 @@ def authenticate(raw: str):
         row = (
             run(
                 c,
-                """SELECT id,name,tenant,site,expires,used FROM api_tokens
-                WHERE hash=:h AND revoked IS NULL AND (expires IS NULL OR expires>:t)""",
+                # A suspended, archived or draft organization reads nothing.
+                """SELECT k.id,k.name,k.tenant,k.site,k.expires,k.used FROM api_tokens k
+                JOIN organizations o ON o.id=k.tenant AND o.status='active'
+                WHERE k.hash=:h AND k.revoked IS NULL
+                AND (k.expires IS NULL OR k.expires>:t)""",
                 h=digest(raw),
                 t=t,
             )

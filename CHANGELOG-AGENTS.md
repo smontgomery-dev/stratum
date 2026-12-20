@@ -5,6 +5,22 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 075 (071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Multi-tenant administration, phase 8: connector and data isolation review
+
+- Branch `claude/cloudflare-access-sso` · base `65a9a7a` · tip is the commit adding this entry. Local; merged into `claude/project-thread-1x687q` for the dev server.
+- Fix — API tokens of a suspended or archived organization no longer read anything until it is reactivated.
+- Fix — Connection checks started from a customer's own sign-in address stay inside that customer's organization, and disabled accounts can no longer run them or pending guarded changes.
+- How:
+  - `read_api.authenticate` joins organizations and requires status `active`.
+  - `connection_checks.check_scope` reads `access_app`, applies `cf_access.restriction` and requires `disabled IS NULL`.
+  - `guard_worker` requires `disabled IS NULL` for the plan's actor.
+- Review: the isolation table in docs/multi-tenant.md covers every entry point, with the residual risks: the published port 8000 and the `/stratum/` bypass.
+- Checks:
+  - pytest on SQLite: test_read_api, test_cloudflare_access, test_changeguard, test_connection, test_connectors, test_remote_guard.
+  - The same new tests on PostgreSQL.
+  - ruff.
+- Next — Phase 9: full test run, docs and the final report.
+
 ## 2026-12-20 · Claude · Multi-tenant administration, phase 7: new customer onboarding wizard with drafts
 
 - Branch `claude/cloudflare-access-sso` · base `4dc2fc6` · tip is the commit adding this entry. Local; merged into `claude/project-thread-1x687q` for the dev server.

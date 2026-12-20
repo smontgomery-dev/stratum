@@ -9,6 +9,7 @@ from contextlib import nullcontext
 
 from fastapi import HTTPException
 
+import cf_access
 import db
 import tenancy
 from drivers import ConnectionMonitor
@@ -127,8 +128,8 @@ def check_scope(c, actor, session, tenant, site=None):
     account = (
         db.run(
             c,
-            """SELECT name,role FROM sessions JOIN users ON owner=name
-          WHERE token=:s AND owner=:a AND expires>:t""",
+            """SELECT name,role,access_app FROM sessions JOIN users ON owner=name
+          WHERE token=:s AND owner=:a AND expires>:t AND disabled IS NULL""",
             s=session,
             a=actor,
             t=db.now(),
@@ -138,6 +139,9 @@ def check_scope(c, actor, session, tenant, site=None):
     )
     if not account:
         raise HTTPException(401, "Sign in required")
+    # A session from a customer's Cloudflare Access address keeps its limits.
+    restricted = cf_access.restriction(c, account["access_app"])
+    account = dict(account) | ({"app_tenant": restricted} if restricted else {})
     user = tenancy.context(c, account, tenant, site)
     tenancy.require_admin(user)
     return user

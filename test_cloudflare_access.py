@@ -548,3 +548,30 @@ def test_audit_never_holds_tokens(client, keys, ready):
         sessions = " ".join(str(r) for r in run(c, "SELECT * FROM sessions"))
     assert "eyJ" not in rows and tok not in sessions
     assert "login (cloudflare access)" in rows and "access sign-in failed" in rows
+
+
+def test_connection_checks_keep_customer_address_limits(client, keys, ready):
+    """A session from a customer's address never reaches another organization
+    through the collector-scoped connection checks (connection_checks.check_scope)."""
+    from fastapi import HTTPException
+
+    import connection_checks
+
+    with cf_access.db.engine.begin() as c:
+        bravo = run(
+            c, "SELECT tenant FROM access_apps WHERE id=:a", a=ready["customer"]
+        ).scalar()
+        run(
+            c,
+            """INSERT INTO sessions(token,owner,expires,access_ref,access_app)
+            VALUES('check-scope','admin',:e,'ref',:a)""",
+            e=int(time.time()) + 600,
+            a=ready["customer"],
+        )
+        with pytest.raises(HTTPException):
+            connection_checks.check_scope(c, "admin", "check-scope", "default")
+        run(c, "UPDATE sessions SET access_app=NULL WHERE token='check-scope'")
+        assert (
+            connection_checks.check_scope(c, "admin", "check-scope", bravo)["tenant"]
+            == bravo
+        )

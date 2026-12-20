@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.10",
+    "date": "2026-12-20",
+    "id": "e861ff943b46",
+    "features": [],
+    "fixes": [
+      "API tokens of a suspended or archived organization no longer read anything until it is reactivated.",
+      "Connection checks started from a customer's own sign-in address stay inside that customer's organization, and disabled accounts can no longer run them or pending guarded changes."
+    ]
+  },
+  {
     "version": "2026.12.20.9",
     "date": "2026-12-20",
     "id": "d244b2d90f0f",

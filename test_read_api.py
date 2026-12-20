@@ -370,3 +370,15 @@ def test_webhooks(client):
 
     client.post(f"/settings/api-webhooks/{hook['id']}/delete")
     assert client.get("/settings/api-access").json()["webhooks"] == []
+
+
+def test_suspended_organization_tokens_read_nothing(client):
+    login(client)
+    raw = token(client, days=30)["token"]
+    assert get(client, "/api/v1/token", raw).is_success
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE organizations SET status='suspended' WHERE id='default'")
+    assert get(client, "/api/v1/summary", raw).status_code == 401
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE organizations SET status='active' WHERE id='default'")
+    assert get(client, "/api/v1/summary", raw).is_success

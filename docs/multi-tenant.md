@@ -73,3 +73,27 @@ One Stratum installation, many Access applications, all in the team `stratumneto
 Each hostname has an **authentication record** (`access_apps`): organization, hostname, team domain, AUD tag, expected Microsoft tenant ID, the Cloudflare identity provider it must use, status, last successful sign-in and optional group mappings. A request's `Host` selects the record, and the token must carry exactly that record's AUD: a token issued for ACME's application is refused on Contoso's hostname and on the internal one.
 
 Cloudflare's `sub` is the same for the same email across every application in a team, so it cannot separate a real internal administrator from a customer identity provider that asserts the same email. Stratum therefore binds an identity to an account per **application** (`access_links.app`), and the binding is created only by an explicit approval. Cloudflare decides which identity provider may sign in to which application, so only the internal application's provider can produce tokens for the internal AUD, and only the internal application can carry Global administrator rights. Sessions started through a customer's hostname see only that customer's organization, even for an account that has access elsewhere.
+
+## Onboarding (phase 7)
+
+Organizations › Add organization opens the New customer wizard (`onboarding.py`, migration 073). The organization exists from step 1 as a `draft`, which is closed to its own people. The wizard saves after every step, and any Global administrator can continue or discard a draft from Organizations › Onboarding drafts. It never asks for Cloudflare API credentials: the sign-in step shows the Entra and Cloudflare values that someone sets by hand.
+
+## Connector and data isolation review (phase 8)
+
+Each way into Stratum, and what keeps it inside one organization:
+
+| Path | How it authenticates | Isolation |
+|---|---|---|
+| Console (browser) | Session cookie, behind Cloudflare Access when the mode is on | `tenancy.context` admits only organizations the account is a member of. A session from a customer's address is limited to that address's organization (`app_tenant`). Draft, suspended and archived organizations are closed to their own people. |
+| Device console WebSocket, gateway | Session cookie plus a single-use grant | `gateway.authorize` applies the same `app_tenant` limit. The Access token is checked again before the socket opens. |
+| Connection checks | Session hash plus actor | Fixed in phase 8: the check now carries `app_tenant` and refuses disabled accounts. |
+| Change guard worker | Plan actor | Fixed in phase 8: refuses disabled accounts. |
+| `/api/v1` (Bearer API tokens) | Hashed token tied to one organization or site | Fixed in phase 8: a token of a suspended, archived or draft organization reads nothing. |
+| `/stratum/connector/v1`, `/stratum/console-relay`, `/stratum/site/*` | Connector certificate or channel proof, relay token, tunnel proof | Never sent to an interactive login (exempt from Access). Each connector belongs to one organization's site. |
+| `/health` | none | Reports no organization data. |
+
+The route sweep in `test_tenant_isolation.py` (every GET and every write, as another organization's administrator) still passes, and the new onboarding routes are Global-only.
+
+Residual risks:
+- Port 8000 is published on the dev server. Restrict it to cloudflared before enforcing, or anyone who reaches the origin skips Access. Stratum still checks the token on every request once the mode is `access`, but in `off` it does not.
+- The `/stratum/` paths should be a Cloudflare Access bypass, or sit on a separate connector hostname.
