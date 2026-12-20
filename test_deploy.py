@@ -1282,7 +1282,10 @@ def test_api_image_contains_every_imported_module():
         if line.startswith("COPY") and "--from" not in line:
             copied.update(line.split()[1:-1])
     local = {p.stem for p in Path(".").glob("*.py") if not p.stem.startswith("test")}
-    seen, todo = set(), ["api", "poll", "ha", "connector_hub", "update_check"]
+    seen, todo = (
+        set(),
+        ["api", "poll", "ha", "cluster_node", "connector_hub", "update_check"],
+    )
     while todo:
         name = todo.pop()
         if name in seen:
