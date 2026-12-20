@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.1",
+    "date": "2026-12-20",
+    "id": "b2a5240de222",
+    "features": [
+      "Health tells platform administrators when the in-app updater is running with control of Docker, when the trusted proxy setting matches nothing, and when security events stay only on the server. Settings › Updates offers the operator upgrade first.",
+      "`./stratumctl set-listen ADDRESS` publishes the console on one private address of the server, for a tunnel or proxy on another machine, and `./stratumctl doctor` warns about broad listeners, the updater, proxy trust, off-server logs, stale or untested backups and a pending restart.",
+      "The organization and site switcher sits at the top of the sidebar again, under the Stratum logo, as in Meraki. It is an accent card with ORGANIZATION and SITE labels so the current scope stands out. The desktop header now holds only the menu button, search and the page tools."
+    ],
+    "fixes": [
+      "Console access set up on a switch's page now expires after 7, 30 or 90 days. When it runs out, an administrator renews it on the device page; existing console access runs out 30 days after it was set up.",
+      "Every Stratum container keeps its logs to 50 MB, and the polling worker and connector hub report unhealthy when they stop."
+    ]
+  },
+  {
     "version": "2026.12.19.76",
     "date": "2026-12-19",
     "id": "e53180f46826",

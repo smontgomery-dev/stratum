@@ -461,6 +461,10 @@ docker compose up -d --build --wait --wait-timeout 300 ||
 # block Stratum itself. stratumctl leaves it off if it does not start.
 if [ -n "$UPDATER" ] && ! grep -q '^COMPOSE_PROFILES=.*updater' .env; then
     step "Starting the in-app updater"
+    if [ -n "$TUNNEL" ] || grep -q '^STRATUM_PUBLIC_URL=https://' .env; then
+        say "Warning: the updater controls Docker (root on this host) and keeps running."
+        say "On an internet-facing server prefer: sudo ./stratumctl upgrade, and ./stratumctl updates off"
+    fi
     ./stratumctl set-profile updater on ||
         say "Stratum is running without the updater. Try again later with: ./stratumctl set-profile updater on"
 fi

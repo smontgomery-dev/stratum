@@ -126,6 +126,14 @@ def _addresses(name):
     return found
 
 
+def unresolved_proxies() -> list[str]:
+    """Names in STRATUM_TRUSTED_PROXIES that resolve to no address here.
+
+    Such a name trusts nobody, so every visitor through that proxy shares the
+    proxy's address in sign-in limits and logs (docs/security.md)."""
+    return [name for name in _proxies()[1] if not _addresses(name)]
+
+
 def _parse(value):
     try:
         address = ipaddress.ip_address(value.strip())

@@ -45,9 +45,12 @@ def device(c, user, uid):
     return row
 
 
-# Console access an administrator set up on the device page (migration 045) never
-# expires on its own. Remove it on the device page or with STRATUM_CONSOLE=off.
-FOREVER = 4102444800
+# Console access an administrator set up on the device page (migration 045) lasts
+# GRANT_DAYS unless they choose otherwise (migration 070), at most MAX_GRANT_DAYS.
+# Renew it on the device page; remove it there or with STRATUM_CONSOLE=off.
+DAY = 86400
+GRANT_DAYS = 30
+MAX_GRANT_DAYS = 90
 
 
 def remote(row):
@@ -122,7 +125,7 @@ def stored_grant(c, user, row):
     found = (
         db.run(
             c,
-            """SELECT a.host_key,a.secret,a.access,d.secret AS monitoring
+            """SELECT a.host_key,a.secret,a.access,a.expires,d.secret AS monitoring
             FROM console_access a JOIN devices d ON d.id=a.device WHERE a.device=:id""",
             id=row["id"],
         )
@@ -130,6 +133,8 @@ def stored_grant(c, user, row):
         .first()
     )
     if not found or blocked(c, found["access"], bool(found["secret"])):
+        return None
+    if not found["expires"] or found["expires"] <= db.now():
         return None
     try:
         username, password = json.loads(
@@ -143,7 +148,7 @@ def stored_grant(c, user, row):
         "device": row["id"],
         "address": row["address"],
         "site": row["site"],
-        "expires": FOREVER,
+        "expires": int(found["expires"]),
         "access": found["access"],
         "username": account(username)[0],
         "password": password,

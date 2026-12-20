@@ -120,13 +120,24 @@ function healthBadge(tone) {
   return `<span class="badge ${tone}">${healthLabels[tone]}</span>`;
 }
 
+// Server settings that weaken the deployment (GET /system/posture), platform administrators only.
+let posture = {at:0,findings:[]};
+function readPosture() {
+  if (!platformAdmin || Date.now() - posture.at < refreshEvery - 1000) return;
+  posture.at = Date.now();
+  api('system/posture').then(r=>{
+    posture = {at:Date.now(),findings:Array.isArray(r?.findings) ? r.findings : []};
+    if (page === 'health') render();
+  }).catch(()=>{});
+}
 function healthPage() {
   const sites = scopedSites();
   readConnectors(sites);
+  readPosture();
   const reports = sites.map(siteHealth);
   const failing = failures > 0 || isOffline();
   // Interrupted sites first, then failed polls, missing reports and partial data.
-  const rank = i => i.tone==='error' ? (i.device ? 1 : 0) : i.tone==='stale' ? 2 : 3;
+  const rank = i => i.tone==='error' ? (i.device ? 1 : 0) : i.tone==='stale' ? 2 : i.tone==='info' ? 4 : 3;
   // The hub certificate is one per install: report it once, from any site's status.
   const hub = sites.map(s=>connectorDetail.get(s.name)?.data?.hub).find(h=>h?.certificate);
   const hubIssues = [];
@@ -136,7 +147,8 @@ function healthPage() {
     const days = Math.max(0,Math.ceil((hub.certificate_expires*1000 - Date.now())/86400000));
     hubIssues.push({tone:'stale',text:`The connector hub’s server certificate expires in ${days} day${days===1?'':'s'} (${day(hub.certificate_expires)}). Stratum renews its built-in certificate on its own; a certificate you installed yourself must be replaced before then.`});
   }
-  const issues = [...hubIssues,...reports.flatMap(r=>r.issues)].sort((a,b)=>rank(a)-rank(b));
+  const server = platformAdmin ? posture.findings.map(f=>({tone:f.tone==='info' ? 'info' : 'stale',text:f.text,server:true})) : [];
+  const issues = [...hubIssues,...reports.flatMap(r=>r.issues),...server].sort((a,b)=>rank(a)-rank(b));
   if (failing) issues.unshift({tone:'stale',text:isOffline() ? 'This browser is offline. Health reflects the last update.' :
     'The console cannot refresh from the Stratum server. Health reflects data from '+new Date(lastSync).toLocaleTimeString()+'.'});
   const overall = reports.some(r=>r.tone==='error') ? 'error' :
@@ -160,7 +172,8 @@ function healthPage() {
     <strong>${typeof value==='number' ? formatCount(value) : value}${total!=='' && total!==undefined ? `<small> / ${formatCount(total)}</small>` : ''}</strong>${hint?`<small>${escapeText(hint)}</small>`:''}</div>`;
   const attention = issues.length ? issues.map(i=>{
     const target = i.device ? `<button data-device="${escapeText(i.device.id)}">${icon(isController(i.device)?'wifi':'switch')}<span>${escapeText(i.device.name)}</span></button>` :
-      i.site ? `<button data-diagram="${escapeText(i.site.name)}">${icon('pin')}<span>${escapeText(i.site.name)}</span></button>` : `<b>${icon('sync')}<span>Console</span></b>`;
+      i.site ? `<button data-diagram="${escapeText(i.site.name)}">${icon('pin')}<span>${escapeText(i.site.name)}</span></button>` :
+      i.server ? `<b>${icon('shield')}<span>Server</span></b>` : `<b>${icon('sync')}<span>Console</span></b>`;
     return `<li class="${i.tone}"><span class="health-dot"></span>${target}<p>${escapeText(i.text)}</p>${i.device ? `<small>${escapeText(i.site.name)}</small>` : ''}</li>`;
   }).join('') : '';
   const rows = reports.map(r=>{

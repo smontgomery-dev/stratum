@@ -34,7 +34,7 @@ This page records the December 2026 review done before publishing Stratum on the
 ## Still open
 
 - **First sign-in enrolment.** Where two-step sign-in is required, the first person to sign in with an account's password sets up its authenticator. Create accounts with strong passwords and have people enrol right away.
-- **The updater container mounts the Docker socket** (root on the host). Keep the `updater` profile off on internet-facing hosts unless you need it.
+- **The updater container mounts the Docker socket** (root on the host) and keeps running while its profile is on. Keep the `updater` profile off on internet-facing hosts and upgrade with `sudo ./stratumctl upgrade`; `./stratumctl doctor`, the installer and the Health page warn when it runs. A short-lived, operator-started updater is not built yet.
 - **Helm and `k8s.yaml`** do not yet set the new variables or a read-only root file system; set `STRATUM_PUBLIC_URL`, `STRATUM_TRUSTED_PROXIES` and `STRATUM_REQUIRE_MFA` yourself there.
 - **Rate limits are per API replica's database**, so they hold across restarts and replicas; the per-minute pacing is per process.
 - **Single sign-on.** SAML 2.0 and OpenID Connect sign-in methods (Microsoft 365, Duo, Okta, Google Workspace and others), with groups mapped to access, are set up with a guided setup on Settings → Authentication; see [sso.md](sso.md). Local accounts remain the break-glass path. Cloudflare Access (for example with Duo) can still sit in front; `./stratumctl set-sso TEAM AUD` makes Stratum verify the Access token so the console cannot be reached around it.
@@ -78,7 +78,6 @@ A second full review of the hub (every API route, tenancy, sessions, single sign
 
 ### Open (not changed here)
 
-- **Console grants do not expire.** Remove them on the device page.
 - **Account lockout.** 50 failures for one account from any addresses block it for 15 minutes, so an attacker who knows the name can keep that account locked out.
 - **Session cookies** are not yet `__Host-` prefixed.
 - **Syslog and SNMP over UDP** can be spoofed from inside a site's management networks; firewall DHCP and DNS data can be forged that way. Use syslog over TLS where the firewall offers it.
@@ -109,3 +108,41 @@ The findings as written by the audit:
 6. *Medium:* SNMPv3 traps with random engine IDs force a 1 MiB key derivation each before authentication (CPU exhaustion).
 7. *Medium:* releases trust the first signing key seen and have no rollback counter; the signing key lives with the internet-facing API in tunnel mode.
 8. *Lower:* pre-authentication message size and handshake limits, Windows install folder permissions and firewall profile, uninstall leaving keys, keys written before `chmod`, uncaught `LimitOverrunError` on long TCP syslog frames, images not pinned by digest.
+
+## December 19, 2026 server review
+
+An external review of a running dev server (Docker configuration, file modes and settings; no tests against the application). Credential rotation on that host is the owner's and is not tracked here. What changed in the code:
+
+| Area | Before | Now |
+|---|---|---|
+| Console access saved on the device page | Never expired | Lasts 7, 30 (default) or 90 days, chosen at setup (migration 070). Existing access runs out 30 days after it was set up. Expired access is not renewed by the first-open setup: an organization administrator renews it on the device page (same pinned key and login, audited), or sets it up again. The grant is checked at ticket issue, at connection and every 5 seconds while open, so an expiry or renewal ends an open session |
+| Container logs | Size-bounded only in the lab overlay; hub, updater, cloudflared and backup used json-file without limits | Every service in `compose.yaml` keeps at most 5 × 10 MiB |
+| Worker and hub health | No Docker health check | Worker: its event loop touches a pulse file every 2 s (also used by HA); hub: TCP connect to 8443. A stalled worker shows unhealthy in `docker compose ps`. This proves the process runs, not that polls are fresh: stale sites still show on Health |
+| Broad listener | `set-listen all|local` only | `set-listen ADDRESS` binds one private address of the host, for a cloudflared or proxy on another machine. `doctor` warns when the console listens on every interface, more strongly when a public URL is set |
+| Proxy trust | A `cloudflared` name that resolved nowhere trusted no one, silently | Health (platform administrators) and `doctor` say so |
+| Updater | Off by default, but nothing warned when it ran | Health, `doctor` and the installer warn; Settings › Updates offers `sudo ./stratumctl upgrade` before turning the updater on |
+| Off-host logs, backups, pending reboot | Not checked | `doctor` warns when security events stay on the server, when no backup is newer than 2 days, none was ever test-restored, backups are not scheduled or the last scheduled one failed, and when Ubuntu needs a restart; Health shows the log warning |
+
+### Restricting the console when the tunnel runs on another host
+
+Docker publishes ports in its own iptables chains, so UFW rules do not apply to them. With cloudflared on another machine:
+
+1. `sudo ./stratumctl set-listen 10.0.0.20` (this host's LAN address), so the console is not on every interface.
+2. Allow only the tunnel host to reach it, in the `DOCKER-USER` chain (persist it with your firewall tooling):
+
+   ```sh
+   sudo iptables -I DOCKER-USER -p tcp --dport 8000 -m conntrack --ctorigdstport 8000 ! -s 10.0.0.5 -j DROP
+   ```
+
+   Repeat with `ip6tables` if Docker publishes on IPv6.
+3. Set `STRATUM_TRUSTED_PROXIES=10.0.0.5/32` in `.env` and `docker compose up -d`, so only the tunnel host may set the client address.
+4. Check from another machine that port 8000 is refused, and that sign-in, the console terminal (WebSocket) and connector reconnects still work through the public hostname. Undo with `sudo ./stratumctl set-listen all` and by deleting the rule.
+
+Moving cloudflared onto this host (`./stratumctl set-tunnel HOSTNAME`) and `set-listen local` avoids the firewall rule altogether.
+
+### Still open from this review
+
+- **Updater design.** A short-lived updater started by an operator for one approved update (no standing Docker socket) needs a decision on how the Update now button should work without it.
+- **Backup encryption and off-server copies.** Backups hold the installation key; encrypt them with a separately kept key before they leave the server, keep an offline copy and test a restore in a disposable environment. Not automated.
+- **Off-host security events and alerting**, separate **connector hostname** for machine traffic and **Cloudflare Access / Entra** in front of the console: operator choices, see [logging.md](logging.md), [cloudflare-tunnel.md](cloudflare-tunnel.md) and [sso.md](sso.md).
+- **Stale-poll alerts** independent of the console (the health checks above only show a stopped process).

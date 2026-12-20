@@ -280,3 +280,34 @@ def test_cloudflare_access_gate(client, monkeypatch):
     # Direct local requests (health checks, the updater) are not gated.
     monkeypatch.setattr(security, "trusted", lambda address: False)
     assert client.get("/").status_code == 200
+
+
+def test_server_posture_for_platform_administrators(client, monkeypatch):
+    """The Health page's server findings from the December 2026 review."""
+    import json
+
+    import db
+    import security
+    import updates
+    from test_app import login
+
+    monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "10.0.0.5/32,no-such-proxy.invalid")
+    monkeypatch.delenv("STRATUM_LOG_FORWARD", raising=False)
+    security._resolved.clear()
+    login(client)
+    found = {f["id"]: f for f in client.get("/system/posture").json()["findings"]}
+    assert set(found) == {"proxy-trust", "logs-local"}
+    # Fixed text: the unresolved name is not echoed back.
+    assert "no-such-proxy" not in json.dumps(found)
+
+    # A running updater (fresh heartbeat) is reported; addresses that resolve are not.
+    updates.folder().mkdir(parents=True, exist_ok=True)
+    (updates.folder() / "status.json").write_text(json.dumps({"heartbeat": db.now()}))
+    monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "10.0.0.5/32")
+    monkeypatch.setenv("STRATUM_LOG_FORWARD", "tls://siem.example.net:6514")
+    found = {f["id"] for f in client.get("/system/posture").json()["findings"]}
+    assert found == {"updater"}
+
+    client.post("/logout")
+    login(client, "viewer")
+    assert client.get("/system/posture").status_code == 403

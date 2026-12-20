@@ -1282,19 +1282,29 @@ def console_access(uid: str, user: ScopedUser):
         stored = (
             run(
                 c,
-                "SELECT access,secret FROM console_access WHERE device=:i",
+                "SELECT access,secret,expires FROM console_access WHERE device=:i",
                 i=uid,
             )
             .mappings()
             .first()
         )
+        expires = int(stored["expires"] or 0) if stored else None
         return {
             "access": entry["access"] if entry else None,
+            # When saved console access ends; an expired grant needs renewing.
+            "expires": entry["expires"] if entry else expires,
+            "expired": bool(stored) and (expires or 0) <= now(),
+            "max_days": gateway.MAX_GRANT_DAYS,
             # Why the device page cannot set up a console for this device, or None.
             "setup": gateway.unavailable(row),
             "configured": configured,
             # Why saved console access cannot be used now (Device writes), or None.
             "blocked": gateway.blocked(c, stored["access"], bool(stored["secret"]))
+            or (
+                "Console access expired. Renew it to open the console."
+                if expires is not None and expires <= now()
+                else None
+            )
             if stored and not entry
             else None,
             "configure_allowed": config_save.enabled(c, "console"),
@@ -1369,6 +1379,8 @@ class ConsoleSetup(BaseModel):
     # Empty: use the monitoring account for SSH as well.
     username: str = Field(default="", max_length=100)
     password: SecretStr = Field(default=SecretStr(""), max_length=512)
+    # How long the console stays available before an administrator renews it.
+    days: int = Field(default=gateway.GRANT_DAYS, ge=1, le=gateway.MAX_GRANT_DAYS)
 
 
 @app.post("/devices/{uid}/console-setup")
@@ -1400,17 +1412,24 @@ async def console_setup(uid: str, data: ConsoleSetup, user: ScopedUser):
         run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
         run(
             c,
-            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp)
-            VALUES(:i,:k,:s,:a,:actor,:t)""",
+            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp,expires)
+            VALUES(:i,:k,:s,:a,:actor,:t,:e)""",
             i=uid,
             k=line,
             s=secret,
             a=data.access,
             actor=user["name"],
             t=now(),
+            e=now() + data.days * gateway.DAY,
         )
-        audit(c, user, "console access set " + data.access, uid, row["site"])
-    return {"access": data.access}
+        audit(
+            c,
+            user,
+            f"console access set {data.access} for {data.days} days",
+            uid,
+            row["site"],
+        )
+    return {"access": data.access, "expires": now() + data.days * gateway.DAY}
 
 
 class ConsoleAuto(BaseModel):
@@ -1463,21 +1482,63 @@ async def console_auto(uid: str, user: ScopedUser, data: ConsoleAuto | None = No
         run(c, "DELETE FROM console_access WHERE device=:i", i=uid)
         run(
             c,
-            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp)
-            VALUES(:i,:k,NULL,'configure',:actor,:t)""",
+            """INSERT INTO console_access(device,host_key,secret,access,actor,stamp,expires)
+            VALUES(:i,:k,NULL,'configure',:actor,:t,:e)""",
             i=uid,
             k=line,
             actor=user["name"],
             t=now(),
+            e=now() + gateway.GRANT_DAYS * gateway.DAY,
         )
         audit(
             c,
             user,
-            "console access set configure, key trusted on first use",
+            f"console access set configure for {gateway.GRANT_DAYS} days, "
+            "key trusted on first use",
             uid,
             row["site"],
         )
     return {"access": "configure"}
+
+
+class ConsoleRenew(BaseModel):
+    days: int = Field(default=gateway.GRANT_DAYS, ge=1, le=gateway.MAX_GRANT_DAYS)
+
+
+@app.post("/devices/{uid}/console-setup/renew")
+def console_renew(uid: str, data: ConsoleRenew, user: ScopedUser):
+    """Approve saved console access again, with the same pinned key and login.
+
+    Open consoles end at their next check, because the grant they were opened
+    with changed; the administrator opens a new one."""
+    access.require_admin(user, organization=True)
+    expires = now() + data.days * gateway.DAY
+    with engine.begin() as c:
+        row = gateway.device(c, user, uid)
+        stored = run(
+            c, "SELECT access,secret FROM console_access WHERE device=:i", i=uid
+        ).first()
+        if not stored:
+            raise HTTPException(404, "Console access is not set up for this device.")
+        reason = gateway.blocked(c, stored[0], bool(stored[1]))
+        if reason:
+            raise HTTPException(409, reason)
+        run(
+            c,
+            "UPDATE console_access SET expires=:e,actor=:a,stamp=:t WHERE device=:i",
+            e=expires,
+            a=user["name"],
+            t=now(),
+            i=uid,
+        )
+        audit(
+            c,
+            user,
+            f"console access renewed {stored[0]} for {data.days} days",
+            uid,
+            row["site"],
+        )
+    return {"access": stored[0], "expires": expires}
 
 
 @app.post("/devices/{uid}/console-setup/remove")
@@ -2925,6 +2986,54 @@ def cluster_status(user: ScopedUser):
     import cluster
 
     return cluster.status(user)
+
+
+@app.get("/system/posture")
+def system_posture(user: ScopedUser):
+    """Server settings that weaken the deployment, for the Health page.
+
+    Platform administrators only. Fixed text: no addresses, paths or URLs."""
+    access.require_admin(user, platform=True)
+    found = []
+    unresolved = security.unresolved_proxies()
+    if unresolved:
+        found.append(
+            {
+                "id": "proxy-trust",
+                "tone": "stale",
+                "text": "STRATUM_TRUSTED_PROXIES names a proxy that does not resolve "
+                "on this server, so no proxy is trusted and visitors share the "
+                "proxy's address in sign-in limits and logs. Set it to the address "
+                "of the host that runs cloudflared or your reverse proxy.",
+            }
+        )
+    if updates.read_status().get("enabled"):
+        found.append(
+            {
+                "id": "updater",
+                "tone": "stale",
+                "text": "The in-app updater is running. It controls Docker, which is "
+                "root on the server. On an internet-facing server, turn it off with "
+                "./stratumctl updates off and upgrade with sudo ./stratumctl upgrade.",
+            }
+        )
+    with engine.connect() as c:
+        logging_state = log_destinations.public(c)
+    # TLS syslog forwarding (STRATUM_LOG_FORWARD) or the PostgreSQL event table.
+    shipped = logging_state["forward"] or logging_state["settings"]["postgres"].get(
+        "enabled"
+    )
+    if not shipped:
+        found.append(
+            {
+                "id": "logs-local",
+                "tone": "info",
+                "text": "Security events stay on this server. Send them to a SIEM or "
+                "log server under Settings, Logging so a lost or tampered server "
+                "still leaves a record.",
+            }
+        )
+    return {"findings": found}
 
 
 @app.get("/system/update")

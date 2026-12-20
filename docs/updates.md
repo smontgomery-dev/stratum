@@ -4,7 +4,7 @@ Platform administrators can update a Docker Compose installation, or roll it bac
 
 Settings has three tabs:
 
-- **Updates**: one card that says where things stand (**Stratum is up to date**, **An update is available**, **Updating Stratum**, **Could not check for updates** or **In-app updates are off**) with the one button to press, and what is new. Below it, the last update on one line (a failed one opens by itself to show why), two choices that save as you change them (how often to check, how many backups to keep) and, folded away, **Roll back to an earlier version**. Updates are never installed without an administrator choosing **Update now**.
+- **Updates**: one card that says where things stand (**Stratum is up to date**, **An update is available**, **Updating Stratum**, **Could not check for updates** or **Updates are run by an operator**, which offers `sudo ./stratumctl upgrade` first) with the one button to press, and what is new. Below it, the last update on one line (a failed one opens by itself to show why), two choices that save as you change them (how often to check, how many backups to keep) and, folded away, **Roll back to an earlier version**. Updates are never installed without an administrator choosing **Update now**.
 - **Backups**: the backups in the state volume.
 - **Database**: bundled PostgreSQL, external PostgreSQL or SQLite, its location without credentials, the schema version and where the key is kept.
 

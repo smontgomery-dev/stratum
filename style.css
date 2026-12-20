@@ -1358,6 +1358,7 @@ nav button:has(.nav-health) {position:relative}
   padding:10px 20px;border-top:1px solid var(--line);font-size:12.5px}
 .health-issues li.error {--tone:var(--red)}
 .health-issues li.stale {--tone:var(--accent)}
+.health-issues li.info {--tone:var(--muted)}
 .health-dot {width:8px;height:8px;border-radius:50%;background:var(--tone)}
 .health-issues :is(button,b) {padding:0;border:0;min-height:0;background:none;gap:8px;justify-content:start;font-weight:550;color:var(--text);font-size:12.5px;min-width:0}
 .health-issues :is(button,b) span {overflow:hidden;text-overflow:ellipsis}

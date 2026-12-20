@@ -56,7 +56,9 @@ Usage: ./stratumctl COMMAND
   move-database          Copy all data to an external PostgreSQL database and switch to it
   set-profile NAME on|off
                          Turn an optional service on or off: updater, connectors, backup
-  set-listen all|local   Publish the console on all IPv4 interfaces or loopback only
+  set-listen all|local|ADDRESS
+                         Publish the console on all IPv4 interfaces, loopback only,
+                         or one private address of this host (a remote proxy's path)
   set-hub ADDRESS [ALSO...]
                          Let remote sites connect on TCP 443 at this DNS name or IP.
                          ALSO: more names for the same hub, such as the LAN IP
@@ -151,11 +153,19 @@ start_console() {
     docker compose up -d --no-deps --no-build --wait --wait-timeout 120 api
 }
 set_listen() {
-    [ "$#" -eq 1 ] || fail "Use ./stratumctl set-listen all|local"
+    [ "$#" -eq 1 ] || fail "Use ./stratumctl set-listen all|local|ADDRESS"
     case $1 in
         all) address=0.0.0.0 ;;
         local) address=127.0.0.1 ;;
-        *) fail "Use ./stratumctl set-listen all|local" ;;
+        *)
+            # One private address of this host, for example the LAN address a
+            # cloudflared or reverse proxy on another machine connects to.
+            is_ipv4 "$1" && in_cidrs "$1" "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16" ||
+                fail "Use ./stratumctl set-listen all|local|ADDRESS, where ADDRESS is a private IPv4 address of this host"
+            if command -v ip >/dev/null 2>&1 && ! ip -o addr show 2>/dev/null | grep -q "inet $1/"; then
+                fail "$1 is not an address of this host"
+            fi
+            address=$1 ;;
     esac
     [ -f .env ] || fail "Install Stratum first"
     case $(compose_files) in
@@ -177,6 +187,8 @@ set_listen() {
         say "Console listening on $address:$port"
         if [ "$1" = all ]; then
             say "Open http://$(hostname):$port or use the server IP. To revert, run sudo ./stratumctl set-listen local"
+        elif [ "$address" != 127.0.0.1 ]; then
+            say "Allow only your proxy to reach $address:$port. Docker-published ports skip UFW: see docs/security.md"
         fi
     else
         start_console || fail "Could not restore the previous listener. Check docker compose ps"
@@ -880,9 +892,78 @@ doctor() {
         fi
     fi
 
+    is_ha_edge || exposure_checks
+
     say ""
     say "$PASSED passed, $WARNED warnings, $FAILED failed"
     [ "$FAILED" -eq 0 ]
+}
+
+# Exposure and recovery (December 2026 security review). Warnings only, so an
+# existing installation keeps upgrading while the operator decides.
+exposure_checks() {
+    say ""
+    say "Exposure and recovery"
+    public=$(setting STRATUM_PUBLIC_URL)
+    listen=$(setting STRATUM_LISTEN)
+    port=$(setting STRATUM_PORT)
+    case ${listen:-127.0.0.1} in
+        127.0.0.1) pass "The console listens on loopback only" ;;
+        0.0.0.0|'*'|::)
+            if [ -n "$public" ] || has_profile tunnel; then
+                warn "The console listens on every interface on port ${port:-8000} while it is published at $public: clients can skip the tunnel and its sign-in. Run ./stratumctl set-listen local, or set-listen ADDRESS for a proxy on another host"
+            else
+                warn "The console listens on every interface on port ${port:-8000} with plain HTTP. Docker-published ports skip UFW. Use set-listen local or ADDRESS, or filter in DOCKER-USER (docs/security.md)"
+            fi ;;
+        *) pass "The console listens on $listen only. Allow just your proxy to reach it (DOCKER-USER, docs/security.md)" ;;
+    esac
+    if has_profile updater; then
+        warn "The updater service runs all the time with the Docker socket (root on this host). On an internet-facing server run ./stratumctl updates off and upgrade with sudo ./stratumctl upgrade"
+    else
+        pass "No long-running service holds the Docker socket"
+    fi
+    proxies=$(setting STRATUM_TRUSTED_PROXIES)
+    proxies=${proxies:-cloudflared}
+    case ",$proxies," in
+        *,cloudflared,*)
+            if ! has_profile tunnel; then
+                warn "STRATUM_TRUSTED_PROXIES names the bundled cloudflared, which is off here. Set it to the address of the host that runs your tunnel or proxy, such as 10.0.0.5/32"
+            else
+                pass "Client addresses are trusted from the bundled cloudflared only"
+            fi ;;
+        *) pass "Client addresses are trusted from $proxies" ;;
+    esac
+    if [ -n "$(setting STRATUM_LOG_FORWARD)" ]; then
+        pass "Stratum's own logs go to $(setting STRATUM_LOG_FORWARD | sed 's|^\([a-z]*://\)[^@/]*@|\1|')"
+    else
+        warn "Security events stay on this server. Set STRATUM_LOG_FORWARD (TLS syslog) or Settings > Logging > PostgreSQL (docs/logging.md)"
+    fi
+    backups=$(backup_dir)
+    newest=$(ls -1t "$backups"/*/manifest.json 2>/dev/null | head -n 1 || true)
+    if [ -z "$newest" ]; then
+        warn "No backups in $backups yet. Run ./stratumctl backup schedule on"
+    else
+        age=$(( ($(date +%s) - $(stat -c %Y "$newest" 2>/dev/null || stat -f %m "$newest")) / 86400 ))
+        if [ "$age" -gt 2 ]; then
+            warn "The newest backup is $age days old. Run ./stratumctl backup schedule on"
+        else
+            pass "The newest backup is $age day(s) old"
+        fi
+        if ! ls "$backups"/*/verified.json >/dev/null 2>&1; then
+            warn "No backup has been restored as a test. Run ./stratumctl backup verify, and copy backups off this server (encrypted)"
+        fi
+    fi
+    if has_profile backup; then
+        status_file="$backups/schedule.json"
+        if [ -f "$status_file" ] && grep -q '"ok": false' "$status_file"; then
+            warn "The last scheduled backup failed. See docker compose logs backup"
+        fi
+    elif [ -n "$newest" ]; then
+        warn "Backups are not scheduled. Run ./stratumctl backup schedule on"
+    fi
+    if [ -f /var/run/reboot-required ]; then
+        warn "Ubuntu needs a restart to finish updates (/var/run/reboot-required). Restart in a maintenance window after a backup"
+    fi
 }
 
 # Backups -------------------------------------------------------------------

@@ -648,13 +648,17 @@ async def history_worker():
 
 
 async def heartbeat():
-    if os.getenv("STRATUM_HA_TOKEN"):
-        from pathlib import Path
+    """Show the event loop is alive: the Compose health check and HA failover
+    (ha.WORKER_PULSE) both read this file's age."""
+    from pathlib import Path
 
-        pulse = Path("/tmp/stratum-poll-pulse")
-        while True:
+    pulse = Path("/tmp/stratum-poll-pulse")
+    while True:
+        try:
             pulse.touch()
-            await asyncio.sleep(2)
+        except OSError:  # no writable /tmp outside the container: nothing reads it
+            return
+        await asyncio.sleep(2)
 
 
 async def schedule_worker():

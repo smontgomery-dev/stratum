@@ -50,7 +50,8 @@ const stepList = steps => `<ol class="update-steps">${steps.map(s=>{
     return `<li class="${tone}"><span class="health-dot"></span><b>${escapeText(s.name)}</b><small>${escapeText(s.detail || '')}</small></li>`;
   }).join('')}</ol>`;
 
-const commandBox = folder => `<div class="update-command"><code class="mono">${escapeText(updaterCommand(folder))}</code><button type="button" data-copy="${escapeText(updaterCommand(folder))}">${icon('copy')}<span>Copy</span></button></div>`;
+const commandBox = (folder,command=updaterCommand(folder)) => `<div class="update-command"><code class="mono">${escapeText(command)}</code><button type="button" data-copy="${escapeText(command)}">${icon('copy')}<span>Copy</span></button></div>`;
+const upgradeCommand = folder => `cd ${folder || '/opt/stratum'} && sudo ./stratumctl upgrade`;
 // One card that says where updates stand and offers the one thing to do next.
 function updateCard(u, can, busy) {
   const run = u.run || null;
@@ -67,9 +68,10 @@ function updateCard(u, can, busy) {
     text = now ? `Step ${steps.indexOf(now)+1}: ${now.name}. Monitoring pauses briefly while services restart. This page reconnects by itself.` : 'Starting…';
     body = steps.length ? stepList(steps) : '';
   } else if (!u.enabled && !preview()) {
-    tone = 'stale'; glyph = 'warning'; title = 'In-app updates are off';
-    text = 'Run this once on the server. It asks for a read-only GitHub token if the repository needs one, then this page fills in.';
-    body = commandBox(u.folder);
+    tone = 'stale'; glyph = 'warning'; title = 'Updates are run by an operator';
+    text = 'Update from the server: the upgrade backs up, builds, health-checks and rolls back on failure. No service keeps control of Docker.';
+    body = commandBox(u.folder,upgradeCommand(u.folder))+
+      `<p class="muted">On a trusted network you can turn on the Update now button instead. Its updater keeps running with control of Docker, which is root on the server.</p>`+commandBox(u.folder);
   } else if (u.checking) {
     tone = 'partial'; glyph = 'sync'; title = 'Checking for updates…';
   } else if (u.reason && u.reason!=='up to date') {

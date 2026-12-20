@@ -25,8 +25,15 @@ x-common: &common
   STRATUM_LOG_FORWARD_CA: ${STRATUM_LOG_FORWARD_CA:-}
   # Extra folders (inside the containers) allowed as the Settings → Logging journal folder.
   STRATUM_LOG_ROOTS: ${STRATUM_LOG_ROOTS:-}
+# Bounded local logs for every service: at most 5 x 10 MiB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 # No extra privileges for Stratum's own containers. Writes go to /state only.
 x-hardened: &hardened
+  logging: *logging
   read_only: true
   tmpfs: ["/tmp"]
   cap_drop: [ALL]
@@ -88,6 +95,14 @@ services:
     restart: unless-stopped
     <<: *hardened
     command: ["python","poll.py"]
+    # The worker touches this file every 2 seconds while its event loop runs.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.stat('/tmp/stratum-poll-pulse').st_mtime > 60)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
     environment:
       <<: *common
       STRATUM_POLL_CONCURRENCY: ${STRATUM_POLL_CONCURRENCY:-4}
@@ -107,6 +122,13 @@ services:
     restart: unless-stopped
     <<: *hardened
     command: ["python", "connector_hub.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8443), 3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
     environment:
       <<: *common
       CONNECTOR_TLS: /hub-tls
@@ -125,6 +147,7 @@ services:
   cloudflared:
     profiles: ["tunnel"]
     image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.12.1}
+    logging: *logging
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
@@ -143,6 +166,7 @@ services:
       context: .
       dockerfile: Dockerfile.updater
     restart: unless-stopped
+    logging: *logging
     environment:
       DATABASE_URL: ${DATABASE_URL:-sqlite:////state/stratum.db}
       STATE: /state
@@ -168,6 +192,7 @@ services:
       dockerfile: Dockerfile.updater
     restart: unless-stopped
     command: ["python", "system_backup.py", "serve"]
+    logging: *logging
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: [ALL]
@@ -191,6 +216,7 @@ services:
   verifydb:
     profiles: ["verify"]
     image: postgres:17-alpine
+    logging: *logging
     environment:
       POSTGRES_DB: verify
       POSTGRES_USER: verify
@@ -207,6 +233,7 @@ services:
   db:
     profiles: ["postgres"]
     image: postgres:17-alpine
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_DB: stratum

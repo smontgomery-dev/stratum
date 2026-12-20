@@ -74,6 +74,9 @@ def test_setup_with_the_monitoring_login_opens_the_terminal(
     status = client.get(f"/devices/{uid}/access").json()
     assert status == {
         "access": None,
+        "expires": None,
+        "expired": False,
+        "max_days": 90,
         "setup": None,
         "configured": False,
         "blocked": None,
@@ -87,9 +90,12 @@ def test_setup_with_the_monitoring_login_opens_the_terminal(
     done = client.post(
         f"/devices/{uid}/console-setup", json={"fingerprint": key["fingerprint"]}
     )
-    assert done.json() == {"access": "configure"}
+    assert done.json()["access"] == "configure"
     status = client.get(f"/devices/{uid}/access").json()
     assert status["access"] == "configure" and status["configured"]
+    # Saved access lasts 30 days unless the administrator chose otherwise.
+    assert status["expires"] == done.json()["expires"]
+    assert 29 * 86400 < status["expires"] - db.now() <= 30 * 86400
 
     seen = {}
     fake_ssh(monkeypatch, seen)
@@ -347,3 +353,60 @@ def test_session_survives_a_dropped_browser_and_resumes(
             assert stream.receive_json()["ready"] is True
             stream.send_json({"bye": True})
             assert stream.receive_json() == {"ended": "user"}
+
+
+def test_console_access_expires_and_is_renewed(client, switch_key, monkeypatch):
+    uid = enrolled(client)
+    fingerprint = switch_key.get_fingerprint("sha256")
+    path = f"/devices/{uid}/console-setup"
+    too_long = {"fingerprint": fingerprint, "days": 91}
+    assert client.post(path, json=too_long).status_code == 422
+    done = client.post(path, json={"fingerprint": fingerprint, "days": 7}).json()
+    assert 6 * 86400 < done["expires"] - db.now() <= 7 * 86400
+    assert "for 7 days" in client.get("/audit").text
+
+    # Once it runs out no ticket is issued and the first-open setup does not
+    # quietly approve it again: an administrator renews it.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE console_access SET expires=:t", t=db.now() - 1)
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status["access"] is None and status["expired"] and status["configured"]
+    assert "expired" in status["blocked"]
+    refused = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+    assert refused.status_code == 403
+    assert client.post(path + "/auto", json={}).json() == {"access": "configure"}
+    assert client.get(f"/devices/{uid}/access").json()["access"] is None
+
+    client.post("/logout")
+    login(client, "viewer")
+    assert client.post(path + "/renew", json={"days": 30}).status_code == 403
+    client.post("/logout")
+    login(client)
+    assert client.post(path + "/renew", json={"days": 0}).status_code == 422
+    renewed = client.post(path + "/renew", json={"days": 30}).json()
+    assert renewed["access"] == "configure"
+    status = client.get(f"/devices/{uid}/access").json()
+    assert status["access"] == "configure" and not status["expired"]
+    assert "console access renewed configure for 30 days" in client.get("/audit").text
+    # The same pinned key: nothing was read from the switch again.
+    with db.engine.connect() as c:
+        assert db.run(c, "SELECT COUNT(*) FROM console_access").scalar() == 1
+
+
+def test_console_session_ends_when_access_expires(client, switch_key, monkeypatch):
+    uid = enrolled(client)
+    fingerprint = switch_key.get_fingerprint("sha256")
+    client.post(f"/devices/{uid}/console-setup", json={"fingerprint": fingerprint})
+    ticket = client.post(f"/devices/{uid}/console", json={"purpose": "configure"})
+    assert ticket.is_success
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE console_access SET expires=:t", t=db.now() - 1)
+    # The ticket was issued before expiry; connecting checks the grant again.
+    with pytest.raises(PermissionError):
+        gateway.authorize(uid, ticket.json()["ticket"], client.cookies["session"], True)
+
+
+def test_renew_needs_saved_access(client, switch_key):
+    uid = enrolled(client)
+    response = client.post(f"/devices/{uid}/console-setup/renew", json={})
+    assert response.status_code == 404

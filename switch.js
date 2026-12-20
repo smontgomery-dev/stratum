@@ -352,6 +352,11 @@ function terminalVisibility(open) {
   for (const id of ['switch-console','terminal-open']) $(id).setAttribute('aria-expanded',String(open));
 }
 
+// How long saved console access lasts before an administrator renews it (server caps it).
+function consoleDays(info) {
+  const most=info?.max_days||90;
+  return [7,30,90].filter(n=>n<=most).map(n=>`<option value="${n}"${n===30?' selected':''}>${n} days</option>`).join('');
+}
 // apply: the plan is a reviewed change, so Apply all lines is offered first.
 async function openConsole(d,plan=[],apply=false) {
   const panel=$('terminal-panel'),button=$('terminal-connect');
@@ -624,6 +629,7 @@ async function openConsole(d,plan=[],apply=false) {
           <div id="console-login" ${monitoring?'hidden':''}><label>SSH username <input name="username" autocomplete="off" maxlength="100"></label>
           <label>SSH password <input name="password" type="password" autocomplete="new-password" maxlength="512"></label></div>
           <label>Access <select name="access">${configure?'<option value="configure">Configure</option>':''}<option value="observe">Observe</option></select></label>
+          <label>Available for <select name="days">${consoleDays(info)}</select></label>
           ${configure?'<p class="muted">Observe needs its own read-only SSH login on the switch (for example privilege 1).</p>':'<p class="muted">Configure-mode console is off under Settings › Device writes. Enter a read-only SSH login (for example privilege 1) for Observe.</p>'}
           <div class="actions">${info.configured?'<button type="button" id="console-remove">Turn off console</button>':''}<button class="primary">Trust this key and turn on console</button></div>
         </form>`;
@@ -637,7 +643,7 @@ async function openConsole(d,plan=[],apply=false) {
         event.preventDefault();
         const other=!monitoring||form.login.value==='other';
         const body={fingerprint:key.fingerprint,access:form.access.value,
-          username:other?form.username.value.trim():'',password:other?form.password.value:''};
+          username:other?form.username.value.trim():'',password:other?form.password.value:'',days:Number(form.days.value)};
         form.querySelector('button.primary').disabled=true;
         try { await api(endpoint+'/console-setup',body); dispose(); openConsole(d,plan) }
         catch(error) { note(error.message); form.querySelector('button.primary').disabled=false }
@@ -661,6 +667,30 @@ async function openConsole(d,plan=[],apply=false) {
     if (finished) return;
     state('Unavailable');
     note(error.message);
+    return;
+  }
+  // Saved access that ran out is approved again here, never renewed on its own.
+  const renew=(info,text)=>{
+    const box=$('terminal-setup');
+    box.hidden=false;
+    box.innerHTML=`<form id="console-renew" class="console-form"><p>${escapeText(text)}</p>
+      <label>Renew for <select name="days">${consoleDays(info)}</select></label>
+      <div class="actions"><button type="button" id="console-change">Change SSH login or key</button><button class="primary">Renew console access</button></div></form>`;
+    $('console-change').onclick=()=>setup(info);
+    $('console-renew').onsubmit=async event=>{
+      event.preventDefault();
+      const go=event.target.querySelector('button.primary');
+      go.disabled=true;
+      try { await api(endpoint+'/console-setup/renew',{days:Number(event.target.days.value)}); dispose(); openConsole(d,plan) }
+      catch(error) { note(error.message); go.disabled=false }
+    };
+  };
+  if (!access && result.expired && !result.setup) {
+    state('Access expired');
+    note('Console access for this switch expired'+(result.expires?' on '+new Date(result.expires*1000).toLocaleDateString():'')+'.');
+    renew(result,'Renew to keep the pinned SSH key and login, or change them.');
+    term.writeln('No session opened.');
+    reveal([]);
     return;
   }
   let refused='';
@@ -713,8 +743,10 @@ async function openConsole(d,plan=[],apply=false) {
   }
   if (result.configured) {
     $('terminal-setup').hidden=false;
-    $('terminal-setup').innerHTML='<button type="button" class="link" id="console-change">Change SSH login or key</button>';
+    const ends=result.expires?' · Access until '+escapeText(new Date(result.expires*1000).toLocaleDateString()):'';
+    $('terminal-setup').innerHTML='<button type="button" class="link" id="console-change">Change SSH login or key</button> <button type="button" class="link" id="console-extend">Renew</button><small>'+ends+'</small>';
     $('console-change').onclick=()=>setup(result);
+    $('console-extend').onclick=()=>renew(result,'Renewing ends an open session. Choose how long the console stays available.');
   }
   const configure=access==='configure';
   const warning=configure?'Manual configuration · No automatic rollback. Verify the prompt before each command.':'Observation account · Permissions are enforced by the switch.';
