@@ -306,7 +306,7 @@ const automationsView = (() => {
           <label data-kind-field="url">Address<input name="url" type="url" maxlength="2000" placeholder="https://…" spellcheck="false"></label>
           <label data-kind-field="email" hidden>Recipients<input name="recipients" maxlength="1000" placeholder="noc@example.com, oncall@example.com"></label>
           <button class="primary" type="submit">Add destination</button>
-          <p class="auto-hint">Teams: create a <b>Post to a channel when a webhook request is received</b> workflow in Teams and paste its address. Webhooks are signed with HMAC-SHA256 (<code>X-Stratum-Signature</code>); the signing secret is shown once.</p>
+          <p class="auto-hint">Teams: create a <b>Post to a channel when a webhook request is received</b> workflow in Teams and paste its address. Email is sent from the organization’s Google Workspace or Microsoft 365 mailbox (Alerts › Email delivery). Webhooks are signed with HMAC-SHA256 (<code>X-Stratum-Signature</code>); the signing secret is shown once.</p>
         </form>` : ''}
       </section>
       ${state.deliveries?.length ? `<section class="panel"><div class="panel-title"><h2>Recent deliveries</h2></div>
@@ -328,7 +328,7 @@ const automationsView = (() => {
             <label>Event runs per automation per hour<input type="number" name="automation_hour" min="1" max="10000" value="${p.automation_hour}"></label>
           </div>
           <label>Approved webhook hosts <small class="muted">· one per line; empty allows any public HTTPS host</small><textarea name="webhook_hosts" rows="2">${esc(p.webhook_hosts.join('\n'))}</textarea></label>
-          <h3>Email server</h3>
+          <h3>Fallback email server (SMTP)</h3><p class="auto-hint">Used only by organizations without a Google Workspace or Microsoft 365 mailbox under Alerts › Email delivery.</p>
           <div class="auto-grid3">
             <label>SMTP host<input name="host" value="${esc(p.smtp.host)}" placeholder="smtp.office365.com"></label>
             <label>Port<input type="number" name="port" value="${p.smtp.port}" min="1" max="65535"></label>

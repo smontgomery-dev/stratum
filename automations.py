@@ -46,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import automation_catalog as catalog
 import db
 import events
+import mail as mailbox
 import platforms
 import security
 import tenancy
@@ -3774,6 +3775,13 @@ async def deliver(transport=None):
             else None
         )
         smtp = setting(c, "", "smtp") if row else None
+        site = (
+            run(
+                c, "SELECT site FROM automation_runs WHERE id=:i", i=row["run"]
+            ).scalar()
+            if row and row["run"]
+            else None
+        )
         approved = setting(c, "", "webhook_hosts", []) if row else []
     if not row:
         return False
@@ -3785,15 +3793,27 @@ async def deliver(transport=None):
             raise LookupError(problem)
         secret = loads(db.vault().decrypt(dest["secret"].encode()).decode(), {})
         if dest["kind"] == "email":
-            settings = (
-                loads(db.vault().decrypt(smtp.encode()).decode(), {}) if smtp else None
-            )
-            if not settings or not settings.get("host"):
-                problem = "No email server is set up (Automations › Settings)"
-                raise LookupError(problem)
-            await asyncio.to_thread(
-                mail, settings, secret["to"], row["subject"], row["body"]
-            )
+            # The organization's (or site's) Google Workspace or Microsoft 365
+            # mailbox first (mail.py); the platform SMTP server is the fallback.
+            if not await asyncio.to_thread(
+                mailbox.deliver,
+                row["tenant"],
+                site,
+                row["subject"],
+                row["body"],
+                secret["to"],
+            ):
+                settings = (
+                    loads(db.vault().decrypt(smtp.encode()).decode(), {})
+                    if smtp
+                    else None
+                )
+                if not settings or not settings.get("host"):
+                    problem = "No mailbox is set up (Alerts › Email delivery)"
+                    raise LookupError(problem)
+                await asyncio.to_thread(
+                    mail, settings, secret["to"], row["subject"], row["body"]
+                )
         else:
             url = httpx.URL(secret["url"])
             if url.scheme != "https" or url.userinfo:
@@ -3845,6 +3865,8 @@ async def deliver(transport=None):
                 raise ValueError(problem)
     except Exception as exc:  # noqa: BLE001 - never log addresses, tokens or SMTP replies
         outcome = "failed" if row["attempts"] >= 5 or not dest else "queued"
+        if isinstance(exc, mailbox.MailError):
+            problem = str(exc)[:200]
         problem = problem or {
             "ConnectError": "Could not connect",
             "ConnectTimeout": "Timed out connecting",

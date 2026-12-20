@@ -878,6 +878,10 @@ def _write_site(c, user, data, original, nets, fields):
             t=tenant,
             old=original,
         )
+        if data.name != original:
+            import mail
+
+            mail.rename_site(c, tenant, original, data.name)
     else:
         source = data.copy_alerts
         if (

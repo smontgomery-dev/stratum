@@ -59,6 +59,7 @@ import hub_traffic
 import issues
 import lan_ai
 import log_destinations
+import mail
 import meraki
 import offboard
 import onboarding
@@ -3059,6 +3060,12 @@ def remove_site(data: Site, user: ScopedUser):
             t=user["tenant"],
             s=data.name,
         )
+        run(
+            c,
+            "DELETE FROM mail_settings WHERE tenant=:t AND site=:s",
+            t=user["tenant"],
+            s=data.name,
+        )
         audit(c, user, "remove site", data.name)
         return True
 
@@ -3546,6 +3553,47 @@ def alert_dashboard(user: ScopedUser):
 @app.post("/alerts")
 def change_alerts(data: alerts.Rule, user: ScopedUser):
     return alerts.save(user, data)
+
+
+# Alert email over Google Workspace or Microsoft 365 OAuth (mail.py).
+@app.get("/mail")
+def mail_settings(request: Request, user: ScopedUser):
+    return mail.view(user, request)
+
+
+@app.post("/mail/sender")
+def mail_sender(data: mail.Sender, user: ScopedUser):
+    return mail.save_sender(user, data)
+
+
+@app.post("/mail/recipients")
+def mail_recipients(data: mail.Recipients, user: ScopedUser):
+    return mail.save_recipients(user, data)
+
+
+@app.post("/mail/test")
+def mail_test(data: mail.Test, user: ScopedUser):
+    return mail.test(user, data)
+
+
+@app.post("/mail/connect")
+def mail_connect(data: mail.Connect, request: Request, user: ScopedUser):
+    return mail.start(user, data, request)
+
+
+@app.get("/mail/oauth/callback", include_in_schema=False)
+def mail_callback(request: Request):
+    # The sign-in is bound to the one-time state the administrator's session
+    # created (mail.start), so this page needs no session cookie of its own.
+    ok, message = mail.callback(dict(request.query_params))
+    return Response(
+        sso.page(
+            "Mailbox connected" if ok else "Mailbox not connected", message, home="/"
+        ),
+        status_code=200 if ok else 400,
+        media_type="text/html",
+        headers=security.headers(request),
+    )
 
 
 @app.get("/timezones")

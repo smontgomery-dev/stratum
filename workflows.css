@@ -241,3 +241,15 @@ textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10re
 #wizard-code{font:12px/1.6 var(--mono);width:100%;resize:vertical}
 .wizard-wait{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:8px;margin-top:12px;font-size:13px}
 .wizard-wait .badge{flex:none}
+.mail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px;margin:16px 0 30px}
+.ops .mail-card{display:flex;flex-direction:column;gap:6px;margin:0}
+.ops .mail-card header{display:flex;justify-content:space-between;align-items:center;gap:10px;background:none;border:0;padding:0;margin:0 0 4px;min-height:0;position:static;box-shadow:none}
+.mail-card header b{font-size:15px}
+.mail-card .badge{border-radius:20px;background:color-mix(in srgb,var(--tone) 9%,transparent);border:1px solid color-mix(in srgb,var(--tone) 14%,transparent);padding:2px 9px}
+.mail-card .badge.online{--tone:var(--green)}.mail-card .badge.pending{--tone:var(--yellow)}
+.mail-card small{display:block}
+.mail-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.mail-actions button{font-size:13px;padding:6px 12px;min-height:0}
+#guide-form [data-mail][hidden]{display:none}
+.mail-steps ol{margin:4px 0 8px;padding-left:20px;color:var(--muted);line-height:1.55}
+.mail-steps code{overflow-wrap:anywhere;font-size:12px}

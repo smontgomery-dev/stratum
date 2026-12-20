@@ -840,14 +840,14 @@ operationsPages.firmware=async(root,current)=>{
 
 operationsPages.alerts=async(root,current)=>{
   const {esc,panel,field,action}=opUI;
-  const data=await api('alerts');
+  const [data,mail]=await Promise.all([api('alerts'),api('mail').catch(()=>null)]);
   if(!current())return;
   const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed'};
   const site=$('site').value;
   const rows=data.events.filter(r=>!site||site===r.site);
   const sites=locations.filter(s=>!site||s.name===site);
   if(!sites.length){root.textContent='Create a site first.';return}
-  root.innerHTML='<h2>Notification rules</h2><p>Choose a rule to manage site deliveries. Destinations are configured on the worker.</p><div class="op-grid">'+Object.entries(rules).map(([kind,name])=>{
+  root.innerHTML=(mail?mailSection(mail,site):'')+'<h2>Notification rules</h2><p>Choose a rule to manage site deliveries. Email goes through the mailbox above; webhooks and Teams use the destinations configured on the worker.</p><div class="op-grid">'+Object.entries(rules).map(([kind,name])=>{
     const active=data.rules.filter(r=>r.kind===kind&&r.channels.length&&(!site||r.site===site));
     return `<button data-rule="${kind}">${icon('pulse')}<b>${name}</b><span>${site?esc(active[0]?.channels.join(' · ')||'Off'):active.length+' sites enabled'}</span></button>`
   }).join('')+'</div><h2>Delivery history</h2>'+ (rows.map(r=>`<article class="op-row"><b>${esc(r.site)} · ${esc(r.message)}</b><span>${date(r.stamp)} · ${r.channel} · ${r.outcome} · ${r.attempts} attempts</span></article>`).join('')||'<p>No notifications recorded.</p>');
@@ -859,5 +859,139 @@ operationsPages.alerts=async(root,current)=>{
     });
     const select=()=>{const rule=data.rules.find(r=>r.site===f.elements.site.value&&r.kind===kind);for(const box of f.querySelectorAll('[name=channel]'))box.checked=!!rule?.channels.includes(box.value)};
     f.elements.site.onchange=select;select()
-  }
+  };
+  if(mail)bindMail(root,mail);
 };
+
+// Alert email from the organization's own Google Workspace or Microsoft 365
+// mailbox over OAuth (mail.py). A site can override the mailbox or recipients.
+const MAIL_STATUS={ready:['online','Working'],untested:['pending','Not tested yet'],connect:['pending','Sign-in needed'],failing:['error','Failing'],incomplete:['muted','Not set up']};
+const MAIL_METHODS={
+  google:[['service','Service account with domain-wide delegation (Google Workspace)'],['oauth','Sign in to the mailbox (Google Workspace or Gmail)']],
+  microsoft:[['app','App registration with Mail.Send (recommended)'],['oauth','Sign in to the mailbox']]
+};
+function mailSection(mail,site){
+  const esc=escapeText;
+  const org=mail.organization;
+  const list=mail.sites.filter(s=>!site||s.site===site);
+  const status=s=>{const [tone,text]=MAIL_STATUS[s?.status||'incomplete']||MAIL_STATUS.incomplete;return `<span class="badge ${tone}">${text}</span>`};
+  const who=s=>s?`<b>${esc(s.sender||'Mailbox not connected yet')}</b><small>${esc(s.label)}</small>`:'';
+  const buttons=(key,s,own)=>`<div class="mail-actions">
+      <button data-mail-sender="${esc(key)}">${own?'Change mailbox':key?'Use own mailbox':'Set up mailbox'}</button>
+      <button data-mail-recipients="${esc(key)}">Recipients</button>
+      ${s?.method==='oauth'?`<button data-mail-connect="${esc(key)}" class="${s.connected?'':'primary'}">${s.connected?'Sign in again':'Sign in to mailbox'}</button>`:''}
+      ${s?.certificate?`<button data-mail-cert="${esc(key)}">Download certificate</button>`:''}
+      <button data-mail-test="${esc(key)}">Send test</button></div>`;
+  const problem=s=>s?.problem?`<p class="alert">${esc(s.problem)}</p>`:'';
+  const recipients=(r,inherited)=>r===null||r===undefined?`<span>Recipients: the organization's (${inherited.length})</span>`:`<span>Recipients: ${r.length?esc(r.join(', ')):'none'}</span>`;
+  const orgCard=`<article class="mail-card"><header><b>Organization</b>${status(org.sender)}</header>
+    ${org.sender?who(org.sender):'<span>No mailbox yet. Alert and automation email waits until one is set up.</span>'}
+    <span>Recipients: ${org.recipients.length?esc(org.recipients.join(', ')):'none yet'}</span>
+    ${problem(org.sender)}${mail.can_organization?buttons('',org.sender,!!org.sender):'<small>Organization administrators manage this mailbox.</small>'}</article>`;
+  const siteCards=list.map(s=>`<article class="mail-card"><header><b>${esc(s.site)}</b>${s.sender?status(s.sender):'<span class="badge muted">Organization mailbox</span>'}</header>
+    ${s.sender?who(s.sender):`<span>Sends from ${esc(s.effective_sender||'the organization mailbox, once set up')}</span>`}
+    ${recipients(s.recipients,org.recipients)}${problem(s.sender)}${buttons(s.site,s.sender,!!s.sender)}</article>`).join('');
+  return `<h2>Email delivery</h2><p>Alerts and automation email are sent from your own Google Workspace or Microsoft 365 mailbox over OAuth. Stratum keeps no mailbox password. A site can use its own mailbox or recipients.</p>
+    <div class="mail-grid">${orgCard}${siteCards}</div>`;
+}
+function bindMail(root,mail){
+  const {esc,panel,action}=opUI;
+  const find=key=>key?mail.sites.find(s=>s.site===key):{site:'',sender:mail.organization.sender,recipients:mail.organization.recipients};
+  const refresh=()=>{$('guide').close();showOperation()};
+  for(const b of root.querySelectorAll('[data-mail-sender]'))b.onclick=()=>mailSenderPanel(b.dataset.mailSender,find(b.dataset.mailSender).sender,mail.redirect_uri,refresh);
+  for(const b of root.querySelectorAll('[data-mail-recipients]'))b.onclick=()=>{
+    const key=b.dataset.mailRecipients, s=find(key), own=key&&s.recipients!==null&&s.recipients!==undefined;
+    const list=(own||!key?s.recipients:mail.organization.recipients)||[];
+    const f=panel(key?`Alert recipients · ${key}`:'Alert recipients · organization',
+      (key?`<label class="inline"><input type="checkbox" name="inherit" ${own?'':'checked'}> Use the organization's recipients</label>`:'')+
+      `<label>Email addresses, one per line<textarea name="recipients" rows="6" maxlength="5000" placeholder="noc@example.com">${esc(list.join('\n'))}</textarea></label>
+      <p>Automation email actions keep their own recipients. Up to 20 addresses.</p>`+action('Save recipients',true),
+      async values=>{
+        await api('mail/recipients',{site:key,recipients:key&&values.inherit?null:String(values.recipients||'').split(/[\s,;]+/).filter(Boolean)});
+        refresh()
+      });
+    const sync=()=>{if(f.elements.inherit)f.elements.recipients.disabled=f.elements.inherit.checked};
+    if(f.elements.inherit)f.elements.inherit.onchange=sync;sync()
+  };
+  for(const b of root.querySelectorAll('[data-mail-test]'))b.onclick=()=>{
+    const key=b.dataset.mailTest;
+    panel('Send a test email','<p>Stratum sends a test email right now through '+(key?`the mailbox site ${esc(key)} uses`:'the organization mailbox')+'.</p><label>Send to (leave blank for the alert recipients)<input name="to" type="email" maxlength="254"></label>'+action('Send test',true),async(values,form)=>{
+      const r=await api('mail/test',{site:key,to:values.to||''});
+      if(!r.sent)throw Error(r.problem||'The test email was not sent');
+      form.querySelector('[role=alert]').textContent=`Sent to ${r.recipients} recipient${r.recipients===1?'':'s'}. Check the inbox, then close this window.`;
+      setTimeout(()=>showOperation(),50)
+    })
+  };
+  for(const b of root.querySelectorAll('[data-mail-connect]'))b.onclick=async()=>{
+    // Open the tab now: a tab opened after the request finishes counts as a pop-up.
+    const tab=window.open('about:blank','_blank');
+    try{
+      const r=await api('mail/connect',{site:b.dataset.mailConnect});
+      if(tab){tab.opener=null;tab.location=r.url}else location.href=r.url
+    }catch(error){tab?.close();alert(error.message)}
+  };
+  for(const b of root.querySelectorAll('[data-mail-cert]'))b.onclick=()=>{
+    const s=find(b.dataset.mailCert).sender;
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([s.certificate],{type:'application/x-pem-file'}));
+    link.download=`stratum-mail-${(b.dataset.mailCert||'organization').replace(/[^\w.-]+/g,'-')}.cer`;
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  };
+}
+function mailSenderPanel(key,s,redirect,done){
+  const {esc,action,panel}=opUI;
+  const opt=(v,l,cur)=>`<option value="${v}" ${v===cur?'selected':''}>${esc(l)}</option>`;
+  const provider=s?.provider||'';
+  const steps={
+    'google:service':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b> and create a <b>service account</b>. Under Keys, add a JSON key and paste the file below.</li>
+      <li>In the Google Admin console, open Security › Access and data control › API controls › <b>Domain-wide delegation</b>. Add the service account's client ID with the scope <code>https://www.googleapis.com/auth/gmail.send</code>.</li>
+      <li>Enter the Workspace mailbox to send from, for example alerts@yourdomain.com.</li></ol>`,
+    'google:oauth':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b>. On the OAuth consent screen choose <b>Internal</b> for Workspace (an External app in Testing loses its sign-in after 7 days).</li>
+      <li>Under Credentials, create an <b>OAuth client ID</b> of type Web application with this authorized redirect URI:<br><code>${esc(redirect)}</code></li>
+      <li>Paste the client ID and secret, save, then choose <b>Sign in to mailbox</b> and sign in as the sending mailbox.</li></ol>`,
+    'microsoft:app':`<ol><li>In Microsoft Entra, open App registrations › <b>New registration</b> (single tenant). Copy the Directory (tenant) ID and Application (client) ID here.</li>
+      <li>API permissions › Add › Microsoft Graph › <b>Application</b> permissions › <b>Mail.Send</b>, then <b>Grant admin consent</b>.</li>
+      <li>Credential: keep <b>Certificate</b>. Save, choose <b>Download certificate</b> and upload it under Certificates &amp; secrets. Or paste a client secret's value.</li>
+      <li>Limit the app to the sending mailbox with Exchange Online <b>RBAC for Applications</b> (New-ManagementScope and New-ManagementRoleAssignment -Role "Application Mail.Send"), so it cannot send as anyone else.</li></ol>`,
+    'microsoft:oauth':`<ol><li>In Microsoft Entra, open App registrations › New registration. Add a <b>Web</b> redirect URI:<br><code>${esc(redirect)}</code></li>
+      <li>API permissions › Microsoft Graph › <b>Delegated</b>: Mail.Send, User.Read and offline_access.</li>
+      <li>Certificates &amp; secrets › New client secret. Paste the client ID, the secret's value and your directory (tenant) ID, save, then choose <b>Sign in to mailbox</b> as the sending mailbox.</li></ol>`
+  };
+  const f=panel(key?`Mailbox · ${key}`:'Organization mailbox',`
+    <label>Provider<select name="provider">${key?opt('','Use the organization mailbox',provider):(s?opt('','Remove mailbox',''):'')}${opt('google','Google Workspace or Gmail',provider)}${opt('microsoft','Microsoft 365',provider)}</select></label>
+    <label data-mail="method">Sign-in<select name="method"></select></label>
+    <div data-mail="steps" class="mail-steps"></div>
+    <label data-mail="sender">Send from (mailbox address)<input name="sender" type="email" maxlength="254" value="${esc(s?.sender||'')}"></label>
+    <label data-mail="display">Display name<input name="display" maxlength="80" placeholder="Stratum" value="${esc(s?.display||'')}"></label>
+    <label data-mail="service_key">Service account key (JSON)<textarea name="service_key" rows="5" maxlength="10000" placeholder="${s?.secret_set&&s.method==='service'?'Saved · paste a new key to replace it':'{ &quot;type&quot;: &quot;service_account&quot;, … }'}"></textarea></label>
+    <label data-mail="directory">Directory (tenant) ID<input name="directory" maxlength="253" value="${esc(s?.directory||'')}" placeholder="00000000-0000-0000-0000-000000000000"></label>
+    <label data-mail="client_id">Application (client) ID<input name="client_id" maxlength="200" value="${esc(s?.client_id||'')}"></label>
+    <label data-mail="credential">Credential<select name="credential">${opt('certificate','Certificate created by Stratum (recommended)',s?.credential||'certificate')}${opt('secret','Client secret',s?.credential)}</select></label>
+    <label data-mail="client_secret">Client secret value<input name="client_secret" type="password" autocomplete="off" maxlength="2000" placeholder="${s?.secret_set?'Saved · leave blank to keep':''}"></label>
+    <label data-mail="new_certificate" class="inline"><input type="checkbox" name="new_certificate"> Create a new certificate (upload it to Entra again)</label>
+    `+action('Save mailbox',true),async values=>{
+      const body={site:key,provider:values.provider||'',method:values.method||'',sender:values.sender||'',display:values.display||'',
+        directory:values.directory||'',client_id:values.client_id||'',client_secret:values.client_secret||'',credential:values.credential||'',
+        service_key:values.service_key||'',new_certificate:!!values.new_certificate};
+      await api('mail/sender',body);done()
+    });
+  const show=()=>{
+    const p=f.elements.provider.value, m=f.elements.method;
+    const keep=m.value||s?.method;
+    m.innerHTML=(MAIL_METHODS[p]||[]).map(([v,l])=>opt(v,l,keep)).join('');
+    const method=m.value, kind=p+':'+method, cred=f.elements.credential.value;
+    const visible={method:!!p,steps:!!p,sender:!!p&&method!=='oauth',display:!!p,service_key:kind==='google:service',
+      directory:p==='microsoft',client_id:!!p&&kind!=='google:service',credential:kind==='microsoft:app',
+      client_secret:!!p&&kind!=='google:service'&&(kind!=='microsoft:app'||cred==='secret'),
+      new_certificate:kind==='microsoft:app'&&cred==='certificate'&&!!s?.certificate};
+    for(const el of f.querySelectorAll('[data-mail]')){
+      const on=visible[el.dataset.mail];el.hidden=!on;
+      for(const input of el.querySelectorAll('input,select,textarea'))input.disabled=!on
+    }
+    f.querySelector('[data-mail=steps]').innerHTML=steps[kind]||'';
+    f.elements.sender.required=visible.sender
+  };
+  f.elements.provider.onchange=()=>{f.elements.method.value='';show()};
+  f.elements.method.onchange=show;f.elements.credential.onchange=show;show()
+}
+

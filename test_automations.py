@@ -424,7 +424,7 @@ def test_delivery_teams_webhook_email(client, monkeypatch):
     # Email needs the platform's email server; without one the delivery says so.
     states = {d["destination"]: d for d in client.get("/automations/deliveries").json()}
     assert states["Admins"]["outcome"] == "queued"
-    assert "No email server" in states["Admins"]["problem"]
+    assert "No mailbox" in states["Admins"]["problem"]
     r = client.post(
         "/automations/settings/platform",
         json={"smtp": {"host": "smtp.example.com", "sender": "stratum@example.com", "password": "pw"}},

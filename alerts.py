@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import db
 import events
+import mail as organization_mail
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
 from tenancy import audit, require_admin, scope
@@ -236,6 +237,20 @@ def evaluate():
             )
 
 
+def _route(row):
+    """The worker's legacy destination for a channel (STRATUM_ALERT_ROUTES)."""
+    try:
+        return json.loads(os.getenv("STRATUM_ALERT_ROUTES", "{}"))[row.tenant][
+            row.site
+        ][row.channel]
+    except (KeyError, TypeError, ValueError):
+        if row.channel == "email":
+            raise organization_mail.MailError(
+                "No mailbox is set up (Alerts › Email delivery)"
+            ) from None
+        raise
+
+
 def mail(settings, message):
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = (
@@ -267,13 +282,21 @@ async def dispatch(transport=None):
         return False
     outcome = "sent"
     try:
-        destination = json.loads(os.getenv("STRATUM_ALERT_ROUTES", "{}"))[row.tenant][
-            row.site
-        ][row.channel]
         message = f"Stratum · {row.site} · {row.kind} · {row.message}"
-        if row.channel == "email":
-            await asyncio.to_thread(mail, destination, message)
+        # Email goes through the organization's mailbox (mail.py, Google Workspace
+        # or Microsoft 365 over OAuth); the worker's SMTP route is the fallback.
+        if row.channel == "email" and await asyncio.to_thread(
+            organization_mail.deliver,
+            row.tenant,
+            row.site,
+            f"Stratum alert · {row.site} · {row.message}"[:200],
+            message,
+        ):
+            pass
+        elif row.channel == "email":
+            await asyncio.to_thread(mail, _route(row), message)
         else:
+            destination = _route(row)
             url = httpx.URL(destination)
             if url.scheme != "https" or not url.host or url.userinfo:
                 raise ValueError()
@@ -313,7 +336,10 @@ async def dispatch(transport=None):
             site=row.site,
             tenant=row.tenant,
             attempt=row.attempts,
-            error=type(exc).__name__,
+            # MailError text is written for administrators and holds no secrets.
+            error=str(exc)[:160]
+            if isinstance(exc, organization_mail.MailError)
+            else type(exc).__name__,
         )
     else:
         events.emit(
@@ -336,9 +362,13 @@ async def dispatch(transport=None):
 
 
 async def worker():
+    checked = 0.0
     while True:
         try:
             await asyncio.to_thread(evaluate)
+            if time.time() - checked > 3600:
+                checked = time.time()
+                await asyncio.to_thread(organization_mail.keep_alive)
             if await dispatch():
                 continue
         except Exception as exc:  # noqa: BLE001

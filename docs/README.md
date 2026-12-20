@@ -48,6 +48,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.
 - [cves.md](cves.md) — CVEs matched to switch and firewall releases (NVD, CISA KEV, EPSS, optional Cisco PSIRT) with patching plans.
 - [ups.md](ups.md) — Infrastructure › UPS power: UPS units read over SNMP (UPS-MIB, APC PowerNet-MIB), with issues and automation triggers.
+- [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
 - [threat-intel.md](threat-intel.md) — open threat feeds (Spamhaus DROP, abuse.ch, Emerging Threats, optional VirusTotal) matched against firewall traffic and DNS.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
 - [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.

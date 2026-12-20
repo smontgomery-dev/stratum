@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.15 · 2026-12-20 · `492febb70176`
+
+### Features and improvements
+
+- Alerts › Email delivery: each organization sends alert and automation email from its own Google Workspace, Gmail or Microsoft 365 mailbox, signed in with OAuth. Stratum keeps no mailbox password.
+- Four ways to connect: a Google service account with domain-wide delegation, a Microsoft 365 app registration with Mail.Send (Stratum creates the certificate to upload), or signing in to the mailbox with Google or Microsoft.
+- Organization administrators choose the organization mailbox and alert recipients; a site can use its own mailbox, its own recipients or both. Send test shows the provider's reason when something is wrong.
+
 ## 2026.12.20.14 · 2026-12-20 · `47a8f7d7b9c3`
 
 ### Features and improvements
