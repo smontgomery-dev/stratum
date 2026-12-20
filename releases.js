@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.9",
+    "date": "2026-12-20",
+    "id": "d244b2d90f0f",
+    "features": [
+      "Add organization now opens a six-step New customer wizard (organization, sign-in address, first administrator, sites, connector, review) that saves a draft after every step.",
+      "Unfinished customers are listed under Onboarding drafts on the Organizations page, where any Global administrator can continue or discard them; a draft stays closed to its own people until it is opened.",
+      "The sign-in step shows the Entra and Cloudflare values to set by hand and never asks for Cloudflare credentials; the AUD tag can be added later."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.20.8",
     "date": "2026-12-20",
     "id": "07ec1aa98549",

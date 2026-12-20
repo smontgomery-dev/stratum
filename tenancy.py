@@ -1198,6 +1198,8 @@ def overview(c, user, offline_seconds):
             "id": o["id"],
             "name": o["name"],
             "access": o["access"],
+            # draft, active, suspended or archived (Global administrators see all).
+            "lifecycle": o.get("status") or "active",
             "sites": 0,
             "devices": 0,
             "online": 0,

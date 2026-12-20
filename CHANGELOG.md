@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.9 · 2026-12-20 · `d244b2d90f0f`
+
+### Features and improvements
+
+- Add organization now opens a six-step New customer wizard (organization, sign-in address, first administrator, sites, connector, review) that saves a draft after every step.
+- Unfinished customers are listed under Onboarding drafts on the Organizations page, where any Global administrator can continue or discard them; a draft stays closed to its own people until it is opened.
+- The sign-in step shows the Entra and Cloudflare values to set by hand and never asks for Cloudflare credentials; the AUD tag can be added later.
+
 ## 2026.12.20.8 · 2026-12-20 · `07ec1aa98549`
 
 ### Features and improvements

@@ -1963,7 +1963,7 @@ function orgAdmins(r) {
 async function drawOrganizations() {
   $('create').hidden = !platformAdmin;
   $('create').innerHTML = icon('plus')+'Add organization';
-  $('create').onclick = () => editOrg();
+  $('create').onclick = () => typeof onboardCustomer==='function' && location.protocol!=='file:' ? onboardCustomer() : editOrg();
   if (!orgSummary || Date.now()-orgSummaryAt > refreshEvery) {
     try { orgSummary = await api('organizations/overview') || [] }
     catch (err) { orgSummary = null; $('directory').innerHTML = '<div class="panel">'+empty('building','Organizations unavailable',err.message)+'</div>'; return }
@@ -1976,7 +1976,8 @@ async function drawOrganizations() {
     rows.map(r=>[
       statusBadge(r.status),
       `<button class="org-link" data-org="${escapeText(r.id)}">${objectIcon('organizations')}<span>${escapeText(r.name)}</span></button>`+
-        (r.id===tenant ? ' <span class="tag current">Current</span>' : ''),
+        (r.id===tenant ? ' <span class="tag current">Current</span>' : '')+
+        (r.lifecycle && r.lifecycle!=='active' ? ` <span class="tag">${escapeText({draft:'Draft',suspended:'Suspended',archived:'Archived'}[r.lifecycle] || r.lifecycle)}</span>` : ''),
       formatCount(r.sites), formatCount(r.devices), formatCount(r.online), formatCount(r.attention), formatCount(r.offline),
       r.connectors ? `${formatCount(r.connected)} of ${formatCount(r.connectors)}` : '—',
       r.firmware_mismatch ? `<span class="badge partial">${formatCount(r.firmware_mismatch)} off target</span>` : '<span class="muted">On target</span>',
@@ -1989,7 +1990,8 @@ async function drawOrganizations() {
   $('directory').innerHTML = `<p>Every organization you can open, with the health of its sites and devices. Open one to work in it.</p>`+
     summaryTiles([['Organizations',rows.length],['Sites',sum('sites')],['Devices',sum('devices')],['Online',sum('online'),'online'],
       ['Needs attention',sum('attention')+sum('offline'),'attention']])+
-    `<section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Organizations</h2><span>${formatCount(rows.length)}</span></div></div>${body}</section>`;
+    `<div id="onboarding-drafts"></div><section class="panel org-table"><div class="panel-title"><div class="records-label"><h2>Organizations</h2><span>${formatCount(rows.length)}</span></div></div>${body}</section>`;
+  if (platformAdmin && typeof onboardingDrafts==='function' && location.protocol!=='file:') onboardingDrafts();
   $('directory').onclick = e => {
     if (e.target.closest('[data-org-edit]')) return editOrg(activeOrganization());
     const adding = e.target.closest('[data-org-admin]');

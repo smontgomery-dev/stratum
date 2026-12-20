@@ -168,6 +168,11 @@ aside .brand img {width:42px}
 #scope-results button[aria-current=true] {background:var(--tint);color:var(--accent)}
 #scope-results p {margin:10px 12px 20px}
 #scope-results .scope-row {display:flex;align-items:stretch}
+.onboarding-drafts ul {list-style:none;margin:0;padding:0 20px 16px;display:grid;gap:8px}
+.onboarding-drafts li {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.onboarding-drafts li small {color:var(--muted);flex:1}
+.onboard-nav {display:flex;gap:8px;margin-top:8px}
+.auth-copy-list {display:grid;gap:6px;margin:0 0 8px}
 #scope-results .scope-row > button:first-child {flex:1;min-width:0}
 #scope-results .scope-star {flex:0 0 40px;width:40px;justify-content:center;padding:0;font-size:16px;color:var(--muted)}
 #scope-results .scope-star[aria-pressed=true] {color:var(--orange)}

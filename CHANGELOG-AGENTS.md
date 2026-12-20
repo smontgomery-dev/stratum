@@ -5,6 +5,36 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 075 (071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Multi-tenant administration, phase 7: new customer onboarding wizard with drafts
+
+- Branch `claude/cloudflare-access-sso` · base `4dc2fc6` · tip is the commit adding this entry. Local; merged into `claude/project-thread-1x687q` for the dev server.
+- Feature — Add organization now opens a six-step New customer wizard (organization, sign-in address, first administrator, sites, connector, review) that saves a draft after every step.
+- Feature — Unfinished customers are listed under Onboarding drafts on the Organizations page, where any Global administrator can continue or discard them; a draft stays closed to its own people until it is opened.
+- Feature — The sign-in step shows the Entra and Cloudflare values to set by hand and never asks for Cloudflare credentials; the AUD tag can be added later.
+- How:
+  - New `onboarding.py` and `onboarding.js`.
+  - The organization exists from step 1 with status `draft`, and table `onboarding` keeps the step and the entered values.
+  - Each step reuses `tenancy.save_organization`, `cf_access.save_app`, `administrators.create` and `tenancy.save_site`, so the same checks and audit apply.
+  - Finish sets the organization active. Discard removes its Access records and deletes the organization, after the name is typed to confirm.
+  - The organization overview adds `lifecycle`, shown as a Draft, Suspended or Archived tag.
+- API and data:
+  - `GET /onboarding` lists drafts.
+  - `POST /onboarding` starts a draft (Organization fields).
+  - `GET /onboarding/{id}`.
+  - `POST /onboarding/{id}/step {step 1–5, data, skip}`.
+  - `POST /onboarding/{id}/finish`.
+  - `POST /onboarding/{id}/discard {confirm}`.
+  - All are Global administrator only.
+- Migrations — 073: `onboarding` (tenant, step, data, created, updated, actor).
+- Checks:
+  - pytest: test_onboarding (new, 2), test_app, test_administration and test_tenant_isolation on SQLite; test_onboarding on PostgreSQL.
+  - ruff.
+  - In the browser on a local server, the full wizard: draft, address, administrator, sites, connector skipped, review, and the drafts list.
+- Next — Phase 8: connector and data isolation review.
+- Watch:
+  - The release-notes generator reads only the first line of each `- Feature —` bullet. Phases 5 and 6 used nested lists, so releases 2026.12.20.8 and earlier lost their sub-points. Keep Feature lines on one line.
+  - Accounts created in a discarded draft remain, without access.
+
 ## 2026-12-20 · Claude · Multi-tenant administration, phase 6: switcher favorites and recents
 
 - Branch `claude/cloudflare-access-sso` · base `462cec1` · same commit as phase 5. Local; merged into `claude/project-thread-1x687q` for the dev server.

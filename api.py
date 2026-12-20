@@ -59,6 +59,7 @@ import lan_ai
 import log_destinations
 import meraki
 import offboard
+import onboarding
 import package_connector
 import platforms
 import read_api
@@ -460,6 +461,11 @@ def settings_script():
 @app.get("/signin_setup.js", include_in_schema=False)
 def signin_setup_script():
     return FileResponse(ASSETS / "signin_setup.js", media_type="application/javascript")
+
+
+@app.get("/onboarding.js", include_in_schema=False)
+def onboarding_script():
+    return FileResponse(ASSETS / "onboarding.js", media_type="application/javascript")
 
 
 @app.get("/administrators.js", include_in_schema=False)
@@ -2579,6 +2585,46 @@ def organization_status(data: access.OrganizationStatus, user: ScopedUser):
         return access.set_status(c, user, data)
 
 
+class Confirmation(BaseModel):
+    confirm: str = Field(default="", max_length=253)
+
+
+@app.get("/onboarding")
+def onboarding_drafts(user: ScopedUser):
+    with engine.connect() as c:
+        return onboarding.drafts(c, user)
+
+
+@app.post("/onboarding")
+def onboarding_start(data: onboarding.DraftOrganization, user: ScopedUser):
+    with engine.begin() as c:
+        return onboarding.start(c, user, data)
+
+
+@app.get("/onboarding/{tenant}")
+def onboarding_read(tenant: str, user: ScopedUser):
+    with engine.connect() as c:
+        return onboarding.read(c, user, tenant)
+
+
+@app.post("/onboarding/{tenant}/step")
+def onboarding_step(tenant: str, data: onboarding.Step, user: ScopedUser):
+    with engine.begin() as c:
+        return onboarding.advance(c, user, tenant, data)
+
+
+@app.post("/onboarding/{tenant}/finish")
+def onboarding_finish(tenant: str, user: ScopedUser):
+    with engine.begin() as c:
+        return onboarding.finish(c, user, tenant)
+
+
+@app.post("/onboarding/{tenant}/discard")
+def onboarding_discard(tenant: str, data: Confirmation, user: ScopedUser):
+    with engine.begin() as c:
+        return onboarding.discard(c, user, tenant, data.confirm)
+
+
 @app.get("/administrators")
 def administrators_directory(user: ScopedUser, everyone: bool = False):
     """The Administrators page. ``everyone`` (Global administrators): every account."""
@@ -3918,10 +3964,6 @@ def save_access_app(data: cf_access.App, user: ScopedUser):
 def access_app_status(app_id: str, data: cf_access.AppStatus, user: ScopedUser):
     with engine.begin() as c:
         return cf_access.set_app_status(c, user, app_id, data)
-
-
-class Confirmation(BaseModel):
-    confirm: str = Field(default="", max_length=253)
 
 
 @app.post("/settings/authentication/access/apps/{app_id}/delete")

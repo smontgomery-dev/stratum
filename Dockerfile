@@ -7,7 +7,7 @@ COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_comma
 COPY compliance.py firmware.py alerts.py read_api.py backups.py config_reader.py config_save.py unifi_members.py unifi_actions.py meraki.py platforms.py acl.py ./
 COPY workflows.js workflows.css workflows.py commands.js ./
 COPY client_identity.py dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic.js firewall.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
-COPY api.py db.py fleet_init.py ha.py security.py sso.py cf_access.py administrators.py access_setup.js administrators.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
+COPY api.py db.py fleet_init.py ha.py security.py sso.py cf_access.py administrators.py onboarding.py access_setup.js administrators.js onboarding.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js threat_intel.py threat_feeds.py cves.js cves.png device_pages.py cluster.py ./
 COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py ./
 COPY vendor/ ./vendor/
