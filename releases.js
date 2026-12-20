@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.2",
+    "date": "2026-12-20",
+    "id": "210ab6a35e24",
+    "features": [],
+    "fixes": [
+      "The Organizations and Sites items are gone from the sidebar. Both pages open from the switcher at the top: choose the organization or site name, then the directory link."
+    ]
+  },
+  {
     "version": "2026.12.20.1",
     "date": "2026-12-20",
     "id": "b2a5240de222",

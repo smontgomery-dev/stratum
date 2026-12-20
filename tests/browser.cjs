@@ -153,6 +153,12 @@ with tempfile.TemporaryDirectory() as folder:
       await page.click('#scope-results [data-scope-id="'+id+'"]');
       await page.waitForSelector('#scope-picker',{state:'hidden'});
     };
+    // All organizations and the organization overview open from the switcher's directory link.
+    const openDirectory=async type=>{
+      await page.click(type==='site'?'#choose-site':'#choose-org');
+      await page.click('#scope-directory');
+      await page.waitForSelector('#scope-picker',{state:'hidden'});
+    };
     const fit = async () => assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     const inventoryFits = async () => assert(await page.locator('#list .scroll').evaluate(
       el=>el.scrollWidth <= el.clientWidth), 'Clipped inventory at '+page.viewportSize().width+'px');
@@ -564,13 +570,13 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#noc-form .primary');
     await page.reload();
     await page.getByText('Lab NOC',{exact:true}).waitFor();
-    await page.click('[data-page=organizations]');
+    await openDirectory('org');
     await page.click('#create');
     await page.fill('#editor [name=name]','Branch offices');
     await page.fill('#editor [name=networks]','192.0.2.128/25');
     await page.click('#apply');
     await page.waitForFunction(()=>document.querySelector('#tenant')?.selectedOptions[0]?.text==='Branch offices');
-    await page.click('[data-page=locations]');
+    await openDirectory('site');
     await page.click('#create');
     await page.fill('#editor [name=name]','Downtown');
     await page.fill('#editor [name=location]','Campus');
@@ -630,7 +636,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('#people-list tr',{hasText:'branch-viewer'}).waitFor();
     assert.match(await page.locator('#people-list tr',{hasText:'branch-viewer'}).innerText(),/None[\s\S]*Downtown · Read-only/);
     await shot('people');
-    await page.click('[data-page=organizations]');
+    await openDirectory('org');
     await shot('organizations');
     await page.click('#logout');
     await page.waitForSelector('#connection.ready');
@@ -677,7 +683,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert(await page.locator('#sidebar nav button').evaluateAll(buttons=>buttons.every(b=>
       b.title && b.querySelector('.object-icon path,.illustrated,.security-shield,.cves-bug'))));
     // Menu art only: the switcher reuses the Organizations and Sites art.
-    assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),22);
+    assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),20);
     assert(await page.locator('#sidebar .illustrated:not(#scope-bar *)').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
@@ -688,7 +694,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('.security-tabs').count(),0);
     assert.equal(await page.locator('#title svg.object-icon').innerHTML(),await page.locator('nav [data-page=suspicious] svg.object-icon').innerHTML());
     assert.deepEqual(await page.locator('nav [data-more=security] button:visible span').allInnerTexts(),['Port security','ACLs','CVEs','Suspicious clients','Firewall logs']);
-    await page.click('nav [data-page=organizations]');
+    await openDirectory('org');
     await page.waitForSelector('#directory .org-table tbody tr');
     // The current organization opens its overview: every site with its health.
     await page.click('#directory [data-org="demo"].org-link');
@@ -700,7 +706,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.locator('#list tbody tr').count(),14);
     await shot('inventory');
     // Opening a site scopes every site page to it.
-    await page.click('nav [data-page=locations]');
+    await openDirectory('site');
     await page.click('#directory .org-link[data-site="Central DC"]');
     assert.equal(await page.innerText('#site-name'),'Central DC');
     await page.click('nav [data-page=monitoring]');
@@ -1094,7 +1100,7 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('aruba-aoss-face');
     await page.keyboard.press('Escape');
     await chooseScope('tenant','demo');
-    await page.click('[data-page=locations]');
+    await openDirectory('site');
     await shot('sites');
     await page.click('#directory .org-link[data-site="East DC"]');
     assert.equal(await page.locator('#list tbody tr').count(),4);

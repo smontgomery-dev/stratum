@@ -417,7 +417,8 @@ header #scope-bar .illustrated {width:22px;height:22px}
 #sidebar #scope-bar button+button {border-top:1px solid var(--accent-line)}
 #sidebar #scope-bar span {text-transform:uppercase;letter-spacing:.07em;font-size:10px;font-weight:650;color:var(--muted)}
 #sidebar #scope-bar b {text-transform:none;letter-spacing:-.2px;font-size:13.5px;margin-top:3px}
-#sidebar #scope-bar button:hover b,#sidebar #scope-bar button[aria-expanded=true] b {color:var(--accent)}
+#sidebar #scope-bar button.active {background:var(--hover)}
+#sidebar #scope-bar button:hover b,#sidebar #scope-bar button[aria-expanded=true] b,#sidebar #scope-bar button.active b {color:var(--accent)}
 #sidebar #scope-bar svg:last-child {color:var(--accent)}
 .compact #sidebar #scope-bar {margin:10px 0 4px;border-left-width:1px}
 .compact #sidebar #scope-bar button {padding:7px 0}

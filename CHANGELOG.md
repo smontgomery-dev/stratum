@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.2 · 2026-12-20 · `210ab6a35e24`
+
+### Bug fixes
+
+- The Organizations and Sites items are gone from the sidebar. Both pages open from the switcher at the top: choose the organization or site name, then the directory link.
+
 ## 2026.12.20.1 · 2026-12-20 · `b2a5240de222`
 
 ### Features and improvements

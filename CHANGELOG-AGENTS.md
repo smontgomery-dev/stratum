@@ -5,6 +5,13 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 070 (070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Merge: Organizations and Sites menu items removed
+
+- Branch `claude/project-thread-1x687q` · patch of `5e571dd` (site switcher thread, on top of `54fd744`) applied to the dev-server line.
+- Fix — The Organizations and Sites items are gone from the sidebar. Both pages open from the switcher at the top: choose the organization or site name, then the directory link.
+- How — Applied with a three-way merge; `tests/browser.cjs` keeps this line's security-menu assertions and uses the patch's `openDirectory` helper.
+- Checks — pytest test_app; in the offline demo: no Organizations or Sites buttons in the sidebar, both directory pages open from the switcher, no page errors. The browser suite was not run.
+
 ## 2026-12-19 · Claude · Merge: site switcher at the top of the sidebar, server security review fixes
 
 - Branch `claude/project-thread-1x687q` · merge of `54fd744` (claude/site-switcher-top-bar) and the patch of `929cd61` (server security review, migration 070) into the dev-server line.
@@ -650,6 +657,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Migrations — None.
 - Checks — `node tests/browser.cjs` in Chrome passed (two assertions updated: the switcher is checked under the logo, and the menu-art count excludes the switcher's own Organizations and Sites art). Visual check of the demo at 1440 px expanded and compact, the open site picker, and 390 px mobile. Python tests not run (no Python change).
 - Watch — In the compact rail the header still shows the organization select, as before.
+- Follow-up — The Organizations and Sites menu items are removed (sam: redundant with the switcher). Their pages open from the switcher's directory link: All organizations (organization tab) and Organization overview (site tab), still gated by `accessible()`. The matching switcher button is marked `.active` on those pages. `#org-count` and `#site-count` are gone. tests/browser.cjs opens both pages through the switcher (`openDirectory()`), menu-art count 22 → 20; passed in Chrome.
 
 ## 2026-12-19 · Codex + Claude · Shared local AI server with per-site opt-in
 

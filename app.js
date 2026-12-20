@@ -315,8 +315,6 @@ function showConsole(result) {
   // Each menu item shows only when the account may open it. A group with nothing left is hidden.
   document.querySelectorAll('nav button[data-page]').forEach(b=>b.hidden=!accessible(b.dataset.page));
   document.querySelectorAll('nav .nav-group').forEach(g=>g.hidden=![...g.querySelectorAll('button[data-page]')].some(b=>!b.hidden));
-  const orgs = currentUser.organizations.filter(o=>o.access!=='none').length;
-  $('org-count').textContent = orgs > 1 ? orgs : '';
   layoutNavigation();
   setDevices(result.devices);
   window.reloadVpc?.(); window.refreshChanges?.();
@@ -380,7 +378,6 @@ function setDevices(data) {
   $('tenant').replaceChildren(...currentUser.organizations.map(o=>new Option(o.name,o.id)));
   $('tenant').value = currentUser.tenant;
   const sites = locations.map(s=>s.name);
-  $('site-count').textContent = sites.length;
   // There is no all-sites view on site pages. Organization pages use the hidden
   // organization-wide entry, so every page reads one value for its scope.
   const whole = new Option('Organization-wide','');
@@ -854,6 +851,9 @@ function navigate(next,filter='',view={}) {
     if (b.dataset.page === section) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   });
+  // All organizations and the organization overview open from the switcher, so it marks them.
+  $('choose-org').classList.toggle('active',section==='organizations');
+  $('choose-site').classList.toggle('active',section==='locations');
   revealPage();
   // Each Security page is its own page: its own title, with the icon its sidebar entry has.
   if (securityPages.includes(page)) $('title').insertAdjacentHTML('afterbegin',objectIcon(page));
