@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.7 · 2026-12-20 · `4d96a50a93b3`
+
+### Bug fixes
+
+- The server image builds again: the new sign-in setup script was missing from the files the build is allowed to copy, so the upgrade to this version stopped and rolled back by itself.
+
 ## 2026.12.20.6 · 2026-12-20 · `08a9335ff44e`
 
 ### Features and improvements

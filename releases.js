@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.7",
+    "date": "2026-12-20",
+    "id": "4d96a50a93b3",
+    "features": [],
+    "fixes": [
+      "The server image builds again: the new sign-in setup script was missing from the files the build is allowed to copy, so the upgrade to this version stopped and rolled back by itself."
+    ]
+  },
+  {
     "version": "2026.12.20.6",
     "date": "2026-12-20",
     "id": "08a9335ff44e",

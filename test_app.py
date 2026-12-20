@@ -326,3 +326,22 @@ def test_release_receipt_is_personal(client):
     assert client.get("/inventory").json()["release_seen"] == receipt["release"]
     login(client)
     assert client.get("/inventory").json()["release_seen"] == ""
+
+
+def test_dockerfile_copies_only_files_the_build_context_keeps():
+    """A file named in a COPY line but missing from .dockerignore fails the build."""
+    import fnmatch
+    import pathlib
+
+    root = pathlib.Path(__file__).parent
+    kept = [
+        line[1:]
+        for line in (root / ".dockerignore").read_text().split()
+        if line.startswith("!")
+    ]
+    for name in ("Dockerfile", "Dockerfile.connector"):
+        for line in (root / name).read_text().splitlines():
+            if not line.startswith("COPY ") or "--from" in line:
+                continue
+            for item in line.split()[1:-1]:
+                assert any(fnmatch.fnmatch(item, k) for k in kept), (name, item)
