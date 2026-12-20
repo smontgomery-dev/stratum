@@ -5,6 +5,22 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 075 (071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Multi-tenant administration, phase 9: tests, docs and report
+
+- Branch `claude/cloudflare-access-sso` · base `98297a0` · tip is the commit adding this entry. Local only.
+- Docs: docs/multi-tenant.md has the design, permission matrix and isolation table. docs/cloudflare-access.md has the Cloudflare and Entra steps, the CLI bootstrap, recovery and security notes. Sam has the final report as a Claude Doc.
+- Full suite on Windows with SQLite: 989 passed, 17 skipped, 5 failed, 8 errors. None come from this work:
+  - Windows only: os.chown, fcntl and file modes in test_updater, test_console_grants and test_connector_rotation.
+  - Already in the code: test_log_destinations::test_event_ids has no ID range for the `console.*` events.
+- Not run here: test_deploy (only its image module check ran), helm lint, and tests/browser.cjs. Run them on Linux before a production upgrade.
+- Known gaps against the spec:
+  - Onboarding has no logo upload, no suggested hostname, and its sites step takes names only.
+  - The connector step only shows instructions.
+  - Opening an organization is not blocked until its address is operational.
+  - The Add administrator wizard has no Select all or site-tag step.
+- State: access mode off everywhere. Cloudflare unchanged. Nothing pushed.
+- Next — Sam: create the internal Access application, link the admin account, restrict port 8000, then try mode `access`. Enforcing is Sam's decision.
+
 ## 2026-12-20 · Claude · Multi-tenant administration, phase 8: connector and data isolation review
 
 - Branch `claude/cloudflare-access-sso` · base `65a9a7a` · tip is the commit adding this entry. Local; merged into `claude/project-thread-1x687q` for the dev server.
