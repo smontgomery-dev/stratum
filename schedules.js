@@ -652,7 +652,7 @@ const scheduled = (() => {
   }
 
   // ------------------------------------------------------------ Scheduled tasks page
-  const pageState = {restarts:null, jobs:null, images:null, error:'', key:'', timer:0, library:''};
+  const pageState = {restarts:null, jobs:null, images:null, automations:[], error:'', key:'', timer:0, library:''};
   const CANCELLABLE = {restart:['scheduled'], software:['staging','staged']};
   const FINISHED_SHOWN = 40;
   const siteName = () => $('site')?.value && $('site').value !== 'all' ? $('site').value : '';
@@ -661,16 +661,19 @@ const scheduled = (() => {
     const key = tenant + '|' + siteName();
     clearTimeout(pageState.timer);
     if (pageState.key !== key) {
-      Object.assign(pageState, {restarts:null, jobs:null, images:null, error:'', key, library:''});
+      Object.assign(pageState, {restarts:null, jobs:null, images:null, automations:[], error:'', key, library:''});
       if (view) view.replaceChildren();
     }
     draw_();
     if (preview()) return;
     try {
       const q = siteName() ? '?site='+encodeURIComponent(siteName()) : '';
-      const [restarts, jobs, images] = await Promise.all([api('restarts'+q), api('software/jobs'+q), admin ? api('software/images') : []]);
+      const [restarts, jobs, images, automations] = await Promise.all([api('restarts'+q), api('software/jobs'+q), admin ? api('software/images') : [],
+        api('automations/scheduled').catch(() => [])]);
       if (pageState.key !== key) return;
-      Object.assign(pageState, {restarts, jobs, images, error:''});
+      // Scheduled automations (automations.js) at this site, or every site's when none is chosen.
+      const slots = (automations || []).filter(a => !siteName() || !a.site || a.site === siteName());
+      Object.assign(pageState, {restarts, jobs, images, automations:slots, error:''});
     } catch (err) { pageState.error = err.message }
     if (readRoute().page === 'tasks' && view) { draw_(); refreshLater() }
   }
@@ -691,6 +694,8 @@ const scheduled = (() => {
         when:localLabel(r), what:r.reason, by:r.actor, detail:r.outcome || (r.cancelled_by ? 'Cancelled by '+r.cancelled_by : '')})),
       ...(pageState.jobs || []).map(j=>({kind:'software', id:j.id, at:j.at, state:j.state, device:j.device, name:j.device_name, site:j.site,
         when:localLabel(j), what:j.image.version+' · '+j.image.filename, by:j.actor, detail:j.detail, progress:j.state==='staging' ? j.progress : null})),
+      ...(pageState.automations || []).map(a=>({kind:'automation', id:a.automation, at:a.at, state:'scheduled', device:null, name:a.name,
+        site:a.site || 'Every site', when:localLabel(a), what:String(a.trigger || '').replace(/^it is /, ''), by:'Automation', detail:a.site ? '' : a.zone})),
     ];
   }
   function draw_() {
@@ -715,14 +720,15 @@ const scheduled = (() => {
       return;
     }
     const rows = rowsOf();
-    const open = r => (r.kind === 'restart' ? OPEN_RESTART : OPEN_UPDATE).includes(r.state);
+    const open = r => r.kind === 'automation' || (r.kind === 'restart' ? OPEN_RESTART : OPEN_UPDATE).includes(r.state);
     const upcoming = rows.filter(open).sort((a,b)=>a.at-b.at);
     const finished = rows.filter(r=>!open(r)).sort((a,b)=>b.at-a.at);
     const known = new Set(devices.map(d=>d.id));
-    const name = r => known.has(r.device)
+    const name = r => r.kind === 'automation' ? `<button class="link" data-task-automation="${esc(r.id)}">${esc(r.name)}</button>` : known.has(r.device)
       ? `<button class="link" data-task-device="${esc(r.device)}" data-task-kind="${r.kind}">${esc(r.name)}</button>` : esc(r.name);
-    const task = r => `<span class="task-kind">${icon(r.kind === 'restart' ? 'power' : 'chip')}${r.kind === 'restart' ? 'Restart' : 'Software update'}</span>`;
-    const cancel = r => admin && CANCELLABLE[r.kind].includes(r.state)
+    const kinds = {restart:['power','Restart'], software:['chip','Software update'], automation:['sync','Automation']};
+    const task = r => `<span class="task-kind">${icon(kinds[r.kind][0])}${kinds[r.kind][1]}</span>`;
+    const cancel = r => admin && CANCELLABLE[r.kind]?.includes(r.state)
       ? `<button class="link danger" data-task-cancel="${r.kind}" data-id="${esc(r.id)}" data-name="${esc(r.name)}">Cancel</button>` : '';
     const upcomingLine = r => [name(r), task(r),
       `${esc(r.when)}<small class="muted block">${esc(until(r.at))} · ${esc(r.site)}</small>`,
@@ -760,6 +766,8 @@ const scheduled = (() => {
   }
   document.addEventListener('click', async e => {
     if (e.target.closest('[data-task-new]')) return pick('restart');
+    const auto = e.target.closest('[data-task-automation]');
+    if (auto && typeof automationsView === 'object') return automationsView.openAutomation(auto.dataset.taskAutomation);
     const dev = e.target.closest('[data-task-device]');
     if (dev) {
       const d = devices.find(x=>x.id===dev.dataset.taskDevice);

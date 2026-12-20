@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 import ai_review
 import alerts
+import automations
 import backups
 import config_reader
 import config_save
@@ -683,6 +684,7 @@ async def main():
     await asyncio.gather(
         heartbeat(),
         alerts.worker(),
+        automations.worker(),
         read_api.worker(),
         connection_checks.worker(),
         ai_worker(),
