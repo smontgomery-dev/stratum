@@ -1,6 +1,7 @@
 """Organization and site authorization for the read-only console."""
 
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -64,6 +65,33 @@ class Site(BaseModel):
 
 class Organization(Site):
     collector: str = Field(default="local", pattern=r"^[a-zA-Z0-9_.-]{1,48}$")
+    # Optional profile. Left out of a request, a saved value is kept.
+    display_name: str = Field(default="", max_length=120)
+    customer_id: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,39}$")
+    timezone: str = Field(default="", max_length=64)
+    contact: str = Field(default="", max_length=200)
+
+    @field_validator("timezone")
+    @classmethod
+    def known_zone(cls, value):
+        value = value.strip()
+        if value:
+            from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise ValueError("Choose a time zone such as America/Chicago") from None
+        return value
+
+    @field_validator("display_name", "contact")
+    @classmethod
+    def trimmed(cls, value):
+        return value.strip()
+
+
+ORGANIZATION_STATUS = ("draft", "active", "suspended", "archived")
+PROFILE = ("display_name", "customer_id", "timezone", "contact")
 
 
 class Administrator(BaseModel):
@@ -162,18 +190,32 @@ def entered_networks(text):
     return found
 
 
-def log(c, actor, action, subject="", tenant=None, site=None):
+def log(c, actor, action, subject="", tenant=None, site=None, detail=None):
+    """One audit row. detail (before and after access, for example) is stored as
+    JSON and must never hold secrets."""
     events.audited(actor, action, subject, tenant, site)
     run(
         c,
-        """INSERT INTO audit(stamp,actor,action,subject,tenant,site)
-        VALUES(:t,:a,:b,:s,:tenant,:site)""",
+        """INSERT INTO audit(stamp,actor,action,subject,tenant,site,detail)
+        VALUES(:t,:a,:b,:s,:tenant,:site,:d)""",
         t=now(),
         a=actor,
         b=action,
         s=subject,
         tenant=tenant,
         site=site,
+        d=json.dumps(detail, sort_keys=True, default=str)[:8000] if detail else None,
+    )
+
+
+def denied(user, what):
+    """Record a refused request (no database write: a flood must not fill the audit)."""
+    events.emit(
+        "auth.permission.denied",
+        actor=(user or {}).get("name", ""),
+        tenant=(user or {}).get("tenant"),
+        site=(user or {}).get("scope") or None,
+        subject=what[:120],
     )
 
 
@@ -213,21 +255,27 @@ def site_privileges(c, username, tenant):
 def context(c, account, requested, site=None):
     platform = account["role"] == "admin"
     if platform:
+        # Archived organizations open only when asked for by id.
         organizations = (
             run(
                 c,
                 """SELECT id,name,collector,networks,'admin' AS role,
-          'full' AS access FROM organizations ORDER BY name""",
+          'full' AS access,status,display_name FROM organizations
+          WHERE status<>'archived' OR id=:r ORDER BY name""",
+                r=requested or "",
             )
             .mappings()
             .all()
         )
     else:
+        # Only active organizations: a draft is not open yet, a suspended or
+        # archived customer is closed to its own people.
         organizations = (
             run(
                 c,
-                """SELECT o.id,o.name,m.role,m.access FROM organizations o
-          JOIN memberships m ON m.tenant=o.id WHERE m.username=:n ORDER BY o.name""",
+                """SELECT o.id,o.name,m.role,m.access,o.status,o.display_name
+          FROM organizations o JOIN memberships m ON m.tenant=o.id
+          WHERE m.username=:n AND o.status='active' ORDER BY o.name""",
                 n=account["name"],
             )
             .mappings()
@@ -245,6 +293,7 @@ def context(c, account, requested, site=None):
         "default" if "default" in choices else next(iter(choices), None)
     )
     if active not in choices:
+        denied(account, "organization")
         raise HTTPException(403, "Organization access unavailable")
     selected = choices[active]
     org_access = selected["access"]
@@ -258,10 +307,21 @@ def context(c, account, requested, site=None):
         current = ""
         privilege = org_access
         role = "admin" if org_access == "full" else "viewer"
+    level = (
+        "global"
+        if platform
+        else "organization"
+        if org_access == "full"
+        else "organization-read"
+        if org_access == "read"
+        else {"full": "site", "read": "read", "monitor": "monitor"}[privilege]
+    )
     return {
         "name": account["name"],
         "role": role,
         "platform_admin": platform,
+        # global, organization, organization-read, site, read or monitor.
+        "level": level,
         "tenant": active,
         "scope": current,
         # Organization access: full, read or none (site privileges only).
@@ -294,6 +354,7 @@ def require_admin(user, *, organization=False, platform=False):
         or (organization and user["scope"])
         or (platform and not user["platform_admin"])
     ):
+        denied(user, "administration")
         raise HTTPException(403, "Insufficient administrative access")
 
 
@@ -400,6 +461,14 @@ def save_organization(c, user, data, edit=False):
     # Serialize changes to shared collector allocations on both databases.
     run(c, "UPDATE organizations SET name=name WHERE id='default'")
     check_networks(c, data, tenant, user)
+    profile = {k: getattr(data, k, None) for k in PROFILE}
+    if profile["customer_id"] and run(
+        c,
+        "SELECT 1 FROM organizations WHERE customer_id=:k AND id<>:t",
+        k=profile["customer_id"],
+        t=tenant,
+    ).first():
+        raise HTTPException(409, "That customer identifier is already in use")
     if edit:
         if not run(
             c,
@@ -411,14 +480,31 @@ def save_organization(c, user, data, edit=False):
             p=data.collector,
         ).rowcount:
             raise HTTPException(409, "Collector assignments are immutable")
+        for key in PROFILE:
+            # Older forms send only name and networks: keep what they leave out.
+            if key in data.model_fields_set:
+                run(
+                    c,
+                    f"UPDATE organizations SET {key}=:v WHERE id=:t",
+                    v=profile[key] if key != "customer_id" else profile[key] or None,
+                    t=tenant,
+                )
     else:
         run(
             c,
-            "INSERT INTO organizations VALUES(:t,:n,:p,:r)",
+            """INSERT INTO organizations(id,name,collector,networks,status,
+            display_name,customer_id,timezone,contact,created)
+            VALUES(:t,:n,:p,:r,:st,:dn,:cid,:tz,:ct,:at)""",
             t=tenant,
             n=data.name,
             p=data.collector,
             r=data.networks,
+            st=getattr(data, "status", None) or "active",
+            dn=profile["display_name"] or "",
+            cid=profile["customer_id"] or None,
+            tz=profile["timezone"] or "",
+            ct=profile["contact"] or "",
+            at=now(),
         )
     log(
         c,
@@ -447,6 +533,180 @@ def add_administrator(c, user, tenant, data):
     # assign() works on the active organization; act in the target one instead.
     target = {**user, "tenant": tenant, "scope": "", "role": "admin"}
     return assign(c, target, member)
+
+
+class OrganizationStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: str = Field(pattern=r"^[a-z0-9]{1,64}$")
+    status: Literal["draft", "active", "suspended", "archived"]
+    # The organization's name, typed to confirm suspending or archiving it.
+    confirm: str = Field(default="", max_length=80)
+
+
+def set_status(c, user, data):
+    """Suspend, archive or reactivate a customer (Global administrators).
+
+    Suspended and archived organizations are closed to their own people at their
+    next request; monitoring and connectors keep running so nothing is lost."""
+    require_admin(user, platform=True)
+    row = run(
+        c, "SELECT name,status FROM organizations WHERE id=:t", t=data.id
+    ).first()
+    if row is None:
+        raise HTTPException(404, "Unknown organization")
+    if data.id == "default" and data.status != "active":
+        raise HTTPException(409, "The first organization holds the server's own settings and stays active.")
+    if data.status in ("suspended", "archived") and data.confirm != row.name:
+        raise HTTPException(422, "Type the organization's name to confirm.")
+    if data.status == "draft" and row.status != "draft":
+        raise HTTPException(409, "An organization that was active cannot become a draft again.")
+    run(c, "UPDATE organizations SET status=:s WHERE id=:t", s=data.status, t=data.id)
+    log(
+        c,
+        user["name"],
+        f"organization {data.status}",
+        row.name,
+        data.id,
+        detail={"before": row.status, "after": data.status},
+    )
+    return {"id": data.id, "status": data.status}
+
+
+# ------------------------------------------------------------ accounts
+
+
+def active_globals(c, besides=""):
+    return run(
+        c,
+        """SELECT COUNT(*) FROM users WHERE role='admin' AND disabled IS NULL
+        AND name<>:n""",
+        n=besides,
+    ).scalar_one()
+
+
+class GlobalRole(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(pattern=r"^[\w.@-]{1,100}$")
+    enabled: bool
+
+
+def set_global(c, user, data):
+    """Grant or remove Global administrator. Only Global administrators may, and
+    the last active one cannot be removed."""
+    require_admin(user, platform=True)
+    row = run(c, "SELECT role FROM users WHERE name=:n", n=data.username).first()
+    if row is None:
+        raise HTTPException(404, "Unknown account")
+    if data.username == user["name"]:
+        raise HTTPException(403, "You cannot change your own Global administrator role")
+    if not data.enabled and not active_globals(c, data.username):
+        raise HTTPException(409, "Stratum needs at least one active Global administrator")
+    role = "admin" if data.enabled else "viewer"
+    run(
+        c,
+        "UPDATE users SET role=:r,admin_source=:s WHERE name=:n",
+        r=role,
+        s="direct" if data.enabled else None,
+        n=data.username,
+    )
+    log(
+        c,
+        user["name"],
+        "grant global administrator" if data.enabled else "remove global administrator",
+        data.username,
+        detail={"before": row.role, "after": role},
+    )
+    return True
+
+
+class AccountState(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    username: str = Field(pattern=r"^[\w.@-]{1,100}$")
+    disabled: bool
+
+
+def set_disabled(c, user, data):
+    """Disable or enable a whole account (Global administrators only: an
+    organization administrator removes access to their organization instead)."""
+    require_admin(user, platform=True)
+    row = run(
+        c, "SELECT role,disabled FROM users WHERE name=:n", n=data.username
+    ).first()
+    if row is None:
+        raise HTTPException(404, "Unknown account")
+    if data.username == user["name"]:
+        raise HTTPException(403, "You cannot disable your own account")
+    if data.disabled and row.role == "admin" and not active_globals(c, data.username):
+        raise HTTPException(409, "Stratum needs at least one active Global administrator")
+    run(
+        c,
+        "UPDATE users SET disabled=:d WHERE name=:n",
+        d=now() if data.disabled else None,
+        n=data.username,
+    )
+    if data.disabled:
+        end_all_sessions(c, data.username)
+    log(
+        c,
+        user["name"],
+        "disable account" if data.disabled else "enable account",
+        data.username,
+        detail={"before": "disabled" if row.disabled else "active",
+                "after": "disabled" if data.disabled else "active"},
+    )
+    return True
+
+
+def end_all_sessions(c, username):
+    run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
+    run(c, "DELETE FROM setup_sessions WHERE owner=:n", n=username)
+
+
+def end_sessions(c, user, username):
+    """Sign an account out everywhere. Global administrators may for anyone; an
+    organization administrator only for people whose access is all inside their
+    organization (never a Global administrator or a shared account)."""
+    require_admin(user, organization=True)
+    row = run(c, "SELECT role FROM users WHERE name=:n", n=username).first()
+    if row is None:
+        raise HTTPException(404, "Unknown account")
+    if not user["platform_admin"]:
+        elsewhere = run(
+            c,
+            "SELECT 1 FROM memberships WHERE username=:n AND tenant<>:t",
+            n=username,
+            t=user["tenant"],
+        ).first()
+        inside = run(
+            c,
+            "SELECT 1 FROM memberships WHERE username=:n AND tenant=:t",
+            n=username,
+            t=user["tenant"],
+        ).first()
+        if row.role == "admin" or elsewhere or not inside:
+            denied(user, "end sessions")
+            raise HTTPException(403, "Account outside your delegated access")
+    end_all_sessions(c, username)
+    audit(c, user, "end sessions", username)
+    return True
+
+
+def access_snapshot(c, tenant, username):
+    """One account's access in one organization, for before/after audit detail."""
+    row = run(
+        c,
+        "SELECT access,source FROM memberships WHERE username=:n AND tenant=:t",
+        n=username,
+        t=tenant,
+    ).first()
+    if row is None:
+        return None
+    sites, tags = _grants(c, tenant, [username])
+    return {
+        "access": row.access,
+        "sites": {g["site"]: g["privilege"] for g in sites.get(username, [])},
+        "tags": {g["tag"]: g["privilege"] for g in tags.get(username, [])},
+    }
 
 
 class Removal(BaseModel):
@@ -748,6 +1008,7 @@ def assign(c, user, data):
         ).first():
             raise HTTPException(404, "Site unavailable")
     current = _managed(c, user, rules, data.username)
+    before = access_snapshot(c, user["tenant"], data.username)
     role = run(c, "SELECT role FROM users WHERE name=:n", n=data.username).scalar()
     if role == "admin":
         raise HTTPException(409, "Platform administrators already have full access")
@@ -776,10 +1037,10 @@ def assign(c, user, data):
     full = access == "full" or "full" in sites.values() or "full" in tags.values()
     run(
         c,
-        """INSERT INTO memberships(username,tenant,site,role,access)
-        VALUES(:n,:t,NULL,:r,:a)
+        """INSERT INTO memberships(username,tenant,site,role,access,source)
+        VALUES(:n,:t,NULL,:r,:a,'direct')
        ON CONFLICT(username,tenant) DO UPDATE SET site=NULL,role=excluded.role,
-       access=excluded.access""",
+       access=excluded.access,source='direct'""",
         n=data.username,
         t=user["tenant"],
         r="admin" if full else "viewer",
@@ -801,7 +1062,15 @@ def assign(c, user, data):
     # The new scope applies on the next request, because access is read per request.
     # Open consoles notice the change and reload.
     summary = {"full": "full", "read": "read-only", "none": "site"}[access]
-    audit(c, user, "assign " + summary + " access", data.username, rules["site"])
+    log(
+        c,
+        user["name"],
+        "assign " + summary + " access",
+        data.username,
+        user["tenant"],
+        rules["site"],
+        detail={"before": before, "after": access_snapshot(c, user["tenant"], data.username)},
+    )
     return True
 
 
@@ -810,6 +1079,7 @@ def revoke(c, user, username):
     if not _managed(c, user, rules, username):
         raise HTTPException(404, "Unknown member")
     key = {"t": user["tenant"], "n": username}
+    before = access_snapshot(c, user["tenant"], username)
     run(c, "DELETE FROM site_access WHERE tenant=:t AND username=:n", **key)
     run(c, "DELETE FROM tag_access WHERE tenant=:t AND username=:n", **key)
     run(c, "DELETE FROM memberships WHERE tenant=:t AND username=:n", **key)
@@ -818,7 +1088,15 @@ def revoke(c, user, username):
     # cannot sign the account out of another organization.
     if not run(c, "SELECT 1 FROM memberships WHERE username=:n", n=username).first():
         run(c, "DELETE FROM sessions WHERE owner=:n", n=username)
-    audit(c, user, "revoke access", username, rules["site"])
+    log(
+        c,
+        user["name"],
+        "revoke access",
+        username,
+        user["tenant"],
+        rules["site"],
+        detail={"before": before, "after": None},
+    )
     return True
 
 

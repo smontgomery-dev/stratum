@@ -1,0 +1,20 @@
+ALTER TABLE users ADD COLUMN disabled BIGINT;
+ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN last_login BIGINT;
+ALTER TABLE users ADD COLUMN admin_source TEXT;
+UPDATE users SET admin_source='direct' WHERE role='admin' AND sso_provider IS NULL;
+UPDATE users SET admin_source='sso' WHERE role='admin' AND sso_provider IS NOT NULL;
+UPDATE users SET email=lower(name) WHERE name LIKE '%_@_%._%';
+ALTER TABLE memberships ADD COLUMN source TEXT NOT NULL DEFAULT 'direct';
+UPDATE memberships SET source='sso' WHERE username IN (SELECT name FROM users WHERE sso_provider IS NOT NULL);
+ALTER TABLE organizations ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE organizations ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE organizations ADD COLUMN customer_id TEXT;
+ALTER TABLE organizations ADD COLUMN timezone TEXT NOT NULL DEFAULT '';
+ALTER TABLE organizations ADD COLUMN contact TEXT NOT NULL DEFAULT '';
+ALTER TABLE organizations ADD COLUMN logo TEXT;
+ALTER TABLE organizations ADD COLUMN created BIGINT;
+CREATE UNIQUE INDEX organizations_customer ON organizations(customer_id);
+ALTER TABLE audit ADD COLUMN detail TEXT;
+CREATE INDEX memberships_tenant ON memberships(tenant,username)

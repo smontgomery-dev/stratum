@@ -1641,7 +1641,31 @@ def provision(c, provider: str, identity: dict, ip: str) -> str:
         for t, v in tenants.items()
         if run(c, "SELECT 1 FROM organizations WHERE id=:t", t=t).first()
     }
-    if not platform and not usable:
+    account = (
+        run(
+            c,
+            "SELECT role,admin_source,disabled FROM users WHERE name=:n",
+            n=username,
+        )
+        .mappings()
+        .first()
+    )
+    if account and account["disabled"]:
+        raise Denied("This Stratum account is disabled.", username=username)
+    # Access an administrator assigned by hand is never rewritten by group sync:
+    # organizations with a direct membership keep it, and a Global administrator
+    # granted directly stays one.
+    direct = {
+        r[0]
+        for r in run(
+            c,
+            "SELECT tenant FROM memberships WHERE username=:n AND source='direct'",
+            n=username,
+        )
+    }
+    kept_admin = bool(account and account["admin_source"] == "direct")
+    usable = {t: v for t, v in usable.items() if t not in direct}
+    if not platform and not usable and not direct and not kept_admin:
         # Access is whatever the groups give now, so none means none.
         raise Denied(
             f"You signed in with {label}, but none of your groups give access to Stratum. "
@@ -1655,19 +1679,30 @@ def provision(c, provider: str, identity: dict, ip: str) -> str:
             ).first()
             is not None,
         )
-    role = "admin" if platform else "viewer"
-    if run(c, "SELECT 1 FROM users WHERE name=:n", n=username).first():
-        run(c, "UPDATE users SET role=:r WHERE name=:n", r=role, n=username)
+    role = "admin" if platform or kept_admin else "viewer"
+    source = "direct" if kept_admin else "sso" if platform else None
+    if account:
+        if account["role"] != role:
+            log(c, "sso", f"{label} group sync", username,
+                detail={"before": account["role"], "after": role})
+        run(
+            c,
+            "UPDATE users SET role=:r,admin_source=:s WHERE name=:n",
+            r=role,
+            s=source,
+            n=username,
+        )
     else:
         run(
             c,
-            """INSERT INTO users(name,digest,role,sso_provider,sso_subject)
-            VALUES(:n,:d,:r,:p,:s)""",
+            """INSERT INTO users(name,digest,role,sso_provider,sso_subject,admin_source)
+            VALUES(:n,:d,:r,:p,:s,:a)""",
             n=username,
             d=UNUSABLE_DIGEST,
             r=role,
             p=provider,
             s=subject,
+            a=source,
         )
         log(c, "sso", f"create {label} account", username)
     _clear(c, username)
@@ -1689,8 +1724,8 @@ def provision(c, provider: str, identity: dict, ip: str) -> str:
         )
         run(
             c,
-            """INSERT INTO memberships(username,tenant,site,role,access)
-            VALUES(:n,:t,NULL,:r,:a)""",
+            """INSERT INTO memberships(username,tenant,site,role,access,source)
+            VALUES(:n,:t,NULL,:r,:a,'sso')""",
             n=username,
             t=tenant,
             r="admin" if full else "viewer",
@@ -1717,9 +1752,26 @@ def provision(c, provider: str, identity: dict, ip: str) -> str:
     return username
 
 
-def _clear(c, username):
-    for table in ("site_access", "tag_access", "memberships"):
-        run(c, f"DELETE FROM {table} WHERE username=:n", n=username)
+def _clear(c, username, *, everything=False):
+    """Remove access that group sync gave. Directly assigned organizations stay
+    unless everything is asked for."""
+    tenants = [
+        r[0]
+        for r in run(
+            c,
+            "SELECT tenant FROM memberships WHERE username=:n"
+            + ("" if everything else " AND source<>'direct'"),
+            n=username,
+        )
+    ]
+    for tenant in tenants:
+        for table in ("site_access", "tag_access", "memberships"):
+            run(
+                c,
+                f"DELETE FROM {table} WHERE username=:n AND tenant=:t",
+                n=username,
+                t=tenant,
+            )
 
 
 # --------------------------------------------------------------------- pages

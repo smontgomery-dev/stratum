@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.20.4 · 2026-12-20 · `cec1de02508f`
+
+### Features and improvements
+
+- Global administrators can grant or remove Global administrator for another account, disable or re-enable an account (its sessions end at once) and sign an account out everywhere. Nobody changes their own Global role or disables themselves, and the last active Global administrator stays.
+- Organizations can be suspended, archived and reactivated by Global administrators after typing the name. Suspended and archived organizations close to their own people at the next request; monitoring keeps running.
+- Organizations keep a display name, customer identifier (unique), time zone and primary contact.
+
+### Bug fixes
+
+- Single sign-on no longer overwrites access an administrator assigned by hand: organizations with a direct grant and a directly granted Global administrator are kept at every sign-in, and such an account still signs in when no group maps.
+
 ## 2026.12.20.3 · 2026-12-20 · `edc1b9c1f580`
 
 ### Features and improvements

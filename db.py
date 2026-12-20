@@ -178,10 +178,13 @@ if __name__ == "__main__":
         with engine.begin() as c:
             run(
                 c,
-                "INSERT INTO users(name,digest,role) VALUES(:n,:d,:r) ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role",
+                """INSERT INTO users(name,digest,role,admin_source) VALUES(:n,:d,:r,:s)
+                ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,role=excluded.role,
+                admin_source=excluded.admin_source,disabled=NULL""",
                 n=name,
                 d=digest(password),
                 r=role,
+                s="direct" if role == "admin" else None,
             )
             run(c, "DELETE FROM sessions WHERE owner=:n", n=name)
             run(c, "DELETE FROM site_access WHERE username=:n", n=name)

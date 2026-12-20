@@ -528,7 +528,7 @@ def who(request: Request):
             run(
                 c,
                 """SELECT name,role,seen FROM sessions JOIN users ON owner=name
-                WHERE token=:k AND expires>:t""",
+                WHERE token=:k AND expires>:t AND disabled IS NULL""",
                 k=key,
                 t=t,
             )
@@ -641,6 +641,7 @@ def start_session(c, response, username):
         e=t + security.SESSION_SECONDS,
         t=t,
     )
+    run(c, "UPDATE users SET last_login=:t WHERE name=:n", t=t, n=username)
     cookie(response, "session", key, security.SESSION_SECONDS)
 
 
@@ -730,7 +731,8 @@ def login(data: Login, request: Request, response: Response):
                     c,
                     """SELECT 1 FROM users u WHERE u.name=:n AND
               (u.role='admin' OR EXISTS (SELECT 1 FROM memberships m WHERE m.username=u.name))
-              AND u.sso_provider IS NULL AND (u.role='admin' OR :everyone=1)""",
+              AND u.sso_provider IS NULL AND u.disabled IS NULL
+              AND (u.role='admin' OR :everyone=1)""",
                     n=data.username,
                     everyone=int(sso.local_policy(c) == "everyone"),
                 ).scalar()
@@ -2449,6 +2451,34 @@ def audit_entries(user: ScopedUser, limit: int = 200, before: int = 0):
 def add_organization(data: NewOrganization, user: ScopedUser):
     with engine.begin() as c:
         return access.save_organization(c, user, data)
+
+
+@app.post("/organizations/status")
+def organization_status(data: access.OrganizationStatus, user: ScopedUser):
+    with engine.begin() as c:
+        return access.set_status(c, user, data)
+
+
+@app.post("/administrators/global")
+def global_administrator(data: access.GlobalRole, user: ScopedUser):
+    with engine.begin() as c:
+        return access.set_global(c, user, data)
+
+
+@app.post("/administrators/disable")
+def disable_account(data: access.AccountState, user: ScopedUser):
+    with engine.begin() as c:
+        return access.set_disabled(c, user, data)
+
+
+class SessionEnd(BaseModel):
+    username: str = Field(pattern=r"^[\w.@-]{1,100}$")
+
+
+@app.post("/administrators/sessions/end")
+def end_account_sessions(data: SessionEnd, user: ScopedUser):
+    with engine.begin() as c:
+        return access.end_sessions(c, user, data.username)
 
 
 @app.post("/organizations/delete")

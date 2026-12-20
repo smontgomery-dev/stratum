@@ -102,6 +102,7 @@ CATALOG: dict[str, Event] = {
     "auth.sessions.revoked": Event(1207, "auth", I, "Sessions revoked"),
     "auth.sso.failed": Event(1208, "auth", W, "Single sign-on refused"),
     "auth.token.rejected": Event(1209, "security", W, "API token refused"),
+    "auth.permission.denied": Event(1210, "security", W, "Permission denied"),
     "audit.change": Event(1300, "audit", I, "Configuration change in Stratum"),
     # Monitoring
     "poll.failed": Event(1400, "poll", W, "Device poll failed"),
