@@ -97,6 +97,8 @@ function alertArt(kind) {
       <path d="M5 11h2m1.5 0h2m1.5 0h2" stroke="${G}" stroke-width="2"/><path d="M5 13.5h9" stroke="${N}" stroke-opacity=".35"/>
       <circle cx="18.5" cy="6.5" r="4" fill="${R}" stroke="${N}"/><path d="m16.9 4.9 3.2 3.2m0-3.2-3.2 3.2" stroke="#fff" stroke-width="1.4"/>
       ${node(7,20.5,B)}${node(17,20.5,G)}<path d="M7 16v3m10-3v3" stroke="${B}"/>`,
+    power: `<rect x="2.5" y="6.5" width="17" height="11" rx="1.5" fill="${L}" stroke="${N}"/><path d="M19.5 10h2v4h-2" fill="${L}" stroke="${N}"/>
+      <path d="M12.5 8 8.5 12.5h3L10.5 16l4-4.5h-3Z" fill="${Y}" stroke="${N}" stroke-width=".9"/>`,
     hardware: `<path d="M8 3v3m4-3v3m4-3v3M8 18v3m4-3v3m4-3v3M3 8h3m-3 4h3m-3 4h3M18 8h3m-3 4h3m-3 4h3" stroke="${O}"/>
       <rect x="6" y="6" width="12" height="12" rx="1.5" fill="${L}" stroke="${N}"/><rect x="9" y="9" width="6" height="6" fill="${Y}" stroke="${N}"/>
       <path d="M12 10.3v2.2m0 1.4v.1" stroke="${R}" stroke-width="1.5"/>`,

@@ -84,6 +84,7 @@ const navigationIcons = {
   'wl-gauge': '<path class="steel" d="M0 12a8 8 0 0 1 16 0v1H0z"/><path class="cut" d="M2 12a6 6 0 0 1 12 0z"/><path class="leaf" d="M2 12a6 6 0 0 1 2-4.500L8 12z"/><path fill="#ce5952" d="M14 12a6 6 0 0 0-2-4.500L8 12z"/><path class="wire" d="M8 12l2.500-5"/><circle class="gold" cx="8" cy="12" r="1.400"/>',
   'wl-fail': '<path fill="#ce5952" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="cut" d="M5 7.500h6V12H5z"/><path class="wire cut" d="M6.300 7.500V6a1.700 1.700 0 0 1 3.400 0v1.500"/><circle fill="#ce5952" cx="8" cy="9.800" r=".9"/>',
   'wl-trend': '<path class="wire" d="M1.500 1v13.500H15"/><path class="wire" style="--ink:#41965f" d="M4 11l3-3.500 2.500 2L14 4"/><circle class="gold" cx="7" cy="7.500" r="1.200"/><circle class="gold" cx="14" cy="4" r="1.200"/>',
+  ups: '<path class="steel" d="M1 4h12v9H1z"/><path class="steel" d="M13 6.5h2.5v4H13z"/><path class="cut" d="M2 5h10v7H2z"/><path class="gold" d="M8 5.6 4.6 9.2h2.3l-1 2.3L9.6 7.8H7.4z"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
@@ -114,7 +115,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',ups:'UPS power',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -449,6 +450,7 @@ function ports(rows) {
 }
 const isController = d => platformRegistry[d.platform]?.role === 'controller';
 const isFirewall = d => platformRegistry[d.platform]?.role === 'firewall';
+const isUps = d => platformRegistry[d.platform]?.role === 'ups';
 // Read over SNMP: every firewall, and switches added as SNMP.
 const snmpPolled = d => isFirewall(d) || platformRegistry[d.platform]?.api === 'SNMP (read-only)';
 const wirelessView = () => page === 'wireless' || page === 'aps' || page === 'ssids';
@@ -561,7 +563,7 @@ function linkBadge(p,model) {
   return `<span class="port-status">${switchFace.glyph(tone,switchFace.optical(model,p.port))}${escapeText(linkName(p.state))}${reduced}</span>`;
 }
 function deviceLink(d) {
-  return `<button data-device="${escapeText(d.id)}">${objectIcon(isFirewall(d)?'firewall':isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span></button>`;
+  return `<button data-device="${escapeText(d.id)}">${objectIcon(isUps(d)?'ups':isFirewall(d)?'firewall':isController(d)?'wireless':'devices')}<span>${escapeText(d.name)}</span></button>`;
 }
 function apState(p) {
   return p.joined===true ? 'joined' : p.joined===false ? 'unjoined' : 'unknown';
@@ -805,6 +807,10 @@ function render() {
   const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
   $('security-count').hidden=!lockCount;
   $('security-count').textContent=String(lockCount);
+  // UPS units running on battery right now, in the sidebar next to UPS power.
+  const onBattery=scoped().filter(d=>isUps(d)&&status(d)!=='stale'&&d.latest?.ups?.source==='battery').length;
+  $('ups-count').hidden=!onBattery;
+  $('ups-count').textContent=String(onBattery);
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
@@ -1494,14 +1500,14 @@ async function inspect(id,requested) {
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
   // Meraki switches and appliances are managed in the Meraki dashboard, not by CLI.
   const merakiManaged=/^meraki/.test(d.platform);
-  $('switch-actions').hidden=isController(d)||isFirewall(d)||merakiManaged;
+  $('switch-actions').hidden=isController(d)||isFirewall(d)||isUps(d)||merakiManaged;
   $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
   // Everyone who can see a switch can read its command guide. It changes nothing.
   $('switch-commands').hidden=!commandHelper.supports(d.platform);
   $('switch-commands').onclick=()=>commandHelper.open(d.platform);
   $('switch-config').onclick=()=>configureSwitch(d,$('ports')?.dataset.selected);
-  $('terminal-dock').hidden=isController(d) || isFirewall(d) || merakiManaged || $('switch-console').hidden;
+  $('terminal-dock').hidden=isController(d) || isFirewall(d) || isUps(d) || merakiManaged || $('switch-console').hidden;
   $('terminal-host').textContent=d.address+' · SSH';
   $('terminal-open').onclick=$('switch-console').onclick=()=>openConsole(d);
   $('move').hidden = !admin || !!currentUser.scope || locations.length < 2;
@@ -1533,7 +1539,7 @@ async function inspect(id,requested) {
       'Model':v.model,'API':apiNames[d.platform],'Site':d.site,
       'Serial':v.serial,'Hostname':v.hostname,'Uptime':uptimeText(v),'Last poll':date(v.stamp)};
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
-    const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:switchReport(d,history);
+    const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:isUps(d)?upsView.report(d,history):switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
     const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+report;
     const markup=summaryBlock+tables+String(wired?.state);

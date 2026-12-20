@@ -133,8 +133,41 @@ class ApiStatus(Record):
     fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
+class Ups(Record):
+    """What a UPS network card reports over SNMP (drivers.SnmpUps)."""
+
+    vendor: Literal["apc", "eaton", "cyberpower", "vertiv", "tripplite", "other"]
+    mib: Literal["rfc1628", "powernet"] | None
+    maker: str | None = Field(default=None, max_length=40)
+    source: (
+        Literal["mains", "battery", "bypass", "boost", "trim", "off", "other"] | None
+    )
+    battery: Literal["normal", "low", "depleted", "fault"] | None
+    charge: int | None = Field(ge=0, le=100)
+    runtime: int | None = Field(ge=0, le=10**8)
+    on_battery: int | None = Field(ge=0, le=10**8)
+    battery_temp: int | None = Field(ge=0, le=150)
+    battery_volts: float | int | None = Field(ge=0, le=2000)
+    replace: bool | None
+    in_volts: int | None = Field(ge=0, le=1000)
+    in_hz: float | int | None = Field(ge=0, le=1000)
+    out_volts: int | None = Field(ge=0, le=1000)
+    out_hz: float | int | None = Field(ge=0, le=1000)
+    load: int | None = Field(ge=0, le=200)
+    watts: int | None = Field(ge=0, le=10**7)
+    va: int | None = Field(ge=1, le=10**7)
+    rated_watts: int | None = Field(ge=1, le=10**7)
+    test: Literal["passed", "warning", "failed", "aborted", "running", "none"] | None
+    test_date: str | None = Field(default=None, max_length=20)
+    phases: int | None = Field(ge=1, le=64)
+    alarms: list[Annotated[str, Field(max_length=60)]] = Field(
+        default_factory=list, max_length=24
+    )
+
+
 class Switch(Identity):
     health: Health | None = None
+    ups: Ups | None = None
     api_read: ApiStatus | None = None
     vpn: list[Tunnel] | None = Field(default=None, alias="_vpn", max_length=500)
     secure: list[SecureAddress] | None = Field(

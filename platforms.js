@@ -554,6 +554,17 @@ const platformRegistry = Object.freeze({
   "role": "member",
   "vendor": "Ubiquiti"
  },
+ "ups": {
+  "acl": null,
+  "api": "SNMP (read-only)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "UPS (network card)",
+  "name": "UPS",
+  "role": "ups",
+  "vendor": "Any"
+ },
  "watchguard": {
   "acl": null,
   "api": "SNMP (read-only)",

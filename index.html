@@ -51,6 +51,7 @@
   <script defer src="./app_icons.js"></script>
   <script defer src="./firewall_vendors.js"></script>
   <script defer src="./vpn.js"></script>
+  <script defer src="./ups.js"></script>
   <script defer src="./offboard.js"></script>
   <link rel="stylesheet" href="./appearance.css">
   <link rel="stylesheet" href="./local_ai.css">
@@ -155,6 +156,10 @@
           <button data-page="cves" title="CVEs and patching"><i data-nav-icon="cves"></i><span>CVEs</span><small id="cve-count" hidden></small></button>
           <button data-page="suspicious" title="Suspicious clients"><i data-nav-icon="suspicious"></i><span>Suspicious clients</span><small id="suspect-count" hidden></small></button>
           <button data-page="firewall" title="Firewall logs"><i data-nav-icon="firewall"></i><span>Firewall logs</span></button>
+        </details>
+        <details class="nav-group nav-more" data-more="infrastructure" open>
+          <summary title="Infrastructure"><span>Infrastructure</span><i data-icon="down"></i></summary>
+          <button data-page="ups" title="UPS power"><i data-nav-icon="ups"></i><span>UPS power</span><small id="ups-count" hidden></small></button>
         </details>
         <details class="nav-group nav-more" data-more="tools" open>
           <summary title="Operations"><span>Operations</span><i data-icon="down"></i></summary>
@@ -359,6 +364,7 @@
           <button type="button" data-kind="switch"><i data-icon="switch"></i><span><b>Switch</b><small>Ports, VLANs, clients and routing</small></span></button>
           <button type="button" data-kind="controller"><i data-icon="wifi"></i><span><b>Wireless controller</b><small>Access points, SSIDs and wireless clients</small></span></button>
           <button type="button" data-kind="firewall"><i data-icon="shield"></i><span><b>Firewall</b><small>Health, sessions, interfaces, VPN tunnels and routing, plus its logs</small></span></button>
+          <button type="button" data-kind="ups"><i data-icon="power"></i><span><b>UPS</b><small>Battery, runtime, load and input power through its network card</small></span></button>
         </div>
         <h3>Vendor</h3>
         <div id="enroll-vendors" role="group" aria-label="Vendor">
@@ -380,6 +386,11 @@
           <button type="button" data-vendor="opnsense">OPNsense</button>
           <button type="button" data-vendor="mikrotik">MikroTik</button>
           <button type="button" data-vendor="barracuda">Barracuda</button>
+          <button type="button" data-vendor="apc">APC</button>
+          <button type="button" data-vendor="eaton">Eaton</button>
+          <button type="button" data-vendor="cyberpower">CyberPower</button>
+          <button type="button" data-vendor="vertiv">Vertiv</button>
+          <button type="button" data-vendor="tripplite">Tripp Lite</button>
           <button type="button" data-vendor="other">Other</button>
         </div>
         <h3>Platform</h3>

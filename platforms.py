@@ -64,6 +64,7 @@ class Platform:
     vendor: str
     # switch: polled directly. controller: a wireless controller or UniFi console.
     # member: a device polled through its console (UniFi switches and gateways).
+    # firewall: read over SNMP. ups: a UPS read over SNMP (Infrastructure › UPS).
     role: str
     # How Config backups store the running configuration.
     # cli: vendor CLI text. json: a flattened JSON document (see config_reader.flatten).
@@ -535,6 +536,21 @@ REGISTRY: dict[str, Platform] = {
             label="Other firewall",
             api="SNMP (read-only)",
         ),
+        # A UPS read through its network management card: UPS-MIB (RFC 1628) or APC
+        # PowerNet-MIB. Battery, runtime, load and input power on Infrastructure › UPS.
+        Platform(
+            "ups",
+            "UPS",
+            "Any",
+            "ups",
+            "cli",
+            None,
+            None,
+            161,
+            _caps(POLL),
+            label="UPS (network card)",
+            api="SNMP (read-only)",
+        ),
         Platform(
             "unifi-device",
             "UniFi",
@@ -587,6 +603,11 @@ def is_controller(platform: str) -> bool:
 def is_firewall(platform: str) -> bool:
     p = REGISTRY.get(platform)
     return bool(p and p.role == "firewall")
+
+
+def is_ups(platform: str) -> bool:
+    p = REGISTRY.get(platform)
+    return bool(p and p.role == "ups")
 
 
 def matrix() -> str:

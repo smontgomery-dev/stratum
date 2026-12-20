@@ -21,6 +21,7 @@ def test_every_driver_is_registered():
             "controller",
             "member",
             "firewall",
+            "ups",
         ) and p.capabilities <= set(platforms.CAPABILITIES), p.id
         assert p.label and p.api, p.id
 

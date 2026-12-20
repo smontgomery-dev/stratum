@@ -2571,3 +2571,28 @@ button.danger.primary {background:var(--red);color:var(--text)}
   .drill-metrics strong {font-size:15px}
 }
 .port-rate {display:block;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Infrastructure › UPS power (ups.js) */
+.ups-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(380px,100%),1fr));gap:12px;margin-top:12px}
+.ups-card {display:flex;flex-direction:column;gap:12px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;cursor:pointer;transition:border-color .15s,transform .15s}
+.ups-card:hover,.ups-card:focus-visible {border-color:var(--accent);transform:translateY(-1px)}
+.ups-card.error {border-left:3px solid var(--red)}.ups-card.partial {border-left:3px solid var(--yellow)}
+.ups-card header {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}
+.ups-card header div {display:flex;flex-direction:column;min-width:0}
+.ups-card header small {color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ups-card header svg.object-icon {width:30px;height:30px}
+.ups-card .badge,.ups-state .badge {border-radius:20px;background:color-mix(in srgb,var(--tone) 9%,transparent);border:1px solid color-mix(in srgb,var(--tone) 14%,transparent);padding:2px 9px}
+.ups-meters {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ups-meter {border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;--tone:var(--muted)}
+.ups-meter small {color:var(--muted);font-size:12px}
+.ups-meter b {font-size:19px}
+.ups-meter.online {--tone:var(--green)}.ups-meter.partial {--tone:var(--yellow)}.ups-meter.error {--tone:var(--red)}
+.ups-meter.partial b,.ups-meter.error b {color:var(--tone)}
+.ups-bar {display:block;height:6px;border-radius:3px;background:color-mix(in srgb,var(--line) 70%,transparent);overflow:hidden}
+.ups-bar i {display:block;height:100%;background:var(--tone);border-radius:3px}
+.ups-facts {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px;margin:0}
+.ups-facts div {display:flex;flex-direction:column}
+.ups-facts dt {color:var(--muted);font-size:12px}
+.ups-facts dd {margin:0}
+.ups-alarms {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;color:var(--red);font-size:13px}
+.ups-alarms li {display:flex;align-items:center;gap:6px}
+.ups-alarms svg {width:15px;height:15px}

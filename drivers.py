@@ -6198,6 +6198,307 @@ class MerakiMember:
         raise ValueError("Polled through its Meraki organization")
 
 
+class SnmpUps(SnmpFirewall):
+    """A UPS read over SNMP through its network management card. GET and GETBULK only.
+
+    UPS-MIB (RFC 1628) first: Eaton, CyberPower, Vertiv (Liebert), Tripp Lite and
+    most cards publish it. APC PowerNet-MIB when the card is APC's or RFC 1628 is
+    missing. Nothing here can switch the UPS, its outlets or a self-test: the UPS
+    control groups are never named. Values the card does not publish read as None.
+    """
+
+    NOUN = "UPS units"
+    UPS = "1.3.6.1.2.1.33.1."
+    RFC: ClassVar[dict] = {
+        "maker": "1.3.6.1.2.1.33.1.1.1.0",  # upsIdentManufacturer
+        "model": "1.3.6.1.2.1.33.1.1.2.0",  # upsIdentModel
+        "release": "1.3.6.1.2.1.33.1.1.3.0",  # upsIdentUPSSoftwareVersion
+        "agent": "1.3.6.1.2.1.33.1.1.4.0",  # upsIdentAgentSoftwareVersion
+        "name": "1.3.6.1.2.1.33.1.1.5.0",  # upsIdentName
+        "battery": "1.3.6.1.2.1.33.1.2.1.0",  # upsBatteryStatus
+        "on_battery": "1.3.6.1.2.1.33.1.2.2.0",  # upsSecondsOnBattery
+        "minutes": "1.3.6.1.2.1.33.1.2.3.0",  # upsEstimatedMinutesRemaining
+        "charge": "1.3.6.1.2.1.33.1.2.4.0",  # upsEstimatedChargeRemaining, percent
+        "battery_volts": "1.3.6.1.2.1.33.1.2.5.0",  # upsBatteryVoltage, 0.1 V DC
+        "battery_temp": "1.3.6.1.2.1.33.1.2.7.0",  # upsBatteryTemperature, degrees C
+        "source": "1.3.6.1.2.1.33.1.4.1.0",  # upsOutputSource
+        "out_hz": "1.3.6.1.2.1.33.1.4.2.0",  # upsOutputFrequency, 0.1 Hz
+        "alarms": "1.3.6.1.2.1.33.1.6.1.0",  # upsAlarmsPresent
+        "test": "1.3.6.1.2.1.33.1.7.3.0",  # upsTestResultsSummary
+        "va": "1.3.6.1.2.1.33.1.9.5.0",  # upsConfigOutputVA
+        "watts": "1.3.6.1.2.1.33.1.9.6.0",  # upsConfigOutputPower
+    }
+    RFC_INPUT = (
+        "1.3.6.1.2.1.33.1.3.3.1."  # upsInputEntry: 2 frequency (0.1 Hz), 3 voltage
+    )
+    RFC_OUTPUT = (
+        "1.3.6.1.2.1.33.1.4.4.1."  # upsOutputEntry: 2 voltage, 4 power W, 5 load %
+    )
+    RFC_ALARM = "1.3.6.1.2.1.33.1.6.2.1.2"  # upsAlarmDescr: a well-known alarm OID
+    WELL_KNOWN = "1.3.6.1.2.1.33.1.6.3."
+    ALARMS: ClassVar[dict] = {
+        1: "Battery needs replacing",
+        2: "On battery",
+        3: "Battery low",
+        4: "Battery depleted",
+        5: "Temperature out of range",
+        6: "Input power out of tolerance",
+        7: "Output out of tolerance",
+        8: "Output overload",
+        9: "On bypass",
+        10: "Bypass out of tolerance",
+        11: "Output off as requested",
+        12: "UPS off as requested",
+        13: "Charger failed",
+        14: "Output off",
+        15: "UPS system off",
+        16: "Fan failure",
+        17: "Fuse failure",
+        18: "General fault",
+        19: "Self-test failed",
+        20: "Communication with the UPS lost",
+        21: "Awaiting power",
+        22: "Shutdown pending",
+        23: "Shutdown imminent",
+        24: "Self-test in progress",
+    }
+    RFC_BATTERY: ClassVar[dict] = {2: "normal", 3: "low", 4: "depleted"}
+    # other, none, normal, bypass, battery, booster, reducer
+    RFC_SOURCE: ClassVar[dict] = {
+        1: "other",
+        2: "off",
+        3: "mains",
+        4: "bypass",
+        5: "battery",
+        6: "boost",
+        7: "trim",
+    }
+    RFC_TEST: ClassVar[dict] = {
+        1: "passed",
+        2: "warning",
+        3: "failed",
+        4: "aborted",
+        5: "running",
+        6: "none",
+    }
+    # PowerNet-MIB upsBasic*, upsAdv* (APC Network Management Card 2 and 3).
+    APC: ClassVar[dict] = {
+        "model": "1.3.6.1.4.1.318.1.1.1.1.1.1.0",  # upsBasicIdentModel
+        "name": "1.3.6.1.4.1.318.1.1.1.1.1.2.0",  # upsBasicIdentName
+        "release": "1.3.6.1.4.1.318.1.1.1.1.2.1.0",  # upsAdvIdentFirmwareRevision
+        "serial": "1.3.6.1.4.1.318.1.1.1.1.2.3.0",  # upsAdvIdentSerialNumber
+        "battery": "1.3.6.1.4.1.318.1.1.1.2.1.1.0",  # upsBasicBatteryStatus
+        "on_battery": "1.3.6.1.4.1.318.1.1.1.2.1.2.0",  # upsBasicBatteryTimeOnBattery, ticks
+        "charge": "1.3.6.1.4.1.318.1.1.1.2.2.1.0",  # upsAdvBatteryCapacity, percent
+        "battery_temp": "1.3.6.1.4.1.318.1.1.1.2.2.2.0",  # upsAdvBatteryTemperature, C
+        "runtime": "1.3.6.1.4.1.318.1.1.1.2.2.3.0",  # upsAdvBatteryRunTimeRemaining, ticks
+        "replace": "1.3.6.1.4.1.318.1.1.1.2.2.4.0",  # upsAdvBatteryReplaceIndicator
+        "in_volts": "1.3.6.1.4.1.318.1.1.1.3.2.1.0",  # upsAdvInputLineVoltage
+        "in_hz": "1.3.6.1.4.1.318.1.1.1.3.2.4.0",  # upsAdvInputFrequency
+        "source": "1.3.6.1.4.1.318.1.1.1.4.1.1.0",  # upsBasicOutputStatus
+        "out_volts": "1.3.6.1.4.1.318.1.1.1.4.2.1.0",  # upsAdvOutputVoltage
+        "out_hz": "1.3.6.1.4.1.318.1.1.1.4.2.2.0",  # upsAdvOutputFrequency
+        "load": "1.3.6.1.4.1.318.1.1.1.4.2.3.0",  # upsAdvOutputLoad, percent
+        "test": "1.3.6.1.4.1.318.1.1.1.7.2.3.0",  # upsAdvTestDiagnosticsResults
+        "test_date": "1.3.6.1.4.1.318.1.1.1.7.2.4.0",  # upsAdvTestLastDiagnosticsDate
+    }
+    APC_BATTERY: ClassVar[dict] = {2: "normal", 3: "low", 4: "fault"}
+    APC_SOURCE: ClassVar[dict] = {
+        2: "mains",
+        3: "battery",
+        4: "boost",
+        5: "off",
+        6: "bypass",
+        7: "off",
+        8: "other",
+        9: "bypass",
+        10: "bypass",
+        11: "off",
+        12: "trim",
+        13: "mains",  # eco mode
+    }
+    APC_TEST: ClassVar[dict] = {1: "passed", 2: "failed", 3: "aborted", 4: "running"}
+    VENDORS: ClassVar[dict] = {
+        "1.3.6.1.4.1.318.": "apc",
+        "1.3.6.1.4.1.534.": "eaton",
+        "1.3.6.1.4.1.705.": "eaton",  # MGE, now Eaton
+        "1.3.6.1.4.1.3808.": "cyberpower",
+        "1.3.6.1.4.1.476.": "vertiv",
+        "1.3.6.1.4.1.850.": "tripplite",
+    }
+    ALARM_LIMIT = 24
+
+    async def read(self, session):
+        system = await session.get(
+            self.SYSTEM + n for n in ("1.0", "2.0", "3.0", "5.0")
+        )
+        if not system:
+            return {
+                "status": "error",
+                "reason": "The UPS card answered but allows no SNMP reads",
+            }
+        ticks = self.whole(system.get(self.SYSTEM + "3.0"))
+        vendor = self.vendor(system.get(self.SYSTEM + "2.0")) or "other"
+        result = {
+            "status": "online",
+            "hostname": self.text(system.get(self.SYSTEM + "5.0")),
+            "model": None,
+            "serial": None,
+            "release": None,
+            "uptime_seconds": uptime_seconds(ticks // 100)
+            if ticks is not None
+            else None,
+        }
+        ups = dict.fromkeys(
+            (
+                "source",
+                "battery",
+                "charge",
+                "runtime",
+                "on_battery",
+                "battery_temp",
+                "battery_volts",
+                "replace",
+                "in_volts",
+                "in_hz",
+                "out_volts",
+                "out_hz",
+                "load",
+                "watts",
+                "va",
+                "rated_watts",
+                "test",
+                "test_date",
+            )
+        )
+        ups.update(vendor=vendor, mib=None, alarms=[], phases=None, maker=None)
+        rfc = await session.get(self.RFC.values())
+        if any(oid in rfc for oid in (self.RFC["battery"], self.RFC["source"])):
+            ups["mib"] = "rfc1628"
+            await self.rfc1628(session, rfc, result, ups)
+        if vendor == "apc" or ups["mib"] is None:
+            apc = await session.get(self.APC.values())
+            if any(oid in apc for oid in (self.APC["battery"], self.APC["source"])):
+                ups["mib"] = "powernet" if ups["mib"] is None else ups["mib"]
+                self.powernet(apc, result, ups)
+        if ups["mib"] is None:
+            return {
+                "status": "error",
+                "reason": "The device answered SNMP but publishes neither the UPS-MIB "
+                "(RFC 1628) nor APC PowerNet-MIB. Check it is a UPS network card.",
+            }
+        result["model"] = result["model"] or self.text(
+            system.get(self.SYSTEM + "1.0"), 80
+        )
+        if ups["battery"] is None and ups["charge"] is None and ups["source"] is None:
+            result["status"] = "partial"
+        result["ups"] = ups
+        return result
+
+    def tenth(self, value, high):
+        value = self.whole(value, 0, high * 10)
+        return None if value is None else round(value / 10, 1)
+
+    async def rfc1628(self, session, found, result, ups):
+        get = found.get
+        rfc = self.RFC
+        result["model"] = self.text(get(rfc["model"]), 80)
+        result["release"] = self.text(get(rfc["release"]), 60) or self.text(
+            get(rfc["agent"]), 60
+        )
+        ups["maker"] = self.text(get(rfc["maker"]), 40)
+        ups["battery"] = self.RFC_BATTERY.get(self.whole(get(rfc["battery"])))
+        ups["source"] = self.RFC_SOURCE.get(self.whole(get(rfc["source"])))
+        ups["charge"] = self.whole(get(rfc["charge"]), 0, 100)
+        minutes = self.whole(get(rfc["minutes"]), 0, 100000)
+        ups["runtime"] = None if minutes is None else minutes * 60
+        ups["on_battery"] = self.whole(get(rfc["on_battery"]), 0, 10**8)
+        ups["battery_temp"] = self.whole(get(rfc["battery_temp"]), 0, 150)
+        ups["battery_volts"] = self.tenth(get(rfc["battery_volts"]), 2000)
+        ups["out_hz"] = self.tenth(get(rfc["out_hz"]), 1000)
+        ups["test"] = self.RFC_TEST.get(self.whole(get(rfc["test"])))
+        ups["va"] = self.whole(get(rfc["va"]), 1, 10**7)
+        ups["rated_watts"] = self.whole(get(rfc["watts"]), 1, 10**7)
+        # Input and output tables: one row per phase. Single-phase units have one.
+        try:
+            inputs = await session.walk(self.RFC_INPUT[:-1], 64)
+            outputs = await session.walk(self.RFC_OUTPUT[:-1], 64)
+        except QueryError:
+            inputs = outputs = {}
+
+        def column(table, number, low, high):
+            return [
+                v
+                for k, v in sorted(table.items())
+                if k.startswith(f"{number}.") and self.whole(v, low, high) is not None
+            ]
+
+        volts = column(inputs, 3, 0, 1000)
+        hertz = column(inputs, 2, 0, 10000)
+        ups["phases"] = len(volts) or None
+        ups["in_volts"] = min(volts) if volts else None
+        ups["in_hz"] = round(hertz[0] / 10, 1) if hertz else None
+        out_volts = column(outputs, 2, 0, 1000)
+        watts = column(outputs, 4, 0, 10**7)
+        loads = column(outputs, 5, 0, 200)
+        ups["out_volts"] = min(out_volts) if out_volts else None
+        ups["watts"] = sum(watts) if watts else None
+        ups["load"] = max(loads) if loads else None
+        alarms = self.whole(get(rfc["alarms"]), 0, 1000)
+        if alarms:
+            try:
+                rows = await session.walk(self.RFC_ALARM, self.ALARM_LIMIT)
+            except QueryError:
+                rows = {}
+            for value in rows.values():
+                oid = value.decode() if isinstance(value, bytes) else str(value)
+                number = (
+                    oid[len(self.WELL_KNOWN) :]
+                    if oid.startswith(self.WELL_KNOWN)
+                    else ""
+                )
+                label = self.ALARMS.get(int(number)) if number.isdigit() else None
+                label = label or "Vendor alarm"
+                if label not in ups["alarms"]:
+                    ups["alarms"].append(label)
+            if not ups["alarms"]:
+                ups["alarms"] = [f"{alarms} alarm{'s' if alarms > 1 else ''} present"]
+        if "Battery needs replacing" in ups["alarms"]:
+            ups["replace"] = True
+
+    def powernet(self, found, result, ups):
+        """APC values fill only what UPS-MIB left empty."""
+        get = found.get
+        apc = self.APC
+
+        def fill(key, value):
+            if ups.get(key) is None and value is not None:
+                ups[key] = value
+
+        result["model"] = result["model"] or self.text(get(apc["model"]), 80)
+        result["serial"] = result["serial"] or self.text(get(apc["serial"]), 40)
+        result["release"] = result["release"] or self.text(get(apc["release"]), 60)
+        ups["maker"] = ups["maker"] or "APC"
+        fill("battery", self.APC_BATTERY.get(self.whole(get(apc["battery"]))))
+        fill("source", self.APC_SOURCE.get(self.whole(get(apc["source"]))))
+        fill("charge", self.whole(get(apc["charge"]), 0, 100))
+        fill("battery_temp", self.whole(get(apc["battery_temp"]), 0, 150))
+        runtime = self.whole(get(apc["runtime"]), 0, 10**10)
+        fill("runtime", None if runtime is None else runtime // 100)
+        on_battery = self.whole(get(apc["on_battery"]), 0, 10**10)
+        fill("on_battery", None if on_battery is None else on_battery // 100)
+        replace = self.whole(get(apc["replace"]))
+        if replace in (1, 2) and ups["replace"] is not True:
+            ups["replace"] = replace == 2
+        fill("in_volts", self.whole(get(apc["in_volts"]), 0, 1000))
+        fill("in_hz", self.whole(get(apc["in_hz"]), 0, 1000))
+        fill("out_volts", self.whole(get(apc["out_volts"]), 0, 1000))
+        fill("out_hz", self.whole(get(apc["out_hz"]), 0, 1000))
+        fill("load", self.whole(get(apc["load"]), 0, 200))
+        fill("test", self.APC_TEST.get(self.whole(get(apc["test"]))))
+        fill("test_date", self.text(get(apc["test_date"]), 20))
+
+
 DRIVERS: dict[str, type[Monitor]] = {
     "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
@@ -6214,6 +6515,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "mikrotik": SnmpFirewall,
     "barracuda": SnmpFirewall,
     "firewall": SnmpFirewall,
+    "ups": SnmpUps,
     "ios": ClassicCatalyst,
     "nxos": Nexus,
     "eos": Arista,
@@ -6321,6 +6623,8 @@ SAVE_NOT_NEEDED = (
     "mikrotik",
     "barracuda",
     "firewall",
+    # A UPS is only read over SNMP: Stratum never changes it.
+    "ups",
     # Meraki is read from the Dashboard API: the cloud keeps the configuration.
     "meraki",
     "meraki-ms",

@@ -43,6 +43,7 @@
 !app_logos.js
 !firewall_vendors.js
 !vpn.js
+!ups.js
 !cves.png
 !offboard.js
 !Dockerfile.connector

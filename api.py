@@ -336,6 +336,11 @@ def vpn_script():
     return FileResponse(ASSETS / "vpn.js", media_type="application/javascript")
 
 
+@app.get("/ups.js", include_in_schema=False)
+def ups_script():
+    return FileResponse(ASSETS / "ups.js", media_type="application/javascript")
+
+
 @app.get("/app_logos.js", include_in_schema=False)
 def app_logos_script():
     return FileResponse(ASSETS / "app_logos.js", media_type="application/javascript")

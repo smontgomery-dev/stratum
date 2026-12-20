@@ -6,10 +6,12 @@ const issuesView = (() => {
     device_down:['Device unreachable','device'],link_down:['Link down','port'],port_flap:['Port flapping','port'],
     err_disabled:['Port error-disabled','port'],neighbor_down:['Routing neighbor down','link'],
     route_flap:['Routing neighbor flapping','link'],hardware:['Hardware fault','hardware'],mac_flap:['MAC address flapping','sync'],
-    meraki_alert:['Meraki dashboard alert','warning']
+    meraki_alert:['Meraki dashboard alert','warning'],
+    ups_on_battery:['UPS on battery','power'],ups_battery:['UPS battery problem','power'],
+    ups_bypass:['UPS not protecting its load','power'],ups_overload:['UPS load high','power']
   };
   const groups = {links:['link_down','port_flap','err_disabled','mac_flap'],routing:['neighbor_down','route_flap'],
-    hardware:['hardware'],devices:['device_down','meraki_alert']};
+    hardware:['hardware'],devices:['device_down','meraki_alert'],power:['ups_on_battery','ups_battery','ups_bypass','ups_overload']};
   const state = {range:'active',group:'',talkers:1,issues:null,traffic:null,at:0,key:'',error:'',open:''};
   const bytes = n => {
     if (n == null) return '—';
@@ -131,7 +133,7 @@ const issuesView = (() => {
       <div class="monitoring-grid">
         <section class="panel issues-panel" aria-label="Issues">
           <div class="panel-title"><h2>Issues</h2><div class="segmented" role="group" aria-label="Time range">${ranges}</div></div>
-          <div class="issue-filters" role="group" aria-label="Issue type">${chip('','All')}${chip('links','Links and ports')}${chip('routing','Routing')}${chip('hardware','Hardware')}${chip('devices','Unreachable')}</div>
+          <div class="issue-filters" role="group" aria-label="Issue type">${chip('','All')}${chip('links','Links and ports')}${chip('routing','Routing')}${chip('hardware','Hardware')}${chip('devices','Unreachable')}${chip('power','UPS power')}</div>
           ${list.length ? `<ul class="issue-list">${list.map(issueRow).join('')}</ul>` : emptyIssues}
           <p class="view-note issue-note">${icon('shield')}<span>A port or neighbor that changes state ${formatCount(data.changes)} times within ${Math.round(data.window/60)} minutes is flapping. ${escapeText(syslogHint)}</span></p>
         </section>

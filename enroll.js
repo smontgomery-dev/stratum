@@ -4,6 +4,7 @@
 // connection. The platform key is also the poller's driver key.
 const enroll = (() => {
   const SNMP_SWITCH='Any switch that answers SNMP: Stratum reads its name, model, serial, software version, ports with link state, speed, traffic and VLAN, trunks, LLDP neighbors and learned MACs from standard MIBs. Create a read-only SNMPv3 user (authentication and AES privacy) and allow SNMP from the site connector. Backups, ACLs, routing and ChangeGuard need the vendor API, so prefer that platform when the switch has one.';
+  const UPS_CARD='The UPS needs a network management card. Stratum reads its battery state, charge, runtime, load, input and output power, temperature, self-test result and alarms over SNMP every poll. It never switches the UPS, its outlets or a self-test. Create a read-only SNMPv3 user (SHA authentication and AES privacy), or use SNMPv2c with a read-only community on cards that offer nothing else.';
   const profiles={
     nxos:{vendor:'cisco',name:'Cisco Nexus',os:'NX-OS',protocol:'NX-API',example:'dc1-leaf-01',
       requirement:'Enable NX-API over HTTPS with read access to version and interface status.'},
@@ -57,6 +58,14 @@ const enroll = (() => {
       requirement:'Enable the SNMP service on the box (Infrastructure Services, SNMP Settings) with an SNMPv3 user, authentication and AES privacy, and add the site connector as a peer. Stratum reads the name, uptime, processor load, interfaces and routes; Barracuda\'s own counters are not read yet.'},
     firewall:{vendor:'other',kind:'firewall',name:'Other firewall',os:'Any vendor',protocol:'SNMP',port:161,example:'edge-fw-01',
       requirement:'Allow read-only SNMP from the site connector. SNMPv3 with authentication and AES privacy is recommended. Stratum reads the name, uptime, processor load and interfaces.'},
+    // A UPS read through its network management card. Every vendor shares the ups driver,
+    // which reads UPS-MIB (RFC 1628) and, for APC cards, PowerNet-MIB.
+    'ups-apc':{vendor:'apc',kind:'ups',platform:'ups',name:'APC Smart-UPS and Symmetra',os:'Network Management Card 2 or 3',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD+' On the card: Configuration, Network, SNMPv3, Access and User Profiles (SHA and AES), and allow the site connector under Access Control.'},
+    'ups-eaton':{vendor:'eaton',kind:'ups',platform:'ups',name:'Eaton UPS',os:'Network-M2, Network-M3 or Gigabit card',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD+' On the card: Settings, SNMP, enable SNMPv3 with a read-only user and allow the site connector.'},
+    'ups-cyberpower':{vendor:'cyberpower',kind:'ups',platform:'ups',name:'CyberPower UPS',os:'RMCARD205, 305 or later',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD+' On the card: Network Service, SNMPv3 Service, add a read-only user with SHA and AES.'},
+    'ups-vertiv':{vendor:'vertiv',kind:'ups',platform:'ups',name:'Vertiv Liebert UPS',os:'IntelliSlot RDU101 or IS-UNITY',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD+' Enable SNMP with the RFC 1628 UPS-MIB on the card and allow the site connector.'},
+    'ups-tripplite':{vendor:'tripplite',kind:'ups',platform:'ups',name:'Tripp Lite UPS',os:'WEBCARDLX or SNMPWEBCARD',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD},
+    ups:{vendor:'other',kind:'ups',name:'Any UPS',os:'UPS-MIB (RFC 1628)',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
     'snmp-cisco':{vendor:'cisco',platform:'snmp',name:'Cisco switch',os:'Any IOS or NX-OS release',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-arista':{vendor:'arista',platform:'snmp',name:'Arista switch',os:'Any EOS release',protocol:'SNMP',port:161,example:'dc1-leaf-01',requirement:SNMP_SWITCH},
@@ -82,14 +91,15 @@ const enroll = (() => {
   const snmp=()=>profile()?.protocol==='SNMP';
   // What is being added: a switch or a wireless controller. A UniFi console is both.
   let kind='switch';
-  const fits=p=>p.kind==='both'||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
+  const fits=p=>(p.kind==='both'&&kind!=='ups')||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
   // Dedicated wireless controllers: no Test connection, and they open under Wireless.
   const controller=()=>profile()?.kind==='controller';
   const firewall=()=>profile()?.kind==='firewall';
+  const ups=()=>profile()?.kind==='ups';
   // No Test connection: the first poll reports what is wrong instead.
   const untested=()=>controller()||snmp();
   const community=()=>snmp() && $('snmp-version').value==='2c';
-  const noun=()=>firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
+  const noun=()=>ups()?'UPS':firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
   // A Meraki organization: Dashboard API host, organization and API key, read by the hub.
   const meraki=()=>platform()==='meraki';
   const merakiHosts=['api.meraki.com','api.meraki.ca','api.meraki.cn','api.meraki.in','api.gov-meraki.com'];
@@ -265,9 +275,9 @@ const enroll = (() => {
     $('enroll-secret-label').textContent=community()?'Community':snmp()?'Authentication password':unifi()||meraki()?'API key':'Device password';
     fields.username.placeholder=snmp()?'stratum':unifi()||meraki()?'default':'Monitoring account';
     if ((unifi()||meraki()) && !fields.username.value) fields.username.value='default';
-    $('enroll-name').textContent=firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':meraki()?'Organization name in Stratum':'Switch name';
+    $('enroll-name').textContent=ups()?'UPS name':firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':meraki()?'Organization name in Stratum':'Switch name';
     fields.name.setAttribute('aria-label',$('enroll-name').textContent);
-    $('enroll-profile').innerHTML=icon(meraki()?'topology':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
+    $('enroll-profile').innerHTML=icon(meraki()?'topology':ups()?'power':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
     message('enroll-error');
   }
@@ -281,7 +291,7 @@ const enroll = (() => {
   }
   $('snmp-version').onchange=snmpFields;
   function review() {
-    const rows=[[firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
+    const rows=[[ups()?'UPS':firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':'Read-only account',fields.username.value]);
@@ -289,7 +299,7 @@ const enroll = (() => {
     else if (!demo && $('unifi-pin').value) rows.push(['Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
-      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
+      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(ups()?' It appears under Infrastructure → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
   }
   function show(next,focus=true) {
     step=next;
@@ -300,7 +310,7 @@ const enroll = (() => {
     $('enroll-connection').hidden=step!==1;
     $('enroll-review').hidden=step!==2;
     $('enroll-back').hidden=step===0;
-    $('enroll-title').textContent=step===0?'Add device':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':meraki()?'Add Meraki organization':'Add switch';
+    $('enroll-title').textContent=step===0?'Add device':ups()?'Add UPS':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':meraki()?'Add Meraki organization':'Add switch';
     $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
     $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
       if (i===step) li.setAttribute('aria-current','step');
@@ -413,7 +423,7 @@ const enroll = (() => {
       if (!validate()) return;
       return show(2);
     }
-    const data=account(form('enroll')),another=$('enroll-another').checked,wireless=controller();
+    const data=account(form('enroll')),another=$('enroll-another').checked,wireless=controller(),power=ups();
     lock(true);
     try {
       const result=demo?window.demoEnroll(data,tenant):await api('devices',data);
@@ -421,7 +431,7 @@ const enroll = (() => {
       fields.password.value='';
       fields.username.value='';
       $('site').value='';
-      navigate(wireless?'wireless':'devices');
+      navigate(wireless?'wireless':power?'ups':'devices');
       await sync();
       if (another) {
         clearTest();

@@ -35,7 +35,14 @@ KINDS = {
     "mac_flap": ("warning", "MAC address flapping"),
     # Open alerts the Meraki dashboard reports for an MS, an MX or the organization.
     "meraki_alert": ("warning", "Meraki dashboard alert"),
+    # UPS units read over SNMP (drivers.SnmpUps): Infrastructure › UPS.
+    "ups_on_battery": ("critical", "UPS on battery"),
+    "ups_battery": ("critical", "UPS battery problem"),
+    "ups_bypass": ("warning", "UPS not protecting its load"),
+    "ups_overload": ("warning", "UPS load high"),
 }
+# Output load at or above this percent raises UPS load high (critical at 100).
+UPS_LOAD = min(100, max(50, int(os.getenv("STRATUM_UPS_LOAD", "90"))))
 # Issues that end on their own after a quiet period, not on a recovery event.
 QUIET = {"port_flap": WINDOW, "route_flap": WINDOW, "mac_flap": WINDOW}
 UP_PORT = {"connected", "up"}
@@ -255,6 +262,8 @@ def observe(
         )
     elif status in ("online", "partial"):
         close_issue(c, device, "device_down", "", stamp)
+        if isinstance(current.get("ups"), dict):
+            ups(c, device, current["ups"], stamp)
     before = {
         p.get("port"): p for p in previous.get("ports") or [] if isinstance(p, dict)
     }
@@ -299,6 +308,75 @@ def observe(
                 detail=None if is_up else "No longer established",
             )
     sweep(c, stamp, device)
+
+
+def minutes(seconds):
+    return f"{round(seconds / 60)} min" if isinstance(seconds, int) else "unknown"
+
+
+def ups(c, device, report, stamp):
+    """Open and close UPS issues from one poll. An unread value changes nothing."""
+    source, battery = report.get("source"), report.get("battery")
+    charge, load = report.get("charge"), report.get("load")
+    runtime = minutes(report.get("runtime"))
+
+    def track(kind, subject, active, detail=None, severity=None):
+        if active is None:
+            return
+        if active:
+            open_issue(
+                c, device, kind, subject, stamp, "poll", detail, severity=severity
+            )
+        else:
+            close_issue(c, device, kind, subject, stamp)
+
+    power = None if source is None else source == "battery"
+    track(
+        "ups_on_battery",
+        "",
+        power,
+        f"Charge {charge if charge is not None else '?'}%, runtime left {runtime}",
+    )
+    track(
+        "ups_bypass",
+        "Output off" if source == "off" else "On bypass",
+        None if source is None else source in ("bypass", "off"),
+        "The connected equipment has no battery protection",
+    )
+    if source not in ("bypass", "off"):
+        for subject in ("Output off", "On bypass"):
+            close_issue(c, device, "ups_bypass", subject, stamp)
+    for subject, active, severity in (
+        ("Battery low", None if battery is None else battery == "low", "critical"),
+        (
+            "Battery depleted",
+            None if battery is None else battery == "depleted",
+            "critical",
+        ),
+        ("Battery fault", None if battery is None else battery == "fault", "critical"),
+        ("Replace battery", report.get("replace"), "warning"),
+        (
+            "Self-test failed",
+            None
+            if report.get("test") in (None, "running")
+            else report["test"] == "failed",
+            "warning",
+        ),
+    ):
+        track(
+            "ups_battery",
+            subject,
+            active,
+            f"Charge {charge if charge is not None else '?'}%, runtime left {runtime}",
+            severity,
+        )
+    track(
+        "ups_overload",
+        "",
+        None if load is None else load >= UPS_LOAD,
+        f"Output load {load}%",
+        "critical" if isinstance(load, int) and load >= 100 else "warning",
+    )
 
 
 def sweep(c, stamp=None, device=None):

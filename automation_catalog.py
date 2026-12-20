@@ -52,7 +52,7 @@ def trigger(
     }
 
 
-ENV = "Environmental telemetry (UPS, sensors, PDUs) arrives in Phase 3."
+ENV = "Environmental telemetry (sensors, PDUs) arrives in Phase 3. UPS units are read today."
 NOT_COLLECTED = "Stratum does not collect this telemetry yet."
 
 TRIGGERS = dict(
@@ -296,9 +296,16 @@ TRIGGERS = dict(
             "env.ups_battery",
             "Environmental",
             "UPS operating on battery",
-            "",
-            available=False,
-            needs=ENV,
+            "A UPS polled over SNMP switched to battery (the UPS on battery issue, "
+            "Infrastructure › UPS). Recovers when mains power returns.",
+            params=[MINUTES],
+        ),
+        trigger(
+            "env.ups_fault",
+            "Environmental",
+            "UPS battery problem",
+            "A UPS reports a low, depleted or faulty battery, a battery to replace or a "
+            "failed self-test (the UPS battery problem issue).",
         ),
         trigger(
             "env.psu",
@@ -1208,6 +1215,8 @@ def trigger_sentence(trig):
         "device.cpu": f"CPU stays above {v.get('threshold')}%{lasting}",
         "device.memory": f"memory stays above {v.get('threshold')}%{lasting}",
         "device.hardware": "a device reports a hardware fault",
+        "env.ups_battery": f"a UPS runs on battery{lasting}",
+        "env.ups_fault": "a UPS reports a battery problem",
         "config.changed": "a device's configuration changes",
         "backup.failed": "a configuration backup fails",
         "interface.down": f"an uplink stays down{lasting}",

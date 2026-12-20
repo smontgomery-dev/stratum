@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.14",
+    "date": "2026-12-20",
+    "id": "47a8f7d7b9c3",
+    "features": [
+      "Infrastructure › UPS power: a new sidebar section that shows every UPS at the site with whether it runs on mains, battery or bypass, its charge, runtime left, load, input and output power, battery temperature, last self-test and alarms.",
+      "Add device › UPS for APC, Eaton, CyberPower, Vertiv, Tripp Lite and any network card that speaks the standard UPS-MIB, read over SNMP. Stratum only reads; it never switches a UPS or its outlets.",
+      "Monitoring raises UPS on battery, UPS battery problem, UPS not protecting its load and UPS load high, and automations can now start when a UPS runs on battery or reports a battery problem."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.20.13",
     "date": "2026-12-20",
     "id": "3685de13851a",

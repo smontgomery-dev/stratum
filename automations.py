@@ -1843,6 +1843,10 @@ def subjects(c, row, t, existing=()):
         return _issue_subjects(c, row, "err_disabled", t=t)
     if kind == "device.hardware":
         return _issue_subjects(c, row, "hardware", t=t)
+    if kind == "env.ups_battery":
+        return _issue_subjects(c, row, "ups_on_battery", t=t)
+    if kind == "env.ups_fault":
+        return _issue_subjects(c, row, "ups_battery", t=t)
     if kind == "routing.bgp_down":
         return _issue_subjects(c, row, "neighbor_down", subject_prefix="BGP", t=t)
     if kind == "routing.ospf_down":
