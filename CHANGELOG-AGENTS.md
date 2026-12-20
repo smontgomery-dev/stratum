@@ -5,6 +5,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 070 (070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Multi-tenant administration, phase 1: review
+
+- Branch `claude/cloudflare-access-sso` · base `ccb7e6a` (`claude/project-thread-1x687q`) · tip is the commit adding this entry. Local only.
+- How — Sam's multi-tenant administration spec (December 20) replaces the first Cloudflare Access spec: Access handles all interactive sign-in, no hybrid mode and no public password, one Access application per hostname and organization. New `docs/multi-tenant.md`: role model, permission matrix, ten gaps and the Access design (per-application identity links, Global administrator only through the internal application).
+- API and data — none.
+- Migrations — 071 (organization and account fields) and 072 (Access applications and links) are claimed for the next phases; 073 reserved.
+- Checks — pytest test_tenant_isolation, test_hardening, test_sso (29 passed) as the baseline.
+- Next — Phases 2 and 3: account status and last Global administrator protection, organization status, Global administrator assignment in the console.
+- Watch — The dev server runs at stratum.montg.pro; the stratumnetops.com hostnames in the spec are configuration only. Enforcement and live Cloudflare changes wait for Sam.
+
 ## 2026-12-20 · Claude · Merge: Organizations and Sites menu items removed
 
 - Branch `claude/project-thread-1x687q` · patch of `5e571dd` (site switcher thread, on top of `54fd744`) applied to the dev-server line.
