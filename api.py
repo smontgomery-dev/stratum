@@ -3806,6 +3806,12 @@ def client_detail(data: ClientQuery, user: ScopedUser):
     return client_identity.detail(user, data.site, data.mac, data.ip)
 
 
+@app.post("/clients/nickname")
+def client_nickname(data: client_identity.Nickname, user: ScopedUser):
+    """Name a client (an empty name clears it). POST keeps the MAC out of URLs and logs."""
+    return client_identity.set_nickname(user, data)
+
+
 @app.post("/syslog/snmp")
 def syslog_snmp(data: syslog_intake.SnmpSettings, user: ScopedUser):
     return syslog_intake.save_snmp(user, data)

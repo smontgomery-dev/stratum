@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.13",
+    "date": "2026-12-20",
+    "id": "3685de13851a",
+    "features": [
+      "Network › Clients: site administrators can give a client a nickname from its details panel, like a UniFi client alias. The list shows the nickname above the name the network reports, sorts by it and finds it in the search."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.20.12",
     "date": "2026-12-20",
     "id": "03de54c2bcf5",

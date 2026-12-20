@@ -987,7 +987,8 @@ def identities(user, site=""):
                 **params,
             ).scalar()
         except Exception:  # noqa: BLE001 - before migration 065
-            return {"identities": [], "servers": 0}
+            return {"identities": [], "servers": 0, "aliases": []}
+        aliases = _aliases(c, where.replace("i.", "a."), params)
     t = now()
     out = []
     for r in rows:
@@ -1001,7 +1002,107 @@ def identities(user, site=""):
         if not admin:
             item["mac"] = _mask(r["mac"])
         out.append(item)
-    return {"identities": out, "servers": servers or 0}
+    if not admin:
+        for a in aliases:
+            a["mac"] = _mask(a["mac"])
+    return {"identities": out, "servers": servers or 0, "aliases": aliases}
+
+
+# ------------------------------------------------------------ nicknames
+# A nickname is an administrator's own name for a client (like a UniFi client alias),
+# kept per site and MAC address. It never replaces what a switch, controller or DHCP
+# server reports: the Clients page shows both and matches either in its search.
+
+NICKNAME_MAX = 64
+
+
+def _aliases(c, where, params) -> list[dict]:
+    try:
+        return [
+            dict(r)
+            for r in run(
+                c,
+                f"SELECT a.site,a.mac,a.name FROM client_aliases a WHERE {where} LIMIT 20000",
+                **params,
+            ).mappings()
+        ]
+    except Exception:  # noqa: BLE001 - before migration 076
+        if c.in_transaction():
+            c.rollback()
+        return []
+
+
+class Nickname(BaseModel):
+    site: str = Field(min_length=1, max_length=80)
+    mac: str = Field(min_length=1, max_length=64)
+    name: str = Field(default="", max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        value = " ".join(str(value or "").split())
+        if len(value) > NICKNAME_MAX:
+            raise ValueError(f"Keep the nickname to {NICKNAME_MAX} characters")
+        if any(ord(ch) < 32 for ch in value):
+            raise ValueError("The nickname has characters that cannot be shown")
+        return value
+
+
+def set_nickname(user, data: Nickname) -> dict:
+    """Give a client a nickname, or clear it with an empty name. Administrators of the
+    client's site only; the client is addressed by its full MAC address."""
+    from tenancy import audit, require_admin
+
+    require_admin(user)
+    _scope(user, data.site)
+    mac = mac_text(data.mac)
+    if not mac:
+        raise HTTPException(422, "Give the client's full MAC address")
+    with db.engine.begin() as c:
+        if not run(
+            c,
+            "SELECT 1 FROM sites WHERE tenant=:t AND name=:s",
+            t=user["tenant"],
+            s=data.site,
+        ).first():
+            raise HTTPException(404, "Site not found")
+        before = run(
+            c,
+            "SELECT name FROM client_aliases WHERE tenant=:t AND site=:s AND mac=:m",
+            t=user["tenant"],
+            s=data.site,
+            m=mac,
+        ).scalar()
+        if data.name == (before or ""):
+            return {"site": data.site, "mac": mac, "name": data.name or None}
+        run(
+            c,
+            "DELETE FROM client_aliases WHERE tenant=:t AND site=:s AND mac=:m",
+            t=user["tenant"],
+            s=data.site,
+            m=mac,
+        )
+        if data.name:
+            run(
+                c,
+                """INSERT INTO client_aliases(tenant,site,mac,name,updated,actor)
+                VALUES(:t,:s,:m,:n,:u,:a)""",
+                t=user["tenant"],
+                s=data.site,
+                m=mac,
+                n=data.name,
+                u=now(),
+                a=user["name"],
+            )
+        # The audit names the client by nickname and shortened MAC, never the full address.
+        audit(
+            c,
+            user,
+            "set client nickname" if data.name else "clear client nickname",
+            f"{data.name or before} ({_mask(mac)})",
+            data.site,
+        )
+    return {"site": data.site, "mac": mac, "name": data.name or None}
 
 
 def detail(user, site, mac=None, ip=None):
@@ -1067,6 +1168,15 @@ def detail(user, site, mac=None, ip=None):
                 }
         out["identity"] = identity
         out["ip"] = ip
+        nick = (
+            rows(
+                "SELECT name FROM client_aliases WHERE tenant=:t AND site=:s AND mac=:m",
+                m=mac,
+            )
+            if mac
+            else []
+        )
+        out["nickname"] = nick[0]["name"] if nick else None
         out["randomized"] = randomized(mac) if mac else None
         out["dns"] = (
             [

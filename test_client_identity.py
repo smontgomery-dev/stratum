@@ -302,7 +302,11 @@ def test_agent_pairs_and_reports_through_the_site_connector(
     assert client.post(f"/dhcp-servers/{uid}/remove").status_code == 403
     login(client)
     assert client.post(f"/dhcp-servers/{uid}/remove").is_success
-    assert client.get("/clients/identities").json() == {"identities": [], "servers": 0}
+    assert client.get("/clients/identities").json() == {
+        "identities": [],
+        "servers": 0,
+        "aliases": [],
+    }
 
 
 def test_hub_only_takes_reports_for_its_own_agents(client, monkeypatch, tmp_path):
@@ -539,3 +543,77 @@ def test_connector_offers_its_signed_release_to_agents(tmp_path):
     runtime.mode, runtime.version = "installed", None
     assert connector.agent_release(runtime) is None
     assert "dhcp_role" in __import__("connector_runtime").EXTRA
+
+
+def test_client_nicknames(client):
+    """Site administrators name a client by MAC; everyone with client access sees the
+    nickname, viewers with a shortened MAC, and an empty name clears it."""
+    prepare(client)
+    mac = "3C-22-FB-12-34-56"
+    saved = client.post(
+        "/clients/nickname",
+        json={"site": SITE, "mac": mac, "name": "  Front   desk printer "},
+    )
+    assert saved.json() == {
+        "site": SITE,
+        "mac": "3c:22:fb:12:34:56",
+        "name": "Front desk printer",
+    }
+    known = client.get("/clients/identities").json()
+    assert known["aliases"] == [
+        {"site": SITE, "mac": "3c:22:fb:12:34:56", "name": "Front desk printer"}
+    ]
+    detail = client.post("/clients/detail", json={"site": SITE, "mac": mac}).json()
+    assert detail["nickname"] == "Front desk printer"
+    audit = client.get("/audit").json()
+    rows = (
+        audit
+        if isinstance(audit, list)
+        else audit.get("entries", audit.get("rows", []))
+    )
+    assert any(
+        "Front desk printer" in str(r) and "3c:22:fb:12:34:56" not in str(r)
+        for r in rows
+    )
+    # Renaming replaces it; bad input is refused.
+    client.post("/clients/nickname", json={"site": SITE, "mac": mac, "name": "Lobby"})
+    assert client.get("/clients/identities").json()["aliases"][0]["name"] == "Lobby"
+    assert (
+        client.post(
+            "/clients/nickname", json={"site": SITE, "mac": "nope", "name": "x"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/clients/nickname", json={"site": "nowhere", "mac": mac, "name": "x"}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/clients/nickname", json={"site": SITE, "mac": mac, "name": "x" * 65}
+        ).status_code
+        == 422
+    )
+    # Viewers read the nickname with a shortened MAC, and cannot change it.
+    client.post("/logout")
+    login(client, "viewer")
+    seen = client.get("/clients/identities").json()["aliases"]
+    assert seen == [{"site": SITE, "mac": "••:••:••:12:34:56", "name": "Lobby"}]
+    assert (
+        client.post(
+            "/clients/nickname", json={"site": SITE, "mac": mac, "name": "x"}
+        ).status_code
+        == 403
+    )
+    client.post("/logout")
+    login(client)
+    client.post("/clients/nickname", json={"site": SITE, "mac": mac, "name": ""})
+    assert client.get("/clients/identities").json()["aliases"] == []
+    assert (
+        client.post("/clients/detail", json={"site": SITE, "mac": mac}).json()[
+            "nickname"
+        ]
+        is None
+    )

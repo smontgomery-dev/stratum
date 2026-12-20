@@ -31,6 +31,7 @@ Click a client (its name, MAC or anywhere on its row). The panel shows:
 
 | Section | From |
 |---|---|
+| Nickname | Your own name for the client (see below) |
 | Connection | The switch port (VLAN, description, how the MAC was placed) or the access point (SSID, band, signal), with **Open switch port** or **Signal and roaming history** |
 | Identity | IP, MAC, DHCP host name, DNS names, vendor and user class, DHCP options requested, lease state and expiry, scope, reporting server, first and last seen |
 | Why Stratum thinks this is … | The fingerprint evidence |
@@ -41,6 +42,17 @@ Click a client (its name, MAC or anywhere on its row). The panel shows:
 
 The browser asks with `POST /clients/detail {site, mac | ip}` so addresses stay out of
 URLs and access logs. Viewers address a client by IP only and see shortened MACs.
+
+### Nicknames
+
+Like a UniFi client alias, an administrator of the client's site can give it a nickname
+in the drill-down (**Save**, or **Clear** to remove it). The client list then shows the
+nickname in bold with the reported name underneath, sorts by it, and its search matches
+it. The nickname is kept per site and MAC address, so it follows the client when its IP
+or host name changes and also covers DHCP-only clients. It never replaces what a switch,
+controller or DHCP server reports. Viewers see nicknames but cannot change them, and
+only a client with a known full MAC can be named. Setting and clearing are audited with
+the nickname and a shortened MAC.
 
 ## How it fits together
 
@@ -130,7 +142,8 @@ host name, vendor and user class, option 55, fingerprint, lease state, expiry, s
 source), `client_dns_names` (A records by IP). Migration **068** turns `dhcp_servers`
 into agents: `connector`, `pair_expires`, `paired`, `hostname`, and the address is no
 longer unique (it is what the agent reported). Names not reported for 3 days and clients
-not seen for 30 days are pruned.
+not seen for 30 days are pruned. Migration **076**: `client_aliases` (tenant, site, MAC,
+nickname, updated, actor); nicknames are kept until cleared.
 
 ## API
 
@@ -141,7 +154,11 @@ not seen for 30 days are pruned.
 | `POST /dhcp-servers/{id}/code` | Administrators | New setup code (the old secret stops working) |
 | `POST /dhcp-servers/{id}/remove` | Administrators | Remove with its data |
 | `GET /clients/identities?site=` | Anyone with client access | Identities for Clients (viewers get shortened MACs) |
-| `POST /clients/detail` `{site, mac or ip}` | Anyone with client access | The drill-down |
+| `POST /clients/detail` `{site, mac or ip}` | Anyone with client access | The drill-down, with `nickname` |
+| `POST /clients/nickname` `{site, mac, name}` | Administrators of the site | Set a nickname (up to 64 characters); an empty name clears it |
+
+`GET /clients/identities` also returns `aliases` (`site`, `mac`, `name`); viewers get
+shortened MACs there too.
 
 Agents have no hub route: pairings and reports arrive as `message["dhcp"]` in the
 connector exchange and answers go back as `jobs["dhcp"]`.

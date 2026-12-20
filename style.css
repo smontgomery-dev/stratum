@@ -2549,6 +2549,13 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .drill-metrics strong {font-size:18px;font-variant-numeric:tabular-nums}
 .tag.warn {color:var(--yellow);border-color:color-mix(in srgb,var(--yellow) 40%,transparent)}
 .client-kind {display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+/* Client nicknames (siteclients.js, clientdetail.js) */
+.client-nickname {font-weight:600}
+.client-reported {display:block;color:var(--muted);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.drill-nickname {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.drill-nickname input {flex:1 1 220px;min-width:0}
+.drill-nickname-status {flex-basis:100%;color:var(--muted);font-size:12.5px}
+.drill-nickname-status:empty {display:none}
 .wclient-list tbody tr {cursor:pointer}
 .conn.dhcp svg {color:var(--secondary);background:var(--hover)}
 #dhcp-servers {width:min(860px,96vw)}

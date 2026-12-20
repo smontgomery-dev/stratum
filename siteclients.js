@@ -8,7 +8,9 @@
 // the most direct sighting (monitor.explain ranks them).
 // DHCP and DNS servers (GET /clients/identities, client_identity.py) fill in missing IP
 // addresses and names, add a likely device type, and list leased clients no managed switch
-// or AP reports. Clicking a client opens its drill-down (clientdetail.js).
+// or AP reports. Clicking a client opens its drill-down (clientdetail.js), where site
+// administrators can give it a nickname. Nicknames (client_aliases, keyed by site and MAC)
+// come with the identities; they show above the reported name and match in the search.
 // The search term stays in the page: MACs and hostnames never go into the URL.
 const siteClients = (() => {
   const esc = escapeText;
@@ -64,6 +66,7 @@ const siteClients = (() => {
     loading = null;
     data = combine(wireless.status==='fulfilled' ? wireless.value : null, wired.status==='fulfilled' ? wired.value : null,readWired);
     enrich(data,known.status==='fulfilled' ? known.value : null);
+    nicknames(data,known.status==='fulfilled' ? known.value?.aliases : null);
     if (wireless.status==='rejected' || wired.status==='rejected') key = '';
     if (page==='site-clients') draw();
   }
@@ -148,13 +151,27 @@ const siteClients = (() => {
     }
   }
 
+  // Viewers get shortened MACs for both the rows and the nicknames, so the last three
+  // bytes still pair them up; administrators match on the full address.
+  const aliasKey = (site,mac) => (site || '')+'|'+flat(mac);
+  function nicknames(result,aliases) {
+    const named = new Map((aliases || []).map(a=>[aliasKey(a.site,a.mac),a.name]));
+    for (const r of result.rows) r.nickname = r.mac ? named.get(aliasKey(r.site || $('site').value,r.mac)) || null : null;
+  }
+  // After a save in the drill-down: update the rows in place, no reload needed.
+  function setNickname(site,mac,name) {
+    for (const r of data?.rows || []) if (r.mac && aliasKey(r.site || $('site').value,r.mac)===aliasKey(site,mac)) r.nickname = name || null;
+    if (page==='site-clients') draw();
+  }
+  const searchText = r => r.nickname ? r.search+' '+r.nickname.toLowerCase() : r.search;
+
   function filtered() {
     const q = state.q.trim().toLowerCase();
     const rows = (data?.rows || []).filter(r=>(!state.kind || (state.kind==='noip' ? !r.ip : r.kind===state.kind)) &&
-      (!state.ssid || r.ssid===state.ssid) && (!q || monitor.matches(r.search,q)));
-    const label = r => r.name || r.ip || r.mac || '';
+      (!state.ssid || r.ssid===state.ssid) && (!q || monitor.matches(searchText(r),q)));
+    const label = r => r.nickname || r.name || r.ip || r.mac || '';
     const by = {
-      name:(a,b)=>(!a.name-!b.name) || collator.compare(label(a),label(b)),
+      name:(a,b)=>(!(a.nickname || a.name)-!(b.nickname || b.name)) || collator.compare(label(a),label(b)),
       ip:(a,b)=>collator.compare(ipKey(a.ip),ipKey(b.ip)) || by.name(a,b),
       mac:(a,b)=>collator.compare(flat(a.mac),flat(b.mac)),
       where:(a,b)=>collator.compare(a.where,b.where) || by.name(a,b),
@@ -211,7 +228,7 @@ const siteClients = (() => {
       <div class="wclient-stats">${stats.map(([k,label,n])=>`<button class="metric" data-skind="${k}" aria-pressed="${!!k && state.kind===k}"><span>${esc(label)}</span><strong>${formatCount(data ? n : null)}</strong></button>`).join('')}</div>
       <div class="wclient-tools">
         <div class="field filter">${icon('search')}<input id="sclient-search" type="search" maxlength="120" autocomplete="off"
-          aria-label="Search clients" placeholder="Name, IP${admin||preview()?', MAC':''}, device type, switch, port, AP or SSID"></div>
+          aria-label="Search clients" placeholder="Nickname, name, IP${admin||preview()?', MAC':''}, device type, switch, port, AP or SSID"></div>
         <select id="sclient-kind" aria-label="Wired or wireless">${[['','Wired and wireless'],['wired','Wired only'],['wireless','Wireless only'],['dhcp','DHCP only'],['noip','No IP reported']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
         ${ssids.length ? `<select id="sclient-ssid" aria-label="Filter by SSID">${option('','All SSIDs',state.ssid)}${ssids.map(s=>option(s,s,state.ssid)).join('')}</select>` : ''}
         <select id="sclient-sort" aria-label="Sort clients">${[['name','Sort by name'],['ip','Sort by IP address'],['mac','Sort by MAC address'],['where','Sort by connection'],['signal','Weakest signal first']].map(([k,v])=>option(k,v,state.sort)).join('')}</select>
@@ -240,7 +257,11 @@ const siteClients = (() => {
       `<small>${esc(r.detail || null)}</small>`;
     // The client opens its drill-down; "Connected to" still opens the switch port or AP.
     const kind = r => r.os ? `<small class="client-kind" title="${esc('Likely '+r.os+(r.confidence ? ' ('+r.confidence+'% sure)' : ''))}">${esc(r.os)}</small>` : '';
-    const name = r => `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${icon('right')}</button>${kind(r)}`;
+    // A nickname leads; the name the network reports stays underneath it.
+    const name = r => r.nickname
+      ? `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span class="client-nickname" title="Nickname">${esc(r.nickname)}</span>${icon('right')}</button>`+
+        `<small class="client-reported" title="Name the network reports">${esc(r.name || 'No name reported')}</small>${kind(r)}`
+      : `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${icon('right')}</button>${kind(r)}`;
     const mac = r => r.mac ? `<button class="ap-link mono" data-drill="${start+batch.indexOf(r)}">${esc(r.mac)}</button>` : `<span class="mono">${esc(null)}</span>`;
     const body = !data ? '' : batch.length ? table(['Connection','Client','IP address','MAC address','Connected to',...(showSite?['Site']:[]),'Last poll'],batch.map(r=>[
       badge(r),name(r),`<span class="mono" ${r.ipFrom ? 'title="From the DHCP server"' : ''}>${esc(r.ip || null)}</span>`,mac(r),
@@ -289,5 +310,5 @@ const siteClients = (() => {
     key = '';
     if (page==='site-clients') load();
   }
-  return {page:show,preset,refresh};
+  return {page:show,preset,refresh,setNickname};
 })();

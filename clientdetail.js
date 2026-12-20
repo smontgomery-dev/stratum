@@ -2,13 +2,14 @@
 
 // Client drill-down (Network → Clients, click a client) and the DHCP and DNS
 // servers that fill in IP addresses, host names and device types
-// (client_identity.py, dhcp_role.py).
+// (client_identity.py, dhcp_role.py). Site administrators name a client here
+// (POST /clients/nickname); the Clients page shows and searches the nickname.
 // The drill-down asks the server with POST so MAC and IP addresses stay out of URLs.
 const clientDetail = (() => {
   const esc = escapeText;
   const panel = $('client-drill');
   const body = $('client-drill-body');
-  let current = null, generation = 0;
+  let current = null, generation = 0, shown = null;
   const flat = mac => String(mac || '').toLowerCase().replace(/[^0-9a-f]/g,'');
   const bytes = n => { if (!n) return '—'; const u=['B','KB','MB','GB','TB','PB']; const i=Math.min(u.length-1,Math.floor(Math.log(n)/Math.log(1024))); return (n/1024**i).toFixed(i?1:0)+' '+u[i] };
   const ago = stamp => {
@@ -63,25 +64,68 @@ const clientDetail = (() => {
 
   function heading(row,data) {
     const id = data?.identity || {};
-    const name = row.name || id.hostname || data?.dns?.[0] || row.ip || row.mac || 'Client';
+    const reported = row.name || id.hostname || data?.dns?.[0];
+    const name = row.nickname || reported || row.ip || row.mac || 'Client';
     const kind = id.category || row.category || (row.kind==='wireless' ? 'phone' : null);
     $('client-drill-title').textContent = name;
     $('client-drill-art').innerHTML = glyph(kind);
     const bits = [];
+    if (row.nickname && reported) bits.push(`Reported as <span class="drill-os">${esc(reported)}</span>`);
     if (id.os) bits.push(`<span class="drill-os">${esc(id.os)}</span>`);
     if (kind && categories[kind]) bits.push(esc(categories[kind]));
     if (id.confidence) bits.push(`<span class="drill-confidence" title="How sure the fingerprint is. Several matching signals raise it.">${esc(id.confidence)}% sure</span>`);
     return bits.join(' · ');
   }
 
+  // Only administrators with the client's full MAC can name it (viewers see shortened MACs).
+  const fullMac = row => [row.mac,shown?.identity?.mac].find(m=>m && !String(m).startsWith('••')) || null;
+  const mayName = row => (admin || preview()) && !!fullMac(row);
+  function nicknameSection(row) {
+    if (!mayName(row)) return row.nickname ? section('Nickname',`<dl class="drill-facts">${fact('Nickname',esc(row.nickname))}</dl>`) : '';
+    return section('Nickname',`<form class="drill-nickname" data-drill-nickname>
+        <input name="nickname" maxlength="64" autocomplete="off" value="${esc(row.nickname || '')}"
+          aria-label="Client nickname" placeholder="For example Front desk printer">
+        <button type="submit" class="primary">Save</button>
+        ${row.nickname ? '<button type="button" data-drill-unname>Clear</button>' : ''}
+        <span class="drill-nickname-status" role="status"></span>
+      </form>`,'Your own name for this client at this site. It shows in the client list and its search, and never changes what the network reports.');
+  }
+  async function saveNickname(name) {
+    const row = current, form = body.querySelector('[data-drill-nickname]');
+    const status = form?.querySelector('.drill-nickname-status');
+    const site = row?.site || $('site').value;
+    const mac = row && fullMac(row);
+    if (!row || !mac || !site) return;
+    form.querySelectorAll('button,input').forEach(el=>el.disabled = true);
+    if (status) status.textContent = 'Saving…';
+    try {
+      const answer = preview() ? {name:name || null} : await api('clients/nickname',{site,mac,name});
+      if (current!==row) return;
+      row.nickname = answer.name || null;
+      if (shown) shown.nickname = row.nickname;
+      siteClients.setNickname(site,mac,row.nickname);
+      draw(shown,'');
+      const after = body.querySelector('.drill-nickname-status');
+      if (after) after.textContent = row.nickname ? 'Saved.' : 'Nickname cleared.';
+    } catch(e) {
+      if (current!==row) return;
+      form.querySelectorAll('button,input').forEach(el=>el.disabled = false);
+      if (status) status.textContent = 'Could not save: '+e.message;
+    }
+  }
+
   function draw(data,message) {
     const row = current;
     if (!row) return;
+    shown = data;
+    // The server's answer wins over the list's copy, for example after a save elsewhere.
+    if (data && 'nickname' in data && fullMac(row)) row.nickname = data.nickname || null;
     const sub = heading(row,data);
     const id = data?.identity || null;
     const parts = [];
     parts.push(`<p class="drill-sub">${sub || (data ? 'Device type not known yet' : '')}</p>`);
     if (message) parts.push(`<p class="drill-message" role="status">${esc(message)}</p>`);
+    parts.push(nicknameSection(row));
 
     // Connection: from the switch or controller report the Clients page already holds.
     const conn = [];
@@ -162,9 +206,16 @@ const clientDetail = (() => {
     body.innerHTML = parts.join('');
   }
 
+  panel.addEventListener('submit',e=>{
+    const form = e.target.closest('[data-drill-nickname]');
+    if (!form) return;
+    e.preventDefault();
+    saveNickname(form.elements.nickname.value.trim().replace(/\s+/g,' '));
+  });
   panel.addEventListener('click',e=>{
     const row = current;
     if (!row) return;
+    if (e.target.closest('[data-drill-unname]')) { saveNickname(''); return }
     if (e.target.closest('[data-drill-port]') && row.device) {
       panel.close();
       inspect(row.device,row.port ?? undefined);
@@ -182,7 +233,7 @@ const clientDetail = (() => {
       navigate(e.target.closest('[data-drill-nav]').dataset.page);
     }
   });
-  panel.addEventListener('close',()=>{ generation++; current = null });
+  panel.addEventListener('close',()=>{ generation++; current = null; shown = null });
 
   // ---------------------------------------------------------- DHCP/DNS agents
   // The DHCP/DNS role of the Windows connector MSI. The connectors screen opens this
