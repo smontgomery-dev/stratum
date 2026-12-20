@@ -60,6 +60,8 @@ Gaps, in the order they are being closed:
 
 ## Cloudflare Access design (phase 4)
 
+Built in phase 4: `cf_access.py`, migration 072. Setup, Cloudflare and Entra steps, recovery: [cloudflare-access.md](cloudflare-access.md).
+
 One Stratum installation, many Access applications, all in the team `stratumnetops.cloudflareaccess.com`:
 
 | Hostname | Organization | Identity provider |

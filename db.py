@@ -120,6 +120,15 @@ if __name__ == "__main__":
     import sys
 
     init()
+    if sys.argv[1:2] and (
+        sys.argv[1].startswith("--access-")
+        or sys.argv[1] in ("--disable-account", "--enable-account")
+    ):
+        # Cloudflare Access from the server console (cf_access.USAGE), including
+        # the way out of enforced mode: --access-mode off.
+        import cf_access
+
+        raise SystemExit(cf_access.cli(sys.argv[1:]))
     if sys.argv[1:] == ["--sso-off"]:
         # Break glass: turn single sign-on off from the host and allow every
         # local account to sign in with its password again.

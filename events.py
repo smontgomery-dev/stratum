@@ -103,6 +103,10 @@ CATALOG: dict[str, Event] = {
     "auth.sso.failed": Event(1208, "auth", W, "Single sign-on refused"),
     "auth.token.rejected": Event(1209, "security", W, "API token refused"),
     "auth.permission.denied": Event(1210, "security", W, "Permission denied"),
+    "auth.access.failed": Event(1211, "security", W, "Cloudflare Access token refused"),
+    "auth.access.denied": Event(
+        1212, "auth", W, "Cloudflare Access identity has no Stratum access"
+    ),
     "audit.change": Event(1300, "audit", I, "Configuration change in Stratum"),
     # Monitoring
     "poll.failed": Event(1400, "poll", W, "Device poll failed"),
@@ -668,6 +672,9 @@ AUDIT_EVENTS = {
     "logout": "auth.logout",
     "reset two-step sign-in": "auth.mfa.changed",
     "sso sign-in failed": "auth.sso.failed",
+    "login (cloudflare access)": "auth.login.succeeded",
+    "access sign-in failed": "auth.access.failed",
+    "access permission denied": "auth.access.denied",
 }
 
 

@@ -242,12 +242,47 @@ async function connect() {
 const microsoftMark = '<svg class="ms-mark" viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M0 0h10v10H0z"/><path fill="#7fba00" d="M11 0h10v10H11z"/><path fill="#00a4ef" d="M0 11h10v10H0z"/><path fill="#ffb900" d="M11 11h10v10H11z"/></svg>';
 async function signInOptions() {
   let options;
-  try { options = await api('auth/providers') } catch { return }
+  try { options = await api('auth/providers') } catch (err) { if (err.body?.access) message('login-error',err.message); return }
+  if (!options) { message('login-error','Your sign-in expired. Reload the page to sign in again.'); return }
+  if (accessSignIn(options.access || {})) return;
   const list = options?.providers || [];
   const box = $('sso-options');
   box.hidden = !list.length;
   box.innerHTML = list.map(p=>`<a class="sso-button" href="./auth/sso/${encodeURIComponent(p.id)}/start">${p.vendor==='entra' ? microsoftMark : icon('shield')}Sign in with ${escapeText(p.label)}</a>`).join('')
     + (list.length ? `<p class="sso-divider"><span>${options.local==='admins' ? 'Administrator break-glass sign-in' : 'Or use a Stratum account'}</span></p>` : '');
+}
+// Cloudflare Access (cf_access.py): on an Access address Cloudflare already
+// signed the person in with Microsoft 365, so Stratum opens without a second
+// sign-in. Returns true when the password form is not offered here.
+function accessSignIn(access) {
+  $('login').hidden = access.password === false;
+  const box = $('access-sign-in');
+  box.hidden = !access.state || ['none','missing'].includes(access.state) && access.password !== false;
+  const say = (text, action='') => { box.innerHTML = `<p>${escapeText(text)}</p>${action}` };
+  if (access.state === 'ready') {
+    say(`Signing you in as ${access.email}…`);
+    accessSession();
+  } else if (access.state === 'signed_out') {
+    say(`You signed out of Stratum. Cloudflare Access still knows you as ${access.email}.`,
+      '<button type="button" class="primary" id="access-again">Sign in again</button>');
+    $('access-again').onclick = accessSession;
+  } else if (['pending','unlinked','bound','error'].includes(access.state)) {
+    const text = access.state === 'bound' ? `Signed in to Cloudflare Access as ${access.email}. Sign-in through this address is not switched on yet.`
+      : (access.email ? `Signed in to Cloudflare Access as ${access.email}. ` : '') + (access.message || '');
+    say(text, access.logout ? `<a class="sso-button" href="${escapeText(access.logout)}">Use another account</a>` : '');
+  } else if (access.password === false) {
+    say('Open Stratum at your organization\'s address to sign in with Microsoft 365.');
+  }
+  return access.password === false || access.state === 'ready';
+}
+async function accessSession() {
+  try {
+    await api('auth/access/session',{});
+    const result = await api('inventory');
+    if (result) showConsole(result);
+  } catch (err) {
+    $('access-sign-in').innerHTML = `<p>${escapeText(err.message)}</p>`;
+  }
 }
 $('reveal').onclick = () => {
   const show = $('password').type === 'password';
@@ -295,7 +330,12 @@ function showSecondFactor(on) {
   $('code').required = on;
 }
 $('logout').onclick = async () => {
-  try { await api('logout',{}); setHash(''); location.reload() }
+  try {
+    const out = await api('logout',{});
+    setHash('');
+    // Signed in through Cloudflare Access: end that session too.
+    if (out?.access_logout) location.assign(out.access_logout); else location.reload();
+  }
   catch (e) {message('warning',e.message)}
 };
 function showConsole(result) {

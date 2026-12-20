@@ -13,6 +13,7 @@ import asyncssh
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, WebSocketDisconnect
 
+import cf_access
 import config_save
 import console_relay
 import db
@@ -238,7 +239,7 @@ def authorize(uid, key, cookie, opening=False):
         row = (
             db.run(
                 c,
-                """SELECT g.*,u.role,u.name FROM console_sessions g
+                """SELECT g.*,u.role,u.name,s.access_app FROM console_sessions g
           JOIN sessions s ON s.token=g.session_hash AND s.owner=g.actor
           JOIN users u ON u.name=s.owner WHERE g.device=:id AND g.ticket=:k AND g.session_hash=:s
           AND s.expires>:t AND g.expires>:t AND g.connected=:active
@@ -256,6 +257,8 @@ def authorize(uid, key, cookie, opening=False):
         )
         if not row:
             raise PermissionError()
+        # A session from a customer's Cloudflare Access address keeps its limits.
+        row = dict(row) | {"app_tenant": cf_access.restriction(c, row["access_app"])}
         user = tenancy.context(c, row, row["tenant"])
         target = device(c, user, uid)
         entry = grant(user, target, c)

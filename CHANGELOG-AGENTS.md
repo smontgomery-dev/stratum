@@ -5,6 +5,44 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 075 (071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Multi-tenant administration, phase 4: sign-in through Cloudflare Access per hostname
+
+- Branch `claude/cloudflare-access-sso` · base `7d58676` (`claude/project-thread-1x687q`, merged in) · tip is the commit adding this entry. Local; merged into `claude/project-thread-1x687q` for the dev server.
+- Feature — Settings › Authentication › Cloudflare Access: one record per public hostname. There is an internal management address for Global administrators and one address per customer organization, each with its own Access application (AUD), Microsoft 365 tenant ID, status and test result. People are bound per address by invite, then a verified sign-in, then approval. Email never links an account.
+- Feature — Sign-in has three modes: Off (default, unchanged), Access addresses (no second Stratum sign-in, and no password form on those addresses) and Enforced (every address needs Access). Enforced requires an operational internal address, a bound Global administrator, a session through it and typing ENFORCE. It is not switched on anywhere.
+- Feature — The sign-in page signs people in automatically on an Access address, and explains when they are waiting for approval, unbound or refused. Signing out also ends the Cloudflare Access session.
+- How — New `cf_access.py`:
+  - PyJWT RS256 with exact issuer and AUD; exp, nbf and iat with 30 s leeway; `type=app`; service tokens refused; Entra `tenantid` and `objectidentifier` read from the `custom` claim.
+  - Certs cache with refetch on an unknown key ID (at most once a minute) and stale keys kept up to 24 h.
+  - Fixed refusal reasons, with the audit rate-limited.
+- How — The `protect` middleware verifies the token against the Host's record and sets `request.state.access`.
+  - `who()` drops a session whose address or identity does not match.
+  - A session through a customer address gets `app_tenant`. `tenancy.context` then opens only that organization and never platform rights; `gateway.authorize` does the same for consoles.
+  - The console WebSocket checks Access itself.
+  - `/login` and `/auth/sso/*` refuse on Access addresses and when enforced.
+  - Exempt: `/health`, `/stratum/`, and `/api/v1` with a bearer token.
+- API and data:
+  - `GET /auth/providers` adds `access` {mode, password, state, email, hostname, logout}.
+  - `POST /auth/access/session`.
+  - `GET /settings/authentication/access`, which org admins see filtered to their own address.
+  - `POST /settings/authentication/access/apps`, `…/apps/{id}/status|delete|test`, `…/invite`, `…/approve`, `…/unlink`, `…/mode`.
+  - `/logout` returns `{access_logout}` for Access sessions.
+  - Events 1211 `auth.access.failed` and 1212 `auth.access.denied`.
+  - Server console: `python db.py --access-status | --access-mode off|access | --access-internal | --access-invite | --access-approve | --access-unlink | --disable-account | --enable-account`.
+- Migrations — 072: `access_apps`, `access_links` (per application; unique per account and per Entra object), `access_invites`, and `sessions.access_ref` and `access_app`.
+- Checks:
+  - pytest test_cloudflare_access (new, 25: forged, expired, wrong AUD or issuer, rotation, service token, cross-address, same email in two tenants, Global administrator through a customer address, disabled, suspended, enforced lockout guard, console recovery, org admin limits, no tokens in audit).
+  - test_tenant_isolation, test_hardening, test_sso, test_administration, test_app, test_events.
+  - test_deploy image module check (PYTHONUTF8=1). The installer tests fail on Windows here as before.
+  - PostgreSQL for test_cloudflare_access and test_administration.
+  - ruff; `node --check`.
+- Next — Phase 5: the Administrators page and Add administrator wizard, with binding to an address as a step.
+- Watch:
+  - Docs are in `docs/cloudflare-access.md`, covering Cloudflare and Entra steps, recovery and security notes.
+  - The dev server publishes the API on 0.0.0.0:8000. Before Enforced, restrict it to cloudflared.
+  - Live Cloudflare changes and Enforced wait for Sam.
+  - New dependency: `PyJWT==2.15.1`.
+
 ## 2026-12-20 · Claude · Merge: Scheduled tasks can plan restarts and updates
 
 - Branch `claude/project-thread-1x687q` · merge of `8a65d1f` (claude/scheduled-tasks-page) onto `11d9b46`.

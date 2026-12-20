@@ -317,6 +317,7 @@ def test_settings_validate_and_hide_secrets(client, duo_keys):
     assert client.get("/auth/providers").json() == {
         "providers": [],
         "local": "everyone",
+        "access": {"mode": "off", "password": True, "state": "none"},
     }
 
 
@@ -810,6 +811,7 @@ def test_break_glass_local_sign_in(client, duo_keys, monkeypatch, tmp_path):
     assert client.get("/auth/providers").json() == {
         "providers": [],
         "local": "everyone",
+        "access": {"mode": "off", "password": True, "state": "none"},
     }
     assert sign_in(client, "viewer").is_success
 

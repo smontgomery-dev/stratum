@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 import ai_review
 import alerts
 import backups
+import cf_access
 import changeguard
 import client_identity
 import compliance
@@ -153,9 +154,32 @@ async def protect(request: Request, call_next):
         and (request.headers.get("x-stratum") != "1" or security.cross_site(request))
     ):
         return Response(status_code=403)
-    # With Cloudflare Access (for example Duo SSO), the console only answers
-    # requests Access let through. Site connectors (/stratum/) authenticate
-    # themselves and are exempt.
+    # Sign-in through Cloudflare Access (cf_access.py): once switched on, an
+    # Access address (and in enforced mode every address) answers only requests
+    # that carry a valid token for that address's application. Site connectors
+    # (/stratum/), /health and API tokens authenticate themselves.
+    request.state.access = (None, None)
+    if not cf_access.exempt(request.url.path, request.headers.get("authorization", "")):
+        current = await asyncio.to_thread(cf_access.state)
+        if current["mode"] != "off":
+            try:
+                request.state.access = await asyncio.to_thread(
+                    cf_access.identify, request, current
+                )
+            except cf_access.AccessError as exc:
+                await asyncio.to_thread(
+                    cf_access.record_failure,
+                    exc.reason,
+                    security.client_ip(request),
+                    cf_access.request_host(request),
+                    request.url.path,
+                )
+                return access_refused(request, exc)
+            response = await call_next(request)
+            response.headers.update(security.headers(request))
+            return response
+    # Off: the earlier tunnel-wide gate (STRATUM_ACCESS_TEAM and _AUD), if set.
+    # Site connectors (/stratum/) authenticate themselves and are exempt.
     if security.access_required(request) and not await asyncio.to_thread(
         security.access_identity,
         request.headers.get("cf-access-jwt-assertion", ""),
@@ -168,6 +192,22 @@ async def protect(request: Request, call_next):
     response = await call_next(request)
     response.headers.update(security.headers(request))
     return response
+
+
+def access_refused(request, exc):
+    status = 401 if exc.reason in ("missing", "expired") else 403
+    if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+        return Response(
+            sso.page("Sign-in through Cloudflare Access", str(exc), home="/"),
+            status_code=status,
+            media_type="text/html",
+            headers=security.headers(request),
+        )
+    return JSONResponse(
+        status_code=status,
+        content={"detail": str(exc), "access": exc.reason},
+        headers=security.headers(request),
+    )
 
 
 SLOW_SECONDS = 2.0
@@ -421,6 +461,11 @@ def signin_setup_script():
     return FileResponse(ASSETS / "signin_setup.js", media_type="application/javascript")
 
 
+@app.get("/access_setup.js", include_in_schema=False)
+def access_setup_script():
+    return FileResponse(ASSETS / "access_setup.js", media_type="application/javascript")
+
+
 @app.get("/sso.js", include_in_schema=False)
 def sso_script():
     return FileResponse(ASSETS / "sso.js")
@@ -527,7 +572,8 @@ def who(request: Request):
         row = (
             run(
                 c,
-                """SELECT name,role,seen FROM sessions JOIN users ON owner=name
+                """SELECT name,role,seen,access_ref,access_app FROM sessions
+                JOIN users ON owner=name
                 WHERE token=:k AND expires>:t AND disabled IS NULL""",
                 k=key,
                 t=t,
@@ -535,6 +581,15 @@ def who(request: Request):
             .mappings()
             .first()
         )
+        app, ident = getattr(request.state, "access", (None, None))
+        problem = row and cf_access.session_problem(
+            cf_access.state(), app, ident, row["access_ref"], row["access_app"]
+        )
+        if problem:
+            if problem in ("conflict", "signed_out"):
+                # Another identity, or Access sign-in switched off: end it.
+                run(c, "DELETE FROM sessions WHERE token=:k", k=key)
+            row = None
         if row and row["seen"] and row["seen"] < t - security.idle_seconds():
             run(c, "DELETE FROM sessions WHERE token=:k", k=key)
             row = None
@@ -542,7 +597,15 @@ def who(request: Request):
             run(c, "UPDATE sessions SET seen=:t WHERE token=:k", t=t, k=key)
     if not row:
         raise HTTPException(401, "Sign in required")
-    return {"name": row["name"], "role": row["role"]}
+    account = {
+        "name": row["name"],
+        "role": row["role"],
+        "access_app": row["access_app"],
+    }
+    if row["access_app"] and not app["internal"]:
+        # A customer's address: that organization only, never platform rights.
+        account |= {"role": "viewer", "app_tenant": app["tenant"]}
+    return account
 
 
 CurrentUser = Annotated[dict, Depends(who)]
@@ -629,17 +692,20 @@ def cookie(response, name, value, seconds):
     )
 
 
-def start_session(c, response, username):
+def start_session(c, response, username, access_ref=None, access_app=None):
     key = secrets.token_urlsafe(32)
     t = now()
     run(c, "DELETE FROM sessions WHERE expires<=:t", t=t)
     run(
         c,
-        "INSERT INTO sessions(token,owner,expires,created,seen) VALUES(:k,:n,:e,:t,:t)",
+        """INSERT INTO sessions(token,owner,expires,created,seen,access_ref,access_app)
+        VALUES(:k,:n,:e,:t,:t,:r,:a)""",
         k=token(key),
         n=username,
         e=t + security.SESSION_SECONDS,
         t=t,
+        r=access_ref,
+        a=access_app,
     )
     run(c, "UPDATE users SET last_login=:t WHERE name=:n", t=t, n=username)
     cookie(response, "session", key, security.SESSION_SECONDS)
@@ -709,6 +775,11 @@ MFA_PROMPT = "Enter the 6-digit code from your authenticator app, or a recovery 
 @app.post("/login")
 def login(data: Login, request: Request, response: Response):
     ip = security.client_ip(request)
+    if not cf_access.password_allowed(request):
+        raise HTTPException(
+            403,
+            "Sign in with your organization's Microsoft 365 account on this address.",
+        )
     if security.throttle(ip):
         raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
     with engine.begin() as c:
@@ -796,6 +867,12 @@ def logout(request: Request, response: Response, user: CurrentUser):
         )
         log(c, user["name"], "logout")
     response.delete_cookie("session", path="/", secure=security.secure_cookies())
+    app, _ = request.state.access
+    if user.get("access_app") and app:
+        # Stay signed out here until the person chooses to sign in again, and
+        # end the Cloudflare Access session too.
+        cookie(response, cf_access.SIGNED_OUT, "1", 86400)
+        return {"access_logout": f"https://{app['hostname']}/cdn-cgi/access/logout"}
     return True
 
 
@@ -1564,7 +1641,42 @@ def console_ticket(uid: str, data: ConsoleAccess, user: ScopedUser, request: Req
 
 @app.websocket("/devices/{uid}/console")
 async def ssh_console(uid: str, ws: WebSocket):
+    # The HTTP middleware does not see WebSockets: check Cloudflare Access and
+    # the session's binding here before the console opens.
+    problem = await asyncio.to_thread(access_websocket, ws)
+    if problem:
+        await asyncio.to_thread(
+            cf_access.record_failure,
+            problem,
+            security.client_ip(ws),
+            cf_access.request_host(ws),
+            "/devices/console",
+        )
+        await ws.close(4401, "Sign in again")
+        return
     await gateway.terminal(ws, uid)
+
+
+def access_websocket(ws) -> str | None:
+    current = cf_access.state()
+    if current["mode"] == "off":
+        return None
+    try:
+        app, ident = cf_access.identify(ws, current)
+    except cf_access.AccessError as exc:
+        return exc.reason
+    with engine.connect() as c:
+        row = run(
+            c,
+            "SELECT access_ref,access_app FROM sessions WHERE token=:k AND expires>:t",
+            k=token(ws.cookies.get("session", "")),
+            t=now(),
+        ).first()
+    if row is None:
+        return "missing"
+    return cf_access.session_problem(
+        current, app, ident, row.access_ref, row.access_app
+    )
 
 
 class TunnelLink:
@@ -3514,10 +3626,50 @@ HTTPX_ERRORS = (sso.httpx.HTTPError, ValueError)
 
 
 @app.get("/auth/providers")
-def sign_in_options():
-    """What the sign-in page offers. Public: names and labels only."""
-    with engine.connect() as c:
-        return {"providers": sso.enabled(c), "local": sso.local_policy(c)}
+def sign_in_options(request: Request):
+    """What the sign-in page offers. Public: names and labels only, and on a
+    Cloudflare Access address the email Cloudflare verified for this visitor."""
+    with engine.begin() as c:
+        access_state = cf_access.sign_in_state(
+            c, request, bool(request.cookies.get(cf_access.SIGNED_OUT))
+        )
+        providers = sso.enabled(c) if access_state["password"] else []
+        return {
+            "providers": providers,
+            "local": sso.local_policy(c),
+            "access": access_state,
+        }
+
+
+@app.post("/auth/access/session")
+def access_session(request: Request, response: Response):
+    """Start a session for the identity Cloudflare Access verified on this
+    request, bound to that identity and this address's application."""
+    ip = security.client_ip(request)
+    if security.throttle(ip):
+        raise HTTPException(429, "Too many attempts. Try again in a minute.")
+    app, ident = request.state.access
+    if app is None or ident is None:
+        raise HTTPException(
+            409, "This address does not sign in through Cloudflare Access."
+        )
+    problem = None
+    with engine.begin() as c:
+        try:
+            username = cf_access.resolve(c, app, ident, ip)
+        except cf_access.AccessError as exc:
+            problem = exc
+        else:
+            cf_access.signed_in(c, app, ident, username, ip)
+            start_session(c, response, username, ident.ref, app["id"])
+    if problem:
+        return JSONResponse(
+            status_code=403, content={"detail": str(problem), "access": problem.reason}
+        )
+    response.delete_cookie(
+        cf_access.SIGNED_OUT, path="/", secure=security.secure_cookies()
+    )
+    return True
 
 
 def _sso_page(request, title, message, status=400, next_url=""):
@@ -3550,6 +3702,13 @@ def _continue(request, handle):
 
 @app.get("/auth/sso/{provider}/start", include_in_schema=False)
 def sso_start(provider: str, request: Request):
+    if not cf_access.password_allowed(request):
+        return _sso_page(
+            request,
+            "Sign in with Cloudflare Access",
+            "This address signs in through Cloudflare Access.",
+            403,
+        )
     if security.throttle(security.client_ip(request)):
         return _sso_page(
             request, "Too many attempts", "Wait a minute, then try again.", 429
@@ -3688,6 +3847,82 @@ def test_sso(provider: str, user: ScopedUser, request: Request):
     require_admin(user, platform=True)
     with engine.begin() as c:
         return sso.check(c, provider, user["name"])
+
+
+# --------------------------------------- Cloudflare Access addresses (cf_access.py)
+
+
+@app.get("/settings/authentication/access")
+def access_settings(account: CurrentUser, user: ScopedUser, request: Request):
+    """Global administrators see every address; an organization administrator
+    sees their organization's address and its people."""
+    require_admin(user, organization=True)
+    with engine.begin() as c:
+        out = cf_access.public(c, request, account.get("access_app"))
+    if not user["platform_admin"]:
+        out = {
+            "mode": out["mode"],
+            "host": out["host"],
+            "apps": [a for a in out["apps"] if a["tenant"] == user["tenant"]],
+            "limited": True,
+        }
+    return out
+
+
+@app.post("/settings/authentication/access/apps")
+def save_access_app(data: cf_access.App, user: ScopedUser):
+    with engine.begin() as c:
+        return cf_access.save_app(c, user, data)
+
+
+@app.post("/settings/authentication/access/apps/{app_id}/status")
+def access_app_status(app_id: str, data: cf_access.AppStatus, user: ScopedUser):
+    with engine.begin() as c:
+        return cf_access.set_app_status(c, user, app_id, data)
+
+
+class Confirmation(BaseModel):
+    confirm: str = Field(default="", max_length=253)
+
+
+@app.post("/settings/authentication/access/apps/{app_id}/delete")
+def delete_access_app(app_id: str, data: Confirmation, user: ScopedUser):
+    with engine.begin() as c:
+        return cf_access.delete_app(c, user, app_id, data.confirm)
+
+
+@app.post("/settings/authentication/access/apps/{app_id}/test")
+def test_access_app(app_id: str, user: ScopedUser, request: Request):
+    with engine.begin() as c:
+        return cf_access.test_app(c, user, app_id, request)
+
+
+@app.post("/settings/authentication/access/invite")
+def access_invite(data: cf_access.Invite, user: ScopedUser):
+    with engine.begin() as c:
+        return cf_access.invite(c, user, data)
+
+
+@app.post("/settings/authentication/access/approve")
+def access_approve(data: cf_access.Approval, user: ScopedUser):
+    with engine.begin() as c:
+        return cf_access.approve(c, user, data)
+
+
+@app.post("/settings/authentication/access/unlink")
+def access_unlink(data: cf_access.Approval, user: ScopedUser):
+    with engine.begin() as c:
+        return cf_access.unlink(c, user, data)
+
+
+@app.post("/settings/authentication/access/mode")
+def access_mode(
+    data: cf_access.Mode, account: CurrentUser, user: ScopedUser, request: Request
+):
+    """Off, access or enforced. Enforced needs an operational internal address,
+    a bound Global administrator and this session to have come through it."""
+    with engine.begin() as c:
+        return cf_access.set_mode(c, user, data, request, account.get("access_app"))
 
 
 def _reason(exc):

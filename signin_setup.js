@@ -149,6 +149,7 @@ function authenticationTab() {
   return `<p class="view-note">${icon('lock')}<span>Let people sign in with Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 or OpenID Connect provider. Their groups decide their access, using the same Full, Read-only and Monitor-only privileges as Administrators. Local Stratum accounts keep working as the break-glass sign-in.</span></p>
   ${warnings}${authNote ? `<p class="auth-note" role="status">${icon('check')}${authEsc(authNote)}</p>` : ''}
   <div class="settings-stack" id="auth-overview">
+    ${typeof accessPanel==='function' ? accessPanel() : ''}
     <section class="panel"><div class="panel-title"><h2>Sign-in methods</h2><small class="topology-meta">${formatCount(info.connections.length)} configured</small>
       ${info.connections.length ? `<button type="button" class="primary" data-auth-add>${icon('plus')}Add sign-in method</button>` : ''}</div>
       ${info.connections.length ? `<div class="auth-scroll"><table class="auth-methods"><thead><tr><th>Method</th><th>Protocol</th><th>Status</th><th class="num">Accounts</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`

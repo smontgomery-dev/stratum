@@ -58,6 +58,9 @@ def client(monkeypatch, request):
         import security
 
         security.reset_throttle()
+        import cf_access
+
+        cf_access.reset()
         original = db.engine
         from sqlalchemy import create_engine
 

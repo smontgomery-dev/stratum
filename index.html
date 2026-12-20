@@ -32,6 +32,7 @@
   <script defer src="./local_ai.js"></script>
   <script defer src="./settings.js"></script>
   <script defer src="./signin_setup.js"></script>
+  <script defer src="./access_setup.js"></script>
   <link rel="stylesheet" href="./workflows.css">
   <script defer src="./workflows.js"></script>
   <script defer src="./commands.js"></script>
@@ -58,6 +59,7 @@
     </section>
     <section class="signin">
       <button type="button" class="icon appearance-button" aria-label="Appearance" aria-haspopup="dialog" aria-controls="appearance" title="Appearance"><i data-icon="palette"></i></button>
+      <div id="access-sign-in" class="access-sign-in" role="status" hidden></div>
       <form id="login" method="post" action="./login">
         <h1>Sign in</h1>
         <p>Access your Stratum console.</p>

@@ -253,7 +253,11 @@ def site_privileges(c, username, tenant):
 
 
 def context(c, account, requested, site=None):
-    platform = account["role"] == "admin"
+    # A session that came through a customer's Cloudflare Access address
+    # (cf_access.py) opens that organization only and never platform rights,
+    # whatever the account holds elsewhere.
+    restricted = account.get("app_tenant")
+    platform = account["role"] == "admin" and restricted is None
     if platform:
         # Archived organizations open only when asked for by id.
         organizations = (
@@ -275,8 +279,11 @@ def context(c, account, requested, site=None):
                 c,
                 """SELECT o.id,o.name,m.role,m.access,o.status,o.display_name
           FROM organizations o JOIN memberships m ON m.tenant=o.id
-          WHERE m.username=:n AND o.status='active' ORDER BY o.name""",
+          WHERE m.username=:n AND o.status='active'"""
+                + (" AND o.id=:only" if restricted is not None else "")
+                + " ORDER BY o.name",
                 n=account["name"],
+                only=restricted,
             )
             .mappings()
             .all()

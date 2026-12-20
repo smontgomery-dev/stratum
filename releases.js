@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.20.6",
+    "date": "2026-12-20",
+    "id": "08a9335ff44e",
+    "features": [
+      "Settings › Authentication › Cloudflare Access: one record per public hostname. There is an internal management address for Global administrators and one address per customer organization, each with its own Access application (AUD), Microsoft 365 tenant ID, status and test result. People are bound per address by invite, then a verified sign-in, then approval. Email never links an account.",
+      "Sign-in has three modes: Off (default, unchanged), Access addresses (no second Stratum sign-in, and no password form on those addresses) and Enforced (every address needs Access). Enforced requires an operational internal address, a bound Global administrator, a session through it and typing ENFORCE. It is not switched on anywhere.",
+      "The sign-in page signs people in automatically on an Access address, and explains when they are waiting for approval, unbound or refused. Signing out also ends the Cloudflare Access session."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.20.5",
     "date": "2026-12-20",
     "id": "4514889888b9",

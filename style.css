@@ -81,6 +81,18 @@ form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 .sso-button {justify-content:center;gap:9px;height:48px;font-size:15px;font-weight:600;border:1px solid var(--border);border-radius:8px;background:var(--raised);color:var(--text)}
 .sso-button:hover {background:var(--hover);border-color:var(--stroke);text-decoration:none}
 .sso-button .ms-mark {width:18px;height:18px}
+.access-sign-in {display:grid;gap:10px;margin-bottom:12px;font-size:14px}
+.access-apps {display:grid;gap:12px;padding:0 20px 18px}
+.access-app {border:1px solid var(--border);border-radius:8px;padding:12px 14px;display:grid;gap:10px}
+.access-app header {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.access-app h3 {margin:0;font-size:15px}
+.access-facts {display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:13px}
+.access-facts dt {color:var(--muted)}
+.access-facts dd {margin:0;overflow-wrap:anywhere}
+.access-people {list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}
+.access-people li {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.access-invite {display:flex;gap:8px;flex-wrap:wrap}
+.access-modes {grid-template-columns:1fr}
 .sso-divider {display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;margin:14px 0 18px}
 .sso-divider::before,.sso-divider::after {content:"";flex:1;border-top:1px solid var(--border)}
 #enter {width:100%;height:48px;margin-top:30px;font-size:15px;gap:12px}
