@@ -558,3 +558,58 @@ def test_uptime_confirms_or_refutes_a_restart(client):
         add("c", "down", t - 300)
         reboots.after_poll(c, uid, True)
         assert state("c") == ("done", "Back online.")
+
+
+def test_task_targets_and_open_restarts_stay_listed(client):
+    """Scheduled tasks › Schedule a task lists devices with what each supports, and an
+    upcoming restart stays on the page however many finished ones follow it."""
+    login(client)
+    xe = enroll(client)
+    old = enroll(client, platform="ios", name="old", address="192.0.2.33")
+    view = client.get("/tasks/devices").json()
+    assert view["restarts_on"] is False and view["updates_on"] is False
+    found = {d["id"]: d for d in view["devices"]}
+    assert found[xe]["restart"] == "api" and found[xe]["software"] is True
+    assert found[old]["restart"] == "manual" and found[old]["software"] is False
+    assert not found[xe]["restart_open"] and view["zones"] == {"sandbox": ""}
+    turn_on(client)
+    client.post("/sites/sandbox/timezone", json={"timezone": "America/Chicago"})
+
+    t = db.now()
+    with db.engine.begin() as c:
+        tenant = db.run(c, "SELECT tenant FROM devices WHERE id=:i", i=xe).scalar()
+        row = {
+            "tenant": tenant,
+            "site": "sandbox",
+            "device": xe,
+            "tz": "America/Chicago",
+            "local": "2030-01-01T02:00",
+        }
+        db.run(
+            c,
+            """INSERT INTO reboot_schedules(id,tenant,site,device,at,timezone,local_time,reason,actor,created,state)
+            VALUES('open',:tenant,:site,:device,:at,:tz,:local,'Patch','admin',:t,'scheduled')""",
+            at=t + 86400,
+            t=t - 9999,
+            **row,
+        )
+        for n in range(60):
+            db.run(
+                c,
+                """INSERT INTO reboot_schedules(id,tenant,site,device,at,timezone,local_time,reason,actor,created,state)
+                VALUES(:id,:tenant,:site,:device,:at,:tz,:local,'Old','admin',:t,'done')""",
+                id=f"done{n}",
+                at=t - 86400,
+                t=t - n,
+                **row,
+            )
+    listed = client.get("/restarts").json()
+    assert listed[0]["id"] == "open" and len(listed) == 51
+    view = client.get("/tasks/devices?site=sandbox").json()
+    found = {d["id"]: d for d in view["devices"]}
+    assert (
+        view["restarts_on"]
+        and found[xe]["restart_open"]
+        and view["zones"] == {"sandbox": "America/Chicago"}
+    )
+    assert client.get("/tasks/devices?site=elsewhere").json()["devices"] == []

@@ -3255,6 +3255,11 @@ def software_jobs(user: ScopedUser, site: str = ""):
     return software_updates.site_view(user, site)
 
 
+@app.get("/tasks/devices")
+def task_targets(user: ScopedUser, site: str = ""):
+    return software_updates.targets(user, site)
+
+
 @app.get("/firmware")
 def firmware_view(user: ScopedUser):
     return firmware.inventory(user)
