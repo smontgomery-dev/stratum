@@ -51,15 +51,6 @@ Usage: ./stratumctl COMMAND
   ha-init --nodes A,B,C --host NAME --networks CIDRS [--vip IP/PREFIX --vrid ID]
                          Routed A/B with witness C. --vip selects three full hosts on one LAN
   ha-start               Start this host with its assigned bundle
-  cluster status         Instances of this cluster, the leader and heartbeats
-  cluster add            Create a one-time join code (one hour) for one more instance
-  cluster create [--name NAME] [--address IP]
-                         Make this host the first instance of a new cluster (external
-                         PostgreSQL). Converts a standalone install on an external database
-  cluster join ADDRESS [--name NAME] [--address IP]
-                         Join the cluster through a running instance (asks for the code)
-  cluster leave          Take this instance out of the cluster and stop it
-  cluster remove NAME    Forget a stopped instance
   admin [NAME]           Create or reset a platform administrator (default admin)
   status                 Show services and run the post-update health check
   move-database          Copy all data to an external PostgreSQL database and switch to it
@@ -654,7 +645,6 @@ setting() {
 }
 compose_files() { setting COMPOSE_FILE; }
 is_ha_node() { case $(compose_files) in *compose.ha.yaml*) return 0 ;; esac; [ -n "$(setting STRATUM_HA_NODE)" ]; }
-is_cluster() { case $(compose_files) in *compose.cluster.yaml*) return 0 ;; esac; return 1; }
 is_ha_edge() { case $(compose_files) in *compose.ha-edge.yaml*) return 0 ;; esac; return 1; }
 is_lab() { [ "$(compose_files)" = compose.yaml:compose.lab.yaml ]; }
 is_fleet() { case $(compose_files) in *compose.fleet.yaml*) return 0 ;; esac; return 1; }
@@ -789,12 +779,6 @@ doctor() {
     if is_ha_edge; then
         check_port 443 "site connectors"
         check_port 5432 "shared PostgreSQL"
-    elif is_cluster; then
-        cport=$(setting STRATUM_PORT); kport=$(setting STRATUM_CONNECTOR_PORT)
-        check_port "${cport:-8000}" "dashboard"
-        check_port "${kport:-8001}" "site connectors through Cloudflare"
-        for port in 8443 8090; do check_port "$port" "cluster instance"; done
-        check_port "$(cluster_port)" "cluster heartbeat and join"
     elif is_ha_node; then
         for port in 8000 8443 8090; do check_port "$port" "failover node"; done
     else
@@ -885,7 +869,7 @@ doctor() {
     if is_ha_node; then
         node=$(setting STRATUM_HA_NODE)
         case $node in
-            '') bad "Set STRATUM_HA_NODE (this instance's name)" ;;
+            '') bad "Set STRATUM_HA_NODE (node-a or node-b) for failover" ;;
             *[!A-Za-z0-9-]*) bad "STRATUM_HA_NODE must be letters, digits and dashes" ;;
             *) pass "Failover node name $node" ;;
         esac
@@ -906,15 +890,6 @@ doctor() {
         else
             warn "Cannot check that HA_BIND $bind belongs to this host"
         fi
-    fi
-
-    if is_cluster; then
-        cport=$(cluster_port)
-        pass "Cluster port $cport (UDP heartbeats, TCP joins) between instances"
-        case $(setting CONNECTOR_TUNNEL) in
-            1|true|yes) pass "Connectors arrive through Cloudflare at every instance's console port" ;;
-            *) pass "Connectors arrive on TCP 8443 of every instance (forward 443 there)" ;;
-        esac
     fi
 
     is_ha_edge || exposure_checks
@@ -1314,20 +1289,10 @@ upgrade() {
     else
         git log --oneline "$previous..$target" | head -n 20
     fi
-    if is_cluster; then
-        say "Cluster instance. Upgrade one instance at a time: the others keep serving while this"
-        say "one restarts. Upgrade the rest soon after, so every instance runs the same release."
-        [ -n "$YES" ] || confirm UPGRADE "Continue?"
-    elif is_ha_node; then
+    if is_ha_node; then
         say "Failover pair. On the first host, stop the node on the other host before continuing"
         say "(docker compose stop node). On the second host, the upgraded node keeps running."
         confirm UPGRADE "Continue?"
-    fi
-
-    if is_cluster; then
-        step "Waiting for this instance's turn (one instance upgrades at a time)"
-        docker compose run --rm --no-deps -T node python cluster_node.py --upgrade-turn ||
-            fail "Could not take the upgrade turn. Nothing was changed"
     fi
 
     step "Recording the running images for rollback"
@@ -1400,12 +1365,6 @@ upgrade() {
     keep=$(setting STRATUM_BACKUP_KEEP)
     sysbackup prune --kind pre-upgrade --keep "${keep:-14}" || true
     release_images
-    if is_cluster; then
-        step "Waiting until this instance serves again"
-        cluster_ready || say "This instance is not ready yet. Check: ./stratumctl cluster status"
-        cluster_turn_done
-        say "The next instance may upgrade now."
-    fi
     say ""
     say "Upgraded to $(git rev-parse --short HEAD). The backup from before is $name."
     [ -n "$YES" ] || setup_cmd
@@ -1441,7 +1400,6 @@ rollback_upgrade() {
     step "Starting the previous version"
     if start_all && health; then
         release_images
-        ! is_cluster || cluster_turn_done
         fail "The upgrade was rolled back to $(git rev-parse --short HEAD) with backup $name. See: docker compose logs"
     fi
     fail "The upgrade was rolled back, but the previous version is not healthy either. See: docker compose logs"
@@ -1545,231 +1503,6 @@ ha_start() {
     say "Host started. Check Settings > Cluster after all three hosts are up."
 }
 
-# ------------------------------------------------------------------ cluster
-# Scale-out cluster: up to five instances, one per host, sharing one external
-# PostgreSQL database (cluster_node.py, docs/ha.md).
-cluster_port() { p=$(setting STRATUM_CLUSTER_PORT); printf '%s' "${p:-47613}"; }
-ask_line() { printf '%s ' "$2" >/dev/tty; IFS= read -r "$1" </dev/tty || true; }
-ask_hidden() {
-    printf '%s ' "$2" >/dev/tty
-    stty -echo </dev/tty 2>/dev/null || true
-    IFS= read -r "$1" </dev/tty || true
-    stty echo </dev/tty 2>/dev/null || true
-    printf '\n' >/dev/tty
-}
-default_name() {
-    hostname 2>/dev/null | cut -d. -f1 | tr 'A-Z_' 'a-z-' | tr -cd 'a-z0-9-' | cut -c1-32
-}
-route_source() { # The private address this host uses to reach $1.
-    ip -4 route get "$1" 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1
-}
-private_address() {
-    case $1 in
-        10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) ;;
-        *) return 1 ;;
-    esac
-    printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'
-}
-own_address() {
-    ip -o -4 addr show 2>/dev/null | awk '{split($4,a,"/");print a[1]}' | grep -Fxq "$1"
-}
-cluster_image() {
-    step "Building Stratum (the first build takes a few minutes)"
-    docker build -q -t stratum-cluster:local . >/dev/null || fail "The build failed"
-}
-cluster_start() {
-    mkdir -p trust
-    step "Starting this instance"
-    docker compose up -d --wait --wait-timeout 420 ||
-        fail "This instance did not become healthy. See: docker compose logs node"
-    say "Running. Check it with: ./stratumctl cluster status"
-}
-cluster_identity() {
-    [ "$1" = "-" ] && return 0
-    docker volume inspect "$1" >/dev/null 2>&1 || return 0
-    step "Copying the connector identity from $1 into the shared database"
-    docker compose run --rm --no-deps -T -v "$1:/original:ro" node \
-        python cluster_node.py --import-identity ||
-        fail "Could not import the connector identity. Nothing was started"
-}
-cluster_create() {
-    name=; address=
-    while [ $# -gt 0 ]; do
-        case $1 in
-            --name) [ $# -ge 2 ] || fail "--name needs a value"; name=$2; shift ;;
-            --address) [ $# -ge 2 ] || fail "--address needs a value"; address=$2; shift ;;
-            *) fail "Unknown option $1" ;;
-        esac
-        shift
-    done
-    [ "$(uname -s)" = Linux ] || fail "A cluster instance needs Linux with Docker Engine"
-    tty_ok || [ -n "$address" ] || fail "Run this in a terminal, or pass --address"
-    old_volume=-
-    if [ -f .env ]; then
-        is_cluster && fail "This host is already a cluster instance. See: ./stratumctl cluster status"
-        is_ha_node || is_ha_edge || is_fleet && fail "Convert only a standalone installation"
-        url=$(setting DATABASE_URL)
-        case $url in
-            postgres*) ;;
-            *) fail "A cluster shares an external PostgreSQL database. Move to one first: ./stratumctl move-database" ;;
-        esac
-        case $url in *@db:5432/*) fail "This installation uses the bundled database. Move to an external one first: ./stratumctl move-database" ;; esac
-        project=$(setting COMPOSE_PROJECT_NAME)
-        old_volume=${project:-stratum}_data
-        say "This standalone installation becomes the first instance of a new cluster."
-        say "It keeps its database, key and connector identity. Its services restart."
-        confirm CLUSTER "Continue?"
-    fi
-    if [ -z "$address" ]; then
-        guess=$(primary_ipv4)
-        ask_line address "This host's private address for the cluster [$guess]:"
-        address=${address:-$guess}
-    fi
-    private_address "$address" || fail "Use this host's private IPv4 address (10.x, 172.16-31.x or 192.168.x)"
-    own_address "$address" || fail "$address is not an address of this host"
-    [ -n "$name" ] || name=$(default_name)
-    case $name in ''|-*|*-|*[!a-z0-9-]*) fail "Instance names use lowercase letters, digits and dashes" ;; esac
-    if [ -f .env ]; then
-        step "Stopping the standalone services"
-        docker compose down >/dev/null 2>&1 || true
-        cp -p .env .env.standalone
-        tmp=$(mktemp ./.env.tmp.XXXXXXXX)
-        grep -Ev '^(COMPOSE_FILE|COMPOSE_PROFILES|COMPOSE_PROJECT_NAME|STRATUM_HA_NODE|HA_BIND|STRATUM_LISTEN|STRATUM_PORT)=' .env > "$tmp"
-    else
-        url=${STRATUM_DATABASE_URL:-}
-        if [ -z "$url" ]; then
-            say "Enter the shared PostgreSQL URL, such as postgresql://stratum:PASSWORD@10.20.50.10:5432/stratum"
-            ask_hidden url "PostgreSQL URL (hidden):"
-        fi
-        case $url in postgres://*|postgresql://*|postgresql+psycopg://*) ;; *) fail "The URL must start with postgresql://" ;; esac
-        case $url in *"'"*) fail "Percent-encode quotes in the URL" ;; esac
-        url=$(printf '%s' "$url" | sed 's#^postgres://#postgresql://#; s#^postgresql://#postgresql+psycopg://#')
-        host=${CONNECTOR_HOST:-}; [ -n "$host" ] || ask_line host "Name site connectors use, such as connect.example.net:"
-        case $host in ''|*[!A-Za-z0-9.-]*) fail "Use a DNS name such as connect.example.net" ;; esac
-        public=${STRATUM_PUBLIC_URL:-}; [ -n "$public" ] || ask_line public "Dashboard address, such as https://app.example.net (Enter to skip):"
-        case $public in ''|https://*) ;; *) fail "The dashboard address starts with https://" ;; esac
-        networks=${MANAGEMENT_CIDRS:-}; [ -n "$networks" ] || ask_line networks "Management networks, such as 10.42.0.0/16:"
-        valid_cidrs "$networks" || fail "Networks must be IPv4 CIDRs separated by commas"
-        tunnel=${CONNECTOR_TUNNEL:-}
-        if [ -z "$tunnel" ]; then
-            ask_line answer "Do connectors reach Stratum through Cloudflare (proxied hostname)? [y/N]:"
-            case $answer in y|Y|yes) tunnel=1 ;; *) tunnel=0 ;; esac
-        fi
-        tmp=$(mktemp ./.env.tmp.XXXXXXXX)
-        key=$(head -c 32 /dev/urandom | base64 | tr -d '\n' | tr '+/' '-_')
-        {
-            say "# Stratum cluster settings, $(date -u +%Y-%m-%d). Keep this file private:"
-            say "# it holds the database URL and STRATUM_KEY, which decrypts stored credentials."
-            say "STRATUM_DIR=$(pwd)"
-            say "MANAGEMENT_CIDRS=$networks"
-            say "CONNECTOR_HOST=$host"
-            say "CONNECTOR_TUNNEL=$tunnel"
-            [ -z "$public" ] || say "STRATUM_PUBLIC_URL=$public"
-            say "STRATUM_KEY='${STRATUM_KEY:-$key}'"
-            say "DATABASE_URL='$url'"
-        } > "$tmp"
-    fi
-    {
-        say "COMPOSE_FILE=compose.cluster.yaml"
-        say "COMPOSE_PROJECT_NAME=stratum-cluster"
-        say "STRATUM_HA_NODE=$name"
-        say "HA_BIND=$address"
-    } >> "$tmp"
-    chmod 600 "$tmp"
-    mv -f "$tmp" .env
-    cluster_image
-    cluster_identity "$old_volume"
-    cluster_start
-    say ""
-    say "Instance $name founded the cluster at $address."
-    say "To add an instance: run ./stratumctl cluster add here for a join code, then on the new host:"
-    say "  sudo sh install.sh --join $address"
-}
-cluster_join() {
-    member=; name=; address=
-    while [ $# -gt 0 ]; do
-        case $1 in
-            --name) [ $# -ge 2 ] || fail "--name needs a value"; name=$2; shift ;;
-            --address) [ $# -ge 2 ] || fail "--address needs a value"; address=$2; shift ;;
-            -*) fail "Unknown option $1" ;;
-            *) member=$1 ;;
-        esac
-        shift
-    done
-    [ "$(uname -s)" = Linux ] || fail "A cluster instance needs Linux with Docker Engine"
-    [ ! -e .env ] || fail "This folder already has settings (.env). Join from a fresh installation folder"
-    if [ -z "$member" ]; then
-        tty_ok || fail "Give the private address of a running instance: ./stratumctl cluster join ADDRESS"
-        ask_line member "Private address of a running instance of the cluster:"
-    fi
-    private_address "$member" || fail "Give the running instance's private IPv4 address"
-    [ -n "$address" ] || address=$(route_source "$member")
-    private_address "$address" || fail "Cannot tell this host's private address. Pass --address"
-    own_address "$address" || fail "$address is not an address of this host"
-    [ -n "$name" ] || name=$(default_name)
-    case $name in ''|-*|*-|*[!a-z0-9-]*) fail "Instance names use lowercase letters, digits and dashes" ;; esac
-    code=${STRATUM_JOIN_CODE:-}
-    if [ -z "$code" ]; then
-        tty_ok || fail "Set STRATUM_JOIN_CODE, or run this in a terminal"
-        say "Create a join code on a running instance: Settings > Cluster > Add instance,"
-        say "or ./stratumctl cluster add there."
-        ask_hidden code "Join code (hidden):"
-    fi
-    cluster_image
-    step "Joining the cluster through $member as $name ($address)"
-    tmp=$(mktemp ./.env.tmp.XXXXXXXX)
-    chmod 600 "$tmp"
-    if ! printf '%s\n' "$code" | docker run --rm -i --network host --read-only --cap-drop ALL \
-        -e STRATUM_CLUSTER_PORT="${STRATUM_CLUSTER_PORT:-47613}" stratum-cluster:local \
-        python cluster_link.py join --member "$member" --node "$name" --address "$address" --code-stdin > "$tmp"; then
-        rm -f "$tmp"
-        fail "The join did not complete. Nothing was started"
-    fi
-    say "STRATUM_DIR=$(pwd)" >> "$tmp"
-    ln "$tmp" .env || { rm -f "$tmp"; fail "Could not save .env"; }
-    rm -f "$tmp"
-    cluster_start
-    say "Instance $name joined. Add its address to the load balancer pools (see docs/ha.md)."
-}
-cluster_exec() { docker compose exec -T node python "$@"; }
-cluster_turn_done() { docker compose run --rm --no-deps -T node python cluster_node.py --upgrade-done >/dev/null 2>&1 || true; }
-cluster_ready() { # Up to three minutes for /ready on 8090 (what the load balancer checks).
-    i=0
-    while [ $i -lt 36 ]; do
-        if docker compose exec -T node python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/ready', timeout=3)" >/dev/null 2>&1; then
-            say "Ready: the load balancer sends traffic to this instance again"
-            return 0
-        fi
-        i=$((i + 1)); sleep 5
-    done
-    return 1
-}
-cluster_cmd() {
-    sub=${1:-status}; [ $# -eq 0 ] || shift
-    case $sub in
-        create) cluster_create "$@" ;;
-        join) cluster_join "$@" ;;
-        status) is_cluster || fail "This host is not a cluster instance"; cluster_exec cluster_node.py --status ;;
-        add)
-            is_cluster || fail "This host is not a cluster instance"
-            cluster_exec cluster_node.py --code || fail "No join code created"
-            say "Valid for one hour and one instance. On the new host run: sudo sh install.sh --join $(setting HA_BIND)" ;;
-        leave)
-            is_cluster || fail "This host is not a cluster instance"
-            confirm LEAVE "Remove $(setting STRATUM_HA_NODE) from the cluster and stop it?"
-            docker compose stop node >/dev/null
-            docker compose run --rm --no-deps -T node python cluster_node.py --leave
-            docker compose down >/dev/null
-            mv .env .env.left
-            say "Stopped. Its settings are in .env.left (keep them private, or delete them)." ;;
-        remove)
-            is_cluster || fail "Run this on a running cluster instance"
-            [ -n "${1:-}" ] || fail "Use: ./stratumctl cluster remove NAME"
-            cluster_exec cluster_node.py --remove "$1" ;;
-        *) fail "Use: ./stratumctl cluster status|add|create|join ADDRESS|leave|remove NAME" ;;
-    esac
-}
-
 if [ "$(compose_files)" = compose.witness.yaml ]; then
     case ${1:-help} in
         ha-start|help|-h|--help) ;;
@@ -1789,7 +1522,6 @@ fi
 case ${1:-help} in
     ha-init) shift; ha_init "$@" ;;
     ha-start) ha_start ;;
-    cluster) shift; cluster_cmd "$@" ;;
     install) shift; exec sh ./install.sh --dir "$(pwd)" "$@" ;;
     doctor) doctor ;;
     upgrade) shift; upgrade "$@" ;;

@@ -40,14 +40,6 @@ At the GitHub password prompt, paste a [short-lived GitHub token](https://github
 
 The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL, generates private settings, waits for healthy services and prompts for the first administrator. Open http://127.0.0.1:8000 on the host.
 
-On a fresh folder the installer first asks how the server should run:
-
-1. **Standalone**: one server with its own database (the default, as described here).
-2. **High availability instance**: join an existing cluster. It asks for the private address of a running instance and a join code from **Settings › Cluster › Add instance**.
-3. **First instance of a new high availability cluster**: it asks for the shared external PostgreSQL database.
-
-Add `--standalone`, `--join ADDRESS` or `--cluster` to skip the question. A cluster runs two to five instances side by side behind a load balancer. See [the cluster guide](ha.md#scale-out-cluster).
-
 ## Lab access and recovery
 
 The `--lab` option uses the same installer and database as a standalone deployment. It selects `compose.yaml:compose.lab.yaml` in `.env`. Docker caps each of the API, worker and database containers at 768 MiB. Their combined limit is 2,304 MiB. Each service keeps up to three 10 MiB local log files. Database history and image storage are separate. Keep at least 8 GiB free and monitor disk space during testing.

@@ -52,8 +52,8 @@ def request(c, tenant, site, kind, payload):
     sealed = db.vault().encrypt(json.dumps({**payload, "token": token}).encode())
     run(
         c,
-        """INSERT INTO console_relays(id,tenant,site,kind,request,token_hash,expires,origin)
-        VALUES(:i,:tenant,:site,:k,:r,:h,:x,:o)""",
+        """INSERT INTO console_relays(id,tenant,site,kind,request,token_hash,expires)
+        VALUES(:i,:tenant,:site,:k,:r,:h,:x)""",
         i=rid,
         tenant=tenant,
         site=site,
@@ -61,9 +61,6 @@ def request(c, tenant, site, kind, payload):
         r=sealed.decode(),
         h=digest(token),
         x=t + LIFETIME,
-        # In a cluster the browser's terminal waits in this instance's API, and
-        # the connector may reach the hub on any instance (cluster_node.py).
-        o=os.getenv("STRATUM_HA_NODE") or None,
     )
     return rid, token
 
@@ -214,39 +211,11 @@ async def arrive(rid, link):
     await finished.wait()
 
 
-def elsewhere(rid):
-    """True when another API process waits for this relay: another cluster
-    instance's, or this instance's console when this is its connector port."""
-    if os.getenv("STRATUM_LISTENER") == "connector":
-        return True
-    with db.engine.connect() as c:
-        origin = run(c, "SELECT origin FROM console_relays WHERE id=:i", i=rid).scalar()
-    return bool(origin) and origin != os.getenv("STRATUM_HA_NODE")
-
-
-def api_base(rid):
-    """The API that waits for this relay: this host's own, or in a cluster the
-    instance whose API queued the request, over the cluster's private network."""
-    local = os.getenv("STRATUM_API_URL", "http://api:8000").rstrip("/")
-    with db.engine.connect() as c:
-        origin = run(c, "SELECT origin FROM console_relays WHERE id=:i", i=rid).scalar()
-        if not origin or origin == os.getenv("STRATUM_HA_NODE"):
-            return local
-        address = run(
-            c,
-            "SELECT address FROM cluster_members WHERE node=:n AND removed IS NULL",
-            n=origin,
-        ).scalar()
-    if not address:
-        raise PermissionError()
-    return f"http://{address}:{os.getenv('STRATUM_PORT') or '8000'}"
-
-
 async def forward(rid, token, link):
     """Hub process: pass the connector's connection to the API that waits for it."""
     from websockets.asyncio.client import connect
 
-    base = await asyncio.to_thread(api_base, rid)
+    base = os.getenv("STRATUM_API_URL", "http://api:8000").rstrip("/")
     url = base.replace("http", "ws", 1) + f"/stratum/console-relay/{rid}"
     async with connect(
         url,

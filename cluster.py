@@ -69,9 +69,9 @@ def release() -> str:
     return found.group(1) if found else ""
 
 
-def heartbeat(engine, node: str, role: str, since: int, extra=None) -> None:
+def heartbeat(engine, node: str, role: str, since: int) -> None:
     detail = json.dumps(
-        {**resources(), "release": release(), **(extra or {})},
+        {**resources(), "release": release()},
         separators=(",", ":"),
     )
     with engine.begin() as c:
@@ -181,14 +181,6 @@ def nodes(c) -> tuple[list[dict], dict]:
             role = "active"
         elif role == "active":
             role = "standby"
-        if detail.get("mode") == "cluster":
-            # Scale-out cluster (cluster_node.py): every ready instance serves;
-            # the lease holder also runs the installation-wide jobs.
-            role = r["role"]
-            if r["node"] == active and role == "member":
-                role = "leader"
-            elif role == "leader" and r["node"] != active:
-                role = "member"
         result.append(
             {
                 "node": r["node"],
@@ -196,9 +188,6 @@ def nodes(c) -> tuple[list[dict], dict]:
                 "seen": r["seen"],
                 "since": r["since"],
                 "release": detail.pop("release", ""),
-                "address": detail.pop("address", None),
-                "peers": detail.pop("peers", None),
-                "mode": detail.pop("mode", "pair"),
                 "resources": detail,
             }
         )
@@ -231,9 +220,7 @@ def assess(snap: dict) -> list[dict]:
         problems.append({"code": code, "severity": severity, "message": message})
 
     ha = snap["ha"]
-    if snap.get("cluster"):
-        _assess_cluster(snap, add)
-    elif ha["enabled"]:
+    if ha["enabled"]:
         if not ha["active"]:
             add("no-active", "error", "No node holds the active role")
         live = [n for n in snap["nodes"] if n["role"] == "standby"]
@@ -303,51 +290,6 @@ def assess(snap: dict) -> list[dict]:
     return sorted(problems, key=lambda x: order.get(x["severity"], 2))
 
 
-def _assess_cluster(snap: dict, add) -> None:
-    ha, members = snap["ha"], snap["cluster"]["members"]
-    by_name = {n["node"]: n for n in snap["nodes"]}
-    if not ha["active"]:
-        add("no-active", "error", "No instance runs the cluster jobs (no leader)")
-    serving = [n for n in snap["nodes"] if n["role"] in ("leader", "member")]
-    if len(serving) < 2:
-        add(
-            "no-redundancy",
-            "warning" if serving else "error",
-            f"{len(serving)} instance serving: the cluster has no spare capacity",
-        )
-    for m in members:
-        n = by_name.get(m["node"])
-        if not n or n["role"] == "silent":
-            add(f"node-{m['node']}", "warning", f"Instance {m['node']} is not running")
-        elif n["role"] == "starting":
-            add(f"node-{m['node']}", "warning", f"Instance {m['node']} is not ready")
-    for n in snap["nodes"]:
-        if n["role"] == "silent" or not n.get("peers"):
-            continue
-        for peer, age in n["peers"].items():
-            other = by_name.get(peer)
-            if other and other["role"] != "silent" and (age is None or age > 5):
-                add(
-                    f"link-{n['node']}-{peer}",
-                    "warning",
-                    f"{n['node']} does not hear {peer} on cluster port "
-                    f"{snap['cluster']['port']}",
-                )
-    releases = {n["release"] for n in serving if n["release"]}
-    if len(releases) > 1:
-        add("release-mismatch", "warning", "Instances run different releases")
-
-
-def members_of(c) -> list[dict]:
-    import cluster_link
-
-    try:
-        with c.begin_nested():
-            return cluster_link.members(c)
-    except Exception:  # noqa: BLE001 - before migration 079
-        return []
-
-
 def snapshot() -> dict:
     import poll
 
@@ -358,7 +300,6 @@ def snapshot() -> dict:
             history = recent(c)
         else:
             members, lease, history = [], {"active": None, "expires_in": 0}, []
-        joined = members_of(c)
     ha = {"enabled": bool(members or lease["active"]), **lease}
     snap = {
         "checked": now(),
@@ -371,29 +312,9 @@ def snapshot() -> dict:
         "interval": interval(),
         "resources": resources(),
         "events": history,
-        "cluster": cluster_info(joined),
     }
     snap["problems"] = assess(snap)
     return snap
-
-
-def cluster_info(joined: list[dict]) -> dict | None:
-    """Members of a scale-out cluster, or None for a single host or a pair."""
-    if not joined:
-        return None
-    import cluster_link
-
-    return {
-        "members": [
-            {"node": m["node"], "address": m["address"], "joined": m["joined"]}
-            for m in joined
-        ],
-        "max": cluster_link.MAX_MEMBERS,
-        "port": cluster_link.port(),
-        "tunnel": os.getenv("CONNECTOR_TUNNEL", "0").strip().lower()
-        in ("1", "true", "yes"),
-        "this": os.getenv("STRATUM_HA_NODE") or None,
-    }
 
 
 def status(user) -> dict:

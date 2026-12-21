@@ -1240,8 +1240,7 @@ def connect(user, data: Connection) -> dict:
         bad = [c for c in found["checks"] if not c["ok"] and not c.get("warning")]
         if bad:
             raise HTTPException(422, bad[0]["detail"])
-    if router() is None or os.getenv("STRATUM_HA_NODE"):
-        # A cluster instance would move alone and leave the others behind.
+    if router() is None:
         raise HTTPException(
             409, "This installation cannot switch databases from the console."
         )

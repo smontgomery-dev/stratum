@@ -224,7 +224,7 @@ function databaseTab(u) {
 }
 
 // Cluster: active and standby roles, database, polling backlog, connectors and resources (cluster.py).
-let clusterInfo = null, clusterNote = '', clusterRead = 0, clusterCode = null, clusterBusy = false;
+let clusterInfo = null, clusterNote = '', clusterRead = 0;
 function readCluster(force=false) {
   if (!force && Date.now() - clusterRead < 5000) return;
   clusterRead = Date.now();
@@ -238,7 +238,7 @@ const percentFree = (free,total) => free==null || !total ? '—' : `${Math.round
 const clusterLoad = r => !r || !Number.isFinite(r.load1) ? '—'
   : `${r.load1.toFixed(2)} <span>on ${Number.isInteger(r.cpus) ? r.cpus : '—'} CPUs</span>`;
 const roleBadge = role => {
-  const [tone,label] = {active:['online','Active'],standby:['online','Standby'],leader:['online','Leader'],member:['online','Serving'],starting:['partial','Starting'],
+  const [tone,label] = {active:['online','Active'],standby:['online','Standby'],starting:['partial','Starting'],
     unavailable:['error','Unavailable'],silent:['stale','No heartbeat']}[role] || ['pending',escapeText(role)];
   return `<span class="badge ${tone}">${label}</span>`;
 };
@@ -381,41 +381,6 @@ $('settings-view').addEventListener('click', e=>{
   if (remove) apiAction(`settings/api-webhooks/${encodeURIComponent(remove.dataset.apiDelete)}/delete`);
 });
 
-// Scale-out cluster (cluster_node.py): every instance serves, one also runs the jobs.
-function clusterPeers(n,members) {
-  if (n.role==='silent' || !n.peers) return '—';
-  const names = Object.keys(n.peers);
-  if (!names.length) return '<span class="badge pending">Only instance</span>';
-  const heard = names.filter(x=>n.peers[x]!=null && n.peers[x]<=5);
-  const missing = names.filter(x=>!heard.includes(x));
-  return heard.length===names.length ? `<span class="badge online">Hears ${formatCount(heard.length)} of ${formatCount(names.length)}</span>`
-    : `<span class="badge stale">Hears ${formatCount(heard.length)} of ${formatCount(names.length)}</span> <span class="topology-meta">no heartbeat from ${missing.map(escapeText).join(', ')}</span>`;
-}
-function clusterInstances(c) {
-  const k = c.cluster, byName = Object.fromEntries((c.nodes || []).map(n=>[n.node,n]));
-  const full = k.members.length >= k.max;
-  const rows = k.members.map(m=>{
-    const n = byName[m.node] || {role:'silent'};
-    const here = m.node===k.this;
-    const removable = !here && n.role==='silent';
-    return [`<span class="mono">${escapeText(m.node)}</span>${here ? ' <span class="topology-meta">this one</span>' : ''}`,
-      `<span class="mono">${escapeText(m.address)}</span>`,roleBadge(n.role),clusterPeers(n,k.members),
-      n.seen ? date(n.seen) : '—',escapeText(n.release || '—'),clusterLoad(n.resources),
-      percentFree(n.resources?.memory_available,n.resources?.memory_total),percentFree(n.resources?.disk_free,n.resources?.disk_total),
-      removable && platformAdmin ? `<button type="button" class="ghost" data-cluster-remove="${escapeText(m.node)}">Remove</button>` : ''];
-  });
-  const joinAt = (k.members.find(m=>m.node===k.this) || k.members[0] || {}).address || 'ADDRESS';
-  const code = clusterCode ? `<div class="cluster-code"><p>Join code for one more instance. It works once and expires ${date(clusterCode.expires)}. Anyone with it can join this cluster, so share it only with whoever installs the new server.</p>
-      <div class="update-command"><code class="mono">${escapeText(clusterCode.code)}</code><button type="button" data-cluster-copy="${escapeText(clusterCode.code)}">${icon('copy')}<span>Copy</span></button></div>
-      <p>On the new Ubuntu server with Docker, run the installer and choose <b>High availability instance</b>, or run:</p>
-      <div class="update-command"><code class="mono">sudo sh install.sh --join ${escapeText(joinAt)}</code><button type="button" data-cluster-copy="sudo sh install.sh --join ${escapeText(joinAt)}">${icon('copy')}<span>Copy</span></button></div></div>` : '';
-  return `<section class="panel"><div class="panel-title"><h2>Instances</h2>
-      <small class="topology-meta">${formatCount(k.members.length)} of ${formatCount(k.max)} · Leader: ${escapeText(c.ha?.active || 'none')} · cluster port ${formatCount(k.port)} · connectors ${k.tunnel ? 'through Cloudflare' : 'on 8443'}</small>
-      ${platformAdmin ? `<button type="button" id="cluster-add" class="primary"${full || clusterBusy ? ' disabled' : ''} title="${full ? 'A cluster has at most ' + k.max + ' instances' : 'Create a one-time join code'}">${icon('plus')}<span>Add instance</span></button>` : ''}</div>
-    ${code}
-    ${table(['Instance','Address','Role','Heartbeats','Last seen','Release','Load','Memory','Disk',''],rows)}
-    <p class="topology-meta">Every serving instance answers the console and site connectors and polls devices. The leader also runs alerts, automations, schedules and feeds; another instance takes over within about 15 seconds if it stops.</p></section>`;
-}
 function clusterTab() {
   if (preview()) return `<section class="panel">${empty('list','Cluster health needs the Stratum server','')}</section>`;
   readCluster();
@@ -427,7 +392,7 @@ function clusterTab() {
     ? `<section class="panel"><div class="panel-title"><h2>Needs attention</h2><span class="count">${formatCount(problems.length)}</span></div>
       <ul class="cluster-problems">${problems.map(x=>`<li><span class="badge ${x.severity==='error' ? 'error' : 'stale'}">${x.severity==='error' ? 'Error' : 'Warning'}</span> ${escapeText(x.message)}</li>`).join('')}</ul></section>`
     : `<section class="panel">${empty('check','All services healthy',`Checked ${date(c.checked)}`)}</section>`;
-  const roles = c.cluster ? clusterInstances(c) : c.ha?.enabled
+  const roles = c.ha?.enabled
     ? `<section class="panel"><div class="panel-title"><h2>Application nodes</h2>
         <small class="topology-meta">Active: ${escapeText(c.ha.active || 'none')}${c.ha.active ? ` · lease ${formatCount(c.ha.expires_in)} s` : ''}</small></div>
       ${table(['Node','Role','In role since','Last heartbeat','Release','Load','Memory','Disk'],(c.nodes || []).map(n=>[
@@ -456,7 +421,7 @@ function clusterTab() {
   const history = `<section class="panel"><div class="panel-title"><h2>Role changes</h2><span class="count">${formatCount((c.events || []).length)}</span></div>
     ${(c.events || []).length ? table(['When','Node','Change','Detail'],c.events.map(e=>[date(e.stamp),`<span class="mono">${escapeText(e.node)}</span>`,escapeText(e.kind),escapeText(e.detail || '')]))
       : empty('history','No role changes','Failovers and demotions are listed here.')}</section>`;
-  return `<p class="view-note">${icon('shield')}<span>Failover, replication problems and degraded service are also written to the System log as cluster events (IDs 1900–1911) and forwarded with your log destinations.</span></p>
+  return `<p class="view-note">${icon('shield')}<span>Failover, replication problems and degraded service are also written to the System log as cluster events (IDs 1900–1905) and forwarded with your log destinations.</span></p>
     ${clusterNote ? `<p class="alert">${escapeText(clusterNote)}</p>` : ''}${summary}${roles}<div class="update-grid">${database}${polling}</div>${c.ha?.enabled ? history : ''}`;
 }
 
@@ -728,28 +693,6 @@ $('settings-view').addEventListener('click',async e=>{
       status.textContent = result.ok ? 'Test passed. Save to use these settings.' : 'Test found a problem';
       box.innerHTML = logResultList(result);
     } catch(err) { status.textContent = err.message }
-    return;
-  }
-  const clusterCopy = e.target.closest('[data-cluster-copy]');
-  if (clusterCopy) {
-    navigator.clipboard?.writeText(clusterCopy.dataset.clusterCopy);
-    clusterCopy.lastChild.textContent = 'Copied';
-    return;
-  }
-  if (e.target.closest('#cluster-add')) {
-    clusterBusy = true; settingsPage();
-    try { clusterCode = await api('system/cluster/code',{}); clusterNote = '' }
-    catch(err) { clusterNote = err.message }
-    clusterBusy = false; readCluster(true);
-    return;
-  }
-  const removing = e.target.closest('[data-cluster-remove]');
-  if (removing) {
-    const node = removing.dataset.clusterRemove;
-    if (!confirm(`Remove ${node} from the cluster?\n\nDo this only for an instance that is shut down for good. To bring it back later, join it again with a new code.`)) return;
-    try { await api('system/cluster/remove',{node}); clusterNote = '' }
-    catch(err) { clusterNote = err.message }
-    readCluster(true);
     return;
   }
   const copied = e.target.closest('.update-card [data-copy]');

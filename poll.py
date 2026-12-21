@@ -653,19 +653,12 @@ async def history_worker():
         await asyncio.sleep(300)
 
 
-PULSES = {
-    "all": "/tmp/stratum-poll-pulse",
-    "devices": "/tmp/stratum-poll-pulse",
-    "jobs": "/tmp/stratum-jobs-pulse",
-}
-
-
-async def heartbeat(part="all"):
+async def heartbeat():
     """Show the event loop is alive: the Compose health check and HA failover
-    (ha.WORKER_PULSE, cluster_node) read this file's age."""
+    (ha.WORKER_PULSE) both read this file's age."""
     from pathlib import Path
 
-    pulse = Path(PULSES[part])
+    pulse = Path("/tmp/stratum-poll-pulse")
     while True:
         try:
             pulse.touch()
@@ -686,17 +679,15 @@ async def schedule_worker():
         await asyncio.sleep(20)
 
 
-def jobs():
-    """Installation-wide background work that must run exactly once.
-
-    A single host runs it in its only worker. In a cluster (cluster_node.py)
-    only the instance holding the lease runs it, fenced by STRATUM_HA_TOKEN,
-    while every instance polls devices: claim() hands each device to one
-    worker at a time across all of them."""
+async def main():
     import cluster  # Failover, replication and degraded-service events.
     import unifi_actions  # Approved UniFi restarts and PoE power-cycles.
 
-    return (
+    init()
+    events.setup("worker")
+    events.emit("system.started")
+    await asyncio.gather(
+        heartbeat(),
         alerts.worker(),
         automations.worker(),
         read_api.worker(),
@@ -709,24 +700,9 @@ def jobs():
         software_updates.worker(),
         threat_intel.worker(),
         threat_feeds.worker(),
+        dbfailover.worker(),
+        *(worker() for _ in range(concurrency())),
     )
-
-
-async def main(part="all"):
-    """part: all (single host), devices (every cluster instance) or jobs (the
-    cluster leader only)."""
-    init()
-    events.setup("worker" if part == "all" else f"worker-{part}")
-    if part != "devices":
-        events.emit("system.started")
-    work = [heartbeat(part)]
-    if part in ("all", "jobs"):
-        work.extend(jobs())
-    if part in ("all", "devices"):
-        # Each app server watches its own path to the database (dbfailover).
-        work.append(dbfailover.worker())
-        work.extend(worker() for _ in range(concurrency()))
-    await asyncio.gather(*work)
 
 
 def capacity():
@@ -774,7 +750,5 @@ if __name__ == "__main__":
 
     if sys.argv[1:] == ["--capacity"]:
         print(json.dumps(capacity(), indent=2))
-    elif sys.argv[1:] in (["--devices"], ["--jobs"]):
-        asyncio.run(main(sys.argv[1][2:]))
     else:
         asyncio.run(main())

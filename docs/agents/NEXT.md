@@ -46,8 +46,6 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
-High availability cluster — `claude/project-thread-dcnioo` (migration **079**): 3 to 5 active instances on one external PostgreSQL behind a FortiGate, installer choice standalone / first instance / join with a code, separate console (8000) and connector (8001) ports with `/ready/console` and `/ready/connectors`, one-at-a-time upgrades. See [ha.md](../ha.md#scale-out-cluster). Open: run `bash tests/cluster.sh` on the dev server, then a real three-VM cluster with the two Cloudflare hostnames.
-
 External database — `claude/project-thread-1x687q` (migration **078**): all data on a Patroni cluster behind a FortiGate virtual server, Settings › Database (test, prepare and switch), onboard fallback with exactly-once history replay, `install-database.sh`. See [database.md](../database.md). Open: run it against Sam's real Patroni pair and FortiGate on the dev server; browser check of the Database tab.
 
 Alert email over OAuth — `claude/project-thread-1x687q` (migration **080**): Alerts › Email delivery, per-organization and per-site Google Workspace (service account or signed-in mailbox) and Microsoft 365 (app registration with certificate or secret, or signed-in mailbox) senders and alert recipients; alert emails and the automation email action use them, SMTP stays as a fallback. See [email-alerts.md](../email-alerts.md). Open: send through a real Workspace and Microsoft 365 tenant on the dev server; HTML email; per-rule recipients.

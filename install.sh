@@ -6,16 +6,9 @@
 #
 # Examples:
 #
-#   sudo sh stratum.run --join 10.20.40.21
 #   sudo sh stratum.run --ha-bundle /secure/ha-secrets/a
 #   sudo sh stratum.run --dependencies-only
 #
-#   --join ADDRESS      High availability instance: join the cluster through the
-#                       running instance at this private address. Asks for the join
-#                       code from Settings > Cluster (or reads STRATUM_JOIN_CODE)
-#   --cluster           First instance of a new high availability cluster. Asks for
-#                       the shared external PostgreSQL URL (or STRATUM_DATABASE_URL)
-#   --standalone        A single server. Do not ask about clusters
 #   --lab               Small single-host PostgreSQL lab, no public endpoints
 #   --sqlite            SQLite in the state volume instead of bundled PostgreSQL
 #   --external-db       Use your own PostgreSQL. Prompts for its URL, or reads
@@ -46,9 +39,6 @@ LAB=
 HA=
 HA_BUNDLE=
 HA_INIT=
-CLUSTER=
-JOIN=
-STANDALONE=
 BRANCH_SET=
 DATABASE=postgres
 NETWORKS=
@@ -83,10 +73,6 @@ while [ $# -gt 0 ]; do
         --ha-bundle) [ $# -ge 2 ] && [ -d "$2" ] || fail "--ha-bundle needs this machine's private bundle directory"
             HA_BUNDLE=$(cd "$2" && pwd); HA=1; shift ;;
         --ha-init) HA=1; HA_INIT=1; shift; break ;;
-        --join) [ $# -ge 2 ] || fail "--join needs the private address of a running instance"
-            CLUSTER=join; JOIN=$2; shift ;;
-        --cluster) CLUSTER=create ;;
-        --standalone) STANDALONE=1 ;;
         --lab) LAB=1 ;;
         --sqlite) DATABASE=sqlite ;;
         --external-db) DATABASE=external ;;
@@ -104,9 +90,6 @@ while [ $# -gt 0 ]; do
                    say "  --dependencies-only          Install/check host tools only"
                    say "  --ha-init --nodes A,B,C ...  Generate private bundles from Settings > HA setup"
                    say "  --ha-bundle PATH             Install this machine's assigned services"
-                   say "  --join ADDRESS               High availability instance: join a running cluster"
-                   say "  --cluster                    First instance of a new high availability cluster"
-                   say "  --standalone                 A single server, without asking about clusters"
                    say "Options: --sqlite --external-db --networks CIDRS --updater --hub ADDRESS --no-hub --tunnel HOSTNAME --no-tunnel --dir PATH --branch NAME --no-admin"
                    say "Details: https://github.com/smontgomery-dev/stratum/blob/main/docs/install.md"; exit 0 ;;
         *) fail "Unknown option $1 (see --help)" ;;
@@ -133,35 +116,6 @@ if [ -z "$DIR" ]; then
     else
         DIR=$HOME/stratum
     fi
-fi
-
-# How this server runs: on its own, or as one instance of a high availability
-# cluster (up to five instances sharing one external PostgreSQL database).
-if [ -z "$CLUSTER$HA$LAB$STANDALONE$DEPS_ONLY" ] && [ ! -f "$DIR/.env" ] && tty_ok; then
-    say ""
-    say "How should this server run?"
-    say "  1) Standalone: one server with its own database (default)"
-    say "  2) High availability instance: join an existing cluster with a join code"
-    say "  3) First instance of a new high availability cluster (external PostgreSQL)"
-    ask choice "Choose 1, 2 or 3 [1]:"
-    case $choice in
-        ''|1) ;;
-        2) CLUSTER=join
-           ask JOIN "Private address of a running instance of the cluster, such as 10.20.40.21:" ;;
-        3) CLUSTER=create ;;
-        *) fail "Choose 1, 2 or 3" ;;
-    esac
-fi
-if [ -n "$CLUSTER" ]; then
-    [ "$(uname -s)" = Linux ] || fail "A cluster instance needs Linux"
-    [ -z "$HA$LAB$UPDATER$HUB_SET$TUNNEL_SET$NETWORKS_SET$STANDALONE" ] && [ "$DATABASE" != sqlite ] ||
-        fail "Do not combine --join or --cluster with other installation options"
-    if [ "$CLUSTER" = join ]; then
-        case $JOIN in ''|*[!0-9.]*) fail "--join takes the running instance's private IPv4 address" ;; esac
-    fi
-    HA_CLUSTER=1
-else
-    HA_CLUSTER=
 fi
 
 if [ -n "$HA" ]; then
@@ -257,7 +211,7 @@ plugin() {
 
 compose_ok() {
     version=$(docker compose version --short 2>/dev/null | sed 's/^v//') || return 1
-    printf '%s\n' "$version" | awk -F. -v ha="$HA$HA_CLUSTER" '
+    printf '%s\n' "$version" | awk -F. -v ha="$HA" '
         !/^[0-9]+\.[0-9]+/ {exit 1}
         {exit !($1+0>2 || ($1+0==2 && (ha ? $2+0>=40 : ($2+0>20 || ($2+0==20 && $3+0>=2)))))}'
 }
@@ -281,7 +235,7 @@ step "Checking host dependencies"
 if [ "$(uname -s)" = Linux ]; then
     if [ "$(id -u)" = 0 ] && { ! command -v curl >/dev/null 2>&1 || [ ! -d /etc/ssl/certs ]; }; then packages ca-certificates curl; fi
     if [ -n "$HA" ] && ! command -v cmp >/dev/null 2>&1; then packages diffutils; fi
-    if [ -n "$HA$HA_CLUSTER" ] && ! command -v ip >/dev/null 2>&1; then
+    if [ -n "$HA" ] && ! command -v ip >/dev/null 2>&1; then
         if command -v apt-get >/dev/null 2>&1 || command -v apk >/dev/null 2>&1; then packages iproute2; else packages iproute; fi
     fi
 fi
@@ -290,7 +244,7 @@ command -v docker >/dev/null 2>&1 || install_engine
 if ! compose_ok; then
     if [ -n "$version" ] && { [ "$(id -u)" != 0 ] || [ "$(uname -s)" != Linux ]; }; then
         minimum=2.20.2
-        [ -z "$HA$HA_CLUSTER" ] || minimum=2.40.0
+        [ -z "$HA" ] || minimum=2.40.0
         fail "Docker Compose $version is too old. Install $minimum or later, or rerun with sudo on Linux"
     fi
     plugin compose
@@ -371,23 +325,7 @@ if [ -n "$HA_BUNDLE" ]; then
     fi
     exit 0
 fi
-if [ -n "$CLUSTER" ]; then
-    if [ "$CLUSTER" = join ]; then
-        ./stratumctl cluster join "$JOIN"
-    else
-        ./stratumctl cluster create
-        if [ -n "$ADMIN" ] && tty_ok && ! docker compose exec -T node python -c "import db, sys; c = db.engine.connect(); sys.exit(0 if db.run(c, 'SELECT 1 FROM users LIMIT 1').first() else 1)" >/dev/null 2>&1; then
-            step "Creating the first administrator, admin"
-            docker compose exec node python db.py admin admin </dev/tty
-        fi
-    fi
-    step "This instance is running"
-    say "Health for the load balancer: http://$(sed -n 's/^HA_BIND=//p' .env):8090/ready"
-    say "Cluster: ./stratumctl cluster status    Add an instance: ./stratumctl cluster add"
-    say "Load balancer, firewall and Cloudflare settings: docs/ha.md"
-    exit 0
-fi
-if [ -f .env ] && grep -Eq '^COMPOSE_FILE=.*compose\.(ha|ha-edge|redundant|witness|fleet|cluster)\.yaml' .env; then
+if [ -f .env ] && grep -Eq '^COMPOSE_FILE=.*compose\.(ha|ha-edge|redundant|witness|fleet)\.yaml' .env; then
     fail "This checkout uses a different deployment preset. Use its original installation command"
 fi
 
