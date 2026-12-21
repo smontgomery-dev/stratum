@@ -410,3 +410,42 @@ def test_renew_needs_saved_access(client, switch_key):
     uid = enrolled(client)
     response = client.post(f"/devices/{uid}/console-setup/renew", json={})
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "public,only,origin,host,accepted",
+    [
+        ("https://a.example", "", "https://a.example", "a.example", True),
+        # A second hostname for the same server (another Cloudflare address).
+        ("https://a.example", "", "https://b.example", "b.example", True),
+        ("https://a.example", "", "https://evil.example", "a.example", False),
+        ("https://a.example", "", "https://evil.example", "b.example", False),
+        ("https://a.example", "", "http://b.example", "b.example", False),
+        ("https://a.example", "", "", "a.example", False),
+        ("https://a.example", "", "null", "a.example", False),
+        # An explicit console origin stays the only one.
+        (
+            "https://a.example",
+            "https://a.example",
+            "https://b.example",
+            "b.example",
+            False,
+        ),
+        (
+            "https://a.example",
+            "https://b.example",
+            "https://b.example",
+            "b.example",
+            True,
+        ),
+    ],
+)
+def test_terminal_origin(monkeypatch, public, only, origin, host, accepted):
+    from types import SimpleNamespace
+
+    import gateway
+
+    monkeypatch.setenv("STRATUM_PUBLIC_URL", public)
+    monkeypatch.setenv("STRATUM_CONSOLE_ORIGIN", only)
+    ws = SimpleNamespace(headers={"origin": origin, "host": host})
+    assert gateway.trusted_origin(ws) is accepted

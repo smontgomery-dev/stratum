@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.21.3",
+    "date": "2026-12-21",
+    "id": "37213a170b04",
+    "features": [],
+    "fixes": [
+      "The device terminal opens at any HTTPS address Stratum is served from. With a second hostname it stopped at \"Connection unavailable\" while the rest of the console worked."
+    ]
+  },
+  {
     "version": "2026.12.21.2",
     "date": "2026-12-21",
     "id": "58ca417d4270",

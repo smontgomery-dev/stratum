@@ -309,10 +309,14 @@ def release(uid, key):
 
 def trusted_origin(ws):
     origin = ws.headers.get("origin", "")
-    expected = os.getenv("STRATUM_CONSOLE_ORIGIN", "") or security.public_origin()
-    if expected:
-        return expected.startswith("https://") and origin == expected
+    only = os.getenv("STRATUM_CONSOLE_ORIGIN", "")
+    if only:
+        return only.startswith("https://") and origin == only
     host = ws.headers.get("host", "")
+    if security.public_origin():
+        # The same rule as other requests (security.cross_site): the public address,
+        # or the address this page came from. One server can have several hostnames.
+        return origin.startswith("https://") and security.allowed_origin(origin, host)
     secure = ws.url.scheme == "wss" or security.forwarded_https(ws)
     if secure and host and origin == "https://" + host:
         return True

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.21.3 · 2026-12-21 · `37213a170b04`
+
+### Bug fixes
+
+- The device terminal opens at any HTTPS address Stratum is served from. With a second hostname it stopped at "Connection unavailable" while the rest of the console worked.
+
 ## 2026.12.21.2 · 2026-12-21 · `58ca417d4270`
 
 ### Bug fixes

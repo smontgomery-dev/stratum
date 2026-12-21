@@ -40,7 +40,7 @@ A browser session cannot use the connector channel, and a connector key cannot s
 | Setting | Value | Effect |
 |---|---|---|
 | `CLOUDFLARE_TUNNEL_TOKEN` | the token | `cloudflared` connects outbound to Cloudflare |
-| `STRATUM_PUBLIC_URL` | `https://stratum.example.net` | Secure cookies, HSTS, the only accepted browser origin besides the request's host, console WebSocket origin |
+| `STRATUM_PUBLIC_URL` | `https://stratum.example.net` | Secure cookies, HSTS, the only accepted browser origin besides the request's own host (the terminal WebSocket follows the same rule, HTTPS only) |
 | `CONNECTOR_HOST` | `stratum.example.net` | The name in the hub certificate and in site install commands |
 | `CONNECTOR_TUNNEL` | `1` | The API serves the connector channel and the install files |
 | `CONNECTOR_BIND` | `127.0.0.1` | The direct hub listener (if the `connectors` profile runs) stays off the network |
