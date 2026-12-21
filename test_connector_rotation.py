@@ -423,7 +423,8 @@ def test_connector_rotates_through_tunnel(
                 assert row()["fingerprint"] == link.fingerprint_file(
                     rotated / "cert.pem"
                 )
-                assert link._pointer(state)["confirmed"] is True
+                # The hub lists it a moment before the site hears back.
+                await until(lambda: link._pointer(state)["confirmed"])
                 # The install folder's certificate no longer opens a session.
                 with pytest.raises(PermissionError):
                     connectors.authenticate(original, "")
