@@ -5,10 +5,10 @@
 On a fresh Ubuntu Server 24.04 host with sudo and internet access, paste this line for a small local lab. Plan for two virtual CPUs and a 24 GB disk.
 
 ```sh
-sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh --lab'
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git clone --depth 1 https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh --lab'
 ```
 
-Use a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) limited to **smontgomery-dev/stratum → Contents → Read-only** at the hidden GitHub password prompt. Leave the network list blank to explore without polling. Set the first administrator password when prompted.
+The repository is public, so no GitHub sign-in is needed. Leave the network list blank to explore without polling. Set the first administrator password when prompted.
 
 The lab keeps PostgreSQL 17, limits polling to two concurrent devices and rotates container logs. The default listener is loopback. See [lab access and recovery](#lab-access-and-recovery) for SSH, resource limits and restart checks.
 
@@ -24,19 +24,17 @@ Open `http://SERVER-IP:8000` from another computer. The final step briefly recre
 
 **Network exposure** — `all` listens on every IPv4 interface. HTTP traffic, including passwords and session cookies, is unencrypted. Restrict access upstream. [Docker port publishing can bypass UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw). Use the HTTPS tunnel or a TLS proxy for internet access.
 
-If GitHub asks for credentials, use your GitHub username and a read-only token at the password prompt. A failed upgrade stops the command before it can change the listener. Do not run `git pull` first. For an already updated server, run `sudo ./stratumctl set-listen all` in the installation folder. If binding fails the CLI attempts to restore the previous listener. Existing TLS or tunnel deployments should keep their configured endpoint.
+A failed upgrade stops the command before it can change the listener. Do not run `git pull` first. For an already updated server, run `sudo ./stratumctl set-listen all` in the installation folder. If binding fails the CLI attempts to restore the previous listener. Existing TLS or tunnel deployments should keep their configured endpoint.
 
 Check the result with `sudo docker compose port api 8000` from the installation folder. Expect `0.0.0.0:8000` unless you previously selected a custom host port. Use the actual server address in the browser. This setting is independent of the connector service and `MANAGEMENT_CIDRS`.
 
 ### Standard installation
 
-Paste this line into a fresh **Ubuntu Server 24.04** terminal with sudo and internet access. It installs from the private `codex/one-command` branch into `/opt/stratum`.
+Paste this line into a fresh **Ubuntu Server 24.04** terminal with sudo and internet access. It installs the `main` branch into `/opt/stratum` and follows it for updates. The repository is public, so no GitHub token is needed.
 
 ```sh
-sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git -c credential.helper= -c credential.username=smontgomery-dev clone --depth 1 -b codex/one-command https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh'
+sudo sh -ec 'apt-get update -qq; apt-get install -y --no-remove ca-certificates git; git clone --depth 1 https://github.com/smontgomery-dev/stratum.git /opt/stratum; exec /opt/stratum/install.sh'
 ```
-
-At the GitHub password prompt, paste a [short-lived GitHub token](https://github.com/settings/personal-access-tokens/new?name=Stratum+install&target_name=smontgomery-dev&contents=read&expires_in=1) restricted to **smontgomery-dev/stratum → Contents → Read-only**. Git hides your input. Keep the token out of the command. You can revoke it after installation.
 
 The installer sets up Docker Engine, Compose, Buildx, Git and bundled PostgreSQL, generates private settings, waits for healthy services and prompts for the first administrator. Open http://127.0.0.1:8000 on the host.
 
@@ -53,16 +51,16 @@ The installer uses one parallel Compose operation, skips tunnel and connector pr
 
 ## How it works
 
-- Use your server password for sudo and the token for GitHub. Git supplies the repository owner as the username and disables saved credential helpers for this clone. [GitHub token guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) and [Git credential options](https://git-scm.com/docs/gitcredentials) explain the prompts.
+- Use your server password for sudo. The repository is public, so Git asks for no GitHub credentials. A private fork needs a read-only token (`./stratumctl updates on` saves one) or a deploy key ([updates](updates.md)).
 - The command installs Git and CA certificates, fetches the current branch tip over HTTPS, then runs its installer. Trust the branch maintainers before executing it as root. A failed clone stops the command. An existing nonempty folder is never executed by the line.
-- If cloning succeeded and the installer stopped, fix the reported prerequisite and run `sudo /opt/stratum/install.sh`. Keep the original `.env`. For an existing deployment, use `cd /opt/stratum && sudo ./stratumctl upgrade` with fresh repository read access.
+- If cloning succeeded and the installer stopped, fix the reported prerequisite and run `sudo /opt/stratum/install.sh`. Keep the original `.env`. For an existing deployment, use `cd /opt/stratum && sudo ./stratumctl upgrade`.
 - For remote access during setup, forward port 8000 over SSH. Expose the console only through a TLS frontend. Use [Settings → HA setup](ha.md) for a new cluster.
 
 ## Alternative for servers without GitHub access
 
 Download **stratum-linux** in [Release candidate checks](https://github.com/smontgomery-dev/stratum/actions/workflows/release-candidate.yml) from a successful run for your intended branch and commit. Extract it and check `sha256sum -c stratum.run.sha256` before running `sudo sh stratum.run` from that folder. The checksum detects corruption. Obtain both files from a trusted source. Keep the installer private because it includes the repository source for that commit. To build it yourself from a trusted branch, run `python3 package_install.py` with Git on your workstation and transfer the files from `dist/`.
 
-The host needs internet access for packages, image registries and build dependencies. It needs no private Git credentials for the packaged installation. Future `./stratumctl upgrade` runs need read access to the private repository as the installing user. Keep the selected branch available or change `STRATUM_UPDATE_BRANCH` to the merged release branch before upgrading.
+The host needs internet access for packages, image registries and build dependencies. It needs no private Git credentials for the packaged installation. Future `./stratumctl upgrade` runs follow `STRATUM_UPDATE_BRANCH` in `.env`, or the checked-out branch when it is not set. Releases are published on `main`.
 
 ## Linux
 
