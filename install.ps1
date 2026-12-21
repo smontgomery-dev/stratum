@@ -13,6 +13,8 @@
 #   $env:STRATUM_TUNNEL = 'stratum.example.net' Publish at https://... through Cloudflare
 #                                               Tunnel; sites use it too. The token comes
 #                                               from $env:CLOUDFLARE_TUNNEL_TOKEN or a prompt
+#   $env:STRATUM_CONNECTOR_HOST = 'connect.example.net'  With STRATUM_TUNNEL: sites get their
+#                                               own hostname and port (8001) instead
 #
 # The in-app updater needs a Linux host, so it is not offered here.
 # Running it again keeps the existing settings and data and restarts Stratum.
@@ -43,7 +45,11 @@
 
     $tunnel = ($env:STRATUM_TUNNEL -replace '^https://', '') -replace '/.*$', ''
     if ($tunnel -and $tunnel -notmatch '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { Fail 'STRATUM_TUNNEL takes a DNS name such as stratum.example.net' }
-    if ($tunnel) { $hub = $tunnel }
+    $sites = ($env:STRATUM_CONNECTOR_HOST -replace '^https://', '') -replace '/.*$', ''
+    if ($sites -and $sites -notmatch '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { Fail 'STRATUM_CONNECTOR_HOST takes a DNS name such as connect.example.net' }
+    if ($sites -and -not $tunnel) { Fail 'STRATUM_CONNECTOR_HOST needs STRATUM_TUNNEL for the dashboard' }
+    if (-not $sites) { $sites = $tunnel }
+    if ($tunnel) { $hub = $sites }
 
     function Set-Setting($name, $value) {
         $path = Join-Path $dir '.env'
@@ -172,6 +178,7 @@
             if (-not $token) {
                 Write-Host 'Create a tunnel in Cloudflare (Zero Trust > Networks > Tunnels), copy its token,'
                 Write-Host "and give it the public hostname $tunnel with the service http://api:8000."
+                if ($sites -ne $tunnel) { Write-Host "Add a second public hostname $sites with the service http://api:8001." }
                 $secure = Read-Host 'Tunnel token (hidden)' -AsSecureString
                 $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
             }
@@ -179,7 +186,8 @@
             if ($token -notmatch '^[A-Za-z0-9+/=_.-]+$') { Fail 'That does not look like a tunnel token' }
             Set-Setting 'CLOUDFLARE_TUNNEL_TOKEN' "'$token'"
             Set-Setting 'STRATUM_PUBLIC_URL' "https://$tunnel"
-            Set-Setting 'CONNECTOR_HOST' $tunnel
+            Set-Setting 'CONNECTOR_HOST' $sites
+            Set-Setting 'CONNECTOR_DEDICATED' $(if ($sites -ne $tunnel) { '1' } else { '0' })
             Set-Setting 'CONNECTOR_TUNNEL' '1'
             Set-Setting 'CONNECTOR_BIND' '127.0.0.1'
             $current = (Select-String -Path .env -Pattern '^COMPOSE_PROFILES=(.*)$' | Select-Object -Last 1).Matches[0].Groups[1].Value.Trim("'")
@@ -202,7 +210,7 @@
         Step 'Stratum is running'
         if ($tunnel) {
             Write-Host "Open https://$tunnel and sign in. Accounts set up two-step sign-in first."
-            Write-Host "Remote sites: copy the install command from Sites > Connectors. They connect to $tunnel too."
+            Write-Host "Remote sites: copy the install command from Sites > Connectors. They connect to https://$sites."
         } else {
             Write-Host 'Open http://127.0.0.1:8000 and sign in.'
         }

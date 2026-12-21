@@ -22,6 +22,9 @@ x-common: &common
   CONNECTOR_ALIASES: ${CONNECTOR_ALIASES:-}
   # 1 when sites reach Stratum through Cloudflare Tunnel at CONNECTOR_HOST.
   CONNECTOR_TUNNEL: ${CONNECTOR_TUNNEL:-0}
+  # 1 when connectors have their own hostname and port 8001: the dashboard port
+  # then refuses connector traffic. ./stratumctl set-tunnel APP --connector HOST.
+  CONNECTOR_DEDICATED: ${CONNECTOR_DEDICATED:-0}
   # Structured logs (events.py): json or text, and the level. Warnings, errors and
   # key events also go to the System log page for STRATUM_EVENT_DAYS days.
   STRATUM_LOG_FORMAT: ${STRATUM_LOG_FORMAT:-json}
@@ -54,7 +57,11 @@ services:
     <<: *hardened
     # Loopback only by default. For remote use, run the tunnel profile
     # (Cloudflare Tunnel) or put a TLS reverse proxy in front.
-    ports: ["${STRATUM_LISTEN:-127.0.0.1}:${STRATUM_PORT:-8000}:8000"]
+    # 8000 is the dashboard, 8001 only site connectors (serve.py). A cloudflared on
+    # another machine points one hostname at each. Sites still use https on 443.
+    ports:
+      - "${STRATUM_LISTEN:-127.0.0.1}:${STRATUM_PORT:-8000}:8000"
+      - "${STRATUM_LISTEN:-127.0.0.1}:${STRATUM_CONNECTOR_PORT:-8001}:8001"
     environment:
       <<: *common
       STRATUM_CHANGEGUARD: ${STRATUM_CHANGEGUARD:-0}
@@ -76,7 +83,7 @@ services:
       STRATUM_ACCESS_AUD: ${STRATUM_ACCESS_AUD:-}
     volumes: ["data:/state", "./console-secrets:/console-secrets:ro"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; [urllib.request.urlopen(f'http://localhost:{p}/health') for p in (8000, 8001)]"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -152,7 +159,8 @@ services:
         condition: service_healthy
   # Cloudflare Tunnel: publishes the console and the site connector channel at
   # https://STRATUM_PUBLIC_URL without opening any inbound port. In the Cloudflare
-  # dashboard, give the tunnel one public hostname with the service http://api:8000.
+  # dashboard, give the tunnel one public hostname with the service http://api:8000,
+  # or a second one for site connectors with the service http://api:8001.
   cloudflared:
     profiles: ["tunnel"]
     image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.12.1}

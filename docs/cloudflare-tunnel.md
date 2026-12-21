@@ -20,6 +20,30 @@ You use `https://stratum.example.net` in a browser like a cloud dashboard. Site 
 
 A browser session cannot use the connector channel, and a connector key cannot sign in to the console.
 
+## Two hostnames, two ports
+
+Give remote sites their own hostname when the dashboard and the connectors have separate Cloudflare tunnels, or when only the dashboard sits behind Cloudflare Access. One Stratum app then listens on two ports:
+
+| Hostname (example) | Cloudflare service | Serves |
+|---|---|---|
+| `app.example.net` | `http://SERVER:8000` | The dashboard, its API and the terminal. Connector traffic gets 404 |
+| `connect.example.net` | `http://SERVER:8001` | Only `/stratum/connector/`, `/stratum/site/` and `/health`. Everything else gets 404 |
+
+Browsers and site installs always use `https://` on 443: Cloudflare ends HTTPS and passes the request on to the port. Setup codes and install commands say `https://connect.example.net`, never a port.
+
+```sh
+# your own cloudflared, one or two tunnels, on this or another machine
+sudo ./stratumctl set-tunnel app.example.net --connector connect.example.net --own-cloudflared
+# the bundled cloudflared: one tunnel with two public hostnames (http://api:8000 and http://api:8001)
+sudo ./stratumctl set-tunnel app.example.net --connector connect.example.net
+```
+
+- For `SERVER`, use `localhost` when cloudflared runs on the Stratum host. From another machine use the server's address, publish the ports with `./stratumctl set-listen ADDRESS`, and allow only cloudflared to reach both ports ([security.md](security.md)).
+- `STRATUM_PORT` and `STRATUM_CONNECTOR_PORT` in `.env` change the ports on the host.
+- Sites paired under the earlier hostname keep working: it stays in `CONNECTOR_ALIASES`, and the dashboard port still answers connectors that use it. Leave that hostname in Cloudflare until those sites are moved ([below](#moving-existing-sites)), then remove it from `CONNECTOR_ALIASES`.
+- `connect.example.net` needs no Access application. If a wildcard application covers it, add a **Bypass** policy.
+- Until you run the command, connectors keep working on 8000 as before. Port 8001 is ready either way.
+
 ## Set it up
 
 1. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels → Create a tunnel**, choose **Cloudflared**, name it, and copy the token from the install command it shows (the long string after `--token`).
@@ -43,6 +67,7 @@ A browser session cannot use the connector channel, and a connector key cannot s
 | `STRATUM_PUBLIC_URL` | `https://stratum.example.net` | Secure cookies, HSTS, the only accepted browser origin besides the request's own host (the terminal WebSocket follows the same rule, HTTPS only) |
 | `CONNECTOR_HOST` | `stratum.example.net` | The name in the hub certificate and in site install commands |
 | `CONNECTOR_TUNNEL` | `1` | The API serves the connector channel and the install files |
+| `CONNECTOR_DEDICATED` | `0`, or `1` with `--connector` | `1`: connectors use port 8001 only |
 | `CONNECTOR_BIND` | `127.0.0.1` | The direct hub listener (if the `connectors` profile runs) stays off the network |
 | *(default)* | | With an https public URL every account sets up two-step sign-in at its next sign-in, unless Cloudflare Access is verified (`set-sso`). Override with `./stratumctl set-mfa all\|admins\|off` |
 

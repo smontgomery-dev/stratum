@@ -20,6 +20,9 @@
 #   --tunnel HOSTNAME   Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
 #                       Remote sites use the same hostname. Reads the tunnel token
 #                       from CLOUDFLARE_TUNNEL_TOKEN, or asks for it
+#   --connector-host HOSTNAME
+#                       With --tunnel: give remote sites their own hostname and port.
+#                       In Cloudflare, point it at port 8001 and the first at 8000
 #   --no-tunnel         Do not ask about Cloudflare Tunnel
 #   --dir PATH          Install folder. Default /opt/stratum as root, else ~/stratum
 #   --branch NAME       Branch to install and follow for updates. Default main
@@ -48,6 +51,7 @@ HUB=
 HUB_SET=
 TUNNEL=
 TUNNEL_SET=
+SITES=
 ADMIN=1
 DIR=
 
@@ -82,6 +86,7 @@ while [ $# -gt 0 ]; do
         --no-hub) HUB=; HUB_SET=1 ;;
         --tunnel) [ $# -ge 2 ] || fail "--tunnel needs a hostname"; TUNNEL=$2; TUNNEL_SET=1; shift ;;
         --no-tunnel) TUNNEL=; TUNNEL_SET=1 ;;
+        --connector-host) [ $# -ge 2 ] || fail "--connector-host needs a hostname"; SITES=$2; shift ;;
         --dir) [ $# -ge 2 ] || fail "--dir needs a value"; DIR=$2; shift ;;
         --branch) [ $# -ge 2 ] || fail "--branch needs a value"; BRANCH=$2; BRANCH_SET=1; shift ;;
         --no-admin) ADMIN= ;;
@@ -90,7 +95,7 @@ while [ $# -gt 0 ]; do
                    say "  --dependencies-only          Install/check host tools only"
                    say "  --ha-init --nodes A,B,C ...  Generate private bundles from Settings > HA setup"
                    say "  --ha-bundle PATH             Install this machine's assigned services"
-                   say "Options: --sqlite --external-db --networks CIDRS --updater --hub ADDRESS --no-hub --tunnel HOSTNAME --no-tunnel --dir PATH --branch NAME --no-admin"
+                   say "Options: --sqlite --external-db --networks CIDRS --updater --hub ADDRESS --no-hub --tunnel HOSTNAME --connector-host HOSTNAME --no-tunnel --dir PATH --branch NAME --no-admin"
                    say "Details: https://github.com/smontgomery-dev/stratum/blob/main/docs/install.md"; exit 0 ;;
         *) fail "Unknown option $1 (see --help)" ;;
     esac
@@ -132,6 +137,8 @@ if [ -n "$BUNDLE_COMMIT" ] && [ -n "$BRANCH_SET" ]; then fail "A packaged releas
 case $HUB in *[!A-Za-z0-9.-]*) fail "--hub takes a DNS name or IPv4 address, without https:// or a port" ;; esac
 TUNNEL=$(printf '%s' "$TUNNEL" | sed 's#^https://##; s#/.*$##')
 case $TUNNEL in *[!A-Za-z0-9.-]*) fail "--tunnel takes a DNS name such as stratum.example.net" ;; esac
+case $SITES in *[!A-Za-z0-9.-]*) fail "--connector-host takes a DNS name such as connect.example.net" ;; esac
+[ -z "$SITES" ] || [ -n "$TUNNEL" ] || fail "--connector-host needs --tunnel HOSTNAME for the dashboard"
 [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && [ -z "$TUNNEL" ] && [ -z "$TUNNEL_SET" ] && fail "CLOUDFLARE_TUNNEL_TOKEN is set. Add --tunnel HOSTNAME"
 
 # Install what is missing: Git, curl and Docker with the Compose plugin.
@@ -391,13 +398,18 @@ else
     NETWORKS=$(printf '%s' "$NETWORKS" | tr -d ' ')
     if [ -z "$TUNNEL_SET" ] && tty_ok; then
         say "Stratum can be published on the internet at https://HOSTNAME through Cloudflare Tunnel,"
-        say "without opening ports. Remote sites then connect to the same hostname."
+        say "without opening ports. Remote sites use the same hostname or one of their own."
         ask TUNNEL "Public hostname, such as stratum.example.net (Enter to skip):"
         TUNNEL=$(printf '%s' "$TUNNEL" | sed 's#^https://##; s#/.*$##')
         case $TUNNEL in *[!A-Za-z0-9.-]*) fail "Use a DNS name such as stratum.example.net" ;; esac
+        if [ -n "$TUNNEL" ]; then
+            ask SITES "Separate hostname for remote sites, such as connect.example.net (Enter to use the same one):"
+            SITES=$(printf '%s' "$SITES" | sed 's#^https://##; s#/.*$##')
+            case $SITES in *[!A-Za-z0-9.-]*) fail "Use a DNS name such as connect.example.net" ;; esac
+        fi
     fi
     if [ -n "$TUNNEL" ]; then
-        HUB=$TUNNEL
+        HUB=${SITES:-$TUNNEL}
     elif [ -z "$HUB_SET" ] && tty_ok; then
         say "Remote sites can run a small connector that dials this server on TCP 443."
         ask HUB "Address sites use to reach this server, such as stratum.example.net (Enter to skip):"
@@ -447,7 +459,7 @@ if [ -n "$TUNNEL" ]; then
     if [ -z "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && ! grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.' .env; then
         tty_ok || fail "Set CLOUDFLARE_TUNNEL_TOKEN, or run the installer in a terminal"
     fi
-    ./stratumctl set-tunnel "$TUNNEL" --no-start
+    ./stratumctl set-tunnel "$TUNNEL" ${SITES:+--connector "$SITES"} --no-start
 fi
 
 step "Checking prerequisites"
@@ -490,8 +502,12 @@ step "Stratum is running"
 public=$(sed -n 's/^STRATUM_PUBLIC_URL=//p' .env | tail -n 1)
 if [ -n "$public" ] && grep -q '^COMPOSE_PROFILES=.*tunnel' .env; then
     say "Open $public and sign in. Accounts set up two-step sign-in (an authenticator app) first."
-    say "Remote sites: copy the install command from Sites > Connectors. They connect to $public too."
+    sites=$(sed -n 's/^CONNECTOR_HOST=//p' .env | tail -n 1)
+    say "Remote sites: copy the install command from Sites > Connectors. They connect to https://$sites."
     say "Cloudflare: the tunnel's public hostname must point to http://api:8000 (see docs/cloudflare-tunnel.md)."
+    if grep -q '^CONNECTOR_DEDICATED=1' .env; then
+        say "Add a second public hostname, $sites, that points to http://api:8001."
+    fi
 elif grep -Fxq 'STRATUM_LISTEN=0.0.0.0' .env; then
     port=$(sed -n 's/^STRATUM_PORT=//p' .env | tail -n 1)
     say "Open http://$(hostname):${port:-8000} or use the server IP. HTTP is unencrypted."

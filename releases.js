@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.21.4",
+    "date": "2026-12-21",
+    "id": "dcbf719fef34",
+    "features": [
+      "The dashboard and site connectors have their own ports, 8000 and 8001, so two Cloudflare hostnames can point at one server. Port 8001 answers only site connectors.",
+      "`./stratumctl set-tunnel APP --connector HOST` (and `--connector-host` in the installer) gives remote sites their own hostname. Sites still connect over https on 443, and sites paired under the earlier hostname keep working."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.21.3",
     "date": "2026-12-21",
     "id": "37213a170b04",

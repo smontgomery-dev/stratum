@@ -565,6 +565,36 @@ def test_tunnel_off_restores_direct_access(sandbox):
     assert values["COMPOSE_PROFILES"] == before["COMPOSE_PROFILES"]
 
 
+def test_install_with_a_connector_hostname(sandbox):
+    """Dashboard and site connectors on their own hostnames and ports."""
+    first, _ = run_install(sandbox, "--networks", "10.0.0.0/8", "--no-hub")
+    assert first.returncode == 0, first.stderr
+    tunnel_docker(sandbox, 0)
+    sandbox[1]["CLOUDFLARE_TUNNEL_TOKEN"] = "eyJhIjoiZmFrZSJ9"
+    done, target = run_install(
+        sandbox,
+        *("--tunnel", "app.example.net"),
+        *("--connector-host", "connect.example.net"),
+    )
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["STRATUM_PUBLIC_URL"] == "https://app.example.net"
+    assert values["CONNECTOR_HOST"] == "connect.example.net"
+    assert values["CONNECTOR_DEDICATED"] == values["CONNECTOR_TUNNEL"] == "1"
+    assert values["CONNECTOR_ALIASES"] == ""
+    assert "http://api:8001" in done.stdout
+    assert "They connect to https://connect.example.net." in done.stdout
+    off = subprocess.run(
+        [BASH, (target / "stratumctl").as_posix(), "tunnel", "off"],
+        env=sandbox[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert off.returncode == 0, off.stderr
+    assert settings(target)["CONNECTOR_DEDICATED"] == "0"
+
+
 def test_tunnel_with_own_cloudflared(sandbox):
     """Sam's case: a cloudflared outside Compose already publishes the console."""
     done, target = run_install(
@@ -1282,7 +1312,7 @@ def test_api_image_contains_every_imported_module():
         if line.startswith("COPY") and "--from" not in line:
             copied.update(line.split()[1:-1])
     local = {p.stem for p in Path(".").glob("*.py") if not p.stem.startswith("test")}
-    seen, todo = set(), ["api", "poll", "ha", "connector_hub", "update_check"]
+    seen, todo = set(), ["serve", "api", "poll", "ha", "connector_hub", "update_check"]
     while todo:
         name = todo.pop()
         if name in seen:

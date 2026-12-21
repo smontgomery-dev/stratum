@@ -134,7 +134,7 @@ Docker publishes ports in its own iptables chains, so UFW rules do not apply to 
    sudo iptables -I DOCKER-USER -p tcp --dport 8000 -m conntrack --ctorigdstport 8000 ! -s 10.0.0.5 -j DROP
    ```
 
-   Repeat with `ip6tables` if Docker publishes on IPv6.
+   Add the same rule for port 8001, the site connector port ([two hostnames](cloudflare-tunnel.md#two-hostnames-two-ports)). Repeat with `ip6tables` if Docker publishes on IPv6.
 3. Set `STRATUM_TRUSTED_PROXIES=10.0.0.5/32` in `.env` and `docker compose up -d`, so only the tunnel host may set the client address.
 4. Check from another machine that port 8000 is refused, and that sign-in, the console terminal (WebSocket) and connector reconnects still work through the public hostname. Undo with `sudo ./stratumctl set-listen all` and by deleting the rule.
 

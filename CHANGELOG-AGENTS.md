@@ -5,6 +5,21 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 077 (071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 076 client nicknames, 077 UPS monitoring, 078 external database and onboard fallback, 079 free again (scale-out cluster, rolled back before any deploy), 080 alert email over OAuth, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-20 · Claude · Dashboard and site connectors on separate ports
+
+- Branch `claude/project-thread-1x687q` · base `32082a3` · tip is the commit adding this entry. Local only, not pushed.
+- Feature — The dashboard and site connectors have their own ports, 8000 and 8001, so two Cloudflare hostnames can point at one server. Port 8001 answers only site connectors.
+- Feature — `./stratumctl set-tunnel APP --connector HOST` (and `--connector-host` in the installer) gives remote sites their own hostname. Sites still connect over https on 443, and sites paired under the earlier hostname keep working.
+- How:
+  - `serve.py` runs `api:app` once on two sockets behind `PortGuard`, which decides by the local port. One process, so the terminal and connector sessions stay together. The API image starts it instead of the uvicorn command.
+  - `CONNECTOR_DEDICATED=1` also takes `/stratum/connector/` and `/stratum/site/` off port 8000, except for hostnames in `CONNECTOR_ALIASES`. The default 0 changes nothing for existing installs.
+  - Compose publishes `STRATUM_CONNECTOR_PORT` (8001) on `STRATUM_LISTEN`; the health check covers both ports; `doctor` checks 8001.
+- Fix (tests) — The AI review tests replaced `threading.Thread` for the server's own pool too and failed at random.
+- API and data: none. Migrations: none.
+- Checks: test_ports (new: both ports on a real server with https in front, a site pairs and connects on the connector port, setup codes carry https and no port, set-tunnel). test_deploy on Ubuntu (Python 3.14, stubbed docker) 50 passed. Not run: a real Docker build, a live Cloudflare tunnel.
+- Next — sam: create `connect.stratumnetops.com` in Cloudflare (it has no DNS record yet) with service `http://SERVER:8001`, then run `set-tunnel app.stratumnetops.com --connector connect.stratumnetops.com --own-cloudflared`.
+- Watch — That command sets `STRATUM_PUBLIC_URL` to the dashboard hostname. `ha.py`, the Helm chart and `k8s.yaml` still use one port.
+
 ## 2026-12-20 · Claude · Terminal opens at every address of the server
 
 - Branch `claude/project-thread-5i7y5b` · base `ae39fa3` · tip is the commit adding this entry. Local only, not pushed.

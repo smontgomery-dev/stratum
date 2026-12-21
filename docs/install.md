@@ -83,6 +83,7 @@ For a server with remote connectors you can provide the management subnet and hu
 |`--hub ADDRESS`|Turn on the connector hub for [remote sites](connectors.md#one-line-site-install) at this DNS name or IP. Prompted for if left out|
 |`--no-hub`|Do not ask about remote sites|
 |`--tunnel HOSTNAME`|Publish Stratum at `https://HOSTNAME` through [Cloudflare Tunnel](cloudflare-tunnel.md), with no open ports. Remote sites use the same hostname. Reads `CLOUDFLARE_TUNNEL_TOKEN` or asks. Prompted for if left out|
+|`--connector-host HOSTNAME`|With `--tunnel`: remote sites get their own hostname, served on port 8001. Sites still connect over https on 443. See [two hostnames](cloudflare-tunnel.md#two-hostnames-two-ports)|
 |`--no-tunnel`|Do not ask about Cloudflare Tunnel|
 |`--dir PATH`|Install folder. Default `/opt/stratum` as root, otherwise `~/stratum`|
 |`--branch NAME`|Source installer only. Packaged releases follow the embedded branch|

@@ -7,6 +7,7 @@ Every network protocol, port, cryptographic choice and third-party component tha
 | Port (default) | Protocol | Who connects | Protection |
 |---|---|---|---|
 | 8000/TCP (`STRATUM_LISTEN`, default 127.0.0.1) | HTTP/1.1 + WebSocket (console, SSH terminal) | Browsers, through Cloudflare Tunnel or a TLS reverse proxy | TLS at the tunnel or proxy (`STRATUM_PUBLIC_URL` https); session cookie `HttpOnly`, `Secure`, `SameSite=Strict`; CSRF header plus `Origin`/`Sec-Fetch-Site`; CSP without inline script; HSTS |
+| 8001/TCP (`STRATUM_LISTEN`, `STRATUM_CONNECTOR_PORT`) | HTTP/1.1 + WebSocket (`/stratum/connector/`, `/stratum/site/`, `/health` only) | Cloudflare Tunnel for the connector hostname. Sites themselves use https on 443 | Every other path answers 404; the channel's own keys as in tunnel mode |
 | 443/TCP → 8443 in the `hub` container (`CONNECTOR_BIND`) | TLS 1.2+ WebSocket (`/stratum/connector/v1`) | Site connectors, direct mode | Mutual TLS with the hub's private P-256 CA, ECDHE + AEAD suites only, no compression or renegotiation |
 | Same path through Cloudflare Tunnel | HTTPS WebSocket, then Stratum's own channel | Site connectors, tunnel mode | X25519 key exchange, ECDSA P-256 signatures over the transcript, HKDF-SHA256, AES-256-GCM with per-direction counters (see [cloudflare-tunnel.md](cloudflare-tunnel.md)) |
 | `/api/v1` on 8000 | HTTPS, bearer token | Read-only API clients | Tokens stored as SHA-256, read-only (GET only), one organization or site, expiry and revocation |

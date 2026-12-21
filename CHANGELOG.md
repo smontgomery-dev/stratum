@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.21.4 · 2026-12-21 · `dcbf719fef34`
+
+### Features and improvements
+
+- The dashboard and site connectors have their own ports, 8000 and 8001, so two Cloudflare hostnames can point at one server. Port 8001 answers only site connectors.
+- `./stratumctl set-tunnel APP --connector HOST` (and `--connector-host` in the installer) gives remote sites their own hostname. Sites still connect over https on 443, and sites paired under the earlier hostname keep working.
+
 ## 2026.12.21.3 · 2026-12-21 · `37213a170b04`
 
 ### Bug fixes

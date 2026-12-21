@@ -330,13 +330,15 @@ def test_ai_review_on_demand(client, switch, ai, monkeypatch):
         "/recommendations/ai/sites", json={"site": "sandbox", "enabled": True}
     ).is_success
     # Run in the request for the test.
-    monkeypatch.setattr(
-        ai_review.threading,
-        "Thread",
-        lambda target, args, daemon: type(
-            "T", (), {"start": lambda self: target(*args)}
-        )(),
-    )
+    real = ai_review.threading.Thread
+
+    def thread(target, args=(), **options):
+        # The server's own pool also starts threads, always with a name.
+        if "name" in options:
+            return real(target=target, args=args, **options)
+        return type("T", (), {"start": lambda self: target(*args)})()
+
+    monkeypatch.setattr(ai_review.threading, "Thread", thread)
     uid = client.post("/recommendations/ai/reviews", json={"site": "sandbox"}).json()[
         "id"
     ]
