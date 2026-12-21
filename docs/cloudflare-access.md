@@ -93,9 +93,9 @@ The customer's administrator does these steps in their own tenant.
 
 ```
 docker compose exec api python db.py --access-internal app.stratumnetops.com stratumnetops <AUD> <TENANT-ID>
-docker compose exec api python db.py --access-invite smontgomery smontgomery@havrontechnology.com
+docker compose exec api python db.py --access-invite jdoe jdoe@example.com
 #   open https://app.stratumnetops.com and sign in with Microsoft 365, then:
-docker compose exec api python db.py --access-approve smontgomery
+docker compose exec api python db.py --access-approve jdoe
 docker compose exec api python db.py --access-status
 ```
 
