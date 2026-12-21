@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.21.2",
+    "date": "2026-12-21",
+    "id": "58ca417d4270",
+    "features": [],
+    "fixes": [
+      "The high availability cluster from release 2026.12.20.17 is removed: the join codes, the installer choice, the separate connector port and the cluster upgrade turns are gone. Stratum runs as one app on one database again."
+    ]
+  },
+  {
     "version": "2026.12.21.1",
     "date": "2026-12-21",
     "id": "906ef2ac7c53",

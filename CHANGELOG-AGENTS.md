@@ -9,6 +9,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 - Branch `claude/project-thread-1x687q` · base `2d8c136` · tip is the commit adding this entry. Local only, not pushed.
 - Reverts `5d9eedc` and `2d8c136` completely, at sam's request: the target is one Stratum app, one PostgreSQL database and two Cloudflare connectors. External PostgreSQL (`7bc9e76`) and alert email (`aaed7f9`) are unchanged.
+- Fix — The high availability cluster from release 2026.12.20.17 is removed: the join codes, the installer choice, the separate connector port and the cluster upgrade turns are gone. Stratum runs as one app on one database again.
 - The separate connector port (8001) went too: only `cluster_node.py` ran that listener. Both Cloudflare hostnames use the app on 8000, as in [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md).
 - API and data: `POST /system/cluster/code` and `/system/cluster/remove`, and events 1906–1911, are gone.
 - Migrations — 079 removed. It never reached a server.

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.21.2 · 2026-12-21 · `58ca417d4270`
+
+### Bug fixes
+
+- The high availability cluster from release 2026.12.20.17 is removed: the join codes, the installer choice, the separate connector port and the cluster upgrade turns are gone. Stratum runs as one app on one database again.
+
 ## 2026.12.21.1 · 2026-12-21 · `906ef2ac7c53`
 
 ### Features and improvements
