@@ -11,8 +11,10 @@
 #
 #   --lab               Small single-host PostgreSQL lab, no public endpoints
 #   --sqlite            SQLite in the state volume instead of bundled PostgreSQL
-#   --external-db       Use your own PostgreSQL. Prompts for its URL, or reads
-#                       STRATUM_DATABASE_URL from the environment
+#   --local-db          Keep the data on this server (bundled PostgreSQL)
+#   --external-db       Keep it on your own PostgreSQL server. Asks for the
+#                       connection, or reads STRATUM_DATABASE_URL, tests it and
+#                       creates the tables. Without either option it asks which
 #   --networks CIDRS    Management networks Stratum may poll, comma-separated
 #   --updater           Also start the in-app updater (controls Docker on this host)
 #   --hub ADDRESS       Let remote sites connect on TCP 443 at this DNS name or IP
@@ -44,6 +46,7 @@ HA_BUNDLE=
 HA_INIT=
 BRANCH_SET=
 DATABASE=postgres
+DATABASE_SET=
 NETWORKS=
 NETWORKS_SET=
 UPDATER=
@@ -63,13 +66,6 @@ ask() { # ask VAR "Question" -- reads from the terminal even when piped
     printf '%s ' "$2" >/dev/tty
     IFS= read -r "$1" </dev/tty || true
 }
-ask_secret() {
-    printf '%s ' "$2" >/dev/tty
-    stty -echo </dev/tty 2>/dev/null || true
-    IFS= read -r "$1" </dev/tty || true
-    stty echo </dev/tty 2>/dev/null || true
-    printf '\n' >/dev/tty
-}
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -78,8 +74,9 @@ while [ $# -gt 0 ]; do
             HA_BUNDLE=$(cd "$2" && pwd); HA=1; shift ;;
         --ha-init) HA=1; HA_INIT=1; shift; break ;;
         --lab) LAB=1 ;;
-        --sqlite) DATABASE=sqlite ;;
-        --external-db) DATABASE=external ;;
+        --sqlite) DATABASE=sqlite; DATABASE_SET=1 ;;
+        --local-db) DATABASE=postgres; DATABASE_SET=1 ;;
+        --external-db) DATABASE=external; DATABASE_SET=1 ;;
         --networks) [ $# -ge 2 ] || fail "--networks needs a value"; NETWORKS=$2; NETWORKS_SET=1; shift ;;
         --updater) UPDATER=1 ;;
         --hub) [ $# -ge 2 ] || fail "--hub needs a value"; HUB=$2; HUB_SET=1; shift ;;
@@ -95,19 +92,20 @@ while [ $# -gt 0 ]; do
                    say "  --dependencies-only          Install/check host tools only"
                    say "  --ha-init --nodes A,B,C ...  Generate private bundles from Settings > HA setup"
                    say "  --ha-bundle PATH             Install this machine's assigned services"
-                   say "Options: --sqlite --external-db --networks CIDRS --updater --hub ADDRESS --no-hub --tunnel HOSTNAME --connector-host HOSTNAME --no-tunnel --dir PATH --branch NAME --no-admin"
+                   say "Options: --local-db --external-db --sqlite --networks CIDRS --updater --hub ADDRESS --no-hub --tunnel HOSTNAME --connector-host HOSTNAME --no-tunnel --dir PATH --branch NAME --no-admin"
                    say "Details: https://github.com/smontgomery-dev/stratum/blob/main/docs/install.md"; exit 0 ;;
         *) fail "Unknown option $1 (see --help)" ;;
     esac
     shift
 done
-[ -n "${STRATUM_DATABASE_URL:-}" ] && DATABASE=external
+if [ -n "${STRATUM_DATABASE_URL:-}" ]; then DATABASE=external; DATABASE_SET=1; fi
 
 if [ -n "$LAB" ]; then
     [ "$DATABASE" = postgres ] && [ -z "$HA$UPDATER$TUNNEL$HUB" ] ||
         fail "--lab uses the bundled PostgreSQL database without HA, updater, tunnel or hub"
     HUB_SET=1
     TUNNEL_SET=1
+    DATABASE_SET=1
 fi
 
 # Run from inside a checkout ("sh install.sh") and that checkout is used.
@@ -351,6 +349,7 @@ if [ -n "$LAB" ]; then
     say "Lab preset: local console, PostgreSQL, two concurrent polls and rotated logs"
 fi
 
+. ./database_prompt.sh
 if [ -f .env ]; then
     step "Keeping the existing settings in .env"
     if [ "$DATABASE" = external ] || [ "$DATABASE" = sqlite ]; then
@@ -374,14 +373,25 @@ else
         fail "Stopped before writing any settings"
     fi
     step "Writing settings and secrets to .env"
+    if [ -z "$DATABASE_SET" ] && tty_ok; then
+        say "Where should Stratum keep its data?"
+        say "  1  On this server. Nothing else to set up. You can move it to an external"
+        say "     server later, from Settings > Database, while Stratum keeps running."
+        say "  2  On an external PostgreSQL server. Stratum tests the connection and"
+        say "     creates its tables."
+        while :; do
+            ask pick "Choose 1 or 2 (Enter for 1):"
+            case $pick in ''|1) break ;; 2) DATABASE=external; break ;; esac
+        done
+    fi
     url=
+    database_ca=
     if [ "$DATABASE" = external ]; then
         url=${STRATUM_DATABASE_URL:-}
         if [ -z "$url" ]; then
             tty_ok || fail "Set STRATUM_DATABASE_URL, or run the installer in a terminal"
-            say "Enter the PostgreSQL URL, such as postgresql://stratum:PASSWORD@db.example.net:5432/stratum?sslmode=require"
-            say "Use an empty database. The host must be reachable from containers, so not localhost."
-            ask_secret url "PostgreSQL URL (hidden):"
+            ask_database
+            url=$database_url
         fi
         case $url in
             postgres://*|postgresql://*|postgresql+psycopg://*) ;;
@@ -462,6 +472,53 @@ if [ -n "$TUNNEL" ]; then
     ./stratumctl set-tunnel "$TUNNEL" ${SITES:+--connector "$SITES"} --no-start
 fi
 
+# An external database is tested before Stratum first starts on it. Later runs
+# leave it to the prerequisite check below.
+setting() { sed -n "s/^$1=//p" .env | tail -n 1 | sed "s/^'\(.*\)'\$/\1/"; }
+env_set() { # the value travels in the environment, not argv
+    pending_env=$(mktemp ./.env.tmp.XXXXXXXX)
+    NAME=$1 VALUE=$2 awk '
+        index($0, ENVIRON["NAME"] "=") == 1 { next }
+        { print }
+        END { print ENVIRON["NAME"] "=" ENVIRON["VALUE"] }' .env > "$pending_env"
+    mv -f "$pending_env" .env
+    pending_env=
+}
+one_off() { docker compose run --rm --no-deps -T api python dbfailover.py "$@"; }
+save_ca() {
+    [ -n "$database_ca" ] || return 0
+    path=$(one_off ca < "$database_ca" | tail -n 1) || return 1
+    case $path in /*.pem) ;; *) fail "Could not save the CA certificate" ;; esac
+    env_set DATABASE_URL "'$(setting DATABASE_URL)&sslrootcert=$path'"
+    database_ca=
+}
+external() { case $(setting DATABASE_URL) in *@db:5432/*) return 1 ;; postgres*) return 0 ;; esac; return 1; }
+if external && [ -z "$(docker compose ps -a -q api 2>/dev/null)" ]; then
+    step "Building Stratum (the first build takes a few minutes)"
+    docker compose build api || fail "The build failed. Fix the problem above and run the installer again"
+    step "Testing the external database"
+    save_ca
+    until one_off check </dev/null; do
+        say "Stratum cannot use this database yet."
+        tty_ok || fail "Fix the database, then run the installer again. To change the connection, edit DATABASE_URL in $DIR/.env"
+        say "  1  Test again (after fixing the server)"
+        say "  2  Enter the connection again"
+        say "  3  Keep the data on this server for now, and move it later"
+        ask pick "Choose 1, 2 or 3 (Ctrl+C to stop):"
+        case $pick in
+            2) ask_database
+               env_set DATABASE_URL "'$database_url'"
+               save_ca ;;
+            3) password=$(random_hex 24)
+               env_set POSTGRES_PASSWORD "'$password'"
+               env_set DATABASE_URL "'postgresql+psycopg://stratum:$password@db:5432/stratum'"
+               profiles=$(setting COMPOSE_PROFILES)
+               env_set COMPOSE_PROFILES "postgres${profiles:+,$profiles}"
+               break ;;
+        esac
+    done
+fi
+
 step "Checking prerequisites"
 ./stratumctl doctor || fail "Fix the failed checks above, then run the installer again. Settings in .env are kept"
 
@@ -522,5 +579,11 @@ if grep -q '^CONNECTOR_HOST=.' .env && ! grep -q '^CONNECTOR_TUNNEL=1' .env; the
     say "Remote sites: allow TCP 443 to this server, then copy the install command from Sites > Connectors."
 fi
 grep -q '^MANAGEMENT_CIDRS=.' .env || say "Set MANAGEMENT_CIDRS in $DIR/.env before adding switches, then run: docker compose up -d"
+if external; then
+    say "Data: on your external PostgreSQL server. Status: Settings > Database"
+else
+    say "Data: on this server. To move it to an external PostgreSQL server later, while Stratum"
+    say "keeps running: Settings > Database, or ./stratumctl move-database"
+fi
 say "Backups: ./stratumctl backup schedule on    Upgrades: ./stratumctl upgrade"
 say "Folder: $DIR    Help: ./stratumctl help"

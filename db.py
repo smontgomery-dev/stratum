@@ -128,6 +128,20 @@ def chosen_url() -> str | None:
         return None
 
 
+def remote(url: str) -> bool:
+    """A PostgreSQL server reached over the network, not the bundled one."""
+    from sqlalchemy.engine import make_url
+
+    parsed = make_url(url)
+    host = str(parsed.host or parsed.query.get("host") or "")
+    return (
+        parsed.get_backend_name() == "postgresql"
+        and bool(host)
+        and not host.startswith("/")
+        and host not in LOCAL_HOSTS
+    )
+
+
 def fallback_url_for(primary_url: str) -> str | None:
     """The onboard fallback for an external primary given by DATABASE_URL.
 
@@ -143,11 +157,8 @@ def fallback_url_for(primary_url: str) -> str | None:
     parsed = make_url(primary_url)
     if parsed.get_backend_name() != "postgresql":
         return None
-    host = str(parsed.host or parsed.query.get("host") or "")
     if setting != "on" and (
-        not host
-        or host.startswith("/")
-        or host in LOCAL_HOSTS
+        not remote(primary_url)
         or os.getenv("STRATUM_HA_NODE")
         or os.getenv("STRATUM_FLEET") == "1"
     ):
@@ -201,6 +212,10 @@ class Router:
             chosen = chosen_url() if stamps[0] else None
             if chosen:
                 primary_url, fallback_url = chosen, self.base_url
+                if remote(self.base_url):
+                    # Installed on one external server and moved to another: the
+                    # fallback is still the onboard copy, not the old server.
+                    fallback_url = fallback_url_for(chosen)
             else:
                 primary_url = self.base_url
                 fallback_url = fallback_url_for(self.base_url)

@@ -68,7 +68,7 @@ BATCH = 500
 SETTLE = 120  # seconds a poll may take between stamping a sample and committing it
 STATUS = db.root / "database-status.json"
 JOB = db.root / "database-job.json"
-CA_FILE = db.root / "database-ca.pem"
+CA_FILE = db.root / "database-ca.pem"  # saved as database-ca-<hash>.pem
 HOST = re.compile(r"^[A-Za-z0-9.\-:\[\]]{1,253}$")
 NAME = re.compile(r"^[A-Za-z0-9_.\-]{1,63}$")
 READ_ONLY = re.compile(
@@ -201,14 +201,18 @@ def reason(exc: BaseException) -> str:
     low = first.lower()
     if state in ("28P01", "28000") or "password authentication failed" in low:
         return "The server refused the user name or password, or pg_hba.conf has no entry for this app server."
+    if "could not translate host name" in low or "failed to resolve" in low:
+        return "The server name could not be found. Check the spelling, or use its IP address."
     if READ_ONLY.search(first):
         return "The virtual IP reached a read-only standby. Its health check must probe Patroni's /primary endpoint."
     if "does not exist" in low and "database" in low:
         return "That database does not exist on the server."
     if "timeout" in low or "timed out" in low:
-        return "The server did not answer in time. Check the virtual IP, its health check and the firewall policy."
+        return "The server did not answer in time. Check the address and the firewall and, behind a virtual IP, its health check."
     if "refused" in low:
-        return "The connection was refused. Check the virtual IP and that PostgreSQL listens on the port."
+        return "The connection was refused. Check the address and port, and that PostgreSQL listens on the network (listen_addresses)."
+    if "does not support ssl" in low:
+        return "The server has TLS turned off. Turn it on (ssl = on in postgresql.conf), then try again."
     if "certificate" in low or "ssl" in low:
         return "TLS failed: " + first[:200]
     if isinstance(exc, Problem):
@@ -812,6 +816,20 @@ class Connection(BaseModel):
     ca_pem: str | None = Field(default=None, max_length=65536)
 
 
+def save_ca(pem: str) -> Path:
+    """Keep a CA certificate in the state volume. The name follows the content,
+    so testing another server never changes the file the current one uses."""
+    if "BEGIN CERTIFICATE" not in pem:
+        raise Problem("The CA certificate must be in PEM format.")
+    pem = pem.strip() + "\n"
+    mark = hashlib.sha256(pem.encode()).hexdigest()[:12]
+    path = CA_FILE.with_name(f"{CA_FILE.stem}-{mark}.pem")
+    handle = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "w") as out:
+        out.write(pem)
+    return path
+
+
 def build_url(data: Connection) -> str:
     hosts = [h.strip().strip("[]") for h in data.host.split(",") if h.strip()]
     if not hosts or len(hosts) > 3:
@@ -832,14 +850,12 @@ def build_url(data: Connection) -> str:
         )
     query = {"sslmode": data.sslmode}
     if data.ca_pem and data.ca_pem.strip():
-        if "BEGIN CERTIFICATE" not in data.ca_pem:
-            raise Problem("The CA certificate must be in PEM format.")
-        handle = os.open(CA_FILE, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        with os.fdopen(handle, "w") as out:
-            out.write(data.ca_pem.strip() + "\n")
-        query["sslrootcert"] = str(CA_FILE)
-    elif data.sslmode in ("verify-full", "verify-ca"):
-        query["sslrootcert"] = str(CA_FILE) if CA_FILE.exists() else "system"
+        query["sslrootcert"] = str(save_ca(data.ca_pem))
+    elif data.sslmode == "verify-full":
+        query["sslrootcert"] = "system"
+    elif data.sslmode == "verify-ca":
+        # libpq accepts the system trust store only with verify-full.
+        raise Problem("Paste the CA certificate to verify the server with it.")
     if len(hosts) == 1:
         return URL.create(
             "postgresql+psycopg",
@@ -861,8 +877,42 @@ def build_url(data: Connection) -> str:
     ).render_as_string(hide_password=False)
 
 
-def inspect_target(url: str) -> dict:
-    """What is at `url`: reachable, primary, version, empty or whose Stratum."""
+def _this_installation(c) -> bool:
+    """The database at `c` carries this running installation's identity."""
+    theirs = c.execute(text("SELECT id FROM installation LIMIT 1")).scalar()
+    with db.engine.connect() as local:
+        ours = local.execute(text("SELECT id FROM installation LIMIT 1")).scalar()
+    return bool(theirs) and theirs == ours
+
+
+def _opens_with_our_key(c) -> bool:
+    """During an install there is nothing local to compare with: the database is
+    ours when our key opens what is stored in it."""
+    try:
+        with c.begin_nested():
+            sealed = c.execute(text("SELECT secret FROM devices LIMIT 1")).scalar()
+    except Exception:  # noqa: BLE001 - the first start stopped before that table
+        return True
+    if not sealed:
+        return True
+    try:
+        db.vault().decrypt(sealed.encode())
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+def _stratum_schema(c, tables) -> bool:
+    if "migrations" not in tables:
+        return False
+    names = [r[0] for r in c.execute(text("SELECT * FROM migrations"))]
+    return all(re.fullmatch(r"\d{3}\.sql", str(n)) for n in names)
+
+
+def inspect_target(url: str, installing: bool = False) -> dict:
+    """What is at `url`: reachable, primary, version, empty or whose Stratum.
+
+    With `installing`, for a first start straight on this database (main())."""
     checks: list[dict] = []
     result = {"checks": checks, "ok": False, "empty": False, "same": False}
     engine = create_engine(
@@ -924,19 +974,16 @@ def inspect_target(url: str) -> dict:
             create = c.execute(
                 text("SELECT has_schema_privilege(current_schema(), 'CREATE')")
             ).scalar()
-            if "installation" in tables:
-                theirs = c.execute(text("SELECT id FROM installation LIMIT 1")).scalar()
-                with db.engine.connect() as local:
-                    ours = local.execute(
-                        text("SELECT id FROM installation LIMIT 1")
-                    ).scalar()
-                result["same"] = bool(theirs) and theirs == ours
+            if "installation" in tables or (installing and _stratum_schema(c, tables)):
+                result["same"] = (
+                    _opens_with_our_key(c) if installing else _this_installation(c)
+                )
                 result["empty"] = False
                 checks.append(
                     {
                         "name": "Contents",
                         "ok": result["same"],
-                        "detail": "Already holds this installation's data. Stratum reconnects to it without copying."
+                        "detail": "Already holds this installation's data. Stratum uses it as it is."
                         if result["same"]
                         else "Holds another Stratum installation. Use an empty database.",
                     }
@@ -955,7 +1002,8 @@ def inspect_target(url: str) -> dict:
                     {
                         "name": "Contents",
                         "ok": bool(create),
-                        "detail": "Empty. Stratum creates every table and copies your data."
+                        "detail": "Empty. Stratum creates every table"
+                        + ("." if installing else " and copies your data.")
                         if create
                         else "Empty, but this user cannot create tables. Make it the database owner.",
                     }
@@ -973,9 +1021,9 @@ def inspect_target(url: str) -> dict:
                 checks.append(
                     {
                         "name": "Replication",
-                        "ok": False,
+                        "ok": True,
                         "warning": True,
-                        "detail": "No standby is streaming from this server. A failover would have nowhere to go.",
+                        "detail": "No standby. That is fine for a single server; there is nothing to fail over to.",
                     }
                 )
             else:
@@ -1035,6 +1083,7 @@ def prepare():
         return
     r = router()
     source = r.primary if r else db.engine
+    old_url = r.primary_url if r else ""
     target = create_engine(url, connect_args=db.tcp_args(url), hide_parameters=True)
     switched = False
     created = False
@@ -1044,9 +1093,7 @@ def prepare():
     try:
         _step("Check the database", "running")
         found = inspect_target(url)
-        if not found["ok"] and not any(
-            c["name"] == "Replication" and not c["ok"] for c in found["checks"]
-        ):
+        if not found["ok"]:
             bad = next(
                 c for c in found["checks"] if not c["ok"] and not c.get("warning")
             )
@@ -1128,21 +1175,28 @@ def prepare():
         time.sleep(SWITCH_GRACE)
         _step("Switch", "passed", f"Stratum now uses {where(url)}")
         r = router()
+        # Moving from one external server to another leaves the onboard copy as
+        # the fallback; the old external server is only read, never emptied.
+        onboard = r is not None and r.fallback_url == old_url
         if r is not None and not found["same"]:
             _step("Send the latest history", "running")
             late = send_history(
-                r.fallback, r.primary, "staging-" + job.get("id", ""), after=cuts
+                source, r.primary, "staging-" + job.get("id", ""), after=cuts
             )
-            # The onboard database now only holds what an outage leaves there.
-            with r.fallback.begin() as c:
-                for h in HISTORY:
-                    if h.table in schema(r.fallback).tables:
-                        c.execute(text(f"DELETE FROM {h.table}"))
+            if onboard:
+                # It now only holds what an outage leaves there.
+                with r.fallback.begin() as c:
+                    for h in HISTORY:
+                        if h.table in schema(r.fallback).tables:
+                            c.execute(text(f"DELETE FROM {h.table}"))
             _step("Send the latest history", "passed", f"{sum(late.values()):,} rows")
-        _write(
-            db.MIRRORED,
-            {"at": now(), "tables": 0, "rows": 0, "seconds": 0, "source": "move"},
-        )
+        if onboard and not found["same"]:
+            _write(
+                db.MIRRORED,
+                {"at": now(), "tables": 0, "rows": 0, "seconds": 0, "source": "move"},
+            )
+        elif db.MIRRORED.exists():
+            _write(db.MIRRORED, {**_read(db.MIRRORED), "at": 0})
         _job(state="succeeded", finished=now())
         events.emit("database.connected", target=where(url), actor=actor)
     except Exception as exc:  # noqa: BLE001 - reported to the administrator
@@ -1221,10 +1275,28 @@ def test(user, data: Connection) -> dict:
     return found
 
 
+def queue_move(user, url: str):
+    """Ask the worker to prepare `url` and switch to it (prepare())."""
+    from tenancy import audit
+
+    _write(
+        JOB,
+        {
+            "id": str(uuid.uuid4()),
+            "state": "queued",
+            "url": db.vault().encrypt(url.encode()).decode(),
+            "target": where(url),
+            "actor": user["name"],
+            "queued": now(),
+            "steps": [],
+        },
+    )
+    with db.engine.begin() as c:
+        audit(c, user, "Database", f"move to {where(url)}")
+
+
 def connect(user, data: Connection) -> dict:
     from fastapi import HTTPException
-
-    from tenancy import audit
 
     _require(user)
     if _read(JOB).get("state") in ("queued", "running"):
@@ -1244,20 +1316,7 @@ def connect(user, data: Connection) -> dict:
         raise HTTPException(
             409, "This installation cannot switch databases from the console."
         )
-    _write(
-        JOB,
-        {
-            "id": str(uuid.uuid4()),
-            "state": "queued",
-            "url": db.vault().encrypt(url.encode()).decode(),
-            "target": where(url),
-            "actor": user["name"],
-            "queued": now(),
-            "steps": [],
-        },
-    )
-    with db.engine.begin() as c:
-        audit(c, user, "Database", f"move to {where(url)}")
+    queue_move(user, url)
     return public()
 
 
@@ -1277,3 +1336,116 @@ def mirror_now(user) -> dict:
     with db.engine.begin() as c:
         audit(c, user, "Database", "refresh the onboard fallback")
     return public()
+
+
+# ---------------------------------------------------------- install.sh, stratumctl
+
+
+def show(checks):
+    for c in checks:
+        mark = "ok  " if c["ok"] and not c.get("warning") else "note"
+        mark = mark if c["ok"] or c.get("warning") else "FAIL"
+        print(f"  {mark}  {c['name']}: {c['detail']}", flush=True)
+
+
+def _create_database(url: str):
+    """Create the database when it is missing and this user may. Best effort:
+    the test that follows says what is wrong otherwise."""
+    wanted = make_url(url)
+    for place, sql in (
+        (wanted, None),
+        (wanted.set(database="postgres"), "CREATE"),
+    ):
+        engine = create_engine(
+            place,
+            poolclass=NullPool,
+            isolation_level="AUTOCOMMIT",
+            connect_args=db.tcp_args(url) | {"connect_timeout": 5},
+        )
+        try:
+            with engine.connect() as c:
+                if sql is None:
+                    return
+                name = engine.dialect.identifier_preparer.quote(wanted.database)
+                c.execute(
+                    text(f"CREATE DATABASE {name} ENCODING 'UTF8' TEMPLATE template0")
+                )
+                print(f"  ok    Database {wanted.database} created")
+        except Exception as exc:  # noqa: BLE001
+            if sql is None and "does not exist" not in str(exc):
+                return
+        finally:
+            engine.dispose()
+
+
+def follow(limit=6 * 3600) -> int:
+    """Print the move's steps as the worker finishes them."""
+    shown = set()
+    started = time.monotonic()
+    while time.monotonic() - started < limit:
+        job = _read(JOB)
+        for item in job.get("steps") or []:
+            if item["state"] != "running" and item["name"] not in shown:
+                shown.add(item["name"])
+                show([{**item, "ok": item["state"] == "passed"}])
+        if job.get("state") == "succeeded":
+            return 0
+        if job.get("state") == "failed":
+            print(f"The move stopped: {job.get('error', '')}")
+            return 1
+        if job.get("state") == "queued" and time.monotonic() - started > 90:
+            job.pop("url", None)
+            _write(
+                JOB, {**job, "state": "failed", "error": "The worker is not running"}
+            )
+            print("The worker did not start the move. See: docker compose logs worker")
+            return 1
+        time.sleep(1)
+    print("Still copying. Follow it in Settings > Database.")
+    return 1
+
+
+def main(argv) -> int:
+    """`python dbfailover.py ca|check|move`, run inside the app's container.
+
+    ca     save the CA certificate on standard input and print its path
+    check  test DATABASE_URL before the first start
+    move   prepare TARGET_DATABASE_URL and switch to it while Stratum runs
+    URLs come from the environment, so no password is on a command line.
+    """
+    import sys
+
+    command = argv[0] if argv else ""
+    try:
+        if command == "ca":
+            print(save_ca(sys.stdin.read()))
+            return 0
+        if command == "check":
+            url = db.chosen_url() or db.database_url
+            _create_database(url)
+            found = inspect_target(url, installing=True)
+            show(found["checks"])
+            return 0 if found["ok"] else 1
+        if command == "move":
+            url = os.environ["TARGET_DATABASE_URL"]
+            if _read(JOB).get("state") in ("queued", "running"):
+                raise Problem("A move is already under way.")
+            if paused():
+                raise Problem("Wait until Stratum is back on its main database.")
+            _create_database(url)
+            found = inspect_target(url)
+            show(found["checks"])
+            if not found["ok"]:
+                return 1
+            queue_move({"name": "stratumctl", "tenant": "default"}, url)
+            print("Preparing the database. Stratum keeps running meanwhile.")
+            return follow()
+    except Exception as exc:  # noqa: BLE001 - one safe line, never the URL
+        print(f"  FAIL  {reason(exc)}")
+        return 1
+    print(main.__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(os.sys.argv[1:]))

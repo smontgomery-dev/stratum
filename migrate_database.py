@@ -1,6 +1,8 @@
 """Copy a Stratum database into a new, empty PostgreSQL database.
 
-Used by `stratumctl move-database`, which stops the API, workers and hub first.
+An offline copy, for use with the API, workers and hub stopped. The normal way
+to move is Settings > Database or `stratumctl move-database` (dbfailover.py),
+which copies while Stratum runs.
 The source is DATABASE_URL (SQLite or PostgreSQL). The target is
 TARGET_DATABASE_URL. Both come from the environment so passwords stay out of
 argv. STRATUM_KEY must hold the installation key, which keeps encrypting the

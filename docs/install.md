@@ -74,10 +74,11 @@ For a server with remote connectors you can provide the management subnet and hu
 
 |Option|What it does|
 |---|---|
-|*(none)*|Bundled PostgreSQL 17 in its own volume. Recommended|
+|*(none)*|Asks where to keep the data: this server, or an external PostgreSQL server|
+|`--local-db`|This server, without asking: bundled PostgreSQL 17 in its own volume|
 |`--lab`|4 GB test host with local-only access, bundled PostgreSQL, two polling slots and bounded container logs|
 |`--sqlite`|SQLite in the state volume. Smallest install|
-|`--external-db`|Your own PostgreSQL. Prompts for the URL without showing it. Or set `STRATUM_DATABASE_URL` first|
+|`--external-db`|Your own PostgreSQL server, without asking. Asks for the connection, or reads `STRATUM_DATABASE_URL`|
 |`--networks CIDRS`|Management networks Stratum may poll, comma-separated. Prompted for if left out. Leave empty to set later|
 |`--updater`|Also start the [in-app updater](updates.md). It controls Docker on this host|
 |`--hub ADDRESS`|Turn on the connector hub for [remote sites](connectors.md#one-line-site-install) at this DNS name or IP. Prompted for if left out|
@@ -91,6 +92,20 @@ For a server with remote connectors you can provide the management subnet and hu
 |`--dependencies-only`|Prepare host tools including HA utilities without installing Stratum or its database|
 |`--ha-init …`|Create private bundles once using the command from Settings → HA setup|
 |`--ha-bundle PATH`|Install just the services assigned to this host by its private bundle|
+
+### Where the data lives
+
+The first install asks one question about the database:
+
+1. **On this server** (press Enter). Nothing else to set up. You can move to an external server later without stopping Stratum.
+2. **On an external PostgreSQL server.** Enter the server, port, database, user, password and, to verify the server's certificate, a CA file. The installer builds Stratum, tests the connection (reachable, encrypted, writable, PostgreSQL 13 to 17, empty) and then creates every table. If the test fails you can test again, correct the connection, or keep the data on this server for now.
+
+The external server needs TLS turned on and a database for Stratum:
+
+    CREATE ROLE stratum LOGIN PASSWORD 'choose-one';
+    CREATE DATABASE stratum OWNER stratum;
+
+`pg_hba.conf` must allow that user from the Stratum server. If the user may create databases, the installer creates a missing one. For a Patroni cluster, run `install-database.sh` instead ([database.md](database.md)).
 
 Run `sudo sh install.sh` inside a trusted Linux checkout to use that source directly. Rerun the same installer in place to resume after a failed dependency download. Keep the original `.env` backed up securely. Use the [upgrade procedure](../README.md#upgrade-back-up-and-restore) when changing versions.
 
@@ -125,36 +140,20 @@ Run these from the install folder.
     ./stratumctl status                  # services, migrations, database and key check
     ./stratumctl set-profile updater on  # turn the in-app updater on or off
     ./stratumctl set-hub ADDRESS         # let remote sites connect on TCP 443
-    ./stratumctl move-database           # move to an external PostgreSQL
+    ./stratumctl move-database           # move to an external PostgreSQL while running
 
 To change other settings, edit `.env` and run `docker compose up -d`.
 
 ## Move to an external database later
 
-For a Patroni cluster behind a FortiGate virtual server, with an onboard copy that keeps Stratum running when the cluster is down, follow [database.md](database.md): it prepares the cluster with one command and moves Stratum from **Settings › Database** without stopping monitoring. The steps below do the move from the command line instead.
+Stratum keeps running during the move. Create the database and user as in [Where the data lives](#where-the-data-lives), then either:
 
-Use this when the installation outgrows SQLite or the bundled PostgreSQL, or to use a managed service.
+- open **Settings › Database**, enter the connection, select **Test**, then **Prepare and switch**; or
+- run `./stratumctl move-database` in the install folder. It asks the same questions as the installer. For scripts, set `STRATUM_TARGET_DATABASE_URL`.
 
-1. Create an empty PostgreSQL database (version 17 or earlier while you use the in-app updater, since its `pg_dump` is version 17) and a user that owns it. The server must be reachable from this host's containers, so not `localhost`. On Docker Desktop use `host.docker.internal` for a server on the same computer.
-2. Run `./stratumctl move-database` and paste the URL when asked, for example `postgresql://stratum:PASSWORD@db.example.net:5432/stratum?sslmode=require`. Percent-encode special characters in the password.
+Both create the tables, copy everything while monitoring continues, pause changes for a few seconds to copy the last ones and compare row counts, then switch. If a step fails before the switch, Stratum stays on the database it had and the new one is emptied again.
 
-The command:
-
-1. reads the installation key (from `.env`, or the state volume for older SQLite installs);
-2. stops the API, worker, hub and updater, leaving the current database running;
-3. creates the schema on the new database with the normal migrations, copies every table in batches, compares row counts and checks that the key still decrypts stored credentials;
-4. only then saves the old `.env` as `.env.before-move`, points `DATABASE_URL` at the new database, stops the bundled PostgreSQL, restarts and runs `./stratumctl status`.
-
-If any copy step fails, nothing is switched. Stratum restarts on the current database and the new database is emptied again. The old data is never changed. It stays in the `stratum_pgdata` volume or the SQLite file until you remove it.
-
-To go back: `cp .env.before-move .env && docker compose up -d`. Samples collected after the move stay only in the new database.
-
-When everything works, remove the old bundled database:
-
-    docker compose --profile postgres rm -s -f db
-    docker volume rm stratum_pgdata
-
-Moving needs the source to be at the same migration level as the code. If it reports different migrations, start the current version once and retry. The target must be empty. A target with any tables is refused.
+The database on this server stays as the fallback for when the external one is unreachable, so do not remove its volume. [database.md](database.md) explains the fallback, high availability and the settings. The connection is stored encrypted in the state volume, not in `.env`; back up both.
 
 ## Validation scope
 

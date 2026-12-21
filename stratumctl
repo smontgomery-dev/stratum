@@ -53,7 +53,8 @@ Usage: ./stratumctl COMMAND
   ha-start               Start this host with its assigned bundle
   admin [NAME]           Create or reset a platform administrator (default admin)
   status                 Show services and run the post-update health check
-  move-database          Copy all data to an external PostgreSQL database and switch to it
+  move-database          Move all data to an external PostgreSQL server while Stratum keeps
+                         running. Asks for the connection and tests it first
   set-profile NAME on|off
                          Turn an optional service on or off: updater, connectors, backup
   set-listen all|local|ADDRESS
@@ -645,60 +646,32 @@ set_sso() {
 
 move_database() {
     [ -f .env ] || fail "Run this in a Stratum folder with a .env file"
-    target=${STRATUM_TARGET_DATABASE_URL:-}
-    if [ -z "$target" ]; then
-        say "Create an empty PostgreSQL database and a user that owns it, reachable from"
-        say "this host's containers. Enter its URL, such as"
-        say "postgresql://stratum:PASSWORD@db.example.net:5432/stratum?sslmode=require"
-        printf 'PostgreSQL URL (hidden): ' >/dev/tty
-        stty -echo </dev/tty 2>/dev/null || true
-        IFS= read -r target </dev/tty || true
-        stty echo </dev/tty 2>/dev/null || true
-        printf '\n' >/dev/tty
+    . ./database_prompt.sh
+    if is_ha_node || is_fleet; then fail "Move this deployment from Settings > Database"; fi
+    docker compose exec -T api true >/dev/null 2>&1 || fail "Stratum is not running. Start it with: docker compose up -d"
+    database_ca=
+    database_url=${STRATUM_TARGET_DATABASE_URL:-}
+    if [ -z "$database_url" ]; then
+        tty_ok || fail "Set STRATUM_TARGET_DATABASE_URL, or run this in a terminal"
+        ask_database
     fi
-    case $target in
+    case $database_url in
         postgres://*|postgresql://*|postgresql+psycopg://*) ;;
         *) fail "The URL must start with postgresql://" ;;
     esac
-    case $target in *"'"*|*'
-'*) fail "Percent-encode quotes in the URL" ;; esac
-    target=$(printf '%s' "$target" | sed 's#^postgres://#postgresql://#; s#^postgresql://#postgresql+psycopg://#')
-
-    step "Reading the installation key"
-    key=$(env_get STRATUM_KEY)
-    if [ -z "$key" ]; then
-        # Older SQLite installs keep the key in the state volume.
-        key=$(docker compose run --rm --no-deps -T api cat /state/key 2>/dev/null) ||
-            fail "No STRATUM_KEY in .env and no key in the state volume"
+    database_url=$(printf '%s' "$database_url" | sed 's#^postgres://#postgresql://#; s#^postgresql://#postgresql+psycopg://#')
+    if [ -n "$database_ca" ]; then
+        path=$(docker compose exec -T api python dbfailover.py ca < "$database_ca" | tail -n 1)
+        case $path in /*.pem) ;; *) fail "Could not save the CA certificate" ;; esac
+        database_url="$database_url&sslrootcert=$path"
     fi
-
-    step "Stopping Stratum (the database stays up)"
-    running=$(docker compose ps --services --status running | grep -vx db || true)
-    # shellcheck disable=SC2086 # One service name per word.
-    [ -z "$running" ] || docker compose stop $running
-
-    step "Copying and verifying"
-    if ! TARGET_DATABASE_URL=$target STRATUM_KEY=$key docker compose run --rm --no-deps -T \
-        -e TARGET_DATABASE_URL -e STRATUM_KEY api python migrate_database.py; then
-        step "Nothing was switched. Restarting on the current database"
-        # shellcheck disable=SC2086
-        [ -z "$running" ] || docker compose up -d $running
-        exit 1
-    fi
-
-    step "Switching to the new database"
-    old=$(umask); umask 077; cp .env .env.before-move; umask "$old"
-    profiles=$(env_get COMPOSE_PROFILES)
-    case ",$profiles," in *,postgres,*) docker compose stop db ;; esac
-    env_set DATABASE_URL "'$target'"
-    env_set STRATUM_KEY "'$key'"
-    env_set COMPOSE_PROFILES "$(printf '%s' "$profiles" | tr ',' '\n' | grep -vx postgres | grep -v '^$' | paste -sd, - || true)"
-    docker compose up -d --wait --wait-timeout 300 ||
-        fail "Stratum did not become healthy. To go back: cp .env.before-move .env && docker compose up -d"
-    status
+    step "Testing the new database, then moving to it"
+    TARGET_DATABASE_URL=$database_url docker compose exec -T -e TARGET_DATABASE_URL api \
+        python dbfailover.py move </dev/null ||
+        fail "The move did not finish. The reason is above, and Settings > Database shows which database is in use"
     say ""
-    say "Done. The previous settings are in .env.before-move. Old data is untouched:"
-    say "the bundled PostgreSQL volume or the SQLite file stays in place until you remove it."
+    say "Done. Stratum now keeps its data there. Status: Settings > Database."
+    say "The database on this server stays as a fallback for when the new one is unreachable."
 }
 
 # Shell environment first, then .env: fleet installs may pass settings inline.

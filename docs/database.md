@@ -91,7 +91,9 @@ In **Settings › Database**, enter the virtual server address, database, user, 
 
 If any step fails before the switch, nothing changes: Stratum stays on the database it had, and tables created on an empty target are dropped again. The progress of each step shows on the page. The connection settings are stored encrypted with the installation key (`state/database.json`); the password is never shown again or logged.
 
-The installer's `--external-db` option and `./stratumctl move-database` remain for a move done from the command line, with Stratum stopped.
+`./stratumctl move-database` does the same from the command line. A first install can also start straight on the external server: the installer asks ([install.md](install.md#where-the-data-lives)).
+
+A single PostgreSQL server without Patroni or a FortiGate works the same way: enter its own address and skip steps 1 and 2.
 
 ## When the database cluster is down
 

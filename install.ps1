@@ -5,7 +5,9 @@
 #
 # Options come from environment variables set first in the same window:
 #   $env:STRATUM_DB = 'sqlite'     SQLite instead of bundled PostgreSQL
-#   $env:STRATUM_DB = 'external'   Your own PostgreSQL. Prompts for the URL
+#   $env:STRATUM_DB = 'postgres'   Keep the data on this computer (bundled PostgreSQL)
+#   $env:STRATUM_DB = 'external'   Your own PostgreSQL server. Asks for the connection
+#                                  and tests it. Without STRATUM_DB it asks which
 #   $env:STRATUM_NETWORKS = '10.20.0.0/16'
 #   $env:STRATUM_DIR = 'D:\stratum'   Default: $HOME\stratum
 #   $env:STRATUM_BRANCH = 'main'
@@ -38,6 +40,7 @@
     $branch = if ($env:STRATUM_BRANCH) { $env:STRATUM_BRANCH } else { 'main' }
     $dir = if ($env:STRATUM_DIR) { $env:STRATUM_DIR } else { Join-Path $HOME 'stratum' }
     $database = if ($env:STRATUM_DB) { $env:STRATUM_DB } else { 'postgres' }
+    $databaseSet = [bool]$env:STRATUM_DB
     if ($database -notin 'postgres', 'sqlite', 'external') { Fail "STRATUM_DB must be postgres, sqlite or external" }
 
     $hub = $env:STRATUM_HUB
@@ -55,6 +58,24 @@
         $path = Join-Path $dir '.env'
         $lines = @([IO.File]::ReadAllText($path).TrimEnd("`n").Split("`n") | Where-Object { -not $_.StartsWith("$name=") }) + "$name=$value"
         [IO.File]::WriteAllText($path, ($lines -join "`n") + "`n", (New-Object Text.UTF8Encoding $false))
+    }
+
+    # Asks for an external PostgreSQL server and returns its URL.
+    function Read-Database {
+        Write-Host 'Use an empty database and a user that owns it. To create them on the server:'
+        Write-Host "  CREATE ROLE stratum LOGIN PASSWORD 'choose-one';"
+        Write-Host '  CREATE DATABASE stratum OWNER stratum;'
+        Write-Host 'For a server on this computer, enter host.docker.internal.'
+        do { $server = Read-Host 'Server name or IP address' } until ($server -match '^[A-Za-z0-9.-]+$' -and $server -notmatch '^(localhost|127\.)')
+        do { $port = Read-Host 'Port (Enter for 5432)'; if (-not $port) { $port = '5432' } } until ($port -match '^[0-9]{1,5}$')
+        do { $name = Read-Host 'Database (Enter for stratum)'; if (-not $name) { $name = 'stratum' } } until ($name -match '^[A-Za-z0-9_.-]+$')
+        do { $user = Read-Host 'User (Enter for stratum)'; if (-not $user) { $user = 'stratum' } } until ($user -match '^[A-Za-z0-9_.-]+$')
+        $secure = Read-Host 'Password (hidden)' -AsSecureString
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+        # Every byte as %XX, so any password is safe in a URL and in .env.
+        $coded = -join ([Text.Encoding]::UTF8.GetBytes($plain) | ForEach-Object { '%' + $_.ToString('x2') })
+        Write-Host 'The connection is encrypted. To also verify a certificate, use Settings > Database later.'
+        "postgresql+psycopg://${user}:$coded@${server}:$port/$name`?sslmode=require"
     }
 
     function Refresh-Path {
@@ -123,15 +144,16 @@
         } else {
             Step 'Writing settings and secrets to .env'
             $url = ''
-            if ($database -eq 'external') {
-                Write-Host 'Enter the PostgreSQL URL, such as postgresql://stratum:PASSWORD@db.example.net:5432/stratum?sslmode=require'
-                Write-Host 'Use an empty database. The host must be reachable from containers, so not localhost.'
-                $secure = Read-Host 'PostgreSQL URL (hidden)' -AsSecureString
-                $url = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-                if ($url -notmatch '^postgres(ql)?(\+psycopg)?://') { Fail 'The URL must start with postgresql://' }
-                if ($url -match "['\r\n]") { Fail 'Percent-encode quotes in the URL' }
-                $url = $url -replace '^postgres(ql)?://', 'postgresql+psycopg://'
+            if (-not $databaseSet) {
+                Write-Host 'Where should Stratum keep its data?'
+                Write-Host '  1  On this computer. Nothing else to set up. You can move it to an external'
+                Write-Host '     server later, from Settings > Database, while Stratum keeps running.'
+                Write-Host '  2  On an external PostgreSQL server. Stratum tests the connection and'
+                Write-Host '     creates its tables.'
+                do { $pick = Read-Host 'Choose 1 or 2 (Enter for 1)' } until ($pick -in '', '1', '2')
+                if ($pick -eq '2') { $database = 'external' }
             }
+            if ($database -eq 'external') { $url = Read-Database }
             $networks = $env:STRATUM_NETWORKS
             if ($null -eq $networks) { $networks = Read-Host 'Management networks Stratum may poll, such as 10.20.0.0/16 (Enter to set later)' }
             $networks = $networks -replace '\s', ''
@@ -193,6 +215,33 @@
             $current = (Select-String -Path .env -Pattern '^COMPOSE_PROFILES=(.*)$' | Select-Object -Last 1).Matches[0].Groups[1].Value.Trim("'")
             $names = @($current.Split(',') | Where-Object { $_ -and $_ -ne 'tunnel' }) + 'tunnel'
             Set-Setting 'COMPOSE_PROFILES' ($names -join ',')
+        }
+
+        # An external database is tested before Stratum first starts on it.
+        $line = Select-String -Path .env -Pattern "^DATABASE_URL='?postgres" | Select-Object -Last 1
+        if ($line -and $line.Line -notmatch '@db:5432/' -and -not (docker compose ps -a -q api)) {
+            Step 'Building Stratum (the first build takes a few minutes)'
+            docker compose build api
+            if ($LASTEXITCODE -ne 0) { Fail 'The build failed. Fix the problem above and run this again' }
+            Step 'Testing the external database'
+            while ($true) {
+                docker compose run --rm --no-deps -T api python dbfailover.py check
+                if ($LASTEXITCODE -eq 0) { break }
+                Write-Host 'Stratum cannot use this database yet.'
+                Write-Host '  1  Test again (after fixing the server)'
+                Write-Host '  2  Enter the connection again'
+                Write-Host '  3  Keep the data on this computer for now, and move it later'
+                $pick = Read-Host 'Choose 1, 2 or 3 (Ctrl+C to stop)'
+                if ($pick -eq '2') { Set-Setting 'DATABASE_URL' "'$(Read-Database)'" }
+                if ($pick -eq '3') {
+                    $password = Hex 24
+                    Set-Setting 'POSTGRES_PASSWORD' "'$password'"
+                    Set-Setting 'DATABASE_URL' "'postgresql+psycopg://stratum:$password@db:5432/stratum'"
+                    $current = (Select-String -Path .env -Pattern '^COMPOSE_PROFILES=(.*)$' | Select-Object -Last 1).Matches[0].Groups[1].Value
+                    Set-Setting 'COMPOSE_PROFILES' ((@('postgres') + @($current.Split(',') | Where-Object { $_ })) -join ',')
+                    break
+                }
+            }
         }
 
         Step 'Building and starting Stratum (the first build takes a few minutes)'

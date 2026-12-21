@@ -5,6 +5,25 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Entry heading `## YYYY-MM-DD · <Claude|Codex> · <title>`, newest on top. Fields: branch with base and tip, `API and data`, `Migrations`, `Checks`, `- Next —`, `- Watch —`, plus public `- Feature —` / `- Fix —` lines for release notes.
 - Migration numbers in use: 001–060, 063 and up to 077 (071–073 `claude/cloudflare-access-sso` multi-tenant administration and Cloudflare Access, 074–075 automation engine, 076 client nicknames, 077 UPS monitoring, 078 external database and onboard fallback, 079 free again (scale-out cluster, rolled back before any deploy), 080 alert email over OAuth, 070 `claude/project-thread-1x687q` console access expiry, 063 `claude/meraki-dashboard` Meraki platforms, 057 `codex/local-ai` lan_ai and ai_reports.task/lan_revision, 056 `claude/suspicious-clients` ai_reports.kind and suspicious_expected, 054–055 connector overhaul, 053 `claude/read-api` API tokens and webhooks, 030 `claude/issues-dashboard`, 031 and 033 `claude/syslog-logging`, 032 `claude/vxlan-evpn-wizards`, 034 `claude/switch-offboarding`, 035 `claude/meraki-orgs-sites`, 036 `claude/network-recommendations`, 037 `codex/features-next` release acknowledgement, 038 `codex/features-next` configured SSIDs, 039 `claude/unifi-api` UniFi actions, 040 `claude/sso-duo-entra` single sign-on, 041 `codex/release-candidate` fleet queue indexes, 042 `codex/release-candidate` HA coordination, 043 `claude/deployment-hardening` cluster health, 044 `claude/deployment-hardening` sample status and dashboard indexes, 045 `claude/console-in-app` console access, 046 `claude/console-over-connector` console relays, 047 `claude/save-startup-config` config saves, 048 `claude/routing-iosxe-26` device SSH key, 049 `claude/save-startup-connector` write settings, 050 `claude/scheduled-reboot` scheduled restarts and software updates, 052 `claude/cve-exposure` threat intel; 051 unused, 053 `claude/read-api` API tokens and status webhooks; 054–055 reserved for the connector overhaul, 056 and up for suspicious clients). Check with the coordinator before claiming. Check every branch before claiming the next one.
 
+## 2026-12-21 · Claude · Installer asks where the data lives
+
+- Branch `claude/project-thread-1x687q` · base `50c90eb` · tip is the commit adding this entry. Local only, not pushed.
+- Feature — The first install asks where to keep the data: on this server (Enter), or on an external PostgreSQL server. For an external one it asks for the connection, tests it before Stratum starts and creates the tables. If the test fails you can test again, correct it, or keep the data on this server for now.
+- Feature — Moving to an external PostgreSQL server later no longer stops Stratum from the command line: `./stratumctl move-database` asks the same questions and runs the same live move as Settings › Database.
+- Fix — Moving from one external database to another could leave out the history collected during the copy, and used the old server as the fallback. The history is now sent and the onboard copy stays the fallback.
+- Fix — Testing a database with another CA certificate no longer replaces the certificate the current database uses.
+- How:
+  - `database_prompt.sh` (sourced by install.sh and stratumctl): questions, password percent-encoded in shell, URL only in the environment. install.sh `--local-db`; install.ps1 asks the same (no CA file question).
+  - `dbfailover.py` CLI `ca|check|move`: `check` tests DATABASE_URL before the first start (accepts a Stratum database whose device secrets this key opens), `move` queues the worker's `prepare()` and follows it. A missing database is created when the user may. `prepare()` sends late history from the source; `db.Router` keeps the onboard fallback when DATABASE_URL is itself remote. A server without a standby is a note, not a failure.
+  - `migrate_database.py` (offline copy) is no longer called by stratumctl.
+- API and data: none. Migrations: none.
+- Checks:
+  - test_database_failover with `STRATUM_DB_LAB=1` on real PostgreSQL 16: 12 passed, including a second move between external databases under load and the install check.
+  - test_deploy: new installer tests (local on Enter, external with a CA file, retry, fall back to local, move-database) pass, as do the other installer tests. 12 failures on this Windows checkout, all also failing on `50c90eb` (file modes, git or docker missing from the test PATH).
+  - ruff, node --check, `sh -n`; install.ps1 parsed and its question function run. Not run: a real Docker install on Linux or Windows, browser check of Settings › Database.
+- Next — Run a fresh install on a spare Linux host with an external PostgreSQL server.
+- Watch — After a move from the console or stratumctl, `.env` still names the onboard database and `doctor` reports that one; the external connection is in the state volume.
+
 ## 2026-12-20 · Claude · Dashboard and site connectors on separate ports
 
 - Branch `claude/project-thread-1x687q` · base `32082a3` · tip is the commit adding this entry. Local only, not pushed.

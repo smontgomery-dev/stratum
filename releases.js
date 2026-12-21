@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.21.5",
+    "date": "2026-12-21",
+    "id": "dc350a3990cb",
+    "features": [
+      "The first install asks where to keep the data: on this server (Enter), or on an external PostgreSQL server. For an external one it asks for the connection, tests it before Stratum starts and creates the tables. If the test fails you can test again, correct it, or keep the data on this server for now.",
+      "Moving to an external PostgreSQL server later no longer stops Stratum from the command line: `./stratumctl move-database` asks the same questions and runs the same live move as Settings › Database."
+    ],
+    "fixes": [
+      "Moving from one external database to another could leave out the history collected during the copy, and used the old server as the fallback. The history is now sent and the onboard copy stays the fallback.",
+      "Testing a database with another CA certificate no longer replaces the certificate the current database uses."
+    ]
+  },
+  {
     "version": "2026.12.21.4",
     "date": "2026-12-21",
     "id": "dcbf719fef34",

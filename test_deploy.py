@@ -228,6 +228,12 @@ def sandbox(tmp_path):
     # Host checks in ./stratumctl doctor see a quiet, synchronized host.
     stub(bin_dir, "ss", "exit 0\n")
     stub(bin_dir, "timedatectl", "echo yes\n")
+    if os.name == "nt":  # Windows has no file modes; .env would look public.
+        stub(
+            bin_dir,
+            "stat",
+            '[ "$2" = %a ] && echo 600 && exit; exec /usr/bin/stat "$@"\n',
+        )
     # "git clone" makes a minimal checkout from this repository's files.
     stub(
         bin_dir,
@@ -236,7 +242,7 @@ def sandbox(tmp_path):
         [ "$1" = clone ] || exit 0
         for last; do :; done
         mkdir -p "$last/.git"
-        cp '{(HERE / "compose.yaml").as_posix()}' '{(HERE / "compose.lab.yaml").as_posix()}' '{(HERE / "stratumctl").as_posix()}' "$last/"
+        cp '{(HERE / "compose.yaml").as_posix()}' '{(HERE / "compose.lab.yaml").as_posix()}' '{(HERE / "stratumctl").as_posix()}' '{(HERE / "database_prompt.sh").as_posix()}' "$last/"
     """,
     )
     env = {
@@ -420,6 +426,176 @@ def test_install_with_external_database_from_environment(sandbox):
         == "'postgresql+psycopg://app:s3cret%27x@db.example.net:5432/stratum?sslmode=require'"
     )
     assert "s3cret" not in done.stdout + done.stderr
+
+
+def answer_install(sandbox, answers, *args, checks="exit 0"):
+    """install.sh with the terminal replaced by a list of answers. It stops at
+    the prerequisite check, after every question and the database test."""
+    tmp_path, env, _ = sandbox
+    for name in ("install.sh", "database_prompt.sh"):
+        script = (HERE / name).read_text(encoding="utf-8")
+        script = script.replace("(exec </dev/tty) 2>/dev/null", "true")
+        script = script.replace("</dev/tty", "<&3").replace(">/dev/tty", ">&2")
+        (tmp_path / name).write_text(script, encoding="utf-8", newline="\n")
+    script = tmp_path / "install.sh"
+    script.write_text(
+        script.read_text(encoding="utf-8").replace("./stratumctl doctor", "exit 0"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    git = tmp_path / "bin" / "git"
+    git.write_text(
+        git.read_text().replace(
+            (HERE / "database_prompt.sh").as_posix(),
+            (tmp_path / "database_prompt.sh").as_posix(),
+        ),
+        newline="\n",
+    )
+    docker = tmp_path / "bin" / "docker"
+    body = docker.read_text().replace(
+        'case "$*" in',
+        f"""case "$*" in
+          *"dbfailover.py check"*) {checks} ;;
+          *"dbfailover.py ca"*) cat >/dev/null; echo /state/database-ca-1.pem ;;""",
+        1,
+    )
+    docker.write_text(body, newline="\n")
+    (tmp_path / "answers").write_text("\n".join(answers) + "\n", newline="\n")
+    target = tmp_path / "stratum"
+    done = subprocess.run(
+        [
+            BASH,
+            "-c",
+            'exec 3<"$1"; shift; exec sh "$@"',
+            "sh",
+            (tmp_path / "answers").as_posix(),
+            script.as_posix(),
+            "--dir",
+            target.as_posix(),
+            "--networks",
+            "",
+            "--no-tunnel",
+            "--no-hub",
+            *args,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+        timeout=60,
+    )
+    return done, target
+
+
+def test_first_install_keeps_the_data_here_on_enter(sandbox):
+    done, target = answer_install(sandbox, [""])
+    assert done.returncode == 0, done.stderr
+    assert "Where should Stratum keep its data?" in done.stdout
+    values = settings(target)
+    assert values["COMPOSE_PROFILES"] == "postgres"
+    assert "@db:5432/" in values["DATABASE_URL"]
+    assert "dbfailover.py check" not in sandbox[2].read_text()
+
+
+def test_first_install_on_an_external_server(sandbox):
+    ca = sandbox[0] / "ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\n")
+    answers = [
+        "2",
+        "localhost",
+        "db.example.net",
+        "",
+        "",
+        "app",
+        "p'@s $x%",
+        ca.as_posix(),
+    ]
+    done, target = answer_install(sandbox, answers)
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["COMPOSE_PROFILES"] == "" and "POSTGRES_PASSWORD" not in values
+    url = make_url(values["DATABASE_URL"].strip("'"))
+    assert (url.host, url.port, url.database) == ("db.example.net", 5432, "stratum")
+    assert (url.username, url.password) == ("app", "p'@s $x%")
+    assert dict(url.query) == {
+        "sslmode": "verify-full",
+        "sslrootcert": "/state/database-ca-1.pem",
+    }
+    log = sandbox[2].read_text()
+    assert log.index("compose build api") < log.index("dbfailover.py check")
+    assert "p'@s" not in done.stdout + done.stderr + log
+
+
+def test_first_install_retries_and_can_fall_back_to_local(sandbox):
+    flag = (sandbox[0] / "tried").as_posix()
+    # Fails once, then passes with the corrected server.
+    checks = f"[ -e '{flag}' ] && exit 0; touch '{flag}'; exit 1"
+    entry = ["", "", "", "pw", ""]
+    done, target = answer_install(
+        sandbox,
+        ["2", "wrong.example", *entry, "2", "right.example", *entry],
+        checks=checks,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "@right.example:" in settings(target)["DATABASE_URL"]
+
+    shutil.rmtree(target)
+    done, target = answer_install(
+        sandbox, ["2", "down.example", *entry, "3"], checks="exit 1"
+    )
+    assert done.returncode == 0, done.stderr
+    values = settings(target)
+    assert values["COMPOSE_PROFILES"] == "postgres"
+    assert values["POSTGRES_PASSWORD"].strip("'") in values["DATABASE_URL"]
+    assert "@db:5432/" in values["DATABASE_URL"]
+
+
+def test_move_database_runs_the_live_move(tmp_path):
+    if not BASH:
+        pytest.skip("needs a POSIX shell")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    log = (tmp_path / "docker.log").as_posix()
+    stub(
+        tools,
+        "docker",
+        f"""\
+        echo "$*" >> '{log}'
+        case "$*" in *"dbfailover.py move"*) echo "url=$TARGET_DATABASE_URL" >> '{log}.env'; exit "${{MOVE:-0}}" ;; esac
+    """,
+    )
+    for name in ("stratumctl", "database_prompt.sh"):
+        shutil.copy(HERE / name, tmp_path / name)
+    before = "COMPOSE_PROFILES=postgres\nDATABASE_URL='postgresql+psycopg://stratum:x@db:5432/stratum'\n"
+    (tmp_path / ".env").write_text(before, newline="\n")
+    env = {
+        "PATH": tools.as_posix() + ":/usr/bin:/bin",
+        "STRATUM_TARGET_DATABASE_URL": "postgres://app:s3cret@db.example.net/stratum",
+    }
+
+    def move(**extra):
+        return subprocess.run(
+            [BASH, "stratumctl", "move-database"],
+            cwd=tmp_path,
+            env=env | extra,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            check=False,
+            timeout=60,
+        )
+
+    done = move()
+    assert done.returncode == 0, done.stderr
+    assert "stays as a fallback" in done.stdout
+    commands = Path(log).read_text()
+    assert "s3cret" not in commands + done.stdout + done.stderr
+    # Nothing stops, and the bundled database stays the fallback.
+    assert " stop" not in commands and (tmp_path / ".env").read_text() == before
+    assert "postgresql+psycopg://app:s3cret@" in Path(log + ".env").read_text()
+    failed = move(MOVE="1")
+    assert failed.returncode != 0 and "did not finish" in failed.stderr
 
 
 def test_install_rejects_bad_input(sandbox):

@@ -189,7 +189,7 @@ function databaseTab(u) {
     ? `<p class="view-note error">${icon('warning')}<span>The main database has not answered since ${s.failing_since ? date(s.failing_since) : 'a moment ago'}. Stratum is running on its onboard copy: monitoring continues and history is kept here, and changes are paused. When the database answers for ${escapeText(String(x.recover_after))} seconds, Stratum switches back and sends it everything collected meanwhile.</span></p>`
     : x.mode==='staging' ? `<p class="view-note">${icon('sync')}<span>Stratum is finishing the move. Polling and changes are paused for a moment.</span></p>` : '';
   const replication = p.standbys==null ? '—'
-    : p.standbys===0 ? '<span class="badge error">No standby streaming</span>'
+    : p.standbys===0 ? 'Single server <span>no standby</span>'
     : `${escapeText(String(p.standbys))} standby${p.standbys>1 ? 's' : ''} <span>${p.synchronous ? 'synchronous' : 'asynchronous'}${p.replay_lag!=null ? ', '+escapeText(String(p.replay_lag))+' s behind' : ''}</span>`;
   const failovers = s.failovers || [];
   const status = `<section class="panel settings-database"><div class="panel-title"><h2>Where the data lives</h2><span class="badge ${tone}">${label}</span></div>${facts([
@@ -209,14 +209,14 @@ function databaseTab(u) {
   const sslmodes = [['verify-full','Verify certificate and host name'],['verify-ca','Verify certificate'],['require','Encrypt without verifying'],
     ...(x.plaintext_allowed ? [['disable','No encryption (lab only)']] : [])];
   const form = running ? '' : `<form id="db-connect" class="settings-stack"><section class="panel"><div class="panel-title"><h2>${x.chosen ? 'Move to another external database' : 'Connect the external database'}</h2></div><div class="settings-form">
-      <label>Virtual server address<input name="host" maxlength="400" required placeholder="pg.example.net" autocomplete="off"></label>
+      <label>Server address<input name="host" maxlength="400" required placeholder="pg.example.net" autocomplete="off"></label>
       <label>Port<input type="number" name="port" min="1" max="65535" value="5432"></label>
       <label>Database<input name="database" maxlength="63" required value="stratum"></label>
       <label>User<input name="user" maxlength="63" required value="stratum" autocomplete="off"></label>
       <label>Password<input type="password" name="password" maxlength="512" autocomplete="new-password"></label>
       <label>TLS<select name="sslmode">${sslmodes.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>
       <label>CA certificate (PEM)<textarea name="ca_pem" rows="3" placeholder="Leave blank to use the system trust store"></textarea></label>
-      <p>Use the FortiGate virtual server, whose health check asks Patroni's /primary endpoint, so the address always reaches the writable node. The certificate must name that address on every node. Run install-database.sh on a Patroni node to create the user and print these settings.</p>
+      <p>Use an empty database and a user that owns it. For one server, enter its name or IP address and make sure TLS is on. For a Patroni cluster behind a FortiGate, enter the virtual server's address and run install-database.sh on the leader to create the user and print these settings.</p>
       <p>Prepare and switch builds the schema on the new database, copies every table and its history while monitoring keeps running, pauses for a few seconds to copy the last changes and check the row counts, then switches. ${x.cluster ? 'Every node of the cluster follows within seconds.' : ''} The onboard database stays as the fallback.</p></div></section>
     <div class="actions"><button type="button" id="db-test">Test</button><button class="primary" ${dbTest?.ok ? '' : 'disabled'}>Prepare and switch</button><small role="status">${escapeText(dbNote)}</small></div>
     <div id="db-results">${dbTest ? dbChecks(dbTest.checks) : ''}</div></form>`;

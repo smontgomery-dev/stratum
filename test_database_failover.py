@@ -114,6 +114,30 @@ def test_database_page_is_for_platform_administrators(client):
     assert info["mode"] == "primary" and "status" in info
 
 
+def test_ca_certificates_never_overwrite_each_other(tmp_path, monkeypatch):
+    monkeypatch.setattr(dbfailover, "CA_FILE", tmp_path / "database-ca.pem")
+    one = dbfailover.save_ca("-----BEGIN CERTIFICATE-----\none")
+    two = dbfailover.save_ca("-----BEGIN CERTIFICATE-----\ntwo")
+    assert one != two and one.read_text().endswith("one\n")
+    assert dbfailover.save_ca("-----BEGIN CERTIFICATE-----\none\n") == one
+
+
+def test_moving_between_external_servers_keeps_the_onboard_fallback(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("STRATUM_FALLBACK", raising=False)
+    monkeypatch.delenv("STRATUM_FALLBACK_URL", raising=False)
+    monkeypatch.setattr(
+        db, "chosen_url", lambda: "postgresql+psycopg://u@new.example/s"
+    )
+    monkeypatch.setattr(db, "CHOSEN", tmp_path)
+    router = db.Router("postgresql+psycopg://u@old.example/s")
+    assert "new.example" in router.primary_url
+    assert router.fallback_url.endswith("/fallback.db")
+    router = db.Router("postgresql+psycopg://u@db:5432/stratum")
+    assert "@db:" in router.fallback_url
+
+
 # ------------------------------------------------------------------ the lab
 
 BIN = None
@@ -571,6 +595,56 @@ def test_lab_move_from_onboard_to_an_empty_server(lab, monkeypatch):
     # Asked again, it reconnects without copying.
     again = dbfailover.inspect_target(url)
     assert again["same"] and not again["empty"]
+
+    # Later, another external server: written with `stratumctl move-database`
+    # (dbfailover.main), while history keeps arriving on the first one.
+    # The user may create databases, so the missing one is created.
+    second = vip.url("second")
+    monkeypatch.setenv("TARGET_DATABASE_URL", second)
+    worker = threading.Thread(target=run_queued_move, daemon=True)
+    writer = Writer()
+    worker.start()
+    assert dbfailover.main(["move"]) == 0
+    writer.stop()
+    worker.join(30)
+    db.engine._refresh(force=True)
+    assert db.engine.primary_url == second and db.engine.fallback_url == onboard
+    moved = stamps_in(second)
+    assert set(writer.ok) <= set(moved), "a sample written during the move was lost"
+    # The server left behind was only read.
+    with create_engine(url).connect() as c:
+        assert c.execute(text("SELECT COUNT(*) FROM samples")).scalar() >= 2500
+
+
+def run_queued_move():
+    if wait_for(lambda: dbfailover._read(dbfailover.JOB).get("state") == "queued", 60):
+        dbfailover.prepare()
+
+
+@pytest.mark.skipif(not LAB, reason="needs STRATUM_DB_LAB=1")
+def test_lab_install_check(lab, monkeypatch, capsys):
+    """What install.sh runs before the first start on an external server."""
+    vip, a = lab["vip"], lab["a"]
+    assert wait_for(lambda: vip.target is a, 10)
+    monkeypatch.setattr(db, "database_url", vip.url())
+    assert dbfailover.main(["check"]) == 0
+    assert "Empty. Stratum creates every table." in capsys.readouterr().out
+    target = create_engine(vip.url())
+    db.init(target)
+    with target.begin() as c:
+        seed_device(c)
+    # Someone else's credentials: our key does not open them.
+    assert dbfailover.main(["check"]) == 1
+    assert "another Stratum" in capsys.readouterr().out
+    with target.begin() as c:
+        sealed = db.vault().encrypt(b"x").decode()
+        c.execute(text("UPDATE devices SET secret=:s"), {"s": sealed})
+    assert dbfailover.main(["check"]) == 0
+    target.dispose()
+    wrong = vip.url().replace(str(vip.port), str(free_port()))
+    monkeypatch.setattr(db, "database_url", wrong)
+    assert dbfailover.main(["check"]) == 1
+    assert "FAIL  Connection" in capsys.readouterr().out
 
 
 # ------------------------------------------- install-database.sh on a "Patroni" node
