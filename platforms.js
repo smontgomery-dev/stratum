@@ -243,6 +243,18 @@ const platformRegistry = Object.freeze({
   "role": "firewall",
   "vendor": "Cisco"
  },
+ "hyperv": {
+  "acl": null,
+  "api": "WinRM (WMI)",
+  "capabilities": [
+   "check",
+   "poll"
+  ],
+  "label": "Microsoft Hyper-V",
+  "name": "Hyper-V",
+  "role": "host",
+  "vendor": "Microsoft"
+ },
  "ios": {
   "acl": {
    "apply": "CLI by hand",

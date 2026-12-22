@@ -73,6 +73,9 @@ const enroll = (() => {
     esxi:{vendor:'vmware',kind:'host',name:'VMware ESXi',os:'6.5 or later',protocol:'vSphere API',example:'esx-01',
       title:'VMware ESXi host',carries:'virtual switches and virtual machines',
       requirement:'Enter the address of the ESXi host itself, not of vCenter. Create a local user on the host (Manage, Security & users, Users) and give it the Read-only role (Host, Actions, Permissions). Do not use root: ESXi locks an account for 15 minutes after 5 wrong passwords. A host in lockdown mode needs the user on its exception list. The free ESXi license works. Stratum only reads: virtual switches, port groups, virtual machines and the traffic of every virtual adapter.'},
+    hyperv:{vendor:'microsoft',kind:'host',name:'Microsoft Hyper-V',os:'Windows Server 2016 or later',protocol:'WinRM',port:5986,example:'hv-01',
+      title:'Hyper-V host',carries:'virtual switches and virtual machines',sample:'stratum or DOMAIN\\stratum',guide:'hyper-v.md',
+      requirement:'The host needs a WinRM listener on HTTPS 5986 and an account in the groups Remote Management Users, Hyper-V Administrators and Performance Monitor Users, with read access to three WMI namespaces. The guide has the commands to paste. Use a separate account, not Administrator. Add each cluster node by its own address. Nothing is installed on the host and Stratum runs no command there. It only reads: virtual switches, VLANs, virtual machines and the traffic of every virtual adapter.'},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
     'snmp-cisco':{vendor:'cisco',platform:'snmp',name:'Cisco switch',os:'Any IOS or NX-OS release',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-cbs':{vendor:'cisco',platform:'snmp',name:'Cisco Business',os:'CBS220, or any CBS over SNMP',protocol:'SNMP',port:161,example:'office-sw-01',requirement:SNMP_SWITCH},
@@ -290,6 +293,7 @@ const enroll = (() => {
     fields.name.setAttribute('aria-label',$('enroll-name').textContent);
     $('enroll-profile').innerHTML=icon(meraki()?'topology':host()?'topology':ups()?'power':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
+    if (item.guide && !demo) $('protocol').insertAdjacentHTML('beforeend',` <a href="https://github.com/smontgomery-dev/stratum/blob/main/docs/${item.guide}" target="_blank" rel="noopener">Open the guide</a>`);
     message('enroll-error');
   }
   function snmpFields() {

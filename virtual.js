@@ -15,6 +15,9 @@ const virtualView = (() => {
     esxi:{name:'VMware ESXi',release:'ESXi ',tools:'VMware Tools',lost:'Link down',
       kinds:{standard:'Standard switch',distributed:'Distributed switch'},
       rate:'ESXi: the 20 seconds before the last poll.'},
+    hyperv:{name:'Microsoft Hyper-V',release:'',tools:'Integration services',lost:'Link down',
+      kinds:{external:'External switch',internal:'Internal switch (host and machines)',private:'Private switch (machines only)'},empty:'Nothing connected.',
+      rate:'Hyper-V: the time between the last two polls.'},
   };
   const say = h => words[h.platform] || {name:'Host',release:'',tools:'Guest agent',lost:'Link down',kinds:{},rate:''};
   const rate = n => {
@@ -80,7 +83,7 @@ const virtualView = (() => {
     const warn = warnings(h,s);
     return `<section class="panel vs-card"><div class="panel-title"><h3>${esc(s.name)}</h3><small>${esc(facts.join(' · '))}</small>
         ${warn.map(w => `<span class="vs-warn">${icon('warning')}${esc(w)}</span>`).join('')}</div>
-      <div class="vs-map"><ul class="vs-groups" aria-label="Port groups">${rows || '<li class="vs-group"><small>No port groups.</small></li>'}</ul>
+      <div class="vs-map"><ul class="vs-groups" aria-label="Port groups">${rows || `<li class="vs-group"><small>${say(h).empty || 'No port groups.'}</small></li>`}</ul>
         <div class="vs-bar" aria-hidden="true"><span>${esc(s.name)}</span></div>
         <ul class="vs-uplinks" aria-label="Physical uplinks">${s.uplinks.map(n => uplink(h,s,n)).join('') || '<li class="vs-uplink none"><b>No uplink</b><small>Traffic stays on this host</small></li>'}</ul></div></section>`;
   }
@@ -181,7 +184,7 @@ const virtualView = (() => {
     const nics = host ? r.nics.map(n => ({...n,key:n.name,label:n.name})) : vm.nics;
     const facts = host ? [] : [['State',powers[vm.power][1]],['Guest system',vm.guest],['Host name',vm.hostname],['IP address',vm.ip],
       ['Processor',`${formatCount(vm.cpus)} vCPU${vm.cpu_mhz != null && vm.power === 'on' ? ` · ${(vm.cpu_mhz/1000).toFixed(1)} GHz used` : ''}`],
-      ['Memory',size(vm.memory_mb)+(vm.memory_used_mb != null && vm.power === 'on' ? ` · ${size(vm.memory_used_mb)} active` : '')],
+      ['Memory',size(vm.memory_mb)+(vm.memory_used_mb != null && vm.power === 'on' ? ` · ${size(vm.memory_used_mb)} in use` : '')],
       ['Running for',vm.uptime_seconds != null && vm.power === 'on' ? span(vm.uptime_seconds) : null],[say(h).tools,vm.tools == null ? null : vm.tools ? 'Running' : 'Not running']].filter(([,v]) => v);
     const spans = [[1,'1 hour'],[24,'24 hours'],[168,'7 days']].map(([k,v]) => `<button data-hours="${k}" aria-pressed="${state.hours === k}">${v}</button>`).join('');
     const cards = nics.map(n => {
