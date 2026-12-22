@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.9",
+    "date": "2026-12-22",
+    "id": "0882b2c56d69",
+    "features": [
+      "The Linux site installer allows syslog (UDP 514) from the site's management networks when ufw or firewalld is active, and can take its own rules back."
+    ],
+    "fixes": [
+      "The Windows connector's firewall rules accept private networks and the site's own networks instead of any address. Saving the settings puts a missing rule back."
+    ]
+  },
+  {
     "version": "2026.12.22.8",
     "date": "2026-12-22",
     "id": "43dd576cd601",

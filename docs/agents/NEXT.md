@@ -48,7 +48,9 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
-Site map and internet connection — `claude/site-map` (migrations **083**, **084**; 081 is `claude/switch-port-config`, 082 is held for the network diagram): see [site-map.md](../site-map.md). Local only until Sam says to push. Open: read a real FortiGate with a performance SLA or link monitor, a real MX and an ASA or PAN-OS; an issue and alert for an unstable or down WAN link.
+Site map and internet connection — `claude/site-map` (migrations **083**, **084**): see [site-map.md](../site-map.md). Merged to main 2026-12-22. Open: read a real FortiGate with a performance SLA or link monitor, a real MX and an ASA or PAN-OS; an issue and alert for an unstable or down WAN link.
+
+Connector host firewall — `claude/syslog-firewall` (no migration): Windows connector 0.8.1 rules limited to private and site networks, `site-firewall.sh` for ufw and firewalld, see [syslog.md](../syslog.md#host-firewall). Open: run the Windows connector workflow (install, upgrade, removal), try real ufw and firewalld hosts, and find why sam's connector gets no syslog (read Receivers first).
 
 External database — `claude/project-thread-1x687q` (migration **078**): all data on a Patroni cluster behind a FortiGate virtual server, Settings › Database (test, prepare and switch), onboard fallback with exactly-once history replay, `install-database.sh`. See [database.md](../database.md). The installer asks local or external on first install, and `stratumctl move-database` moves live. Open: a fresh Docker install on an external server; run it against Sam's real Patroni pair and FortiGate; browser check of the Database tab.
 

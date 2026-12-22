@@ -8,6 +8,7 @@ from pathlib import Path
 from tkinter import filedialog
 
 import pywintypes
+import site_firewall
 import site_status
 import win32service
 import win32serviceutil as scm
@@ -34,6 +35,10 @@ FG = "#f1f4f7"
 ORANGE = "#ff851b"
 GREEN = "#48dba7"
 RED = "#ff937e"
+FIREWALL_REFUSED = (
+    "Settings saved, but Windows Firewall was not changed. "
+    "Allow inbound UDP 514 for StratumConnector.exe yourself."
+)
 
 
 def running():
@@ -69,7 +74,10 @@ def apply(host, networks, source, code, routing, settings=SETTINGS, transport=No
             start()
         raise
     set_account(False)
+    # False when Windows Firewall refused: the caller says so, the rest works.
+    allowed = site_firewall.allow(networks, settings)
     start()
+    return allowed
 
 
 def apply_agent(code, settings=SETTINGS):
@@ -270,9 +278,10 @@ def show():
             if action == "test":
                 asyncio.run(connector.probe(values[0], values[2]))
             elif action == "save":
-                apply(*values)
+                return apply(*values)
             else:
                 (start if action == "start" else stop)()
+            return None
 
         busy = True
         for widget in actions.winfo_children():
@@ -300,6 +309,9 @@ def show():
                     code.delete(0, "end")
                     folder.delete(0, "end")
                     folder.insert(0, str(SETTINGS))
+                if future.result() is False:
+                    result.configure(text=FIREWALL_REFUSED, fg=RED)
+                    return
                 result.configure(text=messages[action], fg=GREEN)
                 return
             if isinstance(error, FileNotFoundError):

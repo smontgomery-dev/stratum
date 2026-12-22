@@ -7,9 +7,18 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.8.0"
+from site_firewall import (
+    DEFAULT,
+    FIREWALL,
+    KEY,
+    TITLE,
+    VALUE,
+    add_rule,
+    delete_rule,
+)
+
+VERSION = "0.8.1"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
-TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
 EXE = "StratumConnector.exe"
 CONNECTOR_MSI = "Stratum-Site-Connector-x64.msi"
@@ -58,30 +67,29 @@ class Product:
             )
 
 
-# Inbound rules for the syslog and trap listeners: (key, protocol, ports).
-# TCP 6516 is where this site's DHCP/DNS agents push to the connector.
-FIREWALL = (
-    ("Udp", "UDP", "514,162"),
-    ("Tls", "TCP", "6514"),
-    ("Agents", "TCP", "6516"),
-)
 # Executable in a directory (34), deferred (1024), as LocalSystem (2048),
 # ignoring the exit code (64): deleting a rule that is not there fails.
 NETSH = 34 + 1024 + 2048 + 64
 # Type 34 takes the full path of the program, then its arguments.
-NETSH_EXE = "[System64Folder]netsh.exe advfirewall firewall"
+NETSH_EXE = "[System64Folder]netsh.exe "
+# The addresses the rules allow (site_firewall.py). An administrator can set it:
+#   msiexec /i Stratum-Site-Connector-x64.msi STRATUM_SYSLOG_FROM=LocalSubnet,10.1.0.0/16
+# It is kept in the registry, so an upgrade or repair brings back the same rules.
+# Not in SecureCustomProperties: the text reaches netsh as LocalSystem, so a
+# standard user who starts a repair must not be able to choose it.
+SOURCES = "STRATUM_SYSLOG_FROM"
+SAVED = "STRATUM_SAVED_FROM"
 
 
 def firewall_actions(program):
     rows = []
     for name, protocol, ports in FIREWALL:
-        rule = f'name="{TITLE} ({protocol} {ports})"'
         rows.append(
             (
                 "FwDel" + name,
                 NETSH,
                 "System64Folder",
-                f"{NETSH_EXE} delete rule {rule}",
+                NETSH_EXE + delete_rule(protocol, ports),
             )
         )
         rows.append(
@@ -89,11 +97,7 @@ def firewall_actions(program):
                 "FwAdd" + name,
                 NETSH,
                 "System64Folder",
-                (
-                    f"{NETSH_EXE} add rule {rule} dir=in action=allow"
-                    f' protocol={protocol} localport={ports} program="{program}"'
-                    " profile=any enable=yes"
-                ),
+                NETSH_EXE + add_rule(protocol, ports, program, f"[{SOURCES}]"),
             )
         )
     return rows
@@ -311,7 +315,8 @@ def package(payload, destination, agent=False):
     ui = [
         (name, condition, 300 if name == "LaunchConditions" else seq)
         for name, condition, seq in sequence.InstallUISequence
-        if seq > 0
+        # AppSearch runs once. Its result has to reach the execute sequence.
+        if seq > 0 and name != "AppSearch"
     ]
     m.add_data(db, "AdminExecuteSequence", sequence.AdminExecuteSequence)
     m.add_data(
@@ -323,14 +328,27 @@ def package(payload, destination, agent=False):
     # It also runs on removal, where the service is already gone, so skip it then.
     execute.append(("MsiConfigureServices", "NOT REMOVE", 5850))
     # Windows Firewall: let devices reach the syslog (UDP 514, TLS 6514) and
-    # SNMPv3 trap (UDP 162) listeners, for this program only. The connector
-    # still drops senders outside the site's management ranges. Rules are
+    # SNMPv3 trap (UDP 162) listeners, for this program and private sources only
+    # (site_firewall.DEFAULT); setup adds site networks outside those. The
+    # connector still drops senders outside the management ranges. Rules are
     # deleted and re-added on install, repair and upgrade, and deleted on removal.
     # The agent installer only deletes them (left by a connector it replaces).
     for name, _, _ in FIREWALL:
         execute.append(("FwDel" + name, "1", 6100))
         if not agent:
             execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
+    if not agent:
+        # Given on the command line, else kept from before, else the default.
+        execute.append(("KeepSources", f"{SAVED} AND NOT {SOURCES}", 410))
+        execute.append(("DefaultSources", f"NOT {SOURCES}", 411))
+        m.add_data(db, "AppSearch", [(SAVED, "SavedSources")])
+        # Type 2 is a plain value, 16 the 64-bit registry.
+        m.add_data(db, "RegLocator", [("SavedSources", 2, KEY, VALUE, 2 + 16)])
+        m.add_data(
+            db,
+            "Registry",
+            [("SyslogFrom", 2, KEY, VALUE, f"[{SOURCES}]", "ServiceHost")],
+        )
     execute.append(("CloseTray", "1", 1390))
     execute.append(("ForgetSite", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2100))
     # After an upgrade or repair with someone at the screen, show the icon again
@@ -500,6 +518,14 @@ def package(payload, destination, agent=False):
             for row in firewall_actions("[#F" + key(Path(EXE)) + "]")
             if not (agent and row[0].startswith("FwAdd"))
         ]
+        + (
+            []
+            if agent
+            else [
+                ("KeepSources", 51, SOURCES, f"[{SAVED}]"),
+                ("DefaultSources", 51, SOURCES, DEFAULT),
+            ]
+        )
         + service_actions(),
     )
     cab.commit(db)

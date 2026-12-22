@@ -62,6 +62,7 @@ class Setup:
         self.home = home
         self.stage = None
         self.paired = None
+        self.allowed = None
         self.done = set()
 
     def apply(self, *args, **options):
@@ -130,7 +131,7 @@ class Setup:
             self.done.add("test")
         if "save" not in self.done:
             progress("save")
-            self.apply(
+            self.allowed = self.apply(
                 host, self.paired.networks, self.stage, "", routing, transport=transport
             )
             self.done.add("save")
@@ -665,6 +666,12 @@ def show(agent_hint=False, connector_paired=False):
                 row.pack(fill="x", pady=1)
                 label(row, name, 9, DIM, width=11).pack(side="left")
                 label(row, value, 9, FG, wrap=330).pack(side="left")
+        if setup.allowed is False:
+            from site_menu import FIREWALL_REFUSED
+
+            label(content, FIREWALL_REFUSED, 9, RED, wrap=430).pack(
+                anchor="w", pady=(10, 0)
+            )
         forward.configure(text="Finish")
         state["next"] = close
         extra.configure(text="Advanced settings", command=advanced)

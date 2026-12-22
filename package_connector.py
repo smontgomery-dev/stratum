@@ -24,6 +24,7 @@ FILES = (
     "requirements-connector.txt",
     "Dockerfile.connector",
     "compose.connector.yaml",
+    "site-firewall.sh",
     "docs/connectors.md",
     "docs/changeguard.md",
     "docs/connector.png",

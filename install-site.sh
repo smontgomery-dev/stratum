@@ -6,9 +6,12 @@
 #
 #   sudo sh stratum-site.sh HUB TOKEN       install and pair
 #   sudo sh /opt/stratum-site/install.sh    rebuild with the hub's current version
+#   sudo sh /opt/stratum-site/site-firewall.sh remove    take back the syslog firewall rules
 #
 # Installs Docker if it is missing, pairs with a key made on this host, and
-# starts the connector. It only dials out to the hub on TCP 443.
+# starts the connector. It dials out to the hub on TCP 443. If ufw or firewalld is
+# active, it allows syslog (UDP 514) from this site's management networks only
+# (site-firewall.sh). STRATUM_SYSLOG_FROM=10.1.0.0/16,... chooses other networks.
 #
 # Behind a Cloudflare Access policy, pass a service token:
 #   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh stratum-site.sh HUB TOKEN
@@ -179,6 +182,19 @@ if ! grep -q '^AGENT_PUBLISH=' .env; then
     umask "$old"
 fi
 
+# Syslog senders other than the site's management networks, kept for later runs.
+if [ -n "${STRATUM_SYSLOG_FROM:-}" ]; then
+    case $STRATUM_SYSLOG_FROM in none) ;; */0*|*[!0-9./,]*) fail "STRATUM_SYSLOG_FROM must be IPv4 networks separated by commas, or none" ;; esac
+    old=$(umask); umask 077
+    grep -v '^SYSLOG_FROM=' .env > .env.next || true
+    say "SYSLOG_FROM=$STRATUM_SYSLOG_FROM" >> .env.next
+    mv .env.next .env
+    umask "$old"
+fi
+
+step "Checking the host firewall for syslog"
+sh "$DIR/site-firewall.sh" apply || say "The connector still starts. Check the firewall for UDP 514, then run: sudo sh $DIR/site-firewall.sh apply"
+
 step "Starting the connector"
 compose up -d --force-recreate
 sleep 5
@@ -188,7 +204,7 @@ if compose ps --status running --services 2>/dev/null | grep -qx connector; then
     say "Point device syslog (UDP 514 or TLS 6514) and SNMPv3 traps (UDP 162) at this host."
     say "In Stratum, Sites > Connectors shows it as Connected within a minute."
     say "Folder: $DIR    Logs: cd $DIR && docker compose -f compose.connector.yaml logs connector"
-    say "To remove it later, uninstall it in Stratum, then: cd $DIR && docker compose -f compose.connector.yaml down -v"
+    say "To remove it later, uninstall it in Stratum, then: cd $DIR && sudo sh site-firewall.sh remove && docker compose -f compose.connector.yaml down -v"
 else
     fail "The connector did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"
 fi
