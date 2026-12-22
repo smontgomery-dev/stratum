@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.45",
+    "date": "2026-12-22",
+    "id": "39af2ecbfdc9",
+    "features": [
+      "Overview › Reports makes a PDF for each organization every week, with uptime, capacity and risks compared with the week before. Choose the day, the hour, the time zone and who gets it by email.",
+      "Make a report now, download earlier reports, and email one again from the same page. Settings › History sets how long reports are kept."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.44",
     "date": "2026-12-22",
     "id": "5559c3d140e2",

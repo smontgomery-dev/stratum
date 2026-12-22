@@ -79,6 +79,7 @@ import read_api
 import reboots
 import receiver_ports
 import recommendations
+import reports
 import routing
 import security
 import setup_guide
@@ -450,6 +451,11 @@ def virtual_script():
 @app.get("/account.js", include_in_schema=False)
 def account_script():
     return FileResponse(ASSETS / "account.js", media_type="application/javascript")
+
+
+@app.get("/reports.js", include_in_schema=False)
+def reports_script():
+    return FileResponse(ASSETS / "reports.js", media_type="application/javascript")
 
 
 @app.get("/setup_guide.js", include_in_schema=False)
@@ -3999,6 +4005,39 @@ def wan_links(
 ):
     """Internet links reported by firewalls, with their stability over the period."""
     return wan.report(user, site, hours)
+
+
+# ---------------------------------------------------------------- weekly reports
+
+
+@app.get("/reports")
+def weekly_reports(user: ScopedUser):
+    return reports.view(user)
+
+
+@app.post("/reports", status_code=202)
+def make_report(data: reports.Create, user: ScopedUser):
+    return reports.create(user, data)
+
+
+@app.post("/reports/schedule")
+def schedule_reports(data: reports.Schedule, user: ScopedUser):
+    return reports.save(user, data)
+
+
+@app.get("/reports/{report}/pdf")
+def report_pdf(report: str, user: ScopedUser):
+    name, content = reports.download(user, report)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@app.post("/reports/{report}/email", status_code=202)
+def email_report(report: str, user: ScopedUser):
+    return reports.email(user, report)
 
 
 # ---------------------------------------------------------------- long history
