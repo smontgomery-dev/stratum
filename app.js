@@ -356,7 +356,8 @@ function showConsole(result) {
   $('access').hidden = true;
   $('shell').hidden = false;
   $('identity').textContent = result.user.name;
-  $('avatar').textContent = result.user.name.slice(0,2).toUpperCase();
+  currentUser.picture = result.picture || '';
+  paintAvatar($('avatar'), currentUser.name, currentUser.picture);
   $('role').textContent = roleName();
   document.querySelectorAll('.admin').forEach(el => el.hidden = !admin);
   // Each menu item shows only when the account may open it. A group with nothing left is hidden.
@@ -2719,7 +2720,7 @@ function drawPeople() {
   const table_ = rows.length ? table(['Person','Organization access','Sites',...(rich ? ['Sign-in','Last sign-in'] : []),''],rows.map(m=>{
     const self = m.username===currentUser.name;
     return [
-      `<span class="person">${icon('user')}<b>${escapeText(m.display_name || m.username)}</b>${self?'<small>You</small>':''}${
+      `<span class="person">${avatarHtml(m.username,m.picture)}<b>${escapeText(m.display_name || m.username)}</b>${self?'<small>You</small>':''}${
         m.display_name || m.email ? `<small class="muted">${escapeText([m.display_name ? m.username : '', m.email].filter(Boolean).join(' · '))}</small>` : ''}${
         m.disabled ? '<span class="badge error">Disabled</span>' : ''}</span>`,
       `<span class="access-level lvl-${m.access}">${{full:'Full',read:'Read-only',none:'None'}[m.access]}</span>`,
@@ -2744,6 +2745,7 @@ function drawPeople() {
     </section><aside id="person-panel" class="person-panel" hidden></aside>`;
   const focused = document.activeElement?.id;
   $('directory').innerHTML = html;
+  paintAvatars($('directory'));
   $('people-search').value = peopleQuery;
   if (focused==='people-search') { $('people-search').focus(); $('people-search').setSelectionRange(peopleQuery.length,peopleQuery.length) }
   if (typeof drawPersonPanel==='function') drawPersonPanel();
@@ -2856,13 +2858,141 @@ function editDevice(d) {
     },'Save changes');
 }
 
+// Profile pictures. An avatar shows the person's initials until their picture has
+// loaded. Loaded pictures are kept by revision, so a refresh never asks twice.
+const pictures = new Map();
+function avatarHtml(name, picture='') {
+  return `<span class="avatar" data-avatar="${escapeText(name)}" data-picture="${escapeText(picture)}" aria-hidden="true">${avatarFace(name,picture)}</span>`;
+}
+function avatarFace(name, picture) {
+  const image = picture && pictures.get(name+' '+picture);
+  return image && typeof image==='string' ? `<img src="${escapeText(image)}" alt="">` : escapeText(name.slice(0,2).toUpperCase());
+}
+function paintAvatar(el, name, picture='') {
+  const face = avatarFace(name,picture);
+  if (el.avatarFace !== face) { el.innerHTML = face; el.avatarFace = face }
+  const key = name+' '+picture;
+  if (!picture || pictures.has(key)) return;
+  const loading = api('account/picture?username='+encodeURIComponent(name));
+  pictures.set(key,loading);
+  loading.then(r=>{
+    pictures.set(key,r.image);
+    paintPicture(name,picture);
+  }).catch(()=>pictures.delete(key));
+}
+function paintPicture(name, picture) {
+  if (currentUser?.name===name && currentUser.picture===picture) paintAvatar($('avatar'),name,picture);
+  document.querySelectorAll('[data-avatar]').forEach(el=>{
+    if (el.dataset.avatar===name && el.dataset.picture===picture) paintAvatar(el,name,picture);
+  });
+}
+function paintAvatars(root) {
+  root.querySelectorAll('[data-avatar]').forEach(el=>paintAvatar(el,el.dataset.avatar,el.dataset.picture));
+}
+const pictureSize = 256;
+function pictureSection(info) {
+  return `<section class="account-section" id="picture-section"><h3>${icon('user')}Profile picture</h3>
+    <div class="picture-row">${avatarHtml(info.name,info.picture)}
+      <div><p>Shown next to your name here and to administrators of your organizations.</p>
+      <div class="actions"><button type="button" class="primary" id="picture-choose">${info.picture ? 'Change picture' : 'Upload picture'}</button>${
+        info.picture ? '<button type="button" id="picture-remove">Remove</button>' : ''}</div></div></div>
+    <input type="file" id="picture-file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Profile picture file" hidden></section>`;
+}
+function bindPicture(info) {
+  paintAvatars($('picture-section'));
+  $('picture-choose').onclick = () => $('picture-file').click();
+  $('picture-file').onchange = async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    message('account-error');
+    try {
+      if (file.size > 25e6) throw Error('Choose a picture smaller than 25 MB.');
+      const bitmap = await createImageBitmap(file).catch(()=>{ throw Error('This file could not be opened as a picture. Use a PNG or JPEG.') });
+      cropPicture(info,bitmap);
+    } catch (err) { message('account-error',err.message) }
+  };
+  if ($('picture-remove')) $('picture-remove').onclick = async e => {
+    e.target.disabled = true;
+    message('account-error');
+    try { await api('account/picture/remove',{}); showPicture(info,'') }
+    catch (err) { message('account-error',err.message); e.target.disabled = false }
+  };
+}
+// Swaps only the picture section, so a password being typed below stays.
+function showPicture(info, picture) {
+  info.picture = currentUser.picture = picture;
+  $('picture-section').outerHTML = pictureSection(info);
+  bindPicture(info);
+  paintAvatar($('avatar'),info.name,picture);
+  $('picture-choose').focus();
+  for (const m of members) if (m.username===info.name) m.picture = picture;
+  if (page==='members') drawPeople();
+}
+// Drag, use the arrow keys or zoom to place the picture in the circle.
+function cropPicture(info, bitmap) {
+  $('picture-section').innerHTML = `<h3>${icon('user')}Profile picture</h3>
+    <div class="picture-row crop"><canvas id="picture-crop" width="${pictureSize}" height="${pictureSize}" tabindex="0" role="img" aria-label="Picture position. Drag or use the arrow keys to move it."></canvas>
+      <div><p>Drag the picture to place it.</p>
+      <label>Zoom <input type="range" id="picture-zoom" min="1" max="4" step="0.01" value="1"></label>
+      <div class="actions"><button type="button" class="primary" id="picture-save">Save picture</button><button type="button" id="picture-cancel">Cancel</button></div></div></div>`;
+  const canvas = $('picture-crop'), pen = canvas.getContext('2d',{willReadFrequently:true});
+  const fit = pictureSize/Math.min(bitmap.width,bitmap.height);
+  let scale = fit, x = (pictureSize-bitmap.width*scale)/2, y = (pictureSize-bitmap.height*scale)/2;
+  const draw = () => {
+    x = Math.min(0,Math.max(pictureSize-bitmap.width*scale,x));
+    y = Math.min(0,Math.max(pictureSize-bitmap.height*scale,y));
+    pen.clearRect(0,0,pictureSize,pictureSize);
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(bitmap,x,y,bitmap.width*scale,bitmap.height*scale);
+  };
+  $('picture-zoom').oninput = e => {
+    const next = fit*e.target.value, middle = pictureSize/2;
+    x = middle-(middle-x)*next/scale; y = middle-(middle-y)*next/scale; scale = next;
+    draw();
+  };
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); e.preventDefault(); canvas.focus() };
+  canvas.onpointermove = e => {
+    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    const ratio = pictureSize/canvas.clientWidth;
+    x += e.movementX*ratio; y += e.movementY*ratio; draw();
+  };
+  canvas.onkeydown = e => {
+    const step = {ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];
+    if (!step) return;
+    e.preventDefault(); x += step[0]; y += step[1]; draw();
+  };
+  $('picture-cancel').onclick = () => { bitmap.close(); message('account-error'); showPicture(info,info.picture) };
+  $('picture-save').onclick = async e => {
+    e.target.disabled = true;
+    message('account-error');
+    try {
+      // PNG keeps a transparent logo transparent; photos are far smaller as JPEG.
+      const clear = pen.getImageData(0,0,pictureSize,pictureSize).data.some((v,i)=>i%4===3 && v<255);
+      let image = canvas.toDataURL(clear ? 'image/png' : 'image/jpeg',.9);
+      if (image.length > 260000) {
+        pen.globalCompositeOperation = 'destination-over';
+        pen.fillStyle = '#fff'; pen.fillRect(0,0,pictureSize,pictureSize);
+        pen.globalCompositeOperation = 'source-over';
+        image = canvas.toDataURL('image/jpeg',.9);
+      }
+      const saved = await api('account/picture',{image:image.split(',')[1]});
+      pictures.set(info.name+' '+saved.picture,image);
+      bitmap.close();
+      showPicture(info,saved.picture);
+    } catch (err) { message('account-error',err.message); e.target.disabled = false }
+  };
+  draw();
+  canvas.focus();
+}
+
 // Account security: two-step sign-in (TOTP), password and other sessions.
 // In setup mode the password was just checked and only enrolment is possible.
 let accountSetup = false;
 async function openAccount(setup=false) {
   accountSetup = setup;
   message('account-error');
-  $('account-close').setAttribute('aria-label', setup ? 'Cancel and sign out' : 'Close account security');
+  $('account-close').setAttribute('aria-label', setup ? 'Cancel and sign out' : 'Close your account');
   try {
     renderAccount(await api('account'));
   } catch (err) {
@@ -2871,7 +3001,7 @@ async function openAccount(setup=false) {
   }
   if (!$('account').open) $('account').showModal();
 }
-$('account-open').onclick = () => openAccount(false);
+$('account-open').onclick = $('avatar').onclick = () => openAccount(false);
 $('account-close').onclick = () => {
   $('account').close();
   if (accountSetup) location.reload();
@@ -2898,11 +3028,12 @@ function renderAccount(info) {
   const password = (label='Current password') => field(label,'password','','type="password" autocomplete="current-password" required maxlength="512"');
   if (info.sso) {
     // Passwords, two-step sign-in and access come from the identity provider.
-    $('account-body').innerHTML = `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
+    $('account-body').innerHTML = pictureSection(info) + `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
       <p>You signed in with ${escapeText(info.sso_label || 'single sign-on')}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
+    bindPicture(info);
     return;
   }
-  let html = `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;
+  let html = (info.setup ? '' : pictureSection(info)) + `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;
   if (info.mfa) {
     html += `<p><span class="badge online">On</span> A code from your authenticator app is needed at every sign-in.
       ${info.recovery_left} of 10 recovery codes left.</p>`;
@@ -2946,6 +3077,7 @@ function renderAccount(info) {
   }
   $('account-body').innerHTML = html;
   bindAccount(forms);
+  if (!info.setup) bindPicture(info);
 }
 function showEnrolment(setup) {
   const groups = setup.secret.match(/.{1,4}/g).join(' ');

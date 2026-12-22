@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.28 · 2026-12-22 · `ffe4fa38b82f`
+
+### Features and improvements
+
+- Set your own profile picture: click your initials at the bottom of the sidebar, choose a picture, then drag and zoom to place it. It shows next to your name and on the Administrators page.
+
 ## 2026.12.22.27 · 2026-12-22 · `577a9826c2ca`
 
 ### Features and improvements

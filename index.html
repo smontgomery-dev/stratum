@@ -208,9 +208,9 @@
       </button>
       <div class="mode" title="Console access requires a separate grant"><i data-nav-icon="polling"></i><span>Read-only polling</span></div>
       <div class="account">
-        <div id="avatar"></div>
+        <button type="button" id="avatar" class="avatar" aria-label="Your account and profile picture" title="Your account and profile picture"></button>
         <div><b id="identity"></b><small id="role"></small></div>
-        <button id="account-open" class="icon" aria-label="Account security" title="Account security"><i data-nav-icon="account"></i></button>
+        <button id="account-open" class="icon" aria-label="Your account" title="Your account"><i data-nav-icon="account"></i></button>
         <button id="logout" class="icon" aria-label="Sign out" title="Sign out"><i data-icon="logout"></i></button>
       </div>
     </aside>
@@ -602,7 +602,7 @@
     </div>
   </dialog>
   <dialog id="account" aria-labelledby="account-title">
-    <div class="dialog-head"><h2 id="account-title">Account security</h2><button type="button" class="icon" id="account-close" aria-label="Close account security"><i data-icon="close"></i></button></div>
+    <div class="dialog-head"><h2 id="account-title">Your account</h2><button type="button" class="icon" id="account-close" aria-label="Close your account"><i data-icon="close"></i></button></div>
     <div id="account-body"></div>
     <div class="alert" role="alert" id="account-error" hidden></div>
   </dialog>

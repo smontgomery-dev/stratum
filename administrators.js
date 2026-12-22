@@ -23,7 +23,7 @@ function drawPersonPanel() {
   const orgAdmin = platformAdmin || currentUser.access==='full';
   const act = (id, label, extra='') => `<button type="button" data-person-act="${id}" ${extra}>${label}</button>`;
   panel.hidden = false;
-  panel.innerHTML = `<header><h2>${escapeText(m.display_name || m.username)}</h2><button type="button" class="icon" data-person-act="close" aria-label="Close">${icon('close')}</button></header>
+  panel.innerHTML = `<header>${avatarHtml(m.username,m.picture)}<h2>${escapeText(m.display_name || m.username)}</h2><button type="button" class="icon" data-person-act="close" aria-label="Close">${icon('close')}</button></header>
     <dl class="access-facts">
       <dt>Username</dt><dd>${escapeText(m.username)}${self ? ' (you)' : ''}</dd>
       <dt>Email</dt><dd>${escapeText(m.email || '—')}</dd>
@@ -40,6 +40,7 @@ function drawPersonPanel() {
       ${!self && platformAdmin ? act('disable', m.disabled ? 'Enable account' : 'Disable account') + act('global', m.global ? 'Remove Global administrator' : 'Make Global administrator') : ''}
       ${!self && canChange(m) ? act('revoke','Remove access here','class="danger"') : ''}
     </div><p class="alert" id="person-error" hidden></p>`;
+  paintAvatars(panel);
 }
 async function personCall(path, body, note) {
   try { await api(path, body); await sync(); if (note) message('warning', note) }

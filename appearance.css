@@ -155,10 +155,10 @@
 #sidebar .mode {color:var(--muted);font-weight:500;font-size:11.5px;margin:8px 10px 10px}
 #sidebar .mode svg {color:var(--muted)}
 #sidebar .account {gap:8px;padding:10px 4px}
-#avatar {background:var(--tint);border:1px solid var(--accent-line)}
+.avatar {background:var(--tint);border:1px solid var(--accent-line)}
 .account #account-open {margin-left:auto}
 .account #logout {margin-left:0}
-#sidebar .account button {width:28px;height:32px}
+#sidebar .account button.icon {width:28px;height:32px}
 #sidebar .brand,#shell header {background:var(--sidebar)}
 #shell header {gap:12px}
 header #scope-bar {

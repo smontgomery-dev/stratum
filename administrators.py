@@ -20,6 +20,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 import cf_access
+import profile_pictures
 import sso
 from db import now, run
 from tenancy import (
@@ -73,6 +74,9 @@ def _facts(c, names: list[str], tenant: str | None) -> dict[str, dict]:
                 "sessions": sessions.get(r["name"], 0),
                 "addresses": [],
             }
+    pictures = profile_pictures.revisions(c)
+    for name, facts in out.items():
+        facts["picture"] = pictures.get(name, "")
     rows = run(
         c,
         """SELECT l.username,a.hostname,a.tenant,a.internal,'bound' AS state FROM access_links l

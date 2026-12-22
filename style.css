@@ -100,7 +100,8 @@ form label {display:block;font-weight:520;font-size:13px;margin-bottom:8px}
 .access-modes label.inline small {color:var(--muted);font-size:12px}
 .person-panel {position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:30;overflow:auto;background:var(--panel,var(--raised));border-left:1px solid var(--border);box-shadow:-8px 0 24px rgb(0 0 0 / .18);padding:18px 20px;display:grid;gap:14px;align-content:start}
 .person-panel header {display:flex;align-items:center;justify-content:space-between;gap:10px}
-.person-panel h2 {margin:0;font-size:18px}
+.person-panel h2 {margin:0 auto 0 0;font-size:18px}
+.person-panel header .avatar {--size:44px;font-size:15px}
 .person-actions {display:grid;gap:8px}
 .person-actions button {justify-content:flex-start}
 .person-signin {display:grid;gap:2px}
@@ -208,8 +209,8 @@ nav .active small {background:var(--tint);color:inherit}
 .account b,.account small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .account b {font-size:12px;font-weight:580}
 .account small {font-size:11px}
-#avatar {
-  display:grid;place-items:center;font-weight:600;font-size:11px;width:30px;aspect-ratio:1;
+.avatar {
+  display:grid;place-items:center;padding:0;min-height:0;overflow:hidden;font-weight:600;font-size:11px;width:var(--size);height:var(--size);--size:30px;
   flex:none;border-radius:50%;color:var(--accent);background:linear-gradient(145deg,var(--accent-line),var(--tint));
   border:1px solid var(--accent-line)
 }
@@ -2265,6 +2266,16 @@ button.tcl-more {width:100%;height:28px;min-height:0;padding:0;border:0;border-t
 .account-section h3 {display:flex;align-items:center;gap:8px;font-size:14px;margin:0}
 .account-section h3 svg {width:16px;height:16px}
 .account-form .actions {margin-top:16px}
+.avatar img {display:block;width:100%;height:100%;object-fit:cover}
+.picture-row {display:flex;align-items:center;gap:18px;margin-top:10px}
+.picture-row .avatar {--size:72px;font-size:24px}
+.picture-row .actions {justify-content:flex-start;margin-top:0}
+.picture-row p {margin:0 0 10px}
+.picture-row label {display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.picture-row input[type=range] {flex:1;padding:0;accent-color:var(--accent)}
+#picture-crop {width:160px;height:160px;flex:none;border-radius:50%;border:1px solid var(--border);background:var(--input);cursor:grab;touch-action:none}
+#picture-crop:active {cursor:grabbing}
+@media (max-width:480px) {.picture-row.crop {flex-direction:column;align-items:stretch} #picture-crop {align-self:center}}
 .totp-qr {background:var(--text);border-radius:8px;padding:8px;width:max-content;margin:14px auto 4px}
 .totp-qr svg {display:block;width:196px;height:196px}
 .totp-key {user-select:all;letter-spacing:.06em}

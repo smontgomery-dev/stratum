@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.28",
+    "date": "2026-12-22",
+    "id": "ffe4fa38b82f",
+    "features": [
+      "Set your own profile picture: click your initials at the bottom of the sidebar, choose a picture, then drag and zoom to place it. It shows next to your name and on the Administrators page."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.27",
     "date": "2026-12-22",
     "id": "577a9826c2ca",

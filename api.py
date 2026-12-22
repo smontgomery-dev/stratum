@@ -72,6 +72,7 @@ import package_connector
 import places
 import platforms
 import port_config
+import profile_pictures
 import read_api
 import reboots
 import recommendations
@@ -1072,8 +1073,10 @@ def account(holder: AccountHolder):
             if row["sso_provider"]
             else None
         )
+        picture = profile_pictures.revision(c, holder["name"])
     return {
         "name": holder["name"],
+        "picture": picture,
         "mfa": bool(row["mfa_secret"]),
         "mfa_required": required,
         "setup": holder["setup"],
@@ -1249,6 +1252,24 @@ def end_other_sessions(user: CurrentUser, request: Request):
     return {"ended": ended}
 
 
+@app.get("/account/picture")
+def account_picture(user: ScopedUser, username: str = ""):
+    with engine.connect() as c:
+        return profile_pictures.read(c, user, username or user["name"])
+
+
+@app.post("/account/picture")
+def set_account_picture(data: profile_pictures.Picture, user: CurrentUser):
+    with engine.begin() as c:
+        return profile_pictures.save(c, user["name"], data)
+
+
+@app.post("/account/picture/remove")
+def remove_account_picture(user: CurrentUser):
+    with engine.begin() as c:
+        return profile_pictures.remove(c, user["name"])
+
+
 class ReleaseSeen(BaseModel, extra="forbid"):
     release: str = Field(pattern=r"^[0-9a-f]{12}$")
     previous: str = Field(pattern=r"^(?:[0-9a-f]{12})?$")
@@ -1313,6 +1334,7 @@ def inventory(request: Request, user: ScopedUser):
             t=user["tenant"],
             owner=user["name"],
         ).one()
+        picture = profile_pictures.revision(c, user["name"])
         rows = (
             run(
                 c,
@@ -1328,6 +1350,7 @@ def inventory(request: Request, user: ScopedUser):
     payload = {
         "user": jsonable_encoder(user),
         "release_seen": seen or "",
+        "picture": picture,
         "sites": [
             (
                 {k: v for k, v in s.items() if k not in ("latitude", "longitude")}

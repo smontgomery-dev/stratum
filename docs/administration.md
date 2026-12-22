@@ -51,6 +51,12 @@ Organization Full is the organization admin column, a site Full privilege the si
 
 The [console grant and device account](routing.md#enable-an-interactive-session) determine interactive access. Read-only enrollment does not authorize configuration. Manual SSH changes have no automatic rollback.
 
+## Your account and profile picture
+
+Click your picture or initials at the bottom of the sidebar to open **Your account**. **Upload picture** takes a PNG, JPEG, WebP or GIF up to 25 MB; drag and zoom to place it in the circle, then **Save picture**. **Remove** goes back to your initials. Everyone sets only their own picture, whichever way they sign in.
+
+The picture appears next to your name and on the Administrators page, for people who can already see you there. The browser crops it to 256 × 256 pixels before sending, so camera location and other metadata never leave the computer. The server accepts only a square PNG or JPEG of at most 200 KB and stores it in the database (`user_pictures`), so backups include it. Setting and removing a picture is recorded in the change log.
+
 ## Collector boundaries
 
 A worker claims only rows matching its COLLECTOR environment variable, defaulting to `local`. For overlapping private IPv4 spaces, use separate collector names, workers, trust stores and network routes. An address can be enrolled once within a collector pool. Use identical pool names only for replicas that reach the same physical networks. Device names are unique within an organization.
