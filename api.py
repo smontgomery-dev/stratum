@@ -78,6 +78,7 @@ import routing
 import security
 import site_install
 import software_updates
+import speedtests
 import sso
 import suspicious
 import syslog_intake
@@ -383,6 +384,13 @@ def internet_js():
 @app.get("/outages.js", include_in_schema=False)
 def outages_js():
     return FileResponse(ASSETS / "outages.js", media_type="application/javascript")
+
+
+@app.get("/troubleshooting.js", include_in_schema=False)
+def troubleshooting_js():
+    return FileResponse(
+        ASSETS / "troubleshooting.js", media_type="application/javascript"
+    )
 
 
 @app.get("/wan.js", include_in_schema=False)
@@ -3767,6 +3775,17 @@ def internet_settings(site: str, data: wan_quality.Settings, user: ScopedUser):
 def area_outages(user: ScopedUser, site: str = ""):
     """Power, weather and internet outages around the sites' positions."""
     return outages.report(user, site)
+
+
+@app.get("/speedtests")
+def speed_tests(user: ScopedUser, site: str = ""):
+    """Internet speed tests of a site, newest first, with a running one's progress."""
+    return speedtests.report(user, site)
+
+
+@app.post("/speedtests", status_code=201)
+def start_speed_test(data: speedtests.Start, user: ScopedUser):
+    return speedtests.create(user, data)
 
 
 @app.get("/places")

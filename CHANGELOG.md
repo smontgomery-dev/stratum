@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.18 · 2026-12-22 · `a1dd659931de`
+
+### Features and improvements
+
+- New Troubleshooting section with a speed test: measure a site's download, upload, latency and latency while busy from its site connector, with live progress and earlier results.
+
 ## 2026.12.22.17 · 2026-12-22 · `fb8e9a0d2da1`
 
 ### Features and improvements

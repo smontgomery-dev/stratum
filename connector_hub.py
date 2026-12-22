@@ -39,6 +39,7 @@ import remote_results
 import routing
 import site_install
 import software_updates
+import speedtests
 import syslog_intake
 import unifi_actions
 import wan_quality
@@ -328,6 +329,11 @@ def exchange(identity, message):
                     software_updates.finish(
                         c, step["id"], {"code": "unreachable"}, owner=remote["id"]
                     )
+        speed = speedtests.exchange(
+            c, remote, message.get("speed"), not standby and not leaving
+        )
+        if speed:
+            jobs["speed"] = speed
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)
         if remote["role"] != "standby":

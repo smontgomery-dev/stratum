@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.18",
+    "date": "2026-12-22",
+    "id": "a1dd659931de",
+    "features": [
+      "New Troubleshooting section with a speed test: measure a site's download, upload, latency and latency while busy from its site connector, with live progress and earlier results."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.17",
     "date": "2026-12-22",
     "id": "fb8e9a0d2da1",

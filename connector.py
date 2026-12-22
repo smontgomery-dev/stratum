@@ -45,6 +45,10 @@ try:
 except ImportError:  # installs from before connection quality measurements
     site_probe = None  # type: ignore[assignment]
 try:
+    import wan_speed
+except ImportError:  # installs from before speed tests
+    wan_speed = None  # type: ignore[assignment]
+try:
     import site_guard
 except ImportError:  # older installed runtimes can still receive monitoring updates
     site_guard = None  # type: ignore[assignment]
@@ -499,6 +503,10 @@ def software_work(host, port, context, folder, job):
     )
 
 
+# Internet speed tests (speedtests.py on the server): one at a time, in threads.
+SPEED = wan_speed.Runner() if wan_speed is not None else None
+
+
 def poll_message(pending):
     """Deliver one completed result, oldest first, within the existing frame limit."""
     for slot, task in pending.items():
@@ -941,6 +949,9 @@ async def channel(
                 message["console"] = reported
             software = software_message()
             message["software"] = software
+            speed = SPEED.message() if SPEED is not None else None
+            if speed:
+                message["speed"] = speed
             # Certificate rotation and pushed settings (hubs from 2026-12-19 on).
             identity = rotation.report(ident)
             if identity:
@@ -983,6 +994,9 @@ async def channel(
                     SOFTWARE["reports"].remove(item)
             software_work(host, port, context, ident, jobs.pop("software", None))
             console_work(host, port, context, ident, jobs.pop("console", None))
+            if speed:
+                SPEED.delivered(speed)
+                SPEED.start(jobs.pop("speed", None), proxy_address())
             if jobs.get("uninstalled"):
                 raise Uninstalled()
             if jobs.pop("uninstall", None) and not leaving:
@@ -1019,7 +1033,9 @@ async def channel(
                     # Finish the jobs in hand, take no new ones, then restart on the release.
                     hold = True
                     notify("updating")
-                if hold and not pending:
+                # A speed test takes under a minute: let it finish and report first.
+                testing = speed and (speed["busy"] or speed["report"])
+                if hold and not pending and not testing:
                     raise runtime.Restart()
             # The hub names a standby role when another connector covers the site.
             role = ROLES.get(jobs.pop("role", "active"), "connected")

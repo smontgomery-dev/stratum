@@ -27,6 +27,7 @@ import read_api
 import reboots
 import routing
 import software_updates
+import speedtests
 import talkers
 import threat_feeds
 import threat_intel
@@ -723,6 +724,7 @@ async def main():
         unifi_actions.worker(),
         schedule_worker(),
         software_updates.worker(),
+        speedtests.worker(),
         threat_intel.worker(),
         threat_feeds.worker(),
         outages.worker(),
