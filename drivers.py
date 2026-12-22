@@ -7605,6 +7605,181 @@ class MerakiMember:
         raise ValueError("Polled through its Meraki organization")
 
 
+class MerakiLocal:
+    """EXPERIMENTAL. A Meraki MS switch that has no dashboard, read from its local
+    status page (docs/meraki-local.md).
+
+    One fixed read: ``GET http://<address>/index.json``, the document the switch's
+    own local status page loads. Classic MS firmware serves that page over plain
+    HTTP only. The request is sent without a login first; when the switch asks for
+    one (401), it is repeated with HTTP digest authentication and the login Cisco
+    documents for the page: ``admin`` and the serial number on MS 17 and later, the
+    serial number and no password before that. Nothing else is requested, nothing
+    is written, and no redirect is followed.
+
+    Cisco documents the page, its address and its login, but not this document's
+    fields. Only ``config.node_name``, ``client.port`` and ``client.vlan`` are
+    confirmed by a public example; every other field below is a candidate name that
+    still needs a capture from a real switch (``python meraki_local.py``). A field
+    that is not found stays None and the poll says so.
+    """
+
+    PATH = "/index.json"
+    LIMIT = 512 * 1024
+    NO_PORTS = "The local status page did not list the ports"
+    # Candidate field names, first match wins. See the class note.
+    NAME = (("config", "node_name"), ("node_name",), ("name",))
+    MODEL = (("config", "product_model"), ("config", "model"), ("model",))
+    SERIAL = (("config", "serial"), ("serial",), ("config", "cloud_id"))
+    RELEASE = (("config", "firmware"), ("firmware",), ("version",), ("build",))
+    UPTIME = (("uptime",), ("config", "uptime"), ("system", "uptime"))
+    TABLES = (("switch_ports",), ("ports",), ("port_status",), ("config", "ports"))
+    NUMBER = ("port", "number", "num", "id", "name")
+    LINK = ("link", "status", "state", "carrier", "up", "connected")
+    RATE = ("speed", "link_speed", "rate")
+    VLAN = ("vlan", "native_vlan", "pvid")
+    LABEL = ("description", "label", "comment")
+    ENABLED = ("enabled", "admin_up", "admin")
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    @staticmethod
+    def pick(data, paths):
+        for path in paths:
+            value = data
+            for key in path:
+                value = value.get(key) if isinstance(value, dict) else None
+            if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                text = str(value).strip()
+                if text:
+                    return text[:120]
+        return None
+
+    @staticmethod
+    def first(row, keys):
+        for key in keys:
+            if row.get(key) is not None and not isinstance(row[key], (dict, list)):
+                return row[key]
+        return None
+
+    @classmethod
+    def state(cls, row):
+        """connected, down or disabled, or None when the row does not say."""
+        enabled = cls.first(row, cls.ENABLED)
+        if enabled is False or str(enabled).lower() in ("0", "false", "disabled"):
+            return "disabled"
+        link = cls.first(row, cls.LINK)
+        if isinstance(link, bool):
+            return "connected" if link else "down"
+        text = str(link).strip().lower() if link is not None else ""
+        if not text:
+            return None
+        if text in ("down", "0", "false", "none", "disconnected", "no link"):
+            return "down"
+        if text == "disabled":
+            return "disabled"
+        return "connected"
+
+    @classmethod
+    def megabits(cls, row):
+        value = cls.first(row, cls.RATE)
+        found = re.search(r"\d+(?:\.\d+)?", str(value)) if value is not None else None
+        if not found:
+            return None
+        rate = float(found.group())
+        if re.search(r"g", str(value), re.IGNORECASE):
+            rate *= 1000
+        return int(rate) if 10 <= rate <= 400000 else None
+
+    @classmethod
+    def ports(cls, data):
+        """Normalized port rows, or None when no port table is recognized."""
+        table = None
+        for path in cls.TABLES:
+            value = data
+            for key in path:
+                value = value.get(key) if isinstance(value, dict) else None
+            if isinstance(value, dict):
+                # {"1": {...}, "2": {...}}
+                value = [
+                    {"port": k, **v} for k, v in value.items() if isinstance(v, dict)
+                ]
+            if isinstance(value, list) and value:
+                table = value
+                break
+        if table is None:
+            return None
+        rows = []
+        for row in table[:512]:
+            if not isinstance(row, dict):
+                continue
+            number, state = cls.first(row, cls.NUMBER), cls.state(row)
+            if number is None or isinstance(number, bool) or state is None:
+                continue
+            name = str(number).strip()[:32]
+            if not name:
+                continue
+            vlan = cls.first(row, cls.VLAN)
+            label = cls.first(row, cls.LABEL)
+            item = port(
+                f"Port {name}" if name.isdigit() else name,
+                state,
+                None,
+                str(label).strip()[:120] or None if label is not None else None,
+                int(vlan) if str(vlan).isdigit() and 1 <= int(vlan) <= 4094 else None,
+            )
+            item["speed"] = cls.megabits(row) if state == "connected" else None
+            rows.append(item)
+        return rows or None
+
+    @classmethod
+    def normalize(cls, data):
+        if not isinstance(data, dict):
+            raise ValueError("Not a local status page")  # noqa: TRY004 - bad answer
+        uptime = cls.pick(data, cls.UPTIME)
+        release = cls.pick(data, cls.RELEASE)
+        result = {
+            "hostname": cls.pick(data, cls.NAME),
+            "model": cls.pick(data, cls.MODEL),
+            "serial": cls.pick(data, cls.SERIAL),
+            "release": release,
+            "uptime_seconds": uptime_seconds(uptime),
+            "ports": cls.ports(data),
+            "neighbors": None,
+            "_learned": None,
+            "status": "online",
+        }
+        if result["ports"] is None:
+            result.update(status="partial", reason=cls.NO_PORTS)
+        return result
+
+    async def read(self, address, username, password, networks=None):
+        """The parsed JSON answer (normalize refuses anything but an object)."""
+        if not permitted(address, networks):
+            raise PermissionError()
+        login = account(username)[0]
+        async with httpx.AsyncClient(
+            base_url=f"http://{address}",
+            trust_env=False,
+            timeout=8,
+            follow_redirects=False,
+            transport=self.transport,
+        ) as client:
+            reply = await client.get(self.PATH)
+            if reply.status_code == 401 and login:
+                reply = await client.get(
+                    self.PATH, auth=httpx.DigestAuth(login, password or "")
+                )
+            reply.raise_for_status()
+            if reply.status_code != 200 or len(reply.content) > self.LIMIT:
+                raise ValueError("Not a local status page")
+            return reply.json()
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        return self.normalize(await self.read(address, username, password))
+
+
 class SnmpUps(SnmpFirewall):
     """A UPS read over SNMP through its network management card. GET and GETBULK only.
 
@@ -10512,6 +10687,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "meraki": MerakiDashboard,
     "meraki-ms": MerakiMember,
     "meraki-mx": MerakiMember,
+    "meraki-local": MerakiLocal,
 }
 
 
@@ -10616,6 +10792,8 @@ SAVE_NOT_NEEDED = (
     "meraki",
     "meraki-ms",
     "meraki-mx",
+    # Experimental local read of an MS without a dashboard: Stratum writes nothing.
+    "meraki-local",
 )
 SAVE_CODES = (
     "saved",

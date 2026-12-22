@@ -87,6 +87,12 @@ const enroll = (() => {
     'snmp-aruba':{vendor:'aruba',platform:'snmp',name:'HPE Aruba switch',os:'AOS-CX, AOS-S or Instant On',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-juniper':{vendor:'juniper',platform:'snmp',name:'Juniper switch',os:'Any Junos release',protocol:'SNMP',port:161,example:'campus-ex-01',requirement:SNMP_SWITCH},
     snmp:{vendor:'other',name:'Any switch',os:'Standard MIBs',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
+    // EXPERIMENTAL, opt-in: an MS with no dashboard, read from its local status page.
+    'meraki-local':{vendor:'meraki',name:'Meraki MS without a dashboard',os:'Experimental · read-only',protocol:'Local status page',port:80,example:'lab-ms-01',
+      user:'Local status page user',secret:'Local status page password',sample:'admin',
+      requirement:'Experimental, and off until a platform administrator turns on Meraki switches without a dashboard under Settings, Device writes. For a factory-reset MS switch that is not in any dashboard. '+
+        'Stratum reads the switch\'s own local status page over HTTP and changes nothing. Give the switch an address inside this site\'s management networks. The login is the one Cisco documents for the page: admin and the serial number (with dashes) on MS 17 and later; on older firmware the serial number as the user and any password. '+
+        'What appears depends on the firmware; see docs/meraki-local.md. Not for MS390 or Catalyst.'},
     // A Meraki organization: the hub reads its MS switches and MX appliances from the cloud.
     meraki:{vendor:'meraki',kind:['switch','firewall'],name:'Cisco Meraki',os:'Dashboard · MS and MX',protocol:'Dashboard API',example:'meraki-hq',
       requirement:'Turn on API access under Organization, Settings, Dashboard API access, then create an API key under My profile, API access. A read-only organization administrator is enough. '+
@@ -112,7 +118,7 @@ const enroll = (() => {
   const ups=()=>profile()?.kind==='ups';
   const host=()=>profile()?.kind==='host';
   // No Test connection: the first poll reports what is wrong instead.
-  const untested=()=>controller()||snmp();
+  const untested=()=>controller()||snmp()||platform()==='meraki-local';
   const community=()=>snmp() && $('snmp-version').value==='2c';
   const noun=()=>host()?'host':ups()?'UPS':firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
   // A Meraki organization: Dashboard API host, organization and API key, read by the hub.
@@ -121,7 +127,7 @@ const enroll = (() => {
   // A UniFi console is read with an API key and a UniFi site name.
   const unifi=()=>platform()==='unifi';
   const portOf=(id,p)=>p.protocol==='SSH'?22:p.port||443;
-  const endpoint=()=>meraki()?'Dashboard API · HTTPS 443 · read-only':snmp()?'SNMP · UDP 161 · read-only':profile().protocol==='SSH'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
+  const endpoint=()=>meraki()?'Dashboard API · HTTPS 443 · read-only':snmp()?'SNMP · UDP 161 · read-only':profile().protocol==='SSH'?'SSH · Port 22':platform()==='meraki-local'?'Local status page · HTTP 80 · read-only':profile().protocol+' · HTTPS '+portOf(platform(),profile());
   const fullName=()=>profile().name+' · '+profile().os;
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());

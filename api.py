@@ -2169,6 +2169,15 @@ def enroll(data: Device, user: ScopedUser):
     site = data.site.strip()
     if not site:
         raise HTTPException(422, "Site required")
+    if data.platform == "meraki-local":
+        # Experimental: off until a platform administrator turns it on.
+        with engine.connect() as c:
+            if not config_save.opted(c, "meraki_local"):
+                raise HTTPException(
+                    403,
+                    "Meraki switches without a dashboard are experimental. A platform "
+                    "administrator turns them on under Settings, Device writes.",
+                )
     uid = secrets.token_hex(12)
     secret = (
         vault()

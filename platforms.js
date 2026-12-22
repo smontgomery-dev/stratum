@@ -369,6 +369,17 @@ const platformRegistry = Object.freeze({
   "role": "controller",
   "vendor": "Cisco Meraki"
  },
+ "meraki-local": {
+  "acl": null,
+  "api": "Local status page (HTTP)",
+  "capabilities": [
+   "poll"
+  ],
+  "label": "Cisco Meraki MS without a dashboard (experimental)",
+  "name": "Meraki MS (local)",
+  "role": "switch",
+  "vendor": "Cisco Meraki"
+ },
  "meraki-ms": {
   "acl": null,
   "api": "Meraki Dashboard API",

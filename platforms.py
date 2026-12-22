@@ -425,6 +425,21 @@ REGISTRY: dict[str, Platform] = {
             label="Cisco Meraki MX",
             api="Meraki Dashboard API",
         ),
+        # EXPERIMENTAL and opt-in (Settings › Device writes): a Meraki MS switch with
+        # no dashboard, read from its own local status page. docs/meraki-local.md.
+        Platform(
+            "meraki-local",
+            "Meraki MS (local)",
+            "Cisco Meraki",
+            "switch",
+            "json",
+            None,
+            None,
+            80,
+            _caps(POLL),
+            label="Cisco Meraki MS without a dashboard (experimental)",
+            api="Local status page (HTTP)",
+        ),
         Platform(
             "asa",
             "ASA",

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.46 · 2026-12-22 · `1b08aa3113b9`
+
+### Features and improvements
+
+- Experimental: add a factory-reset Meraki MS switch that is in no dashboard and see its name, and its ports where the firmware lists them. Read-only, and off until a platform administrator turns it on under Settings › Device writes.
+
 ## 2026.12.22.45 · 2026-12-22 · `00e00eb2ea50`
 
 ### Features and improvements

@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.46",
+    "date": "2026-12-22",
+    "id": "1b08aa3113b9",
+    "features": [
+      "Experimental: add a factory-reset Meraki MS switch that is in no dashboard and see its name, and its ports where the firmware lists them. Read-only, and off until a platform administrator turns it on under Settings › Device writes."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.45",
     "date": "2026-12-22",
     "id": "00e00eb2ea50",

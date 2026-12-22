@@ -66,6 +66,7 @@ NOT_NEEDED = {
         ),
         "Stratum only reads this firewall over SNMP and never changes it. Nothing to save.",
     ),
+    "meraki-local": "Stratum only reads this switch's local status page and never changes it. Nothing to save.",
     "proxmox": "Stratum only reads this Proxmox VE host and never changes it. Nothing to save.",
     "esxi": "Stratum only reads this ESXi host and never changes it. Nothing to save.",
     "hyperv": "Stratum only reads this Hyper-V host and never changes it. Nothing to save.",
@@ -120,9 +121,9 @@ PENDING = ("queued", "sending")
 class Setting(BaseModel):
     enabled: bool
     # Each device write has its own switch in Settings › Device writes.
-    name: Literal["save_startup", "restart", "firmware", "console", "ports"] = (
-        "save_startup"
-    )
+    name: Literal[
+        "save_startup", "restart", "firmware", "console", "ports", "meraki_local"
+    ] = "save_startup"
 
 
 WRITE_NAMES = {
@@ -131,7 +132,11 @@ WRITE_NAMES = {
     "firmware": "Scheduled software updates",
     "console": "Configure-mode console",
     "ports": "Port changes",
+    "meraki_local": "Meraki switches without a dashboard (experimental)",
 }
+# Experimental device types an administrator opts in to. ChangeGuard turning every
+# write on does not opt in to these.
+OPT_IN = {"meraki_local"}
 # On until a platform administrator turns them off: port changes (port_config.py),
 # and the remote console, which is how administrators work on their switches.
 DEFAULT_ON = {"ports", "console"}
@@ -156,8 +161,17 @@ def forced():
     return os.getenv("STRATUM_CHANGEGUARD") == "1"
 
 
+def opted(c, name):
+    """True when a platform administrator turned on an experimental device type."""
+    return bool(
+        run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=name).scalar()
+    )
+
+
 def enabled(c, name=SETTING):
     """True when the named device write is on (or ChangeGuard turns every write on)."""
+    if name in OPT_IN:
+        return opted(c, name)
     if forced():
         return True
     value = run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=name).scalar()
@@ -175,7 +189,9 @@ def _setting(c, name):
         .first()
     )
     return {
-        "enabled": forced() or (bool(row["enabled"]) if row else name in DEFAULT_ON),
+        "enabled": bool(row and row["enabled"])
+        if name in OPT_IN
+        else forced() or (bool(row["enabled"]) if row else name in DEFAULT_ON),
         "forced": forced(),
         "actor": row["actor"] if row else None,
         "updated": row["updated"] if row else None,
