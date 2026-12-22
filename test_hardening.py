@@ -57,6 +57,51 @@ def test_client_address_behind_trusted_proxy(monkeypatch):
     assert security.client_ip(request) == "203.0.113.10"
 
 
+def test_unresolvable_proxy_name_does_not_slow_requests(monkeypatch):
+    """The lookup runs once, then only in the background, also when it fails."""
+    import socket
+    import threading
+
+    import security
+
+    calls = []
+    release = threading.Event()
+    refreshed = threading.Event()
+
+    def getaddrinfo(name, *_, **__):
+        calls.append(name)
+        if len(calls) == 1:
+            raise socket.gaierror("no answer")
+        release.wait(10)
+        refreshed.set()
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.18.0.5", 0))]
+
+    monkeypatch.setattr(security.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setenv("STRATUM_TRUSTED_PROXIES", "cloudflared")
+    monkeypatch.setattr(security, "_resolved", {})
+    monkeypatch.setattr(security, "_resolving", set())
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="172.18.0.5"),
+        headers={"cf-connecting-ip": "203.0.113.9"},
+    )
+    for _ in range(5):
+        assert security.client_ip(request) == "172.18.0.5"
+    assert calls == ["cloudflared"]
+
+    # Expired: requests keep the old answer while one lookup runs elsewhere.
+    security._resolved["cloudflared"] = (0, set())
+    for _ in range(5):
+        assert security.client_ip(request) == "172.18.0.5"
+    release.set()
+    assert refreshed.wait(5)
+    for _ in range(500):
+        if not security._resolving:
+            break
+        threading.Event().wait(0.01)
+    assert calls == ["cloudflared"] * 2
+    assert security.client_ip(request) == "203.0.113.9"
+
+
 def test_failed_sign_ins_lock_the_account_from_that_address(client):
     import security
 

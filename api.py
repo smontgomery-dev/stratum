@@ -130,6 +130,8 @@ async def lifespan(app):
     events.setup("api")
     events.emit("system.started", public_url=security.public_url() or None)
     prepare_tunnel()
+    # Look up named proxies now, so that no request waits for DNS.
+    await asyncio.to_thread(security.unresolved_proxies)
     async with vpc.guard():
         yield
 

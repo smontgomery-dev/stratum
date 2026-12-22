@@ -96,7 +96,9 @@ def idle_seconds() -> int:
 
 # ---------------------------------------------------------- client address
 
+RESOLVE_SECONDS = 30
 _resolved: dict[str, tuple[float, set]] = {}
+_resolving: set[str] = set()
 
 
 def _proxies():
@@ -112,18 +114,43 @@ def _proxies():
     return networks, names
 
 
-def _addresses(name):
-    cached = _resolved.get(name)
-    if cached and cached[0] > time.monotonic():
-        return cached[1]
+def _lookup(name):
     try:
         found = {
             ipaddress.ip_address(info[4][0]) for info in socket.getaddrinfo(name, None)
         }
     except (OSError, ValueError):
         found = set()
-    _resolved[name] = (time.monotonic() + 30, found)
+    _resolved[name] = (time.monotonic() + RESOLVE_SECONDS, found)
     return found
+
+
+def _refresh_proxy(name):
+    try:
+        _lookup(name)
+    finally:
+        with _guard:
+            _resolving.discard(name)
+
+
+def _proxy_addresses(name):
+    """Addresses of a proxy named in STRATUM_TRUSTED_PROXIES.
+
+    Runs on the event loop for every request, and a name that no DNS server
+    answers for takes seconds to fail (4 s through Docker's resolver). Only the
+    first lookup waits (api.py does it at startup). Later ones run in the
+    background while the last answer, also an empty one, stays in use.
+    """
+    cached = _resolved.get(name)
+    if cached is None:
+        return _lookup(name)
+    if cached[0] <= time.monotonic():
+        with _guard:
+            start = name not in _resolving
+            _resolving.add(name)
+        if start:
+            threading.Thread(target=_refresh_proxy, args=(name,), daemon=True).start()
+    return cached[1]
 
 
 def unresolved_proxies() -> list[str]:
@@ -131,7 +158,7 @@ def unresolved_proxies() -> list[str]:
 
     Such a name trusts nobody, so every visitor through that proxy shares the
     proxy's address in sign-in limits and logs (docs/security.md)."""
-    return [name for name in _proxies()[1] if not _addresses(name)]
+    return [name for name in _proxies()[1] if not _proxy_addresses(name)]
 
 
 def _parse(value):
@@ -150,7 +177,7 @@ def trusted(address) -> bool:
     networks, names = _proxies()
     if any(address in net for net in networks):
         return True
-    return any(address in _addresses(name) for name in names)
+    return any(address in _proxy_addresses(name) for name in names)
 
 
 def _addresses(host):

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.1 · 2026-12-22 · `0fb10a6560e6`
+
+### Bug fixes
+
+- With cloudflared on another machine and `STRATUM_TRUSTED_PROXIES` left at its default, every request could wait seconds for a DNS lookup and pages took 20 seconds or more to load. The lookup now happens at startup and then in the background.
+
 ## 2026.12.21.8 · 2026-12-21 · `911bc2282940`
 
 ### Features and improvements
