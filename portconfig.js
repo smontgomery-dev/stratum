@@ -37,14 +37,15 @@ const portConfig = (() => {
   }
 
   // ---------------------------------------------------------------- server calls
-  async function follow(view, mine) {
+  async function follow(view, mine, base = url(), port = ctx.port) {
     // Wait for the poll that carries the request, then hand back the finished view.
     const started = Date.now();
     while (pending(view.job)) {
       if (Date.now()-started > WAIT) throw Error('The switch has not answered yet. It is polled every couple of minutes; try again shortly.');
-      await new Promise(done => { timer = setTimeout(done, 1500) });
+      // Port jobs run at once, so the answer is usually there within a second or two.
+      await new Promise(done => { timer = setTimeout(done, Date.now()-started < 10000 ? 500 : 1500) });
       if (mine !== run || !$('port-config').open) return null;
-      view = await api(url()+'?port='+encodeURIComponent(ctx.port));
+      view = await api(base+'?port='+encodeURIComponent(port));
     }
     return mine === run ? view : null;
   }
@@ -239,6 +240,8 @@ const portConfig = (() => {
         if (!result) return;
         ctx.view = result;
         sync().catch(() => {});
+        // Once more after the switch's own poll has caught up.
+        setTimeout(() => sync().catch(() => {}), 6000);
         const job = result.job, note = {ok:job.state === 'done', text:job.message};
         if (job.config) return form(job.config, note);
         problem('Change not confirmed', job.message, '<button type="button" class="primary" id="pc-retry">Read the port again</button>');
@@ -256,25 +259,25 @@ const portConfig = (() => {
   }
 
   // ---------------------------------------------------------------- offline demo
-  function demoView() {
-    const p = ctx.p, features = DEMO_FEATURES[ctx.d.platform] || [];
+  function demoView(d = ctx.d, p = ctx.p) {
+    const features = DEMO_FEATURES[d.platform] || [];
     const mode = {Trunk:'trunk', Routed:'routed'}[portMode(p)] || 'access';
     const native = +(p.native_vlan ?? p.native) || 1;
     const base = {description:p.description || '', enabled:p.state !== 'disabled', mode, access_vlan:+p.vlan || 1, voice_vlan:'off',
       native_vlan:native, allowed_vlans:p.tagged?.length ? [...new Set([native, ...p.tagged.map(Number)])].sort((a,b)=>a-b).join(',') : 'all',
       edge:false, bpdu_guard:'default', speed:'auto', duplex:'auto', poe:'auto', storm:'off'};
     const config = Object.fromEntries(Object.keys(FIELDS).map(f => [f, features.includes(f) ? base[f] : null]));
-    const vlans = [...new Set(ctx.d.latest.ports.flatMap(x => [x.vlan, x.native_vlan, ...(x.tagged || [])]).map(Number).filter(n => n > 0 && n < 4095))].sort((a,b)=>a-b);
+    const vlans = [...new Set(d.latest.ports.flatMap(x => [x.vlan, x.native_vlan, ...(x.tagged || [])]).map(Number).filter(n => n > 0 && n < 4095))].sort((a,b)=>a-b);
     const editable = mode === 'routed' ? features.filter(f => !['mode','access_vlan','voice_vlan','native_vlan','allowed_vlans','edge','bpdu_guard'].includes(f)) : features;
     return {supported:features.length > 0, detail:'Stratum does not change ports on this platform yet. Use the command guide or the Remote console.',
       blocked:'', features, editable, speeds:['10','100','1000','2500','5000','10000','25000','40000','100000'], vlans, can_save:false,
       job:{id:'demo', code:'read', state:'done', config:{...config, channel:null}}};
   }
-  function demoPlan(settings) {
-    const before = ctx.config, after = {...before, ...settings};
+  function demoPlan(settings, d = ctx.d, port = ctx.port, before = ctx.config) {
+    const after = {...before, ...settings};
     const fields = Object.keys(FIELDS).filter(f => before[f] !== after[f]);
     if (!fields.length) throw Error('Nothing to change: the port already has these settings.');
-    const nx = ctx.d.platform === 'nxos', cx = ctx.d.platform === 'aoscx', trunk = after.mode === 'trunk';
+    const nx = d.platform === 'nxos', cx = d.platform === 'aoscx', trunk = after.mode === 'trunk';
     const line = {
       description:() => after.description ? 'description '+after.description : 'no description',
       access_vlan:() => (cx ? 'vlan access ' : 'switchport access vlan ')+after.access_vlan,
@@ -282,7 +285,7 @@ const portConfig = (() => {
       native_vlan:() => (cx ? 'vlan trunk native ' : 'switchport trunk native vlan ')+after.native_vlan,
       allowed_vlans:() => (cx ? 'vlan trunk allowed ' : 'switchport trunk allowed vlan ')+after.allowed_vlans,
       mode:() => cx ? null : 'switchport mode '+after.mode,
-      edge:() => after.edge ? (nx ? 'spanning-tree port type edge' : 'spanning-tree portfast')+(trunk && ctx.d.platform !== 'eos' ? ' trunk' : '') : nx ? 'no spanning-tree port type' : 'no spanning-tree portfast',
+      edge:() => after.edge ? (nx ? 'spanning-tree port type edge' : 'spanning-tree portfast')+(trunk && d.platform !== 'eos' ? ' trunk' : '') : nx ? 'no spanning-tree port type' : 'no spanning-tree portfast',
       bpdu_guard:() => after.bpdu_guard === 'default' ? 'no spanning-tree bpduguard' : 'spanning-tree bpduguard '+(after.bpdu_guard === 'on' ? 'enable' : 'disable'),
       speed:() => 'speed '+after.speed, duplex:() => 'duplex '+after.duplex,
       poe:() => 'power inline '+(after.poe === 'off' ? 'never' : 'auto'),
@@ -297,8 +300,232 @@ const portConfig = (() => {
     if (fields.includes('enabled') && !after.enabled) warnings.push('Shutting the port down disconnects whatever is plugged in.');
     if (fields.some(f => ['mode','access_vlan','native_vlan'].includes(f))) warnings.push('Connected devices lose the network for a few seconds.');
     return {changes:fields.map(f => ({field:f, label:FIELDS[f], before:show(f, before[f]), after:show(f, after[f])})),
-      lines:['interface '+ctx.port, ...order.filter(f => fields.includes(f)).map(f => line[f]()).filter(Boolean).map(x => ' '+x)],
+      lines:['interface '+port, ...order.filter(f => fields.includes(f)).map(f => line[f]()).filter(Boolean).map(x => ' '+x)],
       warnings, needs_confirm:uplink, save:false, after};
+  }
+
+  // ---------------------------------------------------------------- several ports at once
+  // Tick ports on Network › Interfaces (shift-click for a range), then one form sets
+  // the same values on all of them. Each port still goes through its own read,
+  // plan and read-back on the server, one after another per switch.
+  const picked = new Map();
+  let lastPick = null;
+  const pickKey = (id, port) => id+'\n'+port;
+  function pickBox(d, p) {
+    if (!(admin || preview()) || !capable(d)) return '';
+    return `<input type="checkbox" class="port-pick" data-pick="${escapeText(d.id)}" data-port="${escapeText(p.port)}" aria-label="Select ${escapeText(d.name+' '+p.port)}"${picked.has(pickKey(d.id, p.port)) ? ' checked' : ''}>`;
+  }
+  function drawBar() {
+    const bar = $('port-selection');
+    // Ports that left the inventory (a removed switch) leave the selection too.
+    for (const [key, item] of picked) if (!devices.some(d => d.id === item.id && d.latest.ports?.some(p => p.port === item.port))) picked.delete(key);
+    bar.hidden = page !== 'interfaces' || !picked.size;
+    $('port-selected-count').textContent = picked.size === 1 ? '1 port selected' : picked.size+' ports selected';
+    $('port-bulk').disabled = !picked.size;
+  }
+  function setPick(box, on) {
+    box.checked = on;
+    const key = pickKey(box.dataset.pick, box.dataset.port);
+    if (on) picked.set(key, {id:box.dataset.pick, port:box.dataset.port}); else picked.delete(key);
+  }
+  $('list').addEventListener('click', e => {
+    const box = e.target.closest('.port-pick');
+    if (!box) return;
+    e.stopPropagation();
+    const boxes = [...$('list').querySelectorAll('.port-pick')];
+    const at = boxes.indexOf(box), from = boxes.findIndex(b => pickKey(b.dataset.pick, b.dataset.port) === lastPick);
+    // Shift-click selects the range, like "interface range".
+    if (e.shiftKey && from >= 0) for (const b of boxes.slice(Math.min(at, from), Math.max(at, from)+1)) setPick(b, box.checked);
+    else setPick(box, box.checked);
+    lastPick = pickKey(box.dataset.pick, box.dataset.port);
+    drawBar();
+  });
+  $('port-select-shown').onclick = () => { for (const b of $('list').querySelectorAll('.port-pick')) setPick(b, true); drawBar() };
+  $('port-clear').onclick = () => { picked.clear(); lastPick = null; for (const b of $('list').querySelectorAll('.port-pick')) b.checked = false; drawBar() };
+  $('port-bulk').onclick = () => openMany();
+
+  function targets() {
+    return [...picked.values()].map(item => {
+      const d = devices.find(x => x.id === item.id);
+      return d && {d, port:item.port, p:d.latest.ports?.find(p => p.port === item.port), key:pickKey(item.id, item.port)};
+    }).filter(t => t?.p);
+  }
+  function openMany() {
+    const list = targets();
+    if (!list.length) return;
+    if (list.length === 1) return open(list[0].d, list[0].port);
+    clearTimeout(timer);
+    run++;
+    ctx = null;
+    const names = [...new Set(list.map(t => t.d.name))];
+    $('port-config-title').textContent = 'Configure '+list.length+' ports';
+    $('port-config-context').textContent = names.length === 1 ? names[0]+' · '+list.slice(0, 6).map(t => t.port).join(', ')+(list.length > 6 ? ' and '+(list.length-6)+' more' : '')
+      : list.length+' ports on '+names.length+' switches';
+    if (!$('port-config').open) $('port-config').showModal();
+    manyForm(list);
+  }
+  function manyForm(list) {
+    const seg = (name, choices) => `<div class="segmented pc-seg" role="group" data-name="${name}">${choices.map(([k,label], i) =>
+      `<button type="button" data-value="${k}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>`;
+    const keep = [['','Leave as is']];
+    const select = (name, choices) => `<select name="${name}">${[...keep, ...choices].map(([k,label]) => `<option value="${k}">${label}</option>`).join('')}</select>`;
+    draw(`<form id="pc-form" novalidate>
+      <p class="pc-hint pc-lead">Only what you set here changes. Everything else stays as it is on each port.</p>
+      <label>Description<input name="description" maxlength="64" autocomplete="off" placeholder="Leave as is"></label>
+      <div class="pc-row"><span class="pc-label">Port</span>${seg('enabled', [...keep, ['true','On'], ['false','Off']])}</div>
+      <div class="pc-row"><span class="pc-label">Type</span>${seg('mode', [...keep, ['access','Access'], ['trunk','Trunk']])}</div>
+      <div class="pc-grid">
+        <label data-for="access">VLAN<input name="access_vlan" inputmode="numeric" autocomplete="off" placeholder="1 to 4094"></label>
+        <label data-for="trunk">Native VLAN<input name="native_vlan" inputmode="numeric" autocomplete="off" placeholder="Leave as is"></label>
+        <label data-for="trunk">Allowed VLANs<input name="allowed_vlans" autocomplete="off" placeholder="Leave as is, or 10,20,30-40 or all"></label>
+      </div>
+      <details class="pc-more"><summary>More settings</summary><div class="pc-grid">
+        <label>Voice VLAN<input name="voice_vlan" inputmode="numeric" autocomplete="off" placeholder="Leave as is"></label>
+        <label>PoE${select('poe', [['auto','On'], ['off','Off']])}</label>
+        <label>Edge port (PortFast)${select('edge', [['true','On'], ['false','Off']])}</label>
+        <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ['default','Switch default']])}</label>
+      </div></details>
+      <div id="pc-error" class="alert" role="alert" hidden></div>
+      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>Apply to ${list.length} ports</button></div>
+    </form>`);
+    const f = $('pc-form');
+    const value = name => f.querySelector(`.pc-seg[data-name=${name}] [aria-pressed=true]`)?.dataset.value;
+    function collect() {
+      const s = {}, mode = value('mode');
+      const vlan = (name, label, needed) => {
+        const text = f[name].value.trim();
+        if (!text && !needed) return undefined;
+        if (!/^\d{1,4}$/.test(text) || +text < 1 || +text > 4094) throw Error(label+' must be a number from 1 to 4094.');
+        return +text;
+      };
+      if (f.description.value.trim()) s.description = f.description.value.trim();
+      if (value('enabled')) s.enabled = value('enabled') === 'true';
+      if (mode) s.mode = mode;
+      if (mode === 'access') s.access_vlan = vlan('access_vlan', 'VLAN', true);
+      if (mode === 'trunk') {
+        s.native_vlan = vlan('native_vlan', 'Native VLAN');
+        const allowed = f.allowed_vlans.value.replace(/\s+/g, '').toLowerCase();
+        if (allowed && !['all','none'].includes(allowed) && !/^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(allowed)) throw Error('Allowed VLANs is a list such as 10,20,30-40, or all.');
+        if (allowed) s.allowed_vlans = allowed;
+      }
+      s.voice_vlan = vlan('voice_vlan', 'Voice VLAN');
+      if (f.poe.value) s.poe = f.poe.value;
+      if (f.edge.value) s.edge = f.edge.value === 'true';
+      if (f.bpdu_guard.value) s.bpdu_guard = f.bpdu_guard.value;
+      for (const k of Object.keys(s)) if (s[k] === undefined) delete s[k];
+      return s;
+    }
+    const refresh = () => {
+      const mode = value('mode');
+      for (const el of f.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== mode;
+      $('pc-error').hidden = true;
+      let any = true;
+      try { any = Object.keys(collect()).length > 0 } catch { /* said on Apply */ }
+      $('pc-apply').disabled = !any;
+    };
+    for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      for (const item of group.children) item.setAttribute('aria-pressed', String(item === b));
+      refresh();
+    };
+    f.oninput = refresh;
+    refresh();
+    f.onsubmit = e => {
+      e.preventDefault();
+      let settings;
+      try { settings = collect() } catch (err) { $('pc-error').textContent = err.message; $('pc-error').hidden = false; return }
+      manyRun(list, settings);
+    };
+  }
+  async function manyRun(list, settings) {
+    const mine = ++run;
+    const live = () => mine === run && $('port-config').open;
+    const several = new Set(list.map(t => t.d.id)).size > 1;
+    draw(`<ul class="pc-progress">${list.map((t, i) => `<li data-row="${i}"><span>${escapeText((several ? t.d.name+' · ' : '')+t.port)}</span><em>Waiting</em></li>`).join('')}</ul>
+      <div id="pc-warning" class="pc-note warn" role="alert" hidden></div>
+      <p class="pc-hint" id="pc-many-note">Checking each port on the switch…</p>
+      <div class="actions"><button type="button" data-pc-close>Close</button><button type="button" class="primary" id="pc-apply" hidden></button></div>`);
+    const say = (i, text, tone='') => {
+      const row = body().querySelector(`[data-row="${i}"]`);
+      if (!row) return;
+      row.className = tone;
+      row.lastChild.textContent = text;
+    };
+    const base = t => 'devices/'+t.d.id+'/port-config';
+    // One switch takes one port request at a time, so each switch has its own queue.
+    const perSwitch = fn => Promise.all([...new Set(list.map(t => t.d.id))].map(async id => {
+      for (const [i, t] of list.entries()) if (t.d.id === id && live()) await fn(t, i);
+    }));
+    const plans = new Map();
+    await perSwitch(async (t, i) => {
+      say(i, 'Checking…', 'busy');
+      try {
+        let view = preview() ? demoView(t.d, t.p) : await api(base(t)+'?port='+encodeURIComponent(t.port));
+        if (!view.supported || view.blocked) return say(i, view.blocked || view.detail, 'skip');
+        if (!preview()) {
+          if (!pending(view.job)) view = await api(base(t)+'/read', {port:t.port});
+          view = await follow(view, mine, base(t), t.port);
+          if (!view) return;
+        }
+        if (!(view.job?.config && view.job.code === 'read')) return say(i, view.job?.message || 'The switch did not answer.', 'failed');
+        // A switch only gets the settings it has (no PoE on a fibre uplink, for example).
+        const mine_ = Object.fromEntries(Object.entries(settings).filter(([k]) => view.editable.includes(k)));
+        const left = Object.keys(settings).filter(k => !(k in mine_)).map(k => FIELDS[k]);
+        if (!Object.keys(mine_).length) return say(i, 'Skipped: '+left.join(', ')+' cannot be set on this port.', 'skip');
+        const request = {port:t.port, revision:view.job.id, settings:mine_};
+        const plan = preview() ? demoPlan(mine_, t.d, t.port, view.job.config) : (await api(base(t), request)).plan;
+        plans.set(i, {request, plan, save:view.can_save, left});
+        say(i, plan.changes.map(c => c.label+' → '+c.after).join(', ')+(left.length ? ' (no '+left.join(', ')+' on this port)' : ''), 'ready');
+      } catch (err) {
+        say(i, /Nothing to change/.test(err.message) ? 'Already set' : err.message, /Nothing to change/.test(err.message) ? 'same' : 'skip');
+      }
+    });
+    if (!live()) return;
+    const note = $('pc-many-note'), button = $('pc-apply');
+    if (!plans.size) { note.textContent = 'Nothing to change on these ports.'; return }
+    const risky = [...plans].filter(([, x]) => x.plan.needs_confirm).map(([i]) => list[i].port);
+    if (risky.length) {
+      // One extra click, only when some of the ports are trunks or uplinks.
+      $('pc-warning').textContent = (risky.length === 1 ? risky[0]+' is a trunk or an uplink.' : risky.length+' of these are trunks or uplinks ('+risky.slice(0, 5).join(', ')+(risky.length > 5 ? '…' : '')+').')
+        +' Changing '+(risky.length === 1 ? 'it' : 'them')+' can cut off everything behind '+(risky.length === 1 ? 'it' : 'them')+', including Stratum\'s own path to the switch.';
+      $('pc-warning').hidden = false;
+      note.textContent = '';
+      button.textContent = 'Apply anyway';
+      button.hidden = false;
+      await new Promise(done => { button.onclick = done });
+      if (!live()) return;
+      button.hidden = $('pc-warning').hidden = true;
+    }
+    note.textContent = 'Applying…';
+    let done = 0, failed = 0;
+    const last = new Map([...plans.keys()].map(i => [list[i].d.id, i]));
+    await perSwitch(async (t, i) => {
+      const item = plans.get(i);
+      if (!item) return;
+      say(i, 'Applying…', 'busy');
+      try {
+        if (preview()) {
+          window.previewPortConfig(t.d.id, t.port, item.plan.after);
+        } else {
+          // Save to startup once per switch, after its last port.
+          const save = item.save && last.get(t.d.id) === i;
+          let plan = item.plan;
+          if (save) plan = (await api(base(t), {...item.request, save:true})).plan;
+          let view = await api(base(t), {...item.request, save, approve:plan.digest, confirm:true});
+          view = await follow(view, mine, base(t), t.port);
+          if (!view) return;
+          if (view.job.state !== 'done') { failed++; return say(i, view.job.message, 'failed') }
+        }
+        done++;
+        picked.delete(t.key);
+        say(i, 'Done'+(item.left.length ? ' (no '+item.left.join(', ')+' on this port)' : ''), 'ok');
+      } catch (err) { failed++; say(i, err.message, 'failed') }
+    });
+    if (!live()) return;
+    note.textContent = (done === 1 ? '1 port changed' : done+' ports changed')+(failed ? ', '+failed+' not changed. Those keep their previous settings unless the line says otherwise.' : '.')
+      +(preview() ? ' The demo was updated; nothing was sent.' : '');
+    sync().catch(() => {}).finally(drawBar);
   }
 
   function open(d, port) {
@@ -312,5 +539,5 @@ const portConfig = (() => {
     read();
   }
   $('port-config').addEventListener('close', () => { run++; clearTimeout(timer) });
-  return {open, capable};
+  return {open, capable, pickBox, drawBar};
 })();

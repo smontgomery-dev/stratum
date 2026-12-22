@@ -796,6 +796,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await page.isDisabled('#pc-apply'),true);
     await page.click('#port-config .actions [data-pc-close]');
     assert.match(await page.innerText('#list tbody tr'),/Port form check/);
+    // Several ports: tick one, shift-click another, set the same value on the whole range.
+    await page.click('#port-scopes [data-state=""]');
+    await page.locator('#list .port-pick').nth(5).click();
+    await page.locator('#list .port-pick').nth(7).click({modifiers:['Shift']});
+    assert.equal(await page.innerText('#port-selected-count'),'3 ports selected');
+    await page.click('#port-bulk');
+    await page.waitForSelector('#pc-form');
+    assert.equal(await page.innerText('#port-config-title'),'Configure 3 ports');
+    assert.equal(await page.isDisabled('#pc-apply'),true);
+    await page.fill('#pc-form [name=description]','Range check');
+    await page.click('#pc-apply');
+    await page.waitForFunction(() => /3 ports changed/.test(document.querySelector('#pc-many-note')?.textContent));
+    await page.click('#port-config .actions [data-pc-close]');
+    assert.equal((await page.innerText('#list')).match(/Range check/g).length,3);
+    assert.equal(await page.isHidden('#port-selection'),true);
+    await page.click('#port-scopes [data-state=trunk]');
     // The plan editor for routed ports, SVIs and VXLAN stays reachable under More settings.
     await page.click('#list [data-configure]');
     await page.click('#pc-form .pc-more summary');

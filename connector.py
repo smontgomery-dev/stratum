@@ -93,7 +93,8 @@ SCAN_PORTS = {
 }
 SCAN_WIDTH = 32
 SCAN_SECONDS = 840
-LIMITS = {"poll": 60, "check": 22, "scan": 900, "action": 30}
+# "port": a port read or change, run at once (drivers.PORT_TIMEOUT plus a save).
+LIMITS = {"poll": 60, "check": 22, "scan": 900, "action": 30, "port": 100}
 # A poll that also checks the clock or restarts the device gets the longer lease the
 # hub grants it (connector_hub.LONG_POLL).
 LONG_POLL = 150
@@ -228,6 +229,12 @@ async def sweep(job):
 
 
 async def perform(kind, job):
+    if kind == "port":
+        # A port read or change (port_config.py on the hub). port_run checks the
+        # address against the permitted networks and returns outcome codes only.
+        account = [job["username"], job["password"]]
+        result = await port_run(job["platform"], job["address"], account, job["port"])
+        return {"id": job["id"], "result": result}
     if kind == "action":
         # An approved UniFi restart or PoE power-cycle (unifi_actions.py on the hub).
         return {"id": job["id"], "result": await run_unifi_action(job)}
@@ -932,7 +939,7 @@ async def channel(
                 "poll_ready": completed is not None
                 or any(k not in pending for k in POLL_SLOTS),
             }
-            for kind in ("check", "scan", "action"):
+            for kind in ("check", "scan", "action", "port"):
                 task = pending.get(kind)
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"

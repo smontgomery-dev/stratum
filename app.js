@@ -669,7 +669,7 @@ function portCells({p,d}) {
     '<button class="port-action" data-device="'+escapeText(d.id)+'" data-interface="'+escapeText(p.port)+'">Details</button>';
   const traffic=p.rx_bps==null&&p.tx_bps==null?'<span class="port-rate">—</span>':
     `<span class="port-rate">↓ ${escapeText(bitRate(p.rx_bps))}</span><small class="port-sub">↑ ${escapeText(bitRate(p.tx_bps))}</small>`;
-  return [portLink(p,d)+detail(p.description),deviceLink(d)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),traffic,
+  return [portConfig.pickBox(d,p)+portLink(p,d)+detail(p.description),deviceLink(d)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),traffic,
     escapeText(mode)+network,formatCount(p.mac_count)+detail(p.security_locked?'Locked':p.secure_count?'Secured':null),lastPoll(d),action];
 }
 $('port-switch').onchange=()=>{offset=0;drawTable()};
@@ -746,6 +746,7 @@ function drawTable() {
     const scroll = $('list').querySelector('.scroll')?.scrollLeft || 0;
     $('list').innerHTML = table(headers,rows.slice(offset,offset+pageSize).map(cells),true);
     $('list').firstChild.scrollLeft = scroll;
+    portConfig.drawBar();
   } else if (page==='ssids' && wlanLoading) {
     $('list').textContent='Loading SSIDs…';
   } else if (state || q) {
