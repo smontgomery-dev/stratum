@@ -788,7 +788,7 @@ operationsPages.alerts=async(root,current)=>{
   const {esc,panel,field,action}=opUI;
   const [data,mail]=await Promise.all([api('alerts'),api('mail').catch(()=>null)]);
   if(!current())return;
-  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed',backup:'Configuration backup failing'};
+  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed',backup:'Configuration backup failing',scope:'DHCP scope almost full',address:'IP address conflict'};
   const site=$('site').value;
   const rows=data.events.filter(r=>!site||site===r.site);
   const sites=locations.filter(s=>!site||s.name===site);

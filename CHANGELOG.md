@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.43 · 2026-12-22 · `186340c31ae7`
+
+### Features and improvements
+
+- New Network › IP addresses page: every subnet at a site with its VLAN, gateway, how full it is and the next free static address.
+- See how full each Windows DHCP scope is, now and over the last week, month or year, with exclusions, reservations and lease time.
+- Stratum finds IP address conflicts: two devices with one address, a lease used by another device, addresses the DHCP server marked bad, and static addresses inside a DHCP range.
+- Note what an address is for, add subnets of your own and download a subnet's addresses as CSV.
+- Two new alert rules: DHCP scope almost full and IP address conflict.
+
+### Bug fixes
+
+- The DHCP/DNS agent's PowerShell scripts now end with an empty line. Without it PowerShell could run nothing and the agent reported no leases.
+
 ## 2026.12.22.42 · 2026-12-22 · `f9a46c0b614c`
 
 ### Bug fixes

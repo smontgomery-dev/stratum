@@ -21,6 +21,7 @@
 !siteclients.js
 !clientdetail.js
 !vlans.js
+!ipam.js
 !schedules.js
 !settings.js
 !signin_setup.js
