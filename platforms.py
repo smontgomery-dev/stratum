@@ -68,7 +68,7 @@ class Platform:
     # member: a device polled through its console (UniFi switches and gateways) or its
     # firewall (FortiSwitches).
     # firewall: read over SNMP. ups: a UPS read over SNMP (Infrastructure › UPS).
-    # host: a virtualization host (Infrastructure › VMware ESXi).
+    # host: a virtualization host (Infrastructure › Virtual hosts).
     role: str
     # How Config backups store the running configuration.
     # cli: vendor CLI text. json: a flattened JSON document (see config_reader.flatten).

@@ -331,6 +331,12 @@ def record(d, result, *, connection=None):
             result["last_ok"] = t
         elif prior is not None:
             result["last_ok"] = last_success(prior["latest"])
+        if host is not None:
+            try:
+                with c.begin_nested():
+                    virtual.settle(c, d["id"], host, result)
+            except Exception:  # noqa: BLE001 - VM views must not cost the poll result
+                logging.getLogger(__name__).warning("Virtual host rates skipped")
         payload = json.dumps(result)
         if run(
             c,
@@ -420,7 +426,7 @@ def record(d, result, *, connection=None):
                     with c.begin_nested():
                         virtual.record(c, d["id"], host, t)
                 except Exception:  # noqa: BLE001 - VM views must not cost the poll result
-                    logging.getLogger(__name__).warning("ESXi report skipped")
+                    logging.getLogger(__name__).warning("Virtual host report skipped")
             if insight and result.get("status") in ("online", "partial"):
                 # The latest RF report with a day of trend points and a week of
                 # derived events, kept in one encrypted record per controller.

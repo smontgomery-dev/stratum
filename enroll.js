@@ -68,8 +68,10 @@ const enroll = (() => {
     'ups-vertiv':{vendor:'vertiv',kind:'ups',platform:'ups',name:'Vertiv Liebert UPS',os:'IntelliSlot RDU101 or IS-UNITY',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD+' Enable SNMP with the RFC 1628 UPS-MIB on the card and allow the site connector.'},
     'ups-tripplite':{vendor:'tripplite',kind:'ups',platform:'ups',name:'Tripp Lite UPS',os:'WEBCARDLX or SNMPWEBCARD',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD},
     ups:{vendor:'other',kind:'ups',name:'Any UPS',os:'UPS-MIB (RFC 1628)',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD},
-    // A virtualization host, read over its own API. A vCenter Server is not needed.
+    // A virtualization host, read over its own API. title and carries name it in the last
+    // steps; user, secret and sample relabel the login fields. A vCenter Server is not needed.
     esxi:{vendor:'vmware',kind:'host',name:'VMware ESXi',os:'6.5 or later',protocol:'vSphere API',example:'esx-01',
+      title:'VMware ESXi host',carries:'virtual switches and virtual machines',
       requirement:'Enter the address of the ESXi host itself, not of vCenter. Create a local user on the host (Manage, Security & users, Users) and give it the Read-only role (Host, Actions, Permissions). Do not use root: ESXi locks an account for 15 minutes after 5 wrong passwords. A host in lockdown mode needs the user on its exception list. The free ESXi license works. Stratum only reads: virtual switches, port groups, virtual machines and the traffic of every virtual adapter.'},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
     'snmp-cisco':{vendor:'cisco',platform:'snmp',name:'Cisco switch',os:'Any IOS or NX-OS release',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
@@ -189,7 +191,7 @@ const enroll = (() => {
         ['MS switches',result.meraki?.switches==null?null:String(result.meraki.switches)],['MX appliances',result.meraki?.appliances==null?null:String(result.meraki.appliances)]]:unifi()?[['Console',result.hostname],['UniFi Network',result.release],['Certificate',result.fingerprint&&pinText(result.fingerprint)]]:
         [['Model',result.model],['Serial number',result.serial],['Software version',result.release]])
         .map(([k,v])=>`<div><dt>${k}</dt><dd>${e(v||'Unavailable')}</dd></div>`).join('')+'</dl>';
-      if (partial && !demo) box.insertAdjacentHTML('beforeend','<p>The switch returned only part of its identity. Check inventory permissions and platform support.</p>');
+      if (partial && !demo) box.insertAdjacentHTML('beforeend','<p>The '+noun()+' returned only part of its identity. Check inventory permissions and platform support.</p>');
     }
     $('connection-test').scrollIntoView({block:'nearest'});
   }
@@ -272,7 +274,7 @@ const enroll = (() => {
       </button>`).join('');
     fields.name.placeholder=item.example;
     snmpFields();
-    $('enroll-user-label').textContent=snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Organization ID or name':'Read-only username';
+    $('enroll-user-label').textContent=item.user?item.user:snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Organization ID or name':'Read-only username';
     $('enroll-address-label').textContent=meraki()?'Dashboard API host':'Management IPv4';
     fields.address.setAttribute('list',meraki()?'meraki-hosts':'');
     fields.address.maxLength=meraki()?40:15;
@@ -281,8 +283,8 @@ const enroll = (() => {
     if (meraki() && !merakiHosts.includes(fields.address.value)) fields.address.value='api.meraki.com';
     else if (!meraki() && merakiHosts.includes(fields.address.value)) fields.address.value='';
     $('enroll-unifi').hidden=!unifi()||demo;
-    $('enroll-secret-label').textContent=community()?'Community':snmp()?'Authentication password':unifi()||meraki()?'API key':'Device password';
-    fields.username.placeholder=snmp()?'stratum':unifi()||meraki()?'default':'Monitoring account';
+    $('enroll-secret-label').textContent=item.secret?item.secret:community()?'Community':snmp()?'Authentication password':unifi()||meraki()?'API key':'Device password';
+    fields.username.placeholder=item.sample?item.sample:snmp()?'stratum':unifi()||meraki()?'default':'Monitoring account';
     if ((unifi()||meraki()) && !fields.username.value) fields.username.value='default';
     $('enroll-name').textContent=host()?'Host name in Stratum':ups()?'UPS name':firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':meraki()?'Organization name in Stratum':'Switch name';
     fields.name.setAttribute('aria-label',$('enroll-name').textContent);
@@ -300,7 +302,7 @@ const enroll = (() => {
   }
   $('snmp-version').onchange=snmpFields;
   function review() {
-    const rows=[[host()?'ESXi host':ups()?'UPS':firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
+    const rows=[[host()?profile().title:ups()?'UPS':firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':'Read-only account',fields.username.value]);
@@ -308,7 +310,7 @@ const enroll = (() => {
     else if (!demo && $('unifi-pin').value) rows.push([sshKey()?'SSH key':'Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
-      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Infrastructure → VMware ESXi with its virtual switches and virtual machines.':ups()?' It appears under Infrastructure → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
+      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Infrastructure → Virtual hosts with its '+profile().carries+'.':ups()?' It appears under Infrastructure → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
   }
   // A firewall's syslog goes to the site's connector: its port and the firewall's
   // commands belong to the last step (firewall.js logSetup).
@@ -336,7 +338,7 @@ const enroll = (() => {
     $('enroll-connection').hidden=step!==1;
     $('enroll-review').hidden=step!==2;
     $('enroll-back').hidden=step===0;
-    $('enroll-title').textContent=step===0?'Add device':host()?'Add VMware ESXi host':ups()?'Add UPS':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':meraki()?'Add Meraki organization':'Add switch';
+    $('enroll-title').textContent=step===0?'Add device':host()?'Add '+profile().title:ups()?'Add UPS':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':meraki()?'Add Meraki organization':'Add switch';
     $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
     $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
       if (i===step) li.setAttribute('aria-current','step');
