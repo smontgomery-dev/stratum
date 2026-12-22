@@ -53,7 +53,7 @@ class Cable(Strict):
 
 
 class Layout(Strict):
-    # Keys are device ids, or "aps:" and a device id for its group of access points.
+    # Keys are device ids, or "aps:" or "clients:" and a device id for its groups.
     nodes: dict[Annotated[str, Field(max_length=90)], Spot] = Field(
         default_factory=dict, max_length=4000
     )
@@ -88,7 +88,9 @@ def _known(c, user, site, layout: dict) -> dict:
     }
     return {
         "nodes": {
-            k: v for k, v in layout["nodes"].items() if k.removeprefix("aps:") in ids
+            k: v
+            for k, v in layout["nodes"].items()
+            if k.removeprefix("aps:").removeprefix("clients:") in ids
         },
         **{
             kind: [

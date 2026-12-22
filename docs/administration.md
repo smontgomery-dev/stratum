@@ -145,6 +145,13 @@ See [multivendor discovery](operations.md#multivendor-wired-discovery) for relea
 
 **Traffic.** Dashes move along each link in the direction the traffic flows, faster on busier links. A link turns yellow from 60% and red from 85% of its speed. The rates come from each device's last poll, so they change when the device is polled (every 120 seconds by default), and the footer shows their age. Links without rates have no moving dashes. Browsers set to reduce motion show the rates without movement.
 
+**Clients.** Turn on **Clients** to see who is connected. Each switch or controller gets a list of its clients with the port (or access point) they are on, and their download (↓) and upload (↑), busiest first. Select a client for its details, or **See all** for the whole list. **Find client** searches wired clients by name, address or port.
+
+- A wired rate is the rate of the switch port. When several clients share a port, such as a phone with a PC behind it, they are one row with the port's total, because a switch does not count traffic per client.
+- A wireless rate is what the controller counted for that client between the last two polls, so it needs two polls. Clients appear on the switch that hears their access point over LLDP or CDP, otherwise on the controller.
+- Clients that are seen only through a link to another device are counted below the diagram, not drawn on a port they are not on.
+- Rates need a device that reports them: Catalyst IOS XE switches and Catalyst 9800 controllers today. On other platforms the port is shown and the rate is a dash. Wired clients need an administrator account.
+
 **How links are matched.** Reports from both ends of a cable become one link. Select a link to see its ports, speed, the rate each way and who reported it. **Check** lists the links that the reports do not fully confirm: only one end reported it, the other end does not list it, or one port hears several managed devices.
 
 **Correct the diagram.** Administrators select **Edit diagram** to:

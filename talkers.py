@@ -121,10 +121,26 @@ def wireless(details, names):
     return out
 
 
+def moved(before, stamp, rx, tx):
+    """Bytes since the last poll, or None after a gap or a counter that restarted."""
+    if (
+        before is None
+        or not 0 < stamp - before.stamp <= 3 * interval()
+        or rx < before.rx
+        or tx < before.tx
+    ):
+        return None
+    return rx - before.rx, tx - before.tx
+
+
 def store(c, device, tenant, stamp, seconds, rates=(), counters=()):
-    """Write one poll's traffic. Rates are bits per second, counters are byte totals."""
+    """Write one poll's traffic. Rates are bits per second, counters are byte totals.
+
+    Returns what each counted station sent and received since the last poll, in bits
+    per second by MAC, for the client list.
+    """
     cipher = vault()
-    rows = []
+    rows, stations = [], {}
     for key, rx, tx, identity in rates:
         client = token(tenant, key or f"port/{device}/{identity['port']}")
         rows.append((client, rx * seconds // 8, tx * seconds // 8, identity))
@@ -143,14 +159,12 @@ def store(c, device, tenant, stamp, seconds, rates=(), counters=()):
             client = token(tenant, key)
             fresh.append({"d": device, "c": client, "t": stamp, "rx": rx, "tx": tx})
             before = known.get(client)
-            if (
-                before is not None
-                and 0 < stamp - before.stamp <= 3 * interval()
-                and rx >= before.rx
-                and tx >= before.tx
-                and rx + tx > before.rx + before.tx
-            ):
-                rows.append((client, rx - before.rx, tx - before.tx, identity))
+            change = moved(before, stamp, rx, tx)
+            if change:
+                span = stamp - before.stamp
+                stations[identity["mac"]] = tuple(n * 8 // span for n in change)
+            if change and any(change):
+                rows.append((client, *change, identity))
         for start in range(0, len(fresh), 500):
             run_many(
                 c,
@@ -181,6 +195,7 @@ def store(c, device, tenant, stamp, seconds, rates=(), counters=()):
         d=device,
         cut=stamp - KEEP,
     )
+    return stations
 
 
 def run_many(c, statement, rows):

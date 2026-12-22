@@ -1691,6 +1691,7 @@ button.link:disabled {color:var(--muted,var(--muted));cursor:not-allowed;opacity
 .tdot {width:7px;height:7px;flex:none;border-radius:50%;background:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 18%,transparent)}
 .topo-wrap {position:relative;min-width:0}
 .topo-stage,#map-client-list .discovery {height:clamp(420px,calc(100vh - 330px),920px)}
+.topo-stage.peopled {height:clamp(480px,calc(100vh - 275px),1200px)}
 .topo-stage {position:relative;overflow:hidden;border-top:1px solid var(--line);background:var(--input);cursor:grab;touch-action:none;outline:0;user-select:none}
 .topo-stage.editing {background:radial-gradient(circle,color-mix(in srgb,var(--text) 9%,transparent) 1px,transparent 1.4px) 0 0 / 20px 20px,var(--input)}
 .topo-stage:focus-visible {box-shadow:inset 0 0 0 2px var(--accent-line)}
@@ -1770,6 +1771,23 @@ button.tnode:hover:not(:disabled) {background:var(--hover);border-color:var(--ac
 .tap.unjoined {--tone:var(--yellow)}
 .tap.unknown,.tap.more {--tone:var(--muted);color:var(--muted)}
 button.tap:hover {background:var(--hover)}
+.tnode-clients {display:block;padding:7px}
+.tcl-head {display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 7px 4px;font-size:11.5px;font-weight:600;color:var(--secondary)}
+button.tcl {display:grid;grid-template-columns:72px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;height:29px;min-height:0;padding:0 7px;
+  border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left;font-weight:400;color:var(--secondary)}
+button.tcl:hover {background:var(--hover)}
+.tcl b,.tcl-port {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcl b {font-size:12.5px;font-weight:600;color:var(--text)}
+.tcl-port {font:12px var(--mono);color:var(--accent)}
+.tcl.wireless .tcl-port {font:12px Inter,sans-serif;direction:rtl;text-align:left}
+.tcl-text {display:grid;gap:1px;min-width:0}
+.tcl-text b,.tcl-text small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcl-text b {font-size:12px;font-weight:600;color:var(--text)}
+.tcl-text small {font-size:10.5px;color:var(--muted)}
+.tcl-rate {display:grid;grid-template-columns:50px 50px;gap:2px;font:11.5px var(--mono);color:var(--text);text-align:right;white-space:nowrap}
+.tcl-rate.shared {color:var(--muted)}
+button.tcl-more {width:100%;height:28px;min-height:0;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;color:var(--accent);font-size:11.5px}
+.topo-card .tcard-clients button {grid-template-columns:minmax(0,1fr) auto;justify-content:stretch;align-items:center;gap:8px}
 /* Layer toggles and zoom sit in a bar above the canvas, so nothing covers the drawing. */
 .topo-bar {display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line)}
 .topo-layers,.topo-tools,.topo-editing {display:flex;align-items:center;gap:4px;flex-wrap:wrap}

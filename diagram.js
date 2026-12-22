@@ -6,9 +6,9 @@
 // to one link, so a cable is never drawn twice, and a link only one end reports is marked.
 // Rates are the ones each switch reported at its last poll. An administrator can move devices
 // and correct links; diagrams.py keeps those changes per site. Nothing here contacts a device.
-const TOPO = {w:206,h:58,row:100,col:46,pair:124,ap:{w:146,h:30,gap:8,pad:10}};
+const TOPO = {w:206,h:58,row:100,col:46,pair:124,ap:{w:146,h:30,gap:8,pad:10},client:{w:336,h:29,head:30,pad:7}};
 const AUTO = Object.freeze({nodes:{},added:[],hidden:[]});
-const topoView = {site:null,x:0,y:0,k:1,user:false,aps:true,found:false,ports:false,traffic:true,path:null,card:null};
+const topoView = {site:null,x:0,y:0,k:1,user:false,aps:true,clients:false,found:false,ports:false,traffic:true,path:null,card:null};
 const topoLayouts = new Map();
 const topoPointers = new Map();
 let topo = null, topoEdit = null, topoBounds = null, topoDrag = null, topoMoved = false;
@@ -184,7 +184,6 @@ const topoDoubt = l => l.members.some(m=>['one','dispute'].includes(m.evidence) 
 // An AP hangs from the switch port it is cabled to when a switch hears it, or when UniFi names
 // its uplink. Otherwise it stays with its controller, joined by a dotted association.
 function topoApGroups(local) {
-  if (!topoView.aps) return [];
   const findPeer = neighborLookup(local), groups = new Map(), wired = new Map();
   for (const d of local) {
     if (isController(d) || status(d)==='stale') continue;
@@ -211,6 +210,82 @@ function topoApGroups(local) {
     const count = Math.min(9,g.aps.length), cols = count>2 ? 2 : 1, rows = Math.ceil(count/cols), {w,h,gap,pad} = TOPO.ap;
     return {...g,cols,wired:g.aps.every(a=>a.wired),w:cols*w+(cols-1)*gap+2*pad,h:rows*h+(rows-1)*gap+2*pad};
   });
+}
+
+/* ---------------------------------------------------------------- clients */
+// The switch port or access point each client is on, with the traffic measured there. A port
+// is one row: its rate belongs to every client behind it, so it is never split or repeated.
+// Clients that a switch only sees through a link to another managed device are counted apart.
+function topoClients(local,links) {
+  const data = siteClients.snapshot();
+  if (!data) return null;
+  const byId = new Map(local.map(d=>[d.id,d])), slot = (d,name) => d.id+' '+portKey(name);
+  const uplinks = new Set(links.flatMap(l=>l.members.flatMap(m=>[m.pa && slot(l.a,m.pa),m.pb && slot(l.b,m.pb)])));
+  const points = topoApGroups(local), apAt = new Map(), apNames = new Set(), findPeer = neighborLookup(local);
+  for (const g of points) for (const a of g.aps) { apAt.set(a.ctl.id+' '+a.ap.id,{host:g.host,port:a.port}); if (a.ap.name) apNames.add(topoKey(a.ap.name)) }
+  // Switches and access points show up in MAC tables too. They are on the diagram already.
+  const gear = (d,r) => r.why.kind==='advertised' && (apNames.has(topoKey(r.name)) || findPeer({remote_name:r.name,remote_address:r.ip}) ||
+    (d.latest.neighbors || []).some(n=>samePortName(n.port,r.port) && topoKey(n.remote_name)===topoKey(r.name) &&
+      n.capabilities?.some(c=>['bridge','router','access-point'].includes(c)) && !n.capabilities.includes('telephone')));
+  const groups = new Map();
+  let away = 0;
+  const put = (host,key,r,where) => {
+    const g = groups.get(host.id) || groups.set(host.id,{id:'clients:'+host.id,host,clients:true,rows:new Map()}).get(host.id);
+    const row = g.rows.get(key) || g.rows.set(key,{key,where,list:[],shared:r.shared || 1,down:r.down,up:r.up}).get(key);
+    row.list.push(r);
+  };
+  for (const r of data.rows) {
+    if (r.kind==='wired') {
+      const d = byId.get(r.device);
+      if (!d) continue;
+      if (r.port!=null && uplinks.has(slot(d,r.port)) || ['uplink','unknown'].includes(r.why.kind)) { away++; continue }
+      if (gear(d,r)) continue;
+      put(d,r.port==null ? 'mac '+r.mac : 'port '+r.port,r,[r.port==null ? 'Port not reported' : shortPort(r.port),r.vlan!=null && r.vlan!=='' && 'VLAN '+r.vlan].filter(Boolean).join(' · '));
+    } else if (r.kind==='wireless') {
+      const at = apAt.get(r.controller+' '+r.ap), host = at?.host || byId.get(r.controller);
+      if (host) put(host,'station '+r.station,r,[r.where,at?.port && shortPort(at.port),r.ssid].filter(Boolean).join(' · '));
+    } else away++;
+  }
+  const {w,h,head,pad} = TOPO.client, most = groups.size<=12 ? 5 : 3;
+  const load = r => (r.down ?? 0)+(r.up ?? 0)+(r.down==null && r.up==null ? -1 : 0);
+  const add = (rows,way) => rows.some(r=>Number.isFinite(r[way])) ? rows.reduce((t,r)=>t+(r[way] || 0),0) : null;
+  const list = [...groups.values()].map(g=>{
+    const rows = [...g.rows.values()].sort((a,b)=>load(b)-load(a) || collator.compare(a.where,b.where));
+    const shown = rows.length>most+1 ? most : rows.length;
+    return {...g,rows,shown,count:rows.reduce((n,r)=>n+r.list.length,0),down:add(rows,'down'),up:add(rows,'up'),
+      w,h:head+shown*h+(rows.length>shown ? 28 : 0)+2*pad};
+  });
+  return {groups:list,away,count:list.reduce((n,g)=>n+g.count,0),readWired:data.readWired,switches:data.switches,missing:data.missing.length,
+    failed:!data.wireless || (data.readWired && !data.wired),rated:list.some(g=>g.down!=null || g.up!=null)};
+}
+const topoClientName = r => r.nickname || r.name || r.ip || r.mac || 'Unknown client';
+const topoPair = (r,cls='') => `<span class="tcl-rate${cls}"><span title="Download, to the client">↓ ${topoRate(r.down,true)}</span><span title="Upload, from the client">↑ ${topoRate(r.up,true)}</span></span>`;
+function topoClientRow(g,row) {
+  const first = row.list[0], many = row.list.length>1, shared = row.shared>1;
+  const name = many ? `${formatCount(row.list.length)} clients` : topoClientName(first);
+  const tip = [many ? row.list.slice(0,8).map(topoClientName).join(', ')+(row.list.length>8 ? '…' : '') : [first.name,first.ip,first.mac].filter(Boolean).join('\n'),
+    g.host.name+' · '+row.where,shared && 'Port total, shared by '+formatCount(row.shared)+' addresses'].filter(Boolean).join('\n');
+  return `<button class="tcl ${first.kind}" data-client="${escapeText(row.key)}" data-host="${escapeText(g.host.id)}" title="${escapeText(tip)}">
+    <span class="tcl-port">${escapeText(first.kind==='wireless' ? first.where : first.port==null ? '—' : shortPort(first.port))}</span><b>${escapeText(name)}</b>${topoPair(row,shared ? ' shared' : '')}</button>`;
+}
+function topoClientTile(g,p) {
+  return `<div class="tnode-aps tnode-clients" data-node="${escapeText(g.id)}" style="left:${p.x}px;top:${p.y}px;width:${g.w}px;height:${g.h}px">
+    <div class="tcl-head"><span>${formatCount(g.count)} ${g.count===1 ? 'client' : 'clients'}</span>${topoPair(g)}</div>
+    ${g.rows.slice(0,g.shown).map(r=>topoClientRow(g,r)).join('')}
+    ${g.rows.length>g.shown ? `<button class="tcl-more" data-client-list="${escapeText(g.host.id)}">See all ${formatCount(g.count)}</button>` : ''}</div>`;
+}
+function topoClientCard(g,only) {
+  const rows = (only ? g.rows.filter(r=>r.key===only) : g.rows).flatMap(row=>row.list.map(r=>({row,r}))), most = 200;
+  return cardHead(`${escapeText(g.host.name)}${only ? ' · '+escapeText(rows[0]?.row.where || '') : ''}`)+
+    `<p class="tcard-sub">${formatCount(rows.length)} ${rows.length===1 ? 'client' : 'clients'}${only ? ' on this port. The rate is the port total.' : ', busiest first.'}</p>
+    <div class="tcard-list tcard-clients">${rows.slice(0,most).map(({row,r})=>`<button data-client-open="${escapeText(row.key)}" data-n="${row.list.indexOf(r)}" data-host="${escapeText(g.host.id)}">
+      <span class="tcl-text"><b>${escapeText(topoClientName(r))}</b><small>${escapeText([row.where,row.shared>1 && 'port shared'].filter(Boolean).join(' · '))}</small></span>${topoPair(row,row.shared>1 ? ' shared' : '')}</button>`).join('')}</div>
+    ${rows.length>most ? `<p class="tcard-sub">The first ${most} are listed. Clients shows them all.</p>` : ''}<button data-page="site-clients">Open Clients</button>`;
+}
+
+function topoClientsCard(at) {
+  const g = topo.clients?.groups.find(g=>g.host.id===at.clients);
+  return g && (!at.row || g.rows.some(r=>r.key===at.row)) ? topoClientCard(g,at.row) : '';
 }
 
 /* ---------------------------------------------------------------- automatic layout */
@@ -304,21 +379,22 @@ function topoAuto(items,links,groups) {
   rows.forEach((r,i)=>{
     const shift = r.parts>1 && r.fold%2 ? (TOPO.w+TOPO.col)/2 : 0;
     for (const n of r.nodes) place.set(n.id,{x:x.get(n.id)-n.w/2+shift,y});
-    y += Math.max(...r.nodes.map(n=>n.h)) + (rows[i+1] && rows[i+1].fold ? 34 : TOPO.row);
+    y += Math.max(...r.nodes.map(n=>n.h)) + (rows[i+1] && rows[i+1].fold ? 34 : groups.some(g=>g.clients) ? 72 : TOPO.row);
   });
   // Devices without a link, in a tidy grid below. Their access points sit right under them.
   let label = null;
   if (loose.length) {
     if (rows.length) { y -= 30; label = y; y += 16 }
-    const own = new Map(groups.map(g=>[g.host.id,g]));
+    const own = id => groups.filter(g=>g.host.id===id), wide = list => list.reduce((t,g)=>t+g.w,0)+(list.length-1)*TOPO.col;
     for (let i=0;i<loose.length;i+=6) {
-      const row = loose.slice(i,i+6), width = n => Math.max(n.w,own.get(n.id)?.w || 0);
+      const row = loose.slice(i,i+6), width = n => Math.max(n.w,wide(own(n.id)));
       let left = -(row.reduce((t,n)=>t+width(n),0)+(row.length-1)*TOPO.col)/2, tall = 0;
       for (const n of row) {
-        const g = own.get(n.id), mid = left+width(n)/2;
+        const below = own(n.id), mid = left+width(n)/2;
         place.set(n.id,{x:mid-n.w/2,y});
-        if (g) place.set(g.id,{x:mid-g.w/2,y:y+n.h+36});
-        tall = Math.max(tall,n.h+(g ? 36+g.h : 0));
+        let at = mid-wide(below)/2;
+        for (const g of below) { place.set(g.id,{x:at,y:y+n.h+36}); at += g.w+TOPO.col; tall = Math.max(tall,n.h+36+g.h) }
+        tall = Math.max(tall,n.h);
         left += width(n)+TOPO.col;
       }
       if (!i && label!=null) label = {y:label,x:Math.min(...row.map(n=>place.get(n.id).x))};
@@ -431,6 +507,12 @@ function topoWires() {
   if (hub) for (const p of hub.to) wires.push(`<path class="tlink poll" d="${topoCurve(hub,p,['b','t']).d}"/>`);
   for (const g of groups) {
     const p = place.get(g.host.id), q = place.get(g.id);
+    if (g.clients) {
+      const d = topoCurve(p,q,topoSides(p,q,boxes),offset(g.host.id,'b',g.id)).d, ends = escapeText(g.host.id+' '+g.id);
+      wires.push(`<path class="tlink air wired" data-ends="${ends}" d="${d}"/>`+[['ab',-1.6],['ba',1.6]].map(([way,n])=>
+        `<path class="tflow" data-way="${way}" data-flow="${escapeText(g.id)}" data-ends="${ends}" transform="translate(${n} 0)" d="${d}"/>`).join(''));
+      continue;
+    }
     wires.push(`<path class="tlink air${g.wired ? ' wired' : ''}" data-ends="${escapeText(g.host.id+' '+g.id)}" d="${topoCurve(p,q,topoSides(p,q,boxes),offset(g.host.id,'b',g.id)).d}"/>`);
   }
   topo.curves = new Map();
@@ -445,7 +527,7 @@ function topoWires() {
     wires.push(`<g class="tline${topoView.card?.link===l.key ? ' picked' : ''}" data-link="${ends}">
       <path class="tlink-hit" d="${c.d}"><title>${escapeText(`${l.a.name} ${m.pa || '?'} ↔ ${l.b.name} ${m.pb || '?'}${extra}`)}</title></path>
       <path class="tlink phys ${kind}" data-ends="${ends}" style="--w:${w}" d="${c.d}"/>
-      ${l.state==='down' ? '' : `<path class="tflow" data-way="ab" data-ends="${ends}" transform="${lane(-shift)}" d="${c.d}"/><path class="tflow" data-way="ba" data-ends="${ends}" transform="${lane(shift)}" d="${c.d}"/>`}</g>`);
+      ${l.state==='down' ? '' : `<path class="tflow" data-way="ab" data-flow="${ends}" data-ends="${ends}" transform="${lane(-shift)}" d="${c.d}"/><path class="tflow" data-way="ba" data-flow="${ends}" data-ends="${ends}" transform="${lane(shift)}" d="${c.d}"/>`}</g>`);
     // Port names sit beside each end, rates along the lower part of the line.
     port(ends,c.pts[0],s[0],m.pa,turn(l.a.id,s[0],l.key)); port(ends,c.pts[3],s[1],m.pb,turn(l.b.id,s[1],l.key));
     const down = c.pts[3][1] >= c.pts[0][1], rank = spread.get(down ? l.b.id+s[1] : l.a.id+s[0])?.findIndex(o=>o.key===l.key) || 0;
@@ -474,7 +556,8 @@ function topoWires() {
 }
 function topoScene(chosen,r) {
   const layout = topoEdit?.draft || topoLayouts.get(topoScope(chosen.name))?.layout || AUTO;
-  const links = siteLinks(r.local,layout), groups = topoApGroups(r.local);
+  const links = siteLinks(r.local,layout), clients = topoView.clients ? topoClients(r.local,links) : null;
+  const groups = [...(topoView.aps ? topoApGroups(r.local) : []),...(clients?.groups || [])];
   const items = [...r.local.map(d=>({id:d.id,d,w:TOPO.w,h:TOPO.h})),...groups];
   const {place,label} = topoPlace(items,links,groups,layout);
   const boxes = [...place.values()];
@@ -500,12 +583,12 @@ function topoScene(chosen,r) {
   const ghosts = topoView.found ? discovery.ghosts(chosen.name) : [], gap = 30;
   const found = ghosts.map((c,i)=>({c,id:'found:'+i,w:TOPO.w,h:TOPO.h,x:mid-(ghosts.length*(TOPO.w+gap)-gap)/2+i*(TOPO.w+gap),y:edge.bottom+84}));
   if (found.length) { edge.bottom = found[0].y+TOPO.h; edge.left = Math.min(edge.left,found[0].x); edge.right = Math.max(edge.right,found.at(-1).x+TOPO.w) }
-  for (const p of boxes) html.push(p.d ? topoNode(p,p)+(topoEdit ? `<span class="tplus" data-new="${escapeText(p.id)}" style="left:${p.x+p.w-30}px;top:${p.y+p.h-9}px" title="Drag to another device to add a link">+</span>` : '') : topoApTile(p,p));
+  for (const p of boxes) html.push(p.d ? topoNode(p,p)+(topoEdit ? `<span class="tplus" data-new="${escapeText(p.id)}" style="left:${p.x+p.w-30}px;top:${p.y+p.h-9}px" title="Drag to another device to add a link">+</span>` : '') : p.clients ? topoClientTile(p,p) : topoApTile(p,p));
   for (const f of found) html.push(`<button class="tnode found ${f.c.state}" data-review="${escapeText(f.c.key)}" data-site="${escapeText(f.c.site)}" style="left:${f.x}px;top:${f.y}px"
     aria-label="${escapeText(f.c.name+', not managed. Review')}"><span class="tnode-glyph">${glyphs.switch}</span>
     <span class="tnode-text"><b>${escapeText(f.c.name)}</b><small>${f.c.state==='ambiguous' ? 'Needs review' : 'Not managed · Review'}</small></span></button>`);
   topoBounds = {minX:edge.left-30,maxX:edge.right+30,minY:edge.top-26,maxY:edge.bottom+26};
-  return {site:chosen.name,local:r.local,links,groups,place,label,hub,found,tiles:html.join('')};
+  return {site:chosen.name,local:r.local,links,groups,clients,place,label,hub,found,tiles:html.join('')};
 }
 
 /* ---------------------------------------------------------------- traffic */
@@ -519,10 +602,10 @@ const topoStill = matchMedia('(prefers-reduced-motion:reduce)');
 function topoTraffic() {
   const stage = $('diagram-view').querySelector('.topo-stage');
   if (!stage || !topo) return;
-  for (const l of topo.links) {
+  for (const l of [...topo.links,...(topo.clients?.groups || []).map(g=>({key:g.id,ab:g.down,ba:g.up}))]) {
     const id = CSS.escape(l.key);
     for (const way of ['ab','ba']) {
-      const el = stage.querySelector(`[data-link="${id}"] [data-way=${way}]`), bps = l[way];
+      const el = stage.querySelector(`[data-flow="${id}"][data-way=${way}]`), bps = l[way];
       if (!el) continue;
       const load = l.capacity && Number.isFinite(bps) ? bps/l.capacity : 0;
       el.classList.toggle('busy',load>=.6 && load<.85);
@@ -715,7 +798,7 @@ function topoCard() {
   const card = $('topo-card');
   if (!card) return;
   const at = topoView.card, link = at?.link && topo?.links.find(l=>l.key===at.link);
-  const html = !at || !topo ? '' : topoEdit ? topoEditCard() : at.check ? topoCheckCard() : link ? topoLinkCard(link) : '';
+  const html = !at || !topo ? '' : topoEdit ? topoEditCard() : at.check ? topoCheckCard() : at.clients ? topoClientsCard(at) : link ? topoLinkCard(link) : '';
   card.hidden = !html;
   if (card.painted===html) return;
   const field = card.contains(document.activeElement) ? document.activeElement.closest('[data-field]') : null;
@@ -769,6 +852,13 @@ function diagramPage() {
     links.some(l=>!l.confirmed) && ['oneway','One end only'],links.some(l=>l.manual) && ['manual','Added by hand'],
     moving && topoView.traffic && ['flow','Traffic, faster when busier'],topo?.groups.some(g=>!g.wired) && ['air','AP association'],showPath && ['poll','Collection path'],topoView.found && foundCount && ['found','Not managed']]
     .filter(Boolean).map(([kind,text])=>`<span class="tleg ${kind}">${text}</span>`).join('');
+  const people = topo?.clients, clientNote = !topoView.clients || !topo ? '' : !people ? 'Reading clients…' : [
+    people.failed && 'Some client reports could not be read.',
+    people.switches && !people.readWired && 'Wired clients need an administrator account.',
+    people.readWired && people.missing && `${formatCount(people.missing)} of ${formatCount(people.switches)} switches sent no client list.`,
+    people.away && `${formatCount(people.away)} ${people.away===1 ? 'client is' : 'clients are'} not drawn: no switch port or access point reports ${people.away===1 ? 'it' : 'them'} directly.`,
+    !people.count && !people.failed && 'No clients to show yet.',
+    people.count && !people.rated && 'These devices do not report client traffic.'].filter(Boolean).join(' ');
   const card = $('topo-card'), focus = document.activeElement?.closest?.('.topo-tiles [data-node]')?.dataset.node;
   draw('diagram-view',`<div class="panel topology">
       <div class="panel-title"><h2>${escapeText(chosen.name)}</h2>${healthBadge(r.tone)}
@@ -777,10 +867,11 @@ function diagramPage() {
         <div class="topo-layers" role="toolbar" aria-label="Diagram layers">
           ${layer('traffic',topoView.traffic,'activity','Traffic','Show traffic moving on each link')}
           ${links.length ? layer('ports',topoView.ports,'switch','Port labels','Show port names on every link. Hover a device to see its own.') : ''}
-          <button id="map-clients" aria-pressed="false" title="Find wired clients">${icon('ports')}Clients</button>
+          ${layer('clients',topoView.clients,'user',`Clients${topo.clients?.count ? ` <small>${formatCount(topo.clients.count)}</small>` : ''}`,'Show clients with their port and bandwidth')}
           ${apCount ? layer('aps',topoView.aps,'wifi','APs','Show access points') : ''}
           ${layer('path',showPath,'shield','Collection','Show how Stratum reaches this site')}
           ${foundCount ? layer('found',topoView.found,'search',`Discovered <small>${foundCount}</small>`,'Show switches your devices advertise but Stratum does not manage') : ''}
+          <button id="map-clients" aria-pressed="false" title="Find a wired client by name, address or port">${icon('search')}Find client</button>
           ${checks && !edits ? `<button class="topo-check" data-topo="check" aria-pressed="${!!topoView.card?.check}" title="Links that neighbor reports do not fully confirm">${icon('warning')}Check <small>${checks}</small></button>` : ''}
         </div>
         ${edits ? `<div class="topo-editing"><button data-topo="undo"${edits.undo.length ? '' : ' disabled'}>Undo</button><button data-topo="cancel">Cancel</button>
@@ -793,12 +884,12 @@ function diagramPage() {
         </div>
       </div>
       ${edits?.error ? `<div class="alert topo-alert" role="alert">${escapeText(edits.error)}${edits.stale ? ' <button class="link" data-topo="reload">Reload the diagram</button>' : ''}</div>` : ''}
-      <div class="diagram-split"><div class="topo-wrap"><div class="topo-stage${topoView.ports ? ' labels' : ''}${links.length<=16 ? ' rates' : ''}${edits ? ' editing' : ''}" tabindex="0" aria-label="${escapeText(chosen.name+' network diagram. Drag to pan, scroll to zoom.')}">
+      <div class="diagram-split"><div class="topo-wrap"><div class="topo-stage${topoView.ports ? ' labels' : ''}${links.length<=16 ? ' rates' : ''}${edits ? ' editing' : ''}${topoView.clients ? ' peopled' : ''}" tabindex="0" aria-label="${escapeText(chosen.name+' network diagram. Drag to pan, scroll to zoom.')}">
         <div class="topo-world"><svg class="twires" width="1" height="1" aria-hidden="true"></svg><div class="topo-tiles"></div></div>
       </div><section id="topo-card" class="topo-card" aria-label="Diagram details" hidden></section></div><section id="map-client-list" hidden></section></div>` :
         r.local.length ? `<div class="topo-loading">Loading the diagram…</div>` : empty('switch','No devices at this site','Enroll a switch or controller at '+chosen.name+' to draw its diagram.')}
       <div class="topo-foot">${topo ? `<div class="topo-legend">${legend}</div>` : ''}
-        <p class="view-note topology-note"><span>${source} ${saved.error ? 'Saved positions could not be read. ' : ''}<span data-topo-age></span></span></p></div>
+        <p class="view-note topology-note"><span>${source} ${saved.error ? 'Saved positions could not be read. ' : ''}<span data-topo-age></span>${clientNote ? ' '+escapeText(clientNote) : ''}</span></p></div>
     </div>`);
   // The card holds form fields, so it survives a redraw of the page around it.
   if (card && $('topo-card') && card!==$('topo-card')) $('topo-card').replaceWith(card);
@@ -925,6 +1016,11 @@ topoStill.addEventListener('change',topoTraffic);
     fit:()=>topoApply(true),
     aps:()=>{ topoView.aps = !topoView.aps; diagramPage() },
     ports:()=>{ topoView.ports = !topoView.ports; diagramPage() },
+    clients:()=>{
+      topoView.clients = !topoView.clients;
+      if (topoView.card?.clients) topoView.card = null;
+      diagramPage(); topoApply(true);
+    },
     traffic:()=>{ topoView.traffic = !topoView.traffic; diagramPage() },
     path:()=>{ topoView.path = !(topoView.path ?? !topo.links.length); diagramPage(); topoApply(true) },
     found:()=>{ topoView.found = !topoView.found; diagramPage(); topoApply(true) },
@@ -950,6 +1046,16 @@ topoStill.addEventListener('change',topoTraffic);
     const line = inside && e.target.closest('[data-link],[data-grip]'), pick = e.target.closest('[data-pick]');
     if (line || pick) {
       topoView.card = {edit:!!topoEdit,link:line ? line.dataset.link || line.dataset.grip : pick.dataset.pick};
+      return diagramPage();
+    }
+    const client = !topoEdit && e.target.closest('[data-client],[data-client-list],[data-client-open]');
+    if (client) {
+      const {client:key,clientOpen,clientList,host} = client.dataset;
+      const row = topo.clients?.groups.find(g=>g.host.id===host)?.rows.find(r=>r.key===(key ?? clientOpen));
+      if (!clientList && !row) return;
+      // A port with several clients lists them first. One client opens its details.
+      if (!clientList && (clientOpen || row.list.length===1)) return clientDetail.open(row.list[Number(client.dataset.n || 0)]);
+      topoView.card = {clients:clientList || host,row:key};
       return diagramPage();
     }
     if (e.target.closest('[data-card-close]')) { topoView.card = null; return diagramPage() }

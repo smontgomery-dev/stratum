@@ -499,10 +499,18 @@ def test_wireless_top_talkers(client, monkeypatch):
         "Staff",
     )
     assert laptop["tx_bps"] == 900_000 * 8 // 120
+    # The client list carries the same rate for every counted station.
+    listed = client.get("/wireless/clients").json()["clients"][0]
+    assert (listed["rx_bps"], listed["tx_bps"]) == (2_000 * 8 // 120, 60_000)
     # A counter that went backwards (reconnect) is a new start, not negative traffic.
     clock.t += 120
     poll_with(uid, controller(10, 10))
     assert client.get("/talkers").json()["clients"][0]["tx"] == 900_000
+    assert client.get("/wireless/clients").json()["clients"][0]["tx_bps"] is None
+    # An idle client has a rate of zero, which is not the same as no reading.
+    clock.t += 120
+    poll_with(uid, controller(10, 10))
+    assert client.get("/wireless/clients").json()["clients"][0]["tx_bps"] == 0
     assert talkers.number("18446744073709551615") is None
 
 

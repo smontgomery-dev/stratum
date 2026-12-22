@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.24",
+    "date": "2026-12-22",
+    "id": "25cbd4c1baec",
+    "features": [
+      "The network diagram has a Clients switch: it shows who is connected to each switch and access point, on which port, with their download and upload, busiest first. Select a client for its details.",
+      "Wireless clients on a Catalyst 9800 show how much traffic they use, in the diagram and in the client details."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.23",
     "date": "2026-12-22",
     "id": "c67ff55271b2",

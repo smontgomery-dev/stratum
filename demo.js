@@ -634,7 +634,7 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       const clients = controllers.flatMap(d=>(d.latest.access_points||[]).filter(p=>p.joined).flatMap(p=>{
         const report = window.previewData('devices/'+d.id+'/access-points/'+p.id,tenant);
         const bands = new Map(report.radios.map(r=>[r.slot,r.band]));
-        return report.clients.map(c=>({...c,band:bands.get(c.slot),ap_id:p.id,ap_name:p.name,controller:d.id,
+        return report.clients.map((c,i)=>({...c,...(d.platform==='unifi' ? {} : {tx_bps:Math.round(3.1e7/(1+(i*7+p.name.length*3)%23)**1.6),rx_bps:Math.round(4.2e6/(1+(i*5+p.name.length)%19)**1.5)}),band:bands.get(c.slot),ap_id:p.id,ap_name:p.name,controller:d.id,
           controller_name:d.name,site:d.site,stamp:report.stamp}));
       }));
       return {clients,total:clients.length,limit:5000,

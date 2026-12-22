@@ -984,6 +984,18 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('.topo-stage:not(.editing)');
     await fit();
     await shot('diagram');
+    // Clients sit under their switch or controller, with the port and its measured rate.
+    await page.click('[data-topo=clients]');
+    await page.waitForSelector('.tnode-clients .tcl.wired');
+    assert.equal(await page.evaluate(()=>topo.clients.groups.every(g=>g.rows.every(r=>r.list[0].kind!=='wired' ||
+      r.down===g.host.latest.ports.find(p=>p.port===r.list[0].port).tx_bps))),true);
+    await shot('diagram-clients');
+    await page.click('.tcl.wired');
+    await page.waitForSelector('#client-drill[open]');
+    assert.match(await page.innerText('#client-drill-body'),/Traffic\s+↓/i);
+    await page.keyboard.press('Escape');
+    await page.click('[data-topo=clients]');
+    await page.waitForSelector('.tnode-clients',{state:'detached'});
     await page.click('#map-clients');
     await page.fill('#map-client-list input','022a.1000.0501');
     await page.waitForSelector('.tnode.located[data-node="0"]');

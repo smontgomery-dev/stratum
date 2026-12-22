@@ -427,6 +427,8 @@ def test_c9800(client, monkeypatch):
             "band": "5 GHz",
             "channel": 44,
             "rssi": -57,
+            "rx_bps": None,
+            "tx_bps": None,
             "ap_id": p1["id"],
             "ap_name": "Lab-1",
             "controller": uid,

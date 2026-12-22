@@ -2191,6 +2191,8 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
         # Byte counters feed top talkers only.
         station.pop("bytes_rx", None)
         station.pop("bytes_tx", None)
+        station.pop("rx_bps", None)
+        station.pop("tx_bps", None)
     return report
 
 
@@ -2720,6 +2722,9 @@ def wireless_clients(user: ScopedUser, site: str = ""):
                     "band": bands.get(station.get("slot")),
                     "channel": station.get("channel"),
                     "rssi": station.get("rssi"),
+                    # From and to the client since the poll before, when counted.
+                    "rx_bps": station.get("rx_bps"),
+                    "tx_bps": station.get("tx_bps"),
                     "ap_id": row["ap_id"],
                     "ap_name": names[row["id"]].get(row["ap_id"]),
                     "controller": row["id"],

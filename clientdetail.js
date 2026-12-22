@@ -139,6 +139,8 @@ const clientDetail = (() => {
     } else {
       conn.push(fact('Connected to','Not seen on a managed switch or access point. Only the DHCP server reports this client.'));
     }
+    if (Number.isFinite(row.down) || Number.isFinite(row.up)) conn.push(fact(row.shared>1 ? 'Port traffic' : 'Traffic',
+      `↓ ${esc(topoRate(row.down))} · ↑ ${esc(topoRate(row.up))}${row.shared>1 ? `<br><small>Shared by ${esc(formatCount(row.shared))} clients on this port</small>` : ''}`));
     conn.push(fact('Site',esc(row.site || $('site').value || null)));
     conn.push(fact('Last poll',row.stamp ? ago(row.stamp) : null));
     const actions = [];

@@ -16,7 +16,7 @@ const siteClients = (() => {
   const esc = escapeText;
   const size = 50;
   const state = {q:'',kind:'',ssid:'',sort:'name'};
-  let data = null, key = '', loading = null, start = 0;
+  let data = null, key = '', loading = null, start = 0, held = '', tried = '', triedAt = 0;
   const mayReadWired = () => admin || preview();
   const flat = mac => String(mac || '').toLowerCase().replace(/[^0-9a-f]/g,'');
   const view = () => $('site-clients-view');
@@ -51,8 +51,16 @@ const siteClients = (() => {
         ${arcs.map((d,i)=>`<path d="${d}" stroke="currentColor" ${i<n?'':'opacity=".25"'}/>`).join('')}</svg><span>Wireless</span></span>`;
   }
 
-  async function load() {
+  const place = () => JSON.stringify([tenant,$('site').value,admin]);
+  // The network diagram draws the same rows. It gets them once they belong to the open site,
+  // and asks again when a device reports, or at the next refresh after a failed read.
+  function snapshot() {
     const k = scopeKey();
+    if (k!==key && (k!==tried || Date.now()-triedAt>refreshEvery-1000)) { tried = k; triedAt = Date.now(); load() }
+    return data && held===place() ? data : null;
+  }
+  async function load() {
+    const k = scopeKey(), at = place();
     if (k===key && (data || loading)) return;
     key = k;
     const site = encodeURIComponent($('site').value);
@@ -64,11 +72,13 @@ const siteClients = (() => {
     const [wireless,wired,known] = await request;
     if (loading!==request) return;
     loading = null;
+    held = at;
     data = combine(wireless.status==='fulfilled' ? wireless.value : null, wired.status==='fulfilled' ? wired.value : null,readWired);
     enrich(data,known.status==='fulfilled' ? known.value : null);
     nicknames(data,known.status==='fulfilled' ? known.value?.aliases : null);
     if (wireless.status==='rejected' || wired.status==='rejected') key = '';
     if (page==='site-clients') draw();
+    if (page==='diagram') diagramPage();
   }
 
   function combine(wireless,wired,readWired) {
@@ -79,7 +89,7 @@ const siteClients = (() => {
       rows.push({kind:'wireless',name:c.hostname,ip:c.ip,mac:c.mac,site:c.site,stamp:c.stamp,ssid:c.ssid,rssi:c.rssi,
         where:c.ap_name || 'Access point',
         detail:[c.ssid,[c.band,c.channel ? 'ch '+c.channel : null].filter(Boolean).join(' '),Number.isInteger(c.rssi) ? c.rssi+' dBm' : null].filter(Boolean).join(' · '),
-        ap:c.ap_id,controller:c.controller,station:c.id,
+        ap:c.ap_id,controller:c.controller,station:c.id,down:c.tx_bps ?? null,up:c.rx_bps ?? null,
         search:[c.hostname,c.ip,c.mac,flat(c.mac),c.ssid,c.band,c.ap_name,c.controller_name,c.site,'wireless wi-fi wifi'].join(' ').toLowerCase()});
     }
     const best = new Map();
@@ -102,13 +112,18 @@ const siteClients = (() => {
         if (!held || why.rank<held.why.rank) best.set(id,{d,e,p:ports.get(e.port),why});
       }
     }
+    // A switch counts traffic per port, so a port with several clients has only a shared rate.
+    // What the port sends is what the client downloads.
+    const onPort = new Map(), slot = (d,e) => JSON.stringify([d.id,e.port]);
+    for (const {d,e} of best.values()) onPort.set(slot(d,e),(onPort.get(slot(d,e)) || 0)+1);
     for (const {d,e,p,why} of best.values()) {
       const port = e.port==null ? '' : shortPort(e.port);
       const direct = ['learned','advertised','switch'].includes(why.kind);
       rows.push({kind:'wired',name:e.name,ip:e.ip,mac:e.mac,site:d.site,stamp:d.latest.stamp,
         where:d.name+(port ? ' · '+port : ''),
         detail:[e.vlan!=null && e.vlan!=='' ? 'VLAN '+e.vlan : null,p?.description,direct ? null : why.label].filter(Boolean).join(' · '),
-        device:d.id,port:e.port,why,
+        device:d.id,port:e.port,vlan:e.vlan,why,down:p?.tx_bps ?? null,up:p?.rx_bps ?? null,
+        shared:Math.max(onPort.get(slot(d,e)),p?.mac_count || 0),
         search:[e.name,e.ip,e.mac,flat(e.mac),d.name,d.site,e.port,port,'vlan '+e.vlan,p?.description,why.label,'wired ethernet'].join(' ').toLowerCase()});
     }
     return {rows,wireless:!!wireless,wired:!!wired,readWired,reporting,missing,switches:list.length,
@@ -310,5 +325,5 @@ const siteClients = (() => {
     key = '';
     if (page==='site-clients') load();
   }
-  return {page:show,preset,refresh,setNickname};
+  return {page:show,preset,refresh,setNickname,snapshot};
 })();

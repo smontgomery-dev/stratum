@@ -283,10 +283,9 @@ def record(d, result, *, connection=None):
     wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
     vpn = result.pop("_vpn", None)
-    encrypted = []
+    snapshots = []
     observations = []
     if details:
-        cipher = vault()
         # A station cannot be correlated by token across controllers.
         key = hmac.digest(
             installation_key(), b"stratum.station.v1/" + d["id"].encode(), "sha256"
@@ -310,14 +309,7 @@ def record(d, result, *, connection=None):
                         }
                     )
                 snapshot["clients"] = clients
-            encrypted.append(
-                {
-                    "d": d["id"],
-                    "ap": ap,
-                    "t": t,
-                    "data": cipher.encrypt(json.dumps(snapshot).encode()).decode(),
-                }
-            )
+            snapshots.append((ap, snapshot))
     with nullcontext(connection) if connection is not None else engine.begin() as c:
         change = transition(c, d, result)
         prior = (
@@ -371,8 +363,11 @@ def record(d, result, *, connection=None):
             else:
                 reboots.after_poll(c, d["id"], not failed, booted_at(result))
             software_updates.after_poll(c, d["id"], result)
+            station_rates = {}
             if prior is not None:
-                monitor(c, d, prior, result, t, learned, details, routing_report)
+                station_rates = monitor(
+                    c, d, prior, result, t, learned, details, routing_report
+                )
             if not platforms.is_controller(d["platform"]):
                 run(c, "DELETE FROM wired_reports WHERE device=:d", d=d["id"])
                 if private is not None:
@@ -450,12 +445,27 @@ def record(d, result, *, connection=None):
                         (device,station,stamp,ap_id,rssi) VALUES(:d,:station,:t,:ap,:rssi)"""),
                         observations,
                     )
-                if encrypted:
+                if snapshots:
+                    cipher = vault()
+                    for _, snapshot in snapshots:
+                        for station in snapshot.get("clients") or []:
+                            rx, tx = station_rates.get(station["mac"], (None, None))
+                            station.update(rx_bps=rx, tx_bps=tx)
                     c.execute(
                         text(
                             "INSERT INTO ap_reports(device,ap_id,stamp,encrypted) VALUES(:d,:ap,:t,:data)"
                         ),
-                        encrypted,
+                        [
+                            {
+                                "d": d["id"],
+                                "ap": ap,
+                                "t": t,
+                                "data": cipher.encrypt(
+                                    json.dumps(snapshot).encode()
+                                ).decode(),
+                            }
+                            for ap, snapshot in snapshots
+                        ],
                     )
             if vpn is not None and result.get("status") in ("online", "partial"):
                 try:
@@ -492,7 +502,9 @@ def record(d, result, *, connection=None):
 
 
 def monitor(c, d, prior, result, t, learned, details, routing_report):
-    """Raise issues and record client traffic. A failure here never loses the sample."""
+    """Raise issues and record client traffic. A failure here never loses the sample.
+
+    Returns the current rate of each wireless client by MAC."""
     previous = json.loads(prior["latest"] or "{}")
     try:
         with c.begin_nested():
@@ -523,7 +535,7 @@ def monitor(c, d, prior, result, t, learned, details, routing_report):
             names = {
                 p.get("id"): p.get("name") for p in result.get("access_points") or []
             }
-            talkers.store(
+            return talkers.store(
                 c,
                 d["id"],
                 prior["tenant"],
@@ -534,6 +546,7 @@ def monitor(c, d, prior, result, t, learned, details, routing_report):
             )
     except Exception:  # noqa: BLE001 - monitoring extras must not cost the poll result
         logging.getLogger(__name__).warning("Issue or traffic tracking skipped")
+        return {}
 
 
 async def once(driver: Monitor | None = None):

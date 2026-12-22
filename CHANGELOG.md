@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.24 · 2026-12-22 · `25cbd4c1baec`
+
+### Features and improvements
+
+- The network diagram has a Clients switch: it shows who is connected to each switch and access point, on which port, with their download and upload, busiest first. Select a client for its details.
+- Wireless clients on a Catalyst 9800 show how much traffic they use, in the diagram and in the client details.
+
 ## 2026.12.22.23 · 2026-12-22 · `c67ff55271b2`
 
 ### Features and improvements
