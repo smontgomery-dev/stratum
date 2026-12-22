@@ -50,6 +50,9 @@
 !wan.js
 !map_data.js
 !places.tsv.gz
+!counties.json.gz
+!internet.js
+!outages.js
 !cves.png
 !offboard.js
 !Dockerfile.connector

@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.17 · 2026-12-22 · `fb8e9a0d2da1`
+
+### Features and improvements
+
+- Network › Internet measures each site's connection with a ping every second: uptime, exact outages, latency, jitter, packet loss and call quality, from 15 minutes to 90 days back.
+- Network › Internet names each line's internet provider with its network, address block, status page and your other sites on the same provider.
+- Overview › Outages shows power, internet and severe weather trouble around each site's place on the map, and outages of your own sites nearby.
+
 ## 2026.12.22.16 · 2026-12-22 · `93df5416813b`
 
 ### Features and improvements

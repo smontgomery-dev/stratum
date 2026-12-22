@@ -666,6 +666,60 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       });
       return {hours,stamp:end,links};
     }
+    if (route === 'internet') {
+      // Simulated pings, one a second: [provider, network, latency, seconds down and when, backup provider].
+      const params=new URLSearchParams(query), site=params.get('site'), minutes=Number(params.get('minutes')||60);
+      const lines={
+        'Central DC':['Metro Fiber',64500,6,[1290,41],'Coax Broadband'],'East DC':['Metro Fiber',64500,11,null],
+        'North campus':['Prairie Telecom',64502,14,[2040,9]],'Lake house':['Lake Fiber',64503,11,null]
+      };
+      const known=window.previewData('inventory',tenant).sites.map(s=>s.name), line=lines[site];
+      if (!known.includes(site)) throw Error('Site unavailable.');
+      const span=minutes*60, unit=minutes<=1440?10:300, step=Math.max(unit,Math.ceil(span/360/unit)*unit), start=end-span;
+      const settings={enabled:true,every:1,targets:['1.1.1.1','8.8.8.8'],here:false};
+      const base={site,minutes,stamp:end,start,step,enabled:true,settings};
+      if (!line) return {...base,source:'none',live:null,summary:null,points:[],targets:[],outages:[],isp:{lookup:true,connections:[],same_provider:[],earlier:[]}};
+      const [name,asn,usual,cut,backup]=line, tenth=v=>Math.round(v*10)/10;
+      const started=cut && end-end%10-cut[0], ended=cut && started+cut[1], points=[];
+      for(let at=start-start%step+step,i=0;at+step<=end;at+=step,i++) {
+        const down=cut ? Math.max(0,Math.min(at+step,ended)-Math.max(at,started)) : 0, busy=i%67===23;
+        const latency=usual+Math.sin(i/9)*.5+(i*7%5)*.12+(busy?3:0), out=down>=step;
+        points.push({at,seconds:step,down,latency_ms:out?null:tenth(latency),low_ms:out?null:tenth(latency*.92),high_ms:out?null:tenth(latency*(busy?2.6:1.25)),
+          jitter_ms:out?null:tenth(busy?3.4:.6+(i%4)*.1),loss_pct:tenth(Math.max(down/step*100,busy?100/step:0))});
+      }
+      const heard=points.filter(p=>p.latency_ms!=null), mean=k=>heard.reduce((v,p)=>v+p[k],0)/heard.length;
+      const inside=cut && started>=start, measured=points.length*step, away=inside ? cut[1] : 0;
+      const loss=Math.round(points.reduce((v,p)=>v+p.loss_pct,0)/points.length*100)/100;
+      const summary={availability:Math.floor((1-away/measured)*1e5)/1e3,measured_seconds:measured,down_seconds:away,outages:inside?1:0,latency_ms:tenth(mean('latency_ms')),
+        low_ms:Math.min(...heard.map(p=>p.low_ms)),high_ms:Math.max(...heard.map(p=>p.high_ms)),jitter_ms:tenth(mean('jitter_ms')),loss_pct:loss,p95_ms:tenth(usual+1.4),quality:4.4};
+      const target=(address,title,kind,scale,drops)=>({address,name:title,kind,method:'icmp',latency_ms:tenth(summary.latency_ms*scale),high_ms:tenth(summary.high_ms*scale),
+        jitter_ms:summary.jitter_ms,loss_pct:drops,answers:true,points:points.map(p=>({at:p.at,latency_ms:p.latency_ms==null?null:tenth(p.latency_ms*scale),loss_pct:p.loss_pct}))});
+      const link=(n,isp,number,main,address,gateway)=>({asn:number,name:isp,registered:isp.toUpperCase().replace(' ','-'),country:'US',range:address.replace(/\d+$/,'0/24'),since:end-86400*48,
+        network:{name:isp,website:'https://example.com/',status_page:'https://example.com/',looking_glass:null,type:'Cable, DSL or fiber provider'},
+        link:n,firewall:'firewall',main,status:'up',reported:isp,address,gateway,private:false});
+      return {...base,source:'connector',live:{at:end-6,source:'connector',down:false,latency_ms:usual+.3,jitter_ms:.7,loss_pct:0},summary,points,
+        targets:minutes>1440?[]:[target('1.1.1.1','Cloudflare','internet',1,loss),target('8.8.8.8','Google','internet',1.3,loss),target('198.51.100.1','Provider\'s gateway','gateway',.3,0)],
+        outages:inside?[{started,ended,gateway:'answered',ongoing:false}]:[],
+        isp:{lookup:true,connections:[link('wan1',name,asn,true,'198.51.100.10','198.51.100.1'),...(backup?[link('wan2',backup,64501,false,'203.0.113.44','203.0.113.1')]:[])],
+          same_provider:asn===64500?['Central DC','East DC'].filter(s=>known.includes(s)).map(s=>({site:s,asn,availability:s==='East DC'?100:99.95,latency_ms:lines[s][2]+.4,jitter_ms:.7,loss_pct:s==='East DC'?0:.05,down_seconds:s==='East DC'?0:41})):[],earlier:[]}};
+    }
+    if (route === 'outages') {
+      // Simulated reports around the sites that are on the map.
+      const site=new URLSearchParams(query).get('site'), read={fetched:end-240,stale:false,failed:false,old:false,asof:null};
+      const none=()=>({power:[],weather:[],internet:[],seen:[]});
+      const reports={'Central DC':{
+        power:[{fips:'1',county:'Dallas',state:'Texas',km:0,customers:4210,incidents:17,since:end-9000,home:true},{fips:'2',county:'Tarrant',state:'Texas',km:21,customers:380,incidents:3,since:end-3000,home:false}],
+        weather:[{id:'a',event:'High Wind Warning',severity:'Severe',headline:'',advice:'Damaging winds may blow down trees and power lines. Scattered power outages are expected.',start:end-7200,end:end+20000,ongoing:true,part:true}],
+        internet:[{name:'Metro Fiber',start:end-1500,end:end-1200,ongoing:false,signal:'addresses stopped answering',score:40,scope:'provider',link:'https://ioda.inetintel.cc.gatech.edu/'}],
+        seen:[{kind:'internet',start:end-1290,end:end-1249,gateway:'answered',ongoing:false}]}};
+      const where={'Central DC':['Dallas','Texas','Metro Fiber'],'East DC':['Loudoun','Virginia','Metro Fiber'],Lab:['Denver','Colorado'],'North campus':['Hennepin','Minnesota','Prairie Telecom'],'Lake house':['Miller','Missouri','Lake Fiber']};
+      return {stamp:end,enabled:true,sources:{power:read,weather:read,internet:read},sites:window.previewData('inventory',tenant).sites.map(s=>{
+        const at=s.position, [county,state,isp]=where[s.name]||[];
+        const found=at && reports[s.name] || none();
+        return {site:s.name,position:at,place:at?{county:county||null,state:state||null,country:'US'}:null,provider:isp?{asn:64500,name:isp}:null,
+          counts:Object.fromEntries(Object.entries(found).map(([k,v])=>[k,v.filter(x=>x.ongoing!==false).length])),...(s.name===site?found:{})};
+      })};
+    }
     if (route === 'inventory') {
       const devices = fixtures.map(([name,site,,,platform='nxos'],i) => {
         const latest = history(i,end,1)[0];

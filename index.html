@@ -55,6 +55,8 @@
   <script defer src="./vpn.js"></script>
   <script defer src="./ups.js"></script>
   <script defer src="./wan.js"></script>
+  <script defer src="./internet.js"></script>
+  <script defer src="./outages.js"></script>
   <script defer src="./sitemap.js"></script>
   <script defer src="./offboard.js"></script>
   <link rel="stylesheet" href="./appearance.css">
@@ -132,6 +134,7 @@
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
+          <button data-page="outages" title="Outages in the area"><i data-nav-icon="outages"></i><span>Outages</span></button>
         </details>
         <details class="nav-group nav-more" data-more="network" open>
           <summary title="Network"><span>Network</span><i data-icon="down"></i></summary>
@@ -141,6 +144,7 @@
           <button data-page="vlans" title="VLANs"><i data-nav-icon="vlans"></i><span>VLANs</span></button>
           <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
           <button data-page="vpn" title="VPN tunnels"><i data-nav-icon="vpn"></i><span>VPN tunnels</span></button>
+          <button data-page="internet" title="Internet connection"><i data-nav-icon="internet"></i><span>Internet</span></button>
           <button data-page="diagram" title="Network diagram"><i data-nav-icon="diagram"></i><span>Network diagram</span></button>
         </details>
         <details class="nav-group nav-more" data-more="wifi" open>
@@ -266,6 +270,8 @@
         <section id="discovered-view" hidden></section>
         <section id="site-clients-view" hidden></section>
         <section id="vlans-view" hidden></section>
+        <section id="internet-view" hidden></section>
+        <section id="outages-view" hidden></section>
         <section id="tasks-view" hidden></section>
         <section id="wizards-view" class="ops" hidden>
           <div id="guard-active"></div><h2>Guided setup</h2><p>Review changes against the last poll. Device plans run as rehearsals by default.</p>

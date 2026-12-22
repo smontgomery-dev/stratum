@@ -86,6 +86,8 @@ const navigationIcons = {
   'wl-fail': '<path fill="#ce5952" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="cut" d="M5 7.500h6V12H5z"/><path class="wire cut" d="M6.300 7.500V6a1.700 1.700 0 0 1 3.400 0v1.500"/><circle fill="#ce5952" cx="8" cy="9.800" r=".9"/>',
   'wl-trend': '<path class="wire" d="M1.500 1v13.500H15"/><path class="wire" style="--ink:#41965f" d="M4 11l3-3.500 2.500 2L14 4"/><circle class="gold" cx="7" cy="7.500" r="1.200"/><circle class="gold" cx="14" cy="4" r="1.200"/>',
   ups: '<path class="steel" d="M1 4h12v9H1z"/><path class="steel" d="M13 6.5h2.5v4H13z"/><path class="cut" d="M2 5h10v7H2z"/><path class="gold" d="M8 5.6 4.6 9.2h2.3l-1 2.3L9.6 7.8H7.4z"/>',
+  internet: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M1.500 8h13M8 1.500c-4.500 4-4.500 9 0 13M8 1.500c4.500 4 4.500 9 0 13"/><circle class="leaf" cx="12.500" cy="12.500" r="2.800"/>',
+  outages: '<path class="steel" d="M8 0a6 6 0 0 1 6 6c0 4-3 7-6 10C5 13 2 10 2 6a6 6 0 0 1 6-6"/><circle class="cut" cx="8" cy="6" r="4.300"/><path class="gold" d="M9 2.200 5.600 6.700h2.100L7 9.800l3.400-4.500H8.300z"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
@@ -116,7 +118,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',ups:'UPS power',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',ups:'UPS power',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -803,6 +805,8 @@ function render() {
   $('discovered-view').hidden=page!=='discovered';
   $('site-clients-view').hidden=page!=='site-clients';
   $('vlans-view').hidden=page!=='vlans';
+  $('internet-view').hidden=page!=='internet';
+  $('outages-view').hidden=page!=='outages';
   $('tasks-view').hidden=page!=='tasks';
   healthIndicator();
   const lockCount=ports(scoped()).filter(({d,p})=>p.security_locked&&['online','partial'].includes(status(d))).length;
@@ -815,7 +819,7 @@ function render() {
   const operation = Object.hasOwn(operationsPages,page);
   $('wizards-view').hidden=page!=='wizards';
   $('operations-view').hidden=!operation || page==='wizards';
-  if (operation || ['monitoring','noc','health','diagram','settings','discovered','site-clients','vlans','tasks'].includes(page)) {
+  if (operation || ['monitoring','noc','health','diagram','settings','discovered','site-clients','vlans','internet','outages','tasks'].includes(page)) {
     $('wireless-tabs').hidden=true;
     for (const id of ['records','overview','welcome','add','create']) $(id).hidden=true;
     if (operation) return showOperation();
@@ -824,6 +828,8 @@ function render() {
     if (page==='discovered') return discovery.page();
     if (page==='site-clients') return siteClients.page();
     if (page==='vlans') return siteVlans.page();
+    if (page==='internet') return internetView.page();
+    if (page==='outages') return outagesView.page();
     if (page==='tasks') return scheduled.page();
     return page==='health' ? healthPage() : page==='diagram' ? diagramPage() : settingsPage();
   }
@@ -931,7 +937,7 @@ function routeHash() {
     state:$('state').value,sort:sort >= 0 ? String(sort) : '',dir:sort >= 0 && !ascending ? 'desc' : '',
     device:open ? selected : '',port:open ? $('ports')?.dataset.selected || '' : '',
     platform:page==='commands' && typeof commandHelper==='object' ? commandHelper.current() : ''};
-  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans','tasks',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
+  if (Object.hasOwn(operationsPages,page) || ['monitoring','routing','noc','health','diagram','settings','discovered','site-clients','vlans','internet','outages','tasks',...directoryPages].includes(page)) values.q = values.state = values.sort = values.dir = '';
   if (page==='ssids') values.q='';
   const params = new URLSearchParams();
   for (const key of routeKeys) if (values[key]) params.set(key,values[key]);

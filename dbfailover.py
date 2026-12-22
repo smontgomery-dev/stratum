@@ -147,6 +147,37 @@ HISTORY: tuple[History, ...] = (
         ),
         key=("device", "name", "bucket"),
     ),
+    History(
+        "site_pings",
+        ("at", "tenant", "site"),
+        column="at",
+        counters=("seconds",),
+        key=("tenant", "site", "at"),
+    ),
+    History(
+        "site_ping_history",
+        ("bucket", "tenant", "site"),
+        column="bucket",
+        counters=(
+            "seconds",
+            "down",
+            "sent",
+            "lost",
+            "latency_sum",
+            "latency_count",
+            "high",
+            "jitter_sum",
+            "jitter_count",
+        ),
+        key=("tenant", "site", "bucket"),
+    ),
+    History(
+        "site_outages",
+        ("started", "tenant", "site"),
+        column="started",
+        counters=("ended",),
+        key=("tenant", "site", "started"),
+    ),
 )
 HISTORY_TABLES = {h.table for h in HISTORY}
 # Never copied into the fallback: history (above), the HA lease that belongs to
