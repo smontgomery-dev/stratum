@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pywintypes
 import win32service
-from site_service import SERVICE, SETTINGS
+from site_service import AGENT_SERVICE, AGENT_SETTINGS, SERVICE, SETTINGS
 
 ICONS = (
     Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1] / ".ui_cache"))
@@ -117,11 +117,15 @@ STATES = {
 }
 
 
-def service_state():
+# For the agent, "stopped" has its own words: there is no site to pair.
+AGENT_STOPPED = "Start the Stratum DHCP/DNS Agent service, or run its setup again."
+
+
+def service_state(service=SERVICE):
     manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
     try:
         handle = win32service.OpenService(
-            manager, SERVICE, win32service.SERVICE_QUERY_STATUS
+            manager, service, win32service.SERVICE_QUERY_STATUS
         )
         try:
             return win32service.QueryServiceStatus(handle)[1]
@@ -149,8 +153,45 @@ def status(current, root=SETTINGS):
     return code if code in STATES and code not in ("stopped", "changing") else "running"
 
 
-def read():
+def read(service=SERVICE, root=SETTINGS):
     try:
-        return status(service_state())
+        return status(service_state(service), root)
     except (OSError, pywintypes.error):
         return "unavailable"
+
+
+def has_role(root):
+    """Whether this computer was set up in the role. Anyone signed in may read the
+    status word, and nothing else in the folder."""
+    try:
+        return bool((root / "status").read_text(encoding="ascii").strip())
+    except (OSError, UnicodeError):
+        return False
+
+
+def roles():
+    """[(name, status code, title, detail)] of the roles this computer has: the
+    site connector, the DHCP/DNS agent or both. The connector when it has none."""
+    found = []
+    agent = has_role(AGENT_SETTINGS)
+    if has_role(SETTINGS) or not agent:
+        code = read()
+        _, title, detail = STATES[code]
+        if code == "uninstalled" and agent:
+            detail = "This connector no longer connects. The DHCP/DNS agent on this computer keeps running."
+        found.append(("Site connector", code, title, detail))
+    if agent:
+        code = read(AGENT_SERVICE, AGENT_SETTINGS)
+        _, title, detail = STATES[code]
+        if code == "stopped":
+            detail = AGENT_STOPPED
+        found.append(("DHCP/DNS agent", code, title, detail))
+    return found
+
+
+# Which status the one icon shows when the roles differ: the one to look at first.
+URGENCY = ("attention", "stopped", "waiting", "standby", "connected")
+
+
+def worst(found):
+    return min((STATES[code][0] for _, code, *_ in found), key=URGENCY.index)

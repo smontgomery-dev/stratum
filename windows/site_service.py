@@ -20,19 +20,31 @@ import win32serviceutil
 
 SERVICE = "StratumSiteConnector"
 DISPLAY = "Stratum Site Connector"
+# The DHCP/DNS agent is a service of its own, so one computer can have either
+# role or both. It runs as LocalSystem, because it reads the DHCP and DNS server
+# roles; the connector stays LocalService. They share the program, never a folder:
+# nothing the connector's account can write is read by the agent.
+AGENT_SERVICE = "StratumDhcpDnsAgent"
+AGENT_DISPLAY = "Stratum DHCP/DNS Agent"
 HOME = (
     Path(sys.executable).parent
     if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parent
 )
 SETTINGS = HOME / "Site"
+AGENT_SETTINGS = HOME / "Agent"
 REQUIRED = ("ca.pem", "cert.pem", "key.pem")
 OPTIONAL = ("devices.pem", "known_hosts", "release.pub", "guard-grants.json")
 # Signed connector updates from the hub. Only this folder is writable by the service.
 UPDATES = "updates"
 PROFILE = "connection.json"
-# Present when this computer is a DHCP/DNS agent instead of a site connector.
+# The agent's pairing, in AGENT_SETTINGS. Until 0.10.0 one service had one role
+# and kept this file in SETTINGS (see adopt_agent).
 AGENT = "dhcp-agent.json"
+AGENT_STATE = "dhcp-agent-state.json"
+AGENT_STATUS = "dhcp-agent-status.json"
+# LocalSystem in an ACL: the agent's folder has no service account to add.
+SYSTEM = "SY"
 
 
 def secure(path, sid, extra=""):
@@ -75,49 +87,57 @@ def service_identity():
     return win32security.ConvertSidToStringSid(sid)
 
 
-def set_account(system):
-    """Run the service as LocalSystem (DHCP/DNS agent: it reads the DHCP and DNS
-    server roles) or as LocalService (site connector)."""
-    manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
-    try:
-        handle = win32service.OpenService(
-            manager, SERVICE, win32service.SERVICE_CHANGE_CONFIG
-        )
-        try:
-            win32service.ChangeServiceConfig(
-                handle,
-                win32service.SERVICE_NO_CHANGE,
-                win32service.SERVICE_NO_CHANGE,
-                win32service.SERVICE_NO_CHANGE,
-                None,
-                None,
-                0,
-                None,
-                "LocalSystem" if system else "NT AUTHORITY\\LocalService",
-                "",
-                None,
-            )
-        finally:
-            win32service.CloseServiceHandle(handle)
-    finally:
-        win32service.CloseServiceHandle(manager)
+def connector_paired(root=SETTINGS):
+    return (root / PROFILE).is_file()
 
 
-def save_agent(root, sid, code, pair=None):
+def agent_paired(root=AGENT_SETTINGS):
+    return (root / AGENT).is_file()
+
+
+def agent_folder(root):
+    root.mkdir(exist_ok=True)
+    secure(root, SYSTEM)
+
+
+def save_agent(root, code, pair=None, connector=SETTINGS):
     """Pair this server as a DHCP/DNS agent. Returns the pairing (name, site).
 
-    Raises dhcp_role.AgentError with a sentence that is safe to show."""
+    A site connector on this computer is left as it is. Raises
+    dhcp_role.AgentError with a sentence that is safe to show."""
     import dhcp_role
 
-    root.mkdir(exist_ok=True)
-    secure(root, sid)
-    updates_folder(root, sid)
-    config = (pair or dhcp_role.pair)(code, state=root)
+    agent_folder(root)
+    config = (pair or dhcp_role.pair)(
+        code, state=root, beside_connector=connector_paired(connector)
+    )
+    # Stratum starts a new pairing empty: send every lease again, not only changes.
+    (root / AGENT_STATE).unlink(missing_ok=True)
     (root / "status").write_text("agent-starting", encoding="ascii")
-    secure(root / "status", sid, "FW")
-    # One role per computer: a connector profile here stops being used.
-    (root / PROFILE).unlink(missing_ok=True)
+    secure(root / "status", SYSTEM, "FW")
     return config
+
+
+def adopt_agent(root=AGENT_SETTINGS, old=SETTINGS):
+    """Take over an agent paired by 0.7.0 to 0.9.1, which kept it in the
+    connector's folder. Only LocalSystem and administrators can write there."""
+    if agent_paired(root) or not (old / AGENT).is_file():
+        return False
+    agent_folder(root)
+    (root / "status").write_text("agent-starting", encoding="ascii")
+    secure(root / "status", SYSTEM, "FW")
+    # The pairing last: until it has moved, the next start tries again.
+    # Copied, not renamed: a rename would keep the old folder's permissions.
+    for name in (AGENT_STATE, AGENT):
+        if (old / name).is_file():
+            temporary = root / (name + ".tmp")
+            temporary.write_bytes((old / name).read_bytes())
+            os.replace(temporary, root / name)
+    for name in (AGENT, AGENT_STATE, AGENT_STATUS):
+        (old / name).unlink(missing_ok=True)
+    if not connector_paired(old):
+        (old / "status").unlink(missing_ok=True)  # it was the agent's
+    return True
 
 
 def updates_folder(root, sid):
@@ -180,8 +200,6 @@ def save(root, sid, host, networks, source, code, routing, transport=None):
             if path.is_file():
                 (stage / name).write_bytes(path.read_bytes())
         tls(stage, server=False)
-        # One role per computer: saving a connector profile ends the agent role.
-        (root / AGENT).unlink(missing_ok=True)
         data = {
             "host": host,
             "networks": ranges,
@@ -324,9 +342,7 @@ def agent_work(root, stop, every=None):
                 if status["ok"]:
                     runtime.healthy()
             try:
-                (root / "dhcp-agent-status.json").write_text(
-                    json.dumps(status), encoding="utf-8"
-                )
+                (root / AGENT_STATUS).write_text(json.dumps(status), encoding="utf-8")
             except OSError:
                 pass
             if not staged:
@@ -346,57 +362,50 @@ class EventLog(logging.Handler):
             self.handleError(record)
 
 
-class SiteService(win32serviceutil.ServiceFramework):
-    _svc_name_ = SERVICE
-    _svc_display_name_ = DISPLAY
+class Host(win32serviceutil.ServiceFramework):
+    """One role as a Windows service: runs until stopped, starts again after a failure."""
+
+    root = None
+    kind = ""
 
     def __init__(self, args):
         super().__init__(args)
         self.stop = threading.Event()
-        self.loop = None
-        self.task = None
 
     def SvcStop(self):
         self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING, waitHint=20000)
         self.stop.set()
-        if self.loop and self.task and not self.loop.is_closed():
-            self.loop.call_soon_threadsafe(self.task.cancel)
+        self.interrupt()
 
     SvcShutdown = SvcStop
 
-    async def serve(self):
-        self.loop = asyncio.get_running_loop()
-        self.task = asyncio.create_task(work(SETTINGS))
-        if self.stop.is_set():
-            self.task.cancel()
-        try:
-            await self.task
-        except asyncio.CancelledError:
-            state(SETTINGS, "stopped")
+    def interrupt(self):
+        pass
+
+    def ready(self):
+        """Whether this computer has the role. Without it the service stops at once."""
+        raise NotImplementedError
+
+    def perform(self):
+        raise NotImplementedError
 
     def SvcDoRun(self):
-        agent = (SETTINGS / AGENT).is_file()
-        if not agent and not (SETTINGS / PROFILE).is_file():
+        if not self.ready():
             return
-        logging.getLogger("stratum.event").addHandler(EventLog())
         # An unexpected failure must not leave the site dark until someone logs
         # in: say so, wait, and start again. Stopping the service ends the wait.
         delay = 15
         while not self.stop.is_set():
             started = time.monotonic()
             try:
-                if agent:
-                    agent_work(SETTINGS, self.stop)
-                    state(SETTINGS, "stopped")
-                else:
-                    asyncio.run(self.serve())
+                self.perform()
                 return
             except (OSError, ValueError, KeyError) as problem:
                 # Unreadable or incomplete settings. Saving them restarts the service.
-                state(SETTINGS, "configuration")
-                self.report(problem, "Check the site settings and certificate files.")
+                state(self.root, "configuration")
+                self.report(problem, "Check the settings and certificate files.")
             except Exception as problem:  # noqa: BLE001 - SCM must never receive secrets or vendor exceptions
-                state(SETTINGS, "retrying")
+                state(self.root, "retrying")
                 self.report(problem, "It will start again by itself.")
             if time.monotonic() - started > 600:
                 delay = 15
@@ -406,14 +415,68 @@ class SiteService(win32serviceutil.ServiceFramework):
     def report(self, problem, advice):
         # Only the kind of failure: messages can carry addresses or file contents.
         servicemanager.LogErrorMsg(
-            f"Stratum connector stopped unexpectedly ({type(problem).__name__}). {advice}"
+            f"{self.kind} stopped unexpectedly ({type(problem).__name__}). {advice}"
         )
 
 
+class SiteService(Host):
+    _svc_name_ = SERVICE
+    _svc_display_name_ = DISPLAY
+    root = SETTINGS
+    kind = "Stratum connector"
+
+    def __init__(self, args):
+        super().__init__(args)
+        self.loop = None
+        self.task = None
+
+    def interrupt(self):
+        if self.loop and self.task and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self.task.cancel)
+
+    async def serve(self):
+        self.loop = asyncio.get_running_loop()
+        self.task = asyncio.create_task(work(self.root))
+        if self.stop.is_set():
+            self.task.cancel()
+        try:
+            await self.task
+        except asyncio.CancelledError:
+            state(self.root, "stopped")
+
+    def ready(self):
+        if not connector_paired(self.root):
+            return False
+        logging.getLogger("stratum.event").addHandler(EventLog())
+        return True
+
+    def perform(self):
+        asyncio.run(self.serve())
+
+
+class AgentService(Host):
+    _svc_name_ = AGENT_SERVICE
+    _svc_display_name_ = AGENT_DISPLAY
+    root = AGENT_SETTINGS
+    kind = "Stratum DHCP/DNS agent"
+
+    def ready(self):
+        try:
+            adopt_agent(self.root, SETTINGS)
+        except OSError as problem:
+            self.report(problem, "Run the agent setup again with a new setup code.")
+        return agent_paired(self.root)
+
+    def perform(self):
+        agent_work(self.root, self.stop)
+        state(self.root, "stopped")
+
+
 def main():
-    if sys.argv[1:] == ["--service"]:
+    if sys.argv[1:] in (["--service"], ["--agent-service"]):
+        agent = sys.argv[1] == "--agent-service"
         servicemanager.Initialize()
-        servicemanager.PrepareToHostSingle(SiteService)
+        servicemanager.PrepareToHostSingle(AgentService if agent else SiteService)
         servicemanager.StartServiceCtrlDispatcher()
     elif sys.argv[1:] == ["--foreground"]:
         # Diagnostic run of exactly the installed profile, without SCM.
@@ -445,14 +508,22 @@ def main():
         from site_menu import show
         from site_setup import show as guided
 
-        # First run opens the guided setup. Either view can hand over to the other.
-        # The DHCP/DNS agent role has no advanced settings: always the guided setup.
-        agent = (SETTINGS / AGENT).is_file()
-        paired = (SETTINGS / PROFILE).is_file() and not agent
-        view = "menu" if paired else "setup"
+        # First run opens the guided setup. A paired connector opens its settings,
+        # unless the agent was asked for. Each view can hand over to the others.
+        view = first_view(hint, connector_paired(), agent_paired())
         while view:
-            view = guided(hint, paired) if view == "setup" else show()
-            hint = False
+            view = (
+                show()
+                if view == "menu"
+                else guided(view == "agent", connector_paired(), agent_paired())
+            )
+
+
+def first_view(hint, connector, agent):
+    """What the settings program opens: "agent", "menu" or "setup"."""
+    if hint or (agent and not connector):
+        return "agent"
+    return "menu" if connector else "setup"
 
 
 if __name__ == "__main__":

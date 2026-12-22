@@ -11,7 +11,7 @@ import win32con as wc
 import win32event
 import win32gui as gui
 import winerror
-from site_service import DISPLAY, HOME
+from site_service import AGENT_DISPLAY, DISPLAY, HOME
 
 WINDOW = "Stratum.SiteConnector.Tray"
 CALLBACK = wc.WM_APP + 17
@@ -22,10 +22,15 @@ TEXT = "#f2f6fc"
 ORANGE = "#ff821f"
 
 
-def settings():
+def settings(agent=False):
     # Only the separate settings command requests elevation.
     ctypes.windll.shell32.ShellExecuteW(
-        None, "open", sys.executable, "--settings", str(HOME), 1
+        None,
+        "open",
+        sys.executable,
+        "--settings --agent" if agent else "--settings",
+        str(HOME),
+        1,
     )
 
 
@@ -42,7 +47,7 @@ def remove():
                     name = winreg.QueryValueEx(app, "DisplayName")[0]
             except OSError:
                 continue
-            if name == DISPLAY and product.startswith("{"):
+            if name in (DISPLAY, AGENT_DISPLAY) and product.startswith("{"):
                 ctypes.windll.shell32.ShellExecuteW(
                     None, "open", "msiexec.exe", "/x " + product, None, 1
                 )
@@ -86,7 +91,8 @@ class Panel:
         title = tk.Frame(heading, bg=BG)
         title.pack(side="left")
         label(title, "S T R A T U M", 9, ORANGE, True).pack(anchor="w")
-        label(title, "Site connector", 14, TEXT, True).pack(anchor="w")
+        self.name = label(title, "Site connector", 14, TEXT, True)
+        self.name.pack(anchor="w")
         tk.Button(
             heading,
             text="×",
@@ -100,13 +106,20 @@ class Panel:
             command=root.withdraw,
         ).pack(side="right", anchor="n")
         tk.Frame(card, height=1, bg="#303844").pack(fill="x", pady=14)
-        self.state = label(card, "", 11, bold=True)
-        self.state.pack(fill="x")
         width = int(310 * root.winfo_fpixels("1i") / 96)
         tk.Frame(card, width=width, height=1, bg=BG).pack()
-        self.detail = label(card, "", 10, DIM, wraplength=width, height=2)
-        self.detail.pack(fill="x", pady=(4, 15))
-        self.removed = False
+        # One block for each role: this computer can have both.
+        roles = tk.Frame(card, bg=BG)
+        roles.pack(fill="x")
+        self.rows = []
+        for _ in range(2):
+            row = tk.Frame(roles, bg=BG)
+            state = label(row, "", 11, bold=True)
+            state.pack(fill="x")
+            detail = label(row, "", 10, DIM, wraplength=width, height=2)
+            detail.pack(fill="x", pady=(4, 15))
+            self.rows.append((row, state, detail))
+        self.removed = self.agent = False
         action = self.action = tk.Button(
             card,
             text="Connector settings…",
@@ -138,16 +151,32 @@ class Panel:
         if self.removed:
             remove()
         else:
-            settings()
+            settings(self.agent)
 
-    def update(self, code):
-        badge, title, detail = site_status.STATES[code]
-        self.state.configure(text="●  " + title, fg=site_status.COLORS[badge])
-        self.detail.configure(text=detail)
-        # Once Stratum has removed this connector there is nothing left to set up.
-        self.removed = code == "uninstalled"
+    def update(self, found):
+        both = len(found) > 1
+        self.name.configure(text="Connector and agent" if both else found[0][0])
+        for index, (row, state, detail) in enumerate(self.rows):
+            if index >= len(found):
+                row.pack_forget()
+                continue
+            name, code, title, words = found[index]
+            color = site_status.COLORS[site_status.STATES[code][0]]
+            state.configure(
+                text="●  " + (f"{name} · {title}" if both else title), fg=color
+            )
+            detail.configure(text=words)
+            row.pack(fill="x")
+        # Once Stratum has removed this connector there is nothing left to set up,
+        # unless the app still runs the DHCP/DNS agent.
+        self.removed = not both and found[0][1] == "uninstalled"
+        self.agent = found[0][0] != "Site connector"
         self.action.configure(
-            text="Remove from this computer…" if self.removed else "Connector settings…"
+            text="Remove from this computer…"
+            if self.removed
+            else "Agent settings…"
+            if self.agent
+            else "Connector settings…"
         )
 
     def show(self):
@@ -174,7 +203,7 @@ class Tray:
         self.root = root
         self.panel = Panel(root)
         self.icons = {}
-        self.code = None
+        self.found = []
         self.added = False
         self.created = gui.RegisterWindowMessage("TaskbarCreated")
         cls = gui.WNDCLASS()
@@ -188,11 +217,11 @@ class Tray:
         self.tick()
 
     def refresh(self, force=False):
-        code = site_status.read()
-        if self.added and self.code == code and not force:
+        found = site_status.roles()
+        if self.added and self.found == found and not force:
             return
-        badge, title, _detail = site_status.STATES[code]
-        self.panel.update(code)
+        badge = site_status.worst(found)
+        self.panel.update(found)
         size = win32api.GetSystemMetrics(wc.SM_CXSMICON)
         key = badge, size
         if key not in self.icons:
@@ -204,7 +233,7 @@ class Tray:
                 size,
                 wc.LR_LOADFROMFILE,
             )
-        tip = f"Stratum Site Connector · {title}"
+        tip = "Stratum\n" + "\n".join(f"{name}: {row[1]}" for name, *row in found)
         data = (
             self.hwnd,
             ID,
@@ -216,7 +245,7 @@ class Tray:
         try:
             gui.Shell_NotifyIcon(gui.NIM_MODIFY if self.added else gui.NIM_ADD, data)
             self.added = True
-            self.code = code
+            self.found = found
         except pywintypes.error:
             # Explorer may still be starting. Retry on the next tick.
             self.added = False
@@ -230,14 +259,18 @@ class Tray:
         self.refresh()
         menu = gui.CreatePopupMenu()
         try:
+            for name, _, title, _ in self.found:
+                gui.AppendMenu(
+                    menu, wc.MF_STRING | wc.MF_GRAYED, 0, f"{name}  ·  {title}"
+                )
+            gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")
+            agent = bool(self.found) and self.found[0][0] != "Site connector"
             gui.AppendMenu(
                 menu,
-                wc.MF_STRING | wc.MF_GRAYED,
-                0,
-                "Stratum  ·  " + site_status.STATES[self.code or "unavailable"][1],
+                wc.MF_STRING,
+                1,
+                "Agent &settings…" if agent else "Connector &settings…",
             )
-            gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")
-            gui.AppendMenu(menu, wc.MF_STRING, 1, "Connector &settings…")
             gui.AppendMenu(menu, wc.MF_STRING, 2, "&Refresh status")
             gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")
             gui.AppendMenu(menu, wc.MF_STRING, 3, "E&xit tray icon")
@@ -256,7 +289,7 @@ class Tray:
         finally:
             gui.DestroyMenu(menu)
         if action == 1:
-            settings()
+            settings(agent)
         elif action == 2:
             self.refresh(True)
         elif action == 3:

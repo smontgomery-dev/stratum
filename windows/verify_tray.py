@@ -53,8 +53,30 @@ def verify_status(root):
             assert interactive == ([0x120089] if name == "status" else [])
 
 
+def verify_panel():
+    """The flyout with either role and with both."""
+    import tkinter as tk
+
+    panel = site_tray.Panel(tk.Tk())
+    try:
+        one = ("Site connector", "connected", "Connected", "Fixture")
+        two = ("DHCP/DNS agent", "agent", "Reporting", "Fixture")
+        for found, title, action in (
+            ([one], "Site connector", "Connector settings…"),
+            ([two], "DHCP/DNS agent", "Agent settings…"),
+            ([one, two], "Connector and agent", "Connector settings…"),
+        ):
+            panel.update(found)
+            shown = [row for row, *_ in panel.rows if row.winfo_manager()]
+            assert len(shown) == len(found)
+            assert panel.name.cget("text") == title
+            assert panel.action.cget("text") == action
+    finally:
+        panel.root.destroy()
+
+
 def verify_menu():
-    tray = Mock(hwnd=1, code="connected")
+    tray = Mock(hwnd=1, found=[("Site connector", "connected", "Connected", "")])
     with (
         patch.object(gui, "SetForegroundWindow"),
         patch.object(gui, "PostMessage"),
@@ -85,6 +107,17 @@ def verify_package(msi):
         files.add(row.GetString(1).split("|")[-1])
     view.Close()
     assert {name + ".ico" for name in site_icons.BADGES} <= files
+    # Either installer registers both services, each with its own account.
+    view = db.OpenView("SELECT `Name`, `StartName`, `Arguments` FROM `ServiceInstall`")
+    view.Execute(None)
+    services = {}
+    while row := view.Fetch():
+        services[row.GetString(1)] = row.GetString(2), row.GetString(3)
+    view.Close()
+    assert services == {
+        site_service.SERVICE: (r"NT AUTHORITY\LocalService", "--service"),
+        site_service.AGENT_SERVICE: ("", "--agent-service"),
+    }
     # Finish offers the guided setup, which runs the installed app without waiting.
     view = db.OpenView(
         "SELECT `Type`, `Source` FROM `CustomAction` WHERE `Action` = 'LaunchSetup'"
@@ -106,6 +139,8 @@ if __name__ == "__main__":
         folder = Path(temp)
         verify_status(folder)
         site_icons.build_icons(folder)
+        with patch.object(site_status, "ICONS", folder):
+            verify_panel()
         for name in site_icons.BADGES:
             with Image.open(folder / (name + ".ico")) as resource:
                 assert resource.ico.sizes() == {(n, n) for n in site_icons.SIZES}

@@ -56,8 +56,8 @@ the nickname and a shortened MAC.
 
 ## How it fits together
 
-The DHCP/DNS agent is a role of the **Stratum Site Connector MSI**. During setup the
-installer asks which role this machine has:
+The DHCP/DNS agent is a role of the **Stratum Site Connector MSI**. A computer can have
+either role, or [both](#on-the-same-computer-as-the-site-connector):
 
 - **Site connector**: polls devices and talks to Stratum (as today).
 - **DHCP/DNS agent**: runs on a Windows DHCP or DNS server and pushes leases, client
@@ -91,18 +91,51 @@ The site needs a paired site connector that reported its LAN address; Stratum pu
 address and the connector's certificate fingerprint in the setup code.
 
 The agent installer is the same program and release as the Site Connector MSI under its
-own name: it opens on the agent role and adds no inbound firewall rules. Either
-installer replaces the other on the same computer. The Site Connector MSI also opens on
+own name: it opens on the agent role and adds no inbound firewall rules, except to keep
+those of a site connector already on the computer. The Site Connector MSI also opens on
 the agent role by itself when the computer runs the DHCP Server or DNS Server role and is
-not already a paired connector, or when an agent setup code is on the clipboard; **This
-is a site connector** goes back to the connector setup.
+not already a paired connector, or when an agent setup code is on the clipboard; **Set
+up a site connector** goes to the connector setup.
+
+### On the same computer as the site connector
+
+From MSI 0.10.0 one Windows computer can run the site connector and the DHCP/DNS agent.
+One agent covers both the DHCP Server and the DNS Server role. There are two ways to add
+it to a connector:
+
+- Run the DHCP/DNS Agent installer there. It upgrades the app, keeps the connector's
+  pairing, ports and firewall rules, and opens on the agent page.
+- With 0.10.0 or later installed, open **Stratum Site Connector** and choose
+  **DHCP/DNS agent**, or **Stratum DHCP-DNS Agent** in the Start menu.
+
+Paste the setup code and choose **Pair**. The connector keeps running. The other order
+works too: on an agent, choose **Set up a site connector**.
+
+- Each role is a Windows service of its own with its own folder. `StratumSiteConnector`
+  runs as LocalService with `Site`, `StratumDhcpDnsAgent` runs as LocalSystem with
+  `Agent`. The connector's account cannot read or write the agent's folder. A service
+  whose role is not set up stops at once.
+- The agent uses the connector's LAN address and falls back to `127.0.0.1`. The
+  computer's own address need not be one of the site's management networks.
+- The tray icon shows both roles, and the color of the one that needs attention.
+- **Remove agent** on the agent page takes only the agent off the computer. Uninstalling
+  the app removes both roles.
+- Windows lists the app under the name of the installer that ran last.
+- A setup code made before the connector was installed on this computer names another
+  connector. Choose **New setup code** in Stratum to move the agent to this one.
+
+**Before 0.10.0** the app had one role at a time: pairing the agent stopped the
+connector. Upgrade the app before you add the second role. An agent paired by an earlier
+version moves to its own service and folder during the upgrade and stays paired.
 
 **New setup code** replaces the agent's secret at once (run setup again on the server
 with the new code). **Remove** deletes the agent and everything it reported.
 
 The setup code (`stratum-dhcp:…`) carries the pairing code, the connector LAN addresses,
-the SHA-256 fingerprint of the connector's certificate and the site. It holds no secret
-that is useful after pairing.
+the SHA-256 fingerprint of the connector's certificate, the site and the public key that
+signs releases (once Stratum has signed one). The agent pins that key, so it checks even
+its first update against Stratum rather than against the connector that delivers it. The
+code holds no secret that is useful after pairing.
 
 ### Pairing and reports
 
@@ -182,11 +215,11 @@ connector exchange and answers go back as `jobs["dhcp"]`.
 |---|---|---|
 | Listener | `connector.agent_listener`, `connector.agent_release` | Every site connector listens on TCP 6516 with the receiver's certificate, accepts only addresses inside the site's networks and offers agents the signed release it runs itself. `CONNECTOR_AGENTS=off` turns it off. |
 | Docker | `compose.connector.yaml`, `install-site.sh` | Publishes `AGENT_PUBLISH` (set to `0.0.0.0:6516` when the port is free). |
-| MSI 0.7.0 | `windows/installer.py` | Inbound Windows Firewall rule for TCP 6516 on connector hosts. On an upgrade the service account of a paired agent is set again. |
-| Setup | `windows/site_setup.py` `pair_agent`, `windows/site_menu.py` `apply_agent` | Pairs with `dhcp_role.pair` into the protected `Site` folder, then runs the service as **LocalSystem**, because LocalService cannot read the DHCP and DNS server roles. Saving a connector profile later switches back to LocalService. One role per computer. |
-| Service | `windows/site_service.py` `agent_work` | When `Site\dhcp-agent.json` exists the service runs the agent loop instead of the connector: `Collector` and `run_once` every two minutes. An update offered by the connector is verified against the pinned release key by `connector_runtime.Runtime.stage`, runs on trial and is rolled back if it fails to start. |
+| MSI 0.7.0 | `windows/installer.py` | Inbound Windows Firewall rule for TCP 6516 on connector hosts. From 0.10.0 both installers register both services, and the agent installer adds the rules only on a paired connector. |
+| Setup | `windows/site_setup.py` `pair_agent`, `windows/site_menu.py` `apply_agent` | Pairs with `dhcp_role.pair` into the protected `Agent` folder and starts `StratumDhcpDnsAgent`. The connector's service, settings and firewall rules are not touched. `remove_agent` takes the agent off again. |
+| Service | `windows/site_service.py` `AgentService`, `agent_work` | `StratumDhcpDnsAgent` runs as **LocalSystem**, because LocalService cannot read the DHCP and DNS server roles. It runs the agent loop when `Agent\dhcp-agent.json` exists (`adopt_agent` first moves a pairing that 0.7.0 to 0.9.1 kept in `Site`): `Collector` and `run_once` every two minutes. An update offered by the connector is verified against the pinned release key by `connector_runtime.Runtime.stage`, runs on trial and is rolled back if it fails to start. |
 | Tray | `windows/site_status.py` | **Reporting**, **Starting**, **Cannot reach the site connector**, **Not paired**. It shows fixed words only, never the contents of `dhcp-agent-status.json`. |
-| Removal | MSI | Uninstalling the app removes the `Site` folder with `dhcp-agent.json`, the collector state and the status. |
+| Removal | MSI | Uninstalling the app removes the `Site` and `Agent` folders with the pairings, the collector state and the status. |
 
 A connector installed from an MSI before 0.7.0 listens after its automatic update, but
 Windows Firewall blocks TCP 6516 until the MSI is upgraded.
@@ -202,3 +235,8 @@ agent loop against a real `Listener` over TLS on loopback (unpaired, paired, rep
 relayed, secret stored with DPAPI, clean stop) and MSI 0.7.0 installed over 0.6.1 on a
 paired connector. Not yet run on a Windows DHCP server: the cmdlets, the audit log, the
 LocalSystem switch and an agent update need a pilot on Sam's server.
+
+Both roles on one computer: `test_windows_roles.py` (stand-ins for the Windows services:
+each role leaves the other's files alone, the move from an earlier version, pairing and
+reporting over loopback) and `test_site_firewall.py` on Windows (the rules and services in
+both MSIs). `windows/verify_install.py` runs both services on a disposable Windows host.

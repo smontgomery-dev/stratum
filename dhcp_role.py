@@ -1,6 +1,7 @@
 """DHCP/DNS role of the Stratum site connector (Windows MSI).
 
-One installer, two roles. A *site connector* polls devices and talks to the hub.
+One installer, two roles, on separate computers or on the same one (each role is a
+Windows service of its own). A *site connector* polls devices and talks to the hub.
 A *DHCP/DNS agent* runs on a Windows DHCP or DNS server, reads leases, the vendor
 and user class each client sent, and DNS A records, and pushes them to the site
 connector on the same network. It never talks to the hub itself: the on-site
@@ -54,6 +55,7 @@ from pathlib import Path
 
 VERSION = "2.1.0"
 PORT = 6516
+LOOPBACK = "127.0.0.1"
 MAX_LINE = 4_500_000
 LEASES_PER_REPORT = 2000
 NAMES_PER_REPORT = 5000
@@ -75,11 +77,19 @@ def note(message, level=logging.INFO, **fields):
 
 
 def setup_code(
-    code: str, addresses: list[str], fingerprint: str | None, site: str
+    code: str,
+    addresses: list[str],
+    fingerprint: str | None,
+    site: str,
+    release_key: str | None = None,
 ) -> str:
     """What an administrator pastes into the agent's setup: where the site's
-    connector is, its certificate fingerprint and the one-time pairing code."""
+    connector is, its certificate fingerprint, the one-time pairing code and the
+    public key that signs releases, so the agent never has to trust the first
+    update a connector hands it."""
     data = {"v": 1, "c": code, "a": addresses[:4], "f": fingerprint, "s": site}
+    if release_key:
+        data["k"] = release_key
     raw = json.dumps(data, separators=(",", ":")).encode()
     return "stratum-dhcp:" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
@@ -650,12 +660,33 @@ class Link:
         return answer
 
 
-def pair(code_text: str, host: str | None = None, state: Path | None = None) -> dict:
-    """Pair this server with Stratum through its site connector. Returns the saved config."""
+def save_release_key(state: Path, key):
+    """Pin the key that signs releases (connector_runtime reads release.pub)."""
+    try:
+        if len(base64.b64decode(key, validate=True)) != 32:
+            return
+    except (ValueError, TypeError):
+        return
+    (Path(state) / "release.pub").write_text(key, encoding="ascii")
+
+
+def pair(
+    code_text: str,
+    host: str | None = None,
+    state: Path | None = None,
+    beside_connector: bool = False,
+) -> dict:
+    """Pair this server with Stratum through its site connector. Returns the saved config.
+
+    ``beside_connector``: a site connector runs on this computer too. The agent then
+    also tries it on loopback, so a changed LAN address does not cut them apart."""
     setup = read_setup_code(code_text)
     host = (host or socket.gethostname())[:64]
+    addresses = list(setup["a"])
+    if beside_connector and LOOPBACK not in addresses:
+        addresses.append(LOOPBACK)
     last = None
-    for address in setup["a"]:
+    for address in addresses:
         try:
             with Link(address, setup.get("f")) as link:
                 link.send(
@@ -667,7 +698,7 @@ def pair(code_text: str, host: str | None = None, state: Path | None = None) -> 
                         "The site connector gave an unexpected answer. Update the connector."
                     )
                 config = {
-                    "addresses": setup["a"],
+                    "addresses": addresses,
                     "fingerprint": link.seen,
                     "id": answer["id"],
                     "secret": answer["secret"],
@@ -676,10 +707,12 @@ def pair(code_text: str, host: str | None = None, state: Path | None = None) -> 
                 }
                 if state is not None:
                     save_config(state, config)
+                    save_release_key(state, setup.get("k"))
                 note("Paired with Stratum through the site connector.", address=address)
                 return config
         except AgentError as exc:
-            last = exc
+            if address != LOOPBACK or last is None:
+                last = exc  # the connector's own address says more than loopback
     raise last or AgentError("No site connector address in the setup code.")
 
 
@@ -722,7 +755,8 @@ def run_once(
                     "at": int(time.time()),
                 }
         except AgentError as exc:
-            last = exc
+            if address != LOOPBACK or last is None:
+                last = exc
     return {"ok": False, "problem": str(last), "at": int(time.time())}
 
 
@@ -797,7 +831,11 @@ class Listener:
 
     async def handle(self, reader, writer):
         peer = (writer.get_extra_info("peername") or ("", 0))[0]
-        if not self.accept(peer):
+        # An agent on the connector's own computer reaches it from the address it
+        # connects to (loopback or the LAN address), which need not be one of the
+        # site's management networks.
+        own = (writer.get_extra_info("sockname") or ("", 0))[0]
+        if peer != own and not self.accept(peer):
             self.counts["refused"] += 1
             writer.close()
             return

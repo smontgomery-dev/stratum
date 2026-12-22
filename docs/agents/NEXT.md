@@ -52,6 +52,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+DHCP/DNS agent beside the connector — `claude/agent-beside-connector` (no migration, Windows 0.10.0): two services in one app, see [dhcp-dns-agent.md](../dhcp-dns-agent.md#on-the-same-computer-as-the-site-connector). Open: a pilot on a real DHCP server that is also the site connector; the Windows workflow (`verify_install.py` now runs both services).
+
 IP addresses — `claude/ipam` (migration **102**, merged to main 2026-12-22): see [ipam.md](../ipam.md). Open: run agent 2.1.0 on a real Windows DHCP server and compare scope use, exclusions and declined addresses with the DHCP console.
 
 Audit log — `claude/audit-log` (migration **103**; 099 to 102 are claimed by sibling threads of 2026-12-22): see [audit-log.md](../audit-log.md). Open: before and after values for automations, mail, log destinations and threat feeds; a real Entra ID and Okta tenant for sign-in.

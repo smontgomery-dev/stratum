@@ -132,13 +132,21 @@ def signing_key():
     return key, raw
 
 
+def public_key():
+    """The public key that signs releases, as base64, or None before the first one."""
+    try:
+        return (folder() / "signing.pub").read_text().strip() or None
+    except (OSError, ValueError):
+        return None
+
+
 def fingerprint():
     """SHA-256 of the public key, as shown in the console and logged at sites."""
     try:
-        raw = base64.b64decode((folder() / "signing.pub").read_text().strip())
-    except (OSError, ValueError):
+        raw = base64.b64decode(public_key() or "")
+    except ValueError:
         return None
-    return hashlib.sha256(raw).hexdigest()
+    return hashlib.sha256(raw).hexdigest() if raw else None
 
 
 @lru_cache(maxsize=4)

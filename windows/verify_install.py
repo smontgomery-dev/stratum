@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pywintypes
 import site_menu
+import site_service
+import site_status
 import win32con
 import win32net
 import win32netcon
@@ -17,8 +19,10 @@ import win32security
 import win32service
 import win32serviceutil as scm
 from site_firewall import DEFAULT, firewall
-from site_service import SERVICE
+from site_service import AGENT_SERVICE, SERVICE
 from site_status import STATES
+
+import dhcp_role
 
 ROOT = Path(__file__).resolve().parents[1]
 MSI = ROOT / "dist" / "Stratum-Site-Connector-x64.msi"
@@ -37,13 +41,14 @@ site_menu.apply(sys.argv[2], "192.0.2.0/25", Path(sys.argv[3]), Path(sys.argv[3]
 
 
 def absent():
-    try:
-        scm.QueryServiceStatus(SERVICE)
-    except pywintypes.error as exc:
-        if exc.winerror == 1060:
-            return
-        raise
-    raise RuntimeError("Unexpected existing connector service.")
+    for service in (SERVICE, AGENT_SERVICE):
+        try:
+            scm.QueryServiceStatus(service)
+        except pywintypes.error as exc:
+            if exc.winerror == 1060:
+                continue
+            raise
+        raise RuntimeError("Unexpected existing connector service.")
 
 
 def startup_message(exe):
@@ -164,6 +169,23 @@ def registered():
     return exe, sid_type
 
 
+def service_config(name):
+    """(account, command line, process id) of a registered service."""
+    mgr = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+    handle = win32service.OpenService(
+        mgr,
+        name,
+        win32service.SERVICE_QUERY_CONFIG | win32service.SERVICE_QUERY_STATUS,
+    )
+    try:
+        config = win32service.QueryServiceConfig(handle)
+        process = win32service.QueryServiceStatusEx(handle)["ProcessId"]
+    finally:
+        win32service.CloseServiceHandle(handle)
+        win32service.CloseServiceHandle(mgr)
+    return config[7].lower(), config[3], process
+
+
 def firewall_rules():
     """Names of this product's inbound firewall rules that exist."""
     found = []
@@ -198,7 +220,7 @@ def in_use(kind, port):
     return False
 
 
-def standard_user(settings):
+def standard_user(settings, secrets_of=("connection.json", "key.pem", "cert.pem")):
     """Read the site folder as a fresh standard interactive user.
 
     Returns the status token, or None if it was denied, and the secret files
@@ -232,7 +254,7 @@ def standard_user(settings):
                 except PermissionError:
                     code = None
                 leaked = []
-                for secret in ("connection.json", "key.pem", "cert.pem"):
+                for secret in secrets_of:
                     try:
                         (settings / secret).read_bytes()
                         leaked.append(secret)
@@ -331,6 +353,45 @@ class Installed:
         print(
             "Service listens on UDP 514, TCP 6514 and UDP 162; firewall rules present."
         )
+        self.agent_too()
+
+    def agent_too(self):
+        """The DHCP/DNS agent starts and goes beside the running connector."""
+        account, command, process = service_config(AGENT_SERVICE)
+        assert account == "localsystem" and command.endswith("--agent-service")
+        assert process == 0  # stops at once while it is not paired
+        connector = service_config(SERVICE)[2]
+        assert connector
+        before = (self.settings / "connection.json").read_bytes()
+        root = self.settings.parent / "Agent"
+
+        def pair(code, state, beside_connector):
+            # A pairing nothing answers to: the service must run and keep trying.
+            assert beside_connector
+            config = {
+                "addresses": ["127.0.0.1"],
+                "fingerprint": "0" * 64,
+                "id": "fixture",
+                "secret": "fixture",
+                "name": "fixture",
+            }
+            dhcp_role.save_config(state, config)
+            return config
+
+        site_service.save_agent(root, "", pair, self.settings)
+        site_menu.start(AGENT_SERVICE)
+        for _ in range(120):
+            if site_status.read(AGENT_SERVICE, root) == "agent-waiting":
+                break
+            time.sleep(0.5)
+        assert site_status.read(AGENT_SERVICE, root) == "agent-waiting"
+        code, leaked = standard_user(root, ("dhcp-agent.json", "dhcp-agent-state.json"))
+        assert code == "agent-waiting" and leaked == [], (code, leaked)
+        site_menu.remove_agent(root)
+        assert not root.exists()
+        assert service_config(SERVICE)[2] == connector, "the connector restarted"
+        assert (self.settings / "connection.json").read_bytes() == before
+        print("The DHCP/DNS agent ran beside the connector and was removed alone.")
 
     def poll(self):
         return None if site_menu.running() == win32service.SERVICE_RUNNING else 1
