@@ -167,7 +167,48 @@ def claim_scan(c, remote):
     return discovery_scans.claim(c, remote)
 
 
+def claim_port(c, remote):
+    """A port read or change for this site, run at once instead of on a poll."""
+    row = port_config.next_job(c, remote["collector"], remote)
+    if not row:
+        return None
+    if not allowed(remote, row["address"]):
+        port_config.finish(c, row["id"], {"code": "outside", "config": None})
+        return None
+    username, password = json.loads(db.vault().decrypt(row["secret"].encode()))
+    return {
+        "id": row["port"]["id"],
+        "platform": row["platform"],
+        "address": row["address"],
+        "username": username,
+        "password": password,
+        "port": row["port"],
+    }
+
+
+def accept_port(c, remote, report):
+    """Only a job this site was given, and only a code and normalized settings
+    (port_config.record validates the outcome)."""
+    token = report["id"]
+    if not isinstance(token, str) or len(token) > 64:
+        raise ValueError()
+    uid = run(
+        c,
+        """SELECT j.device FROM port_jobs j JOIN devices d ON d.id=j.device
+        WHERE j.id=:id AND j.state='sending' AND d.tenant=:t AND d.site=:s""",
+        id=token,
+        t=remote["tenant"],
+        s=remote["site"],
+    ).scalar()
+    if uid:
+        outcome = report.get("result")
+        port_config.finish(c, uid, outcome if isinstance(outcome, dict) else {})
+
+
 def accept(c, remote, kind, report):
+    if kind == "port":
+        accept_port(c, remote, report)
+        return
     if kind == "action":
         unifi_actions.accept_remote(c, remote, report)
         return
@@ -286,8 +327,10 @@ def exchange(identity, message):
             ("poll", claim_poll),
             ("scan", claim_scan),
             ("action", unifi_actions.claim_remote),
+            ("port", claim_port),
         ):
-            # Site services older than discovery scans (or UniFi actions) send no slot.
+            # Site services older than discovery scans (or UniFi actions, or port
+            # jobs) send no slot.
             slot = (
                 message[kind]
                 if kind in ("check", "poll")

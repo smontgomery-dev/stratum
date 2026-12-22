@@ -621,6 +621,37 @@ async def clock_and_restart(d, credentials, result, transport=None):
         )
 
 
+async def port_once(transport=None):
+    """Run one queued port read or change now, without waiting for the device's poll."""
+    d = await asyncio.to_thread(port_config.take_local, os.getenv("COLLECTOR", "local"))
+    if not d:
+        return False
+    outcome = None
+    try:
+        credentials = json.loads(vault().decrypt(d["secret"].encode()))
+        outcome = await port_run(
+            d["platform"], d["address"], credentials, d["port"], transport
+        )
+    except (ValueError, TypeError, InvalidToken):
+        outcome = {"code": "unreadable", "config": None}
+    finally:
+        await asyncio.to_thread(port_config.finish_local, d["id"], outcome)
+    return True
+
+
+async def port_worker():
+    while True:
+        try:
+            if dbfailover.mode() != "staging" and await port_once():
+                continue
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Port job failed. Check database and worker configuration.",
+                extra={"event": "poll.worker.failed"},
+            )
+        await asyncio.sleep(0.5)
+
+
 async def worker():
     while True:
         if dbfailover.mode() == "staging":
@@ -743,6 +774,7 @@ async def main():
         outages.worker(),
         wan_quality.worker(),
         dbfailover.worker(),
+        port_worker(),
         *(worker() for _ in range(concurrency())),
     )
 

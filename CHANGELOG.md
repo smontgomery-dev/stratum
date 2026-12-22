@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.25 · 2026-12-22 · `5386608b9f08`
+
+### Bug fixes
+
+- Opening a port to configure it and applying a change take a second or two. They used to wait for the switch's next full poll to start and finish, which could take a minute or more on a large switch or a busy site.
+- A port change shows in the port list as soon as the switch confirms it.
+
 ## 2026.12.22.24 · 2026-12-22 · `25cbd4c1baec`
 
 ### Features and improvements

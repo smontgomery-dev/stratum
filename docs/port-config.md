@@ -35,7 +35,7 @@ Behind Apply, Stratum:
 3. Reads the port back. If the switch did not end up with what was asked, it puts the previous settings back and says so.
 4. Saves to startup, when Save to startup is turned on (the tick box under More settings, ticked by default).
 
-Both the read and the apply ride on the switch's next poll, sent by whoever polls it: the server, or the site connector at a connector site. They use the login stored for the switch, which needs write access (privilege 15, network-admin, or the AOS-CX administrators group with `https-server rest access-mode read-write`). A read-only login can still open the form; the apply reports that the switch refused.
+The read and the apply run at once, not on the switch's poll: the worker picks them up within half a second, and a site connector on its next exchange with the hub (about 1.5 seconds). Opening a port and applying a change each take a second or two plus the switch's own response time. A confirmed change shows in the inventory immediately and the switch is polled straight after. A connector too old to know port jobs still gets them on a poll after 20 seconds. They are sent by whoever polls the switch (the server, or the site connector at a connector site) and use the login stored for the switch, which needs write access (privilege 15, network-admin, or the AOS-CX administrators group with `https-server rest access-mode read-write`). A read-only login can still open the form; the apply reports that the switch refused.
 
 ## Turning it off
 

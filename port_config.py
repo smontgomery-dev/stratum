@@ -40,6 +40,8 @@ EXPIRY = 15 * 60
 LOST = 5 * 60
 # An apply must follow a read this recent.
 FRESH = 15 * 60
+# Seconds a queued job waits for the fast path before a poll may carry it.
+FAST = 20
 KEEP = 30 * 86400
 # Matches connector.LONG_POLL: room for the change, its read-back and the poll.
 LEASE = 150
@@ -337,16 +339,21 @@ def _queue(c, user, row, port, kind, job):
     return jid
 
 
-def claim(c, uid, platform):
-    """The port job that rides on this poll, marked as sent, or None. The poll's
-    lease is extended to cover the read-back after a change."""
+def claim(c, uid, platform, *, ride=True):
+    """The device's queued port job, marked as sent, or None.
+
+    Port jobs normally run at once on their own (next_job). ride=True is the poll
+    asking: it only takes a job the fast path left for FAST seconds (a site
+    connector too old to know port jobs), and its lease is extended to cover the
+    read-back after a change."""
     _expire(c, uid)
     row = (
         run(
             c,
             """SELECT id,port,kind,job FROM port_jobs WHERE device=:i AND state='queued'
-            ORDER BY seq LIMIT 1""",
+            AND requested<=:cut ORDER BY seq LIMIT 1""",
             i=uid,
+            cut=now() - FAST if ride else now(),
         )
         .mappings()
         .first()
@@ -380,12 +387,13 @@ def claim(c, uid, platform):
         release = json.loads(latest or "{}").get("release")
     except ValueError:
         release = None
-    run(
-        c,
-        "UPDATE devices SET until_at=:u WHERE id=:i AND until_at>0",
-        u=now() + LEASE,
-        i=uid,
-    )
+    if ride:
+        run(
+            c,
+            "UPDATE devices SET until_at=:u WHERE id=:i AND until_at>0",
+            u=now() + LEASE,
+            i=uid,
+        )
     return {
         "id": row["id"],
         "kind": row["kind"],
@@ -393,6 +401,99 @@ def claim(c, uid, platform):
         "release": release if isinstance(release, str) else None,
         **json.loads(row["job"]),
     }
+
+
+def next_job(c, pool, remote=None):
+    """The oldest queued port job this poller serves, marked as sent: the device row
+    with the job under "port", or None. The central worker serves devices outside
+    connector sites; a site connector (remote) serves its own site."""
+    place = (
+        "d.tenant=:t AND d.site=:s"
+        if remote
+        else """NOT EXISTS (SELECT 1 FROM remote_sites r
+            WHERE r.tenant=d.tenant AND r.site=d.site)"""
+    )
+    row = (
+        run(
+            c,
+            f"""SELECT d.id,d.address,d.secret,d.platform FROM port_jobs j
+            JOIN devices d ON d.id=j.device
+            WHERE j.state='queued' AND d.collector=:pool AND d.parent IS NULL AND {place}
+            ORDER BY j.requested,j.seq LIMIT 1""",
+            pool=pool,
+            **({"t": remote["tenant"], "s": remote["site"]} if remote else {}),
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return None
+    job = claim(c, row["id"], row["platform"], ride=False)
+    return dict(row, port=job) if job else None
+
+
+def take_local(pool):
+    with db.engine.begin() as c:
+        return next_job(c, pool)
+
+
+def finish(c, uid, outcome):
+    """Store a fast-path result and poll the device now, so the inventory shows the
+    port as it is after a change."""
+    record(c, uid, outcome, error=outcome is None)
+    row = (
+        run(
+            c,
+            """SELECT port,result FROM port_jobs WHERE device=:i AND kind='apply'
+            AND code='applied' AND finished>=:t ORDER BY seq DESC LIMIT 1""",
+            i=uid,
+            t=now() - 5,
+        )
+        .mappings()
+        .first()
+    )
+    if row and row["result"]:
+        _reflect(c, uid, row["port"], json.loads(row["result"]))
+        run(c, "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t", i=uid, t=now())
+
+
+def _reflect(c, uid, port, config):
+    """Show a confirmed change in the inventory at once. The next poll replaces it
+    with what the switch reports."""
+    latest = run(c, "SELECT latest FROM devices WHERE id=:i", i=uid).scalar()
+    try:
+        data = json.loads(latest or "{}")
+    except ValueError:
+        return
+    for item in data.get("ports") or []:
+        if not isinstance(item, dict) or item.get("port") != port:
+            continue
+        item["description"] = config.get("description") or None
+        if config.get("mode") == "trunk":
+            item.update(vlan="trunk", native_vlan=config.get("native_vlan"))
+        elif config.get("mode") == "access":
+            number = isinstance(item.get("vlan"), int)
+            vlan = config.get("access_vlan")
+            item.update(vlan=vlan if number else str(vlan), native_vlan=None)
+            item.pop("tagged", None)
+        if "mode" in item and config.get("mode") in ("access", "trunk"):
+            item["mode"] = config["mode"]
+        if config.get("enabled") is False:
+            item.update(state="disabled", speed=None)
+        elif item.get("state") == "disabled":
+            item["state"] = "notconnect"
+        run(
+            c,
+            "UPDATE devices SET latest=:l WHERE id=:i",
+            l=json.dumps(data),
+            i=uid,
+        )
+        return
+
+
+def finish_local(uid, outcome):
+    with db.engine.begin() as c:
+        finish(c, uid, outcome)
 
 
 def sending(c, uid):

@@ -7397,7 +7397,7 @@ async def restart(platform, address, account, job, transport=None):
 # - AOS-CX: REST v10.08 interface GET ?selector=writable, then PUT (as pyaoscx does).
 PORT_TIMEOUT = 70
 # Waits before each read-back: a port can take half a minute to forward again.
-PORT_RETRY = (1, 4, 10, 20)
+PORT_RETRY = (0.5, 3, 10, 20)
 EOS_COMMIT_TIMER = "00:03:00"
 PORT_CODES = (
     "read",

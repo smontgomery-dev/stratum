@@ -42,7 +42,8 @@ const portConfig = (() => {
     const started = Date.now();
     while (pending(view.job)) {
       if (Date.now()-started > WAIT) throw Error('The switch has not answered yet. It is polled every couple of minutes; try again shortly.');
-      await new Promise(done => { timer = setTimeout(done, 1500) });
+      // Port jobs run at once, so the answer is usually there within a second or two.
+      await new Promise(done => { timer = setTimeout(done, Date.now()-started < 10000 ? 500 : 1500) });
       if (mine !== run || !$('port-config').open) return null;
       view = await api(url()+'?port='+encodeURIComponent(ctx.port));
     }
@@ -239,6 +240,8 @@ const portConfig = (() => {
         if (!result) return;
         ctx.view = result;
         sync().catch(() => {});
+        // Once more after the switch's own poll has caught up.
+        setTimeout(() => sync().catch(() => {}), 6000);
         const job = result.job, note = {ok:job.state === 'done', text:job.message};
         if (job.config) return form(job.config, note);
         problem('Change not confirmed', job.message, '<button type="button" class="primary" id="pc-retry">Read the port again</button>');

@@ -797,6 +797,13 @@ def ready(client, platform="nxos", ports=None):
     return uid
 
 
+PORTS = [
+    {"port": "Eth1/5", "vlan": "10"},
+    {"port": "Eth1/6", "vlan": "trunk", "neighbor": "core-1"},
+    {"port": "Vlan10", "address": "10.0.0.1"},
+]
+
+
 class Driver:
     def __init__(self, handler):
         self.transport = httpx.MockTransport(handler)
@@ -814,9 +821,20 @@ class Driver:
 
 
 def run_poll(uid, handler):
+    """The worker's port loop: a queued job runs at once, without a poll."""
+    while asyncio.run(poll.port_once(httpx.MockTransport(handler))):
+        pass
+
+
+def ride(uid):
+    """Age the queued job past the fast path, so the next poll carries it."""
     with db.engine.begin() as c:
+        db.run(
+            c,
+            "UPDATE port_jobs SET requested=requested-:e WHERE state='queued'",
+            e=port_config.FAST + 1,
+        )
         db.run(c, "UPDATE devices SET due=0,until_at=0,lease=NULL WHERE id=:i", i=uid)
-    assert asyncio.run(poll.once(Driver(handler)))
 
 
 def test_setting_is_on_until_turned_off(client):
@@ -995,8 +1013,19 @@ def test_failures_are_plain_sentences(client, monkeypatch):
     def down(request):
         raise httpx.ConnectError("down")
 
+    run_poll(uid, down)
+    assert latest()["message"] == port_config.MESSAGES["unreachable"]
+
+    # A job the fast path did not take (an old connector) rides on the next poll,
+    # which gets a longer lease. A fresh job is left for the fast path.
+    read()
     with db.engine.begin() as c:
         db.run(c, "UPDATE devices SET due=0,until_at=0,lease=NULL WHERE id=:i", i=uid)
+    d = poll.claim()
+    assert d["port"] is None
+    poll.record(d, {"status": "online", "release": "10.3(4a)", "ports": PORTS})
+    assert latest()["state"] == "queued"
+    ride(uid)
     d = poll.claim()
     assert d["port"]["kind"] == "read" and d["port"]["release"] == "10.3(4a)"
     with db.engine.begin() as c:
@@ -1115,21 +1144,28 @@ def test_connector_site(client):
     def latest():
         return client.get(url, params={"port": "Eth1/5"}).json()["job"]
 
-    def exchange(result):
-        with db.engine.begin() as c:
-            db.run(
-                c,
-                "UPDATE devices SET due=0,until_at=0,lease=NULL,remote_owner=NULL WHERE id=:i",
-                i=uid,
-            )
-        job_ = hub.exchange(identity, EMPTY)["poll"]
-        report = {"poll": {"id": job_["id"], "result": result}, "check": None}
-        hub.exchange(identity, report)
+    def exchange(outcome, old=False):
+        if old:
+            # A connector from before port jobs: no "port" slot, so the job waits
+            # and then rides on a poll.
+            ride(uid)
+            with db.engine.begin() as c:
+                db.run(c, "UPDATE devices SET remote_owner=NULL WHERE id=:i", i=uid)
+            job_ = hub.exchange(identity, EMPTY)["poll"]
+            report = {"poll": {"id": job_["id"], "result": outcome}, "check": None}
+            hub.exchange(identity, report)
+            return job_["port"]
+        job_ = hub.exchange(identity, dict(EMPTY, port=None))["port"]
+        report = {"id": job_["id"], "result": outcome}
+        assert "port" not in hub.exchange(identity, dict(EMPTY, port=report))
         return job_
 
     config = drivers.port_defaults("nxos")
     assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
-    sent = exchange({"status": "online", "_port": {"code": "read", "config": config}})
+    # The job is not handed to a connector that is still busy with one.
+    assert "port" not in hub.exchange(identity, dict(EMPTY, port="busy"))
+    sent = exchange({"code": "read", "config": config})
+    assert sent["address"] == ADDRESS and sent["username"] == "monitor"
     assert sent["port"]["kind"] == "read" and sent["port"]["port"] == "Eth1/5"
     assert latest()["code"] == "read" and latest()["config"] == config
 
@@ -1142,17 +1178,32 @@ def test_connector_site(client):
         "applied",
     ):
         assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
-        exchange({"status": "online", "_port": bad})
+        exchange(bad)
         assert latest()["state"] == "failed", bad
-        assert latest()["message"] in (
-            port_config.MESSAGES["unreadable"],
-            port_config.OLD_CONNECTOR,
-        )
+        assert latest()["message"] == port_config.MESSAGES["unreadable"]
         assert latest()["config"] is None
 
-    # An older connector ignores the job and sends no outcome.
+    # A result for a job of another site, or one already answered, changes nothing.
     assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
-    exchange({"status": "online"})
+    job_ = hub.exchange(identity, dict(EMPTY, port=None))["port"]
+    other = dict(identity)
+    report = {"id": "0" * 24, "result": {"code": "read", "config": config}}
+    hub.exchange(other, dict(EMPTY, port=report))
+    assert latest()["state"] == "sending"
+    report["id"] = job_["id"]
+    hub.exchange(identity, dict(EMPTY, port=report))
+    hub.exchange(identity, dict(EMPTY, port=dict(report, result={"code": "refused"})))
+    assert latest()["code"] == "read"
+
+    # Older connectors: the poll carries the job, and one that ignores it says so.
+    assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
+    assert "port" not in hub.exchange(identity, EMPTY)
+    carried = exchange(
+        {"status": "online", "_port": {"code": "read", "config": config}}, old=True
+    )
+    assert carried["kind"] == "read" and latest()["code"] == "read"
+    assert client.post(url + "/read", json={"port": "Eth1/5"}).is_success
+    exchange({"status": "online"}, old=True)
     assert latest()["message"] == port_config.OLD_CONNECTOR
 
 
@@ -1197,3 +1248,52 @@ def test_registry_matches_drivers():
     for platform in platforms.REGISTRY:
         ok, why = port_config.support(platform)
         assert ok == (platform in offered) and (ok or why), platform
+
+
+def test_connector_port_job_runs_alone(monkeypatch):
+    import connector
+
+    async def port_run(platform, address, account, job_):
+        return {"code": "read", "config": None, "seen": [platform, address, account]}
+
+    monkeypatch.setattr(connector, "port_run", port_run)
+    job_ = {
+        "id": "j1",
+        "platform": "nxos",
+        "address": ADDRESS,
+        "username": "u",
+        "password": "p",
+        "port": {"kind": "read", "port": "Eth1/5"},
+    }
+    out = asyncio.run(connector.perform("port", job_))
+    assert out["id"] == "j1" and out["result"]["seen"] == ["nxos", ADDRESS, ["u", "p"]]
+    assert connector.LIMITS["port"] > drivers.PORT_TIMEOUT
+
+
+def test_inventory_shows_a_confirmed_change_at_once(client):
+    login(client)
+    uid = ready(client)
+    url = f"/devices/{uid}/port-config"
+    client.post(url + "/read", json={"port": "Eth1/5"})
+    switch = Cli("nxos", "Ethernet1/5", NX_ALL)
+    run_poll(uid, switch.nxapi)
+    change = {
+        "port": "Eth1/5",
+        "revision": client.get(url, params={"port": "Eth1/5"}).json()["job"]["id"],
+        "settings": {"access_vlan": 30, "description": "Printer", "enabled": False},
+    }
+    digest = client.post(url, json=change).json()["plan"]["digest"]
+    assert client.post(url, json=dict(change, approve=digest)).is_success
+
+    def port():
+        devices = client.get("/inventory").json()["devices"]
+        (d,) = [d for d in devices if d["id"] == uid]
+        return d, next(p for p in d["latest"]["ports"] if p["port"] == "Eth1/5")
+
+    assert port()[1]["vlan"] == "10"
+    run_poll(uid, switch.nxapi)
+    # No poll has run since: the inventory already shows the change, and one is due.
+    d, p = port()
+    assert (p["vlan"], p["description"], p["state"]) == ("30", "Printer", "disabled")
+    assert d["due"] == 0
+    assert [x["port"] for x in d["latest"]["ports"]] == [x["port"] for x in PORTS]
