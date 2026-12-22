@@ -2,20 +2,22 @@
 # Stratum site connector for Linux and Raspberry Pi (x86-64, arm64, armv7).
 #
 # Your Stratum hub serves this script. Copy the one-line command from
-# Sites > Connectors in the console. It checks this file's SHA-256 first.
+# Sites > Connectors in the console. It installs curl if it is missing and checks
+# this file's SHA-256 before running it.
 #
 #   sudo sh stratum-site.sh HUB TOKEN       install and pair
 #   sudo sh /opt/stratum-site/install.sh    rebuild with the hub's current version
 #   sudo sh /opt/stratum-site/site-firewall.sh remove    take back the syslog firewall rules
 #
-# Installs Docker if it is missing, pairs with a key made on this host, and
-# starts the connector. It dials out to the hub on TCP 443. If ufw or firewalld is
+# Installs Docker and Compose if they are missing, pairs with a key made on this
+# host, starts the connector and waits for it to connect. It dials out to the hub on TCP 443. If ufw or firewalld is
 # active, it allows syslog (UDP 514) from this site's management networks only
 # (site-firewall.sh). STRATUM_SYSLOG_FROM=10.1.0.0/16,... chooses other networks.
 #
 # Behind a Cloudflare Access policy, pass a service token:
 #   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh stratum-site.sh HUB TOKEN
 set -eu
+umask 022
 
 BUNDLE_SHA256=@BUNDLE_SHA256@
 HUB_PIN='@HUB_PIN@'
@@ -29,7 +31,9 @@ say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" = 0 ] || fail "Run this with sudo"
+[ "$(id -u)" = 0 ] || fail "Run this as root or with sudo"
+# Kept in $DIR below. $0 may be relative, and the script changes folder.
+SELF=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
 if [ -f "$DIR/.env" ]; then
     CF_ACCESS_CLIENT_ID=${CF_ACCESS_CLIENT_ID:-$(sed -n 's/^CF_ACCESS_CLIENT_ID=//p' "$DIR/.env" | tail -n 1)}
     CF_ACCESS_CLIENT_SECRET=${CF_ACCESS_CLIENT_SECRET:-$(sed -n 's/^CF_ACCESS_CLIENT_SECRET=//p' "$DIR/.env" | tail -n 1)}
@@ -45,20 +49,54 @@ if [ -z "$HUB" ] && [ -f "$DIR/.env" ]; then
 fi
 [ -n "$HUB" ] || fail "Usage: sudo sh stratum-site.sh HUB TOKEN (copy it from Sites > Connectors)"
 case $HUB in *[!A-Za-z0-9.-]*) fail "The hub address looks wrong: $HUB" ;; esac
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+have() { command -v "$1" >/dev/null 2>&1; }
+# Ubuntu, Debian and Raspberry Pi OS. A new machine often runs its first updates
+# in the background, so wait for those instead of failing.
+apt_update() {
+    tries=0
+    while ! out=$(LC_ALL=C apt-get update -q 2>&1); do
+        case $out in *"get lock"*) ;; *) say "$out"; return 1 ;; esac
+        tries=$((tries + 1))
+        [ "$tries" -le 60 ] || { say "$out"; return 1; }
+        [ "$tries" -gt 1 ] || say "Waiting for this computer's own updates to finish"
+        sleep 5
+    done
+}
+apt_install() {
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q "$@" </dev/null
+}
+# The package is docker-compose-plugin from Docker, docker-compose-v2 on Ubuntu and
+# docker-compose on Debian. Take the first that this computer offers.
+apt_compose() {
+    for package in docker-compose-plugin docker-compose-v2 docker-compose; do
+        if apt_install "$package" >/dev/null 2>&1; then return 0; fi
+    done
+    return 1
+}
 
 step "Checking Docker"
-if ! command -v docker >/dev/null 2>&1; then
-    command -v curl >/dev/null 2>&1 || fail "Install curl first"
+if ! have docker || ! have curl || { ! docker compose version >/dev/null 2>&1 && ! have docker-compose; }; then
+    ! have apt-get || apt_update || say "Continuing with the package lists this computer already has"
+fi
+if ! have curl; then
+    { have apt-get && apt_install curl ca-certificates; } || fail "Install curl, then run this again"
+fi
+if ! have docker; then
     say "Installing Docker Engine (get.docker.com)"
-    if ! curl -fsSL https://get.docker.com | sh; then
+    if ! { curl -fsSL https://get.docker.com -o "$scratch/docker.sh" && sh "$scratch/docker.sh" </dev/null; }; then
         # 32-bit Raspberry Pi OS may be past Docker's own packages. Use the distribution's.
-        command -v apt-get >/dev/null 2>&1 || fail "Could not install Docker. Install it, then run this again"
-        if ! { apt-get update -q && apt-get install -y -q docker.io docker-compose; }; then
-            fail "Could not install Docker. Install it, then run this again"
-        fi
+        say "Using this computer's own Docker packages instead"
+        { have apt-get && apt_install docker.io; } || fail "Could not install Docker. Install it, then run this again"
     fi
 fi
-command -v systemctl >/dev/null 2>&1 && systemctl enable --now docker >/dev/null 2>&1 || true
+if ! docker compose version >/dev/null 2>&1 && ! have docker-compose && have apt-get; then
+    say "Installing Docker Compose"
+    apt_compose || true
+fi
+have systemctl && systemctl enable --now docker >/dev/null 2>&1 || true
 if docker compose version >/dev/null 2>&1; then
     compose() { docker compose -f compose.connector.yaml "$@"; }
 elif command -v docker-compose >/dev/null 2>&1; then
@@ -66,15 +104,17 @@ elif command -v docker-compose >/dev/null 2>&1; then
 else
     fail "Install the Docker Compose plugin, then run this again"
 fi
-docker info >/dev/null 2>&1 || fail "Docker is installed but not running"
+tries=0
+until docker info >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -le 30 ] || fail "Docker is installed but not running. Start it (systemctl start docker), then run this again"
+    sleep 1
+done
 say "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) on $(uname -m)"
 
 mkdir -p "$DIR/$SECRETS" "$DIR/trust"
 cd "$DIR"
 paired() { [ -f "$SECRETS/cert.pem" ] && [ -f "$SECRETS/key.pem" ]; }
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-
 if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     # Already paired: fetch the current files over mutual TLS, then run the newest script.
     # The state volume holds the key the connector rotated to (connector_link.py).
@@ -112,7 +152,7 @@ fi
 echo "$BUNDLE_SHA256  $scratch/bundle.tar.gz" | sha256sum -c - >/dev/null 2>&1 ||
     fail "The download did not match. Nothing was changed"
 tar -xzf "$scratch/bundle.tar.gz" -C "$DIR"
-case $0 in "$DIR/install.sh") ;; *) cp "$0" "$DIR/install.sh" 2>/dev/null || true ;; esac
+case $SELF in "$DIR/install.sh") ;; *) cp "$SELF" "$DIR/install.sh" ;; esac
 
 step "Building the connector image (a few minutes on a Raspberry Pi)"
 docker build -q -t "$IMAGE" -f Dockerfile.connector . >/dev/null
@@ -199,6 +239,21 @@ step "Starting the connector"
 compose up -d --force-recreate
 sleep 5
 if compose ps --status running --services 2>/dev/null | grep -qx connector; then
+    # The connector logs this event once the hub accepts it.
+    tries=0
+    until compose logs connector 2>/dev/null | grep -q 'connector\.connected'; do
+        tries=$((tries + 1))
+        [ "$tries" -le 30 ] || break
+        [ "$tries" -gt 1 ] || say "Waiting for Stratum to accept it"
+        sleep 2
+    done
+    if [ "$tries" -le 30 ]; then
+        say "Connected to Stratum."
+    else
+        say "Not connected to Stratum yet. The connector keeps trying. Allow outbound TCP 443 to $HUB."
+        say "If this computer was paired before and that connector was removed in Stratum,"
+        say "remove it here too (see below), then paste a new command."
+    fi
     say ""
     say "The site connector is running and dials $HUB on TCP 443."
     say "Point device syslog (UDP 514 or TLS 6514) and SNMPv3 traps (UDP 162) at this host."

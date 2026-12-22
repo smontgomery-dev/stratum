@@ -287,6 +287,7 @@ def test_site_script_runs_with_stubs(tmp_path):
         "#!/bin/sh\n"
         f'echo "docker $*" >> "{log.as_posix()}"\n'
         'case "$*" in *connector_enroll.py*) printf "192.0.2.0/25\\n" > "$SECRETS_DIR/networks" ;;\n'
+        '  *" logs "*) echo connector.connected ;;\n'
         '  *" ps "*) echo connector ;; esac\n'
     )
     (stubs / "id").write_text("#!/bin/sh\necho 0\n")
@@ -304,7 +305,8 @@ def test_site_script_runs_with_stubs(tmp_path):
     path = tmp_path / "stratum-site.sh"
     path.write_text(script, newline="\n")
     result = subprocess.run(
-        [bash, path.as_posix(), "hub.example.net", "code." + "a" * 64],
+        [bash, path.name, "hub.example.net", "code." + "a" * 64],
+        cwd=tmp_path,
         env={
             "PATH": stubs.as_posix() + os.pathsep + "/usr/bin" + os.pathsep + "/bin",
             "TMPDIR": tmp_path.as_posix(),
@@ -329,6 +331,65 @@ def test_site_script_runs_with_stubs(tmp_path):
     assert "CONNECTOR_HOST=hub.example.net" in env
     assert "MANAGEMENT_CIDRS=192.0.2.0/25" in env
     assert "a" * 64 not in env and "code." not in env
+    # Kept for rebuilds, also when the script was started by a relative name.
+    assert (target / "install.sh").read_text() == script
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the command in a POSIX shell")
+@pytest.mark.parametrize("damaged", [False, True])
+def test_linux_command_on_a_bare_machine(client, monkeypatch, tmp_path, damaged):
+    """The pasted line as root with neither curl nor sudo: it installs curl, checks the
+    installer before running it, passes the setup code on and leaves nothing behind."""
+    import connector_pki
+    import site_install
+
+    monkeypatch.setenv("CONNECTOR_TUNNEL", "0")
+    monkeypatch.setenv("CONNECTOR_HOST", "hub.example.net")
+    connector_pki.hub_folder()
+    (connector_pki.root() / "enrollment").write_text("hub.example.net\n")
+    log, bare, temp = tmp_path / "calls", tmp_path / "bin", tmp_path / "tmp"
+    bare.mkdir()
+    temp.mkdir()
+    for tool in ("sh", "mktemp", "rm", "cp", "cat", "chmod", "sha256sum"):
+        (bare / tool).symlink_to(shutil.which(tool, path=os.defpath))
+    served = tmp_path / "served"
+    body = f'#!/bin/sh\necho "ran $*" >> "{log}"\n'.encode()
+    monkeypatch.setattr(site_install, "script", lambda name: body)
+    served.write_bytes(b"echo tampered\n" if damaged else body)
+    curl = tmp_path / "curl"
+    curl.write_text(
+        f'#!/bin/sh\necho "curl $*" >> "{log}"\n'
+        'while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
+        f'cp "{served}" "$out"\n'
+    )
+    (bare / "id").write_text("#!/bin/sh\necho 0\n")
+    (bare / "apt-get").write_text(
+        f'#!/bin/sh\necho "apt-get $*" >> "{log}"\n'
+        f'[ "$1" != install ] || {{ cp "{curl}" "{bare}/curl"; chmod 755 "{bare}/curl"; }}\n'
+    )
+    for stub in ("id", "apt-get"):
+        (bare / stub).chmod(0o755)
+
+    command = site_install.commands("x" * 43)["linux"]
+    assert "\n" not in command
+    result = subprocess.run(
+        [shutil.which("sh"), "-c", command],
+        env={"PATH": str(bare), "TMPDIR": str(temp)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    calls = log.read_text()
+    assert "apt-get install -y -qq curl ca-certificates" in calls
+    assert connector_pki.hub_pin() in calls and "X-Stratum-Pair: " + "x" * 43 in calls
+    ran = f"ran hub.example.net {'x' * 43}.{connector_pki.pin()}"
+    assert (ran in calls) is not damaged
+    assert (result.returncode == 0) is not damaged, result.stderr
+    assert not list(temp.iterdir())
+    # The Windows app also accepts the whole command.
+    site_pairing, _ = windows_modules(monkeypatch)
+    assert site_pairing.read_code(command).host == "hub.example.net"
 
 
 def windows_modules(monkeypatch):
@@ -484,10 +545,14 @@ def test_hub_aliases_share_one_certificate_and_code(client, monkeypatch):
     install = site_install.commands("x" * 43)
     token = f"{'x' * 43}.{connector_pki.pin()}"
     assert install["app"] == f"hub.example.net {token}"
-    assert install["apps"] == [
-        {"host": "hub.example.net", "code": f"hub.example.net {token}"},
-        {"host": "192.0.2.10", "code": f"192.0.2.10 {token}"},
+    assert [(a["host"], a["code"]) for a in install["apps"]] == [
+        ("hub.example.net", f"hub.example.net {token}"),
+        ("192.0.2.10", f"192.0.2.10 {token}"),
     ]
+    # Linux next to the server needs the LAN address in its command as well.
+    assert install["apps"][0]["linux"] == install["linux"]
+    assert "https://192.0.2.10/stratum/site/" in install["apps"][1]["linux"]
+    assert "hub.example.net" not in install["apps"][1]["linux"]
 
 
 def test_setup_pairs_a_dhcp_dns_agent(monkeypatch):

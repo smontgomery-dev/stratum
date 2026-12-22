@@ -125,6 +125,25 @@ def enabled():
     )
 
 
+def linux_command(host, code, token):
+    """One paste for a bare Ubuntu, Debian or Raspberry Pi OS: it needs neither curl
+    nor sudo to be there, works as root or with sudo, and leaves nothing behind.
+
+    Everything sits in one pair of single quotes, so no shell expands it early. The
+    space before the last quote lets the Windows app read a pasted command too."""
+    trust = "-fsS" if tunnel() else f'-fsSk --pinnedpubkey "{connector_pki.hub_pin()}"'
+    return (
+        'sh -c \'set -e; s=; [ "$(id -u)" = 0 ] || s=sudo; '
+        "command -v curl >/dev/null || { $s apt-get update -qq; "
+        "$s apt-get install -y -qq curl ca-certificates; }; "
+        'd=$(mktemp -d); trap "rm -rf $d" EXIT; f=$d/stratum-site.sh; '
+        f'curl {trust} -o $f -H "X-Stratum-Pair: {code}" https://{host}{PREFIX}install.sh'
+        ' || { echo "No installer from Stratum. This command works once, for one hour."; exit 1; }; '
+        f'echo "{sha256(script("install.sh"))}  $f" | sha256sum -c - >/dev/null; '
+        f"$s sh $f {host} {token} '"
+    )
+
+
 def commands(code):
     """Copy-paste commands for a fresh pairing code, or None if the hub cannot enroll."""
     if not enabled():
@@ -135,12 +154,7 @@ def commands(code):
     # Direct: curl trusts only the hub's own key. Tunnel: the public certificate
     # the proxy presents. Either way the script's SHA-256 below decides.
     trust = "-fsS" if tunnel() else f"-fsSk --pinnedpubkey '{key}'"
-    linux = (
-        f"curl {trust} -o stratum-site.sh"
-        f" -H 'X-Stratum-Pair: {code}' {url}install.sh"
-        f" && echo '{sha256(script('install.sh'))}  stratum-site.sh' | sha256sum -c -"
-        f" && sudo sh stratum-site.sh {host} {token}"
-    )
+    linux = linux_command(host, code, token)
     path = r"$env:TEMP\stratum-site.ps1"
     windows = (
         f"curl.exe {trust} -o {path}"
@@ -167,7 +181,11 @@ def commands(code):
         # The same code works at every name in the hub certificate, for example
         # the public name off site and the LAN address next to the server.
         result["apps"] = [
-            {"host": name, "code": f"{name} {token}"}
+            {
+                "host": name,
+                "code": f"{name} {token}",
+                "linux": linux_command(name, code, token),
+            }
             for name in [host, *connector_pki.aliases()]
         ]
     return result

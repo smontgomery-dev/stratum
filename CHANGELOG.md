@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.23 · 2026-12-22 · `c67ff55271b2`
+
+### Features and improvements
+
+- One pasted command now does the whole site connector install on a new Ubuntu or Debian machine, even one without curl or sudo: it installs what is missing, downloads, pairs, starts the connector and says when it is connected. Find it under Sites › Connectors or Wizards › Connector setup, with the site's setup code filled in.
+- When the server has both a public name and a LAN address, the Linux command can use either.
+
+### Bug fixes
+
+- The Linux installer waits for a new machine's background updates, adds Docker Compose when only Docker is there, and uses the distribution's Docker packages when Docker's site is unreachable.
+- The Linux installer keeps its copy in `/opt/stratum-site/install.sh`, so rebuilding a site connector later works as documented.
+
 ## 2026.12.22.22 · 2026-12-22 · `a8e9d07a1e46`
 
 ### Bug fixes

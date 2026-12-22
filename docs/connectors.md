@@ -52,10 +52,10 @@ Behind [Cloudflare Tunnel](cloudflare-tunnel.md), sites connect to the tunnel ho
 This is the easy path. The hub runs its own certificate authority and each site pairs with one command. Steps 1 to 3 below are for operator-managed certificates instead.
 
 1. On the central host, turn on the hub with the address sites will use: `./stratumctl set-hub stratum.example.net` (or `--hub` when installing). Allow **TCP 443** to it from the sites. The hub creates its CA and server certificate in the state volume on first start.
-2. In **Sites → Connectors**, enter a connector name and choose **Create pairing code**. The dialog shows a ready-to-paste command for **Linux / Raspberry Pi** and for **Windows**, with the code filled in. It works once, for one hour.
-3. Paste it on the site host. Linux and Raspberry Pi (64-bit or 32-bit) need `sudo`. Windows needs an administrator PowerShell.
+2. In **Sites → Connectors**, enter a connector name and choose **Create pairing code**. The dialog shows a ready-to-paste command on the **Linux · one command** and **Windows · Docker** tabs, with the code filled in. It works once, for one hour. **Wizards → Connector setup** shows the same command. If the hub has a LAN address as well, choose where the site computer is and the command uses the matching address.
+3. Paste it on the site host. On Ubuntu, Debian and Raspberry Pi OS (64-bit or 32-bit) use root or a user with `sudo`. A minimal install without `curl` or `sudo` is fine: the command adds `curl` itself, and root needs no `sudo`. Windows needs an administrator PowerShell.
 
-The command downloads the site installer from your hub and checks its SHA-256 before running it. The installer installs Docker if it is missing (Docker Desktop on Windows), downloads and checks the connector bundle, builds the image for the host's CPU (x86-64, arm64 or armv7), pairs, writes `.env` with the site's management networks and starts the connector. It lives in `/opt/stratum-site` or `C:\ProgramData\StratumSite`.
+The command downloads the site installer from your hub and checks its SHA-256 before running it. The installer installs Docker and Docker Compose if they are missing (Docker Desktop on Windows; on Linux from Docker, or from the distribution's own packages when Docker's site is unreachable), waits for a new machine's own background updates to finish, downloads and checks the connector bundle, builds the image for the host's CPU (x86-64, arm64 or armv7), pairs, writes `.env` with the site's management networks, starts the connector and says when it is connected. It lives in `/opt/stratum-site` or `C:\ProgramData\StratumSite`.
 
 How pairing stays safe:
 
@@ -68,7 +68,7 @@ To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C
 
 The Windows app pairs through its [guided setup](windows-connector.md#guided-setup-recommended), with the setup code from the **Windows app** tab on direct TLS hubs.
 
-Limits: Client certificates are short-lived and [rotate on their own](#certificate-rotation), so a connected site never needs pairing again for expiry. Pair again only if a connector stays offline until its certificate expires (45 days by default). Docker Desktop on Windows starts only after a user signs in. Not yet run on a real Raspberry Pi, Windows host or Docker host.
+Limits: Client certificates are short-lived and [rotate on their own](#certificate-rotation), so a connected site never needs pairing again for expiry. Pair again only if a connector stays offline until its certificate expires (45 days by default). Docker Desktop on Windows starts only after a user signs in. The Linux command has been run on Ubuntu 22.04 and 24.04. It has not been run on a real Debian, Raspberry Pi or Windows host yet.
 
 ## 1. Prepare the installation
 

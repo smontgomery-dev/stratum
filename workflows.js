@@ -430,7 +430,7 @@ const connectorWizard=(()=>{
   const title='Connector setup';
   const kinds={
     app:['Windows app','A Windows PC or server that stays on at the site. Runs as a service with a tray icon and guided setup.'],
-    linux:['Linux or Raspberry Pi','One command in a terminal. Installs Docker if it is missing.'],
+    linux:['Linux or Raspberry Pi','One command to paste into Ubuntu, Debian or Raspberry Pi OS. It installs everything, Docker included.'],
     windows:['Windows with Docker','One command in PowerShell. Installs Docker Desktop if it is missing.']};
   const heading=(n,name)=>`<small>Step ${n} of 4</small><h3>${name}</h3>`;
   const controls=(text,back=true)=>'<footer>'+(back?'<button type="button" data-back>Back</button>':'')+action(text,true)+'</footer>';
@@ -485,7 +485,7 @@ const connectorWizard=(()=>{
     const move=x.remote?'':`<p class="guard-note">From this step on, the switches at ${esc(x.site)} are polled by its connector instead of by the server. Polling pauses until the connector is connected.</p>`;
     const first=x.os==='app'?`<ol class="wizard-steps"><li>Download the installer and run it on the site computer.<br><a class="button" href="./connectors/download/Stratum-Site-Connector-x64.msi" download>${icon('download')}Download Windows installer</a></li>
         <li>Create the setup code below and paste it into the installer's guided setup.</li></ol>`
-      :`<ol class="wizard-steps"><li>Open ${x.os==='windows'?'PowerShell as an administrator':'a terminal'} on the site computer.</li><li>Create the command below, paste it there and press Enter.</li></ol>`;
+      :`<ol class="wizard-steps"><li>Open ${x.os==='windows'?'PowerShell as an administrator':'a terminal as root or a user with sudo'} on the site computer.</li><li>Create the command below, paste it there and press Enter.</li></ol>`;
     panel(title,heading(3,'Install and pair')+first+move+
       `<p>The ${x.os==='app'?'setup code':'command'} works once and for one hour. Treat it like a password until it is used.</p>`+
       controls(x.os==='app'?'Create setup code':'Create command'),async()=>{
@@ -501,7 +501,7 @@ const connectorWizard=(()=>{
     const issued=x.issued, text=issued.install?.[x.os]||issued.code;
     const what=!issued.install?'Pairing code':x.os==='app'?'Setup code':'Command';
     const form=panel(title,heading(4,'Waiting for the connector')+
-      `<label>${what}<textarea id="wizard-code" readonly rows="${x.os==='app'||!issued.install?2:5}" spellcheck="false">${esc(text)}</textarea></label>
+      `<label>${what}<textarea id="wizard-code" readonly rows="${x.os==='app'||!issued.install?2:7}" spellcheck="false">${esc(text)}</textarea></label>
       <p><button type="button" id="wizard-copy">${icon('copy')}<span>Copy</span></button> <small>Works once, until ${esc(date(issued.expires))}.</small></p>
       ${issued.install?'':'<p class="guard-note">Save this code in the connector\'s pairing-code file as described in docs/connectors.md.</p>'}
       <div class="wizard-wait" id="wizard-wait" role="status"><span class="badge pending">Waiting</span> <span>Run it on the site computer. This page notices by itself when the connector connects.</span></div>

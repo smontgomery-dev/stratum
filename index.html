@@ -515,7 +515,7 @@
         <div id="agent-hash" hidden>DHCP/DNS Agent<code></code></div>
         <div>Docker<code id="docker-hash"></code></div>
       </details>
-      <small>Packages contain no credentials. When ready, open Sites → Connectors and create a pairing code for the site.</small>
+      <small>On Ubuntu, Debian or Raspberry Pi OS you need no download: open Sites → Connectors, create a setup code and copy the Linux command. It installs everything. Packages contain no credentials.</small>
     </section>
   </dialog>
   <dialog id="connectors" aria-labelledby="connector-title">
@@ -566,12 +566,12 @@
       <div class="install-head">
         <label for="install-command">Run this on the site machine</label>
         <div id="install-os" role="tablist" aria-label="Site operating system">
-          <button type="button" role="tab" data-os="linux" aria-selected="true">Linux · Raspberry Pi</button>
+          <button type="button" role="tab" data-os="linux" aria-selected="true">Linux · one command</button>
           <button type="button" role="tab" data-os="app" aria-selected="false">Windows app</button>
           <button type="button" role="tab" data-os="windows" aria-selected="false">Windows · Docker</button>
         </div>
       </div>
-      <textarea id="install-command" readonly spellcheck="false" rows="4"></textarea>
+      <textarea id="install-command" readonly spellcheck="false" rows="6"></textarea>
       <label id="install-host-label" hidden>Where is the site computer?<select id="install-host"></select></label>
       <div class="install-actions"><button type="button" id="copy-install" class="primary">Copy command</button><small id="install-help"></small></div>
       <button type="button" id="show-manual" class="link-button">Manual install with your own certificates</button>

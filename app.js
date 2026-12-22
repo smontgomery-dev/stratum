@@ -2179,20 +2179,21 @@ function manageConnectors(site) {
     choice.innerHTML = hosts.map((h,i)=>`<option value="${i}">${escapeText(i===0
       ? 'Anywhere, through '+h.host : 'On the server’s network, through '+h.host)}</option>`).join('');
     const pick = os => {
-      $('install-host-label').hidden = os!=='app' || hosts.length<2;
-      $('install-command').value = os==='app' && hosts.length ? hosts[Number(choice.value)||0].code : install[os];
+      const host = hosts[Number(choice.value)||0];
+      $('install-host-label').hidden = hosts.length<2 || !(os==='app' || os==='linux' && host.linux);
+      $('install-command').value = os==='app' && host ? host.code : os==='linux' && host?.linux || install[os];
       $('copy-install').textContent = os==='app' ? 'Copy setup code' : 'Copy command';
       $('install-help').textContent = ({
         app:'Install the Stratum Site Connector MSI on the site computer and paste this into its guided setup.',
         windows:'Paste into PowerShell as an administrator. Installs Docker Desktop if needed, pairs and starts the connector.',
-        linux:'Paste into a terminal (it uses sudo). Installs Docker if needed, pairs and starts the connector.'
+        linux:'The full install in one line, with this site’s setup code filled in. Paste it into a terminal on Ubuntu, Debian or Raspberry Pi OS, as root or a user with sudo. It installs what is missing (curl, Docker), downloads the connector from this server, pairs it and starts it.'
       })[os] + ' Works once, until ' + date(expires) + '.'
         + (hosts.length===1 && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hosts[0].host)
           ? ' '+hosts[0].host+' is a private address, so this works only from networks that can reach the server directly. For sites elsewhere, see docs/connectors.md#reach-the-hub-from-other-sites.' : '');
       $('install-os').querySelectorAll('[data-os]').forEach(b=>b.setAttribute('aria-selected',b.dataset.os===os));
     };
     $('install-os').onclick = e => { const b = e.target.closest('[data-os]'); if (b) pick(b.dataset.os) };
-    choice.onchange = () => pick('app');
+    choice.onchange = () => pick($('install-os').querySelector('[aria-selected=true]').dataset.os);
     // The bare one-time code is only for manual installs: the Windows app needs
     // the whole setup code above, so keep the bare code out of the way.
     $('show-manual').hidden = false;
@@ -2320,7 +2321,7 @@ function manageConnectors(site) {
     const ready = readiness(setup, remote);
     $('connector-help').textContent = !ready ? 'Finish the steps below, then name the connector and create its setup code here.' :
       remote ? 'Only paired connectors poll this site. Each needs its own client certificate and an outbound connection to the hub.' :
-      'Name the connector and create a setup code. Paste it into the Windows app, or run the command on Linux. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
+      'Name the connector and create a setup code. You get a code to paste into the Windows app and a one-line install command for Linux. Creating a code moves monitoring of this site to its connectors; polling pauses until one pairs.';
     $('issue-code').textContent = setup?.hub === 'manual' ? 'Create pairing code' : 'Create setup code';
     form.hidden = !ready || !!activeCode;
     restore.hidden = !remote || connectors.length>0;
