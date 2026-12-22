@@ -344,7 +344,9 @@ def _failed(c, uid, job, code, t):
         and code not in EXPECTED
     )
     if alert:
-        alerts.backup(c, uid, "configuration backup failing. " + WHY[code])
+        alert = alerts.backup(
+            c, uid, "configuration backup failing. " + WHY[code], failing=True
+        )
     run(
         c,
         """UPDATE backup_jobs SET checked=:t,outcome='unavailable',reason=:r,due=:n,
@@ -430,7 +432,7 @@ def record(c, uid, release, text, t, error=None):
                 alerts.config_changed(c, uid, added, removed)
             compliance.captured(c, uid, before, config)
     if job.alerted:
-        alerts.backup(c, uid, "configuration backup working again")
+        alerts.backup(c, uid, "configuration backup working again", failing=False)
     run(
         c,
         """UPDATE backup_jobs SET checked=:t,good=:t,outcome=:o,due=:n,reason=NULL,

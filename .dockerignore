@@ -71,6 +71,7 @@
 !workflows.js
 !flows.js
 !config_backups.js
+!alerts.js
 !compliance.js
 !approvals.js
 !audit_log.js

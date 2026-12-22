@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.50",
+    "date": "2026-12-22",
+    "id": "894b424f0030",
+    "features": [
+      "Alerts can go to Microsoft Teams, Slack, PagerDuty and your own signed webhook. Add them on the Alerts page for all sites or one site, send a test, and pick them in each rule.",
+      "PagerDuty incidents open when something goes down and resolve by themselves when it recovers.",
+      "Maintenance windows mute alerts for sites or single devices, right now, once, weekly or monthly. Anything still down afterwards raises its alert then.",
+      "Delivery history shows why a delivery failed and which alerts a maintenance window muted."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.49",
     "date": "2026-12-22",
     "id": "b2c324ce4a1e",

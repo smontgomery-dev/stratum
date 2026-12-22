@@ -35,6 +35,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 import administrators
 import ai_review
+import alert_channels
 import alerts
 import approvals
 import audit_log
@@ -70,6 +71,7 @@ import issues
 import lan_ai
 import log_destinations
 import mail
+import maintenance
 import meraki
 import offboard
 import onboarding
@@ -571,6 +573,11 @@ def approvals_script():
 @app.get("/audit_log.js", include_in_schema=False)
 def audit_log_script():
     return FileResponse(ASSETS / "audit_log.js", media_type="application/javascript")
+
+
+@app.get("/alerts.js", include_in_schema=False)
+def alerts_script():
+    return FileResponse(ASSETS / "alerts.js", media_type="application/javascript")
 
 
 @app.get("/config_backups.js", include_in_schema=False)
@@ -4028,6 +4035,36 @@ def alert_dashboard(user: ScopedUser):
 @app.post("/alerts")
 def change_alerts(data: alerts.Rule, user: ScopedUser):
     return alerts.save(user, data)
+
+
+@app.post("/alerts/channels")
+def save_alert_channel(data: alert_channels.Channel, user: ScopedUser):
+    return alert_channels.save(user, data)
+
+
+@app.post("/alerts/channels/{uid}/test")
+def test_alert_channel(uid: str, user: ScopedUser):
+    return alert_channels.test(user, uid)
+
+
+@app.post("/alerts/channels/{uid}/remove")
+def remove_alert_channel(uid: str, user: ScopedUser):
+    return alert_channels.remove(user, uid)
+
+
+@app.post("/alerts/maintenance")
+def save_maintenance(data: maintenance.Window, user: ScopedUser):
+    return maintenance.save(user, data)
+
+
+@app.post("/alerts/maintenance/{uid}/end")
+def end_maintenance(uid: str, user: ScopedUser):
+    return maintenance.end(user, uid)
+
+
+@app.post("/alerts/maintenance/{uid}/remove")
+def remove_maintenance(uid: str, user: ScopedUser):
+    return maintenance.remove(user, uid)
 
 
 # Alert email over Google Workspace or Microsoft 365 OAuth (mail.py).
