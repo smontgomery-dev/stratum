@@ -90,6 +90,7 @@ import threat_feeds
 import threat_intel
 import unifi_actions
 import updates
+import virtual
 import vpc
 import vpn_tunnels
 import wan
@@ -430,6 +431,11 @@ def map_data_gzip():
 @app.get("/ups.js", include_in_schema=False)
 def ups_script():
     return FileResponse(ASSETS / "ups.js", media_type="application/javascript")
+
+
+@app.get("/virtual.js", include_in_schema=False)
+def virtual_script():
+    return FileResponse(ASSETS / "virtual.js", media_type="application/javascript")
 
 
 @app.get("/app_logos.js", include_in_schema=False)
@@ -3808,6 +3814,25 @@ def wan_links(
 ):
     """Internet links reported by firewalls, with their stability over the period."""
     return wan.report(user, site, hours)
+
+
+@app.get("/virtual")
+def virtual_hosts(user: ScopedUser, site: str = "", device: str = ""):
+    """ESXi hosts with their virtual switches, port groups and virtual machines."""
+    access.require_clients(user)
+    return virtual.report(user, site, device)
+
+
+@app.get("/virtual/traffic")
+def virtual_traffic(
+    user: ScopedUser,
+    device: Annotated[str, Query(min_length=1, max_length=64)],
+    vm: Annotated[str, Query(pattern=r"^[\w.-]{1,64}$")],
+    hours: Annotated[int, Query(ge=1, le=168)] = 24,
+):
+    """Traffic of one virtual machine's adapters, or of the uplinks (vm=host)."""
+    access.require_clients(user)
+    return virtual.traffic(user, device, vm, hours)
 
 
 @app.get("/internet")

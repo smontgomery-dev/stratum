@@ -148,6 +148,12 @@ HISTORY: tuple[History, ...] = (
         key=("device", "name", "bucket"),
     ),
     History(
+        "esxi_traffic",
+        ("stamp", "device"),
+        counters=("seconds",),
+        key=("device", "stamp"),
+    ),
+    History(
         "site_pings",
         ("at", "tenant", "site"),
         column="at",

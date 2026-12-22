@@ -270,6 +270,8 @@ def observe(
     after = current.get("ports")
     if before and isinstance(after, list):
         links = previous.get("neighbors")
+        # A physical adapter that carries an ESXi virtual switch (virtual.summary).
+        carrying = (previous.get("esxi") or {}).get("uplinks") or []
         for p in after:
             if not isinstance(p, dict) or p.get("port") not in before:
                 continue
@@ -287,7 +289,7 @@ def observe(
                 now_,
                 stamp,
                 "poll",
-                infra=was == "up" and infrastructure(name, links),
+                infra=was == "up" and (name in carrying or infrastructure(name, links)),
             )
     if routing is not None and previous_routing is not None:
         seen = tables(routing) & tables(previous_routing)

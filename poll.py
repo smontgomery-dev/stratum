@@ -32,6 +32,7 @@ import talkers
 import threat_feeds
 import threat_intel
 import unifi_members
+import virtual
 import vpn_tunnels
 import wan
 import wan_quality
@@ -283,6 +284,10 @@ def record(d, result, *, connection=None):
     wired_clients = result.pop("_wired", None)
     routing_report = result.pop("_routing", None)
     vpn = result.pop("_vpn", None)
+    host = result.pop("_esxi", None)
+    if host is not None:
+        # Inventory and poll history keep counts. The report has its own table.
+        result["esxi"] = virtual.summary(host)
     snapshots = []
     observations = []
     if details:
@@ -398,6 +403,12 @@ def record(d, result, *, connection=None):
                     wan.record(c, d["id"], result, t)
             except Exception:  # noqa: BLE001 - link history must not cost the poll result
                 logging.getLogger(__name__).warning("WAN link tracking skipped")
+            if host is not None:
+                try:
+                    with c.begin_nested():
+                        virtual.record(c, d["id"], host, t)
+                except Exception:  # noqa: BLE001 - VM views must not cost the poll result
+                    logging.getLogger(__name__).warning("ESXi report skipped")
             if insight and result.get("status") in ("online", "partial"):
                 # The latest RF report with a day of trend points and a week of
                 # derived events, kept in one encrypted record per controller.
@@ -681,6 +692,11 @@ async def ai_worker():
         await asyncio.sleep(60)
 
 
+def prune_esxi():
+    with engine.begin() as c:
+        return virtual.prune(c, now() - sample_retention())
+
+
 def label_samples(batches=200, step=PRUNE_STEP):
     """Copy each older sample's status into its own column, newest first.
 
@@ -716,6 +732,7 @@ async def history_worker():
         try:
             removed = await asyncio.to_thread(prune_samples)
             labelled = await asyncio.to_thread(label_samples)
+            await asyncio.to_thread(prune_esxi)
             if removed or labelled:
                 logging.getLogger(__name__).info(
                     "Pruned %d expired samples, labelled %d", removed, labelled

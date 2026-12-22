@@ -66,6 +66,9 @@ const enroll = (() => {
     'ups-vertiv':{vendor:'vertiv',kind:'ups',platform:'ups',name:'Vertiv Liebert UPS',os:'IntelliSlot RDU101 or IS-UNITY',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD+' Enable SNMP with the RFC 1628 UPS-MIB on the card and allow the site connector.'},
     'ups-tripplite':{vendor:'tripplite',kind:'ups',platform:'ups',name:'Tripp Lite UPS',os:'WEBCARDLX or SNMPWEBCARD',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD},
     ups:{vendor:'other',kind:'ups',name:'Any UPS',os:'UPS-MIB (RFC 1628)',protocol:'SNMP',port:161,example:'rack1-ups-01',requirement:UPS_CARD},
+    // A virtualization host, read over its own API. A vCenter Server is not needed.
+    esxi:{vendor:'vmware',kind:'host',name:'VMware ESXi',os:'6.5 or later',protocol:'vSphere API',example:'esx-01',
+      requirement:'Enter the address of the ESXi host itself, not of vCenter. Create a local user on the host (Manage, Security & users, Users) and give it the Read-only role (Host, Actions, Permissions). Do not use root: ESXi locks an account for 15 minutes after 5 wrong passwords. A host in lockdown mode needs the user on its exception list. The free ESXi license works. Stratum only reads: virtual switches, port groups, virtual machines and the traffic of every virtual adapter.'},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
     'snmp-cisco':{vendor:'cisco',platform:'snmp',name:'Cisco switch',os:'Any IOS or NX-OS release',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-arista':{vendor:'arista',platform:'snmp',name:'Arista switch',os:'Any EOS release',protocol:'SNMP',port:161,example:'dc1-leaf-01',requirement:SNMP_SWITCH},
@@ -91,15 +94,16 @@ const enroll = (() => {
   const snmp=()=>profile()?.protocol==='SNMP';
   // What is being added: a switch or a wireless controller. A UniFi console is both.
   let kind='switch';
-  const fits=p=>(p.kind==='both'&&kind!=='ups')||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
+  const fits=p=>(p.kind==='both'&&kind!=='ups'&&kind!=='host')||(Array.isArray(p.kind)?p.kind.includes(kind):(p.kind||'switch')===kind);
   // Dedicated wireless controllers: no Test connection, and they open under Wireless.
   const controller=()=>profile()?.kind==='controller';
   const firewall=()=>profile()?.kind==='firewall';
   const ups=()=>profile()?.kind==='ups';
+  const host=()=>profile()?.kind==='host';
   // No Test connection: the first poll reports what is wrong instead.
   const untested=()=>controller()||snmp();
   const community=()=>snmp() && $('snmp-version').value==='2c';
-  const noun=()=>ups()?'UPS':firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
+  const noun=()=>host()?'host':ups()?'UPS':firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
   // A Meraki organization: Dashboard API host, organization and API key, read by the hub.
   const meraki=()=>platform()==='meraki';
   const merakiHosts=['api.meraki.com','api.meraki.ca','api.meraki.cn','api.meraki.in','api.gov-meraki.com'];
@@ -164,7 +168,7 @@ const enroll = (() => {
     if (result.status==='error' && result.fingerprint && !$('unifi-pin').dataset.pin) {
       // First contact with a self-signed certificate: confirm it. No key or password was sent.
       const port=unifi()?Number($('unifi-port').value):portOf(platform(),profile());
-      checkState('partial',unifi()?'Confirm the console certificate':'Confirm the switch certificate');
+      checkState('partial',unifi()?'Confirm the console certificate':host()?'Confirm the host certificate':'Confirm the switch certificate');
       box.innerHTML=`<p>${e(result.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code>`+
         `<p>Open https://${e(fields.address.value)}${port===443?'':':'+e(port)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`+
         '<button type="button" class="primary" id="unifi-trust">Trust this certificate and test again</button>';
@@ -275,9 +279,9 @@ const enroll = (() => {
     $('enroll-secret-label').textContent=community()?'Community':snmp()?'Authentication password':unifi()||meraki()?'API key':'Device password';
     fields.username.placeholder=snmp()?'stratum':unifi()||meraki()?'default':'Monitoring account';
     if ((unifi()||meraki()) && !fields.username.value) fields.username.value='default';
-    $('enroll-name').textContent=ups()?'UPS name':firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':meraki()?'Organization name in Stratum':'Switch name';
+    $('enroll-name').textContent=host()?'Host name in Stratum':ups()?'UPS name':firewall()?'Firewall name':controller()?'Controller name':unifi()?'Console name':meraki()?'Organization name in Stratum':'Switch name';
     fields.name.setAttribute('aria-label',$('enroll-name').textContent);
-    $('enroll-profile').innerHTML=icon(meraki()?'topology':ups()?'power':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
+    $('enroll-profile').innerHTML=icon(meraki()?'topology':host()?'topology':ups()?'power':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
     message('enroll-error');
   }
@@ -291,7 +295,7 @@ const enroll = (() => {
   }
   $('snmp-version').onchange=snmpFields;
   function review() {
-    const rows=[[ups()?'UPS':firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
+    const rows=[[host()?'ESXi host':ups()?'UPS':firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':'Read-only account',fields.username.value]);
@@ -299,7 +303,7 @@ const enroll = (() => {
     else if (!demo && $('unifi-pin').value) rows.push(['Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
-      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(ups()?' It appears under Infrastructure → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
+      'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Infrastructure → VMware ESXi with its virtual switches and virtual machines.':ups()?' It appears under Infrastructure → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
   }
   function show(next,focus=true) {
     step=next;
@@ -310,7 +314,7 @@ const enroll = (() => {
     $('enroll-connection').hidden=step!==1;
     $('enroll-review').hidden=step!==2;
     $('enroll-back').hidden=step===0;
-    $('enroll-title').textContent=step===0?'Add device':ups()?'Add UPS':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':meraki()?'Add Meraki organization':'Add switch';
+    $('enroll-title').textContent=step===0?'Add device':host()?'Add VMware ESXi host':ups()?'Add UPS':firewall()?'Add firewall':controller()?'Add wireless controller':unifi()?'Add UniFi console':meraki()?'Add Meraki organization':'Add switch';
     $('enroll-org').textContent=activeOrganization().name+(demo?' · Simulation':' · Read-only monitoring');
     $('enroll-steps').querySelectorAll('li').forEach((li,i)=>{
       if (i===step) li.setAttribute('aria-current','step');
@@ -423,7 +427,7 @@ const enroll = (() => {
       if (!validate()) return;
       return show(2);
     }
-    const data=account(form('enroll')),another=$('enroll-another').checked,wireless=controller(),power=ups();
+    const data=account(form('enroll')),another=$('enroll-another').checked,wireless=controller(),power=ups(),virtual=host();
     lock(true);
     try {
       const result=demo?window.demoEnroll(data,tenant):await api('devices',data);
@@ -431,7 +435,7 @@ const enroll = (() => {
       fields.password.value='';
       fields.username.value='';
       $('site').value='';
-      navigate(wireless?'wireless':power?'ups':'devices');
+      navigate(wireless?'wireless':power?'ups':virtual?'esxi':'devices');
       await sync();
       if (another) {
         clearTest();

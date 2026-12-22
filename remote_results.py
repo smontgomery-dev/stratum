@@ -183,8 +183,121 @@ class Ups(Record):
     )
 
 
+Mac = Annotated[str, Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")]
+Nic = Annotated[str, Field(max_length=32)]
+Rate = Annotated[int, Field(ge=0, le=10**14)]
+
+
+class EsxiNic(Record):
+    """A physical adapter of an ESXi host."""
+
+    name: Nic
+    mac: Mac | None
+    driver: str | None = Field(max_length=32)
+    mbps: int | None = Field(ge=0, le=10**7)
+    up: bool
+    rx_bps: Rate | None
+    tx_bps: Rate | None
+    rx_drops: Rate | None
+    tx_drops: Rate | None
+
+
+class EsxiPolicy(Record):
+    promiscuous: bool | None
+    mac_changes: bool | None
+    forged: bool | None
+    teaming: str | None = Field(max_length=40)
+    active: list[Nic] = Field(max_length=32)
+    standby: list[Nic] = Field(max_length=32)
+
+
+class EsxiSwitch(EsxiPolicy):
+    name: str = Field(max_length=80)
+    kind: Literal["standard", "distributed"]
+    mtu: int | None = Field(ge=0, le=65535)
+    ports: int | None = Field(ge=0, le=10**6)
+    ports_free: int | None = Field(ge=0, le=10**6)
+    uplinks: list[Nic] = Field(max_length=32)
+
+
+class EsxiGroup(EsxiPolicy):
+    name: str = Field(max_length=128)
+    switch: str | None = Field(max_length=64)
+    # 0 is untagged, 4095 passes every VLAN to the virtual machine.
+    vlan: int | None = Field(ge=0, le=4095)
+
+
+class EsxiKernel(Record):
+    name: Nic
+    portgroup: str | None = Field(max_length=128)
+    switch: str | None = Field(max_length=80)
+    ip: str | None = Field(max_length=45)
+    mac: Mac | None
+    mtu: int | None = Field(ge=0, le=65535)
+
+
+class EsxiVnic(Record):
+    key: str = Field(pattern=r"^\d{1,12}$")
+    label: str = Field(max_length=60)
+    type: str | None = Field(max_length=20)
+    mac: Mac | None
+    portgroup: str | None = Field(max_length=128)
+    switch: str | None = Field(max_length=80)
+    vlan: int | None = Field(ge=0, le=4095)
+    connected: bool
+    ips: list[Annotated[str, Field(max_length=45)]] = Field(max_length=8)
+    rx_bps: Rate | None
+    tx_bps: Rate | None
+    rx_drops: Rate | None
+    tx_drops: Rate | None
+
+
+class EsxiMachine(Record):
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(max_length=128)
+    power: Literal["on", "off", "suspended", "unknown"]
+    guest: str | None = Field(max_length=100)
+    hostname: str | None = Field(max_length=128)
+    ip: str | None = Field(max_length=45)
+    tools: bool | None
+    cpus: int | None = Field(ge=0, le=4096)
+    memory_mb: int | None = Field(ge=0, le=10**9)
+    cpu_mhz: int | None = Field(ge=0, le=10**8)
+    memory_used_mb: int | None = Field(ge=0, le=10**9)
+    uptime_seconds: int | None = Field(ge=0, le=UPTIME_MAX)
+    nics: list[EsxiVnic] = Field(max_length=10)
+
+
+# Host time, KB/s in and out of the adapter, packets dropped in and out.
+Traffic = Annotated[
+    list[Annotated[int, Field(ge=0, le=10**11)] | None],
+    Field(min_length=5, max_length=5),
+]
+
+
+class Esxi(Record):
+    """What a VMware ESXi host reports (drivers.EsxiHost)."""
+
+    cpu_model: str | None = Field(max_length=100)
+    cores: int | None = Field(ge=1, le=4096)
+    cpu_pct: int | None = Field(ge=0, le=100)
+    memory_pct: int | None = Field(ge=0, le=100)
+    memory_bytes: int | None = Field(ge=1, le=2**62)
+    maintenance: bool | None
+    nics: list[EsxiNic] = Field(max_length=64)
+    switches: list[EsxiSwitch] = Field(max_length=160)
+    portgroups: list[EsxiGroup] = Field(max_length=512)
+    kernel: list[EsxiKernel] = Field(max_length=64)
+    vms: list[EsxiMachine] | None = Field(max_length=1024)
+    series: dict[
+        Annotated[str, Field(pattern=r"^[\w.-]{1,64}/[\w.-]{1,40}$")],
+        Annotated[list[Traffic], Field(max_length=15)],
+    ] = Field(max_length=12000)
+
+
 class Switch(Identity):
     health: Health | None = None
+    esxi: Esxi | None = Field(default=None, alias="_esxi")
     ups: Ups | None = None
     api_read: ApiStatus | None = None
     wan: list[WanLink] | None = Field(default=None, max_length=8)

@@ -90,6 +90,7 @@ CPE_PART = {
 # Platforms NVD cannot match by release, with the reason shown on the device.
 UNMATCHED = {
     "barracuda": "Barracuda CloudGen Firewall has no product entry in NVD. Check Barracuda's security advisories",
+    "esxi": "ESXi releases are not matched yet. Check Broadcom's VMware security advisories",
     "ups": "UPS network cards are not matched in NVD. Check the UPS vendor's security advisories",
     "meraki": "Meraki dashboard: check each Meraki device",
     "meraki-mx": "Cisco does not publish Meraki MX firmware in NVD. Check Meraki security advisories in the dashboard",

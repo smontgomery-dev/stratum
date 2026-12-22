@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.29 · 2026-12-22 · `fc00afe7336d`
+
+### Features and improvements
+
+- Infrastructure › VMware ESXi shows each host's virtual switches: port groups with their VLAN, the virtual machines on them, and the physical uplinks with link, speed and the switch port they connect to.
+- See every virtual machine on each ESXi host, and the traffic going out of and into each of its network adapters, now and over 1 hour, 24 hours or 7 days.
+- Add ESXi hosts with Add device › VMware host. A Read-only account on the host is enough. An uplink that loses its link opens an issue.
+
+### Bug fixes
+
+- Messages at the top of the Add device window are readable again. They were green text on the same green.
+
 ## 2026.12.22.28 · 2026-12-22 · `ffe4fa38b82f`
 
 ### Features and improvements

@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.29",
+    "date": "2026-12-22",
+    "id": "fc00afe7336d",
+    "features": [
+      "Infrastructure › VMware ESXi shows each host's virtual switches: port groups with their VLAN, the virtual machines on them, and the physical uplinks with link, speed and the switch port they connect to.",
+      "See every virtual machine on each ESXi host, and the traffic going out of and into each of its network adapters, now and over 1 hour, 24 hours or 7 days.",
+      "Add ESXi hosts with Add device › VMware host. A Read-only account on the host is enough. An uplink that loses its link opens an issue."
+    ],
+    "fixes": [
+      "Messages at the top of the Add device window are readable again. They were green text on the same green."
+    ]
+  },
+  {
     "version": "2026.12.22.28",
     "date": "2026-12-22",
     "id": "ffe4fa38b82f",

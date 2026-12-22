@@ -157,6 +157,18 @@ const platformRegistry = Object.freeze({
   "role": "switch",
   "vendor": "Arista"
  },
+ "esxi": {
+  "acl": null,
+  "api": "vSphere Web Services API",
+  "capabilities": [
+   "check",
+   "poll"
+  ],
+  "label": "VMware ESXi",
+  "name": "ESXi",
+  "role": "host",
+  "vendor": "VMware"
+ },
  "firewall": {
   "acl": null,
   "api": "SNMP (read-only)",

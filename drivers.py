@@ -323,7 +323,19 @@ ACCOUNT_PIN = re.compile(r";pin=([0-9a-f]{64})$")
 # HTTPS platforms that accept a pin. Classic IOS uses SSH; UniFi keeps its own
 # site;pin=;port= field.
 PINNABLE = frozenset(
-    ("nxos", "eos", "iosxe", "sonic", "junos", "os10", "aoscx", "aoss", "c9800", "aos8")
+    (
+        "nxos",
+        "eos",
+        "iosxe",
+        "sonic",
+        "junos",
+        "os10",
+        "aoscx",
+        "aoss",
+        "c9800",
+        "aos8",
+        "esxi",
+    )
 )
 PORTS = {"junos": 3443, "aos8": 4343, "ios": 22}
 
@@ -2504,6 +2516,8 @@ class ConnectionMonitor(HttpsMonitor):
         empty = dict.fromkeys(("model", "serial", "release", "hostname"))
 
         def failure(reason):
+            if self.platform == "esxi":
+                reason = reason.replace("The switch", "The host")
             return {**empty, "status": "error", "reason": reason}
 
         try:
@@ -2536,6 +2550,7 @@ class ConnectionMonitor(HttpsMonitor):
                     "os10": DellOS10,
                     "aoscx": ArubaCX,
                     "aoss": ArubaOS,
+                    "esxi": EsxiHost,
                 }[self.platform](self.transport)
                 async with driver.client(address, username, password) as client:
                     result = await driver.identity(client)
@@ -2572,7 +2587,7 @@ class ConnectionMonitor(HttpsMonitor):
                     if problem["reason"] == CHANGED
                     else "The switch uses a certificate Stratum cannot verify, such as a self-signed one. Compare its fingerprint before Stratum sends the password."
                 )
-                return {**empty, **problem, "reason": reason}
+                return {**empty, **problem, "reason": failure(reason)["reason"]}
             if problem["reason"].startswith("Connection refused"):
                 return failure(problem["reason"])
             return failure(
@@ -6657,6 +6672,856 @@ class SnmpUps(SnmpFirewall):
         fill("test_date", self.text(get(apc["test_date"]), 20))
 
 
+def esxi_moment(text):
+    """Unix seconds of a time the host wrote, such as 2026-01-31T10:20:40Z."""
+    moment = yang_moment(text)
+    return None if moment is None else int(moment)
+
+
+class EsxiProblem(UniFiProblem):
+    """Why an ESXi host could not be read, in fixed text."""
+
+
+class EsxiFault(ValueError):
+    """A SOAP fault from the host. Only the fault's type name is kept."""
+
+
+class Xml:
+    """One element of a SOAP reply.
+
+    A small reader on purpose: the Windows connector is a frozen build that ships
+    only the standard library modules it used when it was built, so a signed update
+    of this file must not import a new one. Document types are refused, so no entity
+    beyond XML's own five and character references is ever expanded.
+    """
+
+    __slots__ = ("kids", "kind", "name", "text")
+    TOKEN = re.compile(
+        r"<!\[CDATA\[(.*?)\]\]>|<!--.*?-->|<\?.*?\?>"
+        r"|<((?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*)>",
+        re.DOTALL,
+    )
+    KIND = re.compile(r"""\s([\w.-]+:)?type\s*=\s*["']([^"'<]*)["']""")
+    ENTITY = re.compile(r"&(#\d{1,7}|#x[0-9a-fA-F]{1,6}|amp|lt|gt|quot|apos);")
+    NAMED: ClassVar[dict] = {
+        "amp": "&",
+        "lt": "<",
+        "gt": ">",
+        "quot": '"',
+        "apos": "'",
+    }
+    DEPTH = 64
+
+    def __init__(self, name, kind=None):
+        self.name = name
+        self.kind = kind  # The type attribute: xsi:type or a reference's type.
+        self.kids: list[Xml] = []
+        self.text = ""
+
+    @classmethod
+    def _plain(cls, text):
+        def one(found):
+            code = found.group(1)
+            if code[0] != "#":
+                return cls.NAMED[code]
+            number = int(code[1:]) if code[1] != "x" else int("0" + code[1:], 0)
+            return chr(number) if number < 0x110000 else ""
+
+        return cls.ENTITY.sub(one, text) if "&" in text else text
+
+    @classmethod
+    def read(cls, data: bytes):
+        text = data.decode("utf-8", "replace")
+        root = cls("")
+        stack = [root]
+        at = 0
+        for found in cls.TOKEN.finditer(text):
+            here = stack[-1]
+            if not here.kids and found.start() > at:
+                here.text += cls._plain(text[at : found.start()])
+            at = found.end()
+            if found.group(1) is not None:
+                here.text += found.group(1)
+                continue
+            tag = found.group(2)
+            if tag is None or tag.startswith("?"):
+                continue
+            if tag.startswith("!"):
+                raise ValueError("Document types are not accepted")
+            if tag.startswith("/"):
+                if len(stack) < 2 or tag[1:].strip().split(":")[-1] != here.name:
+                    raise ValueError("Unbalanced reply")
+                stack.pop()
+                continue
+            closed = tag.endswith("/")
+            name = tag.rstrip("/").split(None, 1)[0].split(":")[-1]
+            # A reference's own type names the object; its xsi:type only says it is one.
+            kinds = sorted(cls.KIND.findall(tag))
+            node = cls(name, kinds[0][1].split(":")[-1] if kinds else None)
+            here.kids.append(node)
+            if not closed:
+                if len(stack) > cls.DEPTH:
+                    raise ValueError("Reply nested too deeply")
+                stack.append(node)
+        if len(stack) != 1 or not root.kids:
+            raise ValueError("Incomplete reply")
+        return root
+
+    def all(self, name):
+        return [k for k in self.kids if k.name == name]
+
+    def one(self, *path):
+        """The element at a path of names, or None."""
+        node: Xml | None = self
+        for name in path:
+            node = next((k for k in node.kids if k.name == name), None)
+            if node is None:
+                return None
+        return node
+
+    def get(self, *path, limit=128):
+        """The printable text at a path, or None."""
+        node = self.one(*path)
+        if node is None:
+            return None
+        value = "".join(ch if ch.isprintable() else " " for ch in node.text)
+        return value.strip()[:limit] or None
+
+    def whole(self, *path, low=0, high=2**62):
+        try:
+            value = int(self.get(*path) or "")
+        except ValueError:
+            return None
+        return value if low <= value <= high else None
+
+    def flag(self, *path):
+        return {"true": True, "1": True, "false": False, "0": False}.get(
+            self.get(*path) or ""
+        )
+
+
+class EsxiHost(HttpsMonitor):
+    """A VMware ESXi host over its vSphere Web Services API (SOAP, HTTPS 443).
+
+    Every host answers it, also without vCenter and with the free license, and the
+    built-in Read-only role is enough. The fixed operations sent, each marked
+    System.View or System.Read in the API: RetrieveServiceContent, Login,
+    CreateContainerView (a list held by this session), RetrievePropertiesEx,
+    ContinueRetrievePropertiesEx, QueryNetworkHint, QueryPerf and Logout. Nothing
+    here can change the host, a virtual switch or a virtual machine.
+    """
+
+    HOST_LIMIT = 40 * 1024 * 1024  # All replies of one poll together.
+    VMS = 1024  # A host runs at most 1,024 virtual machines.
+    NICS = 10  # A virtual machine has at most 10 network adapters.
+    SAMPLES = 15  # Five minutes of the host's 20-second statistics.
+    INTERVAL = 20
+    # API versions this driver speaks, best first. A host accepts any it lists.
+    VERSIONS = ("7.0.0.0", "6.7", "6.5", "6.0", "5.5")
+    HOST_FIELDS = (
+        "name",
+        "summary.hardware",
+        "summary.quickStats",
+        "hardware.systemInfo",
+        "runtime.inMaintenanceMode",
+        "runtime.bootTime",
+        "config.product",
+        "config.network.vswitch",
+        "config.network.proxySwitch",
+        "config.network.portgroup",
+        "config.network.pnic",
+        "config.network.vnic",
+        "configManager.networkSystem",
+    )
+    VM_FIELDS = (
+        "name",
+        "runtime.powerState",
+        "guest.hostName",
+        "guest.ipAddress",
+        "guest.net",
+        "guest.toolsRunningStatus",
+        "summary.config",
+        "summary.quickStats",
+        "config.hardware.device",
+    )
+    # net.* counters read per adapter: average KB/s, and packets dropped per sample.
+    COUNTERS: ClassVar[dict] = {
+        ("net", "received", "average"): "rx",
+        ("net", "transmitted", "average"): "tx",
+        ("net", "droppedRx", "summation"): "rx_drops",
+        ("net", "droppedTx", "summation"): "tx_drops",
+    }
+    POWER: ClassVar[dict] = {
+        "poweredOn": "on",
+        "poweredOff": "off",
+        "suspended": "suspended",
+    }
+    ADAPTERS: ClassVar[dict] = {
+        "VirtualVmxnet3": "VMXNET3",
+        "VirtualVmxnet3Vrdma": "PVRDMA",
+        "VirtualVmxnet2": "VMXNET2",
+        "VirtualVmxnet": "VMXNET",
+        "VirtualE1000e": "E1000E",
+        "VirtualE1000": "E1000",
+        "VirtualPCNet32": "PCNet32",
+        "VirtualSriovEthernetCard": "SR-IOV",
+    }
+    TEAMING: ClassVar[dict] = {
+        "loadbalance_srcid": "Originating port",
+        "loadbalance_srcmac": "Source MAC",
+        "loadbalance_ip": "IP hash",
+        "loadbalance_loadbased": "Physical NIC load",
+        "failover_explicit": "Explicit failover",
+    }
+    DENIED = (
+        "The host refused the login. Check the username and password. ESXi locks an "
+        "account for 15 minutes after 5 wrong passwords."
+    )
+
+    def __init__(self, transport=None):
+        super().__init__(transport)
+        self.read_bytes = 0
+        self.services: Xml | None = None
+
+    # ------------------------------------------------------------ the SOAP session
+
+    @staticmethod
+    def quote(value):
+        return (
+            str(value)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+
+    def ref(self, tag, target):
+        """A managed object reference from the host, sent back as an argument."""
+        return (
+            f'<{tag} type="{self.quote(target.kind or "")}">'
+            f"{self.quote(target.text.strip())}</{tag}>"
+        )
+
+    def service(self, name):
+        found = self.services.one(name) if self.services else None
+        if found is None:
+            raise ValueError("Service unavailable")
+        return found
+
+    async def _send(self, client, method, path, **options):
+        data = bytearray()
+        async with client.stream(method, path, **options) as response:
+            async for chunk in response.aiter_bytes(chunk_size=65536):
+                self.read_bytes += len(chunk)
+                if self.read_bytes > self.HOST_LIMIT:
+                    raise ValueError("Reply too large")
+                data.extend(chunk)
+        return response, bytes(data)
+
+    async def call(self, client, operation, target, arguments=""):
+        """One operation. Returns its returnval elements."""
+        response, data = await self._send(
+            client,
+            "POST",
+            "/sdk",
+            content=(
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"'
+                ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><soapenv:Body>'
+                f'<{operation} xmlns="urn:vim25">{target}{arguments}</{operation}>'
+                "</soapenv:Body></soapenv:Envelope>"
+            ).encode(),
+        )
+        # A fault comes with status 500 and its own envelope.
+        if response.status_code not in (200, 500):
+            response.raise_for_status()
+            raise ValueError("Unexpected answer")
+        # Hosts with many machines answer in megabytes: read those off the event loop.
+        root = (
+            await asyncio.to_thread(Xml.read, data)
+            if len(data) > 200_000
+            else Xml.read(data)
+        )
+        body = root.one("Envelope", "Body")
+        if body is None:
+            raise ValueError("Not a SOAP reply")
+        fault = body.one("Fault")
+        if fault is not None:
+            detail = fault.one("detail")
+            first = detail.kids[0] if detail is not None and detail.kids else None
+            raise EsxiFault(
+                (first.kind or first.name.removesuffix("Fault"))[:60]
+                if first is not None
+                else "Unknown"
+            )
+        answer = body.one(operation + "Response")
+        if answer is None:
+            raise ValueError("Unexpected answer")
+        for cookie in response.headers.get_list("set-cookie"):
+            # Kept as sent: the value is quoted, which cookie jars may rewrite.
+            session = cookie.split(";", 1)[0].strip()
+            if session.startswith("vmware_soap_session="):
+                client.headers["Cookie"] = session
+        return answer.all("returnval")
+
+    async def version(self, client):
+        """The newest API version both sides know, as the SOAPAction header names it."""
+        listed: list = []
+        try:
+            response, data = await self._send(
+                client, "GET", "/sdk/vimServiceVersions.xml"
+            )
+            if response.status_code == 200:
+                for space in Xml.read(data).kids[0].all("namespace"):
+                    if space.get("name") == "urn:vim25":
+                        older = space.one("priorVersions")
+                        listed = [
+                            space.get("version"),
+                            *(v.get() for v in (older.kids if older else [])),
+                        ]
+        except (ValueError, IndexError):
+            pass
+        listed = [v for v in listed if v and re.fullmatch(r"[\w.]{1,16}", v)]
+        return next(
+            (v for v in self.VERSIONS if v in listed), listed[0] if listed else "6.5"
+        )
+
+    @contextlib.asynccontextmanager
+    async def client(self, address, username, password):
+        async with super().client(address, username, password) as session:
+            session.auth = None
+            session.headers["Content-Type"] = "text/xml; charset=utf-8"
+            session.headers["SOAPAction"] = f"urn:vim25/{await self.version(session)}"
+            root = '<_this type="ServiceInstance">ServiceInstance</_this>'
+            self.services = (await self.call(session, "RetrieveServiceContent", root))[
+                0
+            ]
+            if self.services.get("about", "apiType") == "VirtualCenter":
+                # Known before the login, so the password was not sent.
+                raise EsxiProblem(
+                    "This address is a vCenter Server. Add each ESXi host by its own "
+                    "management address."
+                )
+            manager = self.ref("_this", self.service("sessionManager"))
+            try:
+                await self.call(
+                    session,
+                    "Login",
+                    manager,
+                    f"<userName>{self.quote(account(username)[0])}</userName>"
+                    f"<password>{self.quote(password)}</password>",
+                )
+            except EsxiFault as exc:
+                raise EsxiProblem(
+                    self.DENIED
+                    if str(exc) in ("InvalidLogin", "NoPermission")
+                    else "The host did not accept a new session. Check that it is "
+                    "licensed and not in lockdown mode."
+                ) from None
+            try:
+                yield session
+            finally:
+                with contextlib.suppress(httpx.HTTPError, OSError, ValueError):
+                    await self.call(session, "Logout", manager)
+
+    async def properties(self, client, kind, paths, targets=None):
+        """Chosen properties of every object of one type: [(reference, {path: value})]."""
+        chosen = "".join(f"<pathSet>{p}</pathSet>" for p in paths)
+        spec = f"<propSet><type>{kind}</type>{chosen}</propSet>"
+        if targets is None:
+            view = (
+                await self.call(
+                    client,
+                    "CreateContainerView",
+                    self.ref("_this", self.service("viewManager")),
+                    self.ref("container", self.service("rootFolder"))
+                    + f"<type>{kind}</type><recursive>true</recursive>",
+                )
+            )[0]
+            objects = (
+                f"<objectSet>{self.ref('obj', view)}<skip>true</skip>"
+                '<selectSet xsi:type="TraversalSpec"><type>ContainerView</type>'
+                "<path>view</path><skip>false</skip></selectSet></objectSet>"
+            )
+        else:
+            objects = "".join(
+                f"<objectSet>{self.ref('obj', t)}</objectSet>" for t in targets
+            )
+        collector = self.ref("_this", self.service("propertyCollector"))
+        found = []
+        pages = await self.call(
+            client,
+            "RetrievePropertiesEx",
+            collector,
+            f"<specSet>{spec}{objects}</specSet><options><maxObjects>100</maxObjects></options>",
+        )
+        while pages:
+            for row in pages[0].all("objects"):
+                values = {
+                    p.get("name"): p.one("val")
+                    for p in row.all("propSet")
+                    if p.one("val") is not None
+                }
+                found.append((row.one("obj"), values))
+            token = pages[0].get("token")
+            if not token or len(found) >= self.VMS:
+                break
+            pages = await self.call(
+                client,
+                "ContinueRetrievePropertiesEx",
+                collector,
+                f"<token>{self.quote(token)}</token>",
+            )
+        return found[: self.VMS]
+
+    # ------------------------------------------------------------ what a host reports
+
+    async def identity(self, client):
+        return self.describe((await self.host(client, self.HOST_FIELDS[:7]))[1])
+
+    async def host(self, client, paths):
+        try:
+            rows = await self.properties(client, "HostSystem", paths)
+        except EsxiFault as exc:
+            if str(exc) == "NoPermission":
+                rows = []
+            else:
+                raise
+        if not rows:
+            raise EsxiProblem(
+                "The account signs in but may not read the host. Give it the "
+                "Read-only role on the host (Host, Actions, Permissions)."
+            )
+        return rows[0]
+
+    def describe(self, host):
+        empty = Xml("")
+        product = host.get("config.product", empty)
+        hardware = host.get("summary.hardware", empty)
+        system = host.get("hardware.systemInfo", empty)
+        about = (self.services or empty).one("about") or empty
+        serial = system.get("serialNumber", limit=60)
+        if serial is None:
+            for item in system.all("otherIdentifyingInfo"):
+                if item.get("identifierType", "key") in (
+                    "ServiceTag",
+                    "SerialNumberTag",
+                ):
+                    serial = item.get("identifierValue", limit=60)
+        release = product.get("version", limit=24) or about.get("version", limit=24)
+        build = product.get("build", limit=16) or about.get("build", limit=16)
+        stats = host.get("summary.quickStats", empty)
+        model = " ".join(
+            p
+            for p in (hardware.get("vendor", limit=60), hardware.get("model", limit=80))
+            if p
+        )
+        named = host.get("name")
+        return {
+            "hostname": named.get(limit=120) if named else None,
+            "model": model or None,
+            "serial": serial,
+            "release": f"{release} build {build}" if release and build else release,
+            "uptime_seconds": uptime_seconds(stats.whole("uptime")),
+        }
+
+    @classmethod
+    def policy(cls, node):
+        """Security, teaming and uplink order from a HostNetworkPolicy."""
+        security = node.one("security") if node else None
+        teaming = node.one("nicTeaming") if node else None
+        order = teaming.one("nicOrder") if teaming else None
+
+        def nics(name):
+            rows = order.all(name) if order else []
+            return [n for n in (r.get(limit=32) for r in rows) if n][:32]
+
+        return {
+            "promiscuous": security.flag("allowPromiscuous") if security else None,
+            "mac_changes": security.flag("macChanges") if security else None,
+            "forged": security.flag("forgedTransmits") if security else None,
+            "teaming": cls.TEAMING.get(teaming.get("policy") or "")
+            if teaming
+            else None,
+            "active": nics("activeNic"),
+            "standby": nics("standbyNic"),
+        }
+
+    def network(self, host):
+        """Virtual switches, port groups, kernel adapters and physical NICs."""
+
+        def rows(name):
+            value = host.get("config.network." + name)
+            return value.kids if value else []
+
+        physical, devices = [], {}
+        for nic in rows("pnic")[:64]:
+            name = nic.get("device", limit=32)
+            if not name:
+                continue
+            devices[nic.get("key")] = name
+            speed_mb = nic.whole("linkSpeed", "speedMb", high=10**7)
+            physical.append(
+                {
+                    "name": name,
+                    "mac": xe_mac(nic.get("mac")),
+                    "driver": nic.get("driver", limit=32),
+                    # No linkSpeed element means the link is down.
+                    "mbps": speed_mb or None,
+                    "up": nic.one("linkSpeed") is not None,
+                }
+            )
+        switches = []
+        for row in rows("vswitch")[:128]:
+            spec = row.one("spec")
+            switches.append(
+                {
+                    "name": row.get("name", limit=64) or "vSwitch",
+                    "kind": "standard",
+                    "mtu": row.whole("mtu", high=65535),
+                    "ports": row.whole("numPorts", high=10**6),
+                    "ports_free": row.whole("numPortsAvailable", high=10**6),
+                    "uplinks": [
+                        devices[k.get()] for k in row.all("pnic") if k.get() in devices
+                    ][:32],
+                }
+                | self.policy(spec.one("policy") if spec else None)
+            )
+        by_uuid = {}
+        for row in rows("proxySwitch")[:32]:
+            name = row.get("dvsName", limit=80) or "Distributed switch"
+            by_uuid[row.get("dvsUuid")] = name
+            switches.append(
+                {
+                    "name": name,
+                    "kind": "distributed",
+                    "mtu": row.whole("mtu", high=65535),
+                    "ports": row.whole("numPorts", high=10**6),
+                    "ports_free": row.whole("numPortsAvailable", high=10**6),
+                    "uplinks": [
+                        devices[k.get()] for k in row.all("pnic") if k.get() in devices
+                    ][:32],
+                }
+                | self.policy(None)
+            )
+        groups = []
+        for row in rows("portgroup")[:512]:
+            spec = row.one("spec")
+            name = spec.get("name", limit=128) if spec else None
+            if name:
+                groups.append(
+                    {
+                        "name": name,
+                        "switch": spec.get("vswitchName", limit=64),
+                        "vlan": spec.whole("vlanId", high=4095),
+                    }
+                    | self.policy(row.one("computedPolicy"))
+                )
+        kernel = []
+        for row in rows("vnic")[:64]:
+            spec = row.one("spec")
+            port_ = spec.one("distributedVirtualPort") if spec else None
+            kernel.append(
+                {
+                    "name": row.get("device", limit=32) or "vmk",
+                    "portgroup": row.get("portgroup")
+                    or (port_.get("portgroupKey") if port_ else None),
+                    "switch": by_uuid.get(port_.get("switchUuid")) if port_ else None,
+                    "ip": spec.get("ip", "ipAddress", limit=45) if spec else None,
+                    "mac": xe_mac(spec.get("mac")) if spec else None,
+                    "mtu": spec.whole("mtu", high=65535) if spec else None,
+                }
+            )
+        where = {g["name"]: g for g in groups}
+        for item in kernel:
+            if item["switch"] is None and item["portgroup"] in where:
+                item["switch"] = where[item["portgroup"]]["switch"]
+        return physical, switches, groups, kernel, by_uuid
+
+    def machine(self, target, values, groups, by_uuid):
+        """One virtual machine with its network adapters."""
+        empty = Xml("")
+        config = values.get("summary.config", empty)
+        stats = values.get("summary.quickStats", empty)
+
+        def text(path, limit=128):
+            node = values.get(path)
+            return node.get(limit=limit) if node else None
+
+        # VMware Tools reports addresses and the network name per adapter.
+        seen: dict = {}
+        for row in values.get("guest.net", empty).kids:
+            ips = [i for i in (a.get(limit=45) for a in row.all("ipAddress")) if i]
+            seen[row.get("deviceConfigId")] = (row.get("network"), ips[:8])
+        power = self.POWER.get(text("runtime.powerState") or "", "unknown")
+        nics = []
+        for device in values.get("config.hardware.device", empty).kids:
+            backing = device.one("backing")
+            if device.one("macAddress") is None or backing is None:
+                continue
+            key = device.get("key", limit=12)
+            if not key or not key.isdigit() or len(nics) >= self.NICS:
+                continue
+            told, ips = seen.get(key, (None, []))
+            port_ = backing.one("port")
+            if port_ is not None:
+                # A distributed port group's name lives in vCenter, not on the host.
+                group = told or port_.get("portgroupKey")
+                switch = by_uuid.get(port_.get("switchUuid"))
+                vlan = None
+            else:
+                group = backing.get("deviceName") or told
+                known = groups.get(group)
+                switch = known["switch"] if known else None
+                vlan = known["vlan"] if known else None
+            nics.append(
+                {
+                    "key": key,
+                    "label": device.get("deviceInfo", "label", limit=60)
+                    or f"Network adapter {len(nics) + 1}",
+                    "type": self.ADAPTERS.get(device.kind or ""),
+                    "mac": xe_mac(device.get("macAddress")),
+                    "portgroup": group,
+                    "switch": switch,
+                    "vlan": vlan,
+                    "connected": power == "on"
+                    and device.flag("connectable", "connected") is not False,
+                    "ips": ips,
+                    "rx_bps": None,
+                    "tx_bps": None,
+                    "rx_drops": None,
+                    "tx_drops": None,
+                }
+            )
+        return {
+            "id": target.text.strip()[:64],
+            "name": text("name") or config.get("name") or "Unnamed",
+            "power": power,
+            "guest": config.get("guestFullName", limit=100),
+            "hostname": text("guest.hostName"),
+            "ip": text("guest.ipAddress", 45),
+            "tools": {
+                "guestToolsRunning": True,
+                "guestToolsExecutingScripts": True,
+                "guestToolsNotRunning": False,
+            }.get(text("guest.toolsRunningStatus") or ""),
+            "cpus": config.whole("numCpu", high=4096),
+            "memory_mb": config.whole("memorySizeMB", high=10**9),
+            "cpu_mhz": stats.whole("overallCpuUsage", high=10**8),
+            "memory_used_mb": stats.whole("guestMemoryUsage", high=10**9),
+            "uptime_seconds": uptime_seconds(stats.whole("uptimeSeconds")),
+            "nics": nics,
+        }
+
+    async def hints(self, client, host):
+        """The switch port behind each uplink, from CDP or LLDP frames the host heard."""
+        system = host.get("configManager.networkSystem")
+        if system is None:
+            return None
+        found = []
+        for hint in await self.call(
+            client, "QueryNetworkHint", self.ref("_this", system)
+        ):
+            name = hint.get("device", limit=32)
+            cdp, lldp = hint.one("connectedSwitchPort"), hint.one("lldpInfo")
+            if not name or (cdp is None and lldp is None):
+                continue
+            told = {}
+            for item in lldp.all("parameter") if lldp else []:
+                told[(item.get("key") or "").lower()] = item.get("value")
+            remote = lldp.get("portId") if lldp else None
+            found.append(
+                {
+                    "port": name,
+                    "remote_name": told.get("system name")
+                    or (cdp.get("systemName") or cdp.get("devId") if cdp else None)
+                    or (lldp.get("chassisId") if lldp else None),
+                    "remote_address": told.get("management address")
+                    or (cdp.get("mgmtAddr") or cdp.get("address") if cdp else None),
+                    # Some switches send a MAC as the port ID and name the port in text.
+                    "remote_port": (cdp.get("portId") if cdp else None)
+                    or (
+                        told.get("port description") or remote
+                        if remote
+                        and re.fullmatch(r"(?:[0-9a-fA-F]{2}[:.-]?){6}", remote)
+                        else remote
+                    ),
+                    "protocol": "LLDP + CDP"
+                    if cdp and lldp
+                    else "CDP"
+                    if cdp
+                    else "LLDP",
+                    "platform": cdp.get("hardwarePlatform") if cdp else None,
+                    "capabilities": ["bridge"],
+                }
+            )
+        return found[:64]
+
+    async def traffic(self, client, host, machines):
+        """The last minutes of 20-second network statistics, per adapter.
+
+        Keys are "<vm>/<adapter key>", and "host/<vmnic>" for the uplinks. Values are
+        KB/s as the host counts them, and packets dropped.
+        """
+        manager = self.service("perfManager")
+        ((_, values),) = await self.properties(
+            client, "PerformanceManager", ("perfCounter",), [manager]
+        )
+        wanted = {}
+        for row in values["perfCounter"].kids:
+            name = (
+                row.get("groupInfo", "key"),
+                row.get("nameInfo", "key"),
+                row.get("rollupType"),
+            )
+            if name in self.COUNTERS:
+                wanted[row.get("key")] = self.COUNTERS[name]
+        if not {"rx", "tx"} <= set(wanted.values()):
+            raise ValueError("Network statistics unavailable")
+        metrics = "".join(
+            f"<metricId><counterId>{self.quote(k)}</counterId><instance>*</instance></metricId>"
+            for k in wanted
+        )
+        targets = [(host, "host")]
+        targets += [(ref, vm["id"]) for ref, vm in machines if vm["power"] == "on"]
+        prefix = {(r.kind, r.text.strip()): name for r, name in targets}
+        rows: dict = {}
+        for start in range(0, len(targets), 64):
+            specs = "".join(
+                f"<querySpec>{self.ref('entity', ref)}<maxSample>{self.SAMPLES}</maxSample>"
+                f"{metrics}<intervalId>{self.INTERVAL}</intervalId><format>csv</format></querySpec>"
+                for ref, _ in targets[start : start + 64]
+            )
+            for entity in await self.call(
+                client, "QueryPerf", self.ref("_this", manager), specs
+            ):
+                ref = entity.one("entity")
+                owner = prefix.get((ref.kind, ref.text.strip())) if ref else None
+                info = (entity.one("sampleInfoCSV") or Xml("")).text.split(",")
+                times = [esxi_moment(t) for t in info[1::2]]
+                if owner is None or not times:
+                    continue
+                for series in entity.all("value"):
+                    field = wanted.get(series.get("id", "counterId"))
+                    instance = series.get("id", "instance", limit=40)
+                    # The instance without a name adds every adapter up.
+                    if (
+                        field is None
+                        or not instance
+                        or not re.fullmatch(r"[\w.-]{1,40}", instance)
+                    ):
+                        continue
+                    numbers = (series.one("value") or Xml("")).text.split(",")
+                    cell = rows.setdefault(f"{owner}/{instance}", {})
+                    for t, raw in zip(times, numbers, strict=False):
+                        if t is not None and raw.strip().isdigit():
+                            cell.setdefault(t, {})[field] = min(int(raw), 10**10)
+        return {
+            key: [
+                [t, *(cell[t].get(f) for f in ("rx", "tx", "rx_drops", "tx_drops"))]
+                for t in sorted(cell)[-self.SAMPLES :]
+            ]
+            for key, cell in rows.items()
+        }
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        deadline = asyncio.get_running_loop().time() + 22
+        async with self.client(address, username, password) as client:
+            target, host = await self.host(client, self.HOST_FIELDS)
+            result: dict = self.describe(host) | {"status": "online"}
+            physical, switches, groups, kernel, by_uuid = self.network(host)
+            missing = []
+            try:
+                found = await self.properties(client, "VirtualMachine", self.VM_FIELDS)
+            except EsxiFault:
+                found = None
+                missing.append("virtual machines")
+            named = {g["name"]: g for g in groups}
+            machines = [
+                (ref, self.machine(ref, values, named, by_uuid))
+                for ref, values in found or []
+            ]
+            try:
+                result["neighbors"] = await self.hints(client, host)
+            except (ValueError, httpx.HTTPError):
+                result["neighbors"] = None
+            series: dict = {}
+            try:
+                async with asyncio.timeout_at(deadline):
+                    series = await self.traffic(client, target, machines)
+            except (
+                ValueError,
+                KeyError,
+                TimeoutError,
+                httpx.HTTPError,
+            ):
+                missing.append("traffic")
+        self.rates(physical, machines, series)
+        empty = Xml("")
+        hardware = host.get("summary.hardware", empty)
+        stats = host.get("summary.quickStats", empty)
+        cores = hardware.whole("numCpuCores", low=1, high=4096)
+        mhz = hardware.whole("cpuMhz", low=1, high=10**6)
+        size = hardware.whole("memorySize", low=1)
+        used_mhz = stats.whole("overallCpuUsage", high=10**9)
+        used_mb = stats.whole("overallMemoryUsage", high=10**9)
+        maintenance = host.get("runtime.inMaintenanceMode")
+        carried = {u: s["name"] for s in switches for u in s["uplinks"]}
+        result["ports"] = [
+            port(
+                nic["name"],
+                "connected" if nic["up"] else "down",
+                str(nic["mbps"] * 10**6) if nic["mbps"] else None,
+                f"Uplink of {carried[nic['name']]}" if nic["name"] in carried else None,
+            )
+            | {"rx_bps": nic["rx_bps"], "tx_bps": nic["tx_bps"]}
+            for nic in physical
+        ]
+        result["_esxi"] = {
+            "cpu_model": hardware.get("cpuModel", limit=100),
+            "cores": cores,
+            "cpu_pct": None
+            if None in (cores, mhz, used_mhz)
+            else min(100, round(100 * used_mhz / (cores * mhz))),
+            "memory_pct": None
+            if None in (size, used_mb)
+            else min(100, round(100 * used_mb * 2**20 / size)),
+            "memory_bytes": size,
+            "maintenance": maintenance.flag() if maintenance else None,
+            "nics": physical,
+            "switches": switches,
+            "portgroups": groups,
+            "kernel": kernel,
+            "vms": None if found is None else [vm for _, vm in machines],
+            "series": series,
+        }
+        if missing:
+            result.update(
+                status="partial",
+                reason=f"The host did not report its {' and '.join(missing)}",
+            )
+        return result
+
+    @staticmethod
+    def rates(physical, machines, series):
+        """The newest 20-second sample as bits per second, and drops in the window."""
+
+        def fill(item, key):
+            rows = series.get(key) or []
+            last = rows[-1] if rows else [None] * 5
+            for name, at in (("rx_bps", 1), ("tx_bps", 2)):
+                item[name] = None if last[at] is None else last[at] * 8000
+            for name, at in (("rx_drops", 3), ("tx_drops", 4)):
+                known = [r[at] for r in rows if r[at] is not None]
+                item[name] = sum(known) if known else None
+
+        for nic in physical:
+            fill(nic, "host/" + nic["name"])
+        for _, vm in machines:
+            for nic in vm["nics"]:
+                fill(nic, f"{vm['id']}/{nic['key']}")
+
+
 DRIVERS: dict[str, type[Monitor]] = {
     "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
@@ -6674,6 +7539,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "barracuda": SnmpFirewall,
     "firewall": SnmpFirewall,
     "ups": SnmpUps,
+    "esxi": EsxiHost,
     "ios": ClassicCatalyst,
     "nxos": Nexus,
     "eos": Arista,
@@ -6740,7 +7606,7 @@ async def observe(
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
-        and platform not in ("c9800", "unifi", "aos8", "meraki")
+        and platform not in ("c9800", "unifi", "aos8", "meraki", "esxi")
         # Firewalls and switches read over SNMP have no routing reads.
         and not issubclass(DRIVERS.get(platform, Monitor), SnmpFirewall)
         and result["status"] in ("online", "partial")
@@ -6783,6 +7649,8 @@ SAVE_NOT_NEEDED = (
     "firewall",
     # A UPS is only read over SNMP: Stratum never changes it.
     "ups",
+    # A virtualization host is only read over its API.
+    "esxi",
     # Meraki is read from the Dashboard API: the cloud keeps the configuration.
     "meraki",
     "meraki-ms",

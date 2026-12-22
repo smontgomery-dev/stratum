@@ -1463,7 +1463,7 @@ input[readonly] {color:var(--muted)}
 #enroll .actions button {font-size:13px}
 #enroll .actions button:first-child {margin-right:auto;color:var(--secondary);background:none;border-color:transparent;padding-inline:3px}
 #enroll .actions .primary svg {width:15px}
-#enroll-success {padding:10px 13px;background:var(--green);color:var(--green);border-radius:8px;font-size:12px;margin:10px 0;overflow-wrap:anywhere}
+#enroll-success {padding:10px 13px;background:color-mix(in srgb,var(--green) 12%,transparent);color:var(--text);border-radius:8px;font-size:12px;margin:10px 0;overflow-wrap:anywhere}
 @media(max-width:740px) {
   #enroll .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -3051,3 +3051,83 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .pc-progress .failed em {color:var(--red)}
 .pc-progress .ready em,.pc-progress .busy em {color:var(--text)}
 #port-config .pc-lead.pc-hint {margin:0 0 4px}
+/* Infrastructure › VMware ESXi (virtual.js) */
+.vm-tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 16px}
+.vm-tiles b {display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vm-tiles b small {font-size:13px;font-weight:450;color:var(--muted)}
+.vm-tabs,.vm-back {justify-content:space-between;margin-bottom:14px}
+.vm-tools {margin-bottom:12px;gap:14px}
+.vm-tools label:last-child {margin-left:auto;flex:0 1 320px}
+.vm-foot {margin-top:14px;font-size:12.5px}
+.vh {margin-bottom:26px}
+.vh-head {display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px}
+.vh-head > div {display:flex;flex-direction:column;align-items:flex-start;min-width:0;margin-right:auto}
+.vh-head > div small {color:var(--muted);font-size:12.5px}
+.vh-head > div .vm-name {font-size:17px}
+.vh-head svg.object-icon {width:28px;height:28px;flex:none}
+.vh-meter {display:grid;grid-template-columns:auto auto;gap:2px 10px;width:112px;font-size:12.5px;--tone:var(--blue)}
+.vh-meter small {color:var(--muted)}
+.vh-meter b {text-align:right}
+.vh-meter .ups-bar {grid-column:1/-1;height:4px}
+.vm-name {display:inline-flex;align-items:center;gap:8px;min-width:0;min-height:0;padding:0;font-weight:600;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.vm-name svg {width:14px;height:14px;flex:none;color:var(--muted)}
+.vm-dot {width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted)}
+.vm-dot.online {background:var(--green)}.vm-dot.partial {background:var(--yellow)}.vm-dot.error {background:var(--red)}
+.vm-flow {display:inline-flex;gap:12px;margin-left:auto;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vm-flow span {display:inline-flex;align-items:center;gap:3px;min-width:76px}
+.vm-flow b {font-weight:550}
+.vm-flow svg {width:13px;height:13px;color:var(--blue)}
+.vm-flow span:last-child svg {color:var(--green)}
+.vs-card {margin-bottom:12px}
+.vs-card .panel-title {flex-wrap:wrap;gap:4px 12px}
+.vs-card .panel-title h3,.vm-nic .panel-title h3 {margin:0;font-size:15px;letter-spacing:0;text-transform:none;color:var(--text)}
+.vs-card .panel-title small,.vm-nic .panel-title small {color:var(--muted);font-size:12.5px}
+.vs-warn {display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12.5px;color:var(--yellow)}
+.vs-warn svg {width:14px;height:14px}
+.vs-map {display:grid;grid-template-columns:minmax(0,1.9fr) 34px minmax(210px,1fr);padding:16px}
+.vs-groups,.vs-uplinks {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;justify-content:center}
+.vs-group,.vs-uplink {position:relative;border:1px solid var(--line);border-radius:10px;background:var(--raised);padding:10px 12px}
+.vs-group {margin-right:22px}
+.vs-uplink {margin-left:22px;display:flex;align-items:flex-start;flex-direction:column;gap:3px}
+.vs-group::after,.vs-uplink::before {content:"";position:absolute;top:50%;width:22px;height:2px;background:var(--border)}
+.vs-group::after {left:100%}
+.vs-uplink::before {right:100%;background:var(--green)}
+.vs-uplink.down::before {background:var(--red)}
+.vs-uplink.none::before {display:none}
+.vs-uplink small {color:var(--muted);font-size:12.5px}
+.vs-uplink .vm-flow {margin:3px 0 0}
+.vs-peer {display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.vs-peer svg {width:13px;height:13px;flex:none}
+.vs-bar {display:grid;place-items:center;border-radius:8px;background:color-mix(in srgb,var(--blue) 16%,var(--raised));border:1px solid color-mix(in srgb,var(--blue) 40%,transparent);min-height:96px}
+.vs-bar span {writing-mode:vertical-rl;transform:rotate(180deg);font-weight:600;font-size:12.5px;white-space:nowrap;max-height:220px;overflow:hidden;text-overflow:ellipsis}
+.vs-head {display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px}
+.vs-head small {margin-left:auto;color:var(--muted);font-size:12px}
+.vs-vlan {display:inline-block;padding:1px 8px;border-radius:20px;font-size:11.5px;font-weight:550;white-space:nowrap;color:var(--secondary);background:color-mix(in srgb,var(--blue) 12%,transparent)}
+.vs-member {display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;padding-top:7px;margin-top:7px;border-top:1px solid var(--line);font-size:13.5px}
+.vs-member small {color:var(--muted);font-size:12px}
+.vs-member.off > small:last-child {margin-left:auto}
+.vm-net {display:block;white-space:nowrap}
+.vm-rate {display:grid;gap:4px;min-width:84px;font-variant-numeric:tabular-nums;--tone:var(--blue)}
+.vm-rate b {font-weight:550}
+.vm-rate .ups-bar {height:4px}
+#operations-view td .vm-name + small {display:block;padding-left:16px;color:var(--muted)}
+.vm-title {display:flex;align-items:center;gap:10px;font-size:20px}
+.vm-title svg.object-icon {width:24px;height:24px}
+.vm-facts {margin:14px 0 16px}
+.vm-nic {margin-bottom:12px}
+.vm-nic .panel-title {flex-wrap:wrap}
+.vm-legend {display:flex;gap:18px;font-size:12.5px;padding:8px 0}
+.vm-legend i {display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:7px;vertical-align:3px;background:var(--blue)}
+.vm-legend i.in {background:var(--green)}
+.vm-legend small {color:var(--muted)}
+.net-line.vm-in {stroke:var(--green)}
+@media (max-width:760px) {
+  .vs-map {grid-template-columns:minmax(0,1fr);gap:0;padding:12px}
+  .vs-group {margin:0}
+  .vs-uplink {margin:0}
+  .vs-group::after,.vs-uplink::before {display:none}
+  .vs-bar {min-height:32px;margin:12px 0}
+  .vs-bar span {writing-mode:initial;transform:none}
+  .vm-flow {gap:8px}
+  .vm-tools label:last-child {margin-left:0;flex:1 1 100%}
+}

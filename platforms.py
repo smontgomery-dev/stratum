@@ -67,6 +67,7 @@ class Platform:
     # switch: polled directly. controller: a wireless controller or UniFi console.
     # member: a device polled through its console (UniFi switches and gateways).
     # firewall: read over SNMP. ups: a UPS read over SNMP (Infrastructure › UPS).
+    # host: a virtualization host (Infrastructure › VMware ESXi).
     role: str
     # How Config backups store the running configuration.
     # cli: vendor CLI text. json: a flattened JSON document (see config_reader.flatten).
@@ -565,6 +566,21 @@ REGISTRY: dict[str, Platform] = {
             label="UPS (network card)",
             api="SNMP (read-only)",
         ),
+        # A VMware ESXi host read over its own API: virtual switches, port groups,
+        # virtual machines and the traffic of every virtual adapter.
+        Platform(
+            "esxi",
+            "ESXi",
+            "VMware",
+            "host",
+            "json",
+            None,
+            None,
+            443,
+            _caps(POLL, CHECK),
+            label="VMware ESXi",
+            api="vSphere Web Services API",
+        ),
         Platform(
             "unifi-device",
             "UniFi",
@@ -622,6 +638,11 @@ def is_firewall(platform: str) -> bool:
 def is_ups(platform: str) -> bool:
     p = REGISTRY.get(platform)
     return bool(p and p.role == "ups")
+
+
+def is_host(platform: str) -> bool:
+    p = REGISTRY.get(platform)
+    return bool(p and p.role == "host")
 
 
 def matrix() -> str:

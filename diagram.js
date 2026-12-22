@@ -17,10 +17,11 @@ const glyphs = {
   switch:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7.5" width="20" height="9" rx="2" class="g-body"/><path d="M5 10.500h2v3H5zm3.5 0h2v3h-2zm3.5 0h2v3h-2z" class="g-port"/><circle cx="18.5" cy="12" r="1.3" class="g-led"/></svg>`,
   controller:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="12" width="20" height="7.5" rx="2" class="g-body"/><path d="M8 8.300a6 6 0 0 1 8 0M5.7 5.500a9.5 9.5 0 0 1 12.6 0" class="g-wave"/><circle cx="18.5" cy="15.7" r="1.3" class="g-led"/></svg>`,
   firewall:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" class="g-body"/><path d="M3 9.700h18M3 14.300h18M9 5v4.700M15 5v4.700M12 9.700v4.600M9 14.300V19M15 14.300V19" class="g-line"/></svg>`,
+  host:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="8" rx="1.500" class="g-body"/><rect x="3" y="13" width="18" height="8" rx="1.500" class="g-body"/><path d="M6.500 7h6m-6 10h6m4.500-10h.5m-.5 10h.5" class="g-wave"/></svg>`,
   ups:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" class="g-body"/><path d="m13 6.5-4 6h6l-4 5.5" class="g-wave"/></svg>`,
   ap:`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="g-body"/><circle cx="12" cy="12" r="4.5" class="g-ring"/><circle cx="12" cy="12" r="1.7" class="g-led"/></svg>`
 };
-const topoGlyph = d => glyphs[isController(d) ? 'controller' : isFirewall(d) ? 'firewall' : isUps(d) ? 'ups' : 'switch'];
+const topoGlyph = d => glyphs[isController(d) ? 'controller' : isFirewall(d) ? 'firewall' : isUps(d) ? 'ups' : isHost(d) ? 'host' : 'switch'];
 
 /* ---------------------------------------------------------------- names and ports */
 // Host names compare without their domain or the serial number NX-OS appends in CDP.
@@ -316,7 +317,7 @@ function topoAuto(items,links,groups) {
     seen.add(first.id);
     for (const id of group) for (const next of adj.get(id)) if (!seen.has(next)) { seen.add(next); group.push(next) }
     const device = id => byId.get(id).d, near = id => adj.get(id), local = new Map();
-    const switches = group.filter(id=>!isController(device(id)) && !isFirewall(device(id)));
+    const switches = group.filter(id=>!isController(device(id)) && !isFirewall(device(id)) && !isHost(device(id)));
     const pool = switches.length ? switches : group;
     // The core is the switch closest to everything else. Port count alone would pick a busy
     // distribution switch over the core that joins them.
@@ -841,7 +842,7 @@ function diagramPage() {
   const links = topo?.links || [], foundCount = topo ? discovery.ghosts(chosen.name).length : 0, checks = links.filter(topoDoubt).length;
   const apCount = r.local.filter(isController).reduce((n,d)=>n+(status(d)!=='stale' && Array.isArray(d.latest.access_points) ? d.latest.access_points.length : 0),0);
   const of = test => r.local.filter(test).length;
-  const stats = [[of(d=>!isController(d) && !isFirewall(d) && !isUps(d)),'switch','switches'],[of(isFirewall),'firewall','firewalls'],[of(isController),'controller','controllers'],
+  const stats = [[of(d=>!isController(d) && !isFirewall(d) && !isUps(d) && !isHost(d)),'switch','switches'],[of(isFirewall),'firewall','firewalls'],[of(isController),'controller','controllers'],
     [apCount,'access point','access points'],[links.length,'link','links']].filter(([n],i)=>n || i===0)
     .map(([n,one,many])=>`<span><strong>${formatCount(n)}</strong> ${n===1 ? one : many}</span>`).join('');
   const path = collection(chosen), showPath = topoView.path ?? !links.length, edits = topoEdit, moving = links.some(l=>l.ab>0 || l.ba>0);

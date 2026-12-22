@@ -501,6 +501,7 @@ def device_rules(c, f, d):
     switch = (
         d["platform"] not in CONTROLLERS
         and not platforms.is_firewall(d["platform"])
+        and not platforms.is_host(d["platform"])
         and bool(ports)
     )
 
