@@ -90,6 +90,7 @@ const navigationIcons = {
   ups: '<path class="steel" d="M1 4h12v9H1z"/><path class="steel" d="M13 6.5h2.5v4H13z"/><path class="cut" d="M2 5h10v7H2z"/><path class="gold" d="M8 5.6 4.6 9.2h2.3l-1 2.3L9.6 7.8H7.4z"/>',
   internet: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M1.500 8h13M8 1.500c-4.500 4-4.500 9 0 13M8 1.500c4.500 4 4.500 9 0 13"/><circle class="leaf" cx="12.500" cy="12.500" r="2.800"/>',
   history: '<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5.500"/><path class="wire" d="M8 4.500V8l2.800 1.800"/><path class="gold" d="M0 3.500h5v1.800H0z"/><path class="leaf" d="M0 1h1.800v4.300H0z"/>',
+  reports: '<path class="steel" d="M2 0h8l4 4v12H2z"/><path class="cut" d="M3 1h6.500v3.500H13V15H3z"/><path class="leaf" d="M4.500 10h1.800v3.500H4.500z"/><path class="gold" d="M7.200 7.500H9v6H7.200z"/><path class="leaf" d="M9.900 9h1.800v4.500H9.900z"/>',
   outages: '<path class="steel" d="M8 0a6 6 0 0 1 6 6c0 4-3 7-6 10C5 13 2 10 2 6a6 6 0 0 1 6-6"/><circle class="cut" cx="8" cy="6" r="4.300"/><path class="gold" d="M9 2.200 5.600 6.700h2.100L7 9.800l3.400-4.500H8.300z"/>',
   speedtest: '<path class="steel" d="M0 12.500a8 8 0 0 1 16 0v.5H0z"/><path class="cut" d="M2.500 12.500a5.500 5.500 0 0 1 11 0z"/><path class="leaf" d="M11.900 8.600a5.500 5.500 0 0 1 1.600 3.900H8z"/><path class="wire" d="M8 12.500l3.200-4.300"/><circle class="gold" cx="8" cy="12.500" r="1.500"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
@@ -122,7 +123,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {account:'Your account',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {account:'Your account',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',reports:'Weekly reports',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -130,7 +131,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['account','setup','organizations','locations','health','connector-traffic','inventory','firmware','members','audit','settings','events'];
+const orgPages = ['account','setup','reports','organizations','locations','health','connector-traffic','inventory','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -1805,6 +1806,8 @@ function accessible(next) {
   if (['site-clients','vlans','ssids','wl-overview','wl-rf','wl-air','wl-events'].includes(next) && currentUser.monitor_only) return false;
   // The guide sets up a whole organization. The demo has nothing to set up.
   if (next==='setup') return admin && !currentUser.scope && !preview();
+  // A report covers every site.
+  if (next==='reports') return admin && !currentUser.scope;
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;

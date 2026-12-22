@@ -122,6 +122,12 @@ CATALOG: dict[str, Event] = {
     "alert.webhook.unavailable": Event(
         1505, "alert", E, "Status webhook evaluation failed"
     ),
+    "alert.report.created": Event(1520, "alert", I, "Weekly report created"),
+    "alert.report.sent": Event(1521, "alert", I, "Weekly report emailed"),
+    "alert.report.failed": Event(1522, "alert", W, "Weekly report failed"),
+    "alert.report.incomplete": Event(
+        1523, "alert", W, "Weekly report is missing a part"
+    ),
     "alert.automation.finished": Event(1510, "alert", I, "Automation run finished"),
     "alert.automation.step.failed": Event(1511, "alert", W, "Automation step failed"),
     "alert.automation.delivery.failed": Event(
