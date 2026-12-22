@@ -299,7 +299,9 @@ def test_windows_save_applies_the_rules_again(windows, monkeypatch, tmp_path):
     windows.set_ports(5514, "5162")
     assert windows.ports() == (5514, 5162)
     assert windows.allow("192.0.2.0/25", settings, run) is True
-    assert len(rules) == 4 and "localport=5514,5162 " in rules[udp]
+    assert (
+        len(rules) == len(windows.firewall()) and "localport=5514,5162 " in rules[udp]
+    )
     # Ports the console can choose without anyone at this computer.
     other = next(rule for name, rule in rules.items() if "alternate" in name)
     assert "localport=5140,5162,5514,10162,10514 " in other
