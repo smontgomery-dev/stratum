@@ -188,8 +188,18 @@ def test_unpublished_port_is_reported_not_opened(host):
     host.run()
     host.env(publish="127.0.0.1:")
     out = host.run()
-    assert "UDP 514 is not published on this host" in out
-    assert "INTAKE_UDP_PUBLISH=0.0.0.0:514" in out
+    assert "Syslog over UDP is not published on this host" in out
+    assert "STRATUM_SYSLOG_PORT=5514" in out
+    assert host.rules() == []
+
+
+def test_rules_follow_a_changed_port(host):
+    host.env(networks="192.0.2.0/25")
+    host.run()
+    host.env(networks="192.0.2.0/25", publish="0.0.0.0:5514")
+    host.run()
+    assert host.rules() == [ufw_rule("192.0.2.0/25").replace("514", "5514")]
+    host.run("remove")
     assert host.rules() == []
 
 
@@ -254,8 +264,10 @@ def test_windows_save_applies_the_rules_again(windows, monkeypatch, tmp_path):
     settings = tmp_path / "Site"
     (settings / "updates").mkdir(parents=True)
     store = {"value": ""}
-    monkeypatch.setattr(windows, "saved", lambda: store["value"])
-    monkeypatch.setattr(windows, "remember", lambda v: store.update(value=v))
+    monkeypatch.setattr(windows, "saved", lambda name="value": store.get(name, ""))
+    monkeypatch.setattr(
+        windows, "remember", lambda v, name="value": store.update({name: str(v)})
+    )
     rules = {}
 
     def run(arguments):
@@ -275,11 +287,57 @@ def test_windows_save_applies_the_rules_again(windows, monkeypatch, tmp_path):
     for _ in range(2):
         assert windows.allow("192.0.2.0/25", settings, run) is True
         assert len(rules) == 3
-    rule = rules["Stratum Site Connector (UDP 514,162)"]
+    udp = windows.firewall()[0][-1]
+    rule = rules[udp]
+    assert "protocol=UDP localport=514,162 " in rule
     sources = windows.DEFAULT + ",192.0.2.0/25,198.51.100.0/24"
     assert store["value"] == sources and f" remoteip={sources} " in rule
     assert f'program="{tmp_path / windows.EXE}"' in rule and "dir=in" in rule
     assert windows.allow("192.0.2.0/25", settings, lambda _: 1) is False
+    # Another port replaces the rule, also one an older MSI left.
+    rules[windows.OLD_RULE] = "from 0.8.0"
+    windows.set_ports(5514, "5162")
+    assert windows.ports() == (5514, 5162)
+    assert windows.allow("192.0.2.0/25", settings, run) is True
+    assert len(rules) == 3 and "localport=5514,5162 " in rules[udp]
+    store["SyslogPort"] = "junk"
+    assert windows.ports() == (514, 162)
+
+
+@WINDOWS
+@pytest.mark.parametrize(
+    "ports",
+    [(0, 162), (514, 65536), ("x", 162), (5514, 5514), (6514, 162), (514, 6516)],
+)
+def test_windows_refuses_unusable_ports(windows, ports):
+    with pytest.raises(ValueError):
+        windows.check_ports(*ports)
+
+
+@WINDOWS
+def test_windows_setup_offers_a_free_port_and_never_switches_by_itself(windows):
+    held = {514: "collectoragent.exe", 162: "nmsmanager.exe", 5162: ""}
+    asked = []
+
+    def settle(answer):
+        asked.clear()
+
+        def ask(text):
+            asked.append(text)
+            return answer
+
+        return windows.settle(514, 162, held.get, ask, asked.append)
+
+    assert settle(False) == (514, 162)
+    assert "collectoragent.exe holds it" in asked[0] and "UDP 5514" in asked[0]
+    assert "nmsmanager.exe" in asked[1] and "UDP 10162" in asked[1]
+    assert settle(True) == (5514, 10162)
+    # The running connector's own ports are no conflict.
+    held.clear()
+    held[514] = "StratumConnector.exe"
+    assert settle(True) == (514, 162) and not asked
+    held.update({514: "a.exe", 5514: "b.exe", 5140: "c.exe", 10514: "d.exe"})
+    assert settle(True) == (514, 162) and "Choose a free port" in asked[0]
 
 
 class Package:
@@ -343,12 +401,17 @@ def firewall_after(package, path, **properties):
     """Play the firewall steps of one install in order, as Windows Installer
     would resolve them. Returns the netsh commands."""
     actions, steps = sequence(path)
-    for name in ("STRATUM_SYSLOG_FROM", "STRATUM_SAVED_FROM", "REMOVE", "Installed"):
+    import installer
+
+    for name in ("REMOVE", "Installed", *(n for k in installer.KEPT for n in k[1:3])):
         package.set(name, properties.get(name, ""))
     done = []
     for action, condition, _ in steps:
-        if action in ("KeepSources", "DefaultSources") and package.true(condition):
-            package.set("STRATUM_SYSLOG_FROM", package.text(actions[action]))
+        for key, prop, *_ in installer.KEPT:
+            if action in ("Keep" + key, "Default" + key) and package.true(condition):
+                package.set(prop, package.text(actions[action]))
+        if action == "BadPorts" and package.true(condition):
+            return "stopped: " + package.text(actions[action])
         if action.startswith(("FwDel", "FwAdd")) and package.true(condition):
             done.append(package.text(actions[action]))
     return done
@@ -376,7 +439,7 @@ def test_msi_firewall_on_install_upgrade_repair_and_removal(windows, tmp_path, b
 
     package = Package(msi)
     try:
-        names = [windows.rule_name(p, n) for _, p, n in windows.FIREWALL]
+        names = [rule[-1] for rule in windows.firewall()]
         installed = {"Installed": "1"}
         saved = {"STRATUM_SAVED_FROM": windows.DEFAULT + ",192.0.2.0/25"}
         chosen = {"STRATUM_SYSLOG_FROM": "10.1.0.0/16"}
@@ -388,8 +451,9 @@ def test_msi_firewall_on_install_upgrade_repair_and_removal(windows, tmp_path, b
         ):
             done = firewall_after(package, msi, **case)
             # Every rule is deleted before it is added, so there is always one.
-            deleted, added = done[: len(names)], done[len(names) :]
-            assert all(f'delete rule name="{n}"' in d for n, d in zip(names, deleted))
+            old = [windows.OLD_RULE, *names]
+            deleted, added = done[: len(old)], done[len(old) :]
+            assert all(f'delete rule name="{n}"' in d for n, d in zip(old, deleted))
             assert len(added) == len(names)
             for name, command in zip(names, added):
                 assert f'add rule name="{name}" dir=in action=allow' in command
@@ -401,24 +465,39 @@ def test_msi_firewall_on_install_upgrade_repair_and_removal(windows, tmp_path, b
                 )
                 assert 'Stratum Site Connector\\StratumConnector.exe" ' in command
             assert "protocol=UDP localport=514,162" in added[0]
+        # Other ports: chosen on the command line, then kept by an upgrade.
+        for ports in (
+            {"STRATUM_SYSLOG_PORT": "5514", "STRATUM_TRAP_PORT": "5162"},
+            {"STRATUM_SAVED_PORT": "5514", "STRATUM_SAVED_TRAPS": "5162"},
+        ):
+            done = firewall_after(package, msi, **ports)
+            assert "protocol=UDP localport=5514,5162 " in done[len(old)]
+        for bad in ("0", "70000", "abc", "6514", "162", '5" program="x'):
+            stopped = firewall_after(package, msi, STRATUM_SYSLOG_PORT=bad)
+            assert "must be two different ports" in stopped, (bad, stopped)
         removed = firewall_after(package, msi, REMOVE="ALL", **installed)
-        assert len(removed) == len(names)
+        assert len(removed) == len(old)
         assert all(" delete rule " in command for command in removed)
     finally:
         package.close()
 
     # The choice is stored for the next upgrade, in the place it is read from.
     key, value = windows.KEY, windows.VALUE
+    values = {
+        value: "[STRATUM_SYSLOG_FROM]",
+        "SyslogPort": "[STRATUM_SYSLOG_PORT]",
+        "TrapPort": "[STRATUM_TRAP_PORT]",
+    }
     stored = rows(msi, "Registry", "Root", "Key", "Name", "Value")
-    assert stored == [("2", key, value, "[STRATUM_SYSLOG_FROM]")]
-    assert rows(msi, "RegLocator", "Root", "Key", "Name", "Type") == [
-        ("2", key, value, "18")
-    ]
+    assert sorted(stored) == [("2", key, n, v) for n, v in sorted(values.items())]
+    found = rows(msi, "RegLocator", "Root", "Key", "Name", "Type")
+    assert sorted(found) == [("2", key, n, "18") for n in sorted(values)]
     order = [step[0] for step in sequence(msi)[1]]
     assert (
         order.index("AppSearch")
         < order.index("KeepSources")
         < order.index("DefaultSources")
+        < order.index("BadPorts")
         < order.index("RemoveExistingProducts")
         < order.index("FwDelUdp")
         < order.index("FwAddUdp")
@@ -427,11 +506,11 @@ def test_msi_firewall_on_install_upgrade_repair_and_removal(windows, tmp_path, b
     assert "AppSearch" not in [r[0] for r in rows(msi, "InstallUISequence", "Action")]
     # A standard user must not reach netsh through this property.
     secure = dict(rows(msi, "Property", "Property", "Value"))["SecureCustomProperties"]
-    assert "STRATUM_SYSLOG_FROM" not in secure
+    assert not any(name.strip("[]") in secure for name in values.values())
     # The DHCP/DNS agent opens nothing, and takes back a replaced connector's rules.
     package = Package(agent)
     try:
         done = firewall_after(package, agent)
-        assert len(done) == len(names) and all(" delete rule " in c for c in done)
+        assert len(done) == len(old) and all(" delete rule " in c for c in done)
     finally:
         package.close()

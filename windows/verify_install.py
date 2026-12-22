@@ -16,7 +16,7 @@ import win32netcon
 import win32security
 import win32service
 import win32serviceutil as scm
-from site_firewall import DEFAULT, FIREWALL, rule_name
+from site_firewall import DEFAULT, firewall
 from site_service import SERVICE
 from site_status import STATES
 
@@ -167,8 +167,7 @@ def registered():
 def firewall_rules():
     """Names of this product's inbound firewall rules that exist."""
     found = []
-    for _, protocol, ports in FIREWALL:
-        rule = rule_name(protocol, ports)
+    for *_, rule in firewall():
         shown = subprocess.run(
             ["netsh", "advfirewall", "firewall", "show", "rule", f"name={rule}"],
             capture_output=True,
@@ -315,7 +314,7 @@ class Installed:
         """The service receives syslog and traps, and the MSI opened the firewall."""
         if PREVIOUS and not self.upgraded:
             return  # The earlier release has no listeners; checked after the upgrade.
-        assert len(firewall_rules()) == len(FIREWALL), firewall_rules()
+        assert len(firewall_rules()) == len(firewall()), firewall_rules()
         # A Save & connect just before this restarts the service; give it time.
         wanted = (("udp", 514), ("tcp", 6514), ("udp", 162))
         for _ in range(60):

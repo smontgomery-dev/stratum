@@ -552,6 +552,21 @@ def show(agent_hint=False, connector_paired=False):
             if parsed.transport:
                 state["transport"] = parsed.transport
             state["secret"], state["routing"] = parsed.secret, True
+            # Another program may hold UDP 514 or 162. Ask before the service starts.
+            import site_firewall
+            from site_menu import settle_ports
+
+            try:
+                current = site_firewall.ports()
+                ports = settle_ports(root, *current)
+                if ports != current:
+                    site_firewall.set_ports(*ports)
+            except (OSError, ValueError):
+                say(
+                    "The syslog port was not changed. Set it in Advanced settings.", RED
+                )
+                return
+            state["ports"] = ports
             go(3)
 
         forward.configure(text="Connect")
@@ -657,10 +672,12 @@ def show(agent_hint=False, connector_paired=False):
         label(card, "●  " + title, 11, site_status.COLORS[badge], True).pack(anchor="w")
         label(card, detail, 9, DIM).pack(anchor="w", pady=(4, 8))
         if setup.paired:
+            ports = state["ports"]
             for name, value in (
                 ("Connector", setup.paired.name),
                 ("Hub", state["host"]),
                 ("Monitors", setup.paired.networks.replace(",", ", ")),
+                ("Devices send", "syslog to UDP {}, traps to UDP {}".format(*ports)),
             ):
                 row = tk.Frame(card, bg=PANEL)
                 row.pack(fill="x", pady=1)

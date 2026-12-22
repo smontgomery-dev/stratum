@@ -1,6 +1,7 @@
 """Syslog and SNMPv3 trap intake: parsing, the connector receiver and the hub side."""
 
 import asyncio
+import os
 import socket
 import ssl
 import subprocess
@@ -637,3 +638,147 @@ def test_dhcp_listener_forwards_client_requests(tmp_path):
     assert len(box.peek()) == 1
     assert box.refused["DHCP malformed"] == 4
     assert box.refused["outside management ranges"] == 1
+
+
+HOLD = """import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+if sys.argv[2] == "shared":
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind((sys.argv[3], int(sys.argv[1])))
+print("bound", flush=True)
+sys.stdin.read()
+"""
+
+
+@pytest.mark.parametrize("sharing", ["plain", "shared"])
+def test_port_held_by_another_program(tmp_path, monkeypatch, sharing):
+    """A real conflict: the other listener works, the owner is named, and syslog
+    comes back by itself when the program ends."""
+    import subprocess
+    import sys
+
+    port, other = free_port(), free_port()
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD, str(port), sharing, "0.0.0.0"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    logged = []
+    monkeypatch.setattr(site_receiver, "RETRY", 0.1)
+    monkeypatch.setattr(
+        site_receiver, "note", lambda name, text=None, **_: logged.append((name, text))
+    )
+
+    async def run():
+        assert holder.stdout.readline().strip() == b"bound"
+        box = site_receiver.Intake(tmp_path, accept=lambda address: True)
+        await box.start({"udp", "snmp"}, "0.0.0.0", {"udp": port, "snmp": other})
+        try:
+            taken = box.status()
+            assert taken["listening"] == {"snmp": other}
+            assert taken["ports"] == {"udp": port, "snmp": other}
+            owner = taken["conflicts"]["udp"]["owner"]
+            if sys.platform == "win32":
+                assert owner.lower().startswith("python")
+            assert f"UDP {port} is in use by " in taken["failed"]["udp"]
+            # Settings from the hub do not hide it, and it is logged once.
+            box.configure_snmp({})
+            await asyncio.sleep(0.5)
+            assert "udp" in box.status()["failed"]
+            assert [n for n, _ in logged].count("syslog.listener.failed") == 1
+            assert f"UDP {port}" in dict(logged)["syslog.listener.failed"]
+            holder.communicate(b"")
+            for _ in range(100):
+                if "udp" in box.listening:
+                    break
+                await asyncio.sleep(0.05)
+            freed = box.status()
+            assert freed["listening"] == {"udp": port, "snmp": other}
+            assert freed["failed"] == {} and freed["conflicts"] == {}
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as device:
+                device.sendto(b"<14>back", ("127.0.0.1", port))
+            for _ in range(100):
+                if box.buffer:
+                    break
+                await asyncio.sleep(0.05)
+            assert box.peek()[0]["raw"] == "<14>back"
+        finally:
+            box.close()
+
+    try:
+        asyncio.run(run())
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows shares UDP ports")
+def test_no_program_can_share_the_port_unseen():
+    """Another program on one address of this host would take its packets."""
+    port = free_port()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as one:
+        one.bind(("127.0.0.1", port))
+        with pytest.raises(OSError):
+            site_receiver.datagram_socket("0.0.0.0", port)
+    with (
+        site_receiver.datagram_socket("0.0.0.0", port),
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as late,
+    ):
+        late.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        with pytest.raises(OSError):
+            late.bind(("0.0.0.0", port))
+
+
+def test_docker_status_names_the_host_port(tmp_path, monkeypatch):
+    box = site_receiver.Intake(tmp_path)
+    box.listening.update(udp=5514, tls=6514, snmp=5162)
+    monkeypatch.setenv(
+        "CONNECTOR_PUBLISHED", "udp=0.0.0.0:5514,tls=0.0.0.0:6514,snmp=127.0.0.1:"
+    )
+    monkeypatch.setenv("CONNECTOR_BUSY", "snmp:162:snmptrapd")
+    status = box.status()
+    # Up in the container but closed on the host is not "listening".
+    assert status["listening"] == {"udp": 5514, "tls": 6514}
+    assert status["ports"] == {"udp": 5514, "tls": 6514, "snmp": 162}
+    assert status["conflicts"] == {"snmp": {"port": 162, "owner": "snmptrapd"}}
+    assert status["failed"] == {"snmp": "UDP 162 is in use by snmptrapd"}
+    monkeypatch.setenv("CONNECTOR_BUSY", "")
+    assert box.status()["failed"] == {"snmp": "Not published on the host"}
+
+
+def test_console_shows_ports_and_conflicts():
+    import json
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs node")
+    script = """
+    const src = require('fs').readFileSync('syslog.js', 'utf8');
+    const start = src.indexOf('function receiverPorts'), end = src.indexOf('const syslogView');
+    const f = new Function(src.slice(start, end) + 'return receiverPorts;')();
+    console.log(JSON.stringify(JSON.parse(process.argv[1]).map(s => f(s))));
+    """
+    states = [
+        # Before 0.9.0: no ports field, the page says what it said.
+        {"listening": {"udp": 5514, "snmp": 5162}, "failed": {"tls": "OSError"}},
+        {
+            "listening": {"udp": 5514, "tls": 6514},
+            "ports": {"udp": 5514, "tls": 6514, "snmp": 162},
+            "conflicts": {"snmp": {"port": 162, "owner": "nmsmanager.exe"}},
+            "failed": {"snmp": "UDP 162 is in use by nmsmanager.exe"},
+        },
+    ]
+    done = subprocess.run(
+        [node, "-e", script, json.dumps(states)],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    old, new = json.loads(done.stdout)
+    assert old["ports"] == ["Syslog UDP 514", "SNMPv3 traps UDP 162"]
+    assert old["failed"] == ["tls: OSError"] and old["notes"] == []
+    assert new["ports"] == ["Syslog UDP 5514", "Syslog TLS 6514"]
+    assert "Set syslog to UDP port 5514 on the devices." in new["notes"]
+    assert any("162 is held by nmsmanager.exe" in note for note in new["notes"])

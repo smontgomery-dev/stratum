@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.30",
+    "date": "2026-12-22",
+    "id": "adffe8ac67a8",
+    "features": [
+      "The site connector's syslog and SNMP trap ports can be changed when another program holds UDP 514 or 162. Windows setup names that program and offers a free port.",
+      "Syslog and traps shows the port devices must send to and which program holds a taken port."
+    ],
+    "fixes": [
+      "A listener whose port was taken comes back by itself when the port is free. On Linux, a port that was busy during installation is no longer shown as listening, and the next run opens it."
+    ]
+  },
+  {
     "version": "2026.12.22.29",
     "date": "2026-12-22",
     "id": "fc00afe7336d",

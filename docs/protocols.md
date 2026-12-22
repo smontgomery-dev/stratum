@@ -44,7 +44,7 @@ Outbound only, to the hub on TCP 443 (direct mutual TLS or through Cloudflare Tu
 | 5515/TCP | Plain syslog over TCP | Optional |
 | 162/UDP (5162 in the container) | SNMPv3 traps, authPriv only | HMAC-SHA-1/SHA-2 with AES-128-CFB; v1/v2c, MD5 and DES refused; no informs |
 
-Docker installs bind the listeners to 127.0.0.1 unless the installer publishes them; the Windows service listens on the standard ports.
+Docker installs bind the listeners to 127.0.0.1 unless the installer publishes them; the Windows service listens on the standard ports. UDP 514 and 162 can be [changed](syslog.md#another-port-when-514-or-162-is-taken).
 
 ## Cryptography at rest
 

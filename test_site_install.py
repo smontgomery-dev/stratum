@@ -264,8 +264,9 @@ def test_invalid_enrollment_rejected_before_pairing(monkeypatch, data):
     ws.send.assert_not_called()
 
 
-def test_site_script_runs_with_stubs(tmp_path):
-    """install-site.sh end to end with stub docker and curl, as root would run it."""
+def site_script(tmp_path):
+    """install-site.sh with stub docker, curl, ss and firewalls, as root would run
+    it. Returns run(**environment) -> (result, .env values, all calls so far)."""
     bash = shutil.which("bash")
     if not bash:
         pytest.skip("bash is not available")
@@ -298,35 +299,58 @@ def test_site_script_runs_with_stubs(tmp_path):
     )
     (stubs / "firewall-cmd").write_text("#!/bin/sh\nexit 252\n")
     (stubs / "chown").write_text("#!/bin/sh\nexit 0\n")
+    (stubs / "sleep").write_text("#!/bin/sh\nexit 0\n")
+    # Lines of "port program" in the file busy are ports other programs hold.
+    (stubs / "ss").write_text(
+        '#!/bin/sh\nfor a in "$@"; do want=${a##*:}; done\n'
+        'while read -r port by; do [ "$port" != "$want" ] || '
+        """echo "UNCONN 0 0 0.0.0.0:$port 0.0.0.0:* users:((\\"$by\\",pid=7,fd=3))"; done"""
+        f' < "{(tmp_path / "busy").as_posix()}"\n'
+    )
+    (tmp_path / "busy").touch()
     for stub in stubs.iterdir():
         stub.write_text(stub.read_text(), newline="\n")
         stub.chmod(0o755)
     target = tmp_path / "site"
     path = tmp_path / "stratum-site.sh"
     path.write_text(script, newline="\n")
-    result = subprocess.run(
-        [bash, path.name, "hub.example.net", "code." + "a" * 64],
-        cwd=tmp_path,
-        env={
-            "PATH": stubs.as_posix() + os.pathsep + "/usr/bin" + os.pathsep + "/bin",
-            "TMPDIR": tmp_path.as_posix(),
-            **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if os.name == "nt" else {}),
-            "STRATUM_SITE_DIR": target.as_posix(),
-            "SECRETS_DIR": (target / "connector-secrets" / "site").as_posix(),
-        },
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    calls = log.read_text() if log.exists() else ""
+
+    def run(**environment):
+        result = subprocess.run(
+            [bash, path.name, "hub.example.net", "code." + "a" * 64],
+            cwd=tmp_path,
+            env={
+                "PATH": os.pathsep.join((stubs.as_posix(), "/usr/bin", "/bin")),
+                "TMPDIR": tmp_path.as_posix(),
+                **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if os.name == "nt" else {}),
+                "STRATUM_SITE_DIR": target.as_posix(),
+                "SECRETS_DIR": (target / "connector-secrets" / "site").as_posix(),
+                **environment,
+            },
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        env = target / ".env"
+        lines = env.read_text().splitlines() if env.exists() else []
+        values = dict(i.split("=", 1) for i in lines if "=" in i and i[0] != "#")
+        return result, values, log.read_text() if log.exists() else ""
+
+    return run, target
+
+
+def test_site_script_runs_with_stubs(tmp_path):
+    """install-site.sh end to end."""
+    run, target = site_script(tmp_path)
+    result, _, calls = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "--pinnedpubkey" in calls and "X-Stratum-Pair: code" in calls
     assert "docker build" in calls
     # Syslog is allowed from the site's networks before the connector starts.
     rule = "ufw allow from 192.0.2.0/25 to any port 514 proto udp"
-    if "INTAKE_UDP_PUBLISH=0.0.0.0:514" in (target / ".env").read_text():
-        assert calls.index(rule) < calls.index("up -d --force-recreate")
+    assert calls.index(rule) < calls.index("up -d --force-recreate")
     env = (target / ".env").read_text()
     assert "CONNECTOR_HOST=hub.example.net" in env
     assert "MANAGEMENT_CIDRS=192.0.2.0/25" in env
@@ -390,6 +414,59 @@ def test_linux_command_on_a_bare_machine(client, monkeypatch, tmp_path, damaged)
     # The Windows app also accepts the whole command.
     site_pairing, _ = windows_modules(monkeypatch)
     assert site_pairing.read_code(command).host == "hub.example.net"
+
+
+def test_site_script_port_held_by_another_program(tmp_path):
+    """A busy 514 at install does not stay closed, unseen, for ever."""
+    run, _ = site_script(tmp_path)
+    (tmp_path / "busy").write_text("514 rsyslogd\n", newline="\n")
+    result, env, calls = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    # Kept, not switched: the rest starts, and it says who and what to do.
+    assert env["INTAKE_UDP_PUBLISH"] == "127.0.0.1:" and env["INTAKE_UDP_PORT"] == "514"
+    assert env["INTAKE_BUSY"] == "udp:514:rsyslogd"
+    assert env["INTAKE_SNMP_PUBLISH"] == "0.0.0.0:162"
+    assert "UDP 514 is in use by rsyslogd" in result.stdout
+    assert "sudo STRATUM_SYSLOG_PORT=5514 sh" in result.stdout
+    assert "Point device syslog at this host on TLS 6514." in result.stdout
+    assert "to any port" not in calls and "up -d --force-recreate" in calls
+    # Another port is chosen: published, and the firewall follows.
+    result, env, calls = run(STRATUM_SYSLOG_PORT="5514")
+    assert env["INTAKE_UDP_PUBLISH"] == "0.0.0.0:5514" and env["INTAKE_BUSY"] == ""
+    assert "allow from 192.0.2.0/25 to any port 5514 proto udp" in calls
+    assert "UDP 5514 or TLS 6514" in result.stdout
+    # A later run keeps it. The connector itself holds the port by then.
+    (tmp_path / "busy").write_text(
+        "5514 docker-proxy\n162 docker-proxy\n", newline="\n"
+    )
+    _, again, _ = run()
+    assert again == env
+    # Something takes the port while the connector is stopped: the others still start.
+    (tmp_path / "busy").write_text("5514 nxlog\n", newline="\n")
+    result, env, _ = run()
+    assert result.returncode == 0 and env["INTAKE_UDP_PUBLISH"] == "127.0.0.1:"
+    assert env["INTAKE_BUSY"] == "udp:5514:nxlog"
+    # Freed: the next run opens the chosen port again.
+    (tmp_path / "busy").write_text("", newline="\n")
+    _, env, _ = run()
+    assert env["INTAKE_UDP_PUBLISH"] == "0.0.0.0:5514" and env["INTAKE_BUSY"] == ""
+
+
+@pytest.mark.parametrize(
+    "ports",
+    [
+        {"STRATUM_SYSLOG_PORT": "0"},
+        {"STRATUM_SYSLOG_PORT": "70000"},
+        {"STRATUM_SYSLOG_PORT": "6514"},
+        {"STRATUM_TRAP_PORT": "5514;reboot"},
+        {"STRATUM_SYSLOG_PORT": "5514", "STRATUM_TRAP_PORT": "5514"},
+    ],
+)
+def test_site_script_refuses_unusable_ports(tmp_path, ports):
+    run, _ = site_script(tmp_path)
+    result, _, calls = run(**ports)
+    assert result.returncode == 1 and "Error:" in result.stderr
+    assert "up -d --force-recreate" not in calls
 
 
 def windows_modules(monkeypatch):

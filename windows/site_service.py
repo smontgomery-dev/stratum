@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import servicemanager
+import site_firewall
 import win32security
 import win32service
 import win32serviceutil
@@ -32,7 +33,6 @@ UPDATES = "updates"
 PROFILE = "connection.json"
 # Present when this computer is a DHCP/DNS agent instead of a site connector.
 AGENT = "dhcp-agent.json"
-INTAKE_PORTS = "udp=514,tls=6514,snmp=162"
 
 
 def secure(path, sid, extra=""):
@@ -257,11 +257,15 @@ async def work(root):
         if (root / file).is_file():
             os.environ[key] = str(root / file)
     # Syslog and SNMPv3 traps from this site's devices. There is no port mapping
-    # as in Docker, so listen on the standard ports; the MSI allows them in
-    # Windows Firewall. The receiver keeps its TLS certificate in the one folder
+    # as in Docker, so listen on the ports devices send to (UDP 514 and 162 unless
+    # changed in the settings); the same setting opens them in Windows Firewall.
+    # A port another program holds is reported and tried again. The receiver keeps its TLS certificate in the one folder
     # the service may write. Set CONNECTOR_INTAKE to "" for the service to stop it.
     os.environ.setdefault("CONNECTOR_INTAKE", "udp,tls,snmp")
-    os.environ.setdefault("CONNECTOR_INTAKE_PORTS", INTAKE_PORTS)
+    syslog, traps = site_firewall.ports()
+    os.environ.setdefault(
+        "CONNECTOR_INTAKE_PORTS", f"udp={syslog},tls=6514,snmp={traps}"
+    )
     os.environ["CONNECTOR_STATE"] = str(root / UPDATES / "intake")
     state(root, "connecting")
     runtime = connector_runtime.Runtime(
@@ -328,6 +332,19 @@ def agent_work(root, stop, every=None):
                 stop.wait(every or role.EVERY)
 
 
+class EventLog(logging.Handler):
+    """Puts a listener that could not open (a port another program holds) in the
+    Windows Application log. After a silent install there is no window to say it."""
+
+    def emit(self, record):
+        if getattr(record, "event", None) != "syslog.listener.failed":
+            return
+        try:
+            servicemanager.LogWarningMsg(record.getMessage()[:1000])
+        except Exception:  # noqa: BLE001 - logging must not stop the listener
+            self.handleError(record)
+
+
 class SiteService(win32serviceutil.ServiceFramework):
     _svc_name_ = SERVICE
     _svc_display_name_ = DISPLAY
@@ -360,6 +377,7 @@ class SiteService(win32serviceutil.ServiceFramework):
         agent = (SETTINGS / AGENT).is_file()
         if not agent and not (SETTINGS / PROFILE).is_file():
             return
+        logging.getLogger("stratum.event").addHandler(EventLog())
         # An unexpected failure must not leave the site dark until someone logs
         # in: say so, wait, and start again. Stopping the service ends the wait.
         delay = 15

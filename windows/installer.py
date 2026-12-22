@@ -9,15 +9,20 @@ from pathlib import Path
 
 from site_firewall import (
     DEFAULT,
-    FIREWALL,
     KEY,
+    OLD_RULE,
+    PORT_VALUES,
+    RESERVED,
+    SYSLOG_PORT,
     TITLE,
+    TRAP_PORT,
     VALUE,
     add_rule,
     delete_rule,
+    firewall,
 )
 
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 SERVICE = "StratumSiteConnector"
 EXE = "StratumConnector.exe"
@@ -78,18 +83,41 @@ NETSH_EXE = "[System64Folder]netsh.exe "
 # Not in SecureCustomProperties: the text reaches netsh as LocalSystem, so a
 # standard user who starts a repair must not be able to choose it.
 SOURCES = "STRATUM_SYSLOG_FROM"
-SAVED = "STRATUM_SAVED_FROM"
+# The UDP ports, for a computer where another program holds 514 or 162:
+#   msiexec /i Stratum-Site-Connector-x64.msi STRATUM_SYSLOG_PORT=5514 STRATUM_TRAP_PORT=5162
+PORT, TRAPS = "STRATUM_SYSLOG_PORT", "STRATUM_TRAP_PORT"
+# Kept settings: (key, property, what was saved, registry value, default).
+KEPT = (
+    ("Sources", SOURCES, "STRATUM_SAVED_FROM", VALUE, DEFAULT),
+    ("Port", PORT, "STRATUM_SAVED_PORT", PORT_VALUES[0], str(SYSLOG_PORT)),
+    ("Traps", TRAPS, "STRATUM_SAVED_TRAPS", PORT_VALUES[1], str(TRAP_PORT)),
+)
+GOOD_PORTS = " AND ".join(
+    [f"{p} >= 1 AND {p} <= 65535" for p in (PORT, TRAPS)]
+    + [f"{p} <> {used}" for p in (PORT, TRAPS) for used in RESERVED]
+    + [f"{PORT} <> {TRAPS}"]
+)
+BAD_PORTS = (
+    f"{PORT} and {TRAPS} must be two different ports from 1 to 65535, and not "
+    + " or ".join(str(port) for port in RESERVED)
+    + ", which the connector already uses."
+)
+
+
+def rules():
+    """The firewall rules with the ports as MSI properties."""
+    return firewall(f"[{PORT}]", f"[{TRAPS}]")
 
 
 def firewall_actions(program):
-    rows = []
-    for name, protocol, ports in FIREWALL:
+    rows = [("FwDelOld", NETSH, "System64Folder", NETSH_EXE + delete_rule(OLD_RULE))]
+    for name, protocol, ports, rule in rules():
         rows.append(
             (
                 "FwDel" + name,
                 NETSH,
                 "System64Folder",
-                NETSH_EXE + delete_rule(protocol, ports),
+                NETSH_EXE + delete_rule(rule),
             )
         )
         rows.append(
@@ -97,7 +125,7 @@ def firewall_actions(program):
                 "FwAdd" + name,
                 NETSH,
                 "System64Folder",
-                NETSH_EXE + add_rule(protocol, ports, program, f"[{SOURCES}]"),
+                NETSH_EXE + add_rule(rule, protocol, ports, program, f"[{SOURCES}]"),
             )
         )
     return rows
@@ -333,22 +361,23 @@ def package(payload, destination, agent=False):
     # connector still drops senders outside the management ranges. Rules are
     # deleted and re-added on install, repair and upgrade, and deleted on removal.
     # The agent installer only deletes them (left by a connector it replaces).
-    for name, _, _ in FIREWALL:
+    execute.append(("FwDelOld", "1", 6100))
+    for name, *_ in rules():
         execute.append(("FwDel" + name, "1", 6100))
         if not agent:
             execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
     if not agent:
         # Given on the command line, else kept from before, else the default.
-        execute.append(("KeepSources", f"{SAVED} AND NOT {SOURCES}", 410))
-        execute.append(("DefaultSources", f"NOT {SOURCES}", 411))
-        m.add_data(db, "AppSearch", [(SAVED, "SavedSources")])
-        # Type 2 is a plain value, 16 the 64-bit registry.
-        m.add_data(db, "RegLocator", [("SavedSources", 2, KEY, VALUE, 2 + 16)])
-        m.add_data(
-            db,
-            "Registry",
-            [("SyslogFrom", 2, KEY, VALUE, f"[{SOURCES}]", "ServiceHost")],
-        )
+        for name, prop, saved, value, _ in KEPT:
+            execute.append(("Keep" + name, f"{saved} AND NOT {prop}", 410))
+            execute.append(("Default" + name, f"NOT {prop}", 411))
+            m.add_data(db, "AppSearch", [(saved, "Saved" + name)])
+            # Type 2 is a plain value, 16 the 64-bit registry.
+            m.add_data(db, "RegLocator", [("Saved" + name, 2, KEY, value, 2 + 16)])
+            m.add_data(
+                db, "Registry", [(value, 2, KEY, value, f"[{prop}]", "ServiceHost")]
+            )
+        execute.append(("BadPorts", f"NOT REMOVE AND NOT ({GOOD_PORTS})", 412))
     execute.append(("CloseTray", "1", 1390))
     execute.append(("ForgetSite", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2100))
     # After an upgrade or repair with someone at the screen, show the icon again
@@ -521,10 +550,10 @@ def package(payload, destination, agent=False):
         + (
             []
             if agent
-            else [
-                ("KeepSources", 51, SOURCES, f"[{SAVED}]"),
-                ("DefaultSources", 51, SOURCES, DEFAULT),
-            ]
+            else [("Keep" + n, 51, p, f"[{s}]") for n, p, s, _, _ in KEPT]
+            + [("Default" + n, 51, p, d) for n, p, _, _, d in KEPT]
+            # Stops the installation with this message before anything changes.
+            + [("BadPorts", 19, None, BAD_PORTS)]
         )
         + service_actions(),
     )

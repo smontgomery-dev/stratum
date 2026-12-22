@@ -30,12 +30,16 @@ import asyncio
 import base64
 import collections
 import datetime
+import errno
 import hashlib
 import ipaddress
 import json
 import logging
 import os
+import re
+import socket
 import ssl
+import sys
 import time
 from functools import partial
 from pathlib import Path
@@ -64,6 +68,15 @@ PORTS = {"udp": 5514, "tcp": 5515, "tls": 6514, "snmp": 5162, "dhcp": 6767}
 # hostname, vendor class and option 55 fingerprint from each packet.
 DHCP_TAG = "<134>1 - - stratum-dhcp-packet - - - "
 DHCP_MAX = 1500
+# A listener whose port was taken is tried again this often (seconds).
+RETRY = 60
+NAMES = {
+    "udp": "syslog",
+    "tcp": "syslog",
+    "tls": "syslog",
+    "snmp": "SNMP traps",
+    "dhcp": "DHCP requests",
+}
 
 
 def note(name, message=None, level=logging.INFO, **fields):
@@ -94,6 +107,132 @@ def configured_ports() -> dict[str, int]:
     return ports
 
 
+def published() -> dict[str, int | None] | None:
+    """Host ports of a Docker connector, or None where there is no port mapping.
+
+    compose.connector.yaml passes its port settings as CONNECTOR_PUBLISHED, such
+    as "udp=0.0.0.0:514,tls=127.0.0.1:,snmp=0.0.0.0:162". A loopback address or
+    no port means devices cannot reach that listener."""
+    value = os.getenv("CONNECTOR_PUBLISHED", "")
+    if not value:
+        return None
+    ports: dict[str, int | None] = {}
+    for item in value.split(","):
+        kind, _, where = item.strip().partition("=")
+        address, _, number = where.rpartition(":")
+        if kind in PORTS:
+            reachable = number.isdigit() and not address.startswith("127.")
+            ports[kind] = int(number) if reachable else None
+    return ports
+
+
+def host_conflicts() -> dict[str, dict]:
+    """Ports the installer found taken on the Docker host: CONNECTOR_BUSY, such as
+    "udp:514:rsyslogd". The container cannot see them itself."""
+    found = {}
+    for item in os.getenv("CONNECTOR_BUSY", "").split(","):
+        match = re.fullmatch(r"(\w+):(\d{1,5}):([\w. -]{0,64})", item.strip())
+        if match and match[1] in PORTS:
+            found[match[1]] = {"port": int(match[2]), "owner": match[3]}
+    return found
+
+
+def port_owner(port: int, protocol: str = "udp") -> str | None:
+    """The program that holds an IPv4 port on this Windows computer.
+
+    None when it is free, "" when the program cannot be named. Only reads the
+    system's tables, which the service account may do."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    helper = ctypes.WinDLL("iphlpapi")
+    udp = protocol == "udp"
+    query = helper.GetExtendedUdpTable if udp else helper.GetExtendedTcpTable
+    # UDP_TABLE_OWNER_PID: address, port, pid. TCP_TABLE_OWNER_PID_LISTENER:
+    # state, address, port, remote address, remote port, pid.
+    table, width, port_at, pid_at = (1, 3, 1, 2) if udp else (3, 6, 2, 5)
+    size = wintypes.DWORD(0)
+    data = None
+    for _ in range(5):
+        code = query(data, ctypes.byref(size), False, socket.AF_INET, table, 0)
+        if code == 0 and data is not None:
+            break
+        if code not in (0, 122):  # ERROR_INSUFFICIENT_BUFFER
+            return None
+        size.value += 1024
+        data = ctypes.create_string_buffer(size.value)
+    else:
+        return None
+    if data is None:
+        return None
+    words = memoryview(data.raw[: 4 + 4 * width * _word(data.raw, 0)]).cast("I")
+    for row in range(words[0]):
+        first = 1 + row * width
+        if socket.ntohs(words[first + port_at] & 0xFFFF) == port:
+            return process_name(words[first + pid_at])
+    return None
+
+
+def _word(data: bytes, at: int) -> int:
+    return int.from_bytes(data[at * 4 : at * 4 + 4], sys.byteorder)
+
+
+def process_name(pid: int) -> str:
+    """From the process list, which needs no rights on the process itself."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [
+            ("size", wintypes.DWORD),
+            ("usage", wintypes.DWORD),
+            ("pid", wintypes.DWORD),
+            ("heap", ctypes.c_size_t),
+            ("module", wintypes.DWORD),
+            ("threads", wintypes.DWORD),
+            ("parent", wintypes.DWORD),
+            ("priority", wintypes.LONG),
+            ("flags", wintypes.DWORD),
+            ("name", wintypes.WCHAR * 260),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    for step in (kernel.Process32FirstW, kernel.Process32NextW):
+        step.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot in (None, wintypes.HANDLE(-1).value):
+        return ""
+    try:
+        entry = Entry(size=ctypes.sizeof(Entry))
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            if entry.pid == pid:
+                return entry.name[:64]
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel.CloseHandle(snapshot)
+    return ""
+
+
+def datagram_socket(host: str, port: int) -> socket.socket:
+    """A bound UDP socket. On Windows it is exclusive, so another program can
+    neither share the port unnoticed nor take single addresses of it."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        if sys.platform == "win32":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        sock.setblocking(False)
+        sock.bind((host, port))
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
 def inside(address: str) -> bool:
     try:
         ip = ipaddress.ip_address(address)
@@ -104,6 +243,11 @@ def inside(address: str) -> bool:
     from drivers import permitted
 
     return permitted(str(ip))
+
+
+def taken_text(kind: str, port: int, owner: str) -> str:
+    protocol = "TCP" if kind in ("tcp", "tls") else "UDP"
+    return f"{protocol} {port} is in use by {owner or 'another program'}"
 
 
 class Bucket:
@@ -129,7 +273,10 @@ class Intake:
         self.counts: collections.Counter[str] = collections.Counter()
         self.refused: collections.Counter[str] = collections.Counter()
         self.listening: dict[str, int] = {}
-        self.failed: dict[str, str] = {}
+        self.failed: dict[str, str] = {}  # settings the hub sent
+        # Listeners that are not up: {kind: {"port", "text", "owner"}}.
+        self.down: dict[str, dict] = {}
+        self.retrying: asyncio.Task | None = None
         self.state = state or Path(os.getenv("CONNECTOR_STATE", "state"))
         self.certificate: str | None = None
         self.mutual = False
@@ -262,9 +409,39 @@ class Intake:
         self.snmp_digest = digest
 
     def status(self) -> dict:
+        listening = dict(self.listening)
+        failed = dict(self.failed)
+        # The ports devices send to, and who holds one that is taken.
+        ports: dict[str, int | None] = {
+            **listening,
+            **{kind: item["port"] for kind, item in self.down.items()},
+        }
+        conflicts = {
+            kind: {"port": item["port"], "owner": item["owner"]}
+            for kind, item in self.down.items()
+            if item["owner"] is not None
+        }
+        host = published()
+        if host is not None:
+            taken = host_conflicts()
+            for kind in list(ports):
+                if kind not in host:
+                    continue
+                ports[kind] = host[kind]
+                if host[kind] is None:
+                    # Up inside the container, but no device can reach it.
+                    listening.pop(kind, None)
+                    failed[kind] = "Not published on the host"
+                    if kind in taken:
+                        conflicts[kind] = taken[kind]
+                        ports[kind] = taken[kind]["port"]
+                        failed[kind] = taken_text(kind, **taken[kind])
+        failed.update({kind: item["text"] for kind, item in self.down.items()})
         return {
-            "listening": self.listening,
-            "failed": self.failed,
+            "listening": listening,
+            "ports": ports,
+            "conflicts": conflicts,
+            "failed": failed,
             "received": dict(self.counts),
             "refused": dict(self.refused.most_common(12)),
             "buffered": len(self.buffer),
@@ -305,44 +482,79 @@ class Intake:
     ):
         kinds = enabled() if kinds is None else kinds
         ports = {**PORTS, **configured_ports(), **(ports or {})}
-        loop = asyncio.get_running_loop()
         gate = asyncio.Semaphore(MAX_CONNECTIONS)
         for kind in sorted(kinds):
-            try:
-                if kind in ("udp", "snmp", "dhcp"):
-                    transport, _ = await loop.create_datagram_endpoint(
-                        partial(Datagram, self, kind), local_addr=(host, ports[kind])
-                    )
-                    self.servers.append(transport)
-                    port = transport.get_extra_info("sockname")[1]
-                else:
-                    context = self.tls_context() if kind == "tls" else None
-                    server = await asyncio.start_server(
-                        partial(self.stream, kind=kind, gate=gate),
-                        host,
-                        ports[kind],
-                        ssl=context,
-                        ssl_handshake_timeout=10 if context else None,
-                    )
-                    self.servers.append(server)
-                    port = server.sockets[0].getsockname()[1]
-                self.listening[kind] = port
-                note("syslog.listener.started", transport=kind, port=port)
-                if kind in ("udp", "tcp"):
-                    note(
-                        "system.insecure_transport",
-                        "Plain syslog accepted. Prefer TLS (6514) where devices support it.",
-                        transport=kind,
-                    )
-            except (OSError, ssl.SSLError, ValueError) as exc:
-                self.failed[kind] = type(exc).__name__
+            await self.listen(kind, host, ports[kind], gate)
+        if self.down:
+            self.retrying = asyncio.create_task(self.recover(host, gate))
+        return self
+
+    async def recover(self, host, gate):
+        """Try the listeners that are down again, so one comes back when the
+        other program lets go of its port."""
+        while self.down:
+            await asyncio.sleep(RETRY)
+            for kind in sorted(self.down):
+                await self.listen(kind, host, self.down[kind]["port"], gate)
+
+    async def listen(self, kind, host, number, gate):
+        """Open one listener. A failure is recorded and leaves the others alone."""
+        datagram = kind in ("udp", "snmp", "dhcp")
+        try:
+            if datagram:
+                sock = datagram_socket(host, number)
+                loop = asyncio.get_running_loop()
+                transport, _ = await loop.create_datagram_endpoint(
+                    partial(Datagram, self, kind), sock=sock
+                )
+                self.servers.append(transport)
+                port = transport.get_extra_info("sockname")[1]
+            else:
+                context = self.tls_context() if kind == "tls" else None
+                server = await asyncio.start_server(
+                    partial(self.stream, kind=kind, gate=gate),
+                    host,
+                    number,
+                    ssl=context,
+                    ssl_handshake_timeout=10 if context else None,
+                )
+                self.servers.append(server)
+                port = server.sockets[0].getsockname()[1]
+        except (OSError, ssl.SSLError, ValueError) as exc:
+            text, owner = type(exc).__name__, None
+            # Windows answers 10013 when the other program's socket is exclusive.
+            code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+            if code in (errno.EADDRINUSE, 10048, 10013):
+                try:
+                    owner = port_owner(number, "udp" if datagram else "tcp")
+                except (OSError, ValueError, AttributeError):
+                    owner = None
+                if owner is None and code != 10013:
+                    owner = ""
+                if owner is not None:
+                    text = taken_text(kind, number, owner)
+            before = self.down.get(kind)
+            self.down[kind] = {"port": number, "text": text, "owner": owner}
+            if before is None or before["text"] != text:
                 note(
                     "syslog.listener.failed",
+                    f"The connector cannot receive {NAMES[kind]}: {text}."
+                    f" Trying again every {RETRY} seconds.",
+                    level=logging.ERROR,
                     transport=kind,
-                    port=ports[kind],
+                    port=number,
                     error=type(exc).__name__,
                 )
-        return self
+            return
+        self.down.pop(kind, None)
+        self.listening[kind] = port
+        note("syslog.listener.started", transport=kind, port=port)
+        if kind in ("udp", "tcp"):
+            note(
+                "system.insecure_transport",
+                "Plain syslog accepted. Prefer TLS (6514) where devices support it.",
+                transport=kind,
+            )
 
     async def stream(self, reader, writer, kind, gate):
         peer = writer.get_extra_info("peername") or ("", 0)
@@ -388,6 +600,8 @@ class Intake:
             self.syslog(data, source, kind)
 
     def close(self):
+        if self.retrying is not None:
+            self.retrying.cancel()
         for server in self.servers:
             server.close()
         self.servers.clear()

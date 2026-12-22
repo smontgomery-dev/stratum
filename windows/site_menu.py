@@ -5,7 +5,7 @@ import ssl
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 import pywintypes
 import site_firewall
@@ -26,6 +26,7 @@ from site_service import (
 )
 
 import connector
+import site_receiver
 
 BG = "#101318"
 PANEL = "#1b2028"
@@ -37,8 +38,20 @@ GREEN = "#48dba7"
 RED = "#ff937e"
 FIREWALL_REFUSED = (
     "Settings saved, but Windows Firewall was not changed. "
-    "Allow inbound UDP 514 for StratumConnector.exe yourself."
+    "Allow the syslog port for StratumConnector.exe yourself."
 )
+
+
+def settle_ports(root, syslog, traps):
+    """Ask the person at the screen about ports other programs hold."""
+    title = "Port in use"
+    return site_firewall.settle(
+        syslog,
+        traps,
+        site_receiver.port_owner,
+        lambda text: messagebox.askyesno(title, text, parent=root),
+        lambda text: messagebox.showwarning(title, text, parent=root),
+    )
 
 
 def running():
@@ -161,6 +174,7 @@ def show():
         profile = config(SETTINGS)
     except (OSError, ValueError):
         profile = {}
+    current = site_firewall.ports()
     head = tk.Frame(body, bg=BG)
     head.pack(fill="x")
     tk.Label(head, image=mark, bg=BG).pack(side="left", padx=(0, 10))
@@ -186,6 +200,31 @@ def show():
     label(card, "Comma-separated IPv4 ranges, for example 192.0.2.0/25", 9, DIM).pack(
         fill="x", pady=(5, 0)
     )
+    row, syslog_port = entry(card, "Syslog and SNMP trap ports (UDP)", current[0])
+    trap_port = tk.Entry(
+        row,
+        **{
+            k: syslog_port.cget(k)
+            for k in (
+                "bg",
+                "fg",
+                "insertbackground",
+                "highlightthickness",
+                "highlightbackground",
+                "highlightcolor",
+                "font",
+                "relief",
+            )
+        },
+    )
+    trap_port.insert(0, current[1])
+    trap_port.pack(side="left", fill="x", ipady=5, expand=True, padx=(8, 0))
+    label(
+        card,
+        "Set the same ports on the devices. Change them only if another program needs 514 or 162.",
+        9,
+        DIM,
+    ).pack(fill="x", pady=(5, 0))
     row, folder = entry(card, "Certificate folder", str(SETTINGS) if profile else "")
 
     def browse():
@@ -273,11 +312,22 @@ def show():
             if not folder.get().strip():
                 result.configure(text="Choose the site certificate folder.", fg=RED)
                 return
+        if action == "save":
+            try:
+                ports = site_firewall.check_ports(syslog_port.get(), trap_port.get())
+                ports = settle_ports(root, *ports)
+            except ValueError as problem:
+                result.configure(text=str(problem), fg=RED)
+                return
+            for box, port in zip((syslog_port, trap_port), ports, strict=True):
+                box.delete(0, "end")
+                box.insert(0, port)
 
         def perform():
             if action == "test":
                 asyncio.run(connector.probe(values[0], values[2]))
             elif action == "save":
+                site_firewall.set_ports(*ports)
                 return apply(*values)
             else:
                 (start if action == "start" else stop)()
@@ -300,7 +350,8 @@ def show():
             error = future.exception()
             if not error:
                 messages = {
-                    "save": "Settings saved. Waiting for the hub to confirm pairing.",
+                    "save": "Settings saved. Devices send syslog to UDP "
+                    f"{syslog_port.get()} and SNMP traps to UDP {trap_port.get()}.",
                     "test": "Hub verified over mutual TLS. The pairing code was not used.",
                     "start": "Service started.",
                     "stop": "Service stopped.",

@@ -25,6 +25,10 @@ services:
       STRATUM_ROUTING: ${STRATUM_ROUTING:-1}
       # Syslog and SNMPv3 traps from this site's devices (site_receiver.py).
       CONNECTOR_INTAKE: ${CONNECTOR_INTAKE:-udp,tls,snmp}
+      # What the ports below publish, so Stratum shows the port devices send to
+      # and says when one is not open on the host.
+      CONNECTOR_PUBLISHED: "udp=${INTAKE_UDP_PUBLISH:-127.0.0.1:},tls=${INTAKE_TLS_PUBLISH:-127.0.0.1:},snmp=${INTAKE_SNMP_PUBLISH:-127.0.0.1:}"
+      CONNECTOR_BUSY: ${INTAKE_BUSY:-}
       CONNECTOR_SYSLOG_NAME: ${CONNECTOR_SYSLOG_NAME:-}
       CONNECTOR_SYSLOG_ADDRESSES: ${CONNECTOR_SYSLOG_ADDRESSES:-}
       CONNECTOR_SYSLOG_TLS: /syslog-tls

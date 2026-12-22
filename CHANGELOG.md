@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.30 · 2026-12-22 · `adffe8ac67a8`
+
+### Features and improvements
+
+- The site connector's syslog and SNMP trap ports can be changed when another program holds UDP 514 or 162. Windows setup names that program and offers a free port.
+- Syslog and traps shows the port devices must send to and which program holds a taken port.
+
+### Bug fixes
+
+- A listener whose port was taken comes back by itself when the port is free. On Linux, a port that was busy during installation is no longer shown as listening, and the next run opens it.
+
 ## 2026.12.22.29 · 2026-12-22 · `fc00afe7336d`
 
 ### Features and improvements

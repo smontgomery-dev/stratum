@@ -131,9 +131,9 @@ apply() {
         fi
     done < "$wanted"
     if [ -z "$port" ]; then
-        say "Syslog on UDP 514 is not published on this host, so it cannot arrive."
-        say "Free the port if another program holds it (sudo ss -lunp 'sport = :514'),"
-        say "set INTAKE_UDP_PUBLISH=0.0.0.0:514 in $DIR/.env and run: sudo sh $DIR/install.sh"
+        say "Syslog over UDP is not published on this host, so it cannot arrive."
+        say "Free the port if another program holds it (sudo ss -lunp 'sport = :514') and run:"
+        say "sudo sh $DIR/install.sh   or use another port: sudo STRATUM_SYSLOG_PORT=5514 sh $DIR/install.sh"
     elif [ -z "$from" ]; then
         say "No firewall rule for syslog (SYSLOG_FROM is none)"
     elif [ -z "$tools" ]; then

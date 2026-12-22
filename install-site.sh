@@ -13,6 +13,8 @@
 # host, starts the connector and waits for it to connect. It dials out to the hub on TCP 443. If ufw or firewalld is
 # active, it allows syslog (UDP 514) from this site's management networks only
 # (site-firewall.sh). STRATUM_SYSLOG_FROM=10.1.0.0/16,... chooses other networks.
+# STRATUM_SYSLOG_PORT=5514 and STRATUM_TRAP_PORT=5162 choose other UDP ports, for
+# a host where another program holds 514 or 162. Devices must send to them.
 #
 # Behind a Cloudflare Access policy, pass a service token:
 #   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh stratum-site.sh HUB TOKEN
@@ -194,20 +196,76 @@ fi
 
 # Syslog (UDP 514, TLS 6514) and SNMPv3 traps (UDP 162) from this site's devices.
 # The connector forwards them to Stratum inside its encrypted hub link, so the
-# main install opens no ports for them. A port already in use stays unpublished.
-if ! grep -q '^INTAKE_UDP_PUBLISH=' .env; then
+# main install opens no ports for them. A port another program holds stays
+# unpublished, because Docker would not start the connector at all with it. Every
+# run checks again. The other program is never stopped or changed.
+setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
+store() {
     old=$(umask); umask 077
-    for item in "INTAKE_UDP_PUBLISH 514 u" "INTAKE_TLS_PUBLISH 6514 t" "INTAKE_SNMP_PUBLISH 162 u"; do
-        # shellcheck disable=SC2086 # three words by design
-        set -- $item
-        if command -v ss >/dev/null 2>&1 && [ -n "$(ss -Hl"$3"n "sport = :$2" 2>/dev/null)" ]; then
-            say "Port $2 is in use on this host. Free it, then set $1=0.0.0.0:$2 in $DIR/.env"
-            say "$1=127.0.0.1:" >> .env
-        else
-            say "$1=0.0.0.0:$2" >> .env
-        fi
-    done
+    grep -v "^$1=" .env > .env.next || true
+    say "$1=$2" >> .env.next
+    mv .env.next .env
     umask "$old"
+}
+# The program that holds PORT ($2: u or t), "unknown", or nothing when it is free.
+holder() {
+    command -v ss >/dev/null 2>&1 || return 0
+    line=$(ss -Hl"$2"np "sport = :$1" 2>/dev/null | head -n 1)
+    [ -n "$line" ] || return 0
+    line=$(printf '%s' "$line" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | tr -cd 'A-Za-z0-9._-' | cut -c1-64)
+    printf '%s' "${line:-unknown}"
+}
+good_port() {
+    case $1 in ''|*[!0-9]*|??????*) return 1 ;; 6514|6516) return 1 ;; esac
+    [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+for asked in "${STRATUM_SYSLOG_PORT:-514}" "${STRATUM_TRAP_PORT:-162}"; do
+    good_port "$asked" || fail "Port $asked cannot be used. Choose 1 to 65535, but not 6514 or 6516, which the connector uses"
+done
+busy=
+for item in "INTAKE_UDP udp 514 u 5514" "INTAKE_TLS tls 6514 t -" "INTAKE_SNMP snmp 162 u 5162"; do
+    # shellcheck disable=SC2086 # five words by design
+    set -- $item
+    case $2 in
+        udp) asked=${STRATUM_SYSLOG_PORT:-}; what="UDP"; choose=STRATUM_SYSLOG_PORT ;;
+        snmp) asked=${STRATUM_TRAP_PORT:-}; what="UDP"; choose=STRATUM_TRAP_PORT ;;
+        *) asked=; what="TCP"; choose= ;;
+    esac
+    current=$(setting "$1_PUBLISH")
+    case $current in
+        ''|127.0.0.1:) port=$(setting "$1_PORT"); port=${port:-$3} ;;
+        0.0.0.0:*) port=${current##*:} ;;
+        *) [ -n "$asked" ] || continue ;; # an address chosen by hand
+    esac
+    port=${asked:-$port}
+    by=$(holder "$port" "$4")
+    if [ "$current" = "0.0.0.0:$port" ]; then
+        # Already published: the running connector itself holds it.
+        case $by in docker-proxy|unknown) by= ;; esac
+    fi
+    if [ -n "$by" ]; then
+        say "$what $port is in use by $by on this host."
+        if [ "$5" != - ] && [ "$port" != "$5" ] && [ -t 0 ] && [ -z "$(holder "$5" "$4")" ]; then
+            printf 'Use %s %s instead? You must then set that port on your devices. [y/N] ' "$what" "$5"
+            read -r answer || answer=
+            case $answer in y|Y|yes) port=$5; by= ;; esac
+        fi
+    fi
+    if [ -n "$by" ]; then
+        busy="$busy,$2:$port:$by"
+        store "$1_PORT" "$port"
+        store "$1_PUBLISH" 127.0.0.1:
+        say "The connector starts without it. Free the port and run: sudo sh $DIR/install.sh"
+        [ -z "$choose" ] || say "Or use another port, and set it on your devices: sudo $choose=$5 sh $DIR/install.sh"
+    elif [ "$current" != "0.0.0.0:$port" ]; then
+        store "$1_PUBLISH" "0.0.0.0:$port"
+    fi
+done
+store INTAKE_BUSY "${busy#,}"
+syslog_at=$(setting INTAKE_UDP_PUBLISH); syslog_at=${syslog_at##*:}
+traps_at=$(setting INTAKE_SNMP_PUBLISH); traps_at=${traps_at##*:}
+if [ -n "$syslog_at" ] && [ "$syslog_at" = "$traps_at" ]; then
+    fail "Syslog and SNMP traps need different ports. Set STRATUM_SYSLOG_PORT and STRATUM_TRAP_PORT"
 fi
 
 # DHCP/DNS agents on this site's Windows servers push to TCP 6516 (TLS).
@@ -256,7 +314,9 @@ if compose ps --status running --services 2>/dev/null | grep -qx connector; then
     fi
     say ""
     say "The site connector is running and dials $HUB on TCP 443."
-    say "Point device syslog (UDP 514 or TLS 6514) and SNMPv3 traps (UDP 162) at this host."
+    say "Point device syslog at this host on ${syslog_at:+UDP $syslog_at or }TLS 6514."
+    [ -z "$traps_at" ] || say "Point SNMPv3 traps at this host on UDP $traps_at."
+    [ -z "$busy" ] || say "Not open because the port is taken: ${busy#,}"
     say "In Stratum, Sites > Connectors shows it as Connected within a minute."
     say "Folder: $DIR    Logs: cd $DIR && docker compose -f compose.connector.yaml logs connector"
     say "To remove it later, uninstall it in Stratum, then: cd $DIR && sudo sh site-firewall.sh remove && docker compose -f compose.connector.yaml down -v"

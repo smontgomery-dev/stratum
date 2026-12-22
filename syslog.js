@@ -3,6 +3,27 @@
 // Syslog and SNMP trap analysis, and Stratum's own System log. Devices send to
 // the connector at their site; the connector forwards inside its encrypted hub
 // link. Nothing here contacts a device.
+
+// What a connector says about its listeners. `ports` holds the ports devices send
+// to and `conflicts` who holds a taken one; connectors before 0.9.0 send neither.
+function receiverPorts(s) {
+  const names = {udp:'Syslog UDP',tls:'Syslog TLS',tcp:'Syslog TCP',snmp:'SNMPv3 traps UDP'};
+  const standard = {udp:514,tls:6514,snmp:162};
+  const port = k => s.ports ? s.ports[k] : standard[k];
+  const title = k => [names[k] || k, port(k)].filter(Boolean).join(' ');
+  const listening = Object.keys(s.listening || {});
+  const notes = [];
+  if (s.ports) for (const k of ['udp','snmp']) if (listening.includes(k) && port(k) !== standard[k])
+    notes.push(`Set ${k === 'udp' ? 'syslog' : 'SNMP traps'} to UDP port ${port(k)} on the devices.`);
+  for (const [k,c] of Object.entries(s.conflicts || {}))
+    notes.push(`${names[k] || k} ${c.port} is held by ${c.owner || 'another program'} on the connector's computer. ${k in {udp:1,snmp:1} ? 'Free it, or choose another port in Connector settings (Windows) or with install.sh (Linux) and set it on the devices.' : 'Free it.'}`);
+  return {
+    ports: listening.map(title),
+    failed: Object.entries(s.failed || {}).map(([k,v]) => `${s.ports ? title(k) : k}: ${v}`),
+    notes,
+  };
+}
+
 const syslogView = (() => {
   const esc = escapeText;
   const kindNames = {
@@ -65,8 +86,7 @@ const syslogView = (() => {
     if (!admin) return '';
     const receivers = status.receivers.map(r => {
       const s = r.status || {};
-      const ports = Object.entries(s.listening || {}).map(([k]) => ({udp:'Syslog UDP 514',tls:'Syslog TLS 6514',tcp:'Syslog TCP',snmp:'SNMPv3 traps UDP 162'}[k] || k));
-      const failed = Object.entries(s.failed || {}).map(([k,v]) => `${k}: ${v}`);
+      const {ports, failed, notes} = receiverPorts(s);
       const refused = Object.entries(s.refused || {}).map(([k,v]) => `${k} ${v}`);
       const fresh = now() - r.updated < 300;
       const cert = s.certificate ? `<button data-cert="${esc(r.name)}">Download TLS certificate</button>` : '';
@@ -76,6 +96,7 @@ const syslogView = (() => {
         ${failed.length ? `<p class="error">Could not start: ${esc(failed.join('; '))}</p>` : ''}
         <p><small>Buffered ${s.buffered || 0} · received ${esc(Object.entries(s.received || {}).map(([k,v])=>k+' '+v).join(', ') || 'nothing yet')}
         ${s.snmp ? ' · SNMPv3 user loaded' : ''}${s.mutual_tls ? ' · device certificates required' : ''}</small></p>
+        ${notes.map(n => `<p><b>${esc(n)}</b></p>`).join('')}
         ${refused.length ? `<p><small>Refused: ${esc(refused.join(', '))}</small></p>` : ''}${cert}</article>`;
     }).join('') || '<p>No connector has reported yet. Syslog and traps are received by the site connector, so each site that sends logs needs one.</p>';
     const unknown = status.unknown.length ? `<h2>Unknown senders</h2><p>These addresses sent syslog but are not enrolled devices at the connector's site. Their messages were not kept. Enroll the device, or set the device's logging source interface to its management address.</p>
@@ -87,7 +108,7 @@ const syslogView = (() => {
       return `<article class="op-row"><b>${esc(s.name)}</b><span>${set ? `User ${esc(set.username)} · ${esc(set.auth.toUpperCase())} / AES-128 · set ${date(set.updated)}` : 'No SNMPv3 trap user'}</span>
         <button data-snmp="${esc(s.name)}">${set ? 'Change' : 'Set up'}</button></article>`;
     }).join('');
-    return `<h2>Receivers</h2><p>Point devices at their site connector's address: syslog over TLS on TCP 6514 where supported, otherwise UDP 514, and SNMPv3 traps on UDP 162.
+    return `<h2>Receivers</h2><p>Point devices at their site connector's address: syslog over TLS on TCP 6514 where supported, otherwise UDP 514, and SNMPv3 traps on UDP 162, unless the connector below names other ports.
       The connector forwards everything inside its encrypted link, so the main Stratum server opens no syslog or SNMP ports. Messages are kept ${status.retention_days} days.</p>${receivers}
       ${unknown}<h2>SNMPv3 traps</h2><p>Only SNMPv3 with authentication and encryption (authPriv) is accepted. Enter the same user and secrets you set on the switches; the switch setup wizard can create them for you.</p>${snmp}
       <details><summary>Example device configuration</summary>${examples()}</details>`;
