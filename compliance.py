@@ -372,12 +372,15 @@ def captured(c, uid, before, config):
     failing = [k for k, v in results.items() if v[0] == "fail" and k not in accepted]
     if broke:
         alerts.drift(
-            c, uid, "drifted from its baseline. " + compliance_checks.shorten(broke)
+            c,
+            uid,
+            "drifted from its baseline. " + compliance_checks.shorten(broke),
+            failing=True,
         )
     elif not failing and any(
         s == "fail" and k not in accepted for k, s in then.items()
     ):
-        alerts.drift(c, uid, "meets its baseline again")
+        alerts.drift(c, uid, "meets its baseline again", failing=False)
 
 
 def _accepted(c, uid):

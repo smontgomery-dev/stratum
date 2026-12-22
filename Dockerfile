@@ -4,8 +4,8 @@ COPY redundancy.py ha_setup.py ./
 COPY requirements.txt requirements-connector.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state /run/stratum-db && chown stratum /state /run/stratum-db
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
-COPY compliance.py compliance_checks.py compliance.js firmware.py alerts.py read_api.py backups.py config_reader.py config_save.py port_config.py approvals.py approvals.js unifi_members.py unifi_actions.py meraki.py fortinet.py platforms.py acl.py ./
-COPY workflows.js config_backups.js config_restore.py workflows.css workflows.py commands.js ./
+COPY compliance.py compliance_checks.py compliance.js firmware.py alerts.py alert_channels.py maintenance.py read_api.py backups.py config_reader.py config_save.py port_config.py approvals.py approvals.js unifi_members.py unifi_actions.py meraki.py fortinet.py platforms.py acl.py ./
+COPY workflows.js alerts.js config_backups.js config_restore.py workflows.css workflows.py commands.js ./
 COPY client_identity.py dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic.js firewall.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
 COPY api.py serve.py db.py dbfailover.py fleet_init.py ha.py security.py sso.py cf_access.py administrators.py profile_pictures.py onboarding.py access_setup.js administrators.js onboarding.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js ups.js virtual.js virtual.py history.js history.py setup_guide.js account.js setup_guide.py threat_intel.py threat_feeds.py cves.js cves.png device_pages.py cluster.py ./

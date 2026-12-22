@@ -930,6 +930,29 @@ def _write_site(c, user, data, original, nets, fields):
                 n=data.name,
                 s=source,
             )
+            # Channels that belong to the other site stay there.
+            foreign = {
+                "ch:" + i
+                for (i,) in run(
+                    c,
+                    "SELECT id FROM alert_channels WHERE tenant=:t AND site IS NOT NULL",
+                    t=tenant,
+                )
+            }
+            for kind, channels in run(
+                c,
+                "SELECT kind,channels FROM alert_rules WHERE tenant=:t AND site=:n",
+                t=tenant,
+                n=data.name,
+            ).all():
+                run(
+                    c,
+                    "UPDATE alert_rules SET channels=:v WHERE tenant=:t AND site=:n AND kind=:k",
+                    v=json.dumps([x for x in json.loads(channels) if x not in foreign]),
+                    t=tenant,
+                    n=data.name,
+                    k=kind,
+                )
     audit(c, user, "edit site" if original else "create site", data.name, data.name)
     return {"name": data.name}
 

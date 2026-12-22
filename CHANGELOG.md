@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.45 · 2026-12-22 · `129d241e2d68`
+
+### Features and improvements
+
+- Alerts can go to Microsoft Teams, Slack, PagerDuty and your own signed webhook. Add them on the Alerts page for all sites or one site, send a test, and pick them in each rule.
+- PagerDuty incidents open when something goes down and resolve by themselves when it recovers.
+- Maintenance windows mute alerts for sites or single devices, right now, once, weekly or monthly. Anything still down afterwards raises its alert then.
+- Delivery history shows why a delivery failed and which alerts a maintenance window muted.
+
 ## 2026.12.22.44 · 2026-12-22 · `5559c3d140e2`
 
 ### Features and improvements
