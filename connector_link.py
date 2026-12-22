@@ -80,12 +80,28 @@ def tunnel_mode() -> bool:
     return os.getenv("CONNECTOR_TRANSPORT", "tls").strip().lower() == "tunnel"
 
 
+def web_context():
+    """TLS to public servers: the system's trusted CAs plus the public ones that
+    come with this software (certifi, installed with httpx). Windows adds a public
+    root only when one of its own programs needs it, and a locked-down server never
+    does, so its store alone can lack the root of an ordinary public site."""
+    context = ssl.create_default_context()
+    try:
+        import certifi
+
+        context.load_verify_locations(cafile=certifi.where())
+    except (ImportError, OSError):
+        pass  # the system's own CAs still count
+    return context
+
+
 def public_context():
-    """TLS to the public address of a tunnel: the system's trusted CAs, or
+    """TLS to the public address of a tunnel: publicly trusted CAs, or only
     CONNECTOR_PUBLIC_CA for a proxy with a private certificate. The hub itself is
     authenticated inside the channel, not by this certificate."""
+    private = os.getenv("CONNECTOR_PUBLIC_CA")
     return harden(
-        ssl.create_default_context(cafile=os.getenv("CONNECTOR_PUBLIC_CA") or None)
+        ssl.create_default_context(cafile=private) if private else web_context()
     )
 
 

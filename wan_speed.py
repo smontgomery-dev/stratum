@@ -9,8 +9,8 @@ GET /cdn-cgi/trace for the public address. Cloudflare's speed test has them, and
 so does Cloudflare's worker-speedtest-template for a server of your own.
 
 Several connections run at once from plain threads, so a fast line does not hold
-up the connector's exchanges. Only the standard library is used: site connectors
-get this module through signed updates, which cannot add packages.
+up the connector's exchanges. Only the standard library and packages every connector
+already has are used: signed updates cannot add packages.
 """
 
 import http.client
@@ -23,6 +23,8 @@ import threading
 import time
 from contextlib import suppress
 from urllib.parse import urlsplit
+
+from connector_link import web_context
 
 DEFAULT = "https://speed.cloudflare.com"
 STREAMS = 6
@@ -61,9 +63,10 @@ def served(timing):
 class Problem(Exception):
     """A test that could not run. The code is one of ERRORS in speedtests.py."""
 
-    def __init__(self, code):
+    def __init__(self, code, issuer=None):
         super().__init__(code)
         self.code = code
+        self.issuer = issuer
 
 
 class Refused(Exception):
@@ -121,17 +124,40 @@ class Test:
         self.proxy = urlsplit(proxy) if proxy else None
         if self.proxy and self.proxy.scheme != "http":
             raise Problem("proxy")
-        self.context = ssl.create_default_context() if self.secure else None
+        self.context = web_context() if self.secure else None
         self.progress = progress or (lambda phase, mbps: None)
         self.failures = []
 
-    def connect(self):
+    def issuer(self):
+        """Who issued the certificate that was refused: a firewall that inspects TLS
+        shows its own name here. Reads the certificate and sends nothing."""
+        look = ssl.create_default_context()
+        look.check_hostname = False
+        look.verify_mode = ssl.CERT_NONE
+        with suppress(Exception):
+            from cryptography import x509
+
+            conn = self.connect(look)
+            try:
+                shown = x509.load_der_x509_certificate(conn.sock.getpeercert(True))
+            finally:
+                conn.close()
+            names = [
+                str(part.value)
+                for oid in (x509.NameOID.ORGANIZATION_NAME, x509.NameOID.COMMON_NAME)
+                for part in shown.issuer.get_attributes_for_oid(oid)[:1]
+            ]
+            text = " ".join(dict.fromkeys(names))
+            return "".join(ch for ch in text if ch.isprintable())[:120] or None
+        return None
+
+    def connect(self, context=None):
         host, port = self.host, self.port
         if self.proxy:
             host, port = self.proxy.hostname, self.proxy.port or 3128
         if self.secure:
             conn = http.client.HTTPSConnection(
-                host, port, timeout=8, context=self.context
+                host, port, timeout=8, context=context or self.context
             )
         else:
             conn = http.client.HTTPConnection(host, port, timeout=8)
@@ -325,6 +351,10 @@ class Test:
                 conn.close()
         except Refused:
             raise Problem("limited") from None
+        except ssl.SSLCertVerificationError as error:
+            if error.verify_code in (9, 10):  # not valid yet, expired
+                raise Problem("clock") from None
+            raise Problem("untrusted", self.issuer()) from None
         except ssl.SSLError:
             raise Problem("tls") from None
         except (OSError, http.client.HTTPException):
@@ -393,7 +423,8 @@ class Runner:
             )
             self._tell(uid, result=test.run())
         except Problem as problem:
-            self._tell(uid, error=problem.code)
+            fields = {"issuer": problem.issuer} if problem.issuer else {}
+            self._tell(uid, error=problem.code, **fields)
         except Exception:  # noqa: BLE001 - a fixed code, never exception text
             self._tell(uid, error="failed")
         finally:

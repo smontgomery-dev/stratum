@@ -124,6 +124,52 @@ def test_server_time_is_left_out_of_latency():
     assert wan_speed.served('cfL4;desc="?rtt=9481"') == wan_speed.served("") == 0
 
 
+def test_public_roots_and_who_issued_a_refused_certificate(tmp_path, monkeypatch):
+    """A locked-down Windows server lacks roots its own programs never needed."""
+    import ssl
+
+    import connector_lab
+    import connector_link
+
+    connector_lab.generate(tmp_path / "pki", "127.0.0.1", 1)
+    hub, own = tmp_path / "pki" / "hub", tmp_path / "pki" / "hub" / "ca.pem"
+    # The system store holds one unrelated CA. The bundled public roots still count.
+    monkeypatch.setenv("SSL_CERT_FILE", str(own))
+    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path))
+    monkeypatch.delenv("CONNECTOR_PUBLIC_CA", raising=False)
+
+    def names(context):
+        return {
+            dict(p for r in ca["subject"] for p in r).get("commonName")
+            for ca in context.get_ca_certs()
+        }
+
+    needed = {"GTS Root R4", "ISRG Root X1"}
+    assert not needed & names(ssl.create_default_context())
+    assert needed <= names(connector_link.web_context())
+    assert needed <= names(connector_link.public_context())
+    monkeypatch.setenv("CONNECTOR_PUBLIC_CA", str(own))
+    assert not needed & names(connector_link.public_context())
+    # A server whose certificate nobody here trusts, like an inspecting firewall.
+    monkeypatch.delenv("SSL_CERT_FILE")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(hub / "cert.pem", hub / "key.pem", password=lambda: b"")
+    server.socket = context.wrap_socket(
+        server.socket, server_side=True, do_handshake_on_connect=False
+    )
+    server.handle_error = lambda *args: None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(wan_speed.Problem) as refused:
+            wan_speed.Test(f"https://127.0.0.1:{server.server_port}").run()
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert refused.value.code == "untrusted"
+    assert refused.value.issuer
+
+
 def test_failures_have_a_code(internet):
     internet["refuse"] = True
     with pytest.raises(wan_speed.Problem) as refused:
@@ -235,6 +281,12 @@ def test_server_runs_it_without_a_connector(client, monkeypatch):
                 db.run(c, "UPDATE speed_tests SET lease_until=1 WHERE id=:i", i=uid)
         last = {t["id"]: t for t in client.get("/speedtests?site=HQ").json()["tests"]}
         assert last[uid]["state"] == "failed" and last[uid]["error"] == error
+    uid = client.post("/speedtests", json={"site": "HQ"}).json()["id"]
+    with db.engine.begin() as c:
+        speedtests.claim(c)
+        speedtests.accept(c, {"id": uid, "error": "untrusted", "issuer": "Fortinet"})
+    last = {t["id"]: t for t in client.get("/speedtests?site=HQ").json()["tests"]}
+    assert (last[uid]["error"], last[uid]["issuer"]) == ("untrusted", "Fortinet")
     uid = client.post("/speedtests", json={"site": "HQ"}).json()["id"]
     with db.engine.begin() as c:
         db.run(c, "UPDATE speed_tests SET created=created-60 WHERE id=:i", i=uid)

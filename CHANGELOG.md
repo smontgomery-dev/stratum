@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.22 · 2026-12-22 · `a8e9d07a1e46`
+
+### Bug fixes
+
+- The speed test no longer fails with a certificate error on Windows servers that lack a public root certificate. The connector brings the public roots itself.
+- When a certificate is refused, the speed test page now names who issued it, so a firewall that inspects TLS can be told apart from a missing root certificate.
+
 ## 2026.12.22.21 · 2026-12-22 · `ef59377d929f`
 
 ### Features and improvements

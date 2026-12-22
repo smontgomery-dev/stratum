@@ -10,13 +10,18 @@ const speedTest = (() => {
     waiting:'Nothing picked up the test. An older site connector takes it after it has updated itself to this version. See Site settings, Connectors.',
     lost:'The connector stopped reporting before the test finished. Its link to Stratum may have dropped.',
     unreachable:'The speed test server could not be reached. Check that this host may open HTTPS to it.',
-    tls:'The speed test server\'s certificate was not accepted. A firewall that inspects TLS causes this.',
+    tls:'No secure connection to the speed test server could be set up. A firewall or an old TLS setting on this host can cause this.',
+    untrusted:'The certificate shown for the speed test server is not trusted on this host. A firewall that inspects TLS can cause this.',
+    clock:'The speed test server\'s certificate looks expired or not valid yet. Check the date and time on this host.',
     proxy:'The test could not run through this host\'s web proxy.',
     server:'The speed test server answered with an error. Try again later.',
     limited:'The speed test server refused the test because too much was tested from this address. Try again in about an hour.',
     interrupted:'The connection broke during the test. Run it again, and check the internet connection if it repeats.',
     failed:'The test could not be completed.'
   };
+  const reason = t => t.error==='untrusted' && t.issuer
+    ? `The certificate shown for the speed test server was issued by "${t.issuer}", which this host does not trust. If that is your firewall, it still inspects this traffic.`
+    : failures[t.error] || failures.failed;
   let light = false, timer = 0, problem = '', starting = false;
 
   const speed = n => n==null ? ['—',''] : n >= 1000 ? [(n/1000).toFixed(2),'Gbps'] : [n >= 100 ? String(Math.round(n)) : n.toFixed(1),'Mbps'];
@@ -69,7 +74,7 @@ const speedTest = (() => {
       const r = t.result;
       const how = t.runner==='connector' ? esc(t.connector || 'Site connector') : 'Stratum server';
       return r ? [esc(date(t.finished)),written(r.down_mbps),written(r.up_mbps),ms(r.latency_ms),ms(Math.max(r.down_latency_ms ?? 0,r.up_latency_ms ?? 0) || null),r.link ? esc(r.link.name) : '—',how,esc(t.actor)]
-        : [esc(date(t.finished)),`<span class="badge error" title="${esc(failures[t.error] || failures.failed)}">Failed</span>`,'—','—','—','—',how,esc(t.actor)];
+        : [esc(date(t.finished)),`<span class="badge error" title="${esc(reason(t))}">Failed</span>`,'—','—','—','—',how,esc(t.actor)];
     });
     return `<section class="op-box speed-history"><h2>Earlier tests</h2>${table(['Time','Download','Upload','Latency','While busy','Link','Measured by','Started by'],rows)}</section>`;
   }
@@ -109,7 +114,7 @@ const speedTest = (() => {
           <label class="inline"><input type="checkbox" id="speed-light" ${light ? 'checked' : ''} ${running ? 'disabled' : ''}> Light test</label></div>` : ''}</div>
       ${problem ? `<p class="speed-error" role="alert">${esc(problem)}</p>` : ''}
       ${!data.connected ? '<p class="speed-error">The site connector is not connected, so a test cannot run now.</p>' : ''}
-      ${!running && last?.error ? `<p class="speed-error">Last test failed. ${esc(failures[last.error] || failures.failed)}</p>` : ''}
+      ${!running && last?.error ? `<p class="speed-error">Last test failed. ${esc(reason(last))}</p>` : ''}
       ${running ? progress(running) : shown ? latest(shown,data.runner) : '<p class="speed-empty">No result yet for this site.</p>'}
       ${mayRun ? '<p class="speed-note">A test takes about 20 seconds and fills the line, so people at the site may notice. It uses up to about 750 MB, a light test up to about 100 MB. Other traffic at the same time lowers the result.</p>' : ''}
     </section>${history(closed.filter(t => t!==shown || running))}`;

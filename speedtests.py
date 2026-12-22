@@ -38,6 +38,8 @@ SHOWN = 30
 ERRORS = (
     "unreachable",
     "tls",
+    "untrusted",
+    "clock",
     "proxy",
     "server",
     "limited",
@@ -79,6 +81,7 @@ class Report(remote_results.Record):
     progress: Progress | None = None
     result: Result | None = None
     error: Literal[ERRORS] | None = None  # type: ignore[valid-type]
+    issuer: str | None = Field(default=None, max_length=120)
 
 
 def server():
@@ -250,7 +253,9 @@ def accept(c, raw, owner=None):
         result["link"] = link(c, held.tenant, held.site, result["ip"])
         finish(c, held, "done", result=json.dumps(result))
     elif report.error:
-        finish(c, held, "failed", error=report.error)
+        # "untrusted|Issuer": the column keeps the code and who issued the certificate.
+        error = f"{report.error}|{report.issuer}" if report.issuer else report.error
+        finish(c, held, "failed", error=error)
     elif report.progress:
         run(
             c,
@@ -374,6 +379,8 @@ def report(user, site=""):
     tests = []
     for r in rows:
         item = dict(r, light=bool(r["light"]))
+        code, _, issuer = (r["error"] or "").partition("|")
+        item |= {"error": code or None, "issuer": issuer or None}
         for part in ("progress", "result"):
             item[part] = json.loads(r[part]) if r[part] else None
         if item["result"] and user.get("monitor_only"):

@@ -22,6 +22,12 @@ A test takes about 20 seconds and fills the line on purpose. It stops at 500 MB 
 - **Latency while busy** is the higher of the latencies measured during download and upload. Up to 60 ms added is fine; from 200 ms calls and remote desktops suffer. Traffic shaping on the firewall helps.
 - Other traffic at the same time, a slow connector host or a 1 Gbps network port lower the result.
 
+## Certificate errors
+
+The connector trusts the public roots in the host's own store and the ones that come with the connector (certifi). Windows adds a public root only when one of its own programs needs it, so a locked-down server can lack the root of an ordinary public site; the connector does not depend on that.
+
+If the server's certificate is still refused, the page names who issued the certificate the connector was shown. A firewall's name there means that TLS inspection still applies to the connector host. Exempt `speed.cloudflare.com`, or add the firewall's CA to the host's trusted roots.
+
 ## Speed test server
 
 Tests run against `speed.cloudflare.com`, which sees the site's public address. Cloudflare publishes no promise for use by other products, and limits heavy use: a test that is cut short says so, and one that is refused can be repeated after about an hour.
