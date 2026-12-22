@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.15",
+    "date": "2026-12-22",
+    "id": "c94fd85cd56c",
+    "features": [
+      "The site map has a cleaner look: a quiet dotted map without frames, glowing dots for sites with offline ones pulsing, fewer place names, and simpler controls and site details."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.14",
     "date": "2026-12-22",
     "id": "9f0f45c26b9d",

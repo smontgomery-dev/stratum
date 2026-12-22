@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.15 · 2026-12-22 · `c94fd85cd56c`
+
+### Features and improvements
+
+- The site map has a cleaner look: a quiet dotted map without frames, glowing dots for sites with offline ones pulsing, fewer place names, and simpler controls and site details.
+
 ## 2026.12.22.14 · 2026-12-22 · `9f0f45c26b9d`
 
 ### Bug fixes

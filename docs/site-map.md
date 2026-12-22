@@ -4,7 +4,7 @@ Both are on **Overview → Network-wide**. Migrations 083 (site positions) and 0
 
 ## Site map
 
-Every site you may open is a pin with its health: online, needs attention, offline, no poll yet or no devices. Sites close together form a circle whose ring shows the mix; click it to zoom in. Click a pin for the device counts, the site's internet address and **Open site**. The chips above the map count the states and filter by them. Zoom with the buttons or Ctrl and the mouse wheel, drag to move, and use **Hide map** to fold it away in this browser.
+Every site you may open is a dot in the colour of its health: online, needs attention, offline, no poll yet or no devices. Offline sites pulse. Sites close together form a circle whose ring shows the mix; click it to zoom in. Click a dot for the device counts, the site's internet address and **Open site**. The counts at the top filter by state. Zoom with the buttons or Ctrl and the mouse wheel, drag to move, and use **Hide** to fold it away in this browser.
 
 **Where a site is.** Create site and the New site wizard ask for one of the two:
 
@@ -13,7 +13,7 @@ Every site you may open is a pin with its health: online, needs attention, offli
 | An address or city, for example `1200 Main St, Dallas, TX` | The **city**. The street is kept as text only. |
 | Latitude and longitude, typed or pasted as one pair | That exact spot |
 
-When a name fits several cities (Springfield), the form asks for the state or country. Sites that existed before use the location they already have. Any that cannot be placed are listed under the map as **Not on the map**: an organization administrator can place them by searching for a town or clicking the map. **Move pin** on a site's card does the same.
+When a name fits several cities (Springfield), the form asks for the state or country. Sites that existed before use the location they already have. Any that cannot be placed are listed behind **sites not on the map** in the lower left corner: an organization administrator can place them by searching for a town or clicking the map. The pin button on a site's card does the same.
 
 **No outside map service.** The map (Natural Earth, public domain) and the city list (GeoNames, CC BY 4.0, credited on the map) ship with Stratum. Site names and locations are never sent anywhere, and the map works without internet access. The trade-off is that there are no streets or satellite images. `python map_data.py <folder>` rebuilds both files; the script lists its sources.
 
