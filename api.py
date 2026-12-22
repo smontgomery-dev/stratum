@@ -66,6 +66,7 @@ import offboard
 import onboarding
 import package_connector
 import platforms
+import port_config
 import read_api
 import reboots
 import recommendations
@@ -532,6 +533,11 @@ def sso_script():
 @app.get("/switch.js", include_in_schema=False)
 def switch_script():
     return FileResponse(ASSETS / "switch.js", media_type="application/javascript")
+
+
+@app.get("/portconfig.js", include_in_schema=False)
+def port_config_script():
+    return FileResponse(ASSETS / "portconfig.js", media_type="application/javascript")
 
 
 @app.get("/vendor/{asset}", include_in_schema=False)
@@ -3178,6 +3184,11 @@ def relocate(uid: str, data: Site, user: ScopedUser):
                 "DELETE FROM config_saves WHERE device=:id AND state='queued'",
                 id=uid,
             )
+            run(
+                c,
+                "DELETE FROM port_jobs WHERE device=:id AND state='queued'",
+                id=uid,
+            )
             run(c, "DELETE FROM console_access WHERE device=:id", id=uid)
         # A new site must wait for its own observations before showing client addresses.
         run(c, "DELETE FROM wired_reports WHERE device=:id", id=uid)
@@ -3576,6 +3587,21 @@ def save_config_status(uid: str, user: ScopedUser):
 @app.post("/devices/{uid}/save-config")
 def save_config(uid: str, user: ScopedUser):
     return config_save.request(user, uid)
+
+
+@app.get("/devices/{uid}/port-config")
+def port_config_status(uid: str, port: str, user: ScopedUser):
+    return port_config.status(user, uid, port)
+
+
+@app.post("/devices/{uid}/port-config/read")
+def port_config_read(uid: str, data: port_config.Read, user: ScopedUser):
+    return port_config.read(user, uid, data)
+
+
+@app.post("/devices/{uid}/port-config")
+def port_config_change(uid: str, data: port_config.Change, user: ScopedUser):
+    return port_config.change(user, uid, data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")

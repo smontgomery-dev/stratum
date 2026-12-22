@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.2",
+    "date": "2026-12-22",
+    "id": "89c557826124",
+    "features": [
+      "Configure a switch port from its panel or from Network › Interfaces: access or trunk, access, native, allowed and voice VLANs, description, shut down, edge port, BPDU guard, speed, duplex, PoE and storm control. Cisco IOS, IOS XE and NX-OS, Arista EOS and HPE Aruba CX.",
+      "Every port change is read from the switch first, shown for review with the equivalent commands, read back afterwards and undone if the switch did not take it. Risky changes to trunks and uplinks ask for confirmation.",
+      "Port changes are on by default. A platform administrator can turn them off in Settings › Device writes."
+    ],
+    "fixes": [
+      "The sign-in page and the site diagram no longer say \"Monitoring only\"."
+    ]
+  },
+  {
     "version": "2026.12.22.1",
     "date": "2026-12-22",
     "id": "0fb10a6560e6",

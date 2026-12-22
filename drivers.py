@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import ClassVar, Protocol
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import asyncssh
 import httpcore
@@ -7215,6 +7215,1183 @@ async def restart(platform, address, account, job, transport=None):
         return {"code": "unreachable", "clock": clock}
     except Exception:  # noqa: BLE001 - fixed outcomes only
         return {"code": "failed", "clock": clock}
+
+
+# ---------------------------------------------------------------- Switch port settings
+# Reads one port's configuration and applies the settings an administrator reviewed
+# (port_config.py). It lives here because site connectors ship this module. Only fixed
+# commands are built, from validated values; replies become the normalized record below
+# or an outcome code, and device text never leaves this module.
+#
+# An apply re-reads the port and stops when it no longer matches what was reviewed,
+# sends only the fields that change, reads the port back and puts the old settings back
+# when the result is not what was asked for.
+#
+# Vendor references (checked 2026-12-22):
+# - IOS XE: RESTCONF GET and PUT of native/interface/<type>=<name>. Leaves follow
+#   Cisco-IOS-XE-switch, -spanning-tree, -ethernet, -power and -interfaces in YangModels
+#   vendor/cisco/xe 1691 to 2621: switchport-config from 17.4 (switchport before),
+#   never-choice from 17.3, portfast-v2 and port-settings from 17.15.
+# - NX-OS: NX-API cli_show_ascii "show running-config interface <port> all", cli_conf.
+# - EOS: eAPI configuration session with "commit timer" (as NAPALM's commit-confirm), so
+#   the switch undoes the change itself when Stratum cannot reach it to confirm.
+# - IOS: one SSH shell with the pinned host key.
+# - AOS-CX: REST v10.08 interface GET ?selector=writable, then PUT (as pyaoscx does).
+PORT_TIMEOUT = 70
+# Waits before each read-back: a port can take half a minute to forward again.
+PORT_RETRY = (1, 4, 10, 20)
+EOS_COMMIT_TIMER = "00:03:00"
+PORT_CODES = (
+    "read",
+    "applied",
+    "unchanged",
+    "changed",
+    "vlan_missing",
+    "rejected",
+    "reverted",
+    "partial",
+    "unconfirmed",
+    "refused",
+    "unreachable",
+    "outside",
+    "unreadable",
+    "unsupported",
+)
+PORT_BASE = (
+    "description",
+    "enabled",
+    "mode",
+    "access_vlan",
+    "native_vlan",
+    "allowed_vlans",
+)
+PORT_FEATURES = {
+    "iosxe": (
+        *PORT_BASE,
+        "voice_vlan",
+        "edge",
+        "bpdu_guard",
+        "speed",
+        "duplex",
+        "poe",
+        "storm",
+    ),
+    "ios": (
+        *PORT_BASE,
+        "voice_vlan",
+        "edge",
+        "bpdu_guard",
+        "speed",
+        "duplex",
+        "poe",
+        "storm",
+    ),
+    "nxos": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "storm"),
+    "eos": (*PORT_BASE, "edge", "bpdu_guard", "storm"),
+    "aoscx": PORT_BASE,
+}
+PORT_SPEEDS = (10, 100, 1000, 2500, 5000, 10000, 25000, 40000, 100000)
+# No quotes, semicolons, question marks, or control characters: a description is
+# placed on one command line. An NX-API request separates commands with " ; ".
+PORT_TEXT = re.compile(r"[A-Za-z0-9_. :/()\[\],#&+@=*-]{0,64}")
+XE_KINDS = {
+    "fa": "FastEthernet",
+    "gi": "GigabitEthernet",
+    "tw": "TwoGigabitEthernet",
+    "fi": "FiveGigabitEthernet",
+    "te": "TenGigabitEthernet",
+    "twe": "TwentyFiveGigE",
+    "fo": "FortyGigabitEthernet",
+    "hu": "HundredGigE",
+    "po": "Port-channel",
+}
+
+
+class PortProblem(Exception):
+    """A port change that stopped with a known outcome code."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def port_name(platform, name):
+    """The interface name used in configuration, or None when it is not a switch port."""
+    name = str(name or "").strip()
+    if platform in ("iosxe", "ios"):
+        found = re.fullmatch(r"([a-z-]+)(\d+(?:/\d+){0,3})", xe_port(name))
+        if not found or found[1] not in XE_KINDS:
+            return None
+        return XE_KINDS[found[1]] + found[2]
+    if platform == "nxos":
+        found = re.fullmatch(
+            r"(eth(?:ernet)?|po(?:rt-channel)?)(\d+(?:/\d+){0,3})", name, re.IGNORECASE
+        )
+        if not found:
+            return None
+        physical = found[1].lower().startswith("eth")
+        return ("Ethernet" if physical else "port-channel") + found[2]
+    if platform == "eos":
+        found = re.fullmatch(
+            r"(et(?:hernet)?|po(?:rt-channel)?)(\d+(?:/\d+){0,3})", name, re.IGNORECASE
+        )
+        if not found:
+            return None
+        physical = found[1].lower().startswith("et")
+        return ("Ethernet" if physical else "Port-Channel") + found[2]
+    if platform == "aoscx":
+        return name if ArubaCX.PHYSICAL.fullmatch(name) else None
+    return None
+
+
+def port_channel(name):
+    """True for an aggregate (port-channel or LAG) rather than a physical port."""
+    return bool(re.match(r"(?i)po|lag", str(name or "")))
+
+
+def vlan_members(text):
+    """The VLAN IDs in "1-5,10", "all" or "none". ValueError when it is not a list."""
+    text = str(text).replace(" ", "").lower()
+    if text == "all":
+        return set(range(1, 4095))
+    if text == "none":
+        return set()
+    values: set[int] = set()
+    for item in text.split(","):
+        found = re.fullmatch(r"([1-9]\d{0,3})(?:-([1-9]\d{0,3}))?", item)
+        if not found:
+            raise ValueError("vlans")
+        first, last = int(found[1]), int(found[2] or found[1])
+        if not first <= last <= 4094:
+            raise ValueError("vlans")
+        values.update(range(first, last + 1))
+    return values
+
+
+def vlan_text(values):
+    """The shortest form of a VLAN set: "all", "none" or "1-5,10"."""
+    values = sorted(values)
+    if not values:
+        return "none"
+    if len(values) == 4094:
+        return "all"
+    spans: list[list[int]] = []
+    for v in values:
+        if spans and spans[-1][1] == v - 1:
+            spans[-1][1] = v
+        else:
+            spans.append([v, v])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
+
+
+def port_defaults(platform):
+    """Every field with the platform's default, None where Stratum does not manage it."""
+    features = PORT_FEATURES[platform]
+    values = {
+        "description": "",
+        "enabled": True,
+        "mode": "access",
+        "access_vlan": 1,
+        "native_vlan": 1,
+        "allowed_vlans": "all",
+        "voice_vlan": "off",
+        "edge": False,
+        "bpdu_guard": "default",
+        "speed": "auto",
+        "duplex": "auto",
+        "poe": "auto",
+        "storm": "off",
+    }
+    return {
+        **{k: v if k in features else None for k, v in values.items()},
+        # Read only: the port-channel this port belongs to.
+        "channel": None,
+    }
+
+
+def _storm(value):
+    level = float(value)
+    return "off" if level >= 100 else f"{level:g}"
+
+
+def port_parse(platform, name, text):
+    """One interface section of a running configuration (NX-OS, EOS, IOS)."""
+    wanted = xe_port(name)
+    section, inside = [], False
+    for raw in str(text).replace("\r", "").splitlines():
+        head = re.match(r"^interface\s+(\S+)\s*$", raw)
+        if head:
+            inside = xe_port(head[1]) == wanted
+            if inside:
+                section.append("")
+            continue
+        if inside and raw[:1].isspace():
+            section.append(raw.strip())
+        elif inside and raw.strip():
+            inside = False
+    if not section:
+        raise ValueError("interface")
+    c = port_defaults(platform)
+    if platform == "ios":
+        # Without "switchport mode" the port negotiates (DTP).
+        c["mode"] = "dynamic"
+    routed = False
+    allowed = None
+    for line in filter(None, section):
+        off = line.startswith("no ")
+        rest = line[3:] if off else line
+        if rest == "switchport":
+            routed = off
+        elif rest == "shutdown":
+            c["enabled"] = off
+        elif rest.startswith("description"):
+            c["description"] = "" if off else rest[len("description ") :].strip()
+        elif off:
+            continue
+        elif found := re.fullmatch(r"switchport mode (\S+)(.*)", rest):
+            plain = found[1] in ("access", "trunk", "dynamic")
+            tail = found[2].strip()
+            c["mode"] = (
+                found[1]
+                if plain and (not tail or found[1] == "dynamic")
+                # Dot1q tunnels, private VLANs and FEX fabric ports.
+                else "other"
+            )
+        elif found := re.fullmatch(r"switchport access vlan (\d+)", rest):
+            c["access_vlan"] = int(found[1])
+        elif found := re.fullmatch(r"switchport trunk native vlan (\S+)", rest):
+            if not found[1].isdecimal():
+                c["mode"] = "other"
+            else:
+                c["native_vlan"] = int(found[1])
+        elif found := re.fullmatch(
+            r"switchport trunk allowed vlan (add |except )?(\S+)", rest
+        ):
+            values = vlan_members(found[2])
+            if found[1] == "except ":
+                values = vlan_members("all") - values
+            allowed = (allowed or set()) | values
+        elif found := re.fullmatch(r"switchport voice vlan (\S+)", rest):
+            if c["voice_vlan"] is not None:
+                c["voice_vlan"] = int(found[1]) if found[1].isdecimal() else "custom"
+        elif rest.startswith(("spanning-tree portfast", "spanning-tree port type ")):
+            words = set(rest.split()[2:])
+            c["edge"] = not words & {"disable", "normal", "network", "auto"}
+        elif found := re.fullmatch(r"spanning-tree bpduguard (enable|disable)", rest):
+            c["bpdu_guard"] = "on" if found[1] == "enable" else "off"
+        elif found := re.fullmatch(r"speed (.+)", rest):
+            if c["speed"] is not None:
+                value = found[1].strip()
+                c["speed"] = (
+                    value
+                    if value == "auto"
+                    or value.isdecimal()
+                    and int(value) in PORT_SPEEDS
+                    else "custom"
+                )
+        elif found := re.fullmatch(r"duplex (auto|full|half)", rest):
+            if c["duplex"] is not None:
+                c["duplex"] = found[1]
+        elif found := re.fullmatch(r"power inline (.+)", rest):
+            if c["poe"] is not None:
+                value = found[1].strip()
+                if value == "never":
+                    c["poe"] = "off"
+                elif value != "auto" and not value.startswith(("police", "port ")):
+                    c["poe"] = "custom"
+        elif found := re.fullmatch(r"storm-control broadcast (?:level )?(.+)", rest):
+            if c["storm"] is not None:
+                level = found[1].split()
+                c["storm"] = (
+                    _storm(level[0])
+                    if re.fullmatch(r"\d+(?:\.\d+)?", level[0])
+                    else "custom"
+                )
+        elif found := re.match(r"channel-group (\d+)", rest):
+            c["channel"] = int(found[1])
+    if allowed is not None:
+        c["allowed_vlans"] = vlan_text(allowed)
+    if routed:
+        c["mode"] = "routed"
+    return c
+
+
+def port_settled(platform, config):
+    """Settings as a read reports them. AOS-CX keeps one VLAN tag and one trunk list,
+    so the fields of the mode a port is not in read back as defaults."""
+    if platform != "aoscx" or not isinstance(config, dict):
+        return config
+    if config.get("mode") == "trunk":
+        return dict(config, access_vlan=1)
+    if config.get("mode") == "access":
+        return dict(config, native_vlan=1, allowed_vlans="all")
+    return config
+
+
+def port_diff(platform, before, after):
+    """The managed fields that differ, in the order they are applied."""
+    return [
+        k
+        for k in PORT_FEATURES[platform]
+        # True == 1 in Python: a boolean is never a VLAN.
+        if before.get(k) != after.get(k)
+        or type(before.get(k)) is not type(after.get(k))
+    ]
+
+
+def port_valid(platform, before, after):
+    """Refuse anything that is not one of the fixed, documented values."""
+    fields = port_diff(platform, before, after)
+    v = after
+    vlan = lambda x: type(x) is int and 1 <= x <= 4094
+    rules = {
+        "description": lambda x: (
+            isinstance(x, str) and x == x.strip() and PORT_TEXT.fullmatch(x)
+        ),
+        "enabled": lambda x: type(x) is bool,
+        "mode": lambda x: x in ("access", "trunk"),
+        "access_vlan": vlan,
+        "native_vlan": vlan,
+        "allowed_vlans": lambda x: (
+            isinstance(x, str) and vlan_text(vlan_members(x)) == x
+        ),
+        "voice_vlan": lambda x: x == "off" or vlan(x),
+        "edge": lambda x: type(x) is bool,
+        "bpdu_guard": lambda x: x in ("default", "on", "off"),
+        "speed": lambda x: (
+            x == "auto"
+            or (isinstance(x, str) and x.isdecimal() and x in map(str, PORT_SPEEDS))
+        ),
+        "duplex": lambda x: x in ("auto", "full", "half"),
+        "poe": lambda x: x in ("auto", "off"),
+        "storm": lambda x: (
+            x == "off"
+            or (
+                isinstance(x, str)
+                and re.fullmatch(r"\d{1,2}(?:\.\d{1,2})?", x)
+                and _storm(x) == x
+                and float(x) > 0
+            )
+        ),
+    }
+    try:
+        return set(after) == set(before) and all(rules[k](v[k]) for k in fields)
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def port_lines(platform, name, before, after):
+    """The configuration lines that turn `before` into `after`.
+
+    VLAN values come before the mode, so a new trunk never carries every VLAN for a
+    moment. Turning a port off or on comes last.
+    """
+    changed = port_diff(platform, before, after)
+    lines: list[str] = []
+    cx = platform == "aoscx"
+    nx = platform == "nxos"
+    trunk = after["mode"] == "trunk"
+    if "description" in changed:
+        text = after["description"]
+        lines.append(f"description {text}" if text else "no description")
+    if cx:
+        # The CLI equivalent of the REST change, shown for review.
+        if after["mode"] == "access" and {"mode", "access_vlan"} & set(changed):
+            lines.append(f"vlan access {after['access_vlan']}")
+        if trunk and {"mode", "native_vlan"} & set(changed):
+            lines.append(f"vlan trunk native {after['native_vlan']}")
+        if trunk and {"mode", "allowed_vlans"} & set(changed):
+            if "mode" not in changed:
+                lines.append("no vlan trunk allowed")
+            lines.append(f"vlan trunk allowed {after['allowed_vlans']}")
+    else:
+        if "access_vlan" in changed:
+            lines.append(f"switchport access vlan {after['access_vlan']}")
+        if "voice_vlan" in changed:
+            lines.append(
+                "no switchport voice vlan"
+                if after["voice_vlan"] == "off"
+                else f"switchport voice vlan {after['voice_vlan']}"
+            )
+        if "native_vlan" in changed:
+            lines.append(f"switchport trunk native vlan {after['native_vlan']}")
+        if "allowed_vlans" in changed:
+            # Long lists are split: IOS cuts a command line at 254 characters.
+            chunks, part = [], ""
+            for item in after["allowed_vlans"].split(","):
+                if part and len(part) + len(item) > 180:
+                    chunks.append(part)
+                    part = ""
+                part += ("," if part else "") + item
+            chunks.append(part)
+            lines.append("switchport trunk allowed vlan " + chunks[0])
+            lines += ["switchport trunk allowed vlan add " + c for c in chunks[1:]]
+        if "mode" in changed:
+            if after["mode"] in ("access", "trunk"):
+                lines.append(f"switchport mode {after['mode']}")
+            else:
+                # Only reached when a change is undone.
+                lines.append("no switchport mode")
+        # The keyword that makes a trunk an edge port follows the mode.
+        if "edge" in changed or ("mode" in changed and after["edge"]):
+            if nx:
+                lines.append(
+                    f"spanning-tree port type edge{' trunk' if trunk else ''}"
+                    if after["edge"]
+                    else "no spanning-tree port type"
+                )
+            elif after["edge"]:
+                lines.append(
+                    "spanning-tree portfast"
+                    + (" trunk" if trunk and platform != "eos" else "")
+                )
+            else:
+                lines.append("no spanning-tree portfast")
+        if "bpdu_guard" in changed:
+            lines.append(
+                {
+                    "on": "spanning-tree bpduguard enable",
+                    "off": "spanning-tree bpduguard disable",
+                }.get(after["bpdu_guard"], "no spanning-tree bpduguard")
+            )
+        if "speed" in changed:
+            lines.append(f"speed {after['speed']}")
+        if "duplex" in changed:
+            lines.append(f"duplex {after['duplex']}")
+        if "poe" in changed:
+            lines.append(
+                "power inline " + ("never" if after["poe"] == "off" else "auto")
+            )
+        if "storm" in changed:
+            lines.append(
+                "no storm-control broadcast" + ("" if platform == "eos" else " level")
+                if after["storm"] == "off"
+                else f"storm-control broadcast level {float(after['storm']):.2f}"
+            )
+    if "enabled" in changed:
+        lines.append("no shutdown" if after["enabled"] else "shutdown")
+    return ["interface " + name, *(" " + line for line in lines)] if lines else []
+
+
+# Replies that mean a line was not accepted. IOS also prints "%Warning:" and
+# "% Access VLAN does not exist. Creating vlan 45", which are not refusals.
+PORT_DENIED = re.compile(
+    r"(?i)authorization failed|permission denied|privilege|not authorized"
+)
+PORT_REFUSED = re.compile(
+    r"(?im)^\s*(?:%\s*(?:invalid|incomplete|ambiguous|bad|error|cannot|unrecognized|failed|unable|not )"
+    r"|command rejected|error[: ]|invalid )|command rejected"
+)
+
+
+class _PortCli:
+    """Read one interface section and send interface lines over a vendor's API."""
+
+    def __init__(self, platform, name):
+        self.platform, self.name = platform, name
+
+    async def text(self) -> str:
+        raise NotImplementedError
+
+    async def send(self, lines):
+        raise NotImplementedError
+
+    async def read(self):
+        return port_parse(self.platform, self.name, await self.text())
+
+    async def apply(self, before, after):
+        await self.send(port_lines(self.platform, self.name, before, after))
+
+    async def restore(self, before, after):
+        """Undo: `after` is what the port holds now."""
+        lines = port_lines(self.platform, self.name, after, before)
+        if lines:
+            await self.send(lines)
+
+    async def confirm(self):
+        """Keep the change. Only EOS holds it open."""
+
+
+class _PortNexus(_PortCli):
+    def __init__(self, platform, name, client):
+        super().__init__(platform, name)
+        self.client = client
+
+    async def _call(self, kind, text):
+        r = await self.client.post(
+            "/ins",
+            json={
+                "ins_api": {
+                    "version": "1.0",
+                    "type": kind,
+                    "chunk": "0",
+                    "sid": "1",
+                    "input": text,
+                    "output_format": "json",
+                }
+            },
+            timeout=20,
+        )
+        r.raise_for_status()
+        out = r.json()["ins_api"]["outputs"]["output"]
+        rows = out if isinstance(out, list) else [out]
+        for row in rows:
+            if str(row.get("code")) in ("401", "403") or PORT_DENIED.search(
+                f"{row.get('msg')} {row.get('clierror')}"
+            ):
+                raise PortProblem("refused")
+            if str(row.get("code")) != "200":
+                raise PortProblem("rejected")
+        return rows
+
+    async def text(self):
+        rows = await self._call(
+            "cli_show_ascii", f"show running-config interface {self.name} all"
+        )
+        return str(rows[0].get("body") or "")
+
+    async def send(self, lines):
+        rows = await self._call("cli_conf", " ; ".join(x.strip() for x in lines))
+        if any(PORT_REFUSED.search(str(row.get("body") or "")) for row in rows):
+            raise PortProblem("rejected")
+
+
+class _PortArista(_PortCli):
+    def __init__(self, platform, name, client):
+        super().__init__(platform, name)
+        self.client = client
+        self.session = ""
+
+    async def _call(self, *cmds):
+        r = await self.client.post(
+            "/command-api",
+            json={
+                "jsonrpc": "2.0",
+                "method": "runCmds",
+                "id": 1,
+                "params": {
+                    "version": 1,
+                    "cmds": ["enable", *cmds],
+                    "format": "text",
+                },
+            },
+            timeout=20,
+        )
+        r.raise_for_status()
+        reply = r.json()
+        if reply.get("error"):
+            message = str(reply["error"].get("message") or "")
+            raise PortProblem("refused" if PORT_DENIED.search(message) else "rejected")
+        return reply["result"]
+
+    async def text(self):
+        result = await self._call(f"show running-config interfaces {self.name}")
+        return str(result[-1].get("output") or "")
+
+    async def apply(self, before, after):
+        import secrets
+
+        self.session = "stratum-" + secrets.token_hex(4)
+        lines = port_lines(self.platform, self.name, before, after)
+        enter = f"configure session {self.session}"
+        try:
+            await self._call(enter, *(x.strip() for x in lines))
+            await self._call(f"{enter} commit timer {EOS_COMMIT_TIMER}")
+        except PortProblem:
+            # Nothing in an uncommitted session has reached the running configuration.
+            with contextlib.suppress(PortProblem):
+                await self._call(f"{enter} abort")
+            raise
+
+    async def restore(self, before, after):
+        await self._call(f"configure session {self.session} abort")
+
+    async def confirm(self):
+        await self._call(f"configure session {self.session} commit")
+
+
+class _PortIos(_PortCli):
+    """One interactive shell: older IOS accepts a single channel per connection."""
+
+    PROMPT = re.compile(r"(?:^|\n)[\w.:/-]+(?:\([\w-]+\))?[#>] ?$")
+
+    def __init__(self, platform, name, proc):
+        super().__init__(platform, name)
+        self.proc = proc
+        self.ready = False
+
+    async def _line(self, line=None):
+        if line is not None:
+            self.proc.stdin.write(line + "\n")
+        text = ""
+        async with asyncio.timeout(15):
+            while not self.PROMPT.search(text.replace("\r", "")):
+                block = await self.proc.stdout.read(4096)
+                if not block or len(text) > 131072:
+                    raise ConnectionError()
+                text += block
+        text = text.replace("\r", "")
+        if PORT_DENIED.search(text) and not text.lstrip().startswith("show "):
+            raise PortProblem("refused")
+        return text
+
+    async def text(self):
+        if not self.ready:
+            if not (await self._line()).rstrip().endswith("#"):
+                # Not in privileged EXEC: the login cannot configure.
+                raise PortProblem("refused")
+            await self._line("terminal length 0")
+            self.ready = True
+        # Descriptions are configuration text, so skip the wording checks here.
+        self.proc.stdin.write(f"show running-config interface {self.name}\n")
+        text = ""
+        async with asyncio.timeout(15):
+            while not self.PROMPT.search(text.replace("\r", "")):
+                block = await self.proc.stdout.read(4096)
+                if not block or len(text) > 131072:
+                    raise ConnectionError()
+                text += block
+        return text
+
+    async def send(self, lines):
+        await self._line("configure terminal")
+        problem = None
+        try:
+            for line in lines:
+                reply = await self._line(line.strip())
+                if (
+                    line.strip() == "switchport mode trunk"
+                    and "encapsulation" in reply.lower()
+                    and PORT_REFUSED.search(reply)
+                ):
+                    # Catalyst 3560 and 3750 also support ISL and want this first.
+                    reply = await self._line("switchport trunk encapsulation dot1q")
+                    if not PORT_REFUSED.search(reply):
+                        reply = await self._line("switchport mode trunk")
+                if PORT_REFUSED.search(reply):
+                    problem = PortProblem("rejected")
+                    break
+        finally:
+            await self._line("end")
+        if problem:
+            raise problem
+
+
+def _release_at_least(release, major, minor):
+    found = re.match(r"(\d+)\.(\d+)", str(release or ""))
+    return bool(found) and (int(found[1]), int(found[2])) >= (major, minor)
+
+
+def _child(row, *path):
+    for key in path:
+        row = row.get(key) if isinstance(row, dict) else None
+    return row if isinstance(row, dict) else {}
+
+
+SW = "Cisco-IOS-XE-switch:"
+STP = "Cisco-IOS-XE-spanning-tree:spanning-tree"
+ETH = "Cisco-IOS-XE-ethernet:"
+POE = "Cisco-IOS-XE-power:power"
+
+
+def _xe_trees(row):
+    """The switchport containers in a reply. Releases from 17.4 answer with
+    switchport-config, and may still show the deprecated switchport beside it."""
+    trees = [
+        t
+        for t in (_child(row, "switchport-config", "switchport"), row.get("switchport"))
+        if isinstance(t, dict) and t
+    ]
+    return trees
+
+
+def _xe_vlans(node):
+    def listed(value):
+        return ",".join(map(str, value)) if isinstance(value, list) else str(value)
+
+    if "none" in node:
+        return "none"
+    if "except" in node:
+        return vlan_text(vlan_members("all") - vlan_members(listed(node["except"])))
+    parts = [listed(node[k]) for k in ("vlans", "add") if k in node]
+    if not parts:
+        return "all"
+    return vlan_text(set().union(*map(vlan_members, parts)))
+
+
+def port_from_xe(row):
+    """Normalize one native interface entry."""
+    c = port_defaults("iosxe")
+    c["mode"] = "dynamic"
+    c["description"] = str(row.get("description") or "")
+    c["enabled"] = "shutdown" not in row
+    sw = next(iter(_xe_trees(row)), {})
+    mode = _child(sw, SW + "mode")
+    if "trunk" in mode:
+        c["mode"] = "trunk"
+    elif "access" in mode:
+        c["mode"] = "access"
+    elif mode and "dynamic" not in mode:
+        c["mode"] = "other"
+    if _child(row, "switchport-conf").get("switchport") is False:
+        c["mode"] = "routed"
+    vid = _child(sw, SW + "access", "vlan").get("vlan")
+    if vid is not None:
+        c["access_vlan"] = int(vid)
+    vid = _child(sw, SW + "trunk", "native", "vlan").get("vlan-id")
+    if vid is not None:
+        c["native_vlan"] = int(vid)
+    c["allowed_vlans"] = _xe_vlans(_child(sw, SW + "trunk", "allowed", "vlan"))
+    voice = _child(sw, SW + "voice", "vlan")
+    if voice:
+        vid = str(voice.get("vlan"))
+        c["voice_vlan"] = int(vid) if vid.isdecimal() else "custom"
+    stp = _child(row, STP)
+    for key in ("portfast-v2", "portfast"):
+        if isinstance(stp.get(key), dict):
+            words = stp[key]
+            # The deprecated container is present and empty for plain portfast.
+            if words or key == "portfast":
+                c["edge"] = not words.keys() & {"disable", "network"}
+                break
+    guard = _child(stp, "bpduguard")
+    c["bpdu_guard"] = (
+        "on" if "enable" in guard else "off" if "disable" in guard else "default"
+    )
+    settings = _child(row, ETH + "port-settings")
+    speed_row = _child(settings, "speed") or _child(row, ETH + "speed")
+    if speed_row:
+        value = str(
+            speed_row.get("speed-value") or next(iter(speed_row)).removeprefix("value-")
+        )
+        c["speed"] = (
+            value
+            if value == "auto" or value.isdecimal() and int(value) in PORT_SPEEDS
+            else "custom"
+        )
+    c["duplex"] = str(settings.get("duplex") or row.get(ETH + "duplex") or "auto")
+    inline = _child(row, POE, "inline")
+    if inline.keys() & {"never", "never-choice"}:
+        c["poe"] = "off"
+    elif (
+        "static-choice" in inline
+        or "static" in inline
+        or _child(inline, "auto-choice").get("max")
+        or _child(inline, "auto").get("max")
+    ):
+        c["poe"] = "custom"
+    level = _child(row, "storm-control", "broadcast", "level")
+    if level:
+        rising = _child(level, "threshold").get("rising-threshold")
+        c["storm"] = _storm(rising) if rising is not None else "custom"
+    number = _child(row, ETH + "channel-group").get("number")
+    c["channel"] = int(number) if number is not None else None
+    return c
+
+
+def port_to_xe(row, before, after, release):
+    """The same entry with only the changed settings replaced. Everything else on the
+    interface is sent back as the switch reported it."""
+    row = json.loads(json.dumps(row))
+    changed = set(port_diff("iosxe", before, after))
+
+    def flag(on, key):
+        row.pop(key, None)
+        if on:
+            row[key] = [None]
+
+    if "description" in changed:
+        row.pop("description", None)
+        if after["description"]:
+            row["description"] = after["description"]
+    if "enabled" in changed:
+        flag(not after["enabled"], "shutdown")
+    if changed & {"mode", "access_vlan", "voice_vlan", "native_vlan", "allowed_vlans"}:
+        if not _xe_trees(row):
+            if _release_at_least(release, 17, 4):
+                row["switchport-config"] = {"switchport": {}}
+                trees = [row["switchport-config"]["switchport"]]
+            else:
+                row["switchport"] = {}
+                trees = [row["switchport"]]
+        else:
+            trees = _xe_trees(row)
+        for sw in trees:
+            if "mode" in changed:
+                sw[SW + "mode"] = {after["mode"]: {}}
+            if "access_vlan" in changed:
+                sw[SW + "access"] = {"vlan": {"vlan": after["access_vlan"]}}
+            if "voice_vlan" in changed:
+                voice = sw.setdefault(SW + "voice", {})
+                voice.pop("vlan", None)
+                if after["voice_vlan"] != "off":
+                    voice["vlan"] = {"vlan": after["voice_vlan"]}
+                if not voice:
+                    del sw[SW + "voice"]
+            trunk = sw.setdefault(SW + "trunk", {})
+            if "native_vlan" in changed:
+                native = trunk.setdefault("native", {}).setdefault("vlan", {})
+                native["vlan-id"] = after["native_vlan"]
+            if "allowed_vlans" in changed:
+                trunk.pop("allowed", None)
+                if after["allowed_vlans"] == "none":
+                    trunk["allowed"] = {"vlan": {"none": [None]}}
+                elif after["allowed_vlans"] != "all":
+                    trunk["allowed"] = {"vlan": {"vlans": after["allowed_vlans"]}}
+            if not trunk:
+                del sw[SW + "trunk"]
+    if changed & {"edge", "bpdu_guard"} or ("mode" in changed and after["edge"]):
+        stp = row.setdefault(STP, {})
+        if "edge" in changed or "mode" in changed:
+            v2 = "portfast-v2" in stp or (
+                "portfast" not in stp and _release_at_least(release, 17, 15)
+            )
+            stp.pop("portfast", None)
+            stp.pop("portfast-v2", None)
+            if after["edge"]:
+                trunk_port = after["mode"] == "trunk"
+                if v2:
+                    stp["portfast-v2"] = {"trunk" if trunk_port else "access": [None]}
+                else:
+                    stp["portfast"] = {"trunk": [None]} if trunk_port else {}
+        if "bpdu_guard" in changed:
+            stp.pop("bpduguard", None)
+            if after["bpdu_guard"] != "default":
+                word = "enable" if after["bpdu_guard"] == "on" else "disable"
+                stp["bpduguard"] = {word: [None]}
+        if not stp:
+            del row[STP]
+    if changed & {"speed", "duplex"}:
+        old = row.keys() & {ETH + "speed", ETH + "duplex"}
+        modern = ETH + "port-settings" in row or (
+            not old and _release_at_least(release, 17, 15)
+        )
+        for key in ("speed", "duplex"):
+            if key not in changed:
+                continue
+            value = after[key]
+            row.pop(ETH + key, None)
+            target = row.setdefault(ETH + "port-settings", {}) if modern else None
+            if target is not None:
+                target.pop(key, None)
+            if value == "auto":
+                continue
+            if target is not None:
+                target[key] = {"speed-value": value} if key == "speed" else value
+            else:
+                row[ETH + key] = {"value-" + value: [None]} if key == "speed" else value
+        if row.get(ETH + "port-settings") == {}:
+            del row[ETH + "port-settings"]
+    if "poe" in changed:
+        inline = row.setdefault(POE, {}).setdefault("inline", {})
+        for key in (
+            "never",
+            "never-choice",
+            "auto",
+            "auto-choice",
+            "static",
+            "static-choice",
+        ):
+            inline.pop(key, None)
+        if after["poe"] == "off":
+            word = "never-choice" if _release_at_least(release, 17, 3) else "never"
+            inline[word] = [None]
+        if not inline:
+            del row[POE]["inline"]
+        if not row[POE]:
+            del row[POE]
+    if "storm" in changed:
+        storm = row.setdefault("storm-control", {})
+        cast = storm.setdefault("broadcast", {})
+        cast.pop("level", None)
+        if after["storm"] != "off":
+            level = f"{float(after['storm']):.2f}"
+            cast["level"] = {"threshold": {"rising-threshold": level}}
+        if not cast:
+            del storm["broadcast"]
+        if not storm:
+            del row["storm-control"]
+    return row
+
+
+def _http_port_problem(r):
+    if r.status_code in (401, 403):
+        raise PortProblem("refused")
+    if r.status_code >= 400:
+        # Both APIs check the whole entry first: nothing was changed.
+        raise PortProblem("rejected")
+
+
+class _PortCatalyst:
+    def __init__(self, name, client, release):
+        kind, number = re.fullmatch(r"([A-Za-z-]+)(\d.*)", name).groups()
+        self.key = "Cisco-IOS-XE-native:" + kind
+        self.path = (
+            "/restconf/data/Cisco-IOS-XE-native:native/interface/"
+            f"{kind}={quote(number, safe='')}"
+        )
+        self.client, self.release = client, release
+        self.original: dict = {}
+
+    async def _entry(self):
+        r = await self.client.get(self.path, headers=YANG_JSON, timeout=15)
+        if r.status_code == 404:
+            raise PortProblem("unreadable")
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        r.raise_for_status()
+        entry = r.json()[self.key]
+        entry = entry[0] if isinstance(entry, list) else entry
+        if not isinstance(entry, dict) or "name" not in entry:
+            raise ValueError("interface")
+        return entry
+
+    async def _put(self, entry):
+        r = await self.client.put(
+            self.path, headers=YANG_JSON, json={self.key: entry}, timeout=30
+        )
+        _http_port_problem(r)
+
+    async def read(self):
+        entry = await self._entry()
+        self.original = self.original or entry
+        return port_from_xe(entry)
+
+    async def apply(self, before, after):
+        await self._put(port_to_xe(self.original, before, after, self.release))
+
+    async def restore(self, before, after):
+        await self._put(self.original)
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+class _PortAruba:
+    def __init__(self, name, client):
+        self.name, self.client = name, client
+        self.path = f"{ArubaCX.API}/system/interfaces/{quote(name, safe='')}"
+        self.original: dict = {}
+
+    async def _entry(self):
+        r = await self.client.get(
+            self.path, params={"selector": "writable", "depth": "1"}, timeout=15
+        )
+        if r.status_code == 404:
+            raise PortProblem("unreadable")
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        r.raise_for_status()
+        entry = r.json()
+        if not isinstance(entry, dict):
+            raise TypeError("interface")
+        return entry
+
+    @staticmethod
+    def _ids(value):
+        """VLAN IDs from {"10": uri}, a URI, or a list of URIs."""
+        if isinstance(value, dict):
+            return [int(k) for k in value]
+        items = value if isinstance(value, list) else [value] if value else []
+        return [int(str(uri).rsplit("/", 1)[-1]) for uri in items]
+
+    async def read(self):
+        entry = await self._entry()
+        self.original = self.original or entry
+        c = port_defaults("aoscx")
+        c["description"] = str(entry.get("description") or "")
+        admin = _child(entry, "user_config").get("admin") or entry.get("admin")
+        c["enabled"] = str(admin or "down") == "up"
+        mode = str(entry.get("vlan_mode") or "")
+        tag = next(iter(self._ids(entry.get("vlan_tag"))), 1)
+        if entry.get("routing"):
+            c["mode"] = "routed"
+        elif mode.startswith("native") or mode == "trunk":
+            c["mode"] = "trunk"
+            c["native_vlan"] = tag
+            trunks = self._ids(entry.get("vlan_trunks"))
+            c["allowed_vlans"] = vlan_text(set(trunks)) if trunks else "all"
+        elif mode in ("", "access"):
+            c["access_vlan"] = tag
+        else:
+            c["mode"] = "other"
+        return c
+
+    async def _vlan(self, vid):
+        uri = f"{ArubaCX.API}/system/vlans/{vid}"
+        return {str(vid): uri}
+
+    async def apply(self, before, after):
+        entry = json.loads(json.dumps(self.original))
+        changed = set(port_diff("aoscx", before, after))
+        if "description" in changed:
+            entry["description"] = after["description"] or None
+        if "enabled" in changed:
+            state = "up" if after["enabled"] else "down"
+            if isinstance(entry.get("user_config"), dict) and not port_channel(
+                self.name
+            ):
+                entry["user_config"]["admin"] = state
+            entry["admin"] = state
+        if changed & {"mode", "access_vlan", "native_vlan", "allowed_vlans"}:
+            wanted = set()
+            if after["mode"] == "trunk":
+                tag = after["native_vlan"]
+                if after["allowed_vlans"] != "all":
+                    wanted = vlan_members(after["allowed_vlans"])
+                if before["mode"] != "trunk":
+                    entry["vlan_mode"] = "native-untagged"
+            else:
+                tag = after["access_vlan"]
+                entry["vlan_mode"] = "access"
+            r = await self.client.get(ArubaCX.API + "/system/vlans", timeout=15)
+            r.raise_for_status()
+            # The API links to VLANs that exist, so name the problem before writing.
+            if not wanted | {tag} <= set(self._ids(r.json())):
+                raise PortProblem("vlan_missing")
+            entry["vlan_tag"] = await self._vlan(tag)
+            entry["vlan_trunks"] = {}
+            for vid in sorted(wanted):
+                entry["vlan_trunks"].update(await self._vlan(vid))
+        await self._put(entry)
+
+    async def _put(self, entry):
+        _http_port_problem(await self.client.put(self.path, json=entry, timeout=30))
+
+    async def restore(self, before, after):
+        await self._put(self.original)
+
+    async def confirm(self):
+        """The change is already in the running configuration."""
+
+
+@contextlib.asynccontextmanager
+async def _port_adapter(platform, address, account, name, release, transport):
+    username, password = account
+    if platform == "ios":
+        async with (
+            ssh_connect(
+                address,
+                username=username,
+                password=password,
+                known_hosts=os.environ["DEVICE_KNOWN_HOSTS"],
+                config=None,
+                agent_path=None,
+                client_keys=None,
+                preferred_auth="password",
+                connect_timeout=8,
+                login_timeout=8,
+            ) as session,
+            session.create_process(
+                term_type="vt100", term_size=(250, 48), encoding="utf-8"
+            ) as proc,
+        ):
+            yield _PortIos(platform, name, proc)
+        return
+    driver = ArubaCX(transport) if platform == "aoscx" else HttpsMonitor(transport)
+    async with driver.client(address, username, password) as client:
+        if platform == "iosxe":
+            yield _PortCatalyst(name, client, release)
+        elif platform == "aoscx":
+            yield _PortAruba(name, client)
+        elif platform == "nxos":
+            yield _PortNexus(platform, name, client)
+        else:
+            yield _PortArista(platform, name, client)
+
+
+def _port_failure(exc):
+    """An outcome code for an exception raised before anything was changed."""
+    import asyncssh
+
+    if isinstance(exc, PortProblem):
+        return exc.code
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if status in (401, 403) or isinstance(exc, asyncssh.PermissionDenied):
+        return "refused"
+    if status is not None or isinstance(
+        exc, (ValueError, KeyError, TypeError, AttributeError, StopIteration)
+    ):
+        return "unreadable"
+    return "unreachable"
+
+
+async def port_job(platform, address, account, job, transport=None):
+    """Read a port, or apply reviewed settings to it.
+
+    job: {"kind": "read"|"apply", "port", "release", "before", "after"}.
+    Returns {"code": one of PORT_CODES, "config": normalized settings or None} and never
+    raises. "config" is what the port holds at the end, when that could be read."""
+    if platform not in PORT_FEATURES:
+        return {"code": "unsupported", "config": None}
+    name = port_name(platform, job.get("port"))
+    if not name:
+        return {"code": "unsupported", "config": None}
+    if not permitted(address):
+        return {"code": "outside", "config": None}
+    before, after = job.get("before"), port_settled(platform, job.get("after"))
+    sent = False
+    config = None
+    try:
+        async with asyncio.timeout(PORT_TIMEOUT):
+            async with _port_adapter(
+                platform, address, account, name, job.get("release"), transport
+            ) as adapter:
+                config = await adapter.read()
+                if job.get("kind") != "apply":
+                    return {"code": "read", "config": config}
+                if config != before:
+                    return {"code": "changed", "config": config}
+                if not port_valid(platform, before, after):
+                    return {"code": "unsupported", "config": config}
+                if not port_diff(platform, before, after):
+                    return {"code": "unchanged", "config": config}
+                sent = True
+                problem = None
+                try:
+                    await adapter.apply(before, after)
+                except PortProblem as exc:
+                    problem = exc.code
+                    if platform in ("iosxe", "eos", "aoscx"):
+                        # The switch checks the whole change before taking any of it.
+                        return {"code": problem, "config": config}
+                for wait in PORT_RETRY:
+                    # The change itself can interrupt the path to the switch.
+                    await asyncio.sleep(wait)
+                    try:
+                        config = await adapter.read()
+                        break
+                    except (httpx.TransportError, httpx.HTTPStatusError):
+                        config = None
+                if config is None:
+                    return {"code": "unconfirmed", "config": None}
+                if not problem and config == after:
+                    await adapter.confirm()
+                    return {"code": "applied", "config": config}
+                if config == before:
+                    return {"code": problem or "rejected", "config": config}
+                with contextlib.suppress(PortProblem):
+                    await adapter.restore(before, config)
+                config = await adapter.read()
+                code = "reverted" if config == before else "partial"
+                return {"code": code, "config": config}
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        if sent:
+            return {"code": "unconfirmed", "config": None}
+        return {"code": _port_failure(exc), "config": None}
+
+
+async def port_run(platform, address, account, job, transport=None):
+    """port_job, then the save to startup the administrator asked for. The save is
+    only sent after the change was read back from the switch."""
+    try:
+        async with asyncio.timeout(PORT_TIMEOUT + 5):
+            result = await port_job(platform, address, account, job, transport)
+    except TimeoutError:
+        return {"code": "unconfirmed", "config": None}
+    if result["code"] == "applied" and job.get("save") is True:
+        result["saved"] = await save_startup(platform, address, account, transport)
+    return result
 
 
 # ---------------------------------------------------------------- IOS XE software install

@@ -109,7 +109,9 @@ PENDING = ("queued", "sending")
 class Setting(BaseModel):
     enabled: bool
     # Each device write has its own switch in Settings › Device writes.
-    name: Literal["save_startup", "restart", "firmware", "console"] = "save_startup"
+    name: Literal["save_startup", "restart", "firmware", "console", "ports"] = (
+        "save_startup"
+    )
 
 
 WRITE_NAMES = {
@@ -117,7 +119,10 @@ WRITE_NAMES = {
     "restart": "Scheduled restarts",
     "firmware": "Scheduled software updates",
     "console": "Configure-mode console",
+    "ports": "Port changes",
 }
+# On until a platform administrator turns them off (port_config.py).
+DEFAULT_ON = ("ports",)
 
 
 def support(platform):
@@ -143,9 +148,8 @@ def enabled(c, name=SETTING):
     """True when the named device write is on (or ChangeGuard turns every write on)."""
     if forced():
         return True
-    return bool(
-        run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=name).scalar()
-    )
+    value = run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=name).scalar()
+    return name in DEFAULT_ON if value is None else bool(value)
 
 
 def _setting(c, name):
@@ -159,7 +163,7 @@ def _setting(c, name):
         .first()
     )
     return {
-        "enabled": forced() or bool(row and row["enabled"]),
+        "enabled": forced() or (bool(row["enabled"]) if row else name in DEFAULT_ON),
         "forced": forced(),
         "actor": row["actor"] if row else None,
         "updated": row["updated"] if row else None,

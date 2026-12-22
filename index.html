@@ -21,6 +21,7 @@
   <script defer src="./vpc.js"></script>
   <script defer src="./network.js"></script>
   <script defer src="./switch.js"></script>
+  <script defer src="./portconfig.js"></script>
   <script defer src="./operations.js"></script>
   <script defer src="./issues.js"></script>
   <script defer src="./monitor.js"></script>
@@ -106,7 +107,7 @@
       </div>
       <div class="access-foot">
         <span id="connection" role="status">Connecting…</span>
-        <span><i data-icon="shield"></i> Monitoring only</span>
+        <span><i data-icon="shield"></i> Monitor and configure</span>
       </div>
     </section>
   </div>
@@ -768,6 +769,11 @@
         <button id="config-demo" class="primary" hidden>Update demo</button>
         <button id="config-open" class="primary">Open remote console</button></div>
     </div>
+  </dialog>
+  <dialog id="port-config" aria-labelledby="port-config-title">
+    <div class="dialog-head"><i data-icon="configure"></i><h2 id="port-config-title"></h2><button class="icon" data-close aria-label="Close port configuration"><i data-icon="close"></i></button></div>
+    <p id="port-config-context"></p>
+    <div id="port-config-body"></div>
   </dialog>
   <dialog id="guide" class="ops" aria-labelledby="guide-title">
     <div class="dialog-head"><h2 id="guide-title"></h2><button class="icon" data-close aria-label="Close workflow"><i data-icon="close"></i></button></div>

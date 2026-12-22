@@ -52,7 +52,7 @@ Everything runs from the repository root, and the layout is flat **on purpose**:
 
 ## 4. Rules
 
-- Preserve monitoring-only defaults. Device writes stay off unless an operator enables them. Never test against production switches; use isolated databases, `httpx.MockTransport` and sanitized fixtures.
+- Device writes other than port changes stay off unless an operator enables them (Settings › Device writes). Port changes (`port_config.py`) are on by default at the owner's request and can be turned off there; every one is read first, reviewed, read back and restored on a mismatch. Keep that pattern for any new write. Never test against production switches; use isolated databases, `httpx.MockTransport` and sanitized fixtures.
 - Keep device commands fixed and verify each against the vendor's documentation for the release. New platforms add a Monitor in `drivers.py` with normalized results, explicit unavailable fields and sanitized fixtures, plus a `platforms.py` record.
 - Never log secrets or store raw command responses. Never copy credentials, full configurations or raw device output into any log or doc.
 - Append numbered SQL migrations only. Check the next free number with `handoff.py` across all branches before claiming one, and exercise both SQLite and PostgreSQL.

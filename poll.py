@@ -21,6 +21,7 @@ import events
 import issues
 import meraki
 import platforms
+import port_config
 import read_api
 import reboots
 import routing
@@ -35,7 +36,7 @@ from db import engine, init, installation_key, now, run, vault
 from drivers import (
     DRIVERS as DRIVERS,  # noqa: PLC0414 - public registry shared with the site monitor
 )
-from drivers import Monitor, observe, read_clock, restart, save_startup
+from drivers import Monitor, observe, port_run, read_clock, restart, save_startup
 
 
 def concurrency():
@@ -90,6 +91,7 @@ def claim():
             row,
             backup=backups.due(c, row["id"]),
             save=config_save.claim(c, row["id"]),
+            port=port_config.claim(c, row["id"], row["platform"]),
             host_key=routing.host_key(c, row["id"]),
             clock=reboots.clock_job(c, row["id"]),
             restart=reboots.claim(c, row["id"]),
@@ -246,6 +248,7 @@ def record(d, result, *, connection=None):
     result = dict(result, stamp=t)
     config = result.pop("_config", None)
     saved = result.pop("_save", None)
+    port_outcome = result.pop("_port", None)
     clock = result.pop("_clock", None)
     restart_outcome = result.pop("_restart", None)
     learned = result.pop("_learned", None)
@@ -355,6 +358,8 @@ def record(d, result, *, connection=None):
                     ),
                 )
             failed = result.get("status") == "error"
+            if d.get("port"):
+                port_config.record(c, d["id"], port_outcome, error=failed)
             if d.get("clock"):
                 reboots.record_clock(c, d["id"], clock, error=failed)
             if d.get("restart"):
@@ -534,6 +539,16 @@ async def once(driver: Monitor | None = None):
             "reason": "Check credentials, platform and API support",
         }
     else:
+        changed = None
+        if d.get("port"):
+            # Before the poll, so the poll shows the port as it now is.
+            changed = await port_run(
+                d["platform"],
+                d["address"],
+                credentials,
+                d["port"],
+                getattr(driver, "transport", None),
+            )
         result = await observe(
             d["platform"],
             d["address"],
@@ -542,6 +557,8 @@ async def once(driver: Monitor | None = None):
             driver,
             host_key=d.get("host_key"),
         )
+        if changed:
+            result["_port"] = changed
         if d.get("save") and result.get("status") != "error":
             # Saved before the backup read so a backup taken now matches startup.
             result["_save"] = await save_startup(

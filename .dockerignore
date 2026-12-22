@@ -13,6 +13,7 @@
 !network.js
 !enroll.js
 !switch.js
+!portconfig.js
 !operations.js
 !monitor.js
 !discovery.js

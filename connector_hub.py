@@ -33,6 +33,7 @@ import events
 import firewall_logs
 import guard_remote
 import poll
+import port_config
 import reboots
 import remote_results
 import routing
@@ -116,6 +117,9 @@ def claim_poll(c, remote, capacity=1):
         "password": password,
         "backup": backups.due(c, row["id"]),
         "save": config_save.claim(c, row["id"]),
+        # A port read or change (port_config.py); older connectors ignore it and the
+        # request is reported as needing a connector update.
+        "port": port_config.claim(c, row["id"], row["platform"]),
         "routing": routing.enabled(),
         # The confirmed SSH host key for routing reads; older connectors ignore it.
         "host_key": drivers.ssh_key_line(routing.host_key(c, row["id"])),
@@ -202,6 +206,7 @@ def accept(c, remote, kind, report):
         payload = dict(report["result"])
         config = payload.pop("_config", None)
         saved = payload.pop("_save", None)
+        port_outcome = payload.pop("_port", None)
         clock = payload.pop("_clock", None)
         restarted = payload.pop("_restart", None)
         try:
@@ -228,6 +233,10 @@ def accept(c, remote, kind, report):
             # Only a fixed outcome code is accepted; older connectors send none.
             result["_save"] = saved if isinstance(saved, str) else None
             device = dict(device, save=True)
+        if port_config.sending(c, device["id"]):
+            # Validated again in port_config.record: a code and normalized settings.
+            result["_port"] = port_outcome if isinstance(port_outcome, dict) else None
+            device = dict(device, port=True)
         if reboots.clock_pending(c, device["id"]):
             result["_clock"] = clock if isinstance(clock, dict) else None
             device = dict(device, clock=True)

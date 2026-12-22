@@ -456,7 +456,7 @@ function topoScene(chosen,r) {
   const {w,h} = TOPO;
   const html = [], wires = [], text = [];
   // Stratum and the collection path sit above the site, like an internet uplink.
-  html.push(`<div class="tnode hub" style="left:${-90}px;top:0px"><img src="./stratum.png" alt=""><b>STRATUM</b><small>Monitoring only</small></div>`);
+  html.push(`<div class="tnode hub" style="left:${-90}px;top:0px"><img src="./stratum.png" alt=""><b>STRATUM</b><small>Monitor and configure</small></div>`);
   const chips = shown.length ? `<span class="tchips">${shown.map(c=>{
     const [tone,label] = connectorLabels[c.state] || ['unknown',c.state];
     return `<span class="tchip ${tone}" title="${label}"><i class="tdot"></i>${escapeText(c.name)}</span>`;

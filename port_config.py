@@ -1,0 +1,865 @@
+"""Configure one switch port from the console.
+
+An administrator opens a port, Stratum reads its live settings from the switch, the
+administrator edits them in a form and reviews the exact change, and Stratum applies
+it. Both steps ride on the device's next poll, sent by whoever polls it (the central
+worker, or the site connector at a connector site), with the login stored for the
+device. The device calls live in drivers.port_job (connectors ship drivers.py) and
+return an outcome code and normalized settings only; this module turns codes into
+fixed sentences, so no device or connector text reaches the database or the browser.
+
+Safety:
+- An apply names the read it was reviewed against. The driver re-reads the port and
+  stops when it changed in between.
+- Only the fields that differ are sent. The driver reads the port back and restores
+  the old settings when the result is not what was asked for.
+- Changes that can cut off a trunk, an uplink or a neighbouring switch need a second
+  confirmation.
+- Port changes are on unless a platform administrator turns them off in
+  Settings › Device writes.
+"""
+
+import hashlib
+import json
+import secrets
+from typing import Annotated, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+import config_save
+import db
+import drivers
+from db import now, run
+from tenancy import log, require_admin
+
+SETTING = "ports"
+# A queued job that no poll picked up in this time is reported as failed.
+EXPIRY = 15 * 60
+# A job a poller took and never answered (the poller stopped, or lost the hub).
+LOST = 5 * 60
+# An apply must follow a read this recent.
+FRESH = 15 * 60
+KEEP = 30 * 86400
+# Matches connector.LONG_POLL: room for the change, its read-back and the poll.
+LEASE = 150
+PENDING = ("queued", "sending")
+FEATURES = drivers.PORT_FEATURES
+LABELS = {
+    "description": "Description",
+    "enabled": "Port",
+    "mode": "Mode",
+    "access_vlan": "Access VLAN",
+    "voice_vlan": "Voice VLAN",
+    "native_vlan": "Native VLAN",
+    "allowed_vlans": "Allowed VLANs",
+    "edge": "Edge port (PortFast)",
+    "bpdu_guard": "BPDU guard",
+    "speed": "Speed",
+    "duplex": "Duplex",
+    "poe": "PoE",
+    "storm": "Broadcast storm control",
+}
+HINTS = {
+    "nxos": "network-admin role",
+    "eos": "privilege 15",
+    "iosxe": "privilege 15",
+    "ios": "privilege 15",
+    "aoscx": "administrators group and https-server rest access-mode read-write",
+}
+# Where the others are configured today.
+ELSEWHERE = {
+    "junos": "Junos",
+    "aoss": "ArubaOS-Switch",
+    "os10": "Dell OS10",
+    "sonic": "SONiC",
+    "snmp": "a switch polled over SNMP",
+    "unifi-device": "UniFi",
+    "meraki-ms": "Meraki",
+}
+OLD_CONNECTOR = (
+    "The site connector is too old to configure ports. It updates itself to this "
+    "server's version; try again after it has."
+)
+MESSAGES = {
+    "read": "Settings read from the switch.",
+    "applied": "Applied and confirmed on the switch.",
+    "unchanged": "The port already has these settings. Nothing was sent.",
+    "changed": "The port was changed on the switch after you opened it. Nothing was sent. Review the current settings and try again.",
+    "vlan_missing": "A VLAN in this change does not exist on the switch. Nothing was sent. Create the VLAN first.",
+    "rejected": "The switch did not accept the change. The port has its previous settings.",
+    "reverted": "The switch did not take the whole change, so Stratum put the previous settings back.",
+    "partial": "The change was only partly applied and the previous settings could not be fully restored. Check the port on the switch.",
+    "unconfirmed": "The change was sent but Stratum could not read the port afterwards. Check the port on the switch.",
+    "refused": "The switch refused. The stored login needs write access ({hint}).",
+    "unreachable": "The switch could not be reached. Nothing was sent.",
+    "outside": "The switch is outside the permitted management networks.",
+    "unreadable": "Stratum could not read this port's configuration from the switch.",
+    "unsupported": "Stratum cannot configure this port.",
+    "expired": "No poll picked this up in 15 minutes. Nothing was sent.",
+    "lost": "The poller did not report back. Read the port again to see its settings.",
+    "off": "Port changes were turned off before this was sent.",
+    "busy": "A guided change started on this switch first. Nothing was sent.",
+}
+assert set(drivers.PORT_CODES) <= set(MESSAGES)
+SAVED = {
+    "saved": "Saved to the startup configuration.",
+    "refused": "The change is running but the switch refused to save it to startup.",
+}
+NOT_SAVED = "The change is running but saving to startup was not confirmed."
+
+Vlan = Annotated[int, Field(ge=1, le=4094, strict=True)]
+
+
+class Settings(BaseModel):
+    """What the form sends. Fields left out keep their current value."""
+
+    model_config = ConfigDict(extra="forbid")
+    description: str | None = Field(None, max_length=64)
+    enabled: bool | None = None
+    mode: Literal["access", "trunk"] | None = None
+    access_vlan: Vlan | None = None
+    voice_vlan: Vlan | Literal["off"] | None = None
+    native_vlan: Vlan | None = None
+    allowed_vlans: str | None = Field(None, max_length=2000)
+    edge: bool | None = None
+    bpdu_guard: Literal["default", "on", "off"] | None = None
+    speed: str | None = Field(None, max_length=6)
+    duplex: Literal["auto", "full", "half"] | None = None
+    poe: Literal["auto", "off"] | None = None
+    storm: str | None = Field(None, max_length=5)
+
+
+class Read(BaseModel):
+    port: str = Field(min_length=1, max_length=40)
+
+
+class Change(BaseModel):
+    port: str = Field(min_length=1, max_length=40)
+    # The read this change was made against.
+    revision: str = Field(min_length=1, max_length=64)
+    settings: Settings
+    save: bool = False
+    confirm: bool = False
+    # The digest of the reviewed plan. Without it the plan is returned, nothing is sent.
+    approve: str | None = Field(None, max_length=64)
+
+
+class Stored(BaseModel):
+    """Normalized settings as a poller reports them. Anything else is dropped."""
+
+    model_config = ConfigDict(extra="forbid")
+    description: str | None = Field(max_length=240)
+    enabled: bool | None
+    mode: Literal["access", "trunk", "dynamic", "routed", "other"] | None
+    access_vlan: Vlan | None
+    native_vlan: Vlan | None
+    allowed_vlans: str | None = Field(max_length=2000)
+    voice_vlan: Vlan | Literal["off", "custom"] | None
+    edge: bool | None
+    bpdu_guard: Literal["default", "on", "off"] | None
+    speed: str | None = Field(max_length=8)
+    duplex: Literal["auto", "full", "half"] | None
+    poe: Literal["auto", "off", "custom"] | None
+    storm: str | None = Field(max_length=8)
+    channel: Annotated[int, Field(ge=0, le=65535)] | None
+
+
+class Outcome(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(max_length=20)
+    config: Stored | None = None
+    saved: str | None = Field(None, max_length=20)
+
+
+# ---------------------------------------------------------------- support
+
+
+def enabled(c):
+    """Port changes are on unless a platform administrator turned them off."""
+    return config_save.enabled(c, SETTING)
+
+
+def support(platform):
+    """(True, "") or (False, why not) for a platform."""
+    if platform in FEATURES:
+        return True, ""
+    name = ELSEWHERE.get(platform)
+    if name:
+        return False, (
+            f"Stratum does not change {name} ports yet. Use the command guide or "
+            "the Remote console for this switch."
+        )
+    return False, "This device has no switch ports Stratum can configure."
+
+
+def _device(c, user, uid):
+    row = (
+        run(
+            c,
+            """SELECT id,name,site,tenant,platform,parent,latest FROM devices WHERE id=:i
+            AND tenant=:tenant AND (:scope='' OR site=:scope)""",
+            i=uid,
+            tenant=user["tenant"],
+            scope=user["scope"],
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        raise HTTPException(404, "Device not found")
+    return row
+
+
+def _port(row, port, known=False):
+    """The port as the last poll reported it, or 404: only polled ports are configured."""
+    try:
+        latest = json.loads(row["latest"] or "{}")
+    except ValueError:
+        latest = {}
+    for item in latest.get("ports") or []:
+        if isinstance(item, dict) and item.get("port") == port:
+            return item, latest
+    if known:
+        # A failed poll reports no ports. An open dialog still shows its result.
+        return {}, latest
+    raise HTTPException(404, "Port not found on this switch")
+
+
+def _blocked(c, user, row):
+    ok, why = support(row["platform"])
+    if not ok:
+        return why
+    if user["role"] != "admin":
+        return "Administrator access is required to change a port."
+    if row["parent"]:
+        return "This device is managed through its console."
+    if not enabled(c):
+        return (
+            "Port changes are turned off. A platform administrator can turn them "
+            "on in Settings › Device writes."
+        )
+    if run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=row["id"]).first():
+        return (
+            "A guided change is running on this switch. Try again when it has finished."
+        )
+    return ""
+
+
+# ---------------------------------------------------------------- jobs
+
+
+def _expire(c, uid):
+    t = now()
+    for code, state, limit in (
+        ("expired", "queued", EXPIRY),
+        ("lost", "sending", LOST),
+    ):
+        run(
+            c,
+            """UPDATE port_jobs SET state='failed',code=:code,finished=:t
+            WHERE device=:i AND state=:s AND requested<=:cut""",
+            code=code,
+            t=t,
+            i=uid,
+            s=state,
+            cut=t - limit,
+        )
+
+
+def _job(platform, row):
+    if not row:
+        return None
+    code = row["code"]
+    message = ""
+    if code:
+        message = MESSAGES.get(code, MESSAGES["unconfirmed"]).format(
+            hint=HINTS.get(platform, "write access")
+        )
+        if code == "applied" and row["saved"]:
+            message += " " + SAVED.get(row["saved"], NOT_SAVED)
+    return {
+        "id": row["id"],
+        "port": row["port"],
+        "kind": row["kind"],
+        "state": row["state"],
+        "code": code,
+        "message": message,
+        "actor": row["actor"],
+        "requested": row["requested"],
+        "finished": row["finished"],
+        "config": json.loads(row["result"]) if row["result"] else None,
+    }
+
+
+def _latest(c, uid, port=None):
+    return (
+        run(
+            c,
+            """SELECT * FROM port_jobs WHERE device=:i AND (:p='' OR port=:p)
+            ORDER BY seq DESC LIMIT 1""",
+            i=uid,
+            p=port or "",
+        )
+        .mappings()
+        .first()
+    )
+
+
+def _queue(c, user, row, port, kind, job):
+    _expire(c, row["id"])
+    if run(
+        c,
+        "SELECT 1 FROM port_jobs WHERE device=:i AND state IN ('queued','sending')",
+        i=row["id"],
+    ).first():
+        raise HTTPException(
+            409, "Another port request is on its way to this switch. Try again shortly."
+        )
+    t = now()
+    run(c, "DELETE FROM port_jobs WHERE requested<:t", t=t - KEEP)
+    jid = secrets.token_hex(12)
+    run(
+        c,
+        """INSERT INTO port_jobs(id,device,port,kind,state,actor,requested,job,seq)
+        VALUES(:id,:d,:p,:k,'queued',:a,:t,:j,
+         (SELECT COALESCE(MAX(seq),0)+1 FROM port_jobs WHERE device=:d))""",
+        id=jid,
+        d=row["id"],
+        p=port,
+        k=kind,
+        a=user["name"],
+        t=t,
+        j=json.dumps(job, sort_keys=True),
+    )
+    # Poll now unless a poll is running; the next poll picks it up.
+    run(c, "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t", i=row["id"], t=t)
+    return jid
+
+
+def claim(c, uid, platform):
+    """The port job that rides on this poll, marked as sent, or None. The poll's
+    lease is extended to cover the read-back after a change."""
+    _expire(c, uid)
+    row = (
+        run(
+            c,
+            """SELECT id,port,kind,job FROM port_jobs WHERE device=:i AND state='queued'
+            ORDER BY seq LIMIT 1""",
+            i=uid,
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return None
+    stop = None
+    if row["kind"] == "apply":
+        if not enabled(c):
+            stop = "off"
+        elif run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=uid).first():
+            stop = "busy"
+    if stop or platform not in FEATURES:
+        run(
+            c,
+            "UPDATE port_jobs SET state='failed',code=:code,finished=:t WHERE id=:id",
+            code=stop or "unsupported",
+            t=now(),
+            id=row["id"],
+        )
+        return None
+    if not run(
+        c,
+        "UPDATE port_jobs SET state='sending',requested=:t WHERE id=:id AND state='queued'",
+        t=now(),
+        id=row["id"],
+    ).rowcount:
+        return None
+    latest = run(c, "SELECT latest FROM devices WHERE id=:i", i=uid).scalar()
+    try:
+        release = json.loads(latest or "{}").get("release")
+    except ValueError:
+        release = None
+    run(
+        c,
+        "UPDATE devices SET until_at=:u WHERE id=:i AND until_at>0",
+        u=now() + LEASE,
+        i=uid,
+    )
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "port": row["port"],
+        "release": release if isinstance(release, str) else None,
+        **json.loads(row["job"]),
+    }
+
+
+def sending(c, uid):
+    return bool(
+        run(
+            c, "SELECT 1 FROM port_jobs WHERE device=:i AND state='sending'", i=uid
+        ).first()
+    )
+
+
+def record(c, uid, outcome, *, error=False):
+    """Store what the poller reported. Called inside the poll's transaction.
+
+    outcome is untrusted at connector sites: only a known code and normalized
+    settings are kept. None means the poller never tried (an older connector)."""
+    row = (
+        run(
+            c,
+            "SELECT id,port,kind FROM port_jobs WHERE device=:i AND state='sending'",
+            i=uid,
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return
+    code, config, saved = "unreachable" if error else None, None, None
+    if isinstance(outcome, dict):
+        try:
+            parsed = Outcome.model_validate(outcome)
+            if parsed.code not in drivers.PORT_CODES:
+                raise ValueError("code")
+            code = parsed.code
+            saved = parsed.saved if parsed.saved in drivers.SAVE_CODES else None
+            config = parsed.config.model_dump() if parsed.config else None
+            if code in ("read", "applied") and config is None:
+                code = "unreadable" if code == "read" else "unconfirmed"
+        except (ValidationError, ValueError, TypeError):
+            code = "unreadable" if row["kind"] == "read" else "unconfirmed"
+    good = code in ("read", "applied", "unchanged")
+    run(
+        c,
+        """UPDATE port_jobs SET state=:s,code=:code,saved=:v,result=:r,finished=:t
+        WHERE id=:id""",
+        s="done" if good else "failed",
+        code=code or "old",
+        v=saved,
+        r=json.dumps(config, sort_keys=True) if config else None,
+        t=now(),
+        id=row["id"],
+    )
+    if row["kind"] != "apply":
+        return
+    device = run(c, "SELECT tenant,site FROM devices WHERE id=:i", i=uid).first()
+    if device:
+        log(
+            c,
+            "stratum",
+            f"Port change {code or 'not sent'}",
+            f"{uid} {row['port']}",
+            device[0],
+            device[1],
+        )
+
+
+MESSAGES["old"] = OLD_CONNECTOR
+
+# ---------------------------------------------------------------- plan
+
+CRITICAL = ("enabled", "mode", "access_vlan", "native_vlan", "allowed_vlans")
+
+
+def _show(field, value):
+    if value is None:
+        return "Not managed"
+    if field == "enabled":
+        return "Enabled" if value else "Shut down"
+    if field == "edge":
+        return "On" if value else "Off"
+    if field == "description":
+        return value or "None"
+    if field == "mode":
+        return {
+            "access": "Access",
+            "trunk": "Trunk",
+            "dynamic": "Automatic (negotiated)",
+            "routed": "Routed",
+            "other": "Other",
+        }[value]
+    if field in ("access_vlan", "native_vlan") or (
+        field == "voice_vlan" and isinstance(value, int)
+    ):
+        return f"VLAN {value}"
+    if field == "allowed_vlans":
+        return {"all": "All VLANs", "none": "None"}.get(value, value)
+    if field == "bpdu_guard":
+        return {"default": "Switch default", "on": "On", "off": "Off"}[value]
+    if field == "speed" and str(value).isdecimal():
+        n = int(value)
+        return (
+            f"{n // 1000} Gb/s"
+            if n >= 1000 and n % 1000 == 0
+            else (f"{n / 1000:g} Gb/s" if n >= 1000 else f"{n} Mb/s")
+        )
+    if field == "storm" and value not in ("off", "custom"):
+        return f"{value}% of the link"
+    return {
+        "off": "Off",
+        "auto": "Automatic",
+        "custom": "Custom (set on the switch)",
+        "full": "Full",
+        "half": "Half",
+    }.get(str(value), str(value))
+
+
+def editable(platform, config):
+    """The fields the form may change for this port as it is now."""
+    fields = list(FEATURES[platform])
+    vlan = ("mode", "access_vlan", "voice_vlan", "native_vlan", "allowed_vlans")
+    if config.get("channel") is not None:
+        # A member takes its VLANs and link settings from the port-channel.
+        return [f for f in fields if f in ("description", "enabled")]
+    if config.get("mode") in ("routed", "other"):
+        fields = [
+            f for f in fields if f not in vlan and f not in ("edge", "bpdu_guard")
+        ]
+    return fields
+
+
+def plan(
+    platform, port, item, before, settings, *, vlans=None, save=False, revision=""
+):
+    """The reviewed change: after, changes, equivalent lines, warnings and a digest.
+
+    Raises 422 with a plain sentence when a value cannot be applied to this port."""
+    allowed = editable(platform, before)
+    after = dict(before)
+    for field, value in settings.model_dump(exclude_none=True).items():
+        if value == before.get(field):
+            continue
+        if field not in allowed:
+            raise HTTPException(
+                422,
+                f"{LABELS[field]} cannot be changed on this port"
+                + (
+                    " because it belongs to a port-channel. Change the port-channel instead."
+                    if before.get("channel") is not None
+                    else "."
+                ),
+            )
+        after[field] = value
+    if after.get("allowed_vlans") != before.get("allowed_vlans"):
+        try:
+            after["allowed_vlans"] = drivers.vlan_text(
+                drivers.vlan_members(after["allowed_vlans"])
+            )
+        except ValueError:
+            raise HTTPException(
+                422, "Allowed VLANs must be a list such as 10,20,30-40, or all."
+            ) from None
+        if after["allowed_vlans"] == "none" and platform == "aoscx":
+            raise HTTPException(422, "AOS-CX needs at least one allowed VLAN.")
+    if isinstance(after.get("description"), str):
+        after["description"] = after["description"].strip()
+    if after.get("storm") != before.get("storm") and after["storm"] != "off":
+        try:
+            level = float(after["storm"])
+            if not 0 < level < 100:
+                raise ValueError
+            after["storm"] = f"{round(level, 2):g}"
+        except ValueError:
+            raise HTTPException(
+                422, "Storm control is a percentage between 0.01 and 99.99, or off."
+            ) from None
+    trunk = after.get("mode") == "trunk"
+    if (
+        trunk
+        and after["allowed_vlans"] != "all"
+        and after["native_vlan"] not in drivers.vlan_members(after["allowed_vlans"])
+        and {"mode", "native_vlan", "allowed_vlans"}
+        & set(drivers.port_diff(platform, before, after))
+        and platform == "aoscx"
+    ):
+        raise HTTPException(
+            422, "On AOS-CX the native VLAN must be one of the allowed VLANs."
+        )
+    if not drivers.port_valid(platform, before, after):
+        bad = next(
+            (
+                f
+                for f in drivers.port_diff(platform, before, after)
+                if not drivers.port_valid(platform, before, {**before, f: after[f]})
+            ),
+            None,
+        )
+        if bad == "description":
+            raise HTTPException(
+                422,
+                "The description can use letters, numbers, spaces and . _ - : / ( ) [ ] , # & + @ = *, up to 64 characters.",
+            )
+        raise HTTPException(
+            422, f"{LABELS.get(bad, 'A value')} is not a value this switch accepts."
+        )
+    # AOS-CX keeps one VLAN tag: the other mode's fields read back as defaults.
+    after = drivers.port_settled(platform, after)
+    idle = (
+        ()
+        if platform != "aoscx"
+        else ("access_vlan",)
+        if after["mode"] == "trunk"
+        else ("native_vlan", "allowed_vlans")
+    )
+    fields = [f for f in drivers.port_diff(platform, before, after) if f not in idle]
+    changes = [
+        {
+            "field": f,
+            "label": LABELS[f],
+            "before": _show(f, before[f]),
+            "after": _show(f, after[f]),
+        }
+        for f in fields
+    ]
+    name = drivers.port_name(platform, port) or port
+    warnings = []
+    neighbor = bool(item.get("neighbor") or item.get("neighbors") or item.get("uplink"))
+    was_trunk = before.get("mode") == "trunk"
+    risky = [f for f in fields if f in CRITICAL]
+    if "allowed_vlans" in risky and "mode" not in fields:
+        # Adding VLANs to a trunk interrupts nothing.
+        old = drivers.vlan_members(before["allowed_vlans"])
+        if old <= drivers.vlan_members(after["allowed_vlans"]):
+            risky.remove("allowed_vlans")
+    if "enabled" in risky and after["enabled"] and risky == ["enabled"]:
+        risky = []
+    needs_confirm = bool(risky) and (
+        was_trunk or neighbor or drivers.port_channel(port)
+    )
+    if needs_confirm:
+        what = (
+            "a trunk"
+            if was_trunk
+            else "a port-channel"
+            if drivers.port_channel(port)
+            else "a port with a neighbouring switch or access point"
+        )
+        warnings.append(
+            f"This is {what}. The change can cut off everything behind it, "
+            "including Stratum's own path to this switch."
+        )
+    if "enabled" in fields and not after["enabled"]:
+        warnings.append("Shutting the port down disconnects whatever is plugged in.")
+    if "mode" in fields or "access_vlan" in fields or "native_vlan" in fields:
+        warnings.append("Connected devices lose the network for a few seconds.")
+    known = {int(v) for v in vlans or [] if str(v).isdecimal()}
+    if known:
+        used = set()
+        if after.get("mode") == "access" and {"mode", "access_vlan"} & set(fields):
+            used.add(after["access_vlan"])
+        if trunk and {"mode", "native_vlan"} & set(fields):
+            used.add(after["native_vlan"])
+        if "voice_vlan" in fields and isinstance(after["voice_vlan"], int):
+            used.add(after["voice_vlan"])
+        if trunk and "allowed_vlans" in fields and after["allowed_vlans"] != "all":
+            new = drivers.vlan_members(after["allowed_vlans"])
+            if len(new) <= 64:
+                used |= new - drivers.vlan_members(before["allowed_vlans"])
+        missing = sorted(used - known - {1})
+        if missing:
+            listed = ", ".join(map(str, missing[:12]))
+            warnings.append(
+                f"VLAN {listed} was not seen on any port of this switch. "
+                + (
+                    "AOS-CX refuses a VLAN that does not exist."
+                    if platform == "aoscx"
+                    else "Make sure it exists, or the port will not pass traffic."
+                )
+            )
+    if "edge" in fields and after["edge"]:
+        warnings.append(
+            "An edge port forwards at once. Only use it for end devices, never "
+            "towards another switch."
+        )
+    if (
+        before.get("mode") == "dynamic"
+        and "mode" not in fields
+        and ({"access_vlan", "native_vlan", "allowed_vlans"} & set(fields))
+    ):
+        warnings.append(
+            "The port negotiates its mode. Choose Access or Trunk to fix it."
+        )
+    digest = hashlib.sha256(
+        json.dumps([port, revision, after, bool(save)], sort_keys=True).encode()
+    ).hexdigest()
+    return {
+        "after": after,
+        "changes": changes,
+        "lines": drivers.port_lines(platform, name, before, after),
+        "warnings": warnings,
+        "needs_confirm": needs_confirm,
+        "digest": digest,
+    }
+
+
+# ---------------------------------------------------------------- routes
+
+
+def _vlans(latest):
+    """VLAN IDs seen on the switch's ports and VLAN list at the last poll."""
+    seen = set()
+    for row in latest.get("vlans") or []:
+        value = row.get("id", row.get("vlan")) if isinstance(row, dict) else row
+        if str(value).isdecimal():
+            seen.add(int(value))
+    for p in latest.get("ports") or []:
+        if not isinstance(p, dict):
+            continue
+        for value in (p.get("vlan"), p.get("native_vlan"), *(p.get("tagged") or [])):
+            if str(value).isdecimal():
+                seen.add(int(value))
+    return sorted(v for v in seen if 1 <= v <= 4094)
+
+
+def _view(c, user, row, port):
+    known = bool(_latest(c, row["id"], port))
+    latest = _port(row, port, known)[1]
+    ok, why = support(row["platform"])
+    blocked = _blocked(c, user, row)
+    if ok and not drivers.port_name(row["platform"], port):
+        ok, why = False, "Stratum configures physical ports and port-channels only."
+        blocked = blocked or why
+    _expire(c, row["id"])
+    job = _job(row["platform"], _latest(c, row["id"], port)) if ok else None
+    on = enabled(c)
+    return {
+        "port": port,
+        "supported": ok,
+        "detail": why,
+        "enabled": on,
+        "blocked": blocked,
+        # A platform administrator can turn port changes back on from the dialog.
+        "can_enable": bool(ok and not on and user.get("platform_admin")),
+        "features": list(FEATURES.get(row["platform"], ())),
+        "editable": editable(row["platform"], job["config"])
+        if job and job["config"]
+        else [],
+        "speeds": [str(s) for s in drivers.PORT_SPEEDS],
+        "vlans": _vlans(latest),
+        "can_save": bool(
+            ok
+            and config_save.support(row["platform"])[0] == "send"
+            and config_save.enabled(c)
+        ),
+        "hint": HINTS.get(row["platform"], ""),
+        "job": job,
+    }
+
+
+def status(user, uid, port):
+    with db.engine.begin() as c:
+        return _view(c, user, _device(c, user, uid), port)
+
+
+def read(user, uid, data):
+    """Queue a read of the port's live settings."""
+    require_admin(user)
+    with db.engine.begin() as c:
+        row = _device(c, user, uid)
+        _port(row, data.port, bool(_latest(c, row["id"], data.port)))
+        ok, why = support(row["platform"])
+        if not ok or not drivers.port_name(row["platform"], data.port):
+            raise HTTPException(409, why or "Stratum cannot configure this port.")
+        if row["parent"]:
+            raise HTTPException(409, "This device is managed through its console.")
+        _queue(c, user, row, data.port, "read", {})
+        return _view(c, user, row, data.port)
+
+
+def change(user, uid, data):
+    """Return the plan for a change, or queue it once the plan is approved."""
+    require_admin(user)
+    with db.engine.begin() as c:
+        row = _device(c, user, uid)
+        item, latest = _port(row, data.port, bool(_latest(c, row["id"], data.port)))
+        blocked = _blocked(c, user, row)
+        if blocked:
+            raise HTTPException(409, blocked)
+        if not drivers.port_name(row["platform"], data.port):
+            raise HTTPException(409, "Stratum cannot configure this port.")
+        _expire(c, row["id"])
+        base = (
+            run(
+                c,
+                """SELECT * FROM port_jobs WHERE id=:id AND device=:d AND port=:p
+                AND state IN ('done','failed') AND result IS NOT NULL""",
+                id=data.revision,
+                d=row["id"],
+                p=data.port,
+            )
+            .mappings()
+            .first()
+        )
+        newest = _latest(c, row["id"], data.port)
+        if (
+            not base
+            or not newest
+            or newest["id"] != base["id"]
+            or (base["finished"] or 0) < now() - FRESH
+        ):
+            raise HTTPException(
+                409,
+                "These settings are out of date. Read the port again before changing it.",
+            )
+        before = json.loads(base["result"])
+        save = bool(
+            data.save
+            and config_save.support(row["platform"])[0] == "send"
+            and config_save.enabled(c)
+        )
+        result = plan(
+            row["platform"],
+            data.port,
+            item,
+            before,
+            data.settings,
+            vlans=_vlans(latest),
+            save=save,
+            revision=base["id"],
+        )
+        result["save"] = save
+        after = result.pop("after")
+        if not result["changes"]:
+            raise HTTPException(
+                409, "Nothing to change: the port already has these settings."
+            )
+        if data.approve is None:
+            return {"plan": result}
+        if not secrets.compare_digest(data.approve, result["digest"]):
+            raise HTTPException(
+                409, "The change differs from the one you reviewed. Review it again."
+            )
+        if result["needs_confirm"] and not data.confirm:
+            raise HTTPException(
+                409, "Confirm that you understand the risk to this link."
+            )
+        _queue(
+            c,
+            user,
+            row,
+            data.port,
+            "apply",
+            {"before": before, "after": after, "save": save},
+        )
+        log(
+            c,
+            user["name"],
+            "Port change requested",
+            f"{row['id']} {data.port}",
+            row["tenant"],
+            row["site"],
+            # Field names only: descriptions and VLAN plans stay out of the audit trail.
+            {"fields": [x["field"] for x in result["changes"]], "save": save},
+        )
+        return _view(c, user, row, data.port)
+
+
+def turn_on(user):
+    """The dialog's "Turn on port changes" for a platform administrator."""
+    return config_save.save_setting(
+        user, config_save.Setting(enabled=True, name=SETTING)
+    )
