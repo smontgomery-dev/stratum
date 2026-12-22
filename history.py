@@ -179,6 +179,15 @@ KINDS = {
         low=365,
         high=3660,
     ),
+    "reports": Kind(
+        title="Weekly reports",
+        text="The PDF reports of every organization.",
+        tables=(("reports", "created", 0), ("report_files", "", 0)),
+        compact=400,
+        roomy=1830,
+        low=30,
+        high=3660,
+    ),
     "events": Kind(
         title="System log",
         text="Stratum's own warnings, errors and key events.",
@@ -700,6 +709,8 @@ def _prune(table, column, cut, *, where="", batch=6 * HOUR, batches=400):
 def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
+    import reports
+
     t = t or now()
     removed = 0
     for name, step in (("detail", FINE), ("hourly", HOUR), ("daily", DAY)):
@@ -727,6 +738,7 @@ def prune(t=None):
             cut=t - seconds("clients") - DAY,
         )
         removed += backups.prune(c, t - seconds("configs"))
+        removed += reports.prune(c, t - seconds("reports"))
     removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
     with db.engine.begin() as c:
         for table, column, _ in KINDS["internet"].tables:
@@ -1352,6 +1364,8 @@ def public(user):
         for name, kind in KINDS.items():
             oldest = []
             for table, column, step in kind.tables:
+                if not column:
+                    continue  # Goes with the table before it.
                 where = f" WHERE step={step}" if step else ""
                 first = run(c, f"SELECT MIN({column}) FROM {table}{where}").scalar()
                 if first:
