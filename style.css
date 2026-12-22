@@ -3241,6 +3241,18 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .hist-grid>div {min-width:0}
 .hist-grid h3 {margin:10px 20px 0;font-size:13px;font-weight:600}
 .hist [aria-busy=true],.hist[aria-busy=true] {opacity:.6;transition:opacity .2s .15s}
+.flow-pick label {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);min-width:0}
+.flow-pick select {max-width:min(280px,60vw);color:var(--text)}
+.flow-filters {padding:12px 20px 0;font-size:13px;color:var(--muted)}
+.flow-filters button {min-height:29px;padding:0 9px;font-size:12px;color:var(--accent);background:var(--tint)}
+.flow-filters button svg {width:11px;height:11px}
+.flow-top {border-top:1px solid var(--line);margin-top:14px}
+.flow-top b small {display:inline-block;min-width:34px;text-align:right;font-weight:400;overflow:visible}
+.flow-top button.link {max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
+.flow-tables h3 {margin:14px 20px 6px;font-size:13px;font-weight:600;color:var(--secondary)}
+.ops .flow-guide {margin-bottom:10px}
+.flow-site .table-scroll,.flow-site pre {overflow-x:auto}
+.flow-site>p {margin:8px 0}
 .hist-settings {max-width:none}
 .hist-settings .net-note {padding-top:14px}
 .hist-settings input {width:110px}

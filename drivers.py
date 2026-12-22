@@ -7410,6 +7410,7 @@ class SnmpSwitch(SnmpFirewall):
                 "description": self.text(alias.get(i), 120),
                 "rx_bps": bps(first_in, last_in, i),
                 "tx_bps": bps(first_out, last_out, i),
+                "if_index": int(i),
             }
             ports.append(row)
             by_index[i] = row

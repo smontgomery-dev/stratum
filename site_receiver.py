@@ -204,7 +204,12 @@ def firewall_allows(port: int, program: str, rules) -> bool:
             first.get("Active") != "TRUE"
             or first.get("Dir") != "In"
             or first.get("Protocol", "17") != "17"
-            or app.lower() != program.lower()
+            or (app and app.lower() != program.lower())
+            # A rule for every program must name the port, and not one service.
+            or (
+                not app
+                and ("LPort" not in fields or {"Svc", "AppPkgId"} & first.keys())
+            )
         ):
             continue
         ports = fields.get("LPort", []) + fields.get("LPort2_10", [])

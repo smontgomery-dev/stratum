@@ -60,6 +60,7 @@ import events
 import firewall_logs
 import firmware
 import firmware_rollouts
+import flow_analysis
 import gateway
 import history
 import hub_traffic
@@ -597,6 +598,11 @@ def syslog_script():
 @app.get("/traffic.js", include_in_schema=False)
 def traffic_script():
     return FileResponse(ASSETS / "traffic.js", media_type="application/javascript")
+
+
+@app.get("/flows.js", include_in_schema=False)
+def flows_script():
+    return FileResponse(ASSETS / "flows.js", media_type="application/javascript")
 
 
 @app.get("/firewall.js", include_in_schema=False)
@@ -4561,6 +4567,38 @@ def firewall_summary(
     user: ScopedUser, site: str = "", hours: int = 24, firewall: str = ""
 ):
     return firewall_logs.summary(user, site=site, hours=hours, firewall=firewall)
+
+
+# ------------------------------------------- NetFlow and sFlow (flow_analysis.py)
+
+
+@app.get("/flows")
+def flow_list(user: ScopedUser, site: str = ""):
+    """Sites with flow analysis and the devices that send flow records."""
+    return flow_analysis.listing(user, site)
+
+
+@app.get("/flows/summary")
+def flow_summary(
+    user: ScopedUser,
+    exporter: str,
+    interface: int = 0,
+    hours: int = 1,
+    host: str = "",
+    app: str = "",
+):
+    """Top talkers, applications and conversations of a device or one interface."""
+    return flow_analysis.summary(user, exporter, interface, hours, host, app)
+
+
+@app.post("/flows/settings")
+def flow_settings(data: flow_analysis.FlowSite, user: ScopedUser):
+    return flow_analysis.save(user, data)
+
+
+@app.post("/flows/exporters/{uid}/remove")
+def flow_remove(uid: str, user: ScopedUser):
+    return flow_analysis.remove(user, uid)
 
 
 @app.get("/vpn/tunnels")

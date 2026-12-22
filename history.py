@@ -152,6 +152,15 @@ KINDS = {
         high=400,
         env="STRATUM_FIREWALL_DAYS",
     ),
+    "flows": Kind(
+        title="Flow analysis",
+        text="Talkers, applications and conversations per interface and hour, from NetFlow and sFlow. Two days are also kept per 5 minutes.",
+        tables=(("flow_usage", "bucket", HOUR),),
+        compact=30,
+        roomy=90,
+        low=3,
+        high=400,
+    ),
     "connectors": Kind(
         title="Connector traffic",
         text="What each site connector sent the hub, per 10 minutes.",

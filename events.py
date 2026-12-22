@@ -211,6 +211,13 @@ CATALOG: dict[str, Event] = {
         1706, "syslog", E, "Syslog messages could not be stored"
     ),
     "syslog.forwarded": Event(1707, "syslog", D, "Syslog batch received", store=False),
+    # NetFlow and sFlow at a site connector (flow_collector.py)
+    "flows.listener.started": Event(
+        1750, "connector", I, "Flow record listener started"
+    ),
+    "flows.listener.failed": Event(
+        1751, "connector", E, "Flow record listener could not start"
+    ),
     # Delivery of Stratum's own logs
     "log.forward.failed": Event(1800, "logging", W, "Log forwarding unavailable"),
     "log.destination.changed": Event(1801, "logging", I, "Log destinations changed"),

@@ -278,6 +278,22 @@ if [ -n "$syslog_at" ] && [ "$syslog_at" = "$traps_at" ]; then
     fail "Syslog and SNMP traps need different ports. Set STRATUM_SYSLOG_PORT and STRATUM_TRAP_PORT"
 fi
 
+# NetFlow and sFlow. The connector ignores them until Flow analysis is on in Stratum.
+for item in "FLOW_NETFLOW 2055 NetFlow" "FLOW_SFLOW 6343 sFlow"; do
+    # shellcheck disable=SC2086 # three words by design
+    set -- $item
+    current=$(setting "$1_PUBLISH")
+    case $current in ''|127.0.0.1:) ;; *) continue ;; esac
+    by=$(holder "$2" u)
+    if [ -n "$by" ]; then
+        store "$1_PUBLISH" 127.0.0.1:
+        say "UDP $2 is in use by $by on this host, so $3 cannot arrive."
+        say "Free it and run: sudo sh $DIR/install.sh   or set $1_PUBLISH=0.0.0.0:PORT in $DIR/.env"
+    else
+        store "$1_PUBLISH" "0.0.0.0:$2"
+    fi
+done
+
 # DHCP/DNS agents on this site's Windows servers push to TCP 6516 (TLS).
 if ! grep -q '^AGENT_PUBLISH=' .env; then
     old=$(umask); umask 077

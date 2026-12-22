@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.49",
+    "date": "2026-12-22",
+    "id": "b2c324ce4a1e",
+    "features": [
+      "New Overview › Flow analysis page: top talkers, applications and conversations on each interface, from an hour to 90 days, with the traffic over time. Click a client or application to see only its traffic.",
+      "Site connectors can receive NetFlow v5 and v9, IPFIX and sFlow. Turn it on per site on the page, which also shows the commands for Cisco, Arista, Aruba CX, Juniper, FortiGate and MikroTik."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.48",
     "date": "2026-12-22",
     "id": "ae05ba6ac77a",

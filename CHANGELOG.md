@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.49 · 2026-12-22 · `b2c324ce4a1e`
+
+### Features and improvements
+
+- New Overview › Flow analysis page: top talkers, applications and conversations on each interface, from an hour to 90 days, with the traffic over time. Click a client or application to see only its traffic.
+- Site connectors can receive NetFlow v5 and v9, IPFIX and sFlow. Turn it on per site on the page, which also shows the commands for Cisco, Arista, Aruba CX, Juniper, FortiGate and MikroTik.
+
 ## 2026.12.22.48 · 2026-12-22 · `ae05ba6ac77a`
 
 ### Features and improvements

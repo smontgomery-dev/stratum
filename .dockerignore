@@ -69,6 +69,7 @@
 !site-firewall.sh
 !install-site.ps1
 !workflows.js
+!flows.js
 !config_backups.js
 !compliance.js
 !approvals.js

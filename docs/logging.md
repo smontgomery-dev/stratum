@@ -141,6 +141,8 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1705 | `syslog.dropped` | syslog | warning | Syslog messages dropped |
 | 1706 | `syslog.store.failed` | syslog | error | Syslog messages could not be stored |
 | 1707 | `syslog.forwarded` | syslog | debug | Syslog batch received (not stored) |
+| 1750 | `flows.listener.started` | connector | info | Flow record listener started |
+| 1751 | `flows.listener.failed` | connector | error | Flow record listener could not start |
 | 1800 | `log.forward.failed` | logging | warning | Log forwarding unavailable |
 | 1801 | `log.destination.changed` | logging | info | Log destinations changed |
 | 1802 | `log.destination.failed` | logging | warning | Log destination unavailable |

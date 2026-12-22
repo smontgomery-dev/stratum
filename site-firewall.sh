@@ -1,7 +1,7 @@
 #!/bin/sh
-# Host firewall for syslog at a Linux site connector. install.sh runs this.
+# Host firewall for syslog and flow records at a Linux site connector. install.sh runs this.
 #
-#   sudo sh /opt/stratum-site/site-firewall.sh apply    allow the syslog port
+#   sudo sh /opt/stratum-site/site-firewall.sh apply    allow the syslog, NetFlow and sFlow ports
 #   sudo sh /opt/stratum-site/site-firewall.sh remove   take back this script's rules
 #
 # Adds rules to ufw or firewalld only when that one is active. It never installs
@@ -91,6 +91,13 @@ apply() {
     port=${publish##*:}
     case $publish in ''|127.*) port= ;; esac
     case $port in *[!0-9]*) port= ;; esac
+    # NetFlow and sFlow, where install.sh published them.
+    ports=$port
+    for name in FLOW_NETFLOW_PUBLISH FLOW_SFLOW_PUBLISH; do
+        publish=$(setting "$name")
+        case $publish in ''|127.*) continue ;; esac
+        case ${publish##*:} in ''|*[!0-9]*) ;; *) ports="$ports ${publish##*:}" ;; esac
+    done
     from=$(sources)
     case $from in
         none) from= ;;
@@ -110,13 +117,13 @@ apply() {
         [ -z "$link" ] || zone=$(firewall-cmd --get-zone-of-interface="$link" 2>/dev/null || true)
         [ -n "$zone" ] || zone=$(firewall-cmd --get-default-zone)
     fi
-    if [ -n "$port" ]; then
+    for open in $ports; do
         for network in $(printf '%s' "$from" | tr ',' ' '); do
             for tool in $tools; do
-                case $tool in ufw) say "ufw - $port ${network%/32}" ;; *) say "firewalld $zone $port $network" ;; esac
+                case $tool in ufw) say "ufw - $open ${network%/32}" ;; *) say "firewalld $zone $open $network" ;; esac
             done
-        done > "$wanted"
-    fi
+        done
+    done > "$wanted"
     clean "$wanted"
     failed=0
     while read -r tool zone port_ network; do

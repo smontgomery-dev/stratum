@@ -16,6 +16,7 @@ FILES = (
     "connector_keys.py",
     "events.py",
     "site_receiver.py",
+    "flow_collector.py",
     "snmp_trap.py",
     "dhcp_role.py",
     "site_probe.py",

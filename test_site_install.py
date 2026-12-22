@@ -430,7 +430,7 @@ def test_site_script_port_held_by_another_program(tmp_path):
     assert "UDP 514 is in use by rsyslogd" in result.stdout
     assert "sudo STRATUM_SYSLOG_PORT=5514 sh" in result.stdout
     assert "Point device syslog at this host on TLS 6514." in result.stdout
-    assert "to any port" not in calls and "up -d --force-recreate" in calls
+    assert "to any port 514 " not in calls and "up -d --force-recreate" in calls
     # Another port is chosen: published, and the firewall follows.
     result, env, calls = run(STRATUM_SYSLOG_PORT="5514")
     assert env["INTAKE_UDP_PUBLISH"] == "0.0.0.0:5514" and env["INTAKE_BUSY"] == ""
