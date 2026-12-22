@@ -3051,7 +3051,7 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .pc-progress .failed em {color:var(--red)}
 .pc-progress .ready em,.pc-progress .busy em {color:var(--text)}
 #port-config .pc-lead.pc-hint {margin:0 0 4px}
-/* Infrastructure › VMware ESXi (virtual.js) */
+/* Infrastructure › Virtual hosts (virtual.js) */
 .vm-tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 16px}
 .vm-tiles b {display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .vm-tiles b small {font-size:13px;font-weight:450;color:var(--muted)}

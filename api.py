@@ -3869,7 +3869,7 @@ def wan_links(
 
 @app.get("/virtual")
 def virtual_hosts(user: ScopedUser, site: str = "", device: str = ""):
-    """ESXi hosts with their virtual switches, port groups and virtual machines."""
+    """Virtualization hosts with their virtual switches, port groups and virtual machines."""
     access.require_clients(user)
     return virtual.report(user, site, device)
 
