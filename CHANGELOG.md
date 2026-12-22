@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.13 · 2026-12-22 · `c17352e8a1d4`
+
+### Bug fixes
+
+- `./stratumctl upgrade` and `doctor` no longer stop with "TCP 8000 is in use by another program" on a running installation where Docker lists ports 8000 and 8001 as one range.
+
 ## 2026.12.22.12 · 2026-12-22 · `f0f0e9dfa0e2`
 
 ### Features and improvements

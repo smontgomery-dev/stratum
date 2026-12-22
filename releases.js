@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.13",
+    "date": "2026-12-22",
+    "id": "c17352e8a1d4",
+    "features": [],
+    "fixes": [
+      "`./stratumctl upgrade` and `doctor` no longer stop with \"TCP 8000 is in use by another program\" on a running installation where Docker lists ports 8000 and 8001 as one range."
+    ]
+  },
+  {
     "version": "2026.12.22.12",
     "date": "2026-12-22",
     "id": "f0f0e9dfa0e2",

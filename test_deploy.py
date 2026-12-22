@@ -1031,7 +1031,7 @@ case "$*" in
     echo "STRATUM_LISTEN=${STRATUM_LISTEN:-127.0.0.1}" > "$DOCKER_LOG.listener" ;;
   "compose ps -q") echo cid1 ;;
   "compose ps -q api") echo cid1 ;;
-  "compose ps --format"*) [ -n "${FAKE_OWN_PORT:-}" ] && echo "127.0.0.1:${FAKE_OWN_PORT}->8000/tcp" ;;
+  "compose ps --format"*) [ -n "${FAKE_OWN_PORT:-}" ] && echo "5432/tcp, 127.0.0.1:${FAKE_OWN_PORT}->${FAKE_OWN_PORT}/tcp" ;;
   "inspect -f {{.Config.Image}} {{.Image}} cid1") echo "stratum-api sha256:old" ;;
   "inspect -f {{.Image}} cid1") echo sha256:old ;;
   *"system_backup.py probe"*) echo "${FAKE_PROBE:-}" ;;
@@ -1201,6 +1201,18 @@ def test_doctor_passes_warns_and_fails(ctl):
     )
     done = ctl["run"]("doctor", FAKE_OWN_PORT="8000")
     assert done.returncode == 0 and "used by this Stratum installation" in done.stdout
+    # Docker shows neighboring published ports as one range.
+    stub(
+        ctl["bin"],
+        "ss",
+        "echo 'LISTEN 0 0 0.0.0.0:8000'; echo 'LISTEN 0 0 0.0.0.0:8001'\n",
+    )
+    done = ctl["run"]("doctor", FAKE_OWN_PORT="8000-8001")
+    assert done.returncode == 0
+    assert done.stdout.count("used by this Stratum installation") == 2
+    done = ctl["run"]("doctor", FAKE_OWN_PORT="8001-8002")
+    assert done.returncode == 1 and "TCP 8000 is in use by another" in done.stdout
+    assert "TCP 8001 is used by this Stratum installation" in done.stdout
     stub(ctl["bin"], "ss", "exit 0\n")
 
     # External PostgreSQL: unreachable, too new, then fine. The URL is never printed.

@@ -239,7 +239,7 @@ set_hub() {
     [ -f .env ] || fail "Install Stratum first"
     # Another program on TCP 443 would keep the hub from ever listening.
     set +e; port_in_use 443; rc=$?; set -e
-    if [ "$rc" = 0 ] && ! docker compose ps --format '{{.Ports}}' 2>/dev/null | grep -q ':443->'; then
+    if [ "$rc" = 0 ] && ! own_port 443; then
         fail "TCP 443 is used by another program on this server, so the connector hub cannot listen. Free it (see: sudo ss -ltnp 'sport = :443'), then run this again. Nothing was changed"
     fi
     before=$(env_get CONNECTOR_HOST)
@@ -736,12 +736,24 @@ port_in_use() {
         return 2
     fi
 }
+# True when a container of this installation publishes TCP port $1. Docker joins
+# neighboring ports into one range: 10.0.0.2:8000-8001->8000-8001/tcp.
+own_port() {
+    docker compose ps --format '{{.Ports}}' 2>/dev/null | tr ',' '\n' | awk -v p="$1" '
+        /->.*\/tcp/ {
+            sub(/->.*/, ""); sub(/.*:/, "")
+            n = split($0, range, "-")
+            if (p + 0 >= range[1] + 0 && p + 0 <= range[n] + 0) found = 1
+        }
+        END { exit !found }'
+}
+
 check_port() {
     set +e; port_in_use "$1"; rc=$?; set -e
     case $rc in
         1) pass "TCP $1 is free ($2)" ;;
         2) warn "Cannot check TCP $1 ($2): install ss or netstat" ;;
-        *) if docker compose ps --format '{{.Ports}}' 2>/dev/null | grep -q ":$1->"; then
+        *) if own_port "$1"; then
                pass "TCP $1 is used by this Stratum installation ($2)"
            else
                bad "TCP $1 is in use by another program ($2). Free it or change the port"
