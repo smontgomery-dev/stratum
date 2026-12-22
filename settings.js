@@ -269,7 +269,7 @@ function writesTab() {
   const forced = w.forced ? '<p class="report-note-muted">Device writes are on for this whole installation (ChangeGuard), so this stays on.</p>' : '';
   return `<section class="panel writes-panel"><div class="panel-title"><h2>Device writes</h2>
       <span class="badge ${anyOn ? 'online' : 'stale'}">${anyOn ? 'On' : 'Off'}</span></div>
-    <div class="writes-body"><p>Choose which changes administrators can make to devices from Stratum. Port changes are on by default; the others are off until you turn them on.</p>
+    <div class="writes-body"><p>Choose which changes administrators can make to devices from Stratum. Port changes and the configure-mode console are on by default; the others are off until you turn them on.</p>
     ${writeOptions.map(([name,title,text])=>{
       const item = (w.writes || {})[name] || (name==='save_startup' ? w : {enabled:name==='ports'});
       return `<label class="writes-option"><input type="checkbox" data-write="${name}" ${item.enabled ? 'checked' : ''} ${w.forced || !platformAdmin ? 'disabled' : ''}>

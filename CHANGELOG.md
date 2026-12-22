@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.11 · 2026-12-22 · `11c563f58d0d`
+
+### Bug fixes
+
+- The remote console opens in configure mode without changing any setting first. A platform administrator can still turn it off in Settings › Device writes.
+
 ## 2026.12.22.10 · 2026-12-22 · `441d77dc2793`
 
 ### Bug fixes

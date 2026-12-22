@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import asyncssh
 import pytest
 
+import config_save
 import db
 import gateway
 from test_app import device, login
@@ -204,7 +205,7 @@ def test_first_open_turns_the_console_on_without_questions(
 
 
 def test_configure_console_follows_device_writes(client, switch_key, monkeypatch):
-    """Off by default: no automatic setup, no configure grant, and Observe only
+    """Turned off: no automatic setup, no configure grant, and Observe only
     with its own login. Turning the setting off again stops a saved configure grant."""
     uid = enrolled(client, console=False, username=f"monitor;pin={'a' * 64}")
     status = client.get(f"/devices/{uid}/access").json()
@@ -475,3 +476,18 @@ def test_configure_help_names_what_blocks_this_person(client):
     login(client)
     uid = enrolled(client, console=False)
     assert client.get(f"/devices/{uid}/access").json()["configure_help"] is None
+
+
+def test_configure_console_is_on_until_turned_off(client):
+    """A new installation opens the console in configure mode with no setting to
+    change; a platform administrator can still turn it off."""
+    login(client)
+    writes = client.get("/settings/device-writes").json()["writes"]
+    assert writes["console"]["enabled"] is True
+    assert not any(
+        w["enabled"] for n, w in writes.items() if n not in config_save.DEFAULT_ON
+    )
+    uid = client.post("/devices", json={**device, "platform": "iosxe"}).json()["id"]
+    assert client.get(f"/devices/{uid}/access").json()["configure_allowed"] is True
+    console_writes(client, False)
+    assert client.get(f"/devices/{uid}/access").json()["configure_allowed"] is False

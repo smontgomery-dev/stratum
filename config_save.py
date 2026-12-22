@@ -6,9 +6,10 @@ site. The device calls live in drivers.save_startup (connectors ship drivers.py)
 return an outcome code only; this module turns codes into fixed sentences, so no
 device or connector text reaches the database or the browser.
 
-Writes stay off by default. A platform administrator turns this on in
-Settings › Device writes; STRATUM_CHANGEGUARD=1 also allows it, because that already
-turns device writes on for the installation.
+Writes stay off by default, except port changes and the configure-mode console
+(DEFAULT_ON). A platform administrator turns each on or off in Settings › Device writes;
+STRATUM_CHANGEGUARD=1 also allows them, because that already turns device writes
+on for the installation.
 
 Vendor references (checked 2026-12-19):
 - NX-OS: `copy running-config startup-config` through NX-API CLI (Cisco NX-API
@@ -121,8 +122,9 @@ WRITE_NAMES = {
     "console": "Configure-mode console",
     "ports": "Port changes",
 }
-# On until a platform administrator turns them off (port_config.py).
-DEFAULT_ON = ("ports",)
+# On until a platform administrator turns them off: port changes (port_config.py),
+# and the remote console, which is how administrators work on their switches.
+DEFAULT_ON = {"ports", "console"}
 
 
 def support(platform):

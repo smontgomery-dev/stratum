@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.11",
+    "date": "2026-12-22",
+    "id": "11c563f58d0d",
+    "features": [],
+    "fixes": [
+      "The remote console opens in configure mode without changing any setting first. A platform administrator can still turn it off in Settings › Device writes."
+    ]
+  },
+  {
     "version": "2026.12.22.10",
     "date": "2026-12-22",
     "id": "441d77dc2793",
