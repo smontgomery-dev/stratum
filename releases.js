@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.2",
+    "date": "2026-12-22",
+    "id": "383f475cf2fe",
+    "features": [
+      "Configuring a port is one screen: change the settings, see what will change, press Apply. The result shows in place."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.1",
     "date": "2026-12-22",
     "id": "5ace1a9c441a",

@@ -770,36 +770,35 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=interfaces]');
     await page.selectOption('#port-switch','0');
     await page.click('#port-scopes [data-state=trunk]');
-    // Configure opens the port form: live settings, a reviewed change, then the result.
+    // Configure opens the port form: one screen that lists what will change, then Apply.
     await page.click('#list [data-configure]');
     await page.waitForSelector('#pc-form');
     assert.equal(await page.getAttribute('.pc-seg[data-name=mode] [data-value=trunk]','aria-pressed'),'true');
-    assert.equal(await page.isHidden('.pc-group[data-for=access]'),true);
+    assert.equal(await page.isHidden('#pc-form [name=access_vlan]'),true);
+    assert.equal(await page.isDisabled('#pc-apply'),true);
     const native=await page.inputValue('#pc-form [name=native_vlan]');
     await page.fill('#pc-form [name=native_vlan]','4095');
-    await page.click('#pc-form button.primary');
+    await page.click('#pc-apply');
     assert.match(await page.innerText('#pc-error'),/Native VLAN must be a number from 1 to 4094/);
     await page.fill('#pc-form [name=native_vlan]','120');
-    await page.fill('#pc-form [name=description]','Port form check');
-    await page.click('#pc-form button.primary');
-    await page.waitForSelector('#pc-apply');
-    assert.match(await page.innerText('.pc-changes'),/Native VLAN\s+VLAN \d+\s+VLAN 120/);
-    assert.match(await page.innerText('#port-config'),/This is a trunk/);
-    // A change that can cut off a trunk needs the confirmation ticked.
-    assert.equal(await page.isDisabled('#pc-apply'),true);
-    await page.click('#pc-back');
-    assert.equal(await page.inputValue('#pc-form [name=native_vlan]'),'120');
-    await page.fill('#pc-form [name=native_vlan]',native);
-    await page.click('#pc-form button.primary');
-    await page.waitForSelector('#pc-apply');
-    assert.equal(await page.locator('.pc-changes tbody tr').count(),1);
-    assert.match(await page.textContent('.pc-more pre'),/^interface \S+\n description Port form check$/);
+    assert.match(await page.innerText('#pc-summary'),/Native VLAN\s*VLAN \d+ → VLAN 120/);
+    // A change that can cut off a trunk asks once more before it is sent.
     await page.click('#pc-apply');
-    await page.waitForSelector('#port-config .pc-note.ok');
+    await page.waitForSelector('#pc-warning:not([hidden])');
+    assert.match(await page.innerText('#pc-warning'),/This is a trunk/);
+    assert.equal(await page.innerText('#pc-apply'),'Apply anyway');
+    await page.fill('#pc-form [name=native_vlan]',native);
+    assert.equal(await page.isHidden('#pc-warning'),true);
+    await page.fill('#pc-form [name=description]','Port form check');
+    assert.equal(await page.locator('#pc-summary li').count(),1);
+    await page.click('#pc-apply');
+    await page.waitForSelector('#pc-form .pc-note.ok');
+    assert.equal(await page.isDisabled('#pc-apply'),true);
     await page.click('#port-config .actions [data-pc-close]');
     assert.match(await page.innerText('#list tbody tr'),/Port form check/);
-    // The plan editor for routed ports, SVIs and VXLAN stays one click away.
+    // The plan editor for routed ports, SVIs and VXLAN stays reachable under More settings.
     await page.click('#list [data-configure]');
+    await page.click('#pc-form .pc-more summary');
     await page.click('#pc-other');
     await page.fill('#config-fields [name=native]','120');
     await page.fill('#config-fields [name=vlans]','120,121');

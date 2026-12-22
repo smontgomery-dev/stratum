@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.2 · 2026-12-22 · `383f475cf2fe`
+
+### Features and improvements
+
+- Configuring a port is one screen: change the settings, see what will change, press Apply. The result shows in place.
+
 ## 2026.12.22.1 · 2026-12-22 · `5ace1a9c441a`
 
 ### Features and improvements
