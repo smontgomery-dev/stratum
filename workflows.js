@@ -768,31 +768,6 @@ operationsPages.firmware=async(root,current)=>{
   }
 };
 
-operationsPages.alerts=async(root,current)=>{
-  const {esc,panel,field,action}=opUI;
-  const [data,mail]=await Promise.all([api('alerts'),api('mail').catch(()=>null)]);
-  if(!current())return;
-  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed',backup:'Configuration backup failing',compliance:'Configuration drifted from its baseline'};
-  const site=$('site').value;
-  const rows=data.events.filter(r=>!site||site===r.site);
-  const sites=locations.filter(s=>!site||s.name===site);
-  if(!sites.length){root.textContent='Create a site first.';return}
-  root.innerHTML=(mail?mailSection(mail,site):'')+'<h2>Notification rules</h2><p>Choose a rule to manage site deliveries. Email goes through the mailbox above; webhooks and Teams use the destinations configured on the worker.</p><div class="op-grid">'+Object.entries(rules).map(([kind,name])=>{
-    const active=data.rules.filter(r=>r.kind===kind&&r.channels.length&&(!site||r.site===site));
-    return `<button data-rule="${kind}">${icon('pulse')}<b>${name}</b><span>${site?esc(active[0]?.channels.join(' · ')||'Off'):active.length+' sites enabled'}</span></button>`
-  }).join('')+'</div><h2>Delivery history</h2>'+ (rows.map(r=>`<article class="op-row"><b>${esc(r.site)} · ${esc(r.message)}</b><span>${date(r.stamp)} · ${r.channel} · ${r.outcome} · ${r.attempts} attempts</span></article>`).join('')||'<p>No notifications recorded.</p>');
-  for(const b of root.querySelectorAll('[data-rule]'))b.onclick=()=>{
-    const kind=b.dataset.rule;
-    const f=panel(rules[kind],field('site','Site',sites.map(s=>s.name),site)+['email','webhook','teams'].map(ch=>`<label class="inline"><input name="channel" type="checkbox" value="${ch}"> ${ch}</label>`).join('')+'<p>Clear all channels to turn this rule off.</p>'+action('Save rule',true),async values=>{
-      await api('alerts',{site:values.site,kind,channels:new FormData(f).getAll('channel')});
-      $('guide').close();showOperation()
-    });
-    const select=()=>{const rule=data.rules.find(r=>r.site===f.elements.site.value&&r.kind===kind);for(const box of f.querySelectorAll('[name=channel]'))box.checked=!!rule?.channels.includes(box.value)};
-    f.elements.site.onchange=select;select()
-  };
-  if(mail)bindMail(root,mail);
-};
-
 // Alert email (mail.py). The simple path is one click: Sign in with Google or
 // Sign in with Microsoft. More ways to connect (own app registration, Google
 // service account, SMTP with a password) sit behind "More ways to connect".
