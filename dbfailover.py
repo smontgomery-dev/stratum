@@ -129,6 +129,24 @@ HISTORY: tuple[History, ...] = (
         counters=("exchanges", "bytes", "syslog", "traps", "firewall", "results"),
         key=("connector", "bucket"),
     ),
+    History(
+        "wan_history",
+        ("bucket", "device", "name"),
+        column="bucket",
+        counters=(
+            "polls",
+            "up",
+            "drops",
+            "latency_sum",
+            "latency_polls",
+            "latency_max",
+            "jitter_sum",
+            "jitter_polls",
+            "loss_sum",
+            "loss_polls",
+        ),
+        key=("device", "name", "bucket"),
+    ),
 )
 HISTORY_TABLES = {h.table for h in HISTORY}
 # Never copied into the fallback: history (above), the HA lease that belongs to

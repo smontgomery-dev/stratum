@@ -48,6 +48,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Site map and internet connection — `claude/site-map` (migrations **083**, **084**; 081 is `claude/switch-port-config`, 082 is held for the network diagram): see [site-map.md](../site-map.md). Local only until Sam says to push. Open: read a real FortiGate with a performance SLA or link monitor, a real MX and an ASA or PAN-OS; an issue and alert for an unstable or down WAN link.
+
 External database — `claude/project-thread-1x687q` (migration **078**): all data on a Patroni cluster behind a FortiGate virtual server, Settings › Database (test, prepare and switch), onboard fallback with exactly-once history replay, `install-database.sh`. See [database.md](../database.md). The installer asks local or external on first install, and `stratumctl move-database` moves live. Open: a fresh Docker install on an external server; run it against Sam's real Patroni pair and FortiGate; browser check of the Database tab.
 
 Alert email over OAuth — `claude/project-thread-1x687q` (migration **080**): Alerts › Email delivery, per-organization and per-site Google Workspace (service account or signed-in mailbox) and Microsoft 365 (app registration with certificate or secret, or signed-in mailbox) senders and alert recipients; alert emails and the automation email action use them, SMTP stays as a fallback. See [email-alerts.md](../email-alerts.md). Open: send through a real Workspace and Microsoft 365 tenant on the dev server; HTML email; per-rule recipients.

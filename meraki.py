@@ -27,6 +27,7 @@ reference (developer.cisco.com/meraki/api-v1) in December 2026:
 | Online, alerting, offline | ``/organizations/{id}/devices/availabilities`` |
 | LAN IP and public IP | ``/organizations/{id}/devices/statuses`` (deprecated, optional) |
 | MX uplinks and warm spare | ``/organizations/{id}/appliance/uplink/statuses`` |
+| MX uplink loss and latency | ``/organizations/{id}/devices/uplinksLossAndLatency`` (optional) |
 | MS port status | ``/organizations/{id}/switch/ports/statuses/bySwitch`` |
 | MS port names and VLANs | ``/organizations/{id}/switch/ports/bySwitch`` |
 | Wired clients | ``/networks/{id}/clients`` (switch networks, online clients) |
@@ -180,6 +181,12 @@ PORT_STATES = {
     "Disabled": "disabled",
 }
 STATES = {"online": "online", "alerting": "alerting", "offline": "offline"}
+
+
+def _rounded(value, high):
+    return round(min(value, high), 2) if value is not None else None
+
+
 UPLINK_STATES = {
     "active": "up",
     "ready": "standby",
@@ -429,6 +436,18 @@ class Dashboard:
                 )
                 if uplinks is None:
                     missing.append("MX uplinks")
+                elif loop.time() < deadline - 4:
+                    self.attach_quality(
+                        uplinks,
+                        await self.optional(
+                            self.pages(
+                                client,
+                                root + "/devices/uplinksLossAndLatency",
+                                {"timespan": 300},
+                                **args(),
+                            )
+                        ),
+                    )
             if "switch" in has:
                 ports = await self.optional(
                     self.pages(
@@ -599,6 +618,32 @@ class Dashboard:
         return out
 
     @staticmethod
+    def attach_quality(uplinks, readings):
+        """Put each uplink's average loss and latency over the last minutes on it."""
+        found: dict = {}
+        for r in readings or []:
+            if not isinstance(r, dict):
+                continue
+            series = [p for p in r.get("timeSeries") or [] if isinstance(p, dict)]
+            values = [
+                [p[k] for p in series if type(p.get(k)) in (int, float) and p[k] >= 0]
+                for k in ("latencyMs", "lossPercent")
+            ]
+            means = [sum(v) / len(v) if v else None for v in values]
+            key = (r.get("serial"), r.get("uplink"))
+            # Several test addresses: the best one speaks for the link.
+            rank = (means[1] or 0, means[0] or 0)
+            if means != [None, None] and (key not in found or rank < found[key][0]):
+                found[key] = (rank, means)
+        for entry in uplinks:
+            for u in entry.get("uplinks") or [] if isinstance(entry, dict) else ():
+                if isinstance(u, dict):
+                    _, (latency, loss) = found.get(
+                        (entry.get("serial"), u.get("interface")), (0, (None, None))
+                    )
+                    u["_latency"], u["_loss"] = latency, loss
+
+    @staticmethod
     def uplinks(entry):
         rows = []
         for u in (entry or {}).get("uplinks") or []:
@@ -614,6 +659,10 @@ class Dashboard:
                     "public_ip": address_of(u.get("publicIp")),
                     "gateway": address_of(u.get("gateway")),
                     "assigned_by": text(u.get("ipAssignedBy"), 16),
+                    "main": u.get("status") == "active",
+                    "latency_ms": _rounded(u.get("_latency"), 60000),
+                    "loss_pct": _rounded(u.get("_loss"), 100),
+                    "source": "cloud",
                 }
             )
         return rows[:6] or None
@@ -868,7 +917,9 @@ def _alert_issues(c, uid, alerts, stamp):
                 if subject not in wanted:
                     issues.close_issue(c, uid, "meraki_alert", subject, stamp)
     except Exception:
-        logging.getLogger(__name__).warning("Meraki alert issues skipped", exc_info=True)
+        logging.getLogger(__name__).warning(
+            "Meraki alert issues skipped", exc_info=True
+        )
 
 
 def device_name(c, tenant, wanted, serial, current=None):

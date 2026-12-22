@@ -20,6 +20,7 @@ from fastapi import (
     Depends,
     FastAPI,
     HTTPException,
+    Query,
     Request,
     Response,
     WebSocket,
@@ -66,6 +67,7 @@ import meraki
 import offboard
 import onboarding
 import package_connector
+import places
 import platforms
 import port_config
 import read_api
@@ -86,6 +88,7 @@ import unifi_actions
 import updates
 import vpc
 import vpn_tunnels
+import wan
 import wireless
 import workflows
 from db import digest, engine, failover_error, init, now, run, vault
@@ -363,6 +366,33 @@ def firewall_vendors_script():
 @app.get("/vpn.js", include_in_schema=False)
 def vpn_script():
     return FileResponse(ASSETS / "vpn.js", media_type="application/javascript")
+
+
+@app.get("/sitemap.js", include_in_schema=False)
+def sitemap_js():
+    return FileResponse(ASSETS / "sitemap.js", media_type="application/javascript")
+
+
+@app.get("/wan.js", include_in_schema=False)
+def wan_js():
+    return FileResponse(ASSETS / "wan.js", media_type="application/javascript")
+
+
+@app.get("/map_data.js", include_in_schema=False)
+def map_data_js(request: Request):
+    # The largest console file: about 300 KB compressed instead of 850.
+    if not _accepts_gzip(request):
+        return FileResponse(ASSETS / "map_data.js", media_type="application/javascript")
+    return Response(
+        map_data_gzip(),
+        media_type="application/javascript",
+        headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+    )
+
+
+@lru_cache(maxsize=1)
+def map_data_gzip():
+    return gzip.compress((ASSETS / "map_data.js").read_bytes(), 6, mtime=0)
 
 
 @app.get("/ups.js", include_in_schema=False)
@@ -1230,7 +1260,7 @@ def inventory(request: Request, user: ScopedUser):
         sites = (
             run(
                 c,
-                """SELECT name,location,networks,tags,timezone,
+                """SELECT name,location,networks,tags,timezone,latitude,longitude,
               EXISTS(SELECT 1 FROM remote_sites r WHERE r.tenant=sites.tenant AND r.site=sites.name) AS remote,
               (SELECT COUNT(*) FROM site_connectors a WHERE a.tenant=sites.tenant AND a.site=sites.name
                   AND a.session_id IS NOT NULL AND a.revoked IS NULL AND a.last_seen>:cut) AS connected
@@ -1268,14 +1298,17 @@ def inventory(request: Request, user: ScopedUser):
         "user": jsonable_encoder(user),
         "release_seen": seen or "",
         "sites": [
-            dict(s)
-            if user["role"] == "admin" and s in current
-            else {
-                "name": s.name,
-                "location": s.location,
-                "tags": s.tags,
-                "timezone": s.timezone,
-            }
+            (
+                {k: v for k, v in s.items() if k not in ("latitude", "longitude")}
+                if user["role"] == "admin" and s in current
+                else {
+                    "name": s.name,
+                    "location": s.location,
+                    "tags": s.tags,
+                    "timezone": s.timezone,
+                }
+            )
+            | {"position": places.of_site(s)}
             for s in sites
         ],
         "networks": org_nets if user["role"] == "admin" and not user["scope"] else "",
@@ -3684,6 +3717,35 @@ def timezones(user: ScopedUser):
 @app.post("/sites/{site}/timezone")
 def site_timezone(site: str, data: reboots.TimeZone, user: ScopedUser):
     return reboots.set_zone(user, site, data)
+
+
+@app.get("/wan")
+def wan_links(
+    user: ScopedUser,
+    site: str = "",
+    hours: Annotated[int, Query(ge=1, le=720)] = 24,
+):
+    """Internet links reported by firewalls, with their stability over the period."""
+    return wan.report(user, site, hours)
+
+
+@app.get("/places")
+def find_places(
+    q: Annotated[str, Query(max_length=160)], user: ScopedUser, exact: bool = False
+):
+    """Towns for placing a site on the map, from the list shipped with Stratum.
+
+    exact answers only where a site with this address would be, or nothing."""
+    if exact:
+        found = places.resolve(q)
+        return [found] if found else []
+    return places.suggest(q)
+
+
+@app.post("/sites/{site}/position")
+def site_position(site: str, data: places.Position, user: ScopedUser):
+    with engine.begin() as c:
+        return places.place(c, user, site, data)
 
 
 @app.get("/devices/{uid}/restart")

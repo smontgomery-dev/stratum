@@ -31,6 +31,7 @@ import threat_feeds
 import threat_intel
 import unifi_members
 import vpn_tunnels
+import wan
 import wireless
 from db import engine, init, installation_key, now, run, vault
 from drivers import (
@@ -392,6 +393,11 @@ def record(d, result, *, connection=None):
                         p=payload,
                         i=d["id"],
                     )
+            try:
+                with c.begin_nested():
+                    wan.record(c, d["id"], result, t)
+            except Exception:  # noqa: BLE001 - link history must not cost the poll result
+                logging.getLogger(__name__).warning("WAN link tracking skipped")
             if insight and result.get("status") in ("online", "partial"):
                 # The latest RF report with a day of trend points and a week of
                 # derived events, kept in one encrypted record per controller.

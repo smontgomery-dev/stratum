@@ -5216,7 +5216,165 @@ class SnmpFirewall:
                     k: v if v is not None else snmp.get(k) for k, v in tables.items()
                 }
             result["_routing"] = tables
+        if result["status"] != "error" and result.get("ports"):
+            try:
+                routes = (result.get("_routing") or {}).get("IPv4")
+                result["wan"] = await asyncio.wait_for(
+                    self.internet(session, vendor, result["ports"], routes), 6
+                )
+            except Exception:  # noqa: BLE001 - the rest of the poll stands without it
+                result["wan"] = None
         return result
+
+    # FORTINET-FORTIGATE-MIB fgLinkMonitorTable and fgVWLHealthCheckLinkTable
+    # (SD-WAN performance SLA per member): state alive(0) or dead(1), then latency,
+    # jitter and packet loss as text over the last 30 probes.
+    FORTI_MONITOR = "1.3.6.1.4.1.12356.101.4.8.2.1"
+    FORTI_SLA = "1.3.6.1.4.1.12356.101.4.9.2.1"
+    # Interfaces people and vendors name after the internet side.
+    OUTSIDE = re.compile(
+        r"^(?:wan|outside|untrust|external|internet|isp|pppoe|red)(?:[\W_\d]|$)",
+        re.IGNORECASE,
+    )
+    OUTSIDE_NOTE = re.compile(r"\b(?:wan|isp|internet|outside)\b", re.IGNORECASE)
+
+    async def internet(self, session, vendor, ports, routes):
+        """The firewall's internet links: where the default route leaves, then any
+        other interface named as one. Address and state come from the interface;
+        latency, jitter and loss only from probes the firewall itself runs."""
+        exits: dict = {}
+        if routes:
+            for r in routes:
+                if r["prefix"] == "0.0.0.0/0" and r.get("interface"):
+                    cost = (r.get("distance") or 0, r.get("metric") or 0)
+                    exits.setdefault(r["interface"], (cost, r.get("next_hop")))
+        if not exits:
+            exits = await self.default_routes(session)
+        probes, monitors = {}, {}
+        if vendor == "fortinet":
+            probes = await self.forti_probes(session, self.FORTI_SLA, 14)
+            monitors = await self.forti_probes(session, self.FORTI_MONITOR, 2)
+        links = []
+        for p in ports:
+            named = self.OUTSIDE.search(p["port"]) or self.OUTSIDE_NOTE.search(
+                p.get("description") or ""
+            )
+            # A named port with neither link nor address is a spare, not a link.
+            spare = p["state"] != "connected" and not p.get("address")
+            if p["port"] not in exits and (
+                not named or spare or p["state"] == "disabled"
+            ):
+                continue
+            _, hop = exits.get(p["port"], (None, None))
+            address = next(
+                (a.split("/")[0] for a in (p.get("address") or "").split(", ") if a),
+                None,
+            )
+            links.append(
+                {
+                    "name": p["port"],
+                    "status": "up" if p["state"] == "connected" else "down",
+                    "ip": address,
+                    "gateway": hop,
+                    "main": False,
+                    "source": "link",
+                    "rx_bps": p.get("rx_bps"),
+                    "tx_bps": p.get("tx_bps"),
+                    "speed": p.get("speed"),
+                }
+            )
+        for link in links:
+            probe, source = probes.get(link["name"]), "sla"
+            if not probe:
+                # A link monitor carries its own name, not the interface: use it when
+                # it is named after the link, or when there is only one of each.
+                probe, source = monitors.get(link["name"]), "monitor"
+                if not probe and len(links) == len(monitors) == 1:
+                    probe = next(iter(monitors.values()))
+            if probe:
+                alive, figures = probe
+                link.update(figures, source=source)
+                if not alive:
+                    link["status"] = "down"
+        # The link in use: the cheapest default route whose link works.
+        ranked = sorted(
+            (x for x in links if x["name"] in exits),
+            key=lambda x: (x["status"] != "up", exits[x["name"]][0]),
+        )
+        if ranked:
+            ranked[0]["main"] = True
+        return sorted(links, key=lambda x: not x["main"])[:8] or None
+
+    async def default_routes(self, session):
+        """{interface: (cost, next hop)} for 0.0.0.0/0, asking for that route alone."""
+        out: dict = {}
+
+        def keep(index, hop, metric):
+            name = self.names_get(index)
+            if name:
+                hop = None if hop in (None, "0.0.0.0") else hop
+                out.setdefault(name, ((0, self.whole(metric) or 0), hop))
+
+        # inetCidrRouteTable: type ipv4(1), 4 octets 0.0.0.0, prefix length 0.
+        for index, port in (
+            await session.walk(self.INET_ROUTE + ".7.1.4.0.0.0.0.0", 16)
+        ).items():
+            try:
+                parts = [int(n) for n in index.split(".")]
+                hop, _ = self._octets(parts[1 + parts[0] :][1:])
+            except (ValueError, IndexError, TypeError):
+                continue
+            keep(port, hop, 0)
+        if out:
+            return out
+        # ipCidrRouteTable: destination, mask, type of service, next hop.
+        for index, port in (
+            await session.walk(self.CIDR_ROUTE + ".5.0.0.0.0.0.0.0.0", 16)
+        ).items():
+            keep(port, ".".join(index.split(".")[-4:]), 0)
+        if out:
+            return out
+        old = {n: f"{self.OLD_ROUTE}.{n}.0.0.0.0" for n in (2, 3, 7)}
+        found = await session.get(old.values())
+        keep(found.get(old[2]), self.address(found.get(old[7])), found.get(old[3]))
+        return out
+
+    async def forti_probes(self, session, table, key):
+        """{interface or monitor name: (alive, figures)}, the best target of each."""
+        state = await session.walk(table + ".3" if key == 2 else table + ".4", 64)
+        if not state:
+            return {}
+        first = 4 if key == 2 else 5
+        names = await session.walk(f"{table}.{key}", 64)
+        latency = await session.walk(f"{table}.{first}", 64)
+        jitter = await session.walk(f"{table}.{first + 1}", 64)
+        loss = await session.walk(f"{table}.{first + 4}", 64)
+
+        def figure(value, high):
+            try:
+                n = float(self.text(value, 24) or "")
+            except ValueError:
+                return None
+            return round(n, 2) if 0 <= n <= high else None
+
+        out: dict = {}
+        for index, value in state.items():
+            name = self.text(names.get(index), 64)
+            if not name or value not in (0, 1):
+                continue
+            figures = {
+                "latency_ms": figure(latency.get(index), 60000),
+                "jitter_ms": figure(jitter.get(index), 60000),
+                "loss_pct": figure(loss.get(index), 100),
+            }
+            if value == 1:  # A dead link has no meaningful latency.
+                figures.update(latency_ms=None, jitter_ms=None)
+            entry = (value == 0, figures)
+            # One far or broken target must not make a good link look bad.
+            rank = (value, figures["loss_pct"] or 0, figures["latency_ms"] or 0)
+            if name not in out or rank < out[name][0]:
+                out[name] = (rank, entry)
+        return {name: entry for name, (_, entry) in out.items()}
 
     ROUTING_KEYS = ("IPv4", "IPv6", "BGP", "OSPF")
 
