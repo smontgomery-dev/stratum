@@ -3701,6 +3701,21 @@ def mail_connect(data: mail.Connect, request: Request, user: ScopedUser):
     return mail.start(user, data, request)
 
 
+@app.post("/mail/signin")
+def mail_signin(data: mail.SignIn, request: Request, user: ScopedUser):
+    return mail.signin(user, data, request)
+
+
+@app.get("/mail/apps")
+def mail_apps(request: Request, user: ScopedUser):
+    return mail.apps_view(user, request)
+
+
+@app.post("/mail/apps")
+def save_mail_apps(data: mail.Apps, request: Request, user: ScopedUser):
+    return mail.save_apps(user, data, request)
+
+
 @app.get("/mail/oauth/callback", include_in_schema=False)
 def mail_callback(request: Request):
     # The sign-in is bound to the one-time state the administrator's session

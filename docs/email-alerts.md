@@ -1,23 +1,51 @@
-# Alert email with Google Workspace and Microsoft 365
+# Alert email
 
-Alerts and automation email go out from each organization's own mailbox, signed in
-with OAuth 2.0. Stratum stores no mailbox password and needs no SMTP relay.
+Alerts and automation email go out from each organization's own mailbox.
 
-Set it up on **Alerts › Email delivery**.
+Set it up on **Alerts › Email delivery**:
 
-- **Organization administrators** set the organization mailbox and the alert
-  recipients. Every site uses them unless it sets its own.
+1. Click **Sign in with Google** or **Sign in with Microsoft** and sign in to the
+   mailbox that should send (for example alerts@yourcompany.com). That's it: Stratum
+   sends a first email to confirm, and the card turns green (Working).
+2. Add anyone else who should get alerts in **Alert email goes to**. The first mailbox
+   you connect is on the list until you change it.
+
+- **Organization administrators** set the organization mailbox and recipients. Every
+  site uses them unless it sets its own.
 - **Site administrators** (and organization administrators) can give a site its own
-  mailbox, its own recipients, or both. Anything a site leaves unset comes from the
-  organization.
-- **Send test** sends one email right away and shows the provider's reason if it
-  fails. The card turns green (Working) after the first successful send.
+  mailbox (**Use a different mailbox for this site**), its own recipients, or both.
+- **Send test** sends one email right away and shows the provider's reason if it fails.
+- **More ways to connect** has the other options, including a plain **SMTP server with a
+  user name and password** for mail servers that still use one.
 
 Notification rules with the **email** channel send to the site's recipients. An
 automation's email action sends to its destination's recipients, through the mailbox
 of the site the run belongs to (or the organization's).
 
-## Ways to connect
+## One-time setup: sign-in apps (platform administrator)
+
+The one-click buttons use one Google app and one Microsoft app registered for the whole
+Stratum installation. A platform administrator sets them up once under **Alerts ›
+Email delivery › Sign-in apps** (the setup panel shows the redirect address to use),
+or on the server with `STRATUM_GOOGLE_CLIENT_ID` / `STRATUM_GOOGLE_CLIENT_SECRET` and
+`STRATUM_MICROSOFT_CLIENT_ID` / `STRATUM_MICROSOFT_CLIENT_SECRET`
+(`STRATUM_MICROSOFT_DIRECTORY`, default `organizations`). Environment variables win.
+
+**Google:** in Google Cloud turn on the Gmail API; OAuth consent screen External (or
+Internal if only your own Workspace uses Stratum) with the `gmail.send` scope, published;
+then an OAuth client ID of type Web application with the redirect URI
+`https://<your Stratum address>/mail/oauth/callback`. Gmail scopes need Google's app
+verification before the "unverified app" notice goes away; an app left in Testing loses
+its sign-ins after seven days.
+
+**Microsoft:** Entra › App registrations › New registration, multitenant (any
+organizational directory), Web redirect URI as above; Microsoft Graph delegated
+permissions Mail.Send, User.Read and offline_access; a client secret. Customers whose
+tenant blocks user consent need their administrator to approve the app once.
+
+Stratum asks only for permission to send mail and to read the mailbox's address.
+
+## All ways to connect
 
 | Provider | Method | Best for | What Stratum keeps (encrypted) |
 |---|---|---|---|
@@ -25,6 +53,8 @@ of the site the run belongs to (or the organization's).
 | Google Workspace or Gmail | Sign in to the mailbox | Workspace without delegation, or a Gmail account | OAuth client secret, refresh token |
 | Microsoft 365 | App registration with Mail.Send (recommended) | Any Microsoft 365 tenant | A certificate key Stratum creates, or a client secret |
 | Microsoft 365 | Sign in to the mailbox | When application permissions are not allowed | Client secret, refresh token |
+| Any mail server | SMTP with a user name and password (legacy) | Servers without OAuth | The password |
+| Google or Microsoft | One-click sign-in (the installation's apps) | Everyone, the default | Refresh token |
 
 ### Google Workspace: service account
 
@@ -104,7 +134,7 @@ The API and worker reach `oauth2.googleapis.com`, `gmail.googleapis.com`,
 
 ## Data
 
-Migration 080: `mail_settings` (tenant, site; site `''` is the organization) and
+Migrations 080 and 085 (085 allows the `smtp` provider): `mail_settings` (tenant, site; site `''` is the organization) and
 `mail_oauth_flows` (one-time sign-in state, hashed, ten minutes). API:
-`GET /mail`, `POST /mail/sender`, `/mail/recipients`, `/mail/test`, `/mail/connect`,
+`GET /mail`, `POST /mail/sender`, `/mail/recipients`, `/mail/test`, `/mail/connect`, `/mail/signin`, `GET`/`POST /mail/apps` (platform administrators),
 and `GET /mail/oauth/callback`.

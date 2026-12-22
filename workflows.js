@@ -863,55 +863,103 @@ operationsPages.alerts=async(root,current)=>{
   if(mail)bindMail(root,mail);
 };
 
-// Alert email from the organization's own Google Workspace or Microsoft 365
-// mailbox over OAuth (mail.py). A site can override the mailbox or recipients.
-const MAIL_STATUS={ready:['online','Working'],untested:['pending','Not tested yet'],connect:['pending','Sign-in needed'],failing:['error','Failing'],incomplete:['muted','Not set up']};
+// Alert email (mail.py). The simple path is one click: Sign in with Google or
+// Sign in with Microsoft. More ways to connect (own app registration, Google
+// service account, SMTP with a password) sit behind "More ways to connect".
+const MAIL_STATUS={ready:['online','Working'],untested:['pending','Connected'],connect:['pending','Sign-in needed'],failing:['error','Failing'],incomplete:['muted','Not set up']};
 const MAIL_METHODS={
-  google:[['service','Service account with domain-wide delegation (Google Workspace)'],['oauth','Sign in to the mailbox (Google Workspace or Gmail)']],
-  microsoft:[['app','App registration with Mail.Send (recommended)'],['oauth','Sign in to the mailbox']]
+  google:[['service','Service account with domain-wide delegation (Google Workspace)'],['oauth','Your own Google OAuth app']],
+  microsoft:[['app','App registration with Mail.Send'],['oauth','Your own Microsoft app, signed-in mailbox']],
+  smtp:[['password','User name and password']]
+};
+const MAIL_LOGOS={
+  google:'<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>',
+  microsoft:'<svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>'
 };
 function mailSection(mail,site){
   const esc=escapeText;
   const org=mail.organization;
   const list=mail.sites.filter(s=>!site||s.site===site);
   const status=s=>{const [tone,text]=MAIL_STATUS[s?.status||'incomplete']||MAIL_STATUS.incomplete;return `<span class="badge ${tone}">${text}</span>`};
-  const who=s=>s?`<b>${esc(s.sender||'Mailbox not connected yet')}</b><small>${esc(s.label)}</small>`:'';
-  const buttons=(key,s,own)=>`<div class="mail-actions">
-      <button data-mail-sender="${esc(key)}">${own?'Change mailbox':key?'Use own mailbox':'Set up mailbox'}</button>
-      <button data-mail-recipients="${esc(key)}">Recipients</button>
-      ${s?.method==='oauth'?`<button data-mail-connect="${esc(key)}" class="${s.connected?'':'primary'}">${s.connected?'Sign in again':'Sign in to mailbox'}</button>`:''}
-      ${s?.certificate?`<button data-mail-cert="${esc(key)}">Download certificate</button>`:''}
-      <button data-mail-test="${esc(key)}">Send test</button></div>`;
-  const problem=s=>s?.problem?`<p class="alert">${esc(s.problem)}</p>`:'';
-  const recipients=(r,inherited)=>r===null||r===undefined?`<span>Recipients: the organization's (${inherited.length})</span>`:`<span>Recipients: ${r.length?esc(r.join(', ')):'none'}</span>`;
+  const signin=key=>`<div class="mail-signin">${['google','microsoft'].map(p=>`<button class="mail-provider" data-mail-signin="${p}" data-site="${esc(key)}" ${!mail.signin[p]&&!mail.can_platform?'disabled title="Not set up on this Stratum yet"':''}>${MAIL_LOGOS[p]}Sign in with ${p==='google'?'Google':'Microsoft'}</button>`).join('')}</div>
+    <button class="link" data-mail-sender="${esc(key)}">More ways to connect, including SMTP with a password</button>`;
+  const chips=(key,items,own)=>`<div class="mail-chips">${items.map(a=>`<span class="mail-chip">${esc(a)}${own?`<button aria-label="Remove ${esc(a)}" data-mail-remove="${esc(a)}" data-site="${esc(key)}">×</button>`:''}</span>`).join('')||'<small>No one yet</small>'}</div>
+    ${own?`<form class="mail-add" data-mail-add="${esc(key)}"><input type="email" name="address" maxlength="254" placeholder="Add an email address" required><button type="submit">Add</button></form>`:''}`;
+  const sender=s=>`<p class="mail-from"><b>${esc(s.sender||'Waiting for sign-in')}</b><small>${esc(s.label)}</small></p>${s.problem?`<p class="alert">${esc(s.problem)}</p>`:''}`;
+  const actions=(key,s)=>`<div class="mail-actions"><button data-mail-test="${esc(key)}">Send test</button>
+    ${s.method==='oauth'&&!s.connected?`<button class="primary" data-mail-connect="${esc(key)}">Sign in again</button>`:''}
+    ${s.certificate?`<button data-mail-cert="${esc(key)}">Download certificate</button>`:''}
+    <button data-mail-change="${esc(key)}">Change</button><button data-mail-remove-sender="${esc(key)}">${key?'Use organization mailbox':'Disconnect'}</button></div>`;
   const orgCard=`<article class="mail-card"><header><b>Organization</b>${status(org.sender)}</header>
-    ${org.sender?who(org.sender):'<span>No mailbox yet. Alert and automation email waits until one is set up.</span>'}
-    <span>Recipients: ${org.recipients.length?esc(org.recipients.join(', ')):'none yet'}</span>
-    ${problem(org.sender)}${mail.can_organization?buttons('',org.sender,!!org.sender):'<small>Organization administrators manage this mailbox.</small>'}</article>`;
-  const siteCards=list.map(s=>`<article class="mail-card"><header><b>${esc(s.site)}</b>${s.sender?status(s.sender):'<span class="badge muted">Organization mailbox</span>'}</header>
-    ${s.sender?who(s.sender):`<span>Sends from ${esc(s.effective_sender||'the organization mailbox, once set up')}</span>`}
-    ${recipients(s.recipients,org.recipients)}${problem(s.sender)}${buttons(s.site,s.sender,!!s.sender)}</article>`).join('');
-  return `<h2>Email delivery</h2><p>Alerts and automation email are sent from your own Google Workspace or Microsoft 365 mailbox over OAuth. Stratum keeps no mailbox password. A site can use its own mailbox or recipients.</p>
+    ${org.sender?sender(org.sender)+(mail.can_organization?actions('',org.sender):''):
+      mail.can_organization?'<p>Send alert email from your own mailbox. Sign in once and you are done.</p>'+signin(''):'<p>No mailbox yet. Organization administrators set it up.</p>'}
+    <div class="mail-to"><small>Alert email goes to</small>${chips('',org.recipients,mail.can_organization)}</div></article>`;
+  const siteCards=list.map(s=>{
+    const own=s.recipients!==null&&s.recipients!==undefined;
+    return `<article class="mail-card"><header><b>${esc(s.site)}</b>${s.sender?status(s.sender):'<span class="badge muted">Organization mailbox</span>'}</header>
+    ${s.sender?sender(s.sender)+actions(s.site,s.sender):`<p>Sends from ${esc(s.effective_sender||'the organization mailbox, once it is set up')}.</p><button class="link" data-mail-change="${esc(s.site)}">Use a different mailbox for this site</button>`}
+    <div class="mail-to"><small>${own?'Alert email for this site goes to':"Alert email for this site goes to the organization's recipients"}</small>${chips(s.site,own?s.recipients:s.effective_recipients,own)}
+    <button class="link" data-mail-own="${esc(s.site)}" data-own="${own?'0':'1'}">${own?"Use the organization's recipients":'Use different recipients for this site'}</button></div></article>`}).join('');
+  return `<div class="op-row mail-head"><h2>Email delivery</h2>${mail.can_platform?'<button class="link" data-mail-apps>Sign-in apps</button>':''}</div>
+    <p>Alerts and automation email are sent from your organization's own mailbox. A site can use its own mailbox or recipients.</p>
     <div class="mail-grid">${orgCard}${siteCards}</div>`;
 }
 function bindMail(root,mail){
   const {esc,panel,action}=opUI;
   const find=key=>key?mail.sites.find(s=>s.site===key):{site:'',sender:mail.organization.sender,recipients:mail.organization.recipients};
-  const refresh=()=>{$('guide').close();showOperation()};
+  const refresh=()=>{if($('guide').open)$('guide').close();showOperation()};
+  const recipientsOf=key=>{const s=find(key);return (key?(s.recipients??s.effective_recipients):s.recipients)||[]};
+  const save=async(key,list)=>{await api('mail/recipients',{site:key,recipients:list});refresh()};
+  const fail=error=>alert(error.message);
+  // The sign-in opens in a new tab; this page notices when the mailbox changes.
+  const openSignIn=async(path,body)=>{
+    const tab=window.open('about:blank','_blank');
+    try{
+      const r=await api(path,body);
+      if(tab){tab.opener=null;tab.location=r.url}else{location.href=r.url;return}
+      const before=JSON.stringify(find(body.site||'').sender);
+      for(let i=0;i<90;i++){
+        await new Promise(done=>setTimeout(done,2000));
+        const now=await api('mail').catch(()=>null);
+        const s=now&&(body.site?now.sites.find(x=>x.site===body.site)?.sender:now.organization.sender);
+        if(now&&JSON.stringify(s)!==before){showOperation();return}
+        if(!root.isConnected)return
+      }
+    }catch(error){tab?.close();fail(error)}
+  };
+  const signIn=b=>{
+    const p=b.dataset.mailSignin;
+    if(!mail.signin[p]&&mail.can_platform)return mailAppsPanel(p,refresh);
+    openSignIn('mail/signin',{site:b.dataset.site||'',provider:p})
+  };
+  for(const b of root.querySelectorAll('[data-mail-signin]'))b.onclick=()=>signIn(b);
   for(const b of root.querySelectorAll('[data-mail-sender]'))b.onclick=()=>mailSenderPanel(b.dataset.mailSender,find(b.dataset.mailSender).sender,mail.redirect_uri,refresh);
-  for(const b of root.querySelectorAll('[data-mail-recipients]'))b.onclick=()=>{
-    const key=b.dataset.mailRecipients, s=find(key), own=key&&s.recipients!==null&&s.recipients!==undefined;
-    const list=(own||!key?s.recipients:mail.organization.recipients)||[];
-    const f=panel(key?`Alert recipients · ${key}`:'Alert recipients · organization',
-      (key?`<label class="inline"><input type="checkbox" name="inherit" ${own?'':'checked'}> Use the organization's recipients</label>`:'')+
-      `<label>Email addresses, one per line<textarea name="recipients" rows="6" maxlength="5000" placeholder="noc@example.com">${esc(list.join('\n'))}</textarea></label>
-      <p>Automation email actions keep their own recipients. Up to 20 addresses.</p>`+action('Save recipients',true),
-      async values=>{
-        await api('mail/recipients',{site:key,recipients:key&&values.inherit?null:String(values.recipients||'').split(/[\s,;]+/).filter(Boolean)});
-        refresh()
-      });
-    const sync=()=>{if(f.elements.inherit)f.elements.recipients.disabled=f.elements.inherit.checked};
-    if(f.elements.inherit)f.elements.inherit.onchange=sync;sync()
+  for(const b of root.querySelectorAll('[data-mail-change]'))b.onclick=()=>{
+    const key=b.dataset.mailChange;
+    const f=panel(key?`Mailbox for ${key}`:'Organization mailbox',`<p>Sign in to the mailbox Stratum should send from. The current one keeps working until you finish.</p>
+      <div class="mail-signin">${['google','microsoft'].map(p=>`<button type="button" class="mail-provider" data-mail-signin="${p}" data-site="${esc(key)}" ${!mail.signin[p]&&!mail.can_platform?'disabled':''}>${MAIL_LOGOS[p]}Sign in with ${p==='google'?'Google':'Microsoft'}</button>`).join('')}</div>
+      <button type="button" class="link" data-more>More ways to connect, including SMTP with a password</button>`);
+    for(const x of f.querySelectorAll('[data-mail-signin]'))x.onclick=()=>{$('guide').close();signIn(x)};
+    f.querySelector('[data-more]').onclick=()=>mailSenderPanel(key,find(key).sender,mail.redirect_uri,refresh)
+  };
+  for(const b of root.querySelectorAll('[data-mail-remove-sender]'))b.onclick=async()=>{
+    const key=b.dataset.mailRemoveSender;
+    if(!key&&!confirm('Disconnect the organization mailbox? Alert email stops until another mailbox is connected.'))return;
+    try{await api('mail/sender',{site:key,provider:''});refresh()}catch(e){fail(e)}
+  };
+  for(const f of root.querySelectorAll('[data-mail-add]'))f.onsubmit=async e=>{
+    e.preventDefault();
+    const key=f.dataset.mailAdd, address=f.elements.address.value.trim().toLowerCase();
+    if(!address)return;
+    try{await save(key,[...new Set([...recipientsOf(key),address])])}catch(err){fail(err)}
+  };
+  for(const b of root.querySelectorAll('[data-mail-remove]'))b.onclick=async()=>{
+    const key=b.dataset.site;
+    try{await save(key,recipientsOf(key).filter(a=>a!==b.dataset.mailRemove))}catch(e){fail(e)}
+  };
+  for(const b of root.querySelectorAll('[data-mail-own]'))b.onclick=async()=>{
+    const key=b.dataset.mailOwn;
+    try{await save(key,b.dataset.own==='1'?[...mail.organization.recipients]:null)}catch(e){fail(e)}
   };
   for(const b of root.querySelectorAll('[data-mail-test]'))b.onclick=()=>{
     const key=b.dataset.mailTest;
@@ -922,14 +970,7 @@ function bindMail(root,mail){
       setTimeout(()=>showOperation(),50)
     })
   };
-  for(const b of root.querySelectorAll('[data-mail-connect]'))b.onclick=async()=>{
-    // Open the tab now: a tab opened after the request finishes counts as a pop-up.
-    const tab=window.open('about:blank','_blank');
-    try{
-      const r=await api('mail/connect',{site:b.dataset.mailConnect});
-      if(tab){tab.opener=null;tab.location=r.url}else location.href=r.url
-    }catch(error){tab?.close();alert(error.message)}
-  };
+  for(const b of root.querySelectorAll('[data-mail-connect]'))b.onclick=()=>openSignIn('mail/connect',{site:b.dataset.mailConnect});
   for(const b of root.querySelectorAll('[data-mail-cert]'))b.onclick=()=>{
     const s=find(b.dataset.mailCert).sender;
     const link=document.createElement('a');
@@ -937,59 +978,99 @@ function bindMail(root,mail){
     link.download=`stratum-mail-${(b.dataset.mailCert||'organization').replace(/[^\w.-]+/g,'-')}.cer`;
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   };
+  const apps=root.querySelector('[data-mail-apps]');
+  if(apps)apps.onclick=()=>mailAppsPanel('',refresh);
+}
+// Platform administrators register one Google and one Microsoft app for the
+// whole installation, once. Every organization then signs in with one click.
+async function mailAppsPanel(focus,done){
+  const {esc,panel,action}=opUI;
+  const a=await api('mail/apps');
+  const block=(p,title,steps,extra='')=>{
+    const x=a[p];
+    return `<fieldset class="mail-app" ${focus&&focus!==p?'hidden':''}><legend>${title}</legend>${steps}
+      ${x.from_environment?'<p class="alert">Set by STRATUM_'+p.toUpperCase()+'_CLIENT_ID on the server; change it there.</p>':`
+      <label>Client ID<input name="${p}_client_id" maxlength="200" value="${esc(x.client_id)}"></label>
+      <label>Client secret<input name="${p}_client_secret" type="password" autocomplete="off" maxlength="2000" placeholder="${x.secret_set?'Saved · leave blank to keep':''}"></label>${extra}`}</fieldset>`
+  };
+  const uri=`<code>${esc(a.redirect_uri)}</code>`;
+  const f=panel('Sign-in apps',`<p>Set these up once for this Stratum. After that, every organization connects its mailbox with one click.</p>
+    ${block('google','Sign in with Google',`<ol class="mail-steps"><li>In Google Cloud, turn on the <b>Gmail API</b>.</li><li>OAuth consent screen: User type <b>External</b> (or Internal if only your own Workspace uses Stratum). Add the scope <code>…/auth/gmail.send</code> and publish the app. Google reviews apps that ask for Gmail scopes; until then each customer sees an "unverified app" notice, and an app left in Testing loses its sign-ins after 7 days.</li><li>Credentials › Create OAuth client ID › <b>Web application</b>, authorized redirect URI ${uri}.</li></ol>`)}
+    ${block('microsoft','Sign in with Microsoft',`<ol class="mail-steps"><li>Microsoft Entra › App registrations › New registration. Supported accounts: <b>Accounts in any organizational directory</b> (multitenant). Redirect URI: Web, ${uri}.</li><li>API permissions › Microsoft Graph › <b>Delegated</b>: Mail.Send, User.Read, offline_access.</li><li>Certificates &amp; secrets › New client secret. Copy its <b>value</b>.</li></ol>`,
+      `<label>Directory <small>(organizations for any work account, common to also allow outlook.com)</small><input name="microsoft_directory" maxlength="253" value="${esc(a.microsoft.directory||'')}" placeholder="organizations"></label>`)}
+    `+action('Save sign-in apps',true),async values=>{
+      const keys=p=>a[p].from_environment?null:{client_id:values[p+'_client_id']||'',client_secret:values[p+'_client_secret']||'',directory:values[p+'_directory']||''};
+      await api('mail/apps',{google:keys('google'),microsoft:keys('microsoft')});done()
+    });
+  return f
 }
 function mailSenderPanel(key,s,redirect,done){
   const {esc,action,panel}=opUI;
   const opt=(v,l,cur)=>`<option value="${v}" ${v===cur?'selected':''}>${esc(l)}</option>`;
-  const provider=s?.provider||'';
+  const provider=s&&!s.shared?s.provider:'smtp';
   const steps={
+    'smtp:password':`<p>Any mail server that accepts a user name and password over STARTTLS (port 587) or TLS (port 465). Microsoft 365 and Google often turn this off for their mailboxes; use Sign in with Microsoft or Google there.</p>`,
     'google:service':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b> and create a <b>service account</b>. Under Keys, add a JSON key and paste the file below.</li>
       <li>In the Google Admin console, open Security › Access and data control › API controls › <b>Domain-wide delegation</b>. Add the service account's client ID with the scope <code>https://www.googleapis.com/auth/gmail.send</code>.</li>
       <li>Enter the Workspace mailbox to send from, for example alerts@yourdomain.com.</li></ol>`,
     'google:oauth':`<ol><li>In Google Cloud, turn on the <b>Gmail API</b>. On the OAuth consent screen choose <b>Internal</b> for Workspace (an External app in Testing loses its sign-in after 7 days).</li>
       <li>Under Credentials, create an <b>OAuth client ID</b> of type Web application with this authorized redirect URI:<br><code>${esc(redirect)}</code></li>
-      <li>Paste the client ID and secret, save, then choose <b>Sign in to mailbox</b> and sign in as the sending mailbox.</li></ol>`,
+      <li>Paste the client ID and secret, save, then choose <b>Sign in again</b> and sign in as the sending mailbox.</li></ol>`,
     'microsoft:app':`<ol><li>In Microsoft Entra, open App registrations › <b>New registration</b> (single tenant). Copy the Directory (tenant) ID and Application (client) ID here.</li>
       <li>API permissions › Add › Microsoft Graph › <b>Application</b> permissions › <b>Mail.Send</b>, then <b>Grant admin consent</b>.</li>
       <li>Credential: keep <b>Certificate</b>. Save, choose <b>Download certificate</b> and upload it under Certificates &amp; secrets. Or paste a client secret's value.</li>
-      <li>Limit the app to the sending mailbox with Exchange Online <b>RBAC for Applications</b> (New-ManagementScope and New-ManagementRoleAssignment -Role "Application Mail.Send"), so it cannot send as anyone else.</li></ol>`,
+      <li>Limit the app to the sending mailbox with Exchange Online <b>RBAC for Applications</b>, so it cannot send as anyone else.</li></ol>`,
     'microsoft:oauth':`<ol><li>In Microsoft Entra, open App registrations › New registration. Add a <b>Web</b> redirect URI:<br><code>${esc(redirect)}</code></li>
       <li>API permissions › Microsoft Graph › <b>Delegated</b>: Mail.Send, User.Read and offline_access.</li>
-      <li>Certificates &amp; secrets › New client secret. Paste the client ID, the secret's value and your directory (tenant) ID, save, then choose <b>Sign in to mailbox</b> as the sending mailbox.</li></ol>`
+      <li>Certificates &amp; secrets › New client secret. Paste the client ID, the secret's value and your directory (tenant) ID, save, then choose <b>Sign in again</b> as the sending mailbox.</li></ol>`
   };
-  const f=panel(key?`Mailbox · ${key}`:'Organization mailbox',`
-    <label>Provider<select name="provider">${key?opt('','Use the organization mailbox',provider):(s?opt('','Remove mailbox',''):'')}${opt('google','Google Workspace or Gmail',provider)}${opt('microsoft','Microsoft 365',provider)}</select></label>
+  const f=panel(key?`More ways to connect · ${key}`:'More ways to connect',`
+    <label>Connect with<select name="provider">${opt('smtp','SMTP server (user name and password)',provider)}${opt('microsoft','Microsoft 365, your own app registration',provider)}${opt('google','Google Workspace, service account or your own app',provider)}</select></label>
     <label data-mail="method">Sign-in<select name="method"></select></label>
     <div data-mail="steps" class="mail-steps"></div>
-    <label data-mail="sender">Send from (mailbox address)<input name="sender" type="email" maxlength="254" value="${esc(s?.sender||'')}"></label>
+    <label data-mail="host">Mail server<input name="host" maxlength="253" value="${esc(s?.host||'')}" placeholder="smtp.example.com"></label>
+    <div data-mail="smtp_row" class="mail-row">
+      <label>Port<select name="port">${['587','465','25','2525'].map(p=>opt(p,p,String(s?.port||587))).join('')}</select></label>
+      <label>Security<select name="security">${opt('starttls','STARTTLS',s?.security||'starttls')}${opt('tls','TLS',s?.security)}</select></label></div>
+    <label data-mail="username">User name<input name="username" maxlength="254" autocomplete="off" value="${esc(s?.username||'')}"></label>
+    <label data-mail="password">Password<input name="password" type="password" autocomplete="new-password" maxlength="500" placeholder="${s?.password_set?'Saved · leave blank to keep':''}"></label>
+    <label data-mail="sender">Send from (address)<input name="sender" type="email" maxlength="254" value="${esc(s?.sender||'')}"></label>
     <label data-mail="display">Display name<input name="display" maxlength="80" placeholder="Stratum" value="${esc(s?.display||'')}"></label>
     <label data-mail="service_key">Service account key (JSON)<textarea name="service_key" rows="5" maxlength="10000" placeholder="${s?.secret_set&&s.method==='service'?'Saved · paste a new key to replace it':'{ &quot;type&quot;: &quot;service_account&quot;, … }'}"></textarea></label>
     <label data-mail="directory">Directory (tenant) ID<input name="directory" maxlength="253" value="${esc(s?.directory||'')}" placeholder="00000000-0000-0000-0000-000000000000"></label>
-    <label data-mail="client_id">Application (client) ID<input name="client_id" maxlength="200" value="${esc(s?.client_id||'')}"></label>
+    <label data-mail="client_id">Application (client) ID<input name="client_id" maxlength="200" value="${esc(s?.shared?'':s?.client_id||'')}"></label>
     <label data-mail="credential">Credential<select name="credential">${opt('certificate','Certificate created by Stratum (recommended)',s?.credential||'certificate')}${opt('secret','Client secret',s?.credential)}</select></label>
     <label data-mail="client_secret">Client secret value<input name="client_secret" type="password" autocomplete="off" maxlength="2000" placeholder="${s?.secret_set?'Saved · leave blank to keep':''}"></label>
     <label data-mail="new_certificate" class="inline"><input type="checkbox" name="new_certificate"> Create a new certificate (upload it to Entra again)</label>
-    `+action('Save mailbox',true),async values=>{
+    `+action('Save',true),async values=>{
       const body={site:key,provider:values.provider||'',method:values.method||'',sender:values.sender||'',display:values.display||'',
         directory:values.directory||'',client_id:values.client_id||'',client_secret:values.client_secret||'',credential:values.credential||'',
-        service_key:values.service_key||'',new_certificate:!!values.new_certificate};
-      await api('mail/sender',body);done()
+        service_key:values.service_key||'',new_certificate:!!values.new_certificate,
+        host:values.host||'',port:Number(values.port)||587,security:values.security||'starttls',username:values.username||'',password:values.password||''};
+      await api('mail/sender',body);
+      if(body.provider==='smtp'){
+        const r=await api('mail/test',{site:key,to:''}).catch(e=>({sent:false,problem:e.message}));
+        if(!r.sent&&r.problem!=='No alert email recipients are set'){done();alert('Saved, but the first email did not go out: '+r.problem);return}
+      }
+      done()
     });
   const show=()=>{
     const p=f.elements.provider.value, m=f.elements.method;
     const keep=m.value||s?.method;
     m.innerHTML=(MAIL_METHODS[p]||[]).map(([v,l])=>opt(v,l,keep)).join('');
-    const method=m.value, kind=p+':'+method, cred=f.elements.credential.value;
-    const visible={method:!!p,steps:!!p,sender:!!p&&method!=='oauth',display:!!p,service_key:kind==='google:service',
-      directory:p==='microsoft',client_id:!!p&&kind!=='google:service',credential:kind==='microsoft:app',
-      client_secret:!!p&&kind!=='google:service'&&(kind!=='microsoft:app'||cred==='secret'),
+    const method=m.value, kind=p+':'+method, cred=f.elements.credential.value, smtp=p==='smtp';
+    const visible={method:!!p&&!smtp,steps:!!p,sender:!!p&&method!=='oauth',display:!!p,service_key:kind==='google:service',
+      host:smtp,smtp_row:smtp,username:smtp,password:smtp,
+      directory:p==='microsoft',client_id:!smtp&&!!p&&kind!=='google:service',credential:kind==='microsoft:app',
+      client_secret:!smtp&&!!p&&kind!=='google:service'&&(kind!=='microsoft:app'||cred==='secret'),
       new_certificate:kind==='microsoft:app'&&cred==='certificate'&&!!s?.certificate};
     for(const el of f.querySelectorAll('[data-mail]')){
       const on=visible[el.dataset.mail];el.hidden=!on;
       for(const input of el.querySelectorAll('input,select,textarea'))input.disabled=!on
     }
     f.querySelector('[data-mail=steps]').innerHTML=steps[kind]||'';
-    f.elements.sender.required=visible.sender
+    f.elements.sender.required=visible.sender;
+    f.elements.host.required=smtp
   };
   f.elements.provider.onchange=()=>{f.elements.method.value='';show()};
   f.elements.method.onchange=show;f.elements.credential.onchange=show;show()

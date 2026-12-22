@@ -467,3 +467,138 @@ def test_alerts_and_automations_use_the_mailbox(client, provider, monkeypatch):
         e for e in client.get("/alerts").json()["events"] if e["message"] == "core · up"
     ]
     assert up[0]["outcome"] == "queued"
+
+
+def test_one_click_sign_in_with_the_installation_app(client, provider, monkeypatch):
+    login(client)
+    assert client.post("/sites", json={"name": "West"}).is_success
+    # Not set up yet: the button explains who sets it up.
+    assert not client.get("/mail").json()["signin"]["google"]
+    r = client.post("/mail/signin", json={"provider": "google"})
+    assert r.status_code == 409 and "platform administrator" in r.json()["detail"]
+    # The platform administrator registers the app once.
+    saved = client.post(
+        "/mail/apps",
+        json={"google": {"client_id": "shared-google", "client_secret": "gsecret"}},
+    )
+    assert saved.is_success and saved.json()["google"]["secret_set"]
+    assert "gsecret" not in client.get("/mail/apps").text
+    assert client.get("/mail").json()["signin"] == {"google": True, "microsoft": False}
+    url = client.post("/mail/signin", json={"provider": "google"}).json()["url"]
+    query = parse_qs(urlparse(url).query)
+    assert query["client_id"] == ["shared-google"]
+    # Nothing is saved until the sign-in finishes.
+    assert client.get("/mail").json()["organization"]["sender"] is None
+    done = client.get(
+        "/mail/oauth/callback", params={"state": query["state"][0], "code": "c"}
+    )
+    assert done.status_code == 200 and "first email" in done.text
+    exchange = parse_qs(provider.requests[0].content.decode())
+    assert exchange["client_id"] == ["shared-google"]
+    assert exchange["client_secret"] == ["gsecret"]
+    org = client.get("/mail").json()["organization"]
+    assert org["sender"]["sender"] == "alerts@example.com"
+    assert org["sender"]["label"] == "Signed in with Google"
+    assert org["sender"]["status"] == "ready"
+    # The first mailbox receives alerts until someone adds others.
+    assert org["recipients"] == ["alerts@example.com"]
+    raw = message_from_bytes(_b64(json.loads(provider.sent[-1][1].content)["raw"]))
+    assert raw["Subject"] == "Stratum email is connected"
+    # Refreshes use the installation's app too.
+    mail._tokens.clear()
+    assert client.post("/mail/test", json={}).json()["sent"]
+    refresh = parse_qs(provider.requests[-2].content.decode())
+    assert refresh["grant_type"] == ["refresh_token"]
+    assert refresh["client_secret"] == ["gsecret"]
+    # Environment variables win, and a site can sign in to its own mailbox.
+    monkeypatch.setenv("STRATUM_MICROSOFT_CLIENT_ID", "env-ms")
+    monkeypatch.setenv("STRATUM_MICROSOFT_CLIENT_SECRET", "env-secret")
+    assert client.get("/mail/apps").json()["microsoft"]["from_environment"]
+    url = client.post(
+        "/mail/signin", json={"site": "West", "provider": "microsoft"}
+    ).json()["url"]
+    assert "/organizations/oauth2/v2.0/authorize" in url
+    state = parse_qs(urlparse(url).query)["state"][0]
+    assert client.get(
+        "/mail/oauth/callback", params={"state": state, "code": "c"}
+    ).is_success
+    west = client.get("/mail").json()["sites"][0]
+    assert west["sender"]["sender"] == "alerts@contoso.com"
+    assert west["recipients"] is None  # still the organization's recipients
+    # Only platform administrators see or change the apps.
+    assert client.post(
+        "/members",
+        json={
+            "username": "org-admin",
+            "password": "only-for-testing",
+            "access": "full",
+        },
+    ).is_success
+    login(client, "org-admin")
+    assert client.get("/mail/apps").status_code == 403
+    assert (
+        client.post("/mail/apps", json={"google": {"client_id": ""}}).status_code == 403
+    )
+
+
+def test_smtp_with_a_password(client, provider, monkeypatch):
+    login(client)
+    sent = []
+
+    class Server:
+        def __init__(self, host, port, timeout=None, context=None):
+            sent.append(("connect", host, port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def starttls(self, context=None):
+            sent.append("starttls")
+
+        def login(self, user, password):
+            if password != "pw":
+                raise mail.smtplib.SMTPAuthenticationError(535, b"no")
+            sent.append(("login", user))
+
+        def send_message(self, message):
+            sent.append(("send", message["To"], message["From"]))
+
+    monkeypatch.setattr(mail.smtplib, "SMTP", Server)
+    body = {
+        "provider": "smtp",
+        "method": "password",
+        "host": "smtp.example.com",
+        "port": 587,
+        "security": "starttls",
+        "username": "alerts",
+        "password": "pw",
+        "sender": "alerts@example.com",
+    }
+    assert client.post("/mail/sender", json=body | {"port": 8080}).status_code == 422
+    assert client.post("/mail/sender", json=body | {"password": ""}).status_code == 422
+    assert client.post("/mail/sender", json=body).is_success
+    assert "pw" not in json.dumps(
+        client.get("/mail").json()["organization"]["sender"]
+    ).replace("password_set", "")
+    assert client.get("/mail").json()["organization"]["sender"]["password_set"]
+    assert client.post(
+        "/mail/recipients", json={"recipients": ["noc@example.com"]}
+    ).is_success
+    assert client.post("/mail/test", json={}).json()["sent"]
+    assert sent == [
+        ("connect", "smtp.example.com", 587),
+        "starttls",
+        ("login", "alerts"),
+        ("send", "noc@example.com", "Stratum <alerts@example.com>"),
+    ]
+    # Saving again keeps the password; a wrong one gives a readable reason.
+    assert client.post(
+        "/mail/sender", json=body | {"password": ""} | {"display": "NOC"}
+    ).is_success
+    assert client.post("/mail/test", json={}).json()["sent"]
+    assert client.post("/mail/sender", json=body | {"password": "bad"}).is_success
+    r = client.post("/mail/test", json={}).json()
+    assert not r["sent"] and "user name or password" in r["problem"]

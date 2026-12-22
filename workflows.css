@@ -253,3 +253,27 @@ textarea.acl-rules{width:100%;font-family:ui-monospace,monospace;min-height:10re
 #guide-form [data-mail][hidden]{display:none}
 .mail-steps ol{margin:4px 0 8px;padding-left:20px;color:var(--muted);line-height:1.55}
 .mail-steps code{overflow-wrap:anywhere;font-size:12px}
+.mail-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;background:none;border:0;padding:0;margin:0}
+.ops button.link,#guide-form button.link{background:none;border:0;padding:2px 0;min-height:0;color:var(--accent);font-size:13px;text-align:left;cursor:pointer;width:auto}
+.ops button.link:hover,#guide-form button.link:hover{text-decoration:underline}
+.mail-signin{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 4px}
+button.mail-provider{display:inline-flex;align-items:center;gap:10px;font-weight:550;padding:9px 16px;border-radius:8px;background:var(--raised);border:1px solid var(--line)}
+button.mail-provider:hover:not(:disabled){border-color:var(--accent)}
+button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
+.mail-from{display:flex;flex-direction:column;margin:2px 0}
+.mail-to{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.mail-chips{display:flex;flex-wrap:wrap;gap:6px}
+.mail-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 10px;border-radius:20px;border:1px solid var(--line);background:var(--raised);font-size:13px;color:var(--text)!important}
+.mail-chip button{background:none;border:0;min-height:0;padding:0 6px;font-size:15px;line-height:1;color:var(--muted);cursor:pointer}
+.mail-chip button:hover{color:var(--red)}
+.mail-add{display:flex;gap:8px}
+.mail-add input{flex:1;min-width:0}
+.mail-add button{min-height:0;padding:6px 14px}
+.mail-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#guide-form fieldset.mail-app{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+#guide-form fieldset.mail-app[hidden]{display:none}
+#guide-form .mail-app legend{font-weight:600;padding:0 6px}
+.ops .mail-card > header{background:none!important;box-shadow:none!important}
+.ops .mail-card button.link{align-self:flex-start;justify-content:flex-start;width:auto}
+.ops .mail-card form.mail-add{display:flex;grid-template-columns:none}
+.ops .mail-card form.mail-add button{width:auto;flex:none}

@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.15 · 2026-12-22 · `2cb9ac4cec82`
+
+### Features and improvements
+
+- Alerts › Email delivery: connect the sending mailbox with one click, Sign in with Google or Sign in with Microsoft. Stratum sends a first email to confirm it works.
+- Add and remove alert recipients right on the card; the first mailbox you connect receives alerts until you add others.
+- More ways to connect now includes an SMTP server with a user name and password, for the organization or a single site.
+
 ## 2026.12.22.14 · 2026-12-22 · `9f0f45c26b9d`
 
 ### Bug fixes

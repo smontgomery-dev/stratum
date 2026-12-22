@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.15",
+    "date": "2026-12-22",
+    "id": "2cb9ac4cec82",
+    "features": [
+      "Alerts › Email delivery: connect the sending mailbox with one click, Sign in with Google or Sign in with Microsoft. Stratum sends a first email to confirm it works.",
+      "Add and remove alert recipients right on the card; the first mailbox you connect receives alerts until you add others.",
+      "More ways to connect now includes an SMTP server with a user name and password, for the organization or a single site."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.14",
     "date": "2026-12-22",
     "id": "9f0f45c26b9d",
