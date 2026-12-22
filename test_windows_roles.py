@@ -53,10 +53,19 @@ def host(monkeypatch, tmp_path):
         monkeypatch.delitem(sys.modules, name, raising=False)
     import site_service
 
-    monkeypatch.setattr(site_service, "SETTINGS", tmp_path / "Site")
-    monkeypatch.setattr(site_service, "AGENT_SETTINGS", tmp_path / "Agent")
-    monkeypatch.setattr(site_service.SiteService, "root", tmp_path / "Site")
-    monkeypatch.setattr(site_service.AgentService, "root", tmp_path / "Agent")
+    # Not in tmp_path itself: the hub fixtures make a "site" there, which is the
+    # same folder on Windows.
+    (tmp_path / "connector").mkdir()
+    monkeypatch.setattr(site_service, "SETTINGS", tmp_path / "connector" / "Site")
+    monkeypatch.setattr(
+        site_service, "AGENT_SETTINGS", tmp_path / "connector" / "Agent"
+    )
+    monkeypatch.setattr(
+        site_service.SiteService, "root", tmp_path / "connector" / "Site"
+    )
+    monkeypatch.setattr(
+        site_service.AgentService, "root", tmp_path / "connector" / "Agent"
+    )
     acl = {}
     monkeypatch.setattr(
         site_service,
@@ -65,8 +74,8 @@ def host(monkeypatch, tmp_path):
     )
     yield types.SimpleNamespace(
         service=site_service,
-        site=tmp_path / "Site",
-        agent=tmp_path / "Agent",
+        site=tmp_path / "connector" / "Site",
+        agent=tmp_path / "connector" / "Agent",
         acl=acl,
     )
     for name in MODULES:

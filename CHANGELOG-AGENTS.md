@@ -14,7 +14,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - How — Two services in one program: `StratumSiteConnector` (LocalService, `Site`) and `StratumDhcpDnsAgent` (LocalSystem, `Agent`), each ending at once until its role is paired. `site_service.adopt_agent` moves a pairing made by 0.7.0 to 0.9.1. Both MSIs register both services and keep the connector's ports in the registry; the agent MSI adds the firewall rules only where `Site\connection.json` exists. `dhcp_role`: loopback as a fallback address beside a connector, and `Listener` accepts a peer with its own address.
 - API and data — Setup codes carry the release signing public key (`k`), which the agent pins. Older agents ignore it. No route changes.
 - Migrations: none.
-- Checks — `test_windows_roles.py` (new), connector, tunnel, deploy, agent and firewall tests on SQLite, ruff, `node --check`. Not run: a real install with both services, a real DHCP server.
+- Checks — Full suite on SQLite (1,472 passed; `test_connectors.py::test_assignment` fails, as recorded on main before). Both MSIs built on Windows; `verify_tray.py` on both, `test_windows_roles.py`, `test_site_firewall.py` and `test_receiver_ports.py` there. ruff, `node --check`. Not run: a real install with both services, a real DHCP server.
 - Watch — One app, so the two MSIs still replace each other (same upgrade code): Windows lists the name of the last one. A connector must run this release before it accepts an agent from an own address outside the management networks.
 - Next — Pilot on a Windows DHCP server that also runs the connector. Run the Windows connector workflow when GitHub Actions is back on.
 
