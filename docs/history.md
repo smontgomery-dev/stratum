@@ -38,6 +38,7 @@ A platform administrator sets this in **Settings › History**, for the whole in
 | Syslog and traps | 30 days | 30 days | 1 to 400 |
 | Firewall logs | 7 days | 30 days | 1 to 400 |
 | Connector traffic | 35 days | 400 days | 8 to 1,830 |
+| Weekly reports | 400 days | 1,830 days | 30 to 3,660 |
 | System log | 30 days | 30 days | 1 to 400 |
 
 `STRATUM_SAMPLE_DAYS`, `STRATUM_SYSLOG_DAYS`, `STRATUM_FIREWALL_DAYS` and `STRATUM_EVENT_DAYS` still set the default of their kind. A value chosen in the console wins.

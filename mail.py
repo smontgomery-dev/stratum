@@ -893,10 +893,10 @@ def _gmail_error(response) -> MailError:
     return MailError(f"Gmail refused the message ({status or response.status_code}).")
 
 
-def _smtp(row, recipients, subject, body):
+def _smtp(row, recipients, subject, body, attachments=()):
     config = _loads(row["config"], {})
     secret = _open(row["secret"])
-    message = compose(row, recipients, subject, body)
+    message = compose(row, recipients, subject, body, attachments)
     context = ssl.create_default_context()
     try:
         if config.get("security") == "tls":
@@ -939,18 +939,26 @@ def _smtp(row, recipients, subject, body):
         ) from None
 
 
-def compose(row, recipients, subject, body) -> EmailMessage:
+def compose(row, recipients, subject, body, attachments=()) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = formataddr((row.get("display") or "Stratum", row["sender"]))
     msg["To"] = ", ".join(recipients)
     msg["Subject"] = subject
     msg["Message-ID"] = f"<{uuid.uuid4().hex}@stratum>"
     msg.set_content(body)
+    for name, mime, content in attachments:
+        kind, subtype = mime.split("/")
+        msg.add_attachment(content, maintype=kind, subtype=subtype, filename=name)
     return msg
 
 
-def send(row, recipients, subject, body):
-    """Send one message through the row's provider. Raises MailError."""
+def send(row, recipients, subject, body, attachments=()):
+    """Send one message through the row's provider. Raises MailError.
+
+    attachments: (file name, MIME type, bytes), 2 MB together at most, which every
+    provider takes in one request (Microsoft Graph refuses files from 3 MB)."""
+    if sum(len(a[2]) for a in attachments) > 2_000_000:
+        raise MailError("The attachment is too large to email.")
     if not row or not row.get("provider"):
         raise MailError("No mailbox is set up for this organization")
     if not row.get("sender"):
@@ -959,7 +967,7 @@ def send(row, recipients, subject, body):
     if not recipients:
         raise MailError("No alert email recipients are set")
     if row["provider"] == "smtp":
-        _smtp(row, recipients, subject, body)
+        _smtp(row, recipients, subject, body, attachments)
         _mark(row, None)
         return
     token = access_token(row)
@@ -968,7 +976,7 @@ def send(row, recipients, subject, body):
         with _client() as http:
             if row["provider"] == "google":
                 raw = base64.urlsafe_b64encode(
-                    compose(row, recipients, subject, body).as_bytes()
+                    compose(row, recipients, subject, body, attachments).as_bytes()
                 ).decode()
                 response = http.post(GMAIL_SEND, json={"raw": raw}, headers=headers)
                 if response.status_code != 200:
@@ -986,6 +994,16 @@ def send(row, recipients, subject, body):
                         {"emailAddress": {"address": r}} for r in recipients
                     ],
                 }
+                if attachments:
+                    message["attachments"] = [
+                        {
+                            "@odata.type": "#microsoft.graph.fileAttachment",
+                            "name": name,
+                            "contentType": mime,
+                            "contentBytes": base64.b64encode(content).decode(),
+                        }
+                        for name, mime, content in attachments
+                    ]
                 if row["method"] == "app":
                     message["from"] = {
                         "emailAddress": {
@@ -1029,7 +1047,7 @@ def _mark(row, problem):
         )
 
 
-def deliver(tenant, site, subject, body, recipients=None):
+def deliver(tenant, site, subject, body, recipients=None, attachments=()):
     """Send to the site's (or organization's) alert recipients, or to ``recipients``.
     Returns True when sent, False when no mailbox is set up. Raises MailError."""
     with db.engine.connect() as c:
@@ -1037,7 +1055,13 @@ def deliver(tenant, site, subject, body, recipients=None):
     if not row:
         return False
     try:
-        send(row, recipients if recipients is not None else default, subject, body)
+        send(
+            row,
+            recipients if recipients is not None else default,
+            subject,
+            body,
+            attachments,
+        )
     except MailError as exc:
         _mark(row, str(exc))
         raise

@@ -28,6 +28,7 @@ import platforms
 import port_config
 import read_api
 import reboots
+import reports
 import routing
 import software_updates
 import speedtests
@@ -834,6 +835,7 @@ async def main():
         schedule_worker(),
         software_updates.worker(),
         speedtests.worker(),
+        reports.worker(),
         threat_intel.worker(),
         threat_feeds.worker(),
         outages.worker(),
