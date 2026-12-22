@@ -555,12 +555,14 @@ def show(agent_hint=False, connector_paired=False):
             # Another program may hold UDP 514 or 162. Ask before the service starts.
             import site_firewall
             from site_menu import settle_ports
+            from site_service import SETTINGS
 
             try:
-                current = site_firewall.ports()
-                ports = settle_ports(root, *current)
+                current = site_firewall.used_ports(SETTINGS)
+                console = site_firewall.console_ports(SETTINGS)
+                ports = settle_ports(root, *current, console.values())
                 if ports != current:
-                    site_firewall.set_ports(*ports)
+                    site_firewall.set_ports(*ports, SETTINGS)
             except (OSError, ValueError):
                 say(
                     "The syslog port was not changed. Set it in Advanced settings.", RED

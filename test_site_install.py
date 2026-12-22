@@ -356,7 +356,8 @@ def test_site_script_runs_with_stubs(tmp_path):
     assert "MANAGEMENT_CIDRS=192.0.2.0/25" in env
     assert "a" * 64 not in env and "code." not in env
     # Kept for rebuilds, also when the script was started by a relative name.
-    assert (target / "install.sh").read_text() == script
+    kept = (target / "install.sh").read_text()
+    assert kept == (tmp_path / "stratum-site.sh").read_text()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runs the command in a POSIX shell")

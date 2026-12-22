@@ -2279,6 +2279,8 @@ function manageConnectors(site) {
           manual:'Certificate does not rotate: update or reinstall this connector to turn rotation on.'}[rot.state])}</span>` : '';
       const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
         ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this connector's key and certificate now">Rotate certificate</button>` : '';
+      const ports = c.fingerprint && !c.uninstall
+        ? `<button data-intake="${escapeText(c.id)}" data-name="${escapeText(c.name)}" aria-label="Syslog and trap ports of ${escapeText(c.name)}">Ports</button>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
@@ -2294,7 +2296,7 @@ function manageConnectors(site) {
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
         <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${rotation}${cert}${leaving}</div>
-        <div class="actions-row">${update}${rotate}${prefer}${uninstall}${forget}</div></article>`;
+        <div class="actions-row">${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
@@ -2422,6 +2424,8 @@ function manageConnectors(site) {
   list.onclick=e=>{
     const upgrade=e.target.closest('[data-update]');
     if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
+    const intake=e.target.closest('[data-intake]');
+    if (intake) return intakePorts.open(site.name,intake.dataset.intake,intake.dataset.name);
     const rotateNow=e.target.closest('[data-rotate]');
     if (rotateNow) return change('connectors/'+rotateNow.dataset.rotate+'/rotate',{});
     const prefer=e.target.closest('[data-prefer]');

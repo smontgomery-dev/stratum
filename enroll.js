@@ -305,8 +305,25 @@ const enroll = (() => {
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
       'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Infrastructure → VMware ESXi with its virtual switches and virtual machines.':ups()?' It appears under Infrastructure → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');
   }
+  // A firewall's syslog goes to the site's connector: its port and the firewall's
+  // commands belong to the last step (firewall.js logSetup).
+  const logFormat={panos:'paloalto',ftd:'asa',srx:'juniper',barracuda:'other',firewall:'other'};
+  let logs=null, logBox=null;
+  function endLogs() {
+    logs?.stop();
+    logs=null;
+    logBox?.remove();
+    logBox=null;
+  }
   function show(next,focus=true) {
     step=next;
+    endLogs();
+    if (step===2 && !demo && firewall() && knownSite()) {
+      logBox=document.createElement('div');
+      logBox.id='enroll-logs';
+      $('enroll-result').after(logBox);
+      logs=firewallView.logSetup(logBox,currentSite(),logFormat[platform()]||platform());
+    }
     mask();
     message('enroll-error');
     message('enroll-success');
@@ -412,6 +429,7 @@ const enroll = (() => {
   }
   dialog.oncancel=event=>{if (busy) event.preventDefault()};
   dialog.onclose=()=>{
+    endLogs();
     clearTest();
     wizard.reset();
     showPin('');
@@ -429,6 +447,8 @@ const enroll = (() => {
     }
     const data=account(form('enroll')),another=$('enroll-another').checked,wireless=controller(),power=ups(),virtual=host();
     lock(true);
+    try { await logs?.store() }
+    catch(error) { lock(false); return message('enroll-error',error.message) }
     try {
       const result=demo?window.demoEnroll(data,tenant):await api('devices',data);
       if (!result) return;

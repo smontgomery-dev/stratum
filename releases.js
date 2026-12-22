@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.31",
+    "date": "2026-12-22",
+    "id": "2a7a285cf8dc",
+    "features": [
+      "The syslog port can be chosen in Add firewall. It is saved for the site connector, which moves to it without a restart, and the firewall commands use it once the connector is ready.",
+      "Syslog and traps and Sites › Connectors can change a connector's syslog and SNMP trap ports, and name the devices that still send to the old one.",
+      "Switch setup, NTP and syslog, removal commands and the example configuration use the site connector's own ports."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.30",
     "date": "2026-12-22",
     "id": "adffe8ac67a8",

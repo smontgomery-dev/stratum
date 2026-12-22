@@ -11,6 +11,7 @@ holds 514 or 162. They are kept in the registry beside SyslogFrom, where the
 service, the settings window and the next MSI all read them.
 """
 
+import contextlib
 import ipaddress
 import json
 import subprocess
@@ -32,6 +33,15 @@ DEFAULT = "LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 KEY = r"SOFTWARE\Stratum\Site Connector"
 VALUE = "SyslogFrom"
 PORT_VALUES = ("SyslogPort", "TrapPort")
+# Written by the receiver (site_receiver.KEPT_PORTS) in its state folder.
+KEPT_PORTS = Path("updates") / "intake" / "service-ports.json"
+
+
+# Always allowed by a rule of their own, so a port change made in the Stratum
+# console to one of them needs nobody at this computer: the service may not change
+# the firewall. The rule has the same limits (this program, these sources), and a
+# port the connector does not listen on answers nothing.
+OPENED = sorted({p for ports in ALTERNATES.values() for p in ports})
 
 
 def firewall(syslog=SYSLOG_PORT, traps=TRAP_PORT):
@@ -40,6 +50,12 @@ def firewall(syslog=SYSLOG_PORT, traps=TRAP_PORT):
     TCP 6516 is where this site's DHCP/DNS agents push to the connector."""
     return (
         ("Udp", "UDP", f"{syslog},{traps}", f"{TITLE} (syslog and traps over UDP)"),
+        (
+            "Alt",
+            "UDP",
+            ",".join(map(str, OPENED)),
+            f"{TITLE} (alternate syslog and trap ports)",
+        ),
         ("Tls", "TCP", "6514", f"{TITLE} (TCP 6514)"),
         ("Agents", "TCP", "6516", f"{TITLE} (TCP 6516)"),
     )
@@ -110,18 +126,49 @@ def remember(value, name=VALUE):
         winreg.SetValueEx(key, name, 0, winreg.REG_SZ, str(value))
 
 
-def ports():
-    """The UDP ports for syslog and traps."""
+def ports(settings=None):
+    """This computer's own UDP ports for syslog and traps.
+
+    With the settings folder, a port that an earlier version's service had only in
+    its environment (CONNECTOR_INTAKE_PORTS) is taken over: the upgrade drops that
+    environment, and the receiver wrote the ports down before."""
     try:
-        return check_ports(*(saved(name) for name in PORT_VALUES))
+        chosen = check_ports(*(saved(name) for name in PORT_VALUES))
     except ValueError:
-        return SYSLOG_PORT, TRAP_PORT
+        chosen = SYSLOG_PORT, TRAP_PORT
+    if settings is not None and chosen == (SYSLOG_PORT, TRAP_PORT):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            kept = json.loads((settings / KEPT_PORTS).read_text("utf-8"))
+            chosen = check_ports(kept["udp"], kept["snmp"])
+    return chosen
 
 
-def set_ports(syslog, traps):
+def set_ports(syslog, traps, settings=None):
     """Needs administrator rights. The caller applies the rules and restarts."""
     for name, port in zip(PORT_VALUES, check_ports(syslog, traps), strict=True):
         remember(port, name)
+    if settings is not None:
+        with contextlib.suppress(OSError):
+            (settings / KEPT_PORTS).unlink(missing_ok=True)
+
+
+def console_ports(settings):
+    """Ports set in the Stratum console, such as {"udp": 5514}. They win over this
+    computer's own until someone clears them there."""
+    try:
+        text = (settings / "updates" / "site-config.json").read_text("utf-8")
+        asked = json.loads(text).get("ports") or {}
+        found = {k: asked[k] for k in ("udp", "snmp") if type(asked.get(k)) is int}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {k: p for k, p in found.items() if 0 < p < 65536 and p not in RESERVED}
+
+
+def used_ports(settings):
+    """(syslog, traps) as the connector uses them: the console's, else its own."""
+    own, asked = ports(settings), console_ports(settings)
+    chosen = asked.get("udp", own[0]), asked.get("snmp", own[1])
+    return chosen if chosen[0] != chosen[1] else own
 
 
 def conflicts(syslog, traps, owner):
@@ -209,7 +256,7 @@ def allow(networks, settings, run=netsh):
         remember(sources)
         ok = True
         run(delete_rule(OLD_RULE))
-        for _, protocol, numbers, name in firewall(*ports()):
+        for _, protocol, numbers, name in firewall(*used_ports(settings)):
             run(delete_rule(name))
             ok = run(add_rule(name, protocol, numbers, program, sources)) == 0 and ok
         return ok

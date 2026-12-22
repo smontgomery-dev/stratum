@@ -15,6 +15,7 @@ import backups
 import connector_address
 import db
 import platforms
+import receiver_ports
 import wizard_commands as commands
 import wizard_reference as reference
 from db import now, run, vault
@@ -266,12 +267,18 @@ def build_preview(c, user, x):
                     == ("stratum", "sha", "aes"),
                     "This site's SNMP user was entered by hand with other settings. Switch setup writes user stratum with SHA and AES-128. Change it on the Syslog page or choose Skip SNMP.",
                 )
+        # Logs and traps go to the ports each connector really receives on.
+        ports = (
+            receiver_ports.by_address(c, user["tenant"], x.site)
+            if k in ("setup", "management")
+            else {}
+        )
         speeds: set[str] = set()
         shared = {
             "vxlan": lambda: reference.vxlan_intent(f, len(targets)),
             "static": lambda: reference.route_intent(f),
-            "management": lambda: reference.management_intent(f),
-            "setup": lambda: reference.setup_intent(f, collectors),
+            "management": lambda: reference.management_intent(f, ports),
+            "setup": lambda: reference.setup_intent(f, collectors, ports),
             "acl": lambda: acl_intent(f),
         }.get(k, dict)()
         for index, (uid, r) in enumerate(targets.items()):

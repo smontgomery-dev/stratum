@@ -35,6 +35,7 @@ import guard_remote
 import poll
 import port_config
 import reboots
+import receiver_ports
 import remote_results
 import routing
 import site_install
@@ -432,6 +433,9 @@ def site_config(c, remote):
         "firewalls": firewall_logs.addresses(c, remote["tenant"], remote["site"]),
         "probe": wan_quality.config(c, remote["tenant"], remote["site"]),
     }
+    # Only when someone set a port here, so the connector's own setting stands.
+    if ports := receiver_ports.requested(remote):
+        config["ports"] = ports
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

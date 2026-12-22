@@ -729,7 +729,7 @@ def heartbeat(c, identity):
         RETURNING id,name,tenant,site,uninstall_requested,lan_address,guard_targets,
         code_version,code_mode,runtime_kind,runtime_api,can_update,update_problem,rejected,
         certificate_expires,certificate_issued,next_issued,rotate_requested,can_rotate,
-        rotation_problem""",
+        rotation_problem,syslog_port,trap_port""",
         now=now(),
         **identity,
     ).first()

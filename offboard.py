@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 import db
 import platforms
+import receiver_ports
 from db import now, run, vault
 from tenancy import audit, enrollment_target, require_admin, scope
 from wizard_reference import NAMES
@@ -67,23 +68,42 @@ def _clean(text):
     return re.sub(r"[\"'\\\r\n\t]", " ", str(text or "")).strip()[:80]
 
 
-def undo(platform, collectors, *, vrf="", api_off=False):
-    """Lines that remove what Switch setup added. Returns (lines, notes)."""
+STANDARD_PORTS = {"syslog": 514, "traps": 162}
+
+
+def undo(platform, collectors, *, vrf="", api_off=False, ports=None):
+    """Lines that remove what Switch setup added. Returns (lines, notes).
+
+    ports are the connectors' own, by address (receiver_ports.by_address): some
+    releases remove a log or trap host only when its port is named too."""
     out, notes = [], []
     v = f" vrf {vrf}" if vrf else ""
     hosts = list(dict.fromkeys(collectors))
+
+    def at(host, name, words):
+        port = (ports or {}).get(host, {}).get(name)
+        return words.format(port) if port not in (None, STANDARD_PORTS[name]) else ""
+
+    def trap(host):
+        return at(host, "traps", " udp-port {}")
+
     if not hosts:
         notes.append(
             "No connector address is on record for this site, so syslog and trap host lines are left out. Remove any host that points at a former connector."
         )
     if platform in ("iosxe", "ios"):
-        out += [f"no snmp-server host {h}{v} version 3 priv stratum" for h in hosts]
+        out += [
+            f"no snmp-server host {h}{v} version 3 priv stratum{trap(h)}" for h in hosts
+        ]
         out += [
             "no snmp-server user stratum STRATUM v3",
             "no snmp-server group STRATUM v3 priv",
             "no ip access-list standard STRATUM-SNMP",
         ]
-        out += [f"no logging host {h}{v}" for h in hosts]
+        out += [
+            f"no logging host {h}{v}{at(h, 'syslog', ' transport udp port {}')}"
+            for h in hosts
+        ]
         if api_off and platform == "iosxe":
             out += ["no restconf", "no ip http secure-server"]
             notes.append(
@@ -95,18 +115,26 @@ def undo(platform, collectors, *, vrf="", api_off=False):
             )
     elif platform == "nxos":
         use = f" use-vrf {vrf}" if vrf else ""
-        out += [f"no snmp-server host {h} traps version 3 priv stratum" for h in hosts]
+        out += [
+            f"no snmp-server host {h} traps version 3 priv stratum{trap(h)}"
+            for h in hosts
+        ]
         out.append("no snmp-server user stratum")
         out += [f"no logging server {h} 6{use}" for h in hosts]
         if api_off:
             out.append("no feature nxapi")
     elif platform == "eos":
-        out += [f"no snmp-server host {h}{v} version 3 priv stratum" for h in hosts]
+        out += [
+            f"no snmp-server host {h}{v} version 3 priv stratum{trap(h)}" for h in hosts
+        ]
         out += [
             "no snmp-server user stratum STRATUM v3",
             "no snmp-server group STRATUM v3 priv",
         ]
-        out += [f"no logging{v} host {h}" for h in hosts]
+        out += [
+            f"no logging{v} host {h}{at(h, 'syslog', ' {} protocol udp')}"
+            for h in hosts
+        ]
         if api_off:
             out += ["management api http-commands", " shutdown", " exit"]
     elif platform == "junos":
@@ -123,7 +151,10 @@ def undo(platform, collectors, *, vrf="", api_off=False):
             out.append("delete system services rest")
         notes.append("Run commit check, then commit, in configuration mode.")
     elif platform == "os10":
-        out += [f"no snmp-server host {h} traps version 3 priv stratum" for h in hosts]
+        out += [
+            f"no snmp-server host {h} traps version 3 priv stratum{trap(h)}"
+            for h in hosts
+        ]
         out += [
             "no snmp-server user stratum STRATUM 3",
             "no snmp-server group STRATUM 3 priv",
@@ -133,7 +164,7 @@ def undo(platform, collectors, *, vrf="", api_off=False):
             out.append("no rest api restconf")
     elif platform == "aoscx":
         out.append("no snmpv3 user stratum")
-        out += [f"no logging {h}{v}" for h in hosts]
+        out += [f"no logging {h}{at(h, 'syslog', ' udp {}')}{v}" for h in hosts]
         if api_off:
             out.append("https-server rest access-mode read-only")
             notes.append(
@@ -144,7 +175,7 @@ def undo(platform, collectors, *, vrf="", api_off=False):
             "no snmpv3 group operatorauth user stratum sec-model ver3",
             "no snmpv3 user stratum",
         ]
-        out += [f"no logging {h}" for h in hosts]
+        out += [f"no logging {h}{at(h, 'syslog', ' udp {}')}" for h in hosts]
         if api_off:
             out.append("no rest-interface")
     elif platform == "sonic":
@@ -419,7 +450,13 @@ def plan(user, uid, vrf="", api_off=False):
     with db.engine.connect() as c:
         d = _device(c, user, uid)
         collectors = site_collectors(c, user["tenant"], d["site"])
-        lines, notes = undo(d["platform"], collectors, vrf=vrf, api_off=api_off)
+        lines, notes = undo(
+            d["platform"],
+            collectors,
+            vrf=vrf,
+            api_off=api_off,
+            ports=receiver_ports.by_address(c, user["tenant"], d["site"]),
+        )
         others = (
             run(
                 c,

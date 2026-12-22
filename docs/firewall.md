@@ -36,7 +36,7 @@ Other firewalls still show their messages counted on the firewall card; open an 
 
 1. Make sure the site has a connector, and the firewall's sending address is inside the site's management networks (add a /32 for it in **Site settings** if needed).
 2. In **Security → Firewall logs** choose **Add firewall**, pick the site, name it, enter the address it sends from and its make. The form shows where to set remote syslog on that make.
-3. Point the firewall's remote syslog at the connector host on UDP 514 (or TCP 6514 with TLS, using the certificate from **Syslog and traps**). Turn on logging for the rules you care about; most firewalls do not log allowed traffic by default.
+3. Point the firewall's remote syslog at the connector host on UDP 514, or [the port you choose in the form](syslog.md#in-the-console) (or TCP 6514 with TLS, using the certificate from **Syslog and traps**). Turn on logging for the rules you care about; most firewalls do not log allowed traffic by default.
 4. The firewall card turns to **Receiving** within a minute, and the Traffic, DNS, DHCP and Events tabs fill as lines arrive.
 
 ## Limits

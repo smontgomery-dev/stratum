@@ -141,12 +141,21 @@ def test_switch_setup_snmpv3_through_live_connector(client, monkeypatch, tmp_pat
                 def plan():
                     return client.post("/change-plans", json=request)
 
-                await wait_for(lambda: plan().status_code == 200)
+                def planned():
+                    # Ready once the connector has reported the ports it listens on.
+                    return (
+                        plan().status_code == 200 and str(ports["udp"]) in plan().text
+                    )
+
+                await wait_for(planned)
                 p = plan().json()
                 ref = p["devices"][0]["reference"]
                 assert ref[:3] == ["feature nxapi", "feature lldp", "cdp enable"]
-                assert f"logging server {LAN} 6 use-vrf management" in ref
-                assert f"snmp-server host {LAN} traps version 3 priv stratum" in ref
+                # The listeners are not on 514 and 162, so the commands name them.
+                log, traps = ports["udp"], ports["snmp"]
+                assert f"logging server {LAN} 6 port {log} use-vrf management" in ref
+                trap = f"snmp-server host {LAN} traps version 3 priv stratum"
+                assert f"{trap} udp-port {traps}" in ref
                 assert "<AUTH-SECRET>" in "\n".join(ref)
                 # The real intake created the site's user; only an admin read shows it.
                 cred = client.get(f"/sites/{device['site']}/snmp").json()

@@ -286,7 +286,7 @@ def test_windows_save_applies_the_rules_again(windows, monkeypatch, tmp_path):
     )
     for _ in range(2):
         assert windows.allow("192.0.2.0/25", settings, run) is True
-        assert len(rules) == 3
+        assert len(rules) == 4
     udp = windows.firewall()[0][-1]
     rule = rules[udp]
     assert "protocol=UDP localport=514,162 " in rule
@@ -299,9 +299,38 @@ def test_windows_save_applies_the_rules_again(windows, monkeypatch, tmp_path):
     windows.set_ports(5514, "5162")
     assert windows.ports() == (5514, 5162)
     assert windows.allow("192.0.2.0/25", settings, run) is True
-    assert len(rules) == 3 and "localport=5514,5162 " in rules[udp]
+    assert len(rules) == 4 and "localport=5514,5162 " in rules[udp]
+    # Ports the console can choose without anyone at this computer.
+    other = next(rule for name, rule in rules.items() if "alternate" in name)
+    assert "localport=5140,5162,5514,10162,10514 " in other
+    assert f" remoteip={store['value']} " in other and 'program="' in other
     store["SyslogPort"] = "junk"
     assert windows.ports() == (514, 162)
+
+
+@WINDOWS
+def test_windows_port_precedence(windows, monkeypatch, tmp_path):
+    """Console, then the app or installer, then what an old service environment had."""
+    store = {}
+    monkeypatch.setattr(windows, "saved", lambda name="value": store.get(name, ""))
+    monkeypatch.setattr(
+        windows, "remember", lambda v, name="value": store.update({name: str(v)})
+    )
+    kept = tmp_path / windows.KEPT_PORTS
+    kept.parent.mkdir(parents=True)
+    # The upgrade wrote the defaults; the service had 5514 only in its environment.
+    store.update(SyslogPort="514", TrapPort="162")
+    kept.write_text('{"udp": 5514, "snmp": 162}')
+    assert windows.ports(tmp_path) == windows.used_ports(tmp_path) == (5514, 162)
+    pushed = tmp_path / "updates" / "site-config.json"
+    pushed.write_text('{"networks": "192.0.2.0/25", "ports": {"udp": 10514}}')
+    assert windows.console_ports(tmp_path) == {"udp": 10514}
+    assert windows.used_ports(tmp_path) == (10514, 162)
+    pushed.write_text('{"ports": {"udp": "1; calc", "snmp": 6514}}')
+    assert windows.console_ports(tmp_path) == {}
+    # A choice in the app ends what the old environment said.
+    windows.set_ports(514, 162, tmp_path)
+    assert not kept.exists() and windows.ports(tmp_path) == (514, 162)
 
 
 @WINDOWS

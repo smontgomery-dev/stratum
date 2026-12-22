@@ -756,7 +756,7 @@ def test_console_shows_ports_and_conflicts():
         pytest.skip("needs node")
     script = """
     const src = require('fs').readFileSync('syslog.js', 'utf8');
-    const start = src.indexOf('function receiverPorts'), end = src.indexOf('const syslogView');
+    const start = src.indexOf('function receiverPorts'), end = src.indexOf('const intakePorts');
     const f = new Function(src.slice(start, end) + 'return receiverPorts;')();
     console.log(JSON.stringify(JSON.parse(process.argv[1]).map(s => f(s))));
     """

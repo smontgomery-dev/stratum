@@ -16,13 +16,145 @@ function receiverPorts(s) {
   if (s.ports) for (const k of ['udp','snmp']) if (listening.includes(k) && port(k) !== standard[k])
     notes.push(`Set ${k === 'udp' ? 'syslog' : 'SNMP traps'} to UDP port ${port(k)} on the devices.`);
   for (const [k,c] of Object.entries(s.conflicts || {}))
-    notes.push(`${names[k] || k} ${c.port} is held by ${c.owner || 'another program'} on the connector's computer. ${k in {udp:1,snmp:1} ? 'Free it, or choose another port in Connector settings (Windows) or with install.sh (Linux) and set it on the devices.' : 'Free it.'}`);
+    notes.push(`${names[k] || k} ${c.port} is held by ${c.owner || 'another program'} on the connector's computer. ${k in {udp:1,snmp:1} ? 'Free it, or choose another port with Change ports and set it on the devices.' : 'Free it.'}`);
   return {
     ports: listening.map(title),
     failed: Object.entries(s.failed || {}).map(([k,v]) => `${s.ports ? title(k) : k}: ${v}`),
     notes,
   };
 }
+
+// The ports a site connector receives on (receiver_ports.py). One setting per
+// connector, edited from Add firewall, Receivers and the Connectors dialog.
+const intakePorts = (() => {
+  const esc = escapeText;
+  const names = {syslog:'Syslog', traps:'SNMP traps'};
+  const states = {own:['online','Listening'], applied:['online','Listening'], blocked:['partial','Blocked by Windows Firewall'],
+    pending:['partial','Waiting for the connector'], failed:['error','Port not available'], offline:['stale','Connector offline'],
+    unsupported:['error','Connector too old'], host:['partial','Action needed on the host'], off:['error','Not listening']};
+  const load = site => api('connectors/ports?site='+encodeURIComponent(site || ''));
+  // The port to configure on a device: the one chosen here, else the one in use.
+  const target = item => item.requested || item.port;
+  const list = (people, count=people.length) => people.slice(0,6).join(', ') + (count > 6 ? ` and ${count-6} more` : '');
+
+  // What to say before a shared port changes.
+  function warning(connector, kind, port) {
+    const item = connector[kind], n = item.sender_count;
+    const who = n ? `${n} ${n === 1 ? 'device' : 'devices'} sent to it in the last 7 days: ${list(item.senders, n)}. Set the new port on ${n === 1 ? 'it' : 'them'} too, or ${n === 1 ? 'its' : 'their'} messages stop arriving.`
+      : 'No other device has sent to it in the last 7 days. Any that is set up for it needs the new port too.';
+    return `This port belongs to connector ${connector.name} and is shared by everything that sends ${kind === 'syslog' ? 'syslog' : 'SNMP traps'} to it. ${who}` +
+      (connector.runtime === 'docker' ? ' This connector runs in Docker: you also have to run one command on its host.' : '');
+  }
+  // Commands are ready to use only when the connector listens and devices reach it.
+  function lines(connector, kinds) {
+    return kinds.map(k => {
+      const item = connector[k], [tone, word] = states[item.state];
+      return `<div class="op-row"><span>${esc(names[k])}: UDP ${esc(target(item))}</span><span class="badge ${tone}">${esc(word)}</span></div>
+        <p><small>${esc(item.text)}</small></p>` +
+        (item.requested && item.actual && item.actual !== item.requested ? `<p><small>Requested UDP ${esc(item.requested)}, in use UDP ${esc(item.actual)}.</small></p>` : '') +
+        (item.behind.length ? `<p class="error">Not heard from since the port changed from ${esc(item.before)}: ${esc(list(item.behind))}. Set UDP ${esc(target(item))} on ${item.behind.length === 1 ? 'it' : 'them'}.</p>` : '');
+    }).join('') + (connector.step ? `<p>${esc(connector.step.where)}:</p><pre><code>${esc(connector.step.command)}</code></pre>` : '');
+  }
+
+  // An editor inside `box`. Typing is never lost: only the status part is redrawn.
+  function editor(box, {site, id='', kinds=['syslog'], changed=()=>{}}) {
+    let data = null, timer = 0, stopped = false, failure = '';
+    const pick = () => data?.connectors.find(c => c.id === id) || data?.connectors[0];
+    const input = k => box.querySelector(`[data-port="${k}"]`);
+    const typed = k => Number(input(k)?.value);
+    const dirty = k => !!pick() && !!input(k) && !input(k).disabled && input(k).value.trim() !== String(target(pick()[k]));
+    const anyDirty = () => kinds.some(dirty);
+    const problem = () => {
+      for (const k of kinds) if (dirty(k) && !(/^\d+$/.test(input(k).value.trim()) && typed(k) >= 1 && typed(k) <= 65535)) return `Enter a ${names[k]} port from 1 to 65535.`;
+      return '';
+    };
+    function build() {
+      const c = pick();
+      if (!c) {
+        box.innerHTML = `<p role="status">${failure ? esc(failure) : 'No connector is paired at this site yet. Pair one first: it receives the messages, on UDP 514 unless you change it.'}</p>`;
+        return;
+      }
+      const locked = !data.can_change;
+      box.innerHTML = (data.connectors.length > 1 && !kinds.includes('traps') ? `<label>Connector that receives the messages<select data-connector>${
+          data.connectors.map(x => `<option value="${esc(x.id)}" ${x.id === c.id ? 'selected' : ''}>${esc(x.name)}${x.address ? ' · '+esc(x.address) : ''}</option>`).join('')}</select></label>` : '') +
+        kinds.map(k => `<label>${esc(names[k])} port (UDP) on connector ${esc(c.name)}<input data-port="${k}" inputmode="numeric" maxlength="5" autocomplete="off" value="${esc(target(c[k]))}" ${locked ? 'disabled' : ''}></label>`).join('') +
+        (locked ? '<p><small>A platform administrator can change this port.</small></p>' : '') +
+        '<div data-warn role="status"></div><div data-state></div>' +
+        (locked ? '' : `<p><button type="button" data-save-port hidden>Change port</button> <button type="button" data-clear-port hidden>Use the connector's own setting</button></p>`);
+      const choose = box.querySelector('[data-connector]');
+      if (choose) choose.onchange = () => { id = choose.value; build() };
+      for (const k of kinds) input(k).oninput = () => { failure = ''; draw() };
+      const save = box.querySelector('[data-save-port]'), clear = box.querySelector('[data-clear-port]');
+      if (save) save.onclick = () => run(store);
+      if (clear) clear.onclick = () => run(() => send(Object.fromEntries(kinds.filter(k => pick()[k].requested).map(k => [k, null]))));
+      draw();
+    }
+    function draw() {
+      const c = pick();
+      if (!c || !box.querySelector('[data-state]')) return changed(null);
+      const moved = kinds.filter(dirty), wrong = problem();
+      box.querySelector('[data-warn]').innerHTML = (failure || wrong ? `<p class="error">${esc(failure || wrong)}</p>` : '') +
+        (wrong ? '' : moved.map(k => `<p><b>${esc(warning(c, k, typed(k)))}</b></p>`).join(''));
+      box.querySelector('[data-state]').innerHTML = lines(c, kinds);
+      const save = box.querySelector('[data-save-port]'), clear = box.querySelector('[data-clear-port]');
+      if (save) save.hidden = !moved.length || !!wrong;
+      if (clear) clear.hidden = !!moved.length || !kinds.some(k => c[k].requested);
+      const main = c[kinds[0]], unsaved = dirty(kinds[0]) && !wrong;
+      changed({connector:c, address:c.address, port:unsaved ? typed(kinds[0]) : target(main), unsaved, ready:!unsaved && main.ready, state:main.state, text:main.text});
+    }
+    async function send(body) {
+      const c = pick();
+      await api('connectors/'+encodeURIComponent(c.id)+'/ports', body);
+      failure = '';
+      await refresh(true);
+    }
+    async function store() {
+      const wrong = problem();
+      if (wrong) throw Error(wrong);
+      const moved = kinds.filter(dirty);
+      if (moved.length) await send(Object.fromEntries(moved.map(k => [k, typed(k)])));
+    }
+    async function run(work) {
+      const buttons = [...box.querySelectorAll('button')];
+      buttons.forEach(b => b.disabled = true);
+      try { await work() } catch (error) { failure = error.message; draw() }
+      finally { buttons.forEach(b => b.disabled = false) }
+    }
+    async function refresh(saved=false) {
+      clearTimeout(timer);
+      try {
+        const next = await load(site);
+        if (stopped || !box.isConnected) return;
+        const keep = data && !saved && anyDirty(), first = !data || next.connectors.length !== data.connectors.length;
+        const before = keep ? kinds.map(k => input(k).value) : null;
+        data = next;
+        if (first) { build(); if (before) kinds.forEach((k,i) => { if (input(k)) input(k).value = before[i] }) }
+        else if (!keep) for (const k of kinds) if (document.activeElement !== input(k) || saved) input(k).value = target(pick()[k]);
+        draw();
+      } catch (error) {
+        if (stopped) return;
+        if (!data) { failure = error.message; build() }
+        if (saved) throw error;
+      } finally {
+        const c = pick();
+        // Quick while something is moving, slow once it has settled.
+        if (!stopped && box.isConnected) timer = setTimeout(() => refresh().catch(() => {}), c && kinds.every(k => c[k].ready) ? 10000 : 3000);
+      }
+    }
+    box.innerHTML = '<p role="status">Loading the connector…</p>';
+    refresh();
+    return {store, dirty:anyDirty, stop:() => { stopped = true; clearTimeout(timer) }};
+  }
+
+  function open(site, id, name) {
+    const form = opUI.panel('Receiving ports · ' + name,
+      `<p>The UDP ports this connector receives syslog and SNMP traps on. Change one when another program on its computer needs 514 or 162. Until a port is set here, the connector keeps the one from its own installation.</p><div data-ports></div><footer><button type="submit">Close</button></footer>`,
+      () => { edit.stop(); $('guide').close(); if (operationsPages[page]) showOperation() });
+    const edit = editor(form.querySelector('[data-ports]'), {site, id, kinds:['syslog','traps']});
+    return edit;
+  }
+  return {load, editor, open, target, states, warning};
+})();
 
 const syslogView = (() => {
   const esc = escapeText;
@@ -82,21 +214,23 @@ const syslogView = (() => {
     if (older) older.onclick = () => messages(root, current, true);
   }
 
-  function setup(status) {
+  function setup(status, ports) {
     if (!admin) return '';
+    const byId = Object.fromEntries((ports?.connectors || []).map(c => [c.id, c]));
     const receivers = status.receivers.map(r => {
       const s = r.status || {};
-      const {ports, failed, notes} = receiverPorts(s);
+      const {ports:open, failed, notes} = receiverPorts(s);
       const refused = Object.entries(s.refused || {}).map(([k,v]) => `${k} ${v}`);
       const fresh = now() - r.updated < 300;
       const cert = s.certificate ? `<button data-cert="${esc(r.name)}">Download TLS certificate</button>` : '';
       return `<article><div class="op-row"><b>${esc(r.connector || r.name)}</b><span>${esc(r.site)}</span>
         <span class="badge ${fresh ? 'online' : 'stale'}">${fresh ? 'Reporting' : 'Last report '+date(r.updated)}</span></div>
-        <p>${ports.length ? 'Listening: '+esc(ports.join(', ')) : 'No listeners. Reinstall the connector from Sites to add syslog and trap intake.'}</p>
+        <p>${open.length ? 'Listening: '+esc(open.join(', ')) : 'No listeners. Reinstall the connector from Sites to add syslog and trap intake.'}</p>
         ${failed.length ? `<p class="error">Could not start: ${esc(failed.join('; '))}</p>` : ''}
         <p><small>Buffered ${s.buffered || 0} · received ${esc(Object.entries(s.received || {}).map(([k,v])=>k+' '+v).join(', ') || 'nothing yet')}
         ${s.snmp ? ' · SNMPv3 user loaded' : ''}${s.mutual_tls ? ' · device certificates required' : ''}</small></p>
         ${notes.map(n => `<p><b>${esc(n)}</b></p>`).join('')}
+        ${byId[r.name] ? portLine(byId[r.name], ports.can_change) : ''}
         ${refused.length ? `<p><small>Refused: ${esc(refused.join(', '))}</small></p>` : ''}${cert}</article>`;
     }).join('') || '<p>No connector has reported yet. Syslog and traps are received by the site connector, so each site that sends logs needs one.</p>';
     const unknown = status.unknown.length ? `<h2>Unknown senders</h2><p>These addresses sent syslog but are not enrolled devices at the connector's site. Their messages were not kept. Enroll the device, or set the device's logging source interface to its management address.</p>
@@ -111,18 +245,32 @@ const syslogView = (() => {
     return `<h2>Receivers</h2><p>Point devices at their site connector's address: syslog over TLS on TCP 6514 where supported, otherwise UDP 514, and SNMPv3 traps on UDP 162, unless the connector below names other ports.
       The connector forwards everything inside its encrypted link, so the main Stratum server opens no syslog or SNMP ports. Messages are kept ${status.retention_days} days.</p>${receivers}
       ${unknown}<h2>SNMPv3 traps</h2><p>Only SNMPv3 with authentication and encryption (authPriv) is accepted. Enter the same user and secrets you set on the switches; the switch setup wizard can create them for you.</p>${snmp}
-      <details><summary>Example device configuration</summary>${examples()}</details>`;
+      <details><summary>Example device configuration</summary>${examples(ports)}</details>`;
   }
 
-  function examples() {
+  // A port asked for in the console that is not in use yet, and devices left behind.
+  function portLine(c, may) {
+    const open = ['syslog','traps'].filter(k => c[k].requested && !c[k].ready);
+    const behind = ['syslog','traps'].flatMap(k => c[k].behind.map(n => `${n} (now UDP ${intakePorts.target(c[k])})`));
+    return open.map(k => `<p><span class="badge ${intakePorts.states[c[k].state][0]}">${esc(intakePorts.states[c[k].state][1])}</span> UDP ${esc(c[k].requested)}: ${esc(c[k].text)}</p>`).join('') +
+      (behind.length ? `<p class="error">Not heard from since the port changed: ${esc(behind.join(', '))}</p>` : '') +
+      (may ? `<button data-ports="${esc(c.id)}">Change ports</button>` : '');
+  }
+
+  function examples(ports) {
     const ip = '&lt;connector-ip&gt;';
+    // The first connector's ports; the standard ones need no keyword.
+    const c = ports?.connectors?.[0];
+    const log = c ? intakePorts.target(c.syslog) : 514, trap = c ? intakePorts.target(c.traps) : 162;
+    const on = (port, standard, words) => port === standard ? '' : words;
+    const udp = on(trap, 162, ` udp-port ${trap}`);
     const blocks = {
-      'Cisco IOS XE': `logging host ${ip}\nlogging trap informational\nlogging source-interface &lt;mgmt-interface&gt;\nservice timestamps log datetime msec localtime show-timezone\nsnmp-server group STRATUM v3 priv\nsnmp-server user stratum STRATUM v3 auth sha &lt;AUTH-SECRET&gt; priv aes 128 &lt;PRIV-SECRET&gt;\nsnmp-server enable traps snmp linkdown linkup coldstart warmstart\nsnmp-server host ${ip} version 3 priv stratum`,
-      'Cisco NX-OS': `logging server ${ip} 6 use-vrf management\nsnmp-server user stratum network-operator auth sha &lt;AUTH-SECRET&gt; priv aes-128 &lt;PRIV-SECRET&gt;\nsnmp-server host ${ip} traps version 3 priv stratum\nsnmp-server host ${ip} use-vrf management`,
-      'Arista EOS': `logging host ${ip}\nlogging trap informational\nsnmp-server group STRATUM v3 priv\nsnmp-server user stratum STRATUM v3 auth sha &lt;AUTH-SECRET&gt; priv aes &lt;PRIV-SECRET&gt;\nsnmp-server host ${ip} version 3 priv stratum\nsnmp-server enable traps`,
-      'Juniper Junos': `set system syslog host ${ip} any info\nset snmp v3 usm local-engine user stratum authentication-sha authentication-password &lt;AUTH-SECRET&gt;\nset snmp v3 usm local-engine user stratum privacy-aes128 privacy-password &lt;PRIV-SECRET&gt;\nset snmp v3 target-address STRATUM address ${ip}\nset snmp v3 target-address STRATUM tag-list stratum\nset snmp v3 target-address STRATUM target-parameters STRATUM\nset snmp v3 target-parameters STRATUM parameters message-processing-model v3 security-model usm security-level privacy security-name stratum\nset snmp v3 notify STRATUM type trap tag stratum`,
+      'Cisco IOS XE': `logging host ${ip}${on(log, 514, ` transport udp port ${log}`)}\nlogging trap informational\nlogging source-interface &lt;mgmt-interface&gt;\nservice timestamps log datetime msec localtime show-timezone\nsnmp-server group STRATUM v3 priv\nsnmp-server user stratum STRATUM v3 auth sha &lt;AUTH-SECRET&gt; priv aes 128 &lt;PRIV-SECRET&gt;\nsnmp-server enable traps snmp linkdown linkup coldstart warmstart\nsnmp-server host ${ip} version 3 priv stratum${udp}`,
+      'Cisco NX-OS': `logging server ${ip} 6${on(log, 514, ` port ${log}`)} use-vrf management\nsnmp-server user stratum network-operator auth sha &lt;AUTH-SECRET&gt; priv aes-128 &lt;PRIV-SECRET&gt;\nsnmp-server host ${ip} traps version 3 priv stratum${udp}\nsnmp-server host ${ip} use-vrf management${udp}`,
+      'Arista EOS': `logging host ${ip}${on(log, 514, ` ${log} protocol udp`)}\nlogging trap informational\nsnmp-server group STRATUM v3 priv\nsnmp-server user stratum STRATUM v3 auth sha &lt;AUTH-SECRET&gt; priv aes &lt;PRIV-SECRET&gt;\nsnmp-server host ${ip} version 3 priv stratum${udp}\nsnmp-server enable traps`,
+      'Juniper Junos': `set system syslog host ${ip} any info\n${on(log, 514, `set system syslog host ${ip} port ${log}\n`)}set snmp v3 usm local-engine user stratum authentication-sha authentication-password &lt;AUTH-SECRET&gt;\nset snmp v3 usm local-engine user stratum privacy-aes128 privacy-password &lt;PRIV-SECRET&gt;\nset snmp v3 target-address STRATUM address ${ip}\n${on(trap, 162, `set snmp v3 target-address STRATUM port ${trap}\n`)}set snmp v3 target-address STRATUM tag-list stratum\nset snmp v3 target-address STRATUM target-parameters STRATUM\nset snmp v3 target-parameters STRATUM parameters message-processing-model v3 security-model usm security-level privacy security-name stratum\nset snmp v3 notify STRATUM type trap tag stratum`,
     };
-    return Object.entries(blocks).map(([name, text]) => `<h3>${name}</h3><pre><code>${text}</code></pre>`).join('') +
+    return Object.entries(blocks).map(([name, text]) => `<h3>${name}</h3><pre><code>${text}</code></pre>`).join('') + (c && (log !== 514 || trap !== 162) ? `<p>With the ports of connector ${esc(c.name)}: syslog UDP ${log}, traps UDP ${trap}.</p>` : '') +
       '<p>Check each line against your release. Syslog over TLS needs the connector certificate in a device trust store first.</p>';
   }
 
@@ -154,9 +302,9 @@ const syslogView = (() => {
 
   async function page(root, current) {
     if (preview()) { root.innerHTML = '<h2>Syslog and traps</h2><p>Syslog analysis needs the Stratum server and a site connector.</p>'; return }
-    const [summary, status] = await Promise.all([api('syslog/summary?' + query({})), admin ? api('syslog/status') : null]);
+    const [summary, status, ports] = await Promise.all([api('syslog/summary?' + query({})), admin ? api('syslog/status') : null, admin ? intakePorts.load($('site').value).catch(() => null) : null]);
     if (!current()) return;
-    const key = JSON.stringify([summary, status, state.hours]);
+    const key = JSON.stringify([summary, status, ports, state.hours]);
     if (root.key === key && root.children.length) return;
     root.key = key;
     const devices = [...new Map(summary.devices.filter(d=>d.device).map(d => [d.device, d.name || d.device])).entries()];
@@ -171,7 +319,7 @@ const syslogView = (() => {
         <label>Event <select name="kind">${options([['','All events'], ...Object.keys(kindNames).filter(k=>!['port_flap','route_flap','log_spike'].includes(k)).map(k=>[k,title(k)])], state.kind)}</select></label>
         <label>Device <select name="device">${options([['','All devices'], ...devices], state.device)}</select></label>
         <label>Search <input name="q" maxlength="120" value="${esc(state.q === '' ? '' : state.q)}"></label><button class="primary">Apply</button></form>
-      <div id="syslog-messages"></div>${setup(status || {receivers:[],unknown:[],snmp:{}})}`;
+      <div id="syslog-messages"></div>${setup(status || {receivers:[],unknown:[],snmp:{}}, ports)}`;
     root.querySelector('#syslog-hours').onchange = e => { state.hours = e.target.value; root.key = null; showOperation() };
     const filter = root.querySelector('#syslog-filter');
     filter.onsubmit = e => { e.preventDefault(); Object.assign(state, Object.fromEntries(new FormData(filter))); messages(root, current) };
@@ -184,6 +332,10 @@ const syslogView = (() => {
     };
     for (const b of root.querySelectorAll('[data-device]')) b.onclick = () => show(b.dataset.device);
     for (const b of root.querySelectorAll('[data-snmp]')) b.onclick = () => snmpForm(b.dataset.snmp, status.snmp[b.dataset.snmp]);
+    for (const b of root.querySelectorAll('[data-ports]')) b.onclick = () => {
+      const c = ports.connectors.find(x => x.id === b.dataset.ports);
+      intakePorts.open(c.site, c.id, c.name);
+    };
     for (const b of root.querySelectorAll('[data-cert]')) b.onclick = () => {
       const r = status.receivers.find(x => x.name === b.dataset.cert);
       download('stratum-syslog-' + (r.site || 'site').replace(/[^\w.-]+/g,'-') + '.pem', r.status.certificate);

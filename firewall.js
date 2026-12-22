@@ -1,7 +1,7 @@
 'use strict';
 
 // Firewall insight: traffic, DNS, DHCP and security events from firewall syslog.
-// The firewall sends syslog to its site connector (UDP 514 or TLS 6514); the
+// The firewall sends syslog to its site connector (UDP 514 unless changed, or TLS 6514); the
 // connector forwards it inside its encrypted hub link and the hub keeps only
 // counts per 10-minute window, DHCP leases and short event lines. Nothing here
 // contacts the firewall.
@@ -36,23 +36,61 @@ const firewallView = (() => {
     ? `<div class="table-scroll"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
     : `<p>${esc(empty)}</p>`;
 
-  function setupHint(vendor) {
-    const ip = '&lt;connector-ip&gt;';
+  // `at` is where the connector receives: {address, port} from intakePorts.
+  function setupHint(vendor, at) {
+    const ip = at?.address ? esc(at.address) : '&lt;connector-ip&gt;';
+    const port = Number(at?.port) || 514;
     const hints = {
-      pfsense: `Status &gt; System Logs &gt; Settings &gt; Remote Logging Options: tick <b>Send log messages to remote syslog server</b>, enter <code>${ip}:514</code> and choose <b>Firewall Events</b>, <b>DHCP service events</b> and <b>General System Events</b> (DNS Resolver). Turn on logging for the rules you want to see.`,
-      opnsense: `System &gt; Settings &gt; Logging &gt; Remote: add a destination, transport UDP(4), host <code>${ip}</code>, port 514, applications <b>filter (filterlog)</b>, <b>dhcpd</b> and <b>unbound</b>.`,
-      unifi: `In UniFi Network, turn on remote syslog (Activity Logging / SIEM server, or Remote Syslog Server on older releases) with <code>${ip}</code> port 514, and enable logging on the firewall rules you care about.`,
-      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port 514\nend</code></pre>Set <b>Log Allowed Traffic</b> on the policies you want to see; DNS and DHCP events follow the syslog filter.`,
-      paloalto: `Device &gt; Server Profiles &gt; Syslog: add <code>${ip}</code>, UDP 514, BSD format. Then Objects &gt; Log Forwarding: send Traffic, Threat and GlobalProtect logs to that profile and attach it to your security rules.`,
-      asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}</code></pre>On Firepower Threat Defense, add the same host under Devices &gt; Platform Settings &gt; Syslog in the management center.`,
-      watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port 514, format <b>Syslog</b>, with the Traffic and Event types. Turn on <b>Send a log message</b> (Logging) in the policies you want to see.`,
-      sonicwall: `Device &gt; Log &gt; Syslog: add a syslog server <code>${ip}</code>, port 514, and choose the default syslog format.`,
-      sophos: `System services &gt; Log settings: add a syslog server <code>${ip}</code>, UDP 514, then tick Firewall, DHCP, DNS and IPS logs for it.`,
-      meraki: `Network-wide &gt; General &gt; Reporting: add a syslog server <code>${ip}</code> port 514 with roles <b>Flows</b>, <b>Event Log</b> and <b>Security events</b>.`,
-      mikrotik: `<pre><code>/system logging action add name=stratum target=remote remote=${ip} remote-port=514\n/system logging add topics=firewall action=stratum\n/system logging add topics=dhcp action=stratum\n/system logging add topics=dns action=stratum</code></pre>Add <code>log=yes</code> to the filter rules you want to see.`,
-      linux: `rsyslog: add <code>*.* @${ip}:514</code> to a file in <code>/etc/rsyslog.d/</code> and restart rsyslog. Add a <code>LOG</code> (iptables) or <code>log</code> (nftables) action to the rules you want to see; dnsmasq and ISC dhcpd logs are read too.`,
+      pfsense: `Status &gt; System Logs &gt; Settings &gt; Remote Logging Options: tick <b>Send log messages to remote syslog server</b>, enter <code>${ip}:${port}</code> and choose <b>Firewall Events</b>, <b>DHCP service events</b> and <b>General System Events</b> (DNS Resolver). Turn on logging for the rules you want to see.`,
+      opnsense: `System &gt; Settings &gt; Logging &gt; Remote: add a destination, transport UDP(4), host <code>${ip}</code>, port ${port}, applications <b>filter (filterlog)</b>, <b>dhcpd</b> and <b>unbound</b>.`,
+      unifi: `In UniFi Network, turn on remote syslog (Activity Logging / SIEM server, or Remote Syslog Server on older releases) with <code>${ip}</code> port ${port}, and enable logging on the firewall rules you care about.`,
+      fortigate: `<pre><code>config log syslogd setting\n    set status enable\n    set server "${ip}"\n    set mode udp\n    set port ${port}\nend</code></pre>Set <b>Log Allowed Traffic</b> on the policies you want to see; DNS and DHCP events follow the syslog filter.`,
+      paloalto: `Device &gt; Server Profiles &gt; Syslog: add <code>${ip}</code>, UDP ${port}, BSD format. Then Objects &gt; Log Forwarding: send Traffic, Threat and GlobalProtect logs to that profile and attach it to your security rules.`,
+      asa: `<pre><code>logging enable\nlogging timestamp\nlogging trap informational\nlogging host &lt;interface&gt; ${ip}${port === 514 ? '' : ` udp/${port}`}</code></pre>On Firepower Threat Defense, add the same host with UDP ${port} under Devices &gt; Platform Settings &gt; Syslog in the management center.`,
+      watchguard: `Fireware Web UI: System &gt; Logging &gt; Syslog Server: tick <b>Send log messages to these syslog servers</b>, add <code>${ip}</code> port ${port}, format <b>Syslog</b>, with the Traffic and Event types. Turn on <b>Send a log message</b> (Logging) in the policies you want to see.`,
+      sonicwall: `Device &gt; Log &gt; Syslog: add a syslog server <code>${ip}</code>, port ${port}, and choose the default syslog format.`,
+      sophos: `System services &gt; Log settings: add a syslog server <code>${ip}</code>, UDP ${port}, then tick Firewall, DHCP, DNS and IPS logs for it.`,
+      meraki: `Network-wide &gt; General &gt; Reporting: add a syslog server <code>${ip}</code> port ${port} with roles <b>Flows</b>, <b>Event Log</b> and <b>Security events</b>.`,
+      mikrotik: `<pre><code>/system logging action add name=stratum target=remote remote=${ip} remote-port=${port}\n/system logging add topics=firewall action=stratum\n/system logging add topics=dhcp action=stratum\n/system logging add topics=dns action=stratum</code></pre>Add <code>log=yes</code> to the filter rules you want to see.`,
+      linux: `rsyslog: add <code>*.* @${ip}:${port}</code> to a file in <code>/etc/rsyslog.d/</code> and restart rsyslog. Add a <code>LOG</code> (iptables) or <code>log</code> (nftables) action to the rules you want to see; dnsmasq and ISC dhcpd logs are read too.`,
     };
-    return hints[vendor] || `Point the firewall's remote syslog at <code>${ip}</code> on UDP 514 (or TLS 6514 with the certificate from Syslog and traps). Stratum reads common firewall, DHCP and DNS formats.`;
+    return hints[vendor] || `Point the firewall's remote syslog at <code>${ip}</code> on UDP ${port} (or TLS 6514 with the certificate from Syslog and traps). Stratum reads common firewall, DHCP and DNS formats.`;
+  }
+
+  // The syslog step: the connector's port and the firewall commands that use it.
+  // Used by Add firewall, by Syslog setup of an added firewall and by Add device.
+  function logSetup(box, site, vendor) {
+    box.innerHTML = '<h3>Syslog</h3><div data-editor></div><div data-hint></div>';
+    const hint = box.querySelector('[data-hint]');
+    let at = null, edit = null, shown = '';
+    const draw = () => {
+      const waiting = !at ? '' : at.unsaved ? `UDP ${at.port} is not saved yet.` : at.ready ? '' : at.text;
+      const next = JSON.stringify([vendor, at?.address, at?.port, waiting, !!at]);
+      if (shown === next) return; // leave a selection or a closed section alone
+      shown = next;
+      hint.innerHTML = (waiting ? `<p class="error" role="status"><b>Do not use these steps yet.</b> ${esc(waiting)}</p>`
+        : at ? `<p role="status">The connector is ready on UDP ${esc(at.port)}.</p>` : '') +
+        `<details open><summary>How to point it here${waiting ? ' (after the connector is ready)' : ''}</summary><p>${setupHint(vendor, at)}</p></details>`;
+    };
+    const start = () => {
+      edit?.stop(); at = null; draw();
+      edit = intakePorts.editor(box.querySelector('[data-editor]'), {site, changed:v => { at = v; draw() }});
+    };
+    start();
+    return {
+      vendor:v => { vendor = v; draw() },
+      site:v => { if (v !== site) { site = v; start() } },
+      store:() => edit.store(), stop:() => edit.stop(),
+    };
+  }
+
+  function setupPanel(f, added=false) {
+    const {panel, action} = opUI;
+    const form = panel((added ? 'Added · ' : 'Syslog setup · ') + f.name,
+      (added ? `<p>${esc(f.name)} is added. Now point its syslog at the connector.</p>` : '') +
+      `<div data-logs></div><footer>${action('Done', true)}</footer>`,
+      async () => { await logs.store(); logs.stop(); $('guide').close(); showOperation() });
+    const logs = logSetup(form.querySelector('[data-logs]'), f.site, f.vendor);
   }
 
   function addForm(sites, vendors) {
@@ -62,30 +100,37 @@ const firewallView = (() => {
       `<label>Name<input name="name" maxlength="64" required pattern="[\\w .()/\\-]{1,64}" placeholder="Main firewall"></label>
        <label>Address the firewall sends syslog from<input name="address" maxlength="15" required placeholder="192.168.1.1" inputmode="decimal"></label>` +
       field('vendor', 'Make', vendors.map(v => [v, vendorNames[v] || v]), 'auto') +
-      `<div data-hint></div>
+      `<div data-logs></div>
        <p>The address must be inside the site's management networks. Its messages count against a larger allowance at the connector, and only traffic, DNS, DHCP and security lines are kept. The connector picks the change up within a minute, with no restart.</p>` +
       `<footer>${action('Add', true)}</footer>`,
       async values => {
+        // The port first: when it is refused, nothing is added and the form stays as typed.
+        await logs.store();
         await api('firewalls', values);
-        $('guide').close(); showOperation();
+        logs.stop();
+        showOperation();
+        setupPanel(values, true);
       });
-    const hint = form.querySelector('[data-hint]');
-    const vendor = form.elements.vendor;
-    const show = () => { hint.innerHTML = `<details open><summary>How to point it here</summary><p>${setupHint(vendor.value)}</p></details>` };
-    vendor.onchange = show;
-    show();
+    const {site, vendor} = form.elements;
+    const logs = logSetup(form.querySelector('[data-logs]'), site.value, vendor.value);
+    vendor.onchange = () => logs.vendor(vendor.value);
+    site.onchange = () => logs.site(site.value);
   }
 
-  function firewallsBlock(list) {
+  function firewallsBlock(list, ports) {
+    const receiver = site => {
+      const c = ports?.connectors.find(x => x.site === site);
+      return c && {address:c.address, port:intakePorts.target(c.syslog)};
+    };
     const rows = list.firewalls.map(f => {
       const fresh = f.last_seen && now() - f.last_seen < 900;
       const badge = !f.connector ? '<span class="badge error">No connector at this site</span>'
         : fresh ? '<span class="badge online">Receiving</span>'
         : f.last_seen ? `<span class="badge stale">Last message ${esc(date(f.last_seen))}</span>` : '<span class="badge partial">Waiting for first message</span>';
       return `<article><div class="op-row"><span class="fw-firewalls-logo">${firewallVendors.badge(f.vendor)}</span><b>${esc(f.name)}</b><span>${esc(f.address)} · ${esc(vendorNames[f.vendor] || f.vendor)} · ${esc(f.site)}</span>${badge}
-        ${admin ? `<button data-remove="${esc(f.id)}">Remove</button>` : ''}</div>
+        ${admin && f.connector ? `<button data-logs-for="${esc(f.id)}">Syslog setup</button>` : ''}${admin ? `<button data-remove="${esc(f.id)}">Remove</button>` : ''}</div>
         <p><small>${number(f.messages)} messages · traffic ${number(f.traffic)} · DNS ${number(f.dns)} · DHCP ${number(f.dhcp)} · events ${number(f.events)}</small></p>
-        ${!f.last_seen ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor)}</p></details>` : ''}</article>`;
+        ${!f.last_seen ? `<details><summary>How to point it here</summary><p>${setupHint(f.vendor, receiver(f.site))}</p></details>` : ''}</article>`;
     }).join('');
     return rows || `<p>No firewall added yet. ${admin ? 'Add one, then point its remote syslog at the connector of its site.' : 'An administrator can add one.'}</p>`;
   }
@@ -145,12 +190,13 @@ const firewallView = (() => {
 
   async function page(root, current) {
     if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Firewall logs need a Stratum server and a site connector that receives the firewall\'s syslog.</p></section>'; return }
-    const [list, summary] = await Promise.all([
+    const [list, summary, ports] = await Promise.all([
       api('firewalls?' + query({})),
       api('firewalls/summary?' + query({hours:state.hours, firewall:state.firewall})),
+      admin ? intakePorts.load($('site').value).catch(() => null) : null,
     ]);
     if (!current()) return;
-    const key = JSON.stringify([list, summary, state]);
+    const key = JSON.stringify([list, summary, ports, state]);
     if (root.key === key && root.children.length) return;
     root.key = key;
     if (state.firewall && !list.firewalls.some(f => f.id === state.firewall)) state.firewall = '';
@@ -161,7 +207,7 @@ const firewallView = (() => {
     const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);
     root.innerHTML = `<p>Point a firewall's syslog at the connector of its site to see client traffic, DNS lookups, DHCP leases and security events.
         Stratum keeps counts per 10 minutes, not individual packets, for ${list.days} days.</p>
-      <h2>Firewalls</h2>${firewallsBlock(list)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
+      <h2>Firewalls</h2>${firewallsBlock(list, ports)}${admin && sites.length ? '<button id="firewall-add" class="primary">Add firewall</button>' : ''}
       <div class="op-row" style="justify-content:space-between;margin-top:16px">
         <div class="segmented" role="group">${Object.entries(tabs).map(([k,v]) => `<button data-tab="${k}" aria-pressed="${state.tab===k}">${v}</button>`).join('')}</div>
         <span style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap"><label>Firewall <select id="firewall-pick">${options([['','All firewalls'], ...list.firewalls.map(f => [f.id, f.name])], state.firewall)}</select></label>
@@ -172,6 +218,7 @@ const firewallView = (() => {
     for (const b of root.querySelectorAll('[data-tab]')) b.onclick = () => { state.tab = b.dataset.tab; root.key = null; showOperation() };
     const add = root.querySelector('#firewall-add');
     if (add) add.onclick = () => addForm(sites, list.vendors);
+    for (const b of root.querySelectorAll('[data-logs-for]')) b.onclick = () => setupPanel(list.firewalls.find(f => f.id === b.dataset.logsFor));
     for (const b of root.querySelectorAll('[data-remove]')) b.onclick = async () => {
       b.disabled = true;
       try { await api(`firewalls/${encodeURIComponent(b.dataset.remove)}/remove`, {}); root.key = null; showOperation() }
@@ -309,6 +356,6 @@ const firewallView = (() => {
     $('detail').close();
     navigate('firewall');
   });
-  return {page, top, strip, health};
+  return {page, top, strip, health, logSetup};
 })();
 operationsPages.firewall = firewallView.page;

@@ -42,13 +42,14 @@ FIREWALL_REFUSED = (
 )
 
 
-def settle_ports(root, syslog, traps):
-    """Ask the person at the screen about ports other programs hold."""
+def settle_ports(root, syslog, traps, console=()):
+    """Ask the person at the screen about ports other programs hold. Not about
+    ports set in the Stratum console: those can only be changed there."""
     title = "Port in use"
     return site_firewall.settle(
         syslog,
         traps,
-        site_receiver.port_owner,
+        lambda port: None if port in console else site_receiver.port_owner(port),
         lambda text: messagebox.askyesno(title, text, parent=root),
         lambda text: messagebox.showwarning(title, text, parent=root),
     )
@@ -174,7 +175,8 @@ def show():
         profile = config(SETTINGS)
     except (OSError, ValueError):
         profile = {}
-    current = site_firewall.ports()
+    current = site_firewall.used_ports(SETTINGS)
+    console = site_firewall.console_ports(SETTINGS)
     head = tk.Frame(body, bg=BG)
     head.pack(fill="x")
     tk.Label(head, image=mark, bg=BG).pack(side="left", padx=(0, 10))
@@ -219,9 +221,16 @@ def show():
     )
     trap_port.insert(0, current[1])
     trap_port.pack(side="left", fill="x", ipady=5, expand=True, padx=(8, 0))
+    for kind, box in (("udp", syslog_port), ("snmp", trap_port)):
+        if kind in console:
+            box.configure(
+                state="disabled", disabledbackground=BG, disabledforeground=DIM
+            )
     label(
         card,
-        "Set the same ports on the devices. Change them only if another program needs 514 or 162.",
+        "Set in the Stratum console. Change or clear it there, under Syslog and traps."
+        if console
+        else "Set the same ports on the devices. Change them only if another program needs 514 or 162.",
         9,
         DIM,
     ).pack(fill="x", pady=(5, 0))
@@ -315,7 +324,7 @@ def show():
         if action == "save":
             try:
                 ports = site_firewall.check_ports(syslog_port.get(), trap_port.get())
-                ports = settle_ports(root, *ports)
+                ports = settle_ports(root, *ports, console.values())
             except ValueError as problem:
                 result.configure(text=str(problem), fg=RED)
                 return
@@ -327,7 +336,7 @@ def show():
             if action == "test":
                 asyncio.run(connector.probe(values[0], values[2]))
             elif action == "save":
-                site_firewall.set_ports(*ports)
+                site_firewall.set_ports(*ports, SETTINGS)
                 return apply(*values)
             else:
                 (start if action == "start" else stop)()

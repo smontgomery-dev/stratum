@@ -779,7 +779,8 @@ def static(platform, r):
 # NTP and syslog -------------------------------------------------------------------------
 
 
-def management_intent(fields):
+def management_intent(fields, ports=None):
+    """ports are the site connectors' own, by address (receiver_ports.by_address)."""
     servers = [
         address(s, "NTP server")
         for s in (fields.get("ntp") or "").split(",")
@@ -791,21 +792,26 @@ def management_intent(fields):
     )
     log = address(fields["syslog"], "syslog server") if fields.get("syslog") else None
     vrf = token(fields["vrf"]) if fields.get("vrf") else ""
-    return {"ntp": servers, "syslog": log, "vrf": vrf}
+    port = (ports or {}).get(str(log), {}).get("syslog", 514)
+    return {"ntp": servers, "syslog": log, "vrf": vrf, "port": port}
 
 
 def management(platform, m):
     servers, log, vrf = m["ntp"], m["syslog"], m["vrf"]
+    # The standard port needs no keyword, so nothing changes for most sites.
+    port = m.get("port") or 514
+    other = port != 514
     out, notes = [], []
     if log:
         notes.append(
-            "Syslog goes to UDP 514 at severity informational, so link and adjacency changes are included. TLS on 6514 needs a device certificate and trustpoint first."
+            f"Syslog goes to UDP {port} at severity informational, so link and adjacency changes are included. TLS on 6514 needs a device certificate and trustpoint first."
         )
     if platform in ("iosxe", "ios"):
         out += [f"ntp server{' vrf ' + vrf if vrf else ''} {s}" for s in servers]
         if log:
             out += [
-                f"logging host {log}{' vrf ' + vrf if vrf else ''}",
+                f"logging host {log}{' vrf ' + vrf if vrf else ''}"
+                + (f" transport udp port {port}" if other else ""),
                 "logging trap informational",
                 "service timestamps log datetime msec localtime show-timezone",
             ]
@@ -813,12 +819,18 @@ def management(platform, m):
         use = f" use-vrf {vrf}" if vrf else ""
         out += [f"ntp server {s}{use}" for s in servers]
         if log:
-            out += [f"logging server {log} 6{use}", "logging origin-id hostname"]
+            at = f" port {port}" if other else ""
+            out += [f"logging server {log} 6{at}{use}", "logging origin-id hostname"]
+            if other:
+                notes.append(
+                    "The port keyword of logging server needs NX-OS 9.3(3) or later on Nexus 9000 and 3000. Without it, the switch can only send to UDP 514."
+                )
     elif platform == "eos":
         out += [f"ntp server{' vrf ' + vrf if vrf else ''} {s}" for s in servers]
         if log:
             out += [
-                f"logging{' vrf ' + vrf if vrf else ''} host {log}",
+                f"logging{' vrf ' + vrf if vrf else ''} host {log}"
+                + (f" {port} protocol udp" if other else ""),
                 "logging trap informational",
             ]
     elif platform == "os10":
@@ -827,7 +839,13 @@ def management(platform, m):
             # OS10 sends only log-notice and above unless told otherwise. Its logging
             # server command takes only the management VRF.
             where = " vrf management" if vrf == "management" else ""
-            out.append(f"logging server {log}{where} severity log-info")
+            if other:
+                out.append(f"logging server {log} udp {port} severity log-info{where}")
+                notes.append(
+                    "The port on OS10's logging server command needs release 10.5.0 or later."
+                )
+            else:
+                out.append(f"logging server {log}{where} severity log-info")
         if vrf and vrf != "management":
             notes.append(
                 "OS10 picks the management VRF from its own settings. Check ntp and logging with show running-config."
@@ -838,7 +856,8 @@ def management(platform, m):
             if vrf:
                 out.append(f"ntp vrf {vrf}")
         if log:
-            out.append(f"logging {log}{' vrf ' + vrf if vrf else ''}")
+            at = f" udp {port}" if other else ""
+            out.append(f"logging {log}{at}{' vrf ' + vrf if vrf else ''}")
     elif platform == "aoss":
         if servers:
             out += (
@@ -847,11 +866,13 @@ def management(platform, m):
                 + ["ntp enable"]
             )
         if log:
-            out.append(f"logging {log}")
+            out.append(f"logging {log}" + (f" udp {port}" if other else ""))
     elif platform == "junos":
         out += [f"set system ntp server {s}" for s in servers]
         if log:
             out.append(f"set system syslog host {log} any info")
+            if other:
+                out.append(f"set system syslog host {log} port {port}")
         if vrf:
             notes.append(
                 "To source these from the management instance, add routing-instance mgmt_junos where your release supports it."
@@ -860,7 +881,9 @@ def management(platform, m):
         out += [f"sudo config ntp add {s}" for s in servers]
         if log:
             out.append(
-                f"sudo config syslog add {log}" + (f" --vrf {vrf}" if vrf else "")
+                f"sudo config syslog add {log}"
+                + (f" --port {port}" if other else "")
+                + (f" --vrf {vrf}" if vrf else "")
             )
         out.append("sudo config save -y")
     else:
@@ -873,8 +896,9 @@ def management(platform, m):
 # Switch setup for Stratum ----------------------------------------------------------------
 
 
-def setup_intent(fields, collectors):
-    """collectors are the LAN addresses the site's connectors reported, preferred first."""
+def setup_intent(fields, collectors, ports=None):
+    """collectors are the LAN addresses the site's connectors reported, preferred
+    first, and ports what each receives on (receiver_ports.by_address)."""
     require(collectors, "No connector address is known for this site.")
     collector = address(collectors[0], "site connector address")
     ntp = management_intent({"ntp": fields["ntp"]})["ntp"] if fields.get("ntp") else []
@@ -887,8 +911,11 @@ def setup_intent(fields, collectors):
         "Choose whether to add SNMP.",
     )
     vrf = token(fields["vrf"]) if fields.get("vrf") else ""
+    ports = (ports or {}).get(str(collector), {})
     return {
         "collector": collector,
+        "port": ports.get("syslog", 514),
+        "traps": ports.get("traps", 162),
         "standby": [
             str(address(a, "standby connector address")) for a in collectors[1:]
         ],
@@ -976,13 +1003,18 @@ def setup(platform, s):
             )
     logs, more = management(
         platform,
-        {"ntp": s["ntp"], "syslog": s["collector"], "vrf": vrf},
+        {
+            "ntp": s["ntp"],
+            "syslog": s["collector"],
+            "vrf": vrf,
+            "port": s.get("port"),
+        },
     )
     # management() saves SONiC itself. Keep a single save at the end.
     out += [line for line in logs if line != "sudo config save -y"]
     notes += more
     if s["snmp"]:
-        out += _snmp(platform, s["collector"], vrf, notes)
+        out += _snmp(platform, s["collector"], vrf, notes, s.get("traps") or 162)
         notes.append(
             "Stratum created this site's SNMPv3 user and delivers it to the connector at its next check-in. Administrators see the secrets in place of the placeholders."
         )
@@ -998,7 +1030,7 @@ def setup(platform, s):
             + " also holds the SNMP user. Add it as a second syslog and trap host if you want logs during failover."
         )
     notes.append(
-        f"Syslog and SNMP go only to the site connector at {s['collector']}. Allow UDP 514, UDP 161 and UDP 162 between the switch and the connector, never to the Stratum hub. The connector reaches the hub over its outbound TLS link."
+        f"Syslog and SNMP go only to the site connector at {s['collector']}. Allow UDP {s.get('port') or 514}, UDP 161 and UDP {s.get('traps') or 162} between the switch and the connector, never to the Stratum hub. The connector reaches the hub over its outbound TLS link."
     )
     notes.append(
         "Use a read-only account for Stratum and save the configuration once the dashboard shows the switch online."
@@ -1006,7 +1038,8 @@ def setup(platform, s):
     return out, notes
 
 
-def _snmp(platform, collector, vrf, notes):
+def _snmp(platform, collector, vrf, notes, port=162):
+    at = f" udp-port {port}" if port != 162 else ""
     if platform in ("iosxe", "ios"):
         return [
             "ip access-list standard STRATUM-SNMP",
@@ -1014,18 +1047,18 @@ def _snmp(platform, collector, vrf, notes):
             "snmp-server group STRATUM v3 priv access STRATUM-SNMP",
             f"snmp-server user stratum STRATUM v3 auth sha {AUTH} priv aes 128 {PRIV}",
             "snmp-server enable traps snmp linkdown linkup coldstart warmstart",
-            f"snmp-server host {collector}{' vrf ' + vrf if vrf else ''} version 3 priv stratum",
+            f"snmp-server host {collector}{' vrf ' + vrf if vrf else ''} version 3 priv stratum{at}",
         ]
     if platform == "nxos":
         return [
             f"snmp-server user stratum network-operator auth sha {AUTH} priv aes-128 {PRIV}",
-            f"snmp-server host {collector} traps version 3 priv stratum",
-        ] + ([f"snmp-server host {collector} use-vrf {vrf}"] if vrf else [])
+            f"snmp-server host {collector} traps version 3 priv stratum{at}",
+        ] + ([f"snmp-server host {collector} use-vrf {vrf}{at}"] if vrf else [])
     if platform == "eos":
         return [
             "snmp-server group STRATUM v3 priv",
             f"snmp-server user stratum STRATUM v3 auth sha {AUTH} priv aes {PRIV}",
-            f"snmp-server host {collector}{' vrf ' + vrf if vrf else ''} version 3 priv stratum",
+            f"snmp-server host {collector}{' vrf ' + vrf if vrf else ''} version 3 priv stratum{at}",
             "snmp-server enable traps",
         ] + ([f"snmp-server vrf {vrf}"] if vrf else [])
     if platform == "junos":
@@ -1037,6 +1070,7 @@ def _snmp(platform, collector, vrf, notes):
             "set snmp v3 vacm access group STRATUM default-context-prefix security-model usm security-level privacy read-view all",
             "set snmp view all oid .1 include",
             f"set snmp v3 target-address STRATUM address {collector}",
+            *([f"set snmp v3 target-address STRATUM port {port}"] if at else []),
             "set snmp v3 target-address STRATUM tag-list stratum",
             "set snmp v3 target-address STRATUM target-parameters STRATUM",
             "set snmp v3 target-parameters STRATUM parameters message-processing-model v3 security-model usm security-level privacy security-name stratum",
@@ -1047,17 +1081,19 @@ def _snmp(platform, collector, vrf, notes):
             "snmp-server view ALL 1.3.6.1 included",
             "snmp-server group STRATUM 3 priv read ALL",
             f"snmp-server user stratum STRATUM 3 auth sha {AUTH} priv aes {PRIV}",
-            f"snmp-server host {collector} traps version 3 priv stratum",
+            f"snmp-server host {collector} traps version 3 priv stratum{at}",
         ]
     if platform in ("aoss", "sonic"):
         notes.append(
-            f"This plan adds SNMP polling for the connector only. Add an SNMPv3 trap host for {collector} on UDP 162 from the switch's own guide."
+            f"This plan adds SNMP polling for the connector only. Add an SNMPv3 trap host for {collector} on UDP {port} from the switch's own guide."
         )
     if platform == "aoscx":
         return [
             f"snmp-server vrf {vrf or 'mgmt'}",
             f"snmpv3 user stratum auth sha auth-pass plaintext {AUTH} priv aes priv-pass plaintext {PRIV}",
-            f"snmp-server host {collector} trap version v3 user stratum vrf {vrf or 'mgmt'}",
+            f"snmp-server host {collector} trap version v3 user stratum"
+            + (f" port {port}" if at else "")
+            + f" vrf {vrf or 'mgmt'}",
         ]
     if platform == "aoss":
         notes.append(

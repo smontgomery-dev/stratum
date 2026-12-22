@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import collections
+import contextlib
 import datetime
 import errno
 import hashlib
@@ -68,6 +69,13 @@ PORTS = {"udp": 5514, "tcp": 5515, "tls": 6514, "snmp": 5162, "dhcp": 6767}
 # hostname, vendor class and option 55 fingerprint from each packet.
 DHCP_TAG = "<134>1 - - stratum-dhcp-packet - - - "
 DHCP_MAX = 1500
+# UDP listeners whose port can be set in the console, and the ports that other
+# parts of the connector use: syslog over TLS and the DHCP/DNS agents.
+MOVABLE = ("udp", "snmp")
+RESERVED = (6514, 6516)
+# The ports a Windows service was told to use in its environment. An MSI upgrade
+# drops that environment, so the next version reads them back from here.
+KEPT_PORTS = "service-ports.json"
 # A listener whose port was taken is tried again this often (seconds).
 RETRY = 60
 NAMES = {
@@ -124,6 +132,95 @@ def published() -> dict[str, int | None] | None:
             reachable = number.isdigit() and not address.startswith("127.")
             ports[kind] = int(number) if reachable else None
     return ports
+
+
+def host_managed() -> bool:
+    """In Docker only the host can change the port devices send to."""
+    return published() is not None or os.getenv("CONNECTOR_KIND") == "docker"
+
+
+def asked_ports(value) -> dict[str, int]:
+    """Ports the console set, such as {"udp": 5514}. ValueError when unusable."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("ports")  # noqa: TRY004 - one error for a bad setting
+    ports = {kind: value[kind] for kind in MOVABLE if value.get(kind) is not None}
+    for port in ports.values():
+        if type(port) is not int or not 0 < port < 65536 or port in RESERVED:
+            raise ValueError("ports")
+    if len(set(ports.values())) != len(ports):
+        raise ValueError("ports")
+    return ports
+
+
+def windows_rules():
+    """Windows Firewall rules as text, or None when the firewall is off or this is
+    not Windows. Only reads the registry, which the service account may do."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    policy = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy"
+    group = r"SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules"
+    on = []
+    for profile in ("DomainProfile", "StandardProfile", "PublicProfile"):
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, policy + "\\" + profile
+            ) as key:
+                on.append(winreg.QueryValueEx(key, "EnableFirewall")[0])
+        except OSError:
+            on.append(1)
+    if not any(on):
+        return None
+    rules = []
+    for path in (policy + r"\FirewallRules", group):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+                for index in range(winreg.QueryInfoKey(key)[1]):
+                    value = winreg.EnumValue(key, index)[1]
+                    if isinstance(value, str):
+                        rules.append(value)
+        except OSError:
+            if path != group:
+                return None
+    return rules
+
+
+def firewall_allows(port: int, program: str, rules) -> bool:
+    """Whether inbound UDP to this program on this port has a rule. Rules look like
+    v2.31|Action=Allow|Active=TRUE|Dir=In|Protocol=17|LPort=514|App=C:\\x.exe|..."""
+    allowed = False
+    for text in rules:
+        fields: dict[str, list[str]] = {}
+        for item in text.split("|"):
+            name, found, value = item.partition("=")
+            if found:
+                fields.setdefault(name, []).append(value)
+        first = {name: values[0] for name, values in fields.items()}
+        app = os.path.expandvars(first.get("App", ""))
+        if (
+            first.get("Active") != "TRUE"
+            or first.get("Dir") != "In"
+            or first.get("Protocol", "17") != "17"
+            or app.lower() != program.lower()
+        ):
+            continue
+        ports = fields.get("LPort", []) + fields.get("LPort2_10", [])
+        if ports and not any(_covers(item, port) for item in ports):
+            continue
+        if first.get("Action") == "Block":
+            return False  # a block rule wins over every allow rule
+        allowed = allowed or first.get("Action") == "Allow"
+    return allowed
+
+
+def _covers(item: str, port: int) -> bool:
+    low, _, high = item.partition("-")
+    if not low.isdigit():
+        return False
+    return int(low) <= port <= (int(high) if high.isdigit() else int(low))
 
 
 def host_conflicts() -> dict[str, dict]:
@@ -277,6 +374,18 @@ class Intake:
         # Listeners that are not up: {kind: {"port", "text", "owner"}}.
         self.down: dict[str, dict] = {}
         self.retrying: asyncio.Task | None = None
+        # Ports: this computer's own setting, what the console set, and the
+        # console's ports that could not be opened (same shape as `down`).
+        self.local: dict[str, int] = {}
+        self.wanted: dict[str, int] = {}
+        self.missed: dict[str, dict] = {}
+        self.asked: dict[str, int] = {}  # the port each open listener was given
+        self.open: dict = {}
+        self.host = "0.0.0.0"
+        self.gate = asyncio.Semaphore(MAX_CONNECTIONS)
+        self.lock = asyncio.Lock()
+        self.moving: asyncio.Task | None = None
+        self.changed = False  # report at the next exchange, not in a minute
         self.state = state or Path(os.getenv("CONNECTOR_STATE", "state"))
         self.certificate: str | None = None
         self.mutual = False
@@ -437,11 +546,30 @@ class Intake:
                         ports[kind] = taken[kind]["port"]
                         failed[kind] = taken_text(kind, **taken[kind])
         failed.update({kind: item["text"] for kind, item in self.down.items()})
+        allowed: dict[str, bool] = {}
+        if getattr(sys, "frozen", False):
+            rules = windows_rules()
+            if rules is not None:
+                allowed = {
+                    kind: firewall_allows(listening[kind], sys.executable, rules)
+                    for kind in MOVABLE
+                    if kind in listening
+                }
+        self.changed = False
         return {
             "listening": listening,
             "ports": ports,
             "conflicts": conflicts,
             "failed": failed,
+            # For the port setting in the console (receiver_ports.py).
+            "local": dict(self.local),
+            "wanted": dict(self.wanted),
+            "missed": {
+                kind: {"port": item["port"], "text": item["text"]}
+                for kind, item in self.missed.items()
+            },
+            "fixed": host_managed(),
+            "windows_firewall": allowed,
             "received": dict(self.counts),
             "refused": dict(self.refused.most_common(12)),
             "buffered": len(self.buffer),
@@ -482,72 +610,135 @@ class Intake:
     ):
         kinds = enabled() if kinds is None else kinds
         ports = {**PORTS, **configured_ports(), **(ports or {})}
-        gate = asyncio.Semaphore(MAX_CONNECTIONS)
-        for kind in sorted(kinds):
-            await self.listen(kind, host, ports[kind], gate)
-        if self.down:
-            self.retrying = asyncio.create_task(self.recover(host, gate))
+        self.host = host
+        self.local = {kind: ports[kind] for kind in MOVABLE if kind in kinds}
+        self.keep_ports()
+        async with self.lock:
+            for kind in sorted(kinds - set(MOVABLE)):
+                await self.listen(kind, ports[kind])
+            await self.move()
         return self
 
-    async def recover(self, host, gate):
+    def keep_ports(self):
+        """Remember ports other than the standard ones for the next version of the
+        Windows service (site_firewall.ports). Written by the running service, so
+        a value that only its environment had is not lost with an upgrade."""
+        if sys.platform != "win32" or not os.getenv("CONNECTOR_STATE"):
+            return
+        path = self.state / KEPT_PORTS
+        given = configured_ports()
+        try:
+            if {given.get("udp", 514), given.get("snmp", 162)} == {514, 162}:
+                path.unlink(missing_ok=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(self.local), encoding="utf-8")
+        except OSError:
+            pass
+
+    def request_ports(self, value):
+        """Ports set in the console, or None for this computer's own setting. Safe
+        to call at any time: a running intake moves its listeners by itself."""
+        try:
+            wanted = asked_ports(value)
+        except ValueError:
+            return False
+        if wanted == self.wanted:
+            return True
+        self.wanted = wanted
+        self.changed = True
+        if self.local and (self.moving is None or self.moving.done()):
+            self.moving = asyncio.create_task(self.follow())
+        return True
+
+    async def follow(self):
+        done = None
+        while done != self.wanted:  # another change may arrive while moving
+            done = dict(self.wanted)
+            async with self.lock:
+                await self.move()
+
+    async def move(self):
+        """Bring the UDP listeners to the ports they should have. The new port is
+        opened before the old one closes, so a taken port loses nothing.
+
+        `missed` holds a port that could not be opened while another still
+        listens; `down` a kind with no listener at all."""
+        wanted = {} if host_managed() else self.wanted
+        target = {kind: wanted.get(kind, port) for kind, port in self.local.items()}
+        known = {**self.down, **self.missed}
+        if len(target) > 1 and target["udp"] == target["snmp"] != 0:
+            # The console's port is this computer's own port for the other kind.
+            text = f"UDP {target['udp']} is already used by the connector itself"
+            clash = {
+                kind: {"port": target[kind], "text": text, "owner": None}
+                for kind in wanted
+                if kind in target
+            }
+            target = {k: self.asked.get(k) or p for k, p in self.local.items()}
+        else:
+            clash = {}
+        moving = {k: port for k, port in target.items() if self.asked.get(k) != port}
+        before = dict(self.asked)
+        # Two listeners that trade ports have to let go of them first.
+        for kind in moving:
+            others = [port for k, port in moving.items() if k != kind]
+            if before.get(kind) and before[kind] in others:
+                await self.release(kind)
+        self.missed = clash
+        for kind, port in moving.items():
+            try:
+                await self.replace(kind, port)
+                continue
+            except (OSError, ValueError) as exc:
+                problem = self.problem(kind, port, exc, known)
+            # Rather an earlier port than none.
+            for spare in (before.get(kind), self.local[kind]):
+                if kind in self.asked:
+                    break
+                if spare and spare != port and spare not in self.asked.values():
+                    with contextlib.suppress(OSError, ValueError):
+                        await self.replace(kind, spare)
+            (self.missed if kind in self.asked else self.down)[kind] = problem
+        self.changed = True
+        if (self.down or self.missed) and (
+            self.retrying is None or self.retrying.done()
+        ):
+            self.retrying = asyncio.create_task(self.recover())
+
+    async def recover(self):
         """Try the listeners that are down again, so one comes back when the
         other program lets go of its port."""
-        while self.down:
+        while self.down or self.missed:
             await asyncio.sleep(RETRY)
-            for kind in sorted(self.down):
-                await self.listen(kind, host, self.down[kind]["port"], gate)
+            async with self.lock:
+                for kind in sorted(set(self.down) - set(MOVABLE)):
+                    await self.listen(kind, self.down[kind]["port"])
+                if self.down or self.missed:
+                    await self.move()
 
-    async def listen(self, kind, host, number, gate):
-        """Open one listener. A failure is recorded and leaves the others alone."""
-        datagram = kind in ("udp", "snmp", "dhcp")
-        try:
-            if datagram:
-                sock = datagram_socket(host, number)
-                loop = asyncio.get_running_loop()
-                transport, _ = await loop.create_datagram_endpoint(
-                    partial(Datagram, self, kind), sock=sock
-                )
-                self.servers.append(transport)
-                port = transport.get_extra_info("sockname")[1]
-            else:
-                context = self.tls_context() if kind == "tls" else None
-                server = await asyncio.start_server(
-                    partial(self.stream, kind=kind, gate=gate),
-                    host,
-                    number,
-                    ssl=context,
-                    ssl_handshake_timeout=10 if context else None,
-                )
-                self.servers.append(server)
-                port = server.sockets[0].getsockname()[1]
-        except (OSError, ssl.SSLError, ValueError) as exc:
-            text, owner = type(exc).__name__, None
-            # Windows answers 10013 when the other program's socket is exclusive.
-            code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
-            if code in (errno.EADDRINUSE, 10048, 10013):
-                try:
-                    owner = port_owner(number, "udp" if datagram else "tcp")
-                except (OSError, ValueError, AttributeError):
-                    owner = None
-                if owner is None and code != 10013:
-                    owner = ""
-                if owner is not None:
-                    text = taken_text(kind, number, owner)
-            before = self.down.get(kind)
-            self.down[kind] = {"port": number, "text": text, "owner": owner}
-            if before is None or before["text"] != text:
-                note(
-                    "syslog.listener.failed",
-                    f"The connector cannot receive {NAMES[kind]}: {text}."
-                    f" Trying again every {RETRY} seconds.",
-                    level=logging.ERROR,
-                    transport=kind,
-                    port=number,
-                    error=type(exc).__name__,
-                )
+    async def release(self, kind):
+        server = self.open.pop(kind, None)
+        self.asked.pop(kind, None)
+        self.listening.pop(kind, None)
+        if server is None:
             return
-        self.down.pop(kind, None)
+        self.servers.remove(server)
+        server.close()
+        protocol = server.get_protocol()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(protocol.closed.wait(), 5)
+        await asyncio.sleep(0)  # the socket closes right after connection_lost
+
+    async def replace(self, kind, number):
+        """Open a listener, then close the one it takes over from."""
+        server, port = await self.bind(kind, number)
+        await self.release(kind)
+        self.servers.append(server)
+        self.open[kind] = server
+        self.asked[kind] = number
         self.listening[kind] = port
+        self.down.pop(kind, None)
         note("syslog.listener.started", transport=kind, port=port)
         if kind in ("udp", "tcp"):
             note(
@@ -555,6 +746,63 @@ class Intake:
                 "Plain syslog accepted. Prefer TLS (6514) where devices support it.",
                 transport=kind,
             )
+
+    async def bind(self, kind, number):
+        if kind in ("udp", "snmp", "dhcp"):
+            sock = datagram_socket(self.host, number)
+            loop = asyncio.get_running_loop()
+            transport, _ = await loop.create_datagram_endpoint(
+                partial(Datagram, self, kind), sock=sock
+            )
+            return transport, transport.get_extra_info("sockname")[1]
+        context = self.tls_context() if kind == "tls" else None
+        server = await asyncio.start_server(
+            partial(self.stream, kind=kind, gate=self.gate),
+            self.host,
+            number,
+            ssl=context,
+            ssl_handshake_timeout=10 if context else None,
+        )
+        return server, server.sockets[0].getsockname()[1]
+
+    async def listen(self, kind, number):
+        """Open one listener. A failure is recorded and leaves the others alone."""
+        try:
+            await self.replace(kind, number)
+        except (OSError, ssl.SSLError, ValueError) as exc:
+            self.down[kind] = self.problem(kind, number, exc, self.down)
+            return False
+        return True
+
+    def problem(self, kind, number, exc, known):
+        """Why a port could not be opened. Logged once, not at every retry."""
+        text, owner = type(exc).__name__, None
+        # Windows answers 10013 when the other program's socket is exclusive.
+        code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+        if code in (errno.EADDRINUSE, 10048, 10013):
+            try:
+                protocol = "udp" if kind in ("udp", "snmp", "dhcp") else "tcp"
+                owner = port_owner(number, protocol)
+            except (OSError, ValueError, AttributeError):
+                owner = None
+            if owner is None and code != 10013:
+                owner = ""
+            if owner is not None:
+                text = taken_text(kind, number, owner)
+        elif isinstance(exc, PermissionError):
+            text = f"The connector may not open port {number} on this computer"
+        before = known.get(kind)
+        if before is None or before["text"] != text or before["port"] != number:
+            note(
+                "syslog.listener.failed",
+                f"The connector cannot receive {NAMES[kind]}: {text}."
+                f" Trying again every {RETRY} seconds.",
+                level=logging.ERROR,
+                transport=kind,
+                port=number,
+                error=type(exc).__name__,
+            )
+        return {"port": number, "text": text, "owner": owner}
 
     async def stream(self, reader, writer, kind, gate):
         peer = writer.get_extra_info("peername") or ("", 0)
@@ -600,8 +848,9 @@ class Intake:
             self.syslog(data, source, kind)
 
     def close(self):
-        if self.retrying is not None:
-            self.retrying.cancel()
+        for task in (self.retrying, self.moving):
+            if task is not None:
+                task.cancel()
         for server in self.servers:
             server.close()
         self.servers.clear()
@@ -611,6 +860,10 @@ class Datagram(asyncio.DatagramProtocol):
     def __init__(self, intake: Intake, kind: str):
         self.intake = intake
         self.kind = kind
+        self.closed = asyncio.Event()
+
+    def connection_lost(self, exc):
+        self.closed.set()
 
     def datagram_received(self, data, addr):
         if self.kind == "snmp":

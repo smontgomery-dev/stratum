@@ -22,7 +22,7 @@ from site_firewall import (
     firewall,
 )
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 SERVICE = "StratumSiteConnector"
 EXE = "StratumConnector.exe"

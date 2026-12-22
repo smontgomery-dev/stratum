@@ -731,7 +731,7 @@ class Rekey(Exception):
 
 
 # Site settings the hub sends (networks, firewalls), applied without a restart.
-CONFIG: dict = {"digest": None, "firewalls": set()}
+CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None}
 # Once-a-second pings of this site's internet connection, when the hub asks for them.
 PROBER = site_probe.Prober() if site_probe else None
 CONFIG_FILE = "site-config.json"
@@ -780,9 +780,15 @@ def apply_config(data, intake=None, save=True):
             pings = None  # bad ping settings never hold back the others
             PROBER.configure(None)
     os.environ["MANAGEMENT_CIDRS"] = networks
-    CONFIG.update(digest=digest, firewalls=firewalls)
+    # Syslog and trap ports set in the console. None: this computer's own setting.
+    ports = data.get("ports")
+    if not isinstance(ports, dict):
+        ports = None
+    CONFIG.update(digest=digest, firewalls=firewalls, ports=ports)
     if intake is not None:
         tune_intake(intake)
+        if hasattr(intake, "request_ports"):
+            intake.request_ports(ports)
     if save and STATE["path"]:
         with suppress(OSError):
             target = Path(STATE["path"]) / CONFIG_FILE
@@ -794,6 +800,7 @@ def apply_config(data, intake=None, save=True):
                         "networks": networks,
                         "firewalls": sorted(firewalls),
                         "probe": pings,
+                        "ports": ports,
                     }
                 ),
                 encoding="utf-8",
@@ -808,7 +815,9 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        apply_config(saved, save=False)
+        if apply_config(saved, save=False) and "ports" not in saved:
+            # Saved by a version that dropped the ports: ask the hub again.
+            CONFIG["digest"] = None
 
 
 def tune_intake(intake):
@@ -981,7 +990,9 @@ async def channel(
                 batch = intake.peek(size) if size else intake.peek()
                 if batch:
                     message["syslog"] = batch
-                if exchanges % INTAKE_STATUS_EVERY == 0:
+                if exchanges % INTAKE_STATUS_EVERY == 0 or getattr(
+                    intake, "changed", False
+                ):
                     tune_intake(intake)
                     message["intake"] = intake.status()
                     message["snmp_digest"] = intake.snmp_digest
@@ -1251,7 +1262,9 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
     delay = 1
     intake = None
     if site_receiver is not None and site_receiver.enabled():
-        intake = await site_receiver.Intake().start()
+        intake = site_receiver.Intake()
+        intake.request_ports(CONFIG["ports"])
+        await intake.start()
         tune_intake(intake)
     agents = await agent_listener(intake, runtime)
     try:

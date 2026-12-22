@@ -55,11 +55,38 @@ The installers allow syslog in the connector host's own firewall. They never ope
 
 Only one program on a computer can receive on a UDP port. If another one holds UDP 514 (a network monitor, a syslog server, a firewall vendor's agent), the connector opens its other listeners and tries 514 again every minute. **Receivers** shows `UDP 514 is in use by <program>`. The connector never stops the other program and never changes port by itself, because the devices must send to the new port too.
 
+### In the console
+
+The port belongs to the site connector: every device that sends to it uses the same one.
+
+- **Firewall logs → Add firewall** (and **Syslog setup** on an added firewall, and **Add device → Firewall**): the syslog port is part of the syslog step. The firewall commands below it use the port you choose. Do not enter them before the page says the connector is ready.
+- **Syslog and traps → Receivers → Change ports**, or **Sites → Connectors → Ports**: syslog and trap ports of one connector.
+
+Only an administrator who may change connectors can save it. Organization and site administrators see the port. The page names the devices that sent to the old port in the last 7 days, and afterwards the ones not heard from since. Update those devices: nothing is changed on them.
+
+| Shown | Meaning |
+|---|---|
+| Waiting for the connector | Saved, not confirmed yet. Usually under a minute |
+| Port not available | Another program holds the new port. The connector names it, keeps the old port open and tries again every minute |
+| Offline | Applied when the connector is back |
+| Connector too old | Update the connector first |
+| Blocked by Windows Firewall, or change needed on the host | The page shows the one command to run on that computer |
+
+The connector changes the port without a restart. It opens the new port before it closes the old one.
+
+Which setting wins: the console, then `CONNECTOR_INTAKE_PORTS` in the service's environment, then the Windows app or installer, then 514 and 162. The console holds nothing until someone saves a port there, so updating Stratum never moves a connector that was installed on 5514. **Use the connector's own setting** clears it again.
+
+Windows Firewall: the connector's service cannot change firewall rules and is not given that right. From MSI 0.9.1 the installer opens UDP 5140, 5162, 5514, 10162 and 10514 for the connector as well, to the same senders, so the console can use those directly. Any other port needs the command that the page shows.
+
+Docker: a container cannot publish another host port. The page shows the `install.sh` command for that host and does not call the port ready until the connector was started with it.
+
+### On the connector's computer
+
 **Windows (MSI 0.9.0 and later).**
 
 - The guided setup and **Save & connect** name the program and offer a free port: 5514 for syslog, 5162 for traps. Or open **Stratum Site Connector** from Start and change **Syslog and SNMP trap ports (UDP)**. Windows Firewall follows.
 - Silent install, from an administrator prompt: `msiexec /i Stratum-Site-Connector-x64.msi /qn STRATUM_SYSLOG_PORT=5514 STRATUM_TRAP_PORT=5162`. Without these properties a silent install keeps the ports it had (514 and 162 at first), and a conflict is written to the Windows Application log.
-- The ports are kept over upgrades and repairs (registry, `HKLM\SOFTWARE\Stratum\Site Connector`). `CONNECTOR_INTAKE_PORTS` in the service's environment overrides them, but the firewall rule does not follow it and an upgrade drops it.
+- The ports are kept over upgrades and repairs (registry, `HKLM\SOFTWARE\Stratum\Site Connector`). `CONNECTOR_INTAKE_PORTS` in the service's environment overrides them, but the firewall rule does not follow it. An upgrade removes that variable. To keep its ports, update the Stratum server first and let the connector take the new version, then run MSI 0.9.1 or later: the connector saves the ports in its folder and the new version uses them.
 
 **Linux and Raspberry Pi.** `install.sh` leaves a taken port unpublished, says which program holds it and offers 5514 or 5162 when run in a terminal. To choose the port: `sudo STRATUM_SYSLOG_PORT=5514 STRATUM_TRAP_PORT=5162 sh /opt/stratum-site/install.sh`. The ufw or firewalld rule follows. After freeing the port run `install.sh` again: it opens the port then, not before.
 
@@ -78,7 +105,7 @@ end
 
 FortiOS has four syslog servers: `syslogd`, `syslogd2`, `syslogd3` and `syslogd4`. If the first already serves another program, use a free one for Stratum. `diagnose log test` sends sample messages. The FortiGate's sending address (`set source-ip` if you need to fix it) must be inside the site's management networks.
 
-Configuration that Stratum generates (Switch setup, the examples on the Syslog page and the firewall forms) still names 514 and 162. Change the port in it.
+Configuration that Stratum generates (Switch setup, NTP and syslog, removal commands, the examples on the Syslog page and the firewall steps) uses the connector's ports. NX-OS needs 9.3(3) and OS10 needs 10.5.0 or later for another syslog port.
 
 ## Findings
 

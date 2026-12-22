@@ -75,6 +75,7 @@ import port_config
 import profile_pictures
 import read_api
 import reboots
+import receiver_ports
 import recommendations
 import routing
 import security
@@ -3060,7 +3061,7 @@ WINDOWS_AGENT = "Stratum-DHCP-DNS-Agent-x64.msi"
 # The version of the installer shipped beside this file. Keep in step with
 # windows/installer.py VERSION and rebuild the MSI (python windows/build.py) when
 # either changes: test_connector_downloads compares all three.
-WINDOWS_CONNECTOR_VERSION = "0.9.0"
+WINDOWS_CONNECTOR_VERSION = "0.9.1"
 DOCKER_CONNECTOR = "stratum-site-connector.zip"
 
 
@@ -3145,6 +3146,17 @@ def forget_connector(uid: str, user: ScopedUser):
 @app.post("/connectors/{uid}/prefer")
 def prefer_connector(uid: str, user: ScopedUser):
     return connectors.prefer(user, uid)
+
+
+@app.get("/connectors/ports")
+def connector_ports(user: ScopedUser, site: str = ""):
+    """The syslog and trap ports of each connector, requested and in use."""
+    return receiver_ports.view(user, site)
+
+
+@app.post("/connectors/{uid}/ports")
+def set_connector_ports(uid: str, data: receiver_ports.Ports, user: ScopedUser):
+    return receiver_ports.save(user, uid, data)
 
 
 @app.post("/connectors/failover")

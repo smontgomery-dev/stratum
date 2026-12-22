@@ -259,10 +259,11 @@ async def work(root):
     # Syslog and SNMPv3 traps from this site's devices. There is no port mapping
     # as in Docker, so listen on the ports devices send to (UDP 514 and 162 unless
     # changed in the settings); the same setting opens them in Windows Firewall.
-    # A port another program holds is reported and tried again. The receiver keeps its TLS certificate in the one folder
-    # the service may write. Set CONNECTOR_INTAKE to "" for the service to stop it.
+    # A port set in the Stratum console wins over both (site_receiver.request_ports).
+    # A port another program holds is reported and tried again. The receiver keeps
+    # its TLS certificate in the one folder the service may write. Set CONNECTOR_INTAKE to "" for the service to stop it.
     os.environ.setdefault("CONNECTOR_INTAKE", "udp,tls,snmp")
-    syslog, traps = site_firewall.ports()
+    syslog, traps = site_firewall.ports(root)
     os.environ.setdefault(
         "CONNECTOR_INTAKE_PORTS", f"udp={syslog},tls=6514,snmp={traps}"
     )

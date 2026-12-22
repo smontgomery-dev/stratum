@@ -12,7 +12,7 @@ COPY recommendations.py lifecycle.py ai_review.py recommendations.js suspicious.
 COPY automations.py automation_catalog.py automations.js automations.css mail.py ./
 COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz internet.js outages.js ./
-COPY wan_speed.py speedtests.py troubleshooting.js ./
+COPY wan_speed.py speedtests.py receiver_ports.py troubleshooting.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
