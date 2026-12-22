@@ -2,7 +2,7 @@
 
 An administrator can configure a switch port from the console without a CLI. Open a switch, select a port and choose **Configure port**, or choose **Configure** on **Network › Interfaces**.
 
-![Configure port: live settings in a form](port-config.png)
+![Configure port: edit, see what changes, apply](port-config.png)
 
 ## What you can set
 
@@ -22,13 +22,18 @@ Physical ports and port-channels are supported. A port that belongs to a port-ch
 
 ## How a change is applied
 
-1. **Read.** Stratum reads the port's current settings from the switch, so the form never starts from a stale poll.
-2. **Review.** The dialog lists each setting before and after, the equivalent commands, and warnings. A change that can cut off a trunk, a port-channel or a port with a neighbouring switch or access point needs a tick box.
-3. **Apply.** Stratum reads the port again and stops if someone changed it in the meantime. It sends only the settings that differ.
-4. **Confirm.** Stratum reads the port back. If the switch did not end up with what was asked, Stratum puts the previous settings back and says so.
-5. **Save (optional).** With Save to startup turned on, tick **Save to startup after the change is confirmed**. Without it the change is lost when the switch restarts.
+The dialog is one screen. It opens with the port's current settings, read from the switch. Change what you need; a box above the buttons lists each setting that will change, from and to. **Apply** sends it, and the result appears on the same screen with the settings the switch now has. Less common settings (voice VLAN, PoE, speed, duplex, BPDU guard, storm control, edge port) are under **More settings**.
 
-![Review before applying](port-config-review.png)
+A change that can cut off a trunk, a port-channel or a port with a neighbouring switch or access point shows a warning and asks for one more click (**Apply anyway**).
+
+![A trunk change asks once more](port-config-review.png)
+
+Behind Apply, Stratum:
+
+1. Reads the port again and stops if someone changed it in the meantime.
+2. Sends only the settings that differ.
+3. Reads the port back. If the switch did not end up with what was asked, it puts the previous settings back and says so.
+4. Saves to startup, when Save to startup is turned on (the tick box under More settings, ticked by default).
 
 Both the read and the apply ride on the switch's next poll, sent by whoever polls it: the server, or the site connector at a connector site. They use the login stored for the switch, which needs write access (privilege 15, network-admin, or the AOS-CX administrators group with `https-server rest access-mode read-write`). A read-only login can still open the form; the apply reports that the switch refused.
 
