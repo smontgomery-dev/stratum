@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.46 · 2026-12-22 · `6523e5bfcc5c`
+
+### Features and improvements
+
+- Firmware › New rollout upgrades the Catalyst 9000 switches of a site in waves: a pilot first, then the edge, then the switches that carry others. The image is copied ahead of the maintenance window.
+- After each reload Stratum checks that the switch has its links back before it keeps the new release. A switch that lost its uplink goes back to the old release, and the rollout pauses.
+- Pause, resume, leave out or retry a switch, and roll a whole rollout back to the release the switches ran before.
+- A CVE patching plan has Upgrade these switches, which opens a rollout with them chosen. The dialog shows how many CVEs an uploaded release clears.
+
+### Bug fixes
+
+- Copying a software image to one switch no longer delays the commit of another switch that is waiting on its automatic rollback timer.
+
 ## 2026.12.22.45 · 2026-12-22 · `00e00eb2ea50`
 
 ### Features and improvements

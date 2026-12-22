@@ -14,8 +14,13 @@ window does as little as possible:
    switch does not come back reachable in time, the auto-abort timer rolls it back to
    the release it ran before, without anyone having to reach it.
 
+Site rollouts (firmware_rollouts.py) run the same steps in waves. Their switches carry a
+baseline taken right before the reload: the links that were up. Stratum compares it once
+the switch is back and tells the switch to return to its previous release (install abort)
+instead of committing when links stay down.
+
 Images are stored in STATE/software, shared by the api, worker and hub containers.
-Device calls live in drivers.py (xe_stage, xe_activate, xe_commit), which connectors
+Device calls live in drivers.py (xe_stage, xe_activate, xe_commit, xe_abort), which connectors
 ship; the hub streams the image to a connector over its authenticated connection.
 
 Writes stay off by default: Settings › Device writes › Scheduled software updates.
@@ -37,6 +42,7 @@ from pydantic import BaseModel, Field
 
 import config_save
 import db
+import issues
 import reboots
 import routing
 from db import now, run, vault
@@ -55,12 +61,26 @@ INCOMING = FOLDER / "incoming"
 MAX_IMAGE = 3 * 1024**3
 CHUNK = 16 * 1024 * 1024
 # Leases: how long a poller may hold each step before Stratum stops waiting for it.
-LEASES = {"stage": 2 * 3600, "activate": 6 * 60, "commit": 15 * 60}
+LEASES = {"stage": 2 * 3600, "activate": 6 * 60, "commit": 15 * 60, "abort": 5 * 60}
 LEAD = 15 * 60
 HORIZON = 60 * 24 * 3600
 LATE = 15 * 60
 ABORT_DEFAULT = 60
-OPEN = ("staging", "staged", "activating", "reloading", "committing")
+OPEN = (
+    "staging",
+    "staged",
+    "activating",
+    "reloading",
+    "committing",
+    "aborting",
+    "reverting",
+)
+# The switch is reloading or waiting for its commit, with its auto-abort timer running.
+IN_FLIGHT = ("activating", "reloading", "committing", "aborting", "reverting")
+# How long a rollout switch gets to bring its links back before it returns to its
+# previous release, and the time kept free before its own timer would do the same.
+SETTLE = 10 * 60
+SPARE = 10 * 60
 CANCELLABLE = ("staging", "staged")
 # Images Stratum can install, by file name, and the switch models each one fits.
 FAMILIES = {
@@ -326,8 +346,8 @@ def images(user):
     with db.engine.connect() as c:
         rows = run(
             c,
-            """SELECT i.*, (SELECT count(*) FROM firmware_jobs j WHERE j.image=i.id
-            AND j.state IN ('staging','staged','activating','reloading','committing')) AS used
+            f"""SELECT i.*, (SELECT count(*) FROM firmware_jobs j WHERE j.image=i.id
+            AND j.state IN {OPEN!r}) AS used
             FROM firmware_images i WHERE i.tenant=:t ORDER BY i.stamp DESC""",
             t=user["tenant"],
         ).mappings()
@@ -347,7 +367,22 @@ def delete_image(user, iid):
             raise HTTPException(
                 409, "An update still uses this image. Cancel it first."
             )
+        if run(
+            c,
+            """SELECT 1 FROM firmware_jobs j JOIN firmware_rollouts r ON r.id=j.rollout
+            WHERE j.image=:i AND r.state IN ('scheduled','running','paused')""",
+            i=iid,
+        ).first():
+            raise HTTPException(
+                409, "A site rollout still uses this image. Cancel it first."
+            )
         run(c, "DELETE FROM firmware_jobs WHERE image=:i", i=iid)
+        run(
+            c,
+            """DELETE FROM firmware_rollouts WHERE tenant=:t AND NOT EXISTS
+            (SELECT 1 FROM firmware_jobs j WHERE j.rollout=firmware_rollouts.id)""",
+            t=user["tenant"],
+        )
         run(c, "DELETE FROM firmware_images WHERE id=:i", i=iid)
         audit(c, user, "Software image deleted " + row["filename"], iid)
     shutil.rmtree(FOLDER / iid, ignore_errors=True)
@@ -396,6 +431,11 @@ def _job_view(r):
             "activated",
             "finished",
             "cancelled_by",
+            "rollout",
+            "wave",
+            "released",
+            "acked",
+            "fault",
         )
     }
     item.update(reboots.describe(r["at"], r["timezone"]))
@@ -410,7 +450,7 @@ def _job_view(r):
     return item
 
 
-def _jobs(c, where, **params):
+def _jobs(c, where, limit=50, **params):
     return [
         _job_view(r)
         for r in run(
@@ -418,7 +458,8 @@ def _jobs(c, where, **params):
             f"""SELECT j.*, i.filename, i.version, i.size, d.name AS device_name
             FROM firmware_jobs j JOIN firmware_images i ON i.id=j.image
             JOIN devices d ON d.id=j.device WHERE {where}
-            ORDER BY j.created DESC LIMIT 50""",
+            ORDER BY j.created DESC,j.wave,d.name LIMIT :limit""",
+            limit=limit,
             **params,
         ).mappings()
     ]
@@ -609,7 +650,9 @@ def site_view(user, site=""):
     where = "j.tenant=:tenant AND (:scope='' OR j.site=:scope) AND (:site='' OR j.site=:site)"
     with db.engine.connect() as c:
         # Open updates first, so a long history never pushes an upcoming one out of the list.
-        items = _jobs(c, where + f" AND j.state IN {OPEN!r}", site=site, **scope(user))
+        items = _jobs(
+            c, where + f" AND j.state IN {OPEN!r}", 500, site=site, **scope(user)
+        )
         seen = {i["id"] for i in items}
         items += [
             i for i in _jobs(c, where, site=site, **scope(user)) if i["id"] not in seen
@@ -722,21 +765,31 @@ def _remote_clause(remote):
     )
 
 
-def claim(c, remote=None):
+def claim(c, remote=None, copies=None):
+    """The next step for the central worker, or for a connector. The central worker takes
+    copies (True) and all other steps (False) in separate lanes."""
     """The next step to run: central worker (remote=None) or a site connector."""
     t = now()
     expire(c)
     extra, params = _remote_clause(remote)
+    if copies is not None:
+        extra += f" AND j.state{'=' if copies else '<>'}'staging'"
+    # A connector runs one step at a time, and a copy can take an hour. A switch that waits for its
+    # commit goes first, and no copy starts at a site while one is reloading there.
     row = (
         run(
             c,
-            f"""SELECT j.id,j.state,j.at FROM firmware_jobs j JOIN devices d ON d.id=j.device
+            f"""SELECT j.id,j.state,j.at,j.rollout FROM firmware_jobs j JOIN devices d ON d.id=j.device
             WHERE j.lease IS NULL AND j.until_at<=:t {extra} AND (
-                (j.state='staging')
-                OR (j.state='staged' AND j.at<=:t)
-                OR (j.state='committing'))
-            ORDER BY j.at,j.created LIMIT 1""",
+                (j.state='staging' AND NOT EXISTS (SELECT 1 FROM firmware_jobs o
+                    WHERE o.tenant=j.tenant AND o.site=j.site AND o.state IN {IN_FLIGHT!r}
+                    AND o.activated>:recent))
+                OR (j.state='staged' AND j.released=1 AND j.at<=:t)
+                OR (j.state IN ('committing','aborting')))
+            ORDER BY CASE j.state WHEN 'staging' THEN 2 WHEN 'staged' THEN 1 ELSE 0 END,
+            j.at,j.created,j.wave,d.name LIMIT 1""",
             t=t,
+            recent=t - 45 * 60,
             **params,
         )
         .mappings()
@@ -744,24 +797,29 @@ def claim(c, remote=None):
     )
     if not row:
         return None
+    # The switches of a wave are activated one after the other, so the last one may wait.
+    limit = LATE * 4 if row["rollout"] else LATE
     if row["state"] == "staged" and (
-        row["at"] < t - LATE or not config_save.enabled(c, SETTING)
+        row["at"] < t - limit or not config_save.enabled(c, SETTING)
     ):
-        late = row["at"] < t - LATE
+        late = row["at"] < t - limit
         run(
             c,
             "UPDATE firmware_jobs SET state='missed',finished=:t,detail=:d WHERE id=:i AND state='staged'",
             t=t,
-            d="Not started: the switch was not reached within 15 minutes of the scheduled time. The image stays staged; schedule again."
+            d=f"Not started: the switch was not reached within {limit // 60} minutes of the scheduled time. The image stays staged; schedule again."
             if late
             else "Not started: scheduled software updates were turned off.",
             i=row["id"],
         )
         _event(c, row["id"], "missed")
         return None
-    step = {"staging": "stage", "staged": "activate", "committing": "commit"}[
-        row["state"]
-    ]
+    step = {
+        "staging": "stage",
+        "staged": "activate",
+        "committing": "commit",
+        "aborting": "abort",
+    }[row["state"]]
     lease = secrets.token_hex(24)
     state = "activating" if step == "activate" else row["state"]
     if not run(
@@ -786,6 +844,7 @@ def claim(c, remote=None):
             "stage": "Copying the image to the switch",
             "activate": "Activating the new release",
             "commit": "Committing the new release",
+            "abort": "Telling the switch to return to its previous release",
         }[step]
         + (" through the site connector" if remote else ""),
     )
@@ -871,7 +930,8 @@ def finish(c, lease, result, owner=None):
     row = (
         run(
             c,
-            """SELECT j.id,j.state,i.version,j.abort_minutes,j.device FROM firmware_jobs j
+            """SELECT j.id,j.state,i.version,j.abort_minutes,j.device,j.from_version,j.fault
+            FROM firmware_jobs j
             JOIN firmware_images i ON i.id=j.image WHERE j.lease=:l
             AND (CAST(:o AS TEXT) IS NULL OR j.remote_owner=:o)""",
             l=lease,
@@ -952,6 +1012,102 @@ def finish(c, lease, result, owner=None):
                 finished=t,
             )
             _event(c, jid, "failed")
+    elif row["state"] == "aborting":
+        # An older connector does not know this step: the switch's own timer does it.
+        update("reverting", _returning(row, code == "sent"), step="reverting")
+
+
+def _returning(row, told):
+    old = row["from_version"] or "its previous release"
+    if told:
+        return f"{row['fault']} The switch is returning to {old}."
+    return (
+        f"{row['fault']} Stratum did not commit {row['version']}, so the switch returns to "
+        f"{old} on its own when its auto-abort timer ends ({row['abort_minutes']} minutes "
+        "after the activation)."
+    )
+
+
+# ---------------------------------------------------------------- link check
+
+
+def short_name(value):
+    return str(value or "").split(".")[0].strip().casefold()
+
+
+def baseline(latest):
+    """What a rollout switch had up right before its reload, or None without ports."""
+    ports = latest.get("ports")
+    if not isinstance(ports, list):
+        return None
+    up = [
+        p["port"]
+        for p in ports
+        if isinstance(p, dict)
+        and p.get("port")
+        and issues.port_state(p.get("state")) == "up"
+    ]
+    links = latest.get("neighbors") or []
+    infra: dict = {}
+    for name in up:
+        if issues.infrastructure(name, links):
+            infra[name] = next(
+                (n.get("remote_name") or "" for n in links if n.get("port") == name), ""
+            )
+    return {"up": up, "infra": infra}
+
+
+def faults(before, latest, reloading=()):
+    """Sentences for what did not come back, compared with a baseline.
+
+    A link to another switch, router or access point must be up again, unless that
+    neighbor is reloading too (reloading holds short names). Of the other ports, up to
+    two, or a fifth, may be down: people switch things off."""
+    if not before:
+        return []
+    ports = latest.get("ports")
+    if not isinstance(ports, list):
+        return ["Stratum could not read the switch's ports."]
+    now_up = {
+        p.get("port")
+        for p in ports
+        if isinstance(p, dict) and issues.port_state(p.get("state")) == "up"
+    }
+    infra = before["infra"]
+    down = [p for p in before["up"] if p not in now_up]
+    links = [p for p in down if p in infra and short_name(infra[p]) not in reloading]
+    other = [p for p in down if p not in infra]
+    found = []
+    if links:
+        names = [p + (f" to {infra[p]}" if infra[p] else "") for p in links]
+        found.append(
+            f"{len(links)} network link{'s' if len(links) > 1 else ''} did not come back: "
+            + ", ".join(names[:4])
+            + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+            + "."
+        )
+    if len(other) > max(2, (len(before["up"]) - len(infra)) * 0.2):
+        found.append(
+            f"{len(other)} of {len(before['up'])} ports that were up are down: "
+            + ", ".join(other[:4])
+            + (f" and {len(other) - 4} more" if len(other) > 4 else "")
+            + "."
+        )
+    return found
+
+
+def reloading_names(c, rollout):
+    """Short names of the switches of a rollout that are reloading right now."""
+    names = set()
+    for r in run(
+        c,
+        f"""SELECT d.name,d.latest FROM firmware_jobs j JOIN devices d ON d.id=j.device
+        WHERE j.rollout=:r AND j.state IN {IN_FLIGHT!r}""",
+        r=rollout,
+    ):
+        names.add(short_name(r[0]))
+        names.add(short_name(json.loads(r[1] or "{}").get("hostname")))
+    return names - {""}
 
 
 def _booted(result):
@@ -970,8 +1126,10 @@ def after_poll(c, uid, result):
     row = (
         run(
             c,
-            """SELECT j.id,j.step,j.activated,j.abort_minutes,i.version FROM firmware_jobs j
-            JOIN firmware_images i ON i.id=j.image WHERE j.device=:d AND j.state='reloading'""",
+            """SELECT j.id,j.state,j.step,j.activated,j.abort_minutes,j.from_version,
+            j.rollout,j.baseline,j.fault,j.up_at,i.version FROM firmware_jobs j
+            JOIN firmware_images i ON i.id=j.image
+            WHERE j.device=:d AND j.state IN ('reloading','reverting')""",
             d=uid,
         )
         .mappings()
@@ -983,6 +1141,10 @@ def after_poll(c, uid, result):
     online = result.get("status") in ("online", "partial")
     # Poll often while the switch reloads, so the commit lands well inside the timer.
     run(c, "UPDATE devices SET due=:d WHERE id=:i AND due>:d", d=t + 30, i=uid)
+    if row["state"] == "reverting":
+        if online:
+            _reverted(c, row, result, t)
+        return
     if not online:
         if row["step"] != "down":
             run(
@@ -995,7 +1157,9 @@ def after_poll(c, uid, result):
         return
     running = release_numbers(result.get("release"))
     if running == release_numbers(row["version"]):
-        if row["step"] == "up":
+        if row["step"] in ("up", "links"):
+            if row["baseline"] and not _settled(c, row, result, t):
+                return
             run(
                 c,
                 """UPDATE firmware_jobs SET state='committing',step='commit',detail=:d
@@ -1007,8 +1171,9 @@ def after_poll(c, uid, result):
         else:
             run(
                 c,
-                "UPDATE firmware_jobs SET step='up',detail=:d WHERE id=:i",
+                "UPDATE firmware_jobs SET step='up',detail=:d,up_at=COALESCE(up_at,:t) WHERE id=:i",
                 d=f"Back online on {row['version']}. Checking it stays up before committing.",
+                t=t,
                 i=row["id"],
             )
         return
@@ -1044,21 +1209,87 @@ def after_poll(c, uid, result):
         _event(c, row["id"], "failed")
 
 
+def _settled(c, row, result, t):
+    """Whether the links are back, so the release can be committed. Otherwise wait, and
+    at the deadline have the switch return to its previous release."""
+    found = faults(
+        json.loads(row["baseline"]), result, reloading_names(c, row["rollout"])
+    )
+    if not found:
+        return True
+    deadline = min(
+        (row["up_at"] or t) + SETTLE,
+        (row["activated"] or t) + row["abort_minutes"] * 60 - SPARE,
+    )
+    fault = " ".join(found)
+    if t < deadline:
+        run(
+            c,
+            "UPDATE firmware_jobs SET step='links',detail=:d WHERE id=:i",
+            d=f"Back on {row['version']}, not committed yet. {fault} Waiting up to "
+            f"{max(1, round((deadline - t) / 60))} more minutes.",
+            i=row["id"],
+        )
+        if row["step"] != "links":
+            _log(c, row["id"], f"Waiting for its links. {fault}")
+        return False
+    run(
+        c,
+        """UPDATE firmware_jobs SET state='aborting',step='abort',fault=:f,detail=:d
+        WHERE id=:i AND state='reloading'""",
+        f=fault,
+        d=f"{fault} Returning to {row['from_version'] or 'the previous release'}.",
+        i=row["id"],
+    )
+    _log(c, row["id"], f"Not committed. {fault}")
+    return False
+
+
+def _reverted(c, row, result, t):
+    """Follow a switch that was told to return to its previous release."""
+    if release_numbers(result.get("release")) != release_numbers(row["version"]):
+        detail = f"{row['fault']} The switch is back on {result.get('release') or 'its previous release'}. {row['version']} was not committed."
+        state, event = "rolled_back", "rolled back"
+    elif (row["activated"] or t) < t - (row["abort_minutes"] + 15) * 60:
+        detail = (
+            f"{row['fault']} The switch still runs {row['version']} after its auto-abort timer. "
+            "Check show install summary on it, then commit or roll back by hand."
+        )
+        state, event = "failed", "failed"
+    else:
+        return
+    run(
+        c,
+        "UPDATE firmware_jobs SET state=:s,finished=:t,detail=:d WHERE id=:i",
+        s=state,
+        t=t,
+        d=detail,
+        i=row["id"],
+    )
+    _log(c, row["id"], detail)
+    _event(c, row["id"], event)
+
+
 def expire(c):
     """Steps whose poller never answered, and switches that never came back."""
     t = now()
     for row in run(
         c,
-        f"SELECT id,state FROM firmware_jobs WHERE lease IS NOT NULL AND until_at<:t AND state IN {OPEN!r}",
+        f"""SELECT j.id,j.state,j.fault,j.from_version,j.abort_minutes,i.version
+        FROM firmware_jobs j JOIN firmware_images i ON i.id=j.image
+        WHERE j.lease IS NOT NULL AND j.until_at<:t AND j.state IN {OPEN!r}""",
         t=t,
     ).mappings():
         detail = {
             "staging": "Not staged: the copy did not finish in time. Schedule again; a partial file on flash is replaced.",
             "activating": "No answer after the activation was sent. Check the switch: it may be reloading.",
             "committing": "No answer to the commit. If the switch runs the new release, run install commit on it before the auto-abort timer ends.",
+            "aborting": _returning(row, False),
         }.get(row["state"], "No answer from the poller.")
         # An activation without an answer is followed like a sent one: the switch may reload.
-        state = "reloading" if row["state"] == "activating" else "failed"
+        state = {"activating": "reloading", "aborting": "reverting"}.get(
+            row["state"], "failed"
+        )
         run(
             c,
             """UPDATE firmware_jobs SET state=:s,lease=NULL,until_at=0,remote_owner=NULL,detail=:d,
@@ -1071,7 +1302,7 @@ def expire(c):
         _log(c, row["id"], detail)
     for row in run(
         c,
-        "SELECT id,activated,abort_minutes FROM firmware_jobs WHERE state='reloading'",
+        "SELECT id,activated,abort_minutes FROM firmware_jobs WHERE state IN ('reloading','reverting')",
     ).mappings():
         if (row["activated"] or t) < t - (row["abort_minutes"] + 30) * 60:
             detail = (
@@ -1094,7 +1325,7 @@ def busy(c, uid):
     return bool(
         run(
             c,
-            "SELECT 1 FROM firmware_jobs WHERE device=:d AND state IN ('activating','reloading','committing')",
+            f"SELECT 1 FROM firmware_jobs WHERE device=:d AND state IN {IN_FLIGHT!r}",
             d=uid,
         ).first()
     )
@@ -1103,12 +1334,12 @@ def busy(c, uid):
 # ---------------------------------------------------------------- central worker
 
 
-async def run_local():
+async def run_local(copies=None):
     """One step for a switch the central worker polls. False when there is none."""
 
     def take():
         with db.engine.begin() as c:
-            return claim(c)
+            return claim(c, copies=copies)
 
     job = await asyncio.to_thread(take)
     if not job:
@@ -1140,14 +1371,20 @@ async def run_local():
     return True
 
 
-async def worker():
+async def _lane(copies):
     while True:
         try:
-            if await run_local():
+            if await run_local(copies):
                 continue
         except Exception:
             LOG.exception("Software update step failed")
         await asyncio.sleep(5)
+
+
+async def worker():
+    """Two lanes, so a long copy at one site never delays the commit of a switch at
+    another one past its auto-abort timer."""
+    await asyncio.gather(_lane(True), _lane(False))
 
 
 # ---------------------------------------------------------------- site connectors

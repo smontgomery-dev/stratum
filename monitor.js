@@ -483,7 +483,7 @@ const monitor = (() => {
     attention:'Devices needing attention',maintenance:'Upcoming maintenance',cves:'Vulnerability exposure'};
   const hidden=prefs=>new Set(Array.isArray(prefs.hide)?prefs.hide:[]);
   const extras={key:'',at:{},data:{},window:'now'};
-  const OPEN_TASKS=['scheduled','sending','sent','down','staging','staged','activating','reloading','committing'];
+  const OPEN_TASKS=['scheduled','sending','sent','down','staging','staged','activating','reloading','committing','aborting','reverting'];
   const RECENT_RESTART=86400;
   function bytes(n) {
     if (!Number.isFinite(n)) return '—';

@@ -22,6 +22,7 @@
 !clientdetail.js
 !vlans.js
 !schedules.js
+!rollouts.js
 !settings.js
 !signin_setup.js
 !local_ai.js

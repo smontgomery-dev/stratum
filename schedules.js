@@ -17,7 +17,8 @@ const scheduled = (() => {
   const state = {device:null, tab:'restart', restart:null, software:null, zones:null, busy:false,
     uploading:null, timer:0, opened:0, error:'', notice:'', picker:null, fromPicker:false};
   const ABORT_CHOICES = [30,45,60,90,120];
-  const OPEN_UPDATE = ['staging','staged','activating','reloading','committing'];
+  const OPEN_UPDATE = ['staging','staged','activating','reloading','committing','aborting','reverting'];
+  const RELOADING = OPEN_UPDATE.slice(2);
   const OPEN_RESTART = ['scheduled','sending','sent','down'];
 
   // ------------------------------------------------------------ shared formatting
@@ -54,7 +55,7 @@ const scheduled = (() => {
     scheduled:['Scheduled','stale'], sending:['Sending now','stale'], sent:['Restarting','stale'], down:['Restarting','stale'],
     done:['Done','online'], not_back:['Not back','error'], failed:['Failed','error'], missed:['Missed','error'], cancelled:['Cancelled','muted'],
     staging:['Copying image','stale'], staged:['Ready','online'], activating:['Activating','stale'], reloading:['Reloading','stale'],
-    committing:['Committing','stale'], rolled_back:['Rolled back','error'],
+    committing:['Committing','stale'], aborting:['Going back','error'], reverting:['Going back','error'], rolled_back:['Rolled back','error'],
   };
   const chip = s => { const [t,k] = stateText[s] || [s,'muted']; return `<span class="badge ${k}">${esc(t)}</span>` };
 
@@ -89,7 +90,7 @@ const scheduled = (() => {
     if (state.device !== d) return;  // closed, or back to the device list
     // A fresh clock check every time the dialog opens, unless one is under way.
     const restarting = ['sending','sent','down'].includes(state.restart?.pending?.state)
-      || ['activating','reloading','committing'].includes(state.software?.pending?.state);
+      || RELOADING.includes(state.software?.pending?.state);
     if (admin && !restarting && state.restart?.support === 'api' && state.restart.clock?.state !== 'checking') checkClock();
     else follow();
   }
@@ -125,7 +126,7 @@ const scheduled = (() => {
     clearTimeout(state.timer);
     const r = state.restart, s = state.software;
     const active = r?.clock?.state === 'checking' || OPEN_RESTART.includes(r?.pending?.state) && r?.pending?.state !== 'scheduled'
-      || ['staging','activating','reloading','committing'].includes(s?.pending?.state);
+      || ['staging',...RELOADING].includes(s?.pending?.state);
     if (!state.device || !$('task-dialog')?.open) return;
     state.timer = setTimeout(async () => { await load(); follow() }, active ? 3000 : 20000);
   }
@@ -402,7 +403,7 @@ const scheduled = (() => {
     if (!s) return '<div class="empty">'+icon('sync')+'<b>Loading</b></div>';
     const pending = s.pending;
     // While the switch reloads it does not answer, so the live model, release and clock would read as faults.
-    const reloading = ['activating','reloading','committing'].includes(pending?.state);
+    const reloading = RELOADING.includes(pending?.state);
     const release = s.release || pending?.from_version;
     const lead = reloading ? `<p class="task-lead">${esc(d.name)} is being updated to ${esc(pending.image.version)}. It does not answer while it
       reloads; Stratum commits the new release once the switch is back, or the switch rolls back to ${esc(pending.from_version || 'its previous release')} on its own.</p>`
@@ -419,12 +420,13 @@ const scheduled = (() => {
 
   function updateCard(p, s) {
     const order = ['staging','staged','activating','reloading','committing','done'];
-    const at = order.indexOf(p.state);
+    const back = ['aborting','reverting'].includes(p.state);
+    const at = order.indexOf(back ? 'reloading' : p.state);
     const steps = [
       ['staging','Copy, check and add the image', p.state==='staging' ? p.detail : p.staged ? 'Done '+siteTime(p.staged, s.timezone) : 'No effect on the running switch'],
       ['staged','Wait for the maintenance window', localLabel(p)+(p.state==='staged' ? ' ('+until(p.at)+')' : '')],
       ['activating','Check clock, save configuration, activate', 'The switch reloads. Expect an outage.'],
-      ['reloading','Switch reloads on '+p.image.version, p.state==='reloading' ? p.detail : 'Auto-rollback after '+p.abort_minutes+' minutes unless Stratum commits'],
+      ['reloading','Switch reloads on '+p.image.version, p.state==='reloading' || back ? p.detail : 'Auto-rollback after '+p.abort_minutes+' minutes unless Stratum commits'],
       ['committing','Commit the new release', 'Once the switch answers twice on '+p.image.version],
     ];
     const bar = p.state==='staging' && ['download','copy'].includes(p.step)
@@ -432,7 +434,7 @@ const scheduled = (() => {
     const log = p.log?.length ? `<details class="task-log"><summary>Activity</summary><ul>${p.log.slice().reverse().map(([t,x])=>
       `<li><time>${esc(siteTime(t, s.timezone, false))}</time>${esc(x)}</li>`).join('')}</ul></details>` : '';
     return `<section class="task-card"><div class="task-card-head">${icon('chip')}<div><strong>Update to ${esc(p.image.version)} · ${esc(localLabel(p))}</strong>
-      <small>${esc(p.image.filename)} · from ${esc(p.from_version || 'unknown')} · scheduled by ${esc(p.actor)}</small></div>${chip(p.state)}</div>
+      <small>${esc(p.image.filename)} · from ${esc(p.from_version || 'unknown')} · ${p.rollout ? 'wave '+p.wave+' of a site rollout' : 'scheduled'} by ${esc(p.actor)}</small></div>${chip(p.state)}</div>
       <ol class="task-steps">${steps.map(([k,t,sub],i)=>`<li class="${at > i ? 'done' : at === i ? 'now' : ''}"><span></span><div>${esc(t)}<small>${esc(sub || '')}</small></div></li>`).join('')}</ol>
       ${bar}${log}
       ${['staging','staged'].includes(p.state) && admin ? `<div class="actions"><button class="danger" data-task="update-cancel" data-id="${esc(p.id)}">Cancel update</button></div>` : ''}</section>`;
@@ -693,7 +695,7 @@ const scheduled = (() => {
       ...(pageState.restarts || []).map(r=>({kind:'restart', id:r.id, at:r.at, state:r.state, device:r.device, name:r.device_name, site:r.site,
         when:localLabel(r), what:r.reason, by:r.actor, detail:r.outcome || (r.cancelled_by ? 'Cancelled by '+r.cancelled_by : '')})),
       ...(pageState.jobs || []).map(j=>({kind:'software', id:j.id, at:j.at, state:j.state, device:j.device, name:j.device_name, site:j.site,
-        when:localLabel(j), what:j.image.version+' · '+j.image.filename, by:j.actor, detail:j.detail, progress:j.state==='staging' ? j.progress : null})),
+        when:localLabel(j), what:j.image.version+' · '+j.image.filename+(j.rollout ? ' · wave '+j.wave+' of a site rollout' : ''), by:j.actor, detail:j.detail, progress:j.state==='staging' ? j.progress : null})),
       ...(pageState.automations || []).map(a=>({kind:'automation', id:a.automation, at:a.at, state:'scheduled', device:null, name:a.name,
         site:a.site || 'Every site', when:localLabel(a), what:String(a.trigger || '').replace(/^it is /, ''), by:'Automation', detail:a.site ? '' : a.zone})),
     ];
@@ -711,7 +713,7 @@ const scheduled = (() => {
         ${admin ? '<section class="panel" id="software-library"></section>' : ''}`;
     }
     $('tasks-intro').innerHTML = `Restarts and software updates at ${siteName() ? esc(siteName()) : 'every site'}, in each site’s own time zone.
-      ${admin ? 'Schedule one here with <b>Schedule a task</b>, or from a device page.' : 'Administrators schedule them.'}`;
+      ${admin ? 'Schedule one here with <b>Schedule a task</b>, or from a device page. Upgrade a whole site from <button class="link" data-page="firmware">Firmware</button>.' : 'Administrators schedule them.'}`;
     $('tasks-error').hidden = !pageState.error;
     $('tasks-error').textContent = pageState.error;
     if (!pageState.restarts) {
@@ -804,5 +806,5 @@ const scheduled = (() => {
     }
   });
 
-  return {open, page, detailStatus};
+  return {open, page, detailStatus, chip, localLabel, siteTime, uploadImage, uploading:() => state.uploading, uploadError:() => state.error};
 })();

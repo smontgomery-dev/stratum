@@ -69,6 +69,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [fortinet.md](fortinet.md) — FortiSwitches and FortiAPs managed by a FortiGate: setup, port configuration and VLANs.
 - [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.
 - [scheduled-tasks.md](scheduled-tasks.md) — scheduled restarts at site local time, and Catalyst 9000 software updates staged ahead of the window.
+- [firmware-rollouts.md](firmware-rollouts.md) — upgrade the Catalyst 9000 switches of a site in waves, with checks, a way back and rollback.
 
 ## Agents
 - [agents/NEXT.md](agents/NEXT.md) — current state and ordered work queue.

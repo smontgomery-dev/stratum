@@ -59,6 +59,7 @@ import drivers
 import events
 import firewall_logs
 import firmware
+import firmware_rollouts
 import gateway
 import history
 import hub_traffic
@@ -522,6 +523,11 @@ def site_clients_script():
 @app.get("/clientdetail.js", include_in_schema=False)
 def client_detail_script():
     return FileResponse(ASSETS / "clientdetail.js", media_type="application/javascript")
+
+
+@app.get("/rollouts.js", include_in_schema=False)
+def rollouts_script():
+    return FileResponse(ASSETS / "rollouts.js", media_type="application/javascript")
 
 
 @app.get("/schedules.js", include_in_schema=False)
@@ -4313,6 +4319,51 @@ def software_jobs(user: ScopedUser, site: str = ""):
     return software_updates.site_view(user, site)
 
 
+@app.get("/software/rollouts")
+def rollout_list(user: ScopedUser, site: str = ""):
+    return firmware_rollouts.listing(user, site)
+
+
+@app.post("/software/rollouts/review")
+def rollout_review(data: firmware_rollouts.Review, user: ScopedUser):
+    return firmware_rollouts.review(user, data)
+
+
+@app.post("/software/rollouts")
+def rollout_create(data: firmware_rollouts.Create, user: ScopedUser):
+    return firmware_rollouts.create(user, data)
+
+
+@app.post("/software/rollouts/{rid}/pause")
+def rollout_pause(rid: str, user: ScopedUser):
+    return firmware_rollouts.pause(user, rid)
+
+
+@app.post("/software/rollouts/{rid}/resume")
+def rollout_resume(rid: str, data: firmware_rollouts.Resume, user: ScopedUser):
+    return firmware_rollouts.resume(user, rid, data)
+
+
+@app.post("/software/rollouts/{rid}/retry")
+def rollout_retry(rid: str, data: firmware_rollouts.Switch, user: ScopedUser):
+    return firmware_rollouts.retry(user, rid, data)
+
+
+@app.post("/software/rollouts/{rid}/skip")
+def rollout_skip(rid: str, data: firmware_rollouts.Switch, user: ScopedUser):
+    return firmware_rollouts.skip(user, rid, data)
+
+
+@app.post("/software/rollouts/{rid}/cancel")
+def rollout_cancel(rid: str, user: ScopedUser):
+    return firmware_rollouts.cancel(user, rid)
+
+
+@app.post("/software/rollouts/{rid}/rollback")
+def rollout_rollback(rid: str, user: ScopedUser):
+    return firmware_rollouts.rollback(user, rid)
+
+
 @app.get("/tasks/devices")
 def task_targets(user: ScopedUser, site: str = ""):
     return software_updates.targets(user, site)
@@ -4331,7 +4382,9 @@ def firmware_target(data: firmware.Target, user: ScopedUser):
 @app.get("/cves")
 def cve_exposure(user: ScopedUser, site: str = ""):
     """Switch releases matched against NVD, CISA KEV and EPSS, with patching plans."""
-    return threat_intel.report(user, site)
+    data = threat_intel.report(user, site)
+    data["upgrading"] = firmware_rollouts.upgrading(user, site)
+    return data
 
 
 @app.post("/cves/refresh")

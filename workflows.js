@@ -739,7 +739,7 @@ operationsPages.firmware=async(root,current)=>{
   if(!current())return;
   const rows=all.filter(r=>!$('site').value||r.site===$('site').value);
   const key=JSON.stringify([targets,rows]);
-  if(root.children.length&&root.key===key)return;
+  if(root.children.length&&root.key===key&&$('firmware-rollouts'))return;
   root.key=key;
   const groups=new Map();
   for(const r of rows){
@@ -747,13 +747,15 @@ operationsPages.firmware=async(root,current)=>{
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(r)
   }
-  root.innerHTML=`<div class="op-row"><h2>Firmware inventory</h2>${admin&&!currentUser.scope?'<button id="target-version">Manage targets</button>':''}</div>
+  // Catalyst 9000 switches are upgraded by a rollout (rollouts.js); the others get a plan.
+  root.innerHTML=`${preview()?'':'<section id="firmware-rollouts"></section>'}<div class="op-row"><h2>Firmware inventory</h2>${admin&&!currentUser.scope?'<button id="target-version">Manage targets</button>':''}</div>
     <p>${rows.filter(r=>r.status==='Compliant').length} compliant · ${rows.filter(r=>r.status==='Mismatch').length} mismatched · ${rows.length} in scope</p>`+
     (Array.from(groups.values()).map(group=>{
       const r=group[0];
       return `<details><summary>${esc(platforms[r.platform])} · ${esc(r.model)} · ${esc(r.version)} · ${group.length} devices · <strong>${esc(r.status)}</strong> · target ${esc(r.target||'unset')}</summary>
       ${group.map(d=>`<article class="op-row"><b>${esc(d.name)}</b><span>${esc(d.site)}</span>${d.status==='Mismatch'?`<button data-stage="${esc(d.id)}">Plan upgrade</button>`:''}</article>`).join('')}</details>`
     }).join('')||'<p>No devices in this scope.</p>');
+  rollouts.mount();
   const edit=$('target-version');
   if(edit)edit.onclick=()=>{
     const f=panel('Organization targets','<p>Applies across all sites. Clear a version to remove the target.</p>'+field('platform','Platform',Object.entries(platforms))+field('version','Exact version',null,'',true)+action('Save target',true),async values=>{
@@ -764,6 +766,7 @@ operationsPages.firmware=async(root,current)=>{
   };
   for(const b of root.querySelectorAll('[data-stage]'))b.onclick=()=>{
     const d=rows.find(r=>r.id===b.dataset.stage);
+    if(admin&&d.platform==='iosxe'&&rollouts.catalyst(d.model))return rollouts.start({site:d.site,devices:[d.id],version:d.target});
     startWorkflow('firmware',{site:d.site,platform:d.platform,ids:[d.id],fields:{version:d.target}})
   }
 };

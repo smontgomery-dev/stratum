@@ -56,6 +56,8 @@ The update follows the Cisco install workflow, in four steps:
 
 If Stratum can't reach the switch after the reload, for example because the upgrade broke the uplink or the path to Stratum, nothing gets committed. The switch then rolls itself back to the old release when the auto-abort timer runs out (60 minutes by default, 30 to 240 minutes). No help from Stratum is needed for that. If the switch comes back on the old release, the task shows **Rolled back**.
 
+To upgrade several switches of a site together, use a [site rollout](firmware-rollouts.md).
+
 ### Images
 
 Upload images on the Software update tab or on the Scheduled tasks page. Keep Cisco's original file name: `cat9k_lite_iosxe.<release>.SPA.bin` for the Catalyst 9200, or `cat9k_iosxe.<release>.SPA.bin` for the 9300, 9350, 9400, 9500 and 9600. Uploads go in 16 MB pieces and resume after an interruption, which also keeps them under proxy and Cloudflare Tunnel size limits. Stratum computes MD5, SHA-256 and SHA-512. If you paste Cisco's published MD5 or SHA-512, Stratum refuses a file that does not match. Images are kept on the Stratum server (`/state/software`) for the whole organization. An image a task still needs can't be deleted.

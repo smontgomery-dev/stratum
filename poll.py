@@ -18,6 +18,7 @@ import config_save
 import connection_checks
 import dbfailover
 import events
+import firmware_rollouts
 import fortinet
 import history
 import issues
@@ -804,6 +805,8 @@ async def schedule_worker():
             with engine.begin() as c:
                 reboots.expire(c)
                 software_updates.expire(c)
+            with engine.begin() as c:
+                firmware_rollouts.advance(c)
         except Exception:  # noqa: BLE001 - retried on the next turn
             logging.getLogger(__name__).warning("Scheduled task check skipped")
         await asyncio.sleep(20)
