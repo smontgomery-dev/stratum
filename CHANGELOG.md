@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.3 · 2026-12-22 · `46f5d15f43c7`
+
+### Features and improvements
+
+- The network diagram has a cleaner layout and shows traffic moving along each link, in both directions, with the rate from the last poll.
+- Administrators can correct the network diagram: move devices, reconnect, add or hide links and set ports. The result is saved for everyone at the site.
+- Select a link in the diagram to see its ports, speed and use, and who reported it. Check lists links that the neighbor reports do not fully confirm.
+
+### Bug fixes
+
+- A cable reported differently by its two ends is drawn once in the network diagram.
+
 ## 2026.12.22.2 · 2026-12-22 · `383f475cf2fe`
 
 ### Features and improvements

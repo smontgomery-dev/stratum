@@ -15,6 +15,7 @@
 !switch.js
 !portconfig.js
 !operations.js
+!diagram.js
 !monitor.js
 !discovery.js
 !siteclients.js

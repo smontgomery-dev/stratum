@@ -943,6 +943,45 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-topo=ports]');
     assert.equal(await page.locator('.topo-stage .topo-tools, .topo-stage .topo-legend').count(),0);
     assert.match(await page.locator('.tlink.phys').first().getAttribute('d'),/^M[\d.-]+ [\d.-]+(C|V)/);
+    // Traffic moves both ways on links that carry some, and a refresh keeps the motion.
+    assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.tflow')].filter(el=>el.getAnimations().length).length)>10);
+    await page.evaluate(()=>{ document.querySelector('.tflow').kept = true; diagramPage() });
+    assert.ok(await page.evaluate(()=>document.querySelector('.tflow').kept));
+    // Link matching: one cable for two reports, whatever each end calls the port.
+    const matched = await page.evaluate(()=>{
+      const make = (id,name,port,neighbors)=>({id,name,address:'192.0.2.'+id,platform:'iosxe',due:now()+99,latest:{stamp:now(),status:'online',
+        ports:[{port,state:'connected',speed:'10G',rx_bps:1,tx_bps:2}],neighbors:neighbors.map(([port,remote_name,remote_port])=>({port,remote_name,remote_port,protocol:'LLDP'}))}});
+      const read = (a,b,layout)=>siteLinks([a,b],{nodes:{},added:[],hidden:[],...layout}).map(l=>l.members.map(m=>[m.pa,m.pb,m.evidence]));
+      const a = make('1','a','GigabitEthernet1/0/1',[['GigabitEthernet1/0/1','b.example.net','Et1']]);
+      const cable = {a:{device:'2',port:'Eth1'},b:{device:'1',port:'Gi1/0/1'}};
+      return [read(a,make('2','b','Ethernet1',[['Ethernet1','a(SIM1)','Uplink to core']])),read(a,make('2','b','Ethernet1',[])),
+        read(a,make('2','b','Ethernet1',[]),{hidden:[cable]}),read(a,make('2','b','Ethernet1',[]),{hidden:[cable],added:[cable]})];
+    });
+    const both = ['GigabitEthernet1/0/1','Ethernet1'];
+    assert.deepEqual(matched,[[[[...both,'both']]],[[[...both,'dispute']]],[],[[['Gi1/0/1','Eth1','manual']]]]);
+    // Edit: move a device, pull a link end to another device, undo, save, and find it all again.
+    await page.click('[data-topo=edit]');
+    const middle = async selector=>{ const b = await page.locator(selector).first().boundingBox(); return [b.x+b.width/2,b.y+b.height/2] };
+    const dragTo = async (from,to)=>{ await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(...to,{steps:6}); await page.mouse.up() };
+    const leaf = '.tnode[data-node="5"]', place = ()=>page.evaluate(()=>topo.place.get('5').x);
+    const start = await place(), from = await middle(leaf);
+    await dragTo(from,[from[0]-30,from[1]+120]);
+    const placed = await place();
+    assert.ok(placed<start);
+    assert.equal(await page.locator('#detail[open]').count(),0);
+    await dragTo(await middle('[data-grip="0 4"][data-end=b]'),await middle('.tnode[data-node="3"]'));
+    assert.deepEqual(await page.evaluate(()=>[topo.links.some(l=>l.key==='0 4'),topoEdit.draft.hidden.length,topoEdit.draft.added.length]),[false,1,1]);
+    await page.click('[data-topo=undo]');
+    assert.equal(await page.evaluate(()=>topo.links.some(l=>l.key==='0 4')),true);
+    await page.click('[data-topo=save]');
+    await page.waitForSelector('.topo-stage:not(.editing)');
+    await page.click('nav [data-page=devices]');
+    await page.click('nav [data-page=diagram]');
+    assert.equal(await place(),placed);
+    await page.click('[data-topo=edit]');
+    await page.click('[data-topo=arrange]');
+    await page.click('[data-topo=save]');
+    await page.waitForSelector('.topo-stage:not(.editing)');
     await fit();
     await shot('diagram');
     await page.click('#map-clients');
