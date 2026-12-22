@@ -510,3 +510,26 @@ def test_setup_pairs_a_dhcp_dns_agent(monkeypatch):
     assert "administrator" in site_setup.agent_problem(PermissionError())
     # Anything else never shows its own text.
     assert "secret" not in site_setup.agent_problem(RuntimeError("secret detail"))
+
+
+def test_setup_opens_on_the_agent_role(monkeypatch):
+    """A DHCP or DNS server, the agent installer, or a copied agent code opens
+    setup on the DHCP/DNS agent role, with the code filled in."""
+    import dhcp_role
+
+    _pairing, site_setup = windows_modules(monkeypatch)
+    assert site_setup.server_roles(lambda name: name == "DNS") == ["DNS Server"]
+    assert site_setup.server_roles(lambda name: True) == ["DHCP Server", "DNS Server"]
+    assert site_setup.server_roles(lambda name: False) == []
+    code = dhcp_role.setup_code("ABCD-EFGH", ["10.0.0.5"], None, "HQ")
+    assert site_setup.agent_code(f"  {code}\n") == code
+    # Only an agent setup code is taken from the clipboard, never anything else.
+    for other in ("", None, "hub.example.net " + "A" * 43, "stratum-dhcp:nonsense"):
+        assert site_setup.agent_code(other) == ""
+    opens = site_setup.opens_as_agent
+    assert opens(True, "", [], False)
+    assert opens(False, code, [], True)
+    assert opens(False, "", ["DHCP Server"], False)
+    # A paired site connector that also runs DNS keeps its own setup.
+    assert not opens(False, "", ["DNS Server"], True)
+    assert not opens(False, "", [], False)

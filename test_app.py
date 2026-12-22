@@ -177,6 +177,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
     downloads = set(re.findall(r'<a href="(\./[^"]+)" download\b', page))
     assert downloads == {
         "./connectors/download/Stratum-Site-Connector-x64.msi",
+        "./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi",
         "./connectors/download/stratum-site-connector.zip",
     }
     for path in downloads:

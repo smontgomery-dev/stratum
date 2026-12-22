@@ -69,6 +69,7 @@
 !platforms.js
 !edge.cfg
 !Stratum-Site-Connector-x64.msi
+!Stratum-DHCP-DNS-Agent-x64.msi
 !docs/
 docs/**
 !docs/connectors.md

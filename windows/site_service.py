@@ -403,16 +403,23 @@ def main():
         from site_tray import run
 
         run()
-    elif not sys.argv[1:] or sys.argv[1:] == ["--settings"]:
+    elif set(sys.argv[1:]) <= {"--settings", "--agent"}:
+        # --agent: started by the DHCP/DNS Agent installer, open on that role.
+        hint = "--agent" in sys.argv[1:]
         frozen = getattr(sys, "frozen", False)
-        if frozen and not sys.argv[1:]:
+        if frozen and "--settings" not in sys.argv[1:]:
             # Launch the session helper before elevating the settings process.
             ctypes.windll.shell32.ShellExecuteW(
                 None, "open", sys.executable, "--tray", str(HOME), 1
             )
         if frozen and not ctypes.windll.shell32.IsUserAnAdmin():
             ctypes.windll.shell32.ShellExecuteW(
-                None, "runas", sys.executable, "--settings", str(HOME), 1
+                None,
+                "runas",
+                sys.executable,
+                "--settings --agent" if hint else "--settings",
+                str(HOME),
+                1,
             )
             return
         ctypes.windll.user32.SetProcessDPIAware()
@@ -422,9 +429,11 @@ def main():
         # First run opens the guided setup. Either view can hand over to the other.
         # The DHCP/DNS agent role has no advanced settings: always the guided setup.
         agent = (SETTINGS / AGENT).is_file()
-        view = "menu" if (SETTINGS / PROFILE).is_file() and not agent else "setup"
+        paired = (SETTINGS / PROFILE).is_file() and not agent
+        view = "menu" if paired else "setup"
         while view:
-            view = guided() if view == "setup" else show()
+            view = guided(hint, paired) if view == "setup" else show()
+            hint = False
 
 
 if __name__ == "__main__":

@@ -75,17 +75,27 @@ and installs it (the bundle is signed by the hub and checked before install).
 
 ## Add an agent
 
-1. The site needs a site connector that reported its LAN address (Sites › Connectors
-   shows it). Stratum gives agents that address.
-2. Open **Sites › Connectors › Add DHCP/DNS agent** (the dialog is
-   `clientDetail.manage()`), enter a name and choose **Add**. Stratum shows a one-time
-   **setup code**. It works once, for 24 hours; Stratum keeps only its SHA-256 hash.
-3. On the DHCP or DNS server (Windows Server 2016 or later, with the DHCP Server and/or
-   DNS Server role), run the Stratum Site Connector MSI (0.7.0 or later). On the first
-   page of the guided setup choose **Set up the DHCP/DNS agent instead** and paste the
-   setup code. Pasting it on the connector's setup-code page works too. The setup pairs
-   at once and shows the result in plain words.
-4. The agent shows as **Reporting** with its lease and name counts.
+Three steps, all from **Sites**:
+
+1. Choose **DHCP/DNS agents** on the site's row (also under Site settings and at the
+   bottom of the site's Connectors), type the server's name and choose **Add agent**.
+   Stratum creates a one-time setup code (24 hours; it keeps only the SHA-256 hash) and
+   copies it to the clipboard.
+2. Choose **Download DHCP/DNS Agent** and run `Stratum-DHCP-DNS-Agent-x64.msi` on the
+   DHCP or DNS server (Windows Server 2016 or later). When setup opens it is already on
+   the agent page with the code filled in from the clipboard (on the server itself or
+   through Remote Desktop); otherwise paste it and choose **Pair**.
+3. The agent shows as **Reporting** within a few minutes.
+
+The site needs a paired site connector that reported its LAN address; Stratum puts that
+address and the connector's certificate fingerprint in the setup code.
+
+The agent installer is the same program and release as the Site Connector MSI under its
+own name: it opens on the agent role and adds no inbound firewall rules. Either
+installer replaces the other on the same computer. The Site Connector MSI also opens on
+the agent role by itself when the computer runs the DHCP Server or DNS Server role and is
+not already a paired connector, or when an agent setup code is on the clipboard; **This
+is a site connector** goes back to the connector setup.
 
 **New setup code** replaces the agent's secret at once (run setup again on the server
 with the new code). **Remove** deletes the agent and everything it reported.

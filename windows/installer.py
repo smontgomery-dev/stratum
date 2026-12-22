@@ -7,11 +7,55 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 TITLE = "Stratum Site Connector"
 SERVICE = "StratumSiteConnector"
 EXE = "StratumConnector.exe"
+CONNECTOR_MSI = "Stratum-Site-Connector-x64.msi"
+AGENT_MSI = "Stratum-DHCP-DNS-Agent-x64.msi"
+
+
+# One program, two installers. The DHCP/DNS Agent installer is the same program
+# and upgrade family under its own name: setup opens on the agent role, and it
+# opens no inbound ports (an agent only connects out to its site connector).
+# Either installer replaces the other, so a computer has one role at a time.
+class Product:
+    def __init__(self, agent=False):
+        self.agent = agent
+        self.title = "Stratum DHCP/DNS Agent" if agent else TITLE
+        self.code = guid(("agent-product-" if agent else "product-") + VERSION)
+        self.launch = "--agent" if agent else ""
+        self.purpose = (
+            "Configure the DHCP/DNS agent" if agent else "Configure the site connector"
+        )
+        if agent:
+            self.welcome = (
+                "This adds a Windows service that reads this server's DHCP leases and "
+                "DNS names and sends them to the Stratum site connector at this site. "
+                "It never connects to the internet and opens no ports.\r\n\r\n"
+                "After installing, paste the setup code from Sites > Connectors > "
+                "DHCP/DNS agents."
+            )
+            self.steps = r"{\Dim}Install  >  Paste setup code  >  Paired"
+            self.complete = (
+                "The agent setup opens next. If you chose Add agent in Stratum, the "
+                "setup code is already copied: it is filled in for you.\r\n\r\n"
+                "You can open it later from the Start menu: Stratum DHCP/DNS Agent."
+            )
+        else:
+            self.welcome = (
+                "This adds a Windows service that connects this computer out to your Stratum "
+                "hub on TCP 443, so Stratum can monitor the switches at this site. Nothing "
+                "needs to reach this computer.\r\n\r\nAfter installing, a short guided setup "
+                "asks for the hub address and the setup code from Sites > Connectors."
+            )
+            self.steps = r"{\Dim}Install  >  Hub address  >  Setup code  >  Connect"
+            self.complete = (
+                "The guided setup opens next. Have the hub address and a setup code ready: in "
+                "Stratum, open Sites > Connectors and choose Create pairing code.\r\n\r\n"
+                "You can open it later from the Start menu: Stratum Site Connector."
+            )
 
 
 # Inbound rules for the syslog and trap listeners: (key, protocol, ports).
@@ -117,7 +161,7 @@ def key(path):
     return hashlib.sha256(path.as_posix().lower().encode()).hexdigest()[:24]
 
 
-def dialogs(db):
+def dialogs(db, product):
     m.add_data(
         db,
         "TextStyle",
@@ -130,30 +174,15 @@ def dialogs(db):
 
     def page(name, title, words, attributes=3, cancel="Cancel", first="Next"):
         dlg = m.Dialog(
-            db, name, 50, 50, 370, 200, attributes, TITLE, first, first, cancel
+            db, name, 50, 50, 370, 200, attributes, product.title, first, first, cancel
         )
         dlg.text("Header", 18, 14, 330, 22, 3, r"{\Header}" + title)
         dlg.text("Detail", 18, 44, 334, 72, 3, words)
         dlg.line("Divider", 0, 160, 370, 1)
         return dlg
 
-    welcome = page(
-        "Welcome",
-        "Install the Stratum Site Connector",
-        "This adds a Windows service that connects this computer out to your Stratum "
-        "hub on TCP 443, so Stratum can monitor the switches at this site. Nothing "
-        "needs to reach this computer.\r\n\r\nAfter installing, a short guided setup "
-        "asks for the hub address and the setup code from Sites > Connectors.",
-    )
-    welcome.text(
-        "Steps",
-        18,
-        124,
-        334,
-        28,
-        3,
-        r"{\Dim}Install  >  Hub address  >  Setup code  >  Connect",
-    )
+    welcome = page("Welcome", "Install the " + product.title, product.welcome)
+    welcome.text("Steps", 18, 124, 334, 28, 3, product.steps)
     welcome.pushbutton("Next", 276, 170, 76, 20, 3, "Install", "Cancel").event(
         "EndDialog", "Return"
     )
@@ -189,17 +218,19 @@ def dialogs(db):
         "SpawnDialog", "CancelInstall"
     )
 
-    ask = m.Dialog(db, "CancelInstall", 50, 50, 260, 85, 3, TITLE, "No", "No", "No")
-    ask.text("Text", 16, 15, 230, 30, 3, "Stop installing the Stratum Site Connector?")
+    ask = m.Dialog(
+        db, "CancelInstall", 50, 50, 260, 85, 3, product.title, "No", "No", "No"
+    )
+    ask.text("Text", 16, 15, 230, 30, 3, f"Stop installing the {product.title}?")
     ask.pushbutton("Yes", 64, 57, 60, 18, 3, "Yes", "No").event("EndDialog", "Exit")
     ask.pushbutton("No", 136, 57, 60, 18, 3, "No", "Yes").event("EndDialog", "Return")
 
     complete = page(
         "Complete",
-        "Installed. Now connect this site",
-        "The guided setup opens next. Have the hub address and a setup code ready: in "
-        "Stratum, open Sites > Connectors and choose Create pairing code.\r\n\r\n"
-        "You can open it later from the Start menu: Stratum Site Connector.",
+        "Installed. Now pair this server"
+        if product.agent
+        else "Installed. Now connect this site",
+        product.complete,
         cancel="Next",
     )
     complete.checkbox(
@@ -218,12 +249,13 @@ def dialogs(db):
     finish.event("EndDialog", "Return", "1", 2)
 
 
-def package(payload, destination):
+def package(payload, destination, agent=False):
+    product = Product(agent)
     if not m.Win64 or not (payload / EXE).is_file():
         raise ValueError("An x64 connector bundle is required")
     destination.parent.mkdir(exist_ok=True)
     db = m.init_database(
-        str(destination), schema, TITLE, guid("product-" + VERSION), VERSION, "Stratum"
+        str(destination), schema, product.title, product.code, VERSION, "Stratum"
     )
     summary = db.GetSummaryInformation(2)
     summary.SetProperty(m.PID_TEMPLATE, "x64;1033")
@@ -251,7 +283,10 @@ def package(payload, destination):
         db,
         "Upgrade",
         [
-            (UPGRADE, None, VERSION, None, 0, None, "STRATUM_OLD"),
+            # Up to and including this version: the other installer of the same
+            # release is replaced too. FindRelatedProducts runs only on a first
+            # install, so a repair never finds itself.
+            (UPGRADE, None, VERSION, None, 512, None, "STRATUM_OLD"),
             (UPGRADE, VERSION, None, None, 2, None, "STRATUM_NEW"),
         ],
     )
@@ -291,9 +326,11 @@ def package(payload, destination):
     # SNMPv3 trap (UDP 162) listeners, for this program only. The connector
     # still drops senders outside the site's management ranges. Rules are
     # deleted and re-added on install, repair and upgrade, and deleted on removal.
+    # The agent installer only deletes them (left by a connector it replaces).
     for name, _, _ in FIREWALL:
         execute.append(("FwDel" + name, "1", 6100))
-        execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
+        if not agent:
+            execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
     execute.append(("CloseTray", "1", 1390))
     execute.append(("ForgetSite", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2100))
     # After an upgrade or repair with someone at the screen, show the icon again
@@ -315,7 +352,7 @@ def package(payload, destination):
             ("Complete", "NOT Installed AND NOT REMOVE", -1),
         ],
     )
-    dialogs(db)
+    dialogs(db, product)
     m.add_data(
         db,
         "Icon",
@@ -333,7 +370,7 @@ def package(payload, destination):
             ("System64Folder", "TARGETDIR", "."),
         ],
     )
-    m.add_data(db, "Feature", [("Connector", None, TITLE, None, 1, 1, None, 8)])
+    m.add_data(db, "Feature", [("Connector", None, product.title, None, 1, 1, None, 8)])
     cab = m.CAB("Site.cab")
     folders = {Path("."): "SiteRoot"}
     paths = sorted(payload.rglob("*"), key=lambda p: (len(p.parts), str(p).lower()))
@@ -377,11 +414,11 @@ def package(payload, destination):
             (
                 "StartMenu",
                 "ProgramMenuFolder",
-                "STRATUM|" + TITLE,
+                "STRATUM|" + product.title,
                 "ServiceHost",
                 "[#F" + key(Path(EXE)) + "]",
-                None,
-                "Configure the site connector",
+                product.launch or None,
+                product.purpose,
                 None,
                 None,
                 None,
@@ -411,7 +448,7 @@ def package(payload, destination):
             (
                 "Agent",
                 SERVICE,
-                TITLE,
+                product.title,
                 16,
                 2,
                 0x8000
@@ -455,10 +492,14 @@ def package(payload, destination):
         db,
         "CustomAction",
         [
-            ("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), ""),
+            ("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), product.launch),
             ("ShowTray", 18 + 192, "F" + key(Path(EXE)), "--tray"),
         ]
-        + firewall_actions("[#F" + key(Path(EXE)) + "]")
+        + [
+            row
+            for row in firewall_actions("[#F" + key(Path(EXE)) + "]")
+            if not (agent and row[0].startswith("FwAdd"))
+        ]
         + service_actions(),
     )
     cab.commit(db)
@@ -467,7 +508,6 @@ def package(payload, destination):
 
 
 if __name__ == "__main__":
-    package(
-        Path(sys.argv[1]),
-        Path(__file__).resolve().parents[1] / "dist" / "Stratum-Site-Connector-x64.msi",
-    )
+    dist = Path(__file__).resolve().parents[1] / "dist"
+    package(Path(sys.argv[1]), dist / CONNECTOR_MSI)
+    package(Path(sys.argv[1]), dist / AGENT_MSI, agent=True)

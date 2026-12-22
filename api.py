@@ -2941,10 +2941,12 @@ def connector_setup(user):
 
 # Site-independent artifacts. Never include a pairing code, hub key or site profile.
 WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
+# The same program under the DHCP/DNS Agent name (windows/installer.py Product).
+WINDOWS_AGENT = "Stratum-DHCP-DNS-Agent-x64.msi"
 # The version of the installer shipped beside this file. Keep in step with
 # windows/installer.py VERSION and rebuild the MSI (python windows/build.py) when
 # either changes: test_connector_downloads compares all three.
-WINDOWS_CONNECTOR_VERSION = "0.7.0"
+WINDOWS_CONNECTOR_VERSION = "0.8.0"
 DOCKER_CONNECTOR = "stratum-site-connector.zip"
 
 
@@ -2953,9 +2955,9 @@ def connector_zip() -> bytes:
     return package_connector.bundle()
 
 
-@lru_cache(maxsize=1)
-def windows_checksum():
-    with (ASSETS / WINDOWS_CONNECTOR).open("rb") as installer:
+@lru_cache(maxsize=2)
+def windows_checksum(name=WINDOWS_CONNECTOR):
+    with (ASSETS / name).open("rb") as installer:
         return hashlib.file_digest(installer, "sha256").hexdigest()
 
 
@@ -2976,6 +2978,9 @@ def connector_downloads(user: ScopedUser):
         "tunnel": tunnel,
         "windows": windows_checksum() if installer.is_file() else None,
         "windows_version": windows_version() if installer.is_file() else None,
+        "agent": windows_checksum(WINDOWS_AGENT)
+        if (ASSETS / WINDOWS_AGENT).is_file()
+        else None,
         "docker": hashlib.sha256(connector_zip()).hexdigest(),
     }
 
@@ -2983,11 +2988,11 @@ def connector_downloads(user: ScopedUser):
 @app.get("/connectors/download/{filename}")
 def download_connector(filename: str, user: ScopedUser):
     access.require_admin(user)
-    if filename == WINDOWS_CONNECTOR:
-        path = ASSETS / WINDOWS_CONNECTOR
+    if filename in (WINDOWS_CONNECTOR, WINDOWS_AGENT):
+        path = ASSETS / filename
         if path.is_file():
             return FileResponse(
-                path, filename=WINDOWS_CONNECTOR, media_type="application/octet-stream"
+                path, filename=filename, media_type="application/octet-stream"
             )
     if filename == DOCKER_CONNECTOR:
         return Response(

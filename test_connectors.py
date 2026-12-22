@@ -65,6 +65,11 @@ def test_connector_downloads(client, monkeypatch):
     version = re.search(r'^VERSION = "([0-9.]+)"$', source, re.MULTILINE).group(1)
     assert api.WINDOWS_CONNECTOR_VERSION == version
     assert info["windows_version"] == version and version.encode() in msi
+    # The DHCP/DNS Agent installer is built from the same sources and release.
+    agent = Path(api.WINDOWS_AGENT).read_bytes()
+    assert info["agent"] == hashlib.sha256(agent).hexdigest() != info["windows"]
+    assert version.encode() in agent and b"Stratum DHCP/DNS Agent" in agent
+    assert client.get(prefix + api.WINDOWS_AGENT).content == agent
     for path, kind in ((windows, "windows"), (docker, "docker")):
         response = client.get(path)
         assert response.status_code == 200

@@ -2030,7 +2030,8 @@ function drawOrgOverview() {
     if (accessible('site-clients')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="clients">Clients</button>`);
     if (accessible('vlans')) actions.push(`<button data-site="${escapeText(s.name)}" data-do="vlans">VLANs</button>`);
     if (canEdit) actions.push(`<button data-site="${escapeText(s.name)}" data-do="edit">Edit</button>`);
-    if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`);
+    if (platformAdmin) actions.push(`<button data-site="${escapeText(s.name)}" data-do="connectors">Connectors</button>`,
+      `<button data-site="${escapeText(s.name)}" data-do="dhcp-agents">DHCP/DNS agents</button>`);
     if (canEdit && !h.local.length && !s.remote) actions.push(`<button data-site="${escapeText(s.name)}" data-do="remove">Remove</button>`);
     return [statusBadge(h.state),
       `<button class="org-link" data-site="${escapeText(s.name)}" data-do="open">${objectIcon('locations')}<span>${escapeText(s.name)}</span></button>`,
@@ -2060,6 +2061,7 @@ function drawOrgOverview() {
       case 'vlans': chooseSite(row.name); navigate('vlans'); break;
       case 'edit': editSite(row); break;
       case 'connectors': manageConnectors(row); break;
+      case 'dhcp-agents': clientDetail.manage(row.name); break;
       case 'remove': editor('Remove site','Remove '+row.name+' from '+org.name+'? Only sites without devices can be removed. People whose only access is to this site lose it.',
         '',()=>api('sites/remove',{name:row.name}),'Remove site'); break;
     }
@@ -2090,11 +2092,12 @@ function drawSiteSettings() {
       <dl class="facts">${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="actions site-links">${links.map(([p,t])=>`<button data-go="${p}">${t}${icon('arrow')}</button>`).join('')}
         ${admin && location.protocol!=='file:' ? '<button data-go="site-ai">Local AI'+icon('arrow')+'</button>' : ''}
-        ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button>' : ''}</div></section>`;
+        ${platformAdmin ? '<button data-go="connectors">Site connectors'+icon('arrow')+'</button><button data-go="dhcp-agents">DHCP/DNS agents'+icon('arrow')+'</button>' : ''}</div></section>`;
   $('directory').onclick = e => {
     const go = e.target.closest('[data-go]')?.dataset.go;
     if (!go) return;
     if (go==='connectors') return manageConnectors(row);
+    if (go==='dhcp-agents') return clientDetail.manage(row.name);
     if (go==='site-ai') return recommendationsView.siteAI(row.name);
     if (go==='members') peopleSite = row.name;
     navigate(go);
@@ -2128,6 +2131,8 @@ async function downloadConnectors() {
     const packages = await api('connectors/downloads');
     if (!modal.open || !packages) return;
     $('download-msi').hidden = $('windows-hash').hidden = !packages.windows;
+    $('download-agent-msi').hidden = $('agent-hash').hidden = !packages.agent;
+    $('agent-hash').querySelector('code').textContent = packages.agent || '';
     $('windows-hash').querySelector('code').textContent = packages.windows || '';
     $('msi-version').textContent = packages.windows_version ? ' ' + packages.windows_version : '';
     $('docker-hash').textContent = packages.docker;
@@ -2141,7 +2146,7 @@ async function downloadConnectors() {
 function manageConnectors(site) {
   const modal = $('connectors'), form = $('pair-connector'), list = $('connector-list');
   // DHCP/DNS agents pair through this site's connector: their dialog lives in clientdetail.js.
-  $('add-dhcp-agent').onclick = () => { modal.close(); clientDetail.manage() };
+  $('add-dhcp-agent').onclick = () => { modal.close(); clientDetail.manage(site.name) };
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
   let timer, pairing, generation = 0, connectorState = [];
   function clearCode() {

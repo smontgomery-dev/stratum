@@ -60,6 +60,7 @@ if __name__ == "__main__":
         raise SystemExit("Use 64-bit CPython 3.12 on Windows.")
     payload = bundle()
     print("Prepared", payload, flush=True)
-    from installer import package
+    from installer import AGENT_MSI, CONNECTOR_MSI, package
 
-    package(payload, ROOT / "dist" / "Stratum-Site-Connector-x64.msi")
+    package(payload, ROOT / "dist" / CONNECTOR_MSI)
+    package(payload, ROOT / "dist" / AGENT_MSI, agent=True)
