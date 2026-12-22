@@ -81,6 +81,7 @@ def test_setup_with_the_monitoring_login_opens_the_terminal(
         "configured": False,
         "blocked": None,
         "configure_allowed": True,
+        "configure_help": None,
         "monitoring_login": True,
     }
     key = client.post(f"/devices/{uid}/console-setup/key", json={}).json()
@@ -449,3 +450,28 @@ def test_terminal_origin(monkeypatch, public, only, origin, host, accepted):
     monkeypatch.setenv("STRATUM_CONSOLE_ORIGIN", only)
     ws = SimpleNamespace(headers={"origin": origin, "host": host})
     assert gateway.trusted_origin(ws) is accepted
+
+
+def test_configure_help_names_what_blocks_this_person(client):
+    """The console says why someone cannot turn configure mode on, instead of a
+    general note: a customer's Access address, or an organization administrator."""
+    import gateway
+
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            """INSERT INTO access_apps(id,tenant,internal,hostname,team_domain,created,updated)
+            VALUES('a1','default',0,'app.example.net','team',1,1)""",
+        )
+        platform = {"platform_admin": True}
+        assert gateway.configure_help(c, {}, platform) is None
+        org = {"platform_admin": False}
+        via = gateway.configure_help(
+            c, {"access_app": "a1", "app_tenant": "default"}, org
+        )
+        assert "app.example.net" in via and "Internal management" in via
+        assert "organization administrator" in gateway.configure_help(c, {}, org)
+    # A Global administrator signed in with a password gets the button, not a reason.
+    login(client)
+    uid = enrolled(client, console=False)
+    assert client.get(f"/devices/{uid}/access").json()["configure_help"] is None

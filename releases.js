@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.10",
+    "date": "2026-12-22",
+    "id": "441d77dc2793",
+    "features": [],
+    "fixes": [
+      "When configure mode is off, the device terminal now says what blocks you and how to fix it: signing in through an address set up for an organization, which carries no Global administrator rights, or an organization administrator account. Before, it showed only a general note."
+    ]
+  },
+  {
     "version": "2026.12.22.9",
     "date": "2026-12-22",
     "id": "0882b2c56d69",

@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.10 · 2026-12-22 · `441d77dc2793`
+
+### Bug fixes
+
+- When configure mode is off, the device terminal now says what blocks you and how to fix it: signing in through an address set up for an organization, which carries no Global administrator rights, or an organization administrator account. Before, it showed only a general note.
+
 ## 2026.12.22.9 · 2026-12-22 · `0882b2c56d69`
 
 ### Features and improvements
