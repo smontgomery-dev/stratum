@@ -5,7 +5,7 @@
 // Stratum, so the page asks no map service and no site location leaves the server.
 const siteMap = (() => {
   const esc = escapeText;
-  const TILE = 256, MAX = 10, FIT = 6.5, NEAR = 34;
+  const TILE = 256, MAX = 10, FIT = 6.2, NEAR = 30, TOP = 62;
   // Worst first: a group of sites takes the colour of its worst one.
   const order = ['offline','attention','pending','empty','unknown','online'];
   const words = {...statusWords,unknown:'Open to check'};
@@ -61,8 +61,16 @@ const siteMap = (() => {
         }
         return path;
       };
+      // From far away only lakes over a degree both ways are drawn: the Great Lakes, not
+      // every reservoir. Smaller ones appear when zoomed in.
+      const large = line => {
+        let x = 0, y = 0;
+        const xs = [], ys = [];
+        for (let i = 0; i < line.length; i += 2) { xs.push(x += line[i]); ys.push(y += line[i+1]) }
+        return Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)) > scale;
+      };
       const at = ([name,x,y,zoom]) => ({name,zoom:(zoom || 0)/10,...project(y/scale,x/scale)});
-      paths = {land:trace(data.land,true),lakes:trace(data.lakes,true),borders:trace(data.borders),disputed:trace(data.disputed),
+      paths = {land:trace(data.land,true),lakes:trace(data.lakes,true),wide:trace(data.lakes.filter(large),true),borders:trace(data.borders),disputed:trace(data.disputed),
         regions:trace(data.regions),countries:data.countries.map(at),states:data.states.map(at),towns:data.towns.map(at)};
       window.mapData = null;
       redraw();
@@ -74,11 +82,26 @@ const siteMap = (() => {
   function palette() {
     const probe = document.createElement('i');
     stage.append(probe);
-    colours = Object.fromEntries(['water','land','shore','border','region','label','faint'].map(name => {
+    colours = Object.fromEntries(['land','dot','shore','border','region','label','halo'].map(name => {
       probe.style.color = `var(--sm-${name})`;
       return [name,getComputedStyle(probe).color];
     }));
     probe.remove();
+  }
+  // Land is a field of fine dots on a fixed grid. Just before a zoom level
+  // ends, the twice as dense grid of the next one fades in between, so nothing jumps.
+  function dots(step,strength,s,ratio) {
+    const side = Math.round(8*ratio), scale = step*s*ratio/side, tile = document.createElement('canvas');
+    tile.width = tile.height = side;
+    const ink = tile.getContext('2d');
+    ink.fillStyle = colours.dot;
+    for (const x of [0,side]) for (const y of [0,side]) { ink.beginPath(); ink.arc(x,y,1.05*ratio/scale,0,7); ink.fill() }
+    const pattern = pen.createPattern(tile,'repeat');
+    pattern.setTransform(new DOMMatrix().scale(step/side));
+    pen.globalAlpha = strength;
+    pen.fillStyle = pattern;
+    pen.fill(paths.land,'evenodd');
+    pen.globalAlpha = 1;
   }
   function paint() {
     const ratio = window.devicePixelRatio || 1;
@@ -86,8 +109,7 @@ const siteMap = (() => {
     if (canvas.width!==w || canvas.height!==h) { canvas.width = w; canvas.height = h }
     if (!colours) palette();
     pen.setTransform(1,0,0,1,0,0);
-    pen.fillStyle = colours.water;
-    pen.fillRect(0,0,w,h);
+    pen.clearRect(0,0,w,h);
     if (!paths) return;
     const s = span(), k = s*ratio, z = view.z;
     pen.setTransform(k,0,0,k,(size.w/2-view.x*s)*ratio,(size.h/2-view.y*s)*ratio);
@@ -97,43 +119,49 @@ const siteMap = (() => {
     };
     pen.fillStyle = colours.land;
     pen.fill(paths.land,'evenodd');
+    const level = Math.log2(s/7), coarse = Math.floor(level), blend = (level-coarse-.8)/.2;
+    dots(2**-coarse,1,s,ratio);
+    if (blend > 0) dots(2**-(coarse+1),blend,s,ratio);
+    const lakes = z > 6.4 ? paths.lakes : paths.wide;
+    // Lakes are holes: the panel shows through, as it does for the sea.
+    pen.globalCompositeOperation = 'destination-out';
+    pen.fill(lakes,'evenodd');
+    pen.globalCompositeOperation = 'source-over';
     stroke(paths.land,colours.shore,.8);
-    pen.fillStyle = colours.water;
-    pen.fill(paths.lakes,'evenodd');
-    if (z > 2.6) stroke(paths.regions,colours.region,z > 5 ? 1 : .7);
-    stroke(paths.borders,colours.border,z > 4 ? 1.4 : 1);
-    stroke(paths.disputed,colours.border,1,[3,3]);
+    if (z > 3) stroke(lakes,colours.shore,.6);
+    if (z > 3) stroke(paths.regions,colours.region,.75);
+    stroke(paths.borders,colours.border,.9);
+    stroke(paths.disputed,colours.border,.9,[3,3]);
     pen.setLineDash([]);
     pen.setTransform(ratio,0,0,ratio,0,0);
     labels(z);
   }
+  // A few quiet place names for orientation. Sites always come first.
   function labels(z) {
-    // Pins keep their space first; then countries, states and towns where they fit.
-    const taken = groups.map(g => { const p = screen(g); return [p.x-18,p.y-38,p.x+18,p.y+8] });
-    for (const g of groups) if (g.named) { const p = screen(g); taken.push([p.x+12,p.y-34,p.x+30+g.sites[0].row.name.length*7,p.y-8]) }
-    const free = b => b[0]>4 && b[1]>4 && b[2]<size.w-4 && b[3]<size.h-4 && !taken.some(t => b[0]<t[2] && b[2]>t[0] && b[1]<t[3] && b[3]>t[1]);
-    const family = getComputedStyle(stage).fontFamily;
-    pen.textAlign = 'center'; pen.textBaseline = 'middle'; pen.lineJoin = 'round';
-    pen.strokeStyle = colours.land;
-    const write = (row,font,height,colour,dot) => {
-      const p = screen(row);
-      if (p.x < 0 || p.y < 0 || p.x > size.w || p.y > size.h) return false;
-      pen.font = `${font} ${family}`;
-      const half = pen.measureText(row.name).width/2+3, y = dot ? p.y-height*.75 : p.y;
-      const b = [p.x-half,y-height/2-1,p.x+half,dot ? p.y+4 : y+height/2+1];
-      if (!free(b)) return false;
-      taken.push(b);
-      pen.lineWidth = 3; pen.strokeText(row.name,p.x,y);
-      pen.fillStyle = colour; pen.fillText(row.name,p.x,y);
-      if (dot) { pen.beginPath(); pen.arc(p.x,p.y,1.7,0,7); pen.fill() }
+    const taken = [[0,0,size.w,TOP-6]];
+    for (const g of groups) {
+      const p = screen(g), n = g.named ? 22+g.sites[0].row.name.length*7 : 0;
+      taken.push([p.x-(g.left ? n : 0)-24,p.y-22,p.x+(g.left ? 0 : n)+24,p.y+22]);
+    }
+    const free = b => b[0]>24 && b[1]>0 && b[2]<size.w-24 && b[3]<size.h-24 && !taken.some(t => b[0]<t[2] && b[2]>t[0] && b[1]<t[3] && b[3]>t[1]);
+    pen.textAlign = 'center'; pen.textBaseline = 'middle';
+    pen.font = `500 11px ${getComputedStyle(stage).fontFamily}`;
+    pen.fillStyle = colours.label; pen.strokeStyle = colours.halo; pen.lineWidth = 4;
+    const write = (row,room,town) => {
+      const p = screen(row), half = pen.measureText(row.name).width/2;
+      const y = town ? p.y-10 : p.y;
+      if (!free([p.x-half,y-8,p.x+half,p.y+8])) return false;
+      taken.push([p.x-half-room,y-8-room/2,p.x+half+room,p.y+8+room/2]);
+      pen.strokeText(row.name,p.x,y);
+      pen.fillText(row.name,p.x,y);
+      if (town) { pen.beginPath(); pen.arc(p.x,p.y,1.5,0,7); pen.fill() }
       return true;
     };
-    if (z < 5.5) for (const row of paths.countries) if (row.zoom <= z+.6) write(row,'600 11.5px',14,colours.label);
-    if (z >= 3.6 && z < 7.5) for (const row of paths.states) write(row,'600 11px',13,colours.faint);
-    let left = 60;
-    if (z >= 3.8) for (const row of paths.towns) {
-      if (row.zoom > z+.4 || !left) break;
-      if (write(row,'500 11px',13,colours.label,true)) left--;
+    if (z < 4) for (const row of paths.countries) { if (row.zoom <= z) write(row,46,false) }
+    let left = z < 6 ? 10 : 16;
+    if (z >= 4.6) for (const row of paths.towns) {
+      if (row.zoom > z || !left) break;
+      if (write(row,46,true)) left--;
     }
   }
 
@@ -151,14 +179,16 @@ const siteMap = (() => {
       const n = near.sites.length;
       near.x += (site.x-near.x)/n; near.y += (site.y-near.y)/n;
     }
-    // Names sit beside single pins while they fit.
-    const taken = out.map(g => [g.x*s-17,g.y*s-38,g.x*s+17,g.y*s+4]);
+    // Names sit to the right of single markers, or to the left when that is taken.
+    const taken = out.map(g => [g.x*s-15,g.y*s-15,g.x*s+15,g.y*s+15]);
     out.forEach((g,i) => {
       g.state = order.find(k => g.sites.some(x => x.health.state===k));
       if (g.sites.length > 1) return;
-      const b = [g.x*s+16,g.y*s-33,g.x*s+30+g.sites[0].row.name.length*7,g.y*s-9];
-      g.named = !taken.some((t,j) => j!==i && b[0]<t[2] && b[2]>t[0] && b[1]<t[3] && b[3]>t[1]);
-      if (g.named) taken.push(b);
+      const wide = 22+g.sites[0].row.name.length*7;
+      const spots = [[g.x*s+12,g.y*s-11,g.x*s+wide,g.y*s+11],[g.x*s-wide,g.y*s-11,g.x*s-12,g.y*s+11]];
+      const at = spots.findIndex(b => !taken.some((t,j) => j!==i && b[0]<t[2] && b[2]>t[0] && b[1]<t[3] && b[3]>t[1]));
+      g.named = at >= 0; g.left = at===1;
+      if (g.named) taken.push(spots[at]);
     });
     groups = out;
     const held = document.activeElement?.closest?.('.sm-pin')?.dataset.key;
@@ -169,8 +199,8 @@ const siteMap = (() => {
       b.dataset.key = g.key = g.sites.map(x => x.row.name).join('\n');
       if (n===1) {
         const here = first.row.name===$('site').value;
-        b.className = `sm-pin is-${g.state}${here ? ' here' : ''}${g.named ? '' : ' quiet'}`;
-        b.innerHTML = `<i>${glyph(g.state)}</i><span>${esc(first.row.name)}</span>`;
+        b.className = `sm-pin is-${g.state}${here ? ' here' : ''}${g.named ? g.left ? ' left' : '' : ' quiet'}`;
+        b.innerHTML = `<i>${['online','empty'].includes(g.state) ? '' : glyph(g.state)}</i><span>${esc(first.row.name)}</span>`;
         b.setAttribute('aria-label',`${first.row.name}: ${words[g.state]}${here ? ', the open site' : ''}`);
       } else {
         const counts = order.map(k => [k,g.sites.filter(x => x.health.state===k).length]).filter(c => c[1]);
@@ -190,7 +220,7 @@ const siteMap = (() => {
   }
   function arrange() {
     for (const g of groups) {
-      const p = screen(g), off = p.x < -20 || p.y < -10 || p.x > size.w+20 || p.y > size.h+45;
+      const p = screen(g), off = p.x < -15 || p.y < -15 || p.x > size.w+15 || p.y > size.h+15;
       g.button.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       // Pins outside the frame stay reachable by keyboard; focus brings them in.
       g.button.classList.toggle('off',off);
@@ -204,9 +234,9 @@ const siteMap = (() => {
     const g = open && groups.find(x => x.key===open);
     if (!g) return;
     const p = screen(g), w = card.offsetWidth, h = card.offsetHeight;
-    const below = p.y-46-h < 6;
-    card.style.left = clamp(p.x-w/2,8,Math.max(8,size.w-w-8))+'px';
-    card.style.top = clamp(below ? p.y+12 : p.y-46-h,6,Math.max(6,size.h-h-6))+'px';
+    const below = p.y-22-h < 8;
+    card.style.left = clamp(p.x-w/2,12,Math.max(12,size.w-w-12))+'px';
+    card.style.top = clamp(below ? p.y+22 : p.y-22-h,8,Math.max(8,size.h-h-8))+'px';
   }
   function redraw() {
     if (frame || !box || !view) return;
@@ -248,10 +278,10 @@ const siteMap = (() => {
     if (!points.length) return {x:.27,y:.38,z:3};
     const xs = points.map(p => p.x), ys = points.map(p => p.y);
     const x = [Math.min(...xs),Math.max(...xs)], y = [Math.min(...ys),Math.max(...ys)];
-    // Room for the pins, which stand above their point, and for names beside them.
-    const fit = Math.min((size.w-Math.min(340,size.w*.35))/((x[1]-x[0]) || 1e-9),(size.h-130)/((y[1]-y[0]) || 1e-9));
+    // Room for names beside the markers and for the header over the map.
+    const fit = Math.min((size.w-Math.min(340,size.w*.35))/((x[1]-x[0]) || 1e-9),(size.h-TOP-76)/((y[1]-y[0]) || 1e-9));
     const z = clamp(Math.log2(fit/TILE),least(),limit);
-    return {x:(x[0]+x[1])/2,y:(y[0]+y[1])/2-18/(TILE*2**z),z};
+    return {x:(x[0]+x[1])/2,y:(y[0]+y[1])/2-(TOP-20)/2/(TILE*2**z),z};
   }
   const visible = () => sites.filter(p => !hiddenStates.has(p.health.state));
   function gestures() {
@@ -259,7 +289,7 @@ const siteMap = (() => {
     let moved = 0, pinch = 0;
     const local = e => { const r = stage.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top} };
     stage.addEventListener('pointerdown',e => {
-      if (e.button || e.target.closest('button,.sm-card,.sm-credit')) return;
+      if (e.button || e.target.closest('button,.sm-card,.sm-missing')) return;
       cancelAnimationFrame(glide);
       fingers.set(e.pointerId,local(e));
       stage.setPointerCapture(e.pointerId);
@@ -290,14 +320,14 @@ const siteMap = (() => {
       if (fingers.size) return;
       stage.classList.remove('moving');
       if (e.type!=='pointerup' || moved >= 4) return;
-      if (!placing) return shut();
+      if (!placing) { if (showAll) { showAll = false; missing() } return shut() }
       const p = local(e), at = world(p.x,p.y), spot = unproject(at.x,at.y);
       choose(spot.lat,spot.lon,'');
     };
     stage.addEventListener('pointerup',lift);
     stage.addEventListener('pointercancel',lift);
     stage.addEventListener('dblclick',e => {
-      if (e.target.closest('button,.sm-card') || placing) return;
+      if (e.target.closest('button,.sm-card,.sm-missing') || placing) return;
       const p = local(e);
       touched = true;
       zoomAt(view.z+1,p.x,p.y);
@@ -341,18 +371,17 @@ const siteMap = (() => {
       ? `<p><b>${formatCount(h.online)}</b> of ${plural(h.local.length,'device')} online${h.issues ? ` · <b class="sm-bad">${formatCount(h.issues)}</b> ${h.issues===1 ? 'needs' : 'need'} attention` : ''}</p>`
       : '<p>No devices yet</p>';
     const connector = row.remote ? `<p>${row.connected ? plural(row.connected,'connector')+' connected' : '<b class="sm-bad">Site connector offline</b>'}</p>` : '';
-    const wan = wanView.summary(row.name);
-    const where = [...new Set([row.location,place.source!=='pin' && place.label].filter(Boolean))].map(esc).join('<br>');
-    return `<div class="sm-title"><strong>${esc(row.name)}</strong><span class="badge ${statusTone[h.state] || 'stale'}">${words[h.state]}</span></div>
-      ${where ? `<small>${where}</small>` : ''}${facts}${wan}${connector}
+    const wan = wanView.summary(row.name), where = row.location || place.source!=='pin' && place.label;
+    return `<div class="sm-title"><strong>${esc(row.name)}</strong><span class="sm-state is-${h.state}">${words[h.state]}</span></div>
+      ${where ? `<small>${esc(where)}</small>` : ''}<div class="sm-facts">${facts}${wan}${connector}</div>
       <div class="sm-actions">${row.name===$('site').value ? '<span>This site is open</span>' : `<button type="button" class="primary" data-open="${esc(row.name)}">Open site</button>`}
-      ${canPlace() ? `<button type="button" data-place="${esc(row.name)}">Move pin</button>` : ''}</div>`;
+      ${canPlace() ? `<button type="button" class="icon" data-place="${esc(row.name)}" aria-label="Move pin" title="Move pin">${icon('pin')}</button>` : ''}</div>`;
   }
   function fillCard(g) {
     const html = g.sites.length===1 ? describe(g.sites[0]) :
       `<div class="sm-title"><strong>${g.sites.length} sites here</strong></div><ul>${[...g.sites]
         .sort((a,b) => order.indexOf(a.health.state)-order.indexOf(b.health.state) || a.row.name.localeCompare(b.row.name))
-        .map(s => `<li><button type="button" data-open="${esc(s.row.name)}"><span>${esc(s.row.name)}</span><span class="badge ${statusTone[s.health.state] || 'stale'}">${words[s.health.state]}</span></button>${
+        .map(s => `<li><button type="button" data-open="${esc(s.row.name)}"><span>${esc(s.row.name)}</span><span class="sm-state is-${s.health.state}">${words[s.health.state]}</span></button>${
           canPlace() ? `<button type="button" class="icon" data-place="${esc(s.row.name)}" aria-label="Move the pin of ${esc(s.row.name)}" title="Move pin">${icon('pin')}</button>` : ''}</li>`).join('')}</ul>`;
     if (card.shown!==html) { card.innerHTML = html; card.shown = html }
   }
@@ -432,6 +461,8 @@ const siteMap = (() => {
   function bar() {
     const form = box.querySelector('.sm-place');
     form.hidden = !placing;
+    box.classList.toggle('placing',!!placing);
+    showAll = false; missing();
     stage.classList.toggle('placing',!!placing);
     if (!placing) return form.replaceChildren();
     form.innerHTML = `<p>Click the map where <b>${esc(placing.name)}</b> is, or search for its city.</p>
@@ -465,14 +496,14 @@ const siteMap = (() => {
   // ------------------------------------------------------------ the panel
   function build(target) {
     box = target;
-    box.innerHTML = `<div class="panel-title"><h2>Site map</h2><div class="sm-states" role="group" aria-label="Show sites by health"></div>
+    box.innerHTML = `<div class="sm-head"><h2>Site map</h2><div class="sm-states" role="group" aria-label="Show sites by health"></div>
         <button type="button" class="sm-toggle"></button></div>
       <div class="sm-body"><form class="sm-place" hidden></form>
       <div class="sm-stage"><canvas aria-hidden="true"></canvas><div class="sm-pins" role="group" aria-label="Sites"></div>
         <div class="sm-flag" hidden><i></i></div><div class="sm-card" role="group" aria-label="Site details" hidden></div>
         <div class="sm-zoom"><button type="button" class="icon" data-zoom="in" aria-label="Zoom in" title="Zoom in">${icon('plus')}</button><button type="button" class="icon" data-zoom="out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" class="icon" data-zoom="fit" aria-label="Show all sites" title="Show all sites">${icon('expand')}</button></div>
-        <div class="sm-hint" aria-hidden="true">Hold Ctrl and scroll to zoom</div><small class="sm-credit">Natural Earth · GeoNames</small></div>
-      <div class="sm-missing" hidden></div></div>`;
+        <div class="sm-hint" aria-hidden="true">Hold Ctrl and scroll to zoom</div><small class="sm-credit">Natural Earth · GeoNames</small>
+        <div class="sm-missing" hidden></div></div></div>`;
     stage = box.querySelector('.sm-stage');
     canvas = box.querySelector('canvas');
     pen = canvas.getContext('2d');
@@ -501,7 +532,7 @@ const siteMap = (() => {
         choose(r.latitude,r.longitude,r.label);
         return fly({...project(r.latitude,r.longitude),z:Math.max(view.z,7)});
       }
-      if ('all' in b.dataset) { showAll = true; return missing() }
+      if ('all' in b.dataset) { showAll = !showAll; shut(); missing(); return box.querySelector('[data-all]').focus() }
       if ('cancel' in b.dataset) return finish(true);
       if ('reset' in b.dataset) return save(null,null);
       if (b.dataset.zoom==='fit') { touched = false; return fly(around(visible())) }
@@ -514,9 +545,11 @@ const siteMap = (() => {
       if (placing.lat!=null) save(placing.lat,placing.lon);
     };
     box.addEventListener('keydown',e => {
-      if (e.key!=='Escape' || !(open || placing)) return;
+      if (e.key!=='Escape' || !(open || placing || showAll)) return;
       e.preventDefault(); e.stopPropagation();
-      if (placing) finish(true); else shut(true);
+      if (placing) return finish(true);
+      if (showAll) { showAll = false; missing(); return box.querySelector('[data-all]').focus() }
+      shut(true);
     });
     new ResizeObserver(() => {
       const w = stage.clientWidth, h = stage.clientHeight;
@@ -530,21 +563,22 @@ const siteMap = (() => {
   }
   function summary() {
     const counts = order.map(k => [k,sites.filter(p => p.health.state===k).length]).filter(c => c[1]).reverse();
-    const html = counts.map(([k,n]) => `<button type="button" data-state="${k}" class="is-${k}" aria-pressed="${!hiddenStates.has(k)}" title="Show or hide these sites">${words[k]} <b>${n}</b></button>`).join('');
+    const html = counts.map(([k,n]) => `<button type="button" data-state="${k}" class="is-${k}" aria-pressed="${!hiddenStates.has(k)}" title="Show or hide these sites"><b>${n}</b> ${words[k]}</button>`).join('');
     const target = box.querySelector('.sm-states');
     if (target.shown===html) return;
     const held = target.contains(document.activeElement) && document.activeElement.dataset.state;
     target.innerHTML = html; target.shown = html;
     if (held) target.querySelector(`[data-state="${held}"]`)?.focus();
   }
+  // Sites without a position: one quiet line in the corner that opens the list.
   function missing() {
     const rows = locations.filter(s => !s.position), target = box.querySelector('.sm-missing');
-    target.hidden = !rows.length;
-    const shown = showAll ? rows : rows.slice(0,6), can = canPlace();
-    const html = rows.length ? `<span>Not on the map:</span>${shown.map(s => can
-      ? `<button type="button" data-place="${esc(s.name)}" title="Place ${esc(s.name)} on the map">${icon('pin')}${esc(s.name)}</button>` : `<span class="tag">${esc(s.name)}</span>`).join('')}${
-      rows.length > shown.length ? `<button type="button" data-all>${formatCount(rows.length-shown.length)} more</button>` : ''}
-      <small>${can ? 'Place a site here, or give it a location such as Dallas, TX.' : 'An administrator can place these sites.'}</small>` : '';
+    target.hidden = !rows.length || !!placing;
+    if (!rows.length) showAll = false;
+    const can = canPlace();
+    const html = rows.length ? `${showAll ? `<div class="sm-list"><p>${can ? 'Pick a site to place it, or give it an address in its settings.' : 'An administrator can place these sites.'}</p>${rows.map(s => can
+      ? `<button type="button" data-place="${esc(s.name)}">${icon('pin')}<span>${esc(s.name)}</span></button>` : `<span>${esc(s.name)}</span>`).join('')}</div>` : ''}
+      <button type="button" data-all aria-expanded="${showAll}">${plural(rows.length,'site')} not on the map</button>` : '';
     if (target.shown!==html) { target.innerHTML = html; target.shown = html }
   }
   function draw(target) {
@@ -553,7 +587,8 @@ const siteMap = (() => {
     if (!box) build(target);
     const closed = collapsed();
     box.querySelector('.sm-body').hidden = closed;
-    box.querySelector('.sm-toggle').textContent = closed ? 'Show map' : 'Hide map';
+    box.classList.toggle('closed',closed);
+    box.querySelector('.sm-toggle').textContent = closed ? 'Show map' : 'Hide';
     if (placing && !locations.some(s => s.name===placing.name)) finish(false);
     sites = locations.filter(s => s.position).map(row => ({row,health:health(row),place:row.position,...project(row.position.latitude,row.position.longitude)}));
     hiddenStates = new Set([...hiddenStates].filter(k => sites.some(p => p.health.state===k)));
