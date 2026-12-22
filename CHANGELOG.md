@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.44 · 2026-12-22 · `0da4f041ff96`
+
+### Features and improvements
+
+- Overview › Reports makes a PDF for each organization every week, with uptime, capacity and risks compared with the week before. Choose the day, the hour, the time zone and who gets it by email.
+- Make a report now, download earlier reports, and email one again from the same page. Settings › History sets how long reports are kept.
+
 ## 2026.12.22.43 · 2026-12-22 · `b9368d2fdaf5`
 
 ### Features and improvements
