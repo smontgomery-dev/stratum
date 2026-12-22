@@ -351,6 +351,10 @@ updates_cmd() {
 primary_ipv4() {
     ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1
 }
+# Sites connect through a tunnel: the bundled cloudflared (profile tunnel) or the
+# operator's own (set-tunnel --own-cloudflared sets only CONNECTOR_TUNNEL).
+has_tunnel() { has_profile tunnel || [ "$(setting CONNECTOR_TUNNEL)" = 1 ]; }
+
 setup_cmd() {
     tty_ok || { say "Run ./stratumctl setup in a terminal to finish setting up"; return 0; }
     if is_ha_node || is_ha_edge || is_fleet; then return 0; fi
@@ -365,7 +369,7 @@ setup_cmd() {
         [ -z "$answer" ] || ( set_networks "$answer" ) || say "Networks were not changed"
     fi
     host=$(setting CONNECTOR_HOST)
-    if [ -n "$host" ] && [ -z "$(setting CONNECTOR_ALIASES)" ] && ! has_profile tunnel &&
+    if [ -n "$host" ] && [ -z "$(setting CONNECTOR_ALIASES)" ] && ! has_tunnel &&
         is_ipv4 "$host" && in_cidrs "$host" "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"; then
         asked=1
         say ""
@@ -378,12 +382,12 @@ setup_cmd() {
             host=$public
         fi
     fi
-    if [ -n "$host" ] && ! has_profile tunnel && ! hub_running; then
+    if [ -n "$host" ] && ! has_tunnel && ! hub_running; then
         asked=1
         say ""
         say "The connector hub for $host is not running, so connectors cannot pair. Restarting it."
         ( set_hub "$host" ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
-    elif [ -z "$host" ] && ! has_profile tunnel; then
+    elif [ -z "$host" ] && ! has_tunnel; then
         asked=1
         guess=$(primary_ipv4)
         say ""

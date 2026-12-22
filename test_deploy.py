@@ -1634,3 +1634,22 @@ def test_stratumctl_reads_settings_without_eval(tmp_path):
     assert done.returncode == 0, done.stderr
     assert f"cd '{folder}' &&" in done.stdout
     assert f'"USER@10.80.0.11:{folder}/.env"' in done.stdout
+
+
+def test_setup_leaves_an_own_tunnel_alone(ctl):
+    """set-tunnel --own-cloudflared has no tunnel profile and no hub service. Setup,
+    which also ends an upgrade, must not start the direct hub on TCP 443."""
+    script = ctl["repo"] / "stratumctl"
+    source = script.read_text(encoding="utf-8")
+    source = source.replace("(exec </dev/tty) 2>/dev/null", "true")
+    source = source.replace("</dev/tty", "</dev/null").replace(">/dev/tty", ">&2")
+    script.write_text(source, encoding="utf-8")
+    env = ctl["repo"] / ".env"
+    with env.open("a") as f:
+        f.write("CONNECTOR_HOST=connect.example.net\nCONNECTOR_TUNNEL=1\n")
+    before = env.read_text()
+    done = ctl["run"]("setup")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "connector hub" not in done.stdout and env.read_text() == before
+    env.write_text(before.replace("CONNECTOR_TUNNEL=1", "CONNECTOR_TUNNEL=0"))
+    assert "The connector hub for connect.example.net" in ctl["run"]("setup").stdout

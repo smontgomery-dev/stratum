@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.14 · 2026-12-22 · `9f0f45c26b9d`
+
+### Bug fixes
+
+- After an upgrade in a terminal, setup no longer starts the direct connector hub on TCP 443 when sites connect through your own Cloudflare Tunnel.
+
 ## 2026.12.22.13 · 2026-12-22 · `c17352e8a1d4`
 
 ### Bug fixes

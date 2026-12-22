@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.14",
+    "date": "2026-12-22",
+    "id": "9f0f45c26b9d",
+    "features": [],
+    "fixes": [
+      "After an upgrade in a terminal, setup no longer starts the direct connector hub on TCP 443 when sites connect through your own Cloudflare Tunnel."
+    ]
+  },
+  {
     "version": "2026.12.22.13",
     "date": "2026-12-22",
     "id": "c17352e8a1d4",
