@@ -14,7 +14,7 @@ COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py wan.py pl
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz internet.js outages.js ./
 COPY wan_speed.py speedtests.py receiver_ports.py troubleshooting.js ./
 COPY vendor/ ./vendor/
-COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
+COPY connector_hub.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
 # What remote sites download from the hub (site_install.py).
 COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 site-firewall.sh ./

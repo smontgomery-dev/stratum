@@ -27,6 +27,10 @@ How a site pairs lives in `windows/site_pairing.py`. The setup only calls a meth
 
 On a tunnel hub the setup code starts with `https://`, for example `https://stratum.example.net CODE.FINGERPRINT`. That tells the app to pair, test and run through the tunnel (`"transport": "tunnel"` in `Site\connection.json`), where the hub proves its key inside the connection. Typing `https://` before the name on the **Hub** page does the same. Without it the app uses direct mutual TLS, as before.
 
+## Where the private key is kept
+
+After pairing, the service moves its key into the computer's TPM (Microsoft Platform Crypto Provider) at its first check-in, usually within a minute. From then on `Site\updates\identity` holds a reference to the key, not the key, and the key cannot be copied off the computer. Without a usable TPM the key goes to Windows key storage with export blocked, which is software protection. **Sites → Connectors** in Stratum shows which one each connector uses. The `key.pem` left in the `Site` folder is the pairing key: its certificate stops working an hour after the move. A key in the TPM is tied to this computer, so a replaced motherboard or a cleared TPM needs a new setup code. See [connector-security.md](connector-security.md#key-protection).
+
 ## Advanced settings with your own certificates
 
 ![Stratum Site Connector configuration window](windows-connector.png)

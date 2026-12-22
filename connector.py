@@ -639,7 +639,9 @@ async def _dial(host, address, port, context, folder):
         options.update(sock=sock, proxy=None)
     try:
         async with connect(f"wss://{host}:{port}{PATH}", **options) as ws:
-            if tunnel_mode():
+            if connector_link.channel_mode(folder):
+                # Through a tunnel, or with a key in the TPM or Windows key storage:
+                # the site signs inside the channel instead of in TLS.
                 secured, _ = await tunnel_client(ws, host, "site", folder=folder)
                 yield secured
             else:
@@ -704,6 +706,10 @@ def context_for(folder):
     if tunnel_mode():
         # The proxy's public certificate. The hub is checked inside the channel.
         return public_context()
+    if connector_link.protected(folder):
+        # The hub is checked against its CA by TLS. A protected key cannot be a
+        # TLS client certificate, so this site proves it inside the channel.
+        return connector_link.hub_context(folder)
     return tls(folder, server=False)
 
 
@@ -866,11 +872,26 @@ class Rotation:
         self.key = None
         self.request = None
         self.problem = None
+        self.best = "file"
+        self.store = None  # of the identity this link presents; read once
+
+    async def probe(self):
+        """Find the best key store once, off the event loop (a TPM takes a moment)."""
+        keys = connector_link.connector_keys
+        if self.writable and keys is not None:
+            with suppress(Exception):
+                self.best = await asyncio.to_thread(keys.best)
 
     def report(self, ident):
         if not self.writable:
             return None
         value = {"rotate": 1, "expires": connector_link.identity_expires(ident)}
+        # Where the key is now, and the best place this host could keep it. The
+        # hub moves a key in a file to a protected store at the next rotation.
+        if self.store is None:
+            self.store = connector_link.key_store(ident)
+        value["store"] = self.store
+        value["best"] = self.best
         if self.problem:
             value["problem"] = self.problem
         return value
@@ -884,10 +905,12 @@ class Rotation:
     def finish(self, granted):
         """Store the hub's certificate for the waiting key. True when stored."""
         key, self.key, self.request = self.key, None, None
-        if key is None or not isinstance(granted, dict):
+        if key is None:
             return False
-        if granted.get("error"):
-            self.problem = str(granted["error"])[:120]
+        if not isinstance(granted, dict) or granted.get("error"):
+            if isinstance(granted, dict):
+                self.problem = str(granted["error"])[:120]
+            self.discard(key)
             return False
         try:
             connector_link.store_identity(
@@ -895,9 +918,18 @@ class Rotation:
             )
         except (TunnelRefused, ValueError, OSError, TypeError):
             self.problem = "The rotated certificate could not be stored."
+            self.discard(key)
             return False
         self.problem = None
         return True
+
+    def discard(self, key=None):
+        """A key that never got its certificate must not stay in the TPM or Windows store."""
+        if key is None:
+            key, self.key, self.request = self.key, None, None
+        if key is not None and hasattr(key, "destroy"):
+            with suppress(Exception):
+                key.destroy()
 
 
 async def channel(
@@ -913,8 +945,43 @@ async def channel(
     ident=None,
     agents=None,
 ):
-    ident = Path(ident or folder)
     rotation = Rotation(folder, runtime)
+    try:
+        await _channel(
+            host,
+            port,
+            context,
+            folder,
+            pending,
+            connected,
+            notify,
+            runtime,
+            intake,
+            ident,
+            agents,
+            rotation,
+        )
+    finally:
+        # A key made for a rotation the link did not live to finish.
+        rotation.discard()
+
+
+async def _channel(
+    host,
+    port,
+    context,
+    folder,
+    pending,
+    connected,
+    notify,
+    runtime,
+    intake,
+    ident,
+    agents,
+    rotation,
+):
+    ident = Path(ident or folder)
+    await rotation.probe()
     async with outbound(host, port, context, ident) as ws:
         path = Path(folder) / "pairing-code"
         code = path.read_text(encoding="ascii").strip() if path.is_file() else ""
@@ -930,7 +997,12 @@ async def channel(
             "connector.connected",
             "Connected to the Stratum hub.",
             level=logging.INFO,
-            transport="tunnel" if tunnel_mode() else "mutual TLS",
+            transport="tunnel"
+            if tunnel_mode()
+            else "signed channel"
+            if connector_link.protected(ident)
+            else "mutual TLS",
+            storage=connector_link.key_store(ident),
         )
         connected.set()
         notify("connected")
@@ -1271,7 +1343,14 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
         while True:
             connected = asyncio.Event()
             quick = False
-            # The certificate to present: a rotated one when there is one.
+            # The certificate to present: a rotated one when there is one. A new
+            # one whose TPM or key storage does not sign is dropped before use.
+            with suppress(OSError):
+                if await asyncio.to_thread(connector_link.drop_unusable, state):
+                    note(
+                        "connector.certificate.reverted",
+                        "The new key could not be used. Using the previous one.",
+                    )
             ident = connector_link.active_identity(folder, state)
             try:
                 context = context_for(ident)

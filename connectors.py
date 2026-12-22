@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 import connector_pki
 import db
+import events
 import tenancy
 from db import now, run
 
@@ -105,7 +106,7 @@ def status(user, site):
             last_result,results,code_version,code_mode,runtime_kind,runtime_api,can_update,
             update_problem,rejected,offered,offered_at,update_requested,certificate_expires,
             uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
-            can_rotate,rotation_problem FROM site_connectors
+            can_rotate,rotation_problem,key_store,key_best,retired_used FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -149,6 +150,7 @@ def status(user, site):
                     else None,
                     **versions(item, release, found.updates or "auto", t, named),
                     "rotation": rotation_state(item, t),
+                    "key": key_state(item, t),
                     "address": item.lan_address,
                     "uninstall": uninstall_state(item, state, t),
                 }
@@ -250,6 +252,30 @@ def rotation_state(item, t):
         "next": (issued + every) if issued and state != "manual" else None,
         "every_days": connector_pki.rotate_days(),
         "problem": item.rotation_problem,
+    }
+
+
+# Where a connector keeps its private key, as it reports it (connector_keys.py).
+KEY_STORES = ("tpm", "cng-tpm", "cng", "file")
+KEY_PROTECTED = ("tpm", "cng-tpm", "cng")
+# A retired certificate that was presented is shown in the console this long.
+RETIRED_SHOWN = 7 * 86400
+
+
+def key_state(item, t):
+    """Key protection for the console: the store in use, whether the key can be
+    copied from the host, and when an old certificate was last presented."""
+    if not item.certificate:
+        return None
+    store = item.key_store if item.key_store in KEY_STORES else None
+    used = item.retired_used
+    return {
+        "store": store,
+        "hardware": store in ("tpm", "cng-tpm"),
+        "protected": store in KEY_PROTECTED,
+        # A better store exists on that host: the next rotation moves the key.
+        "moving": bool(store == "file" and item.key_best in KEY_PROTECTED),
+        "retired_used": used if used and t - used < RETIRED_SHOWN else None,
     }
 
 
@@ -444,10 +470,16 @@ def authenticate(certificate, code, expires=None):
     """Bind a session to a client certificate. expires is its notAfter in epoch seconds."""
     session = secrets.token_hex(24)
     with db.engine.begin() as c:
+        # A session on the certificate from before the last rotation (the overlap
+        # window) is asked to rotate at once: it lost the key it rotated to.
         row = run(
             c,
             """UPDATE site_connectors SET guard_targets=NULL,last_seen=:t,session_id=:k,connected_at=:t,
-            certificate_expires=:x WHERE certificate=:cert AND revoked IS NULL RETURNING id""",
+            certificate_expires=CASE WHEN certificate=:cert THEN :x ELSE certificate_expires END,
+            rotate_requested=CASE WHEN certificate=:cert THEN rotate_requested ELSE :t END,
+            next_issued=CASE WHEN certificate=:cert THEN next_issued ELSE NULL END
+            WHERE (certificate=:cert OR (previous_certificate=:cert AND previous_until>:t))
+            AND revoked IS NULL RETURNING id""",
             t=now(),
             k=session,
             cert=certificate,
@@ -470,9 +502,44 @@ def authenticate(certificate, code, expires=None):
                 tenancy.log(
                     c, "connector", "pair connector", row.name, row.tenant, row.site
                 )
+        if row:
+            return {"uid": row.id, "session": session}
+    retired_presented(certificate)
+    raise PermissionError()
+
+
+def retired_presented(certificate):
+    """Record that a certificate this connector rotated away from was presented.
+
+    That is refused. It happens when a host is restored from an old backup, and
+    it is also what a copy of an old key looks like, so the console says so."""
+    t = now()
+    with db.engine.begin() as c:
+        row = run(
+            c,
+            """SELECT s.id,s.name,s.tenant,s.site FROM site_connectors s WHERE s.revoked IS NULL
+            AND (s.previous_certificate=:f OR s.id IN (SELECT k.connector FROM
+            connector_certificates k WHERE k.fingerprint=:f AND k.retired IS NOT NULL))""",
+            f=certificate,
+        ).first()
         if not row:
-            raise PermissionError()
-        return {"uid": row.id, "session": session}
+            return False
+        run(
+            c,
+            "UPDATE site_connectors SET retired_used=:t WHERE id=:i",
+            t=t,
+            i=row.id,
+        )
+        tenancy.log(
+            c,
+            "connector",
+            "refuse retired connector certificate",
+            row.name,
+            row.tenant,
+            row.site,
+        )
+    events.emit("connector.certificate.retired_used", connector=row.id)
+    return True
 
 
 def waiting(code):
@@ -502,8 +569,8 @@ def known(certificate):
         return bool(
             run(
                 c,
-                """SELECT 1 FROM site_connectors WHERE (certificate=:f OR next_certificate=:f)
-                AND revoked IS NULL UNION ALL
+                """SELECT 1 FROM site_connectors WHERE (certificate=:f OR next_certificate=:f
+                OR previous_certificate=:f) AND revoked IS NULL UNION ALL
                 SELECT 1 FROM connector_certificates k JOIN site_connectors s ON s.id=k.connector
                 WHERE k.fingerprint=:f AND k.expires>:t AND s.revoked IS NULL""",
                 f=certificate,
@@ -518,10 +585,17 @@ def known(certificate):
 #   1. renew(): the hub signs a request for a key the site just made and keeps
 #      the new fingerprint as next_certificate. The old certificate still works.
 #   2. promote(): the first connection that presents the new certificate makes
-#      it the only one. The old fingerprint is retired, and its sessions end.
+#      it the current one and ends the old sessions. The old certificate still
+#      opens a session for connector_pki.overlap_seconds() (24 hours), so a host
+#      that lost its new key comes back and rotates again; after that it is
+#      refused and its use is recorded (retired_presented).
+# A key kept in a file rotates as soon as the host reports a TPM or Windows key
+# storage it could use, so existing sites move without pairing again.
 # Only hubs with the built-in CA rotate (tunnel mode always has it).
 
 ROTATE_AGAIN = 600  # a renewal the site did not use is offered again after this
+KEY_MOVE_AGAIN = 86400  # a move out of a file that did not happen is tried again
+FILE_OVERLAP = 3600  # overlap for a file key that was just replaced by a protected one
 
 
 def rotation_due(remote, t):
@@ -529,6 +603,12 @@ def rotation_due(remote, t):
         return True
     if remote.get("next_issued") and t - remote["next_issued"] < ROTATE_AGAIN:
         return False
+    if remote.get("key_store") == "file" and remote.get("key_best") in KEY_PROTECTED:
+        # Move the key out of the file now, not in a week. Once a day at most: a
+        # host whose TPM answers the test but then fails must not rotate forever.
+        asked = remote.get("key_move_asked")
+        if not asked or t - asked >= KEY_MOVE_AGAIN:
+            return True
     issued = remote.get("certificate_issued")
     if not issued:
         return True  # paired before rotation existed
@@ -542,14 +622,28 @@ def report_rotation(c, remote, info):
     """Store whether the site can rotate, and its last problem, when it changes."""
     problem = info.get("problem") if isinstance(info, dict) else None
     problem = str(problem)[:120] if problem else None
-    if (remote.get("can_rotate"), remote.get("rotation_problem")) == (1, problem):
+    # Connectors from before key protection report no store: their key is a file.
+    store = info.get("store") if info.get("store") in KEY_STORES else "file"
+    best = info.get("best") if info.get("best") in KEY_STORES else "file"
+    if (
+        remote.get("can_rotate"),
+        remote.get("rotation_problem"),
+        remote.get("key_store"),
+        remote.get("key_best"),
+    ) == (1, problem, store, best):
         return
     run(
         c,
-        "UPDATE site_connectors SET can_rotate=1,rotation_problem=:p WHERE id=:i",
+        """UPDATE site_connectors SET can_rotate=1,rotation_problem=:p,key_store=:s,key_best=:b
+        WHERE id=:i""",
         p=problem,
+        s=store,
+        b=best,
         i=remote["id"],
     )
+    if store in KEY_PROTECTED and remote.get("key_store") == "file":
+        events.emit("connector.key.protected", connector=remote["id"], store=store)
+    remote.update(key_store=store, key_best=best)
 
 
 def renew(c, remote, csr):
@@ -575,11 +669,16 @@ def renew(c, remote, csr):
     run(
         c,
         """UPDATE site_connectors SET next_certificate=:f,next_expires=:x,next_issued=:t,
-        rotation_problem=NULL WHERE id=:i""",
+        rotation_problem=NULL,key_move_asked=CASE WHEN :move=1 THEN :t ELSE key_move_asked END
+        WHERE id=:i""",
         f=fingerprint,
         x=expires,
         t=t,
         i=remote["id"],
+        move=int(
+            remote.get("key_store") == "file"
+            and remote.get("key_best") in KEY_PROTECTED
+        ),
     )
     run(
         c,
@@ -599,23 +698,31 @@ def promote(certificate):
         row = run(
             c,
             """SELECT id,name,tenant,site,certificate,certificate_expires,certificate_issued,
-            next_expires,next_issued FROM site_connectors
+            next_expires,next_issued,key_store,key_best FROM site_connectors
             WHERE next_certificate=:f AND revoked IS NULL""",
             f=certificate,
         ).first()
         if not row:
             return False
         t = now()
+        overlap = connector_pki.overlap_seconds()
+        if row.key_store == "file" and row.key_best in KEY_PROTECTED:
+            # This rotation moves the key out of a file. The file's key is the
+            # one that can be copied, so it gets an hour, not a day.
+            overlap = min(overlap, FILE_OVERLAP)
         if not run(
             c,
             """UPDATE site_connectors SET certificate=:f,certificate_expires=:x,
             certificate_issued=:i,next_certificate=NULL,next_expires=NULL,next_issued=NULL,
-            rotate_requested=NULL,rotation_problem=NULL,session_id=NULL
+            rotate_requested=NULL,rotation_problem=NULL,session_id=NULL,
+            previous_certificate=:old,previous_until=:until
             WHERE id=:id AND next_certificate=:f""",
             f=certificate,
             x=row.next_expires,
             i=row.next_issued or t,
             id=row.id,
+            old=row.certificate,
+            until=min(t + overlap, row.certificate_expires or t),
         ).rowcount:
             return False
         # A retired certificate may still fetch install files for a while (known()),
@@ -729,7 +836,7 @@ def heartbeat(c, identity):
         RETURNING id,name,tenant,site,uninstall_requested,lan_address,guard_targets,
         code_version,code_mode,runtime_kind,runtime_api,can_update,update_problem,rejected,
         certificate_expires,certificate_issued,next_issued,rotate_requested,can_rotate,
-        rotation_problem,syslog_port,trap_port""",
+        rotation_problem,syslog_port,trap_port,key_store,key_best,key_move_asked""",
         now=now(),
         **identity,
     ).first()

@@ -21,6 +21,20 @@ if (
     NET_SNMP_TRAP = None
 
 
+@pytest.fixture(autouse=True)
+def file_keys(monkeypatch):
+    """Connector keys stay in files unless a test chooses a store: a test run
+    must never put keys in the TPM or Windows key storage of the host it runs on."""
+    import connector_keys
+
+    monkeypatch.setenv("CONNECTOR_KEY_STORE", "file")
+    connector_keys._best.clear()
+    connector_keys._failed.clear()
+    yield
+    connector_keys._best.clear()
+    connector_keys._failed.clear()
+
+
 @pytest.fixture
 def client(monkeypatch, request):
     with tempfile.TemporaryDirectory() as folder:

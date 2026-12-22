@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.39 · 2026-12-22 · `9aadc2650885`
+
+### Features and improvements
+
+- Site connectors keep their private key where it cannot be copied: in the computer's TPM on Windows, Linux and Docker, or in Windows key storage with export blocked when there is no TPM. Sites → Connectors shows where each connector keeps its key.
+- Connectors you already paired move their key into protected storage by themselves within minutes of updating. Nobody has to pair a site again.
+- After the weekly certificate rotation, the previous certificate keeps working for 24 hours, so a connector restored from a snapshot reconnects and rotates again. After that it is refused, and Stratum warns on the connector and on Health if anyone presents an old certificate.
+
+### Bug fixes
+
+- A connector that loses power right after rotating its certificate no longer risks losing the new key: it is written to disk before it is used.
+
 ## 2026.12.22.38 · 2026-12-22 · `3d7f83c485fd`
 
 ### Features and improvements

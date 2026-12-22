@@ -42,6 +42,17 @@ services:
       - "${INTAKE_SNMP_PUBLISH:-127.0.0.1:}:5162/udp"
       # DHCP/DNS agents on this site's Windows servers push here (dhcp_role.py).
       - "${AGENT_PUBLISH:-127.0.0.1:}:6516/tcp"
+    # A TPM 2.0 on the host: the connector keeps its private key inside it, where
+    # it cannot be copied (connector_keys.py). install.sh sets TPM_DEVICE, TPM_TARGET
+    # and TPM_GID (the group that owns the device) in .env when /dev/tpmrm0 exists.
+    # Without them this maps nothing useful and the key stays in the state volume.
+    devices:
+      - "${TPM_DEVICE:-/dev/null}:${TPM_TARGET:-/dev/stratum-no-tpm}"
+    group_add:
+      - "${TPM_GID:-10001}"
+    # Scratch space for the TPM tools. Nothing secret is written there.
+    tmpfs:
+      - /tmp:size=8m,mode=1777
     volumes:
       - ./connector-secrets/site:/site-tls:ro
       - ./trust:/trust:ro

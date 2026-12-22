@@ -99,6 +99,15 @@ if ! docker compose version >/dev/null 2>&1 && ! have docker-compose && have apt
     apt_compose || true
 fi
 have systemctl && systemctl enable --now docker >/dev/null 2>&1 || true
+# A TPM 2.0 on this host: the connector keeps its private key inside it, where
+# it cannot be copied. STRATUM_SITE_TPM=0 leaves the key in a file.
+# The choice is kept in .env below, so a later "docker compose up" keeps the TPM.
+TPM_GROUP= TPM_RUN=
+if [ -c /dev/tpmrm0 ] && [ "${STRATUM_SITE_TPM:-1}" != 0 ]; then
+    TPM_GROUP=$(stat -c %g /dev/tpmrm0 2>/dev/null || echo "")
+    case $TPM_GROUP in ''|*[!0-9]*) TPM_GROUP= ;; esac
+    [ -z "$TPM_GROUP" ] || TPM_RUN="--device /dev/tpmrm0 --group-add $TPM_GROUP"
+fi
 if docker compose version >/dev/null 2>&1; then
     compose() { docker compose -f compose.connector.yaml "$@"; }
 elif command -v docker-compose >/dev/null 2>&1; then
@@ -123,7 +132,8 @@ if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     step "Getting the current version from $HUB"
     docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "The connector image is missing. Create a new command in Sites > Connectors"
     chown 10001 "$scratch"
-    docker run --rm -e CONNECTOR_HOST="$HUB" -e CONNECTOR_TLS=/site-tls \
+    # The rotated key may be in the TPM: the request is then signed there.
+    docker run --rm --tmpfs /tmp $TPM_RUN -e CONNECTOR_HOST="$HUB" -e CONNECTOR_TLS=/site-tls \
         -e CONNECTOR_TRANSPORT="$TRANSPORT" -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
         -v "$DIR/$SECRETS:/site-tls:ro" -v stratum-site_updates:/state:ro -v "$scratch:/out" "$IMAGE" \
         python connector_enroll.py fetch /out install.sh bundle.tar.gz
@@ -278,6 +288,21 @@ if ! grep -q '^AGENT_PUBLISH=' .env; then
         say "AGENT_PUBLISH=0.0.0.0:6516" >> .env
     fi
     umask "$old"
+fi
+
+# The TPM, when this host has one (see the top of this script).
+if [ -n "$TPM_GROUP" ]; then
+    if [ "$(setting TPM_DEVICE)" != /dev/tpmrm0 ] || [ "$(setting TPM_GID)" != "$TPM_GROUP" ]; then
+        store TPM_DEVICE /dev/tpmrm0
+        store TPM_TARGET /dev/tpmrm0
+        store TPM_GID "$TPM_GROUP"
+    fi
+    say "This host has a TPM 2.0: the connector keeps its private key inside it."
+elif [ -n "$(setting TPM_DEVICE)" ]; then
+    # Switched off, or the device is gone. A key already in the TPM cannot be
+    # used without it: the site then needs a new setup code.
+    grep -v '^TPM_' .env > .env.next || true
+    mv .env.next .env
 fi
 
 # Syslog senders other than the site's management networks, kept for later runs.

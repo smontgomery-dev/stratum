@@ -34,9 +34,11 @@ from connector_link import (
     TunnelRefused,
     access_headers,
     active_identity,
+    channel_mode,
     check_file,
     fetch_headers,
     harden,
+    hub_context,
     is_hub,
     public_context,
     tls,
@@ -275,7 +277,15 @@ def fetch(host, folder, out, names, port=PORT):
     folder, the key the connector rotated to is used; otherwise the pairing one."""
     state = os.getenv("CONNECTOR_STATE")
     folder = active_identity(folder, Path(state) if state else None)
-    context = public_context() if tunnel_mode() else tls(folder, server=False)
+    # A key in a TPM or Windows key storage signs each request, as in tunnel mode.
+    signing = channel_mode(folder)
+    context = (
+        public_context()
+        if tunnel_mode()
+        else hub_context(folder)
+        if signing
+        else tls(folder, server=False)
+    )
     opener = urllib.request.build_opener(
         urllib.request.HTTPSHandler(context=context),
         urllib.request.ProxyHandler({}),
@@ -285,8 +295,9 @@ def fetch(host, folder, out, names, port=PORT):
             raise Failed(f"Unknown file {name}")
         path = f"/stratum/site/{name}"
         request = urllib.request.Request(f"https://{host}:{port}{path}")
-        signed = fetch_headers(folder, path) if tunnel_mode() else {}
-        for key, value in {**signed, **(access_headers() if signed else {})}.items():
+        signed = fetch_headers(folder, path) if signing else {}
+        access = access_headers() if tunnel_mode() else {}
+        for key, value in {**signed, **access}.items():
             request.add_header(key, value)
         try:
             with opener.open(request, timeout=60) as response:

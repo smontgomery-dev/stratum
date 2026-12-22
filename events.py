@@ -164,6 +164,12 @@ CATALOG: dict[str, Event] = {
     "connector.certificate.reverted": Event(
         1614, "security", W, "Rotated connector certificate refused"
     ),
+    "connector.certificate.retired_used": Event(
+        1622, "security", W, "Retired connector certificate presented and refused"
+    ),
+    "connector.key.protected": Event(
+        1623, "security", I, "Connector key moved to protected storage"
+    ),
     "connector.link.blocked": Event(
         1615, "connector", E, "Proxy in front of the hub blocked the connector"
     ),

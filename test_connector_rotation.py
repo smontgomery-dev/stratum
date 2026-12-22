@@ -96,7 +96,9 @@ def test_hub_rotates_in_two_steps(client, monkeypatch, tmp_path):
     assert connectors.known(first) and connectors.known(new)
     assert hub.exchange(session, EMPTY) is not None
 
-    # Step 2: the first use of the new certificate makes it the only one.
+    # Step 2: the first use of the new certificate makes it the only one
+    # (the overlap window is off here; test_connector_keys.py covers it).
+    monkeypatch.setenv("CONNECTOR_OVERLAP_HOURS", "0")
     assert connectors.promote(new)
     assert not connectors.promote(new)
     with pytest.raises(PermissionError):
@@ -357,6 +359,8 @@ def test_connector_rotates_through_tunnel(
     monkeypatch.setenv("CONNECTOR_TRANSPORT", "tunnel")
     monkeypatch.setenv("CONNECTOR_PUBLIC_CA", str(edge_ca))
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    monkeypatch.setenv("CONNECTOR_OVERLAP_HOURS", "0")
+    monkeypatch.setenv("CONNECTOR_KEY_STORE", "file")
     api.prepare_tunnel()
     pairing = prepare(client)
     pin = connector_pki.pin()

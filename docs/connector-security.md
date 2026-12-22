@@ -1,6 +1,6 @@
 # Site connector: protocols, dependencies and security review
 
-What the site connector (Windows app and Docker) talks to, with what, and what was checked. Reviewed 2026-12-19 against Windows connector 0.6.1.
+What the site connector (Windows app and Docker) talks to, with what, and what was checked. Reviewed 2026-12-19 against Windows connector 0.6.1; key protection added 2026-12-22.
 
 ## How a connector proves itself to the server
 
@@ -8,12 +8,34 @@ What the site connector (Windows app and Docker) talks to, with what, and what w
 |---|---|
 | First pairing | A one-time setup code (256 random bits, valid one hour, stored on the server only as a SHA-256 hash) plus the SHA-256 fingerprint of the server's certificate authority. The connector checks the authority before it sends the code. |
 | Identity | An ECDSA P-256 key generated on the connector. The private key never leaves the computer. The server signs a certificate for it, valid 45 days. |
-| Every connection, direct | Mutual TLS on TCP 443: TLS 1.2 or 1.3, forward-secret AEAD suites only (`ECDHE+AESGCM`, `ECDHE+CHACHA20`), no compression or renegotiation. The server looks the certificate up by fingerprint; a removed connector is refused. |
+| Where the key is kept | In the computer's TPM 2.0 when it has one (Windows: Microsoft Platform Crypto Provider; Linux and Docker: `/dev/tpmrm0`). The key is created inside the TPM and no command exports it. Without a TPM: Windows key storage with export blocked, or on Linux a file only the connector can read. See [Key protection](#key-protection). |
+| Every connection, direct, key in a file | Mutual TLS on TCP 443: TLS 1.2 or 1.3, forward-secret AEAD suites only (`ECDHE+AESGCM`, `ECDHE+CHACHA20`), no compression or renegotiation. The server looks the certificate up by fingerprint; a removed connector is refused. |
+| Every connection, direct, protected key | TLS on TCP 443 that checks the server against the authority pinned at pairing, then the same signed channel as through Cloudflare: the connector's key signs the handshake inside it. A key in a TPM cannot be handed to the TLS library as a client certificate, so the proof moves inside the channel. The certificate, the fingerprint lookup and revocation are the same. |
 | Every connection, through Cloudflare Tunnel | Public TLS to Cloudflare, then an inner channel that Cloudflare only relays: X25519 key agreement, both sides sign the handshake with their certificate keys, HKDF-SHA-256, AES-256-GCM with per-direction counters. The server is checked against the authority pinned at pairing. |
-| Rotation | A new key and certificate every 7 days over the authenticated link, or on request (**Sites → Connectors → Rotate**). The first use of the new certificate makes the old one invalid. Sessions are re-keyed every 12 hours. |
+| Rotation | A new key and certificate every 7 days over the authenticated link, or on request (**Sites → Connectors → Rotate**). The first use of the new certificate ends the old sessions; the old certificate still opens a session for 24 hours (1 hour when the old key was a file and the new one is protected), then never again. Sessions are re-keyed every 12 hours. |
+| Revocation | **Forget**, **Uninstall** or revoke in the console: the running session ends at its next exchange (within 2 seconds), and the current certificate, the one in its overlap window, a pending renewal and install-file downloads are all refused from then on. The check is a database lookup on every connection, so there is no revocation list to distribute or to go stale. |
 | Updates | Connector code updates are signed by the server's release key (pinned in `release.pub`) and checked before they run; a failed update rolls back. |
 
 There are no shared passwords or long-lived API tokens between a connector and the server.
+
+## Key protection
+
+Reviewed 2026-12-22. **Sites → Connectors** shows where each connector keeps its key.
+
+| Host | Store | Can the key be copied? |
+|---|---|---|
+| Windows with a TPM 2.0 | TPM (Microsoft Platform Crypto Provider) | No. Checked on Windows 11 with a real TPM: the key signs, and Windows refuses every private export. |
+| Windows without a usable TPM | Windows key storage (Microsoft Software Key Storage Provider), export policy 0, encrypted with DPAPI for the service account | Not through Windows' normal export. It is still software: an administrator of that computer with special tools can extract it. |
+| Linux or Docker with a TPM 2.0 | TPM, through `tpm2-tools`. The key is created with `fixedtpm`, `fixedparent` and `sensitivedataorigin`; the connector keeps only a blob that this TPM alone can load. | No. A copy of the blob is useless on any other computer (tested with two software TPMs). |
+| Linux or Docker without a TPM | A file in the connector's state folder, mode 600 | Yes, by anyone who can read that folder as root. Linux has no software store that stops root, so Stratum does not pretend otherwise. Rotation, the overlap limit and the retired-certificate warning below are what limit a copy. |
+
+- **Existing connectors move by themselves.** A paired connector reports the store it uses and the best one its host offers. When the key is in a file and a better store works, the server asks for a rotation at the next check-in and the new key is created in that store. Nobody pairs again.
+- **Pairing still starts with a file key.** The installer's key exists for about a minute, is replaced by the first rotation, and its certificate stops opening sessions an hour later. This keeps one path for new and existing sites, and a host whose TPM does not work stays connected instead of failing to pair.
+- **Docker:** `install.sh` passes `/dev/tpmrm0` into the container when the host has it (`TPM_DEVICE`, `TPM_TARGET`, `TPM_GID` in `.env`). A connector installed before this needs `sudo sh /opt/stratum-site/install.sh` once to get the device and `tpm2-tools`; until then its key stays in a file and the console says so. `STRATUM_SITE_TPM=0` keeps the key in a file.
+- **Windows:** connectors that update their code from the server (0.6.0 and later) move to the TPM without a new installer. The key belongs to the service account (`LocalService`).
+- **A key in a TPM is tied to that computer.** Replace the motherboard, clear the TPM or move the disk to another machine and the connector needs a new setup code. `CONNECTOR_KEY_STORE=file` on the connector keeps keys in files where that matters more.
+- **A copy of an old key shows up.** When a certificate the connector already replaced is presented after its overlap window, the server refuses it, records it (event 1622) and shows **Old certificate used** on the connector and on Health. A host restored from an old backup looks the same, which is why it is a warning and not an automatic revocation.
+- **What the server cannot check.** The store is what the connector reports. There is no TPM attestation, so a connector that was already taken over could claim a TPM it does not use.
 
 ## Protocols in use
 

@@ -65,6 +65,7 @@ EXTRA = (
     "dhcp_role",
     "site_probe",
     "wan_speed",
+    "connector_keys",
 )
 # Never served from a release: the launcher itself and the pinned packages.
 RESERVED = frozenset(

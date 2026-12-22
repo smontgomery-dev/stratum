@@ -129,6 +129,8 @@ Stratum keeps the same certificates and keys and moves the proof inside the WebS
 4. Both derive AES-256-GCM keys from the X25519 secret (HKDF over the transcript). Every later frame is encrypted with a per-direction counter, so a relay cannot read, change, replay or reorder frames.
 5. Inside the channel, the site sends its certificate and a signature by its key over the transcript. The hub checks the certificate against its CA and looks up its fingerprint exactly as it does for mutual TLS (paired, not revoked, one site).
 
+The site's signature in step 5 is made wherever its key lives. With a TPM (Windows or Linux) the key never leaves the chip: the connector asks the TPM to sign the transcript, so nothing that could be copied from the site's disk can open this channel from another computer. See [connector-security.md](connector-security.md#key-protection). Since 2026-12-22 a connector with a protected key uses this same channel on a direct hub too, after ordinary TLS has checked the hub's certificate.
+
 Pairing works the same way: the hub proves its key before the site sends the one-time code and its certificate request, and the code travels encrypted. Paired sites fetch updated install files with a request signed by their key (valid five minutes) instead of a client certificate.
 
 ### Keeping the link healthy through Cloudflare

@@ -449,16 +449,40 @@ def intake_allowed(remote, address):
         return False
 
 
-async def enroll(ws):
-    """One pairing code for one certificate. The site has no certificate yet.
+class Replay:
+    """A link whose first message was already read."""
 
-    The site first asks for the CA, checks it against the fingerprint in its
-    install token, then sends the code and a request for its own key.
-    """
-    if await asyncio.wait_for(ws.recv(), 5) != "ca":
+    def __init__(self, ws, first):
+        self.ws, self.first = ws, first
+
+    async def recv(self):
+        if self.first is not None:
+            first, self.first = self.first, None
+            return first
+        return await self.ws.recv()
+
+    async def send(self, data):
+        await self.ws.send(data)
+
+    async def close(self, code=1000, reason=""):
+        await self.ws.close(code, reason)
+
+
+async def unproven(ws):
+    """A direct connection without a TLS client certificate.
+
+    Either a site that is pairing ("ca"), or a paired site whose key is in a TPM
+    or Windows key storage. Such a key cannot be a TLS client certificate, so
+    the site proves it inside the same signed channel the tunnel uses; TLS has
+    already shown it this hub's certificate."""
+    first = await asyncio.wait_for(ws.recv(), 5)
+    if first == "ca":
+        await ws.send(connector_pki.ca_pem())
+        await grant(ws)
+        return
+    if not isinstance(first, str) or not first.startswith("{"):
         raise PermissionError()
-    await ws.send(connector_pki.ca_pem())
-    await grant(ws)
+    await channel_session(Replay(ws, first), enrollment=False)
 
 
 async def grant(ws):
@@ -481,13 +505,14 @@ async def grant(ws):
     await ws.send(json.dumps(granted))
 
 
-def respond(status, body, kind="text/plain; charset=utf-8"):
+def respond(status, body, kind="text/plain; charset=utf-8", extra=None):
     headers = Headers(
         [
             ("Content-Type", kind),
             ("Content-Length", str(len(body))),
             ("Cache-Control", "no-store"),
             ("Connection", "close"),
+            *(extra or {}).items(),
         ]
     )
     return Response(status, "OK" if status == 200 else "Refused", headers, body)
@@ -506,6 +531,19 @@ async def downloads(connection, request):
         return respond(404, b"Not found\n")
     peer = connection.transport.get_extra_info("ssl_object")
     certificate = peer.getpeercert(binary_form=True) if peer else None
+    if not certificate and request.headers.get("X-Stratum-Cert"):
+        # A site whose key is in a TPM or Windows key storage signs the request
+        # instead of presenting a TLS client certificate, and gets a signed file.
+        lowered = {k.lower(): v for k, v in request.headers.raw_items()}
+        status, body, kind = await asyncio.to_thread(
+            tunnel_download, request.path, lowered
+        )
+        proof = (
+            await asyncio.to_thread(tunnel_proof, request.path, lowered, body)
+            if status == 200
+            else None
+        )
+        return respond(status, body, kind, proof)
     code = request.headers.get("X-Stratum-Pair", "")
     allowed = await asyncio.to_thread(
         connectors.known if certificate else connectors.waiting,
@@ -672,7 +710,7 @@ async def handle(ws):
         certificate = peer.getpeercert(binary_form=True)
         if not certificate:
             # Only a hub with its own CA accepts connections without a certificate.
-            await enroll(ws)
+            await unproven(ws)
             return
         expires = ssl.cert_time_to_seconds(peer.getpeercert()["notAfter"])
         await converse(ws, certificate, int(expires), BUILT_IN["ca"])
@@ -715,27 +753,29 @@ def tunnel_identity():
 async def tunnel(ws):
     """Serve one site over the tunnel transport. ws has send, recv and close."""
 
-    async def work():
-        if HANDSHAKES.locked():
-            # Too many unauthenticated handshakes at once: refuse before signing.
-            await ws.close(1013, "Try again later")
-            return
-        async with HANDSHAKES:
-            identity = await asyncio.to_thread(tunnel_identity)
-            channel, mode, cert = await tunnel_server(ws, identity)
-        if mode == "enroll":
-            await grant(channel)
-            return
-        from cryptography.hazmat.primitives import serialization
+    await guarded(ws, channel_session(ws))
 
-        await converse(
-            channel,
-            cert.public_bytes(serialization.Encoding.DER),
-            int(cert.not_valid_after_utc.timestamp()),
-            True,
-        )
 
-    await guarded(ws, work())
+async def channel_session(ws, enrollment=True):
+    """One site that proves its key inside the signed channel (connector_link)."""
+    if HANDSHAKES.locked():
+        # Too many unauthenticated handshakes at once: refuse before signing.
+        await ws.close(1013, "Try again later")
+        return
+    async with HANDSHAKES:
+        identity = await asyncio.to_thread(tunnel_identity)
+        channel, mode, cert = await tunnel_server(ws, identity, enrollment=enrollment)
+    if mode == "enroll":
+        await grant(channel)
+        return
+    from cryptography.hazmat.primitives import serialization
+
+    await converse(
+        channel,
+        cert.public_bytes(serialization.Encoding.DER),
+        int(cert.not_valid_after_utc.timestamp()),
+        True,
+    )
 
 
 def tunnel_download(path: str, headers):

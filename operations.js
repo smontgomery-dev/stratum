@@ -75,6 +75,8 @@ function siteHealth(site) {
         ? `Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). It renews itself once it connects; check that the connector host is running.`
         : `Connector ${c.name}’s client certificate expires in ${days} day${days===1?'':'s'} (${day(c.certificate_expires)}). Update or reinstall it so it rotates its certificate on its own.`});
     }
+    if (c.key?.retired_used)
+      issues.push({tone:'error',site,text:`A certificate connector ${c.name} had already replaced was presented on ${day(c.key.retired_used)} and refused. If its host was not restored from a backup, forget the connector and pair it again.`});
     if (c.rotation?.state === 'problem')
       issues.push({tone:'stale',site,text:`Connector ${c.name} could not rotate its certificate: ${c.rotation.problem || 'unknown problem'}. It keeps working with its current certificate.`});
     if (c.state === 'offline' && site.connected)

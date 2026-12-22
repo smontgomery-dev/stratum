@@ -13,6 +13,7 @@ FILES = (
     "wizard_commands.py",
     "connector_runtime.py",
     "connector_link.py",
+    "connector_keys.py",
     "events.py",
     "site_receiver.py",
     "snmp_trap.py",

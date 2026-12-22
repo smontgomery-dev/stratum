@@ -2307,6 +2307,17 @@ function manageConnectors(site) {
           rotating:'Certificate rotation in progress',
           problem:'Certificate rotation failed: '+(rot.problem || 'unknown problem')+'. It keeps its current certificate and tries again.',
           manual:'Certificate does not rotate: update or reinstall this connector to turn rotation on.'}[rot.state])}</span>` : '';
+      // Where the connector keeps its private key (connector_keys.py). Unknown until it reports.
+      const key = c.key || {};
+      const keyText = {
+        tpm:'Private key in the TPM of its host: it cannot be copied',
+        'cng-tpm':'Private key in the TPM of its Windows host: it cannot be copied',
+        cng:'Private key in Windows key storage with export blocked (no TPM on that host)',
+        file:key.moving ? 'Private key is moving into protected storage'
+          : 'Private key in a file on its host (no TPM available to the connector)'}[key.store];
+      const keyLine = keyText ? `<span class="version">${escapeText(keyText)}</span>` : '';
+      const retired = key.retired_used ? `<p class="uninstall-note"><span class="badge error">Old certificate used</span> ${escapeText(
+        'A certificate this connector had already replaced was presented on '+date(key.retired_used)+' and refused. That happens after its host is restored from an old backup. If that is not what happened, a copy of an old key may exist: choose Forget and pair the connector again.')}</p>` : '';
       const rotate = rot && c.state==='connected' && ['automatic','problem'].includes(rot.state)
         ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this connector's key and certificate now">Rotate certificate</button>` : '';
       const ports = c.fingerprint && !c.uninstall
@@ -2325,7 +2336,7 @@ function manageConnectors(site) {
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${rotation}${cert}${leaving}</div>
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${rotation}${keyLine}${cert}${retired}${leaving}</div>
         <div class="actions-row">${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');

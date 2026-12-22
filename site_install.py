@@ -24,6 +24,7 @@ PREFIX = "/stratum/site/"
 BUNDLE = (
     "connector.py",
     "connector_link.py",
+    "connector_keys.py",
     "connector_runtime.py",
     "connector_enroll.py",
     "drivers.py",

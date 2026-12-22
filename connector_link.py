@@ -14,6 +14,11 @@ import ssl
 import struct
 from pathlib import Path
 
+try:
+    import connector_keys
+except ImportError:  # a launcher from before 2026-12-19 takes six modules only
+    connector_keys = None
+
 PATH = "/stratum/connector/v1"
 MAX_RESULT = 16 * 1024 * 1024
 # Even debug logging must never include handshake contents or job payloads.
@@ -46,6 +51,34 @@ def tls(directory, *, server):
         folder / "cert.pem", folder / "key.pem", password=lambda: b""
     )
     return context
+
+
+def protected(folder) -> bool:
+    """True when this identity's key is in a TPM or Windows key storage.
+
+    Such a key cannot be handed to TLS as a client certificate. The site then
+    checks the hub with TLS as usual and proves its own key inside the channel
+    below, exactly as it does through Cloudflare Tunnel."""
+    if connector_keys is None:
+        return False
+    return connector_keys.store_of(Path(folder) / "key.pem") in connector_keys.PROTECTED
+
+
+def key_store(folder) -> str:
+    if connector_keys is None:
+        return "file"
+    return connector_keys.store_of(Path(folder) / "key.pem") or "file"
+
+
+def hub_context(directory):
+    """TLS to the hub itself, checked against the CA saved at pairing, without a
+    client certificate (the site's key signs inside the channel instead)."""
+    return harden(ssl.create_default_context(cafile=Path(directory) / "ca.pem"))
+
+
+def channel_mode(folder=None) -> bool:
+    """Whether the site proves its key inside the channel instead of in TLS."""
+    return tunnel_mode() or (folder is not None and protected(folder))
 
 
 # ---------------------------------------------------------------------------
@@ -140,6 +173,9 @@ def _digest(label: bytes, *parts: bytes) -> bytes:
 
 
 def _sign(key, data: bytes) -> bytes:
+    if hasattr(key, "store"):
+        # A site key, wherever it lives (connector_keys): TPM, Windows or a file.
+        return key.sign(data)
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 
@@ -266,9 +302,12 @@ def is_hub(leaf, ca, host: str) -> bool:
 
 
 def _load_key(path):
+    data = Path(path).read_bytes()
+    if connector_keys is not None:
+        # A PEM key, or a reference to a key in the TPM or Windows key storage.
+        return connector_keys.load_pem(data)
     from cryptography.hazmat.primitives import serialization
 
-    data = Path(path).read_bytes()
     try:
         return serialization.load_pem_private_key(data, None)
     except TypeError:
@@ -434,8 +473,11 @@ async def tunnel_client(ws, host, mode, *, folder=None, pin=None, timeout=10):
     channel = SecureChannel(ws, outbound, inbound, b"site", reply.get("frag") == 1)
     if mode == "site":
         folder = Path(folder)
-        proof = _sign(
-            _load_key(folder / "key.pem"), _digest(b"site", transcript, signature)
+        # A TPM takes a moment to sign: never hold the event loop for it.
+        proof = await asyncio.to_thread(
+            _sign,
+            _load_key(folder / "key.pem"),
+            _digest(b"site", transcript, signature),
         )
         await channel.send(
             json.dumps(
@@ -669,15 +711,50 @@ def _pointer(state) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _durable(path, data: bytes):
+    """Write a file so that it survives a power cut: a rotated key that was only
+    in memory when the host lost power would lock the site out."""
+    with open(path, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        with contextlib.suppress(OSError):
+            os.fsync(handle.fileno())
+
+
+def _sync_folder(folder):
+    if os.name == "nt":
+        return  # Windows has no folder handle to flush
+    with contextlib.suppress(OSError):
+        handle = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(handle)
+        finally:
+            os.close(handle)
+
+
 def _write_pointer(state, value: dict):
     folder = Path(state) / IDENTITY
     temporary = folder / f".{POINTER}.tmp"
-    temporary.write_text(json.dumps(value), encoding="utf-8")
+    _durable(temporary, json.dumps(value).encode("utf-8"))
     os.replace(temporary, folder / POINTER)
+    _sync_folder(folder)
 
 
-def _usable(folder: Path) -> bool:
-    """cert.pem and key.pem belong together, ca.pem issued cert.pem, and it is current."""
+def _discard(folder):
+    """Remove one stored identity, and its key from the TPM or Windows store."""
+    import shutil
+
+    folder = Path(folder)
+    if connector_keys is not None:
+        with contextlib.suppress(OSError, ValueError, TypeError):
+            connector_keys.load(folder / "key.pem").destroy()
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _usable(folder: Path, live=False) -> bool:
+    """cert.pem and key.pem belong together, ca.pem issued cert.pem, and it is current.
+
+    live also asks a TPM or Windows key storage to sign once with the key."""
     from cryptography import x509
     from cryptography.hazmat.primitives import serialization
 
@@ -688,12 +765,20 @@ def _usable(folder: Path) -> bool:
     except (OSError, ValueError, TypeError):
         return False
     raw = serialization.PublicFormat.SubjectPublicKeyInfo
-    return (
+    if not (
         key.public_key().public_bytes(serialization.Encoding.DER, raw)
         == cert.public_key().public_bytes(serialization.Encoding.DER, raw)
         and any(issued_by(cert, ca) for ca in cas)
         and _current(cert)
-    )
+    ):
+        return False
+    if live and getattr(key, "protected", False):
+        # The file only names the key. It counts when the store still signs with it.
+        try:
+            connector_keys.check(key)
+        except OSError:
+            return False
+    return True
 
 
 def active_identity(install, state) -> Path:
@@ -711,8 +796,38 @@ def active_identity(install, state) -> Path:
     return folder if _usable(folder) else install
 
 
+def drop_unusable(state) -> bool:
+    """Go back from a new identity whose key store does not sign, before it is used.
+
+    Only an identity the hub never confirmed is dropped: the previous one is
+    still the valid one there. A confirmed identity is kept even when its TPM
+    does not answer right now; the link then fails and is tried again, instead
+    of presenting the long-retired pairing certificate."""
+    if state is None:
+        return False
+    pointer = _pointer(state)
+    current = pointer.get("current")
+    if pointer.get("confirmed") or not isinstance(current, str):
+        return False
+    if not re.fullmatch(r"[0-9a-f]{16}", current):
+        return False
+    if _usable(Path(state) / IDENTITY / current, live=True):
+        return False
+    return revert_identity(state)
+
+
 def rotation_request():
-    """A new P-256 key and a certificate request for it. The key never leaves the site."""
+    """A new P-256 key and a certificate request for it. The key never leaves the site.
+
+    The key is made in the best store this host has (connector_keys): the TPM,
+    Windows key storage with export refused, or a file when there is neither."""
+    if connector_keys is not None:
+        key = connector_keys.generate()
+        try:
+            return key, connector_keys.request(key)
+        except BaseException:
+            key.destroy()
+            raise
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -779,24 +894,30 @@ def store_identity(install, state, key, cert_pem: str, ca_pem: str) -> str:
     old = os.umask(0o077)
     try:
         temporary.mkdir()
-        (temporary / "key.pem").write_bytes(
-            key.private_bytes(
+        # A file key as PEM; a protected key as a reference to its store.
+        _durable(
+            temporary / "key.pem",
+            key.pem()
+            if hasattr(key, "store")
+            else key.private_bytes(
                 serialization.Encoding.PEM,
                 serialization.PrivateFormat.PKCS8,
                 serialization.NoEncryption(),
-            )
+            ),
         )
         with contextlib.suppress(OSError):
             (temporary / "key.pem").chmod(0o600)
-        (temporary / "cert.pem").write_text(cert_pem, encoding="ascii")
-        (temporary / "ca.pem").write_bytes(
-            b"".join(c.public_bytes(serialization.Encoding.PEM) for c in bundle)
+        _durable(temporary / "cert.pem", cert_pem.encode("ascii"))
+        _durable(
+            temporary / "ca.pem",
+            b"".join(c.public_bytes(serialization.Encoding.PEM) for c in bundle),
         )
     finally:
         os.umask(old)
     target = root / name
     shutil.rmtree(target, ignore_errors=True)
     os.replace(temporary, target)
+    _sync_folder(root)
     pointer = _pointer(state)
     origin = fingerprint_file(install / "cert.pem")
     previous = pointer.get("current") if pointer.get("origin") == origin else None
@@ -819,8 +940,6 @@ def confirm_identity(state):
     pointer = _pointer(state)
     if not pointer.get("current") or pointer.get("confirmed"):
         return
-    import shutil
-
     previous = pointer.get("previous")
     pointer.update(confirmed=True, previous=None)
     _write_pointer(state, pointer)
@@ -828,7 +947,7 @@ def confirm_identity(state):
     keep = {pointer["current"], POINTER}
     for entry in root.iterdir():
         if entry.name not in keep and (entry.name == previous or entry.is_dir()):
-            shutil.rmtree(entry, ignore_errors=True)
+            _discard(entry)
 
 
 def revert_identity(state) -> bool:
@@ -839,6 +958,7 @@ def revert_identity(state) -> bool:
     if not pointer.get("current") or pointer.get("confirmed"):
         return False
     previous = pointer.get("previous")
+    refused = pointer.get("current")
     _write_pointer(
         state,
         {
@@ -848,6 +968,8 @@ def revert_identity(state) -> bool:
             "origin": pointer.get("origin"),
         },
     )
+    if isinstance(refused, str) and re.fullmatch(r"[0-9a-f]{16}", refused):
+        _discard(Path(state) / IDENTITY / refused)
     return True
 
 
@@ -857,7 +979,12 @@ def forget_identity(state):
         return
     import shutil
 
-    shutil.rmtree(Path(state) / IDENTITY, ignore_errors=True)
+    root = Path(state) / IDENTITY
+    with contextlib.suppress(OSError):
+        for entry in root.iterdir():
+            if entry.is_dir():
+                _discard(entry)
+    shutil.rmtree(root, ignore_errors=True)
 
 
 def identity_expires(folder) -> int | None:

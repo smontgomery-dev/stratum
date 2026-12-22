@@ -57,6 +57,15 @@ def rotate_days() -> int:
     return _days("CONNECTOR_ROTATE_DAYS", 7, 1, max(1, client_days() // 3))
 
 
+def overlap_seconds() -> int:
+    """How long the certificate a connector rotated away from still opens a session.
+
+    A connector whose new key was lost (a host restored from a backup or a
+    snapshot, a disk that lost its last writes) comes back with the one before
+    and rotates again, instead of needing a new setup code. 0 turns this off."""
+    return _days("CONNECTOR_OVERLAP_HOURS", 24, 0, 168) * 3600
+
+
 CLIENT_DAYS = 45  # default of client_days(); kept for older imports
 
 
