@@ -77,7 +77,9 @@ Every polled firewall also gets its interfaces with link state, RX/TX rate (the 
 | WatchGuard | MIB-II ipRouteTable where Fireware answers | BGP4-MIB if published | OSPF-MIB if published |
 | Palo Alto | Unavailable: PAN-OS publishes only the MIB-II system and interfaces groups over SNMP | Unavailable | Unavailable |
 
-### FortiGate: read-only REST API token
+### FortiGate: REST API token
+
+The same token also brings in the FortiSwitches and FortiAPs the FortiGate manages and lets administrators configure FortiSwitch ports. See [fortinet.md](fortinet.md) for the permissions that needs; the steps below cover routing.
 
 On a real FortiGate-60F, SNMP gave the IPv4 table but no OSPF neighbors and an empty BGP peer table. For full routing, give the firewall a read-only REST API token: **Devices → the FortiGate → Edit → FortiOS REST API token**. On the FortiGate create it under **System → Administrators → Create New → REST API Admin** with a read-only administrator profile (read access to Network, Router is enough) and the site connector's address as a trusted host. Allow HTTPS administrative access on the interface the connector reaches; set the HTTPS port in Edit if it is not 443.
 

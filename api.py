@@ -2226,7 +2226,7 @@ def access_point(uid: str, ap_id: str, user: ScopedUser):
                 c,
                 """SELECT r.encrypted,r.stamp,d.due FROM ap_reports r
             JOIN devices d ON d.id=r.device WHERE d.id=:uid AND r.ap_id=:ap
-            AND d.platform IN ('c9800','unifi') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
+            AND d.platform IN ('c9800','unifi','fortiap') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 ap=ap_id,
                 **scope(user),
@@ -2272,7 +2272,7 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
             SELECT r.encrypted,r.stamp,r.ap_id,d.due,d.latest,d.name
             FROM client_observations o JOIN devices d ON d.id=o.device
             JOIN ap_reports r ON r.device=o.device AND r.ap_id=o.ap_id AND r.stamp=o.stamp
-            WHERE d.id=:uid AND o.station=:station AND d.platform IN ('c9800','unifi')
+            WHERE d.id=:uid AND o.station=:station AND d.platform IN ('c9800','unifi','fortiap')
             AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)""",
                 uid=uid,
                 station=client_id,
@@ -2632,7 +2632,7 @@ def configured_ssids(user: ScopedUser, site: str = "", device: str = ""):
             FROM wlan_reports r JOIN devices d ON d.id=r.device
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
             AND (:site='' OR d.site=:site) AND (:uid='' OR d.id=:uid)
-            AND r.expires>=:stamp AND d.platform IN ('c9800','unifi','aos8')""",
+            AND r.expires>=:stamp AND d.platform IN ('c9800','unifi','aos8','fortiap')""",
                 **scope(user),
                 site=site,
                 uid=device,
@@ -2664,7 +2664,7 @@ def wireless_insight(user: ScopedUser, site: str = ""):
                 """SELECT d.id,d.name,d.site,d.platform,d.due,d.latest,w.stamp,w.encrypted
             FROM devices d LEFT JOIN wireless_insights w ON w.device=d.id
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope)
-            AND (:site='' OR d.site=:site) AND d.platform IN ('c9800','unifi','aos8')
+            AND (:site='' OR d.site=:site) AND d.platform IN ('c9800','unifi','aos8','fortiap')
             ORDER BY d.name""",
                 **scope(user),
                 site=site,
@@ -2726,7 +2726,7 @@ def wireless_clients(user: ScopedUser, site: str = ""):
                 c,
                 """SELECT d.id,d.name,d.site,d.latest,d.due,r.ap_id,r.stamp,r.encrypted
                 FROM ap_reports r JOIN devices d ON d.id=r.device
-                WHERE d.platform IN ('c9800','unifi') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
+                WHERE d.platform IN ('c9800','unifi','fortiap') AND d.tenant=:tenant AND (:scope='' OR d.site=:scope)
                 AND (:site='' OR d.site=:site) ORDER BY d.name,r.ap_id""",
                 site=site,
                 **scope(user),
@@ -3733,6 +3733,16 @@ def port_config_read(uid: str, data: port_config.Read, user: ScopedUser):
 @app.post("/devices/{uid}/port-config")
 def port_config_change(uid: str, data: port_config.Change, user: ScopedUser):
     return port_config.change(user, uid, data)
+
+
+@app.get("/devices/{uid}/switch-vlans")
+def switch_vlans(uid: str, user: ScopedUser):
+    return port_config.vlans(user, uid)
+
+
+@app.post("/devices/{uid}/switch-vlans")
+def switch_vlan_add(uid: str, data: port_config.NewVlan, user: ScopedUser):
+    return port_config.add_vlan(user, uid, data)
 
 
 @app.get("/devices/{uid}/backups/{vid}/acls")

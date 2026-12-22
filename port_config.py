@@ -69,6 +69,8 @@ HINTS = {
     "iosxe": "privilege 15",
     "ios": "privilege 15",
     "cbs": "privilege 15",
+    "fortiswitch": "a FortiGate REST API token with read/write access to WiFi & Switch, "
+    "and to Network to create VLANs",
     "aoscx": "administrators group and https-server rest access-mode read-write",
 }
 # Where the others are configured today.
@@ -103,6 +105,8 @@ MESSAGES = {
     "expired": "No poll picked this up in 15 minutes. Nothing was sent.",
     "lost": "The poller did not report back. Read the port again to see its settings.",
     "off": "Port changes were turned off before this was sent.",
+    "vlan_exists": "This VLAN already exists on the FortiGate. Nothing was sent.",
+    "vlan_name": "The FortiGate already has an interface with this name. Nothing was sent.",
     "busy": "A guided change started on this switch first. Nothing was sent.",
 }
 assert set(drivers.PORT_CODES) <= set(MESSAGES)
@@ -110,9 +114,24 @@ SAVED = {
     "saved": "Saved to the startup configuration.",
     "refused": "The change is running but the switch refused to save it to startup.",
 }
+# A VLAN is created on the FortiGate, so its outcomes read differently.
+VLAN_MESSAGES = {
+    "applied": "VLAN created on the FortiGate. Its FortiSwitch ports can use it now.",
+    "rejected": "The FortiGate did not accept the VLAN. Nothing was changed.",
+    "unconfirmed": "The VLAN was sent but Stratum could not confirm it. Check the FortiGate before trying again.",
+    "unreachable": "The FortiGate could not be reached. Nothing was sent.",
+    "outside": "The FortiGate is outside the permitted management networks.",
+    "unreadable": "Stratum could not read this switch from the FortiGate. Nothing was sent.",
+    "unsupported": "Stratum could not find this switch's FortiLink on the FortiGate. Nothing was sent.",
+    "lost": "The poller did not report back. Check the FortiGate before trying again.",
+}
 NOT_SAVED = "The change is running but saving to startup was not confirmed."
 
 Vlan = Annotated[int, Field(ge=1, le=4094, strict=True)]
+# Children configured through the device that manages them, with its login.
+THROUGH_PARENT = ("fortiswitch",)
+# The port_jobs.port of a VLAN creation. No port has this name.
+VLANS = "(VLANs)"
 
 
 class Settings(BaseModel):
@@ -149,6 +168,13 @@ class Change(BaseModel):
     approve: str | None = Field(None, max_length=64)
 
 
+class NewVlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Vlan
+    name: str = Field(min_length=1, max_length=15)
+    description: str = Field("", max_length=63)
+
+
 class Stored(BaseModel):
     """Normalized settings as a poller reports them. Anything else is dropped."""
 
@@ -166,7 +192,11 @@ class Stored(BaseModel):
     duplex: Literal["auto", "full", "half"] | None
     poe: Literal["auto", "off", "custom"] | None
     storm: str | None = Field(max_length=8)
-    channel: Annotated[int, Field(ge=0, le=65535)] | None
+    channel: (
+        Annotated[int, Field(ge=0, le=65535)]
+        | Annotated[str, Field(min_length=1, max_length=15)]
+        | None
+    )
 
 
 class Outcome(BaseModel):
@@ -236,7 +266,7 @@ def _blocked(c, user, row):
         return why
     if user["role"] != "admin":
         return "Administrator access is required to change a port."
-    if row["parent"]:
+    if row["parent"] and row["platform"] not in THROUGH_PARENT:
         return "This device is managed through its console."
     if not enabled(c):
         return (
@@ -277,7 +307,8 @@ def _job(platform, row):
     code = row["code"]
     message = ""
     if code:
-        message = MESSAGES.get(code, MESSAGES["unconfirmed"]).format(
+        words = {**MESSAGES, **VLAN_MESSAGES} if row["port"] == VLANS else MESSAGES
+        message = words.get(code, words["unconfirmed"]).format(
             hint=HINTS.get(platform, "write access")
         )
         if code == "applied" and row["saved"]:
@@ -337,7 +368,13 @@ def _queue(c, user, row, port, kind, job):
         j=json.dumps(job, sort_keys=True),
     )
     # Poll now unless a poll is running; the next poll picks it up.
-    run(c, "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t", i=row["id"], t=t)
+    if not row["parent"]:
+        run(
+            c,
+            "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t",
+            i=row["id"],
+            t=t,
+        )
     return jid
 
 
@@ -418,9 +455,11 @@ def next_job(c, pool, remote=None):
     row = (
         run(
             c,
-            f"""SELECT d.id,d.address,d.secret,d.platform FROM port_jobs j
-            JOIN devices d ON d.id=j.device
-            WHERE j.state='queued' AND d.collector=:pool AND d.parent IS NULL AND {place}
+            f"""SELECT d.id,COALESCE(m.address,d.address) AS address,
+            COALESCE(m.secret,d.secret) AS secret,d.platform,d.member FROM port_jobs j
+            JOIN devices d ON d.id=j.device LEFT JOIN devices m ON m.id=d.parent
+            WHERE j.state='queued' AND d.collector=:pool
+            AND (d.parent IS NULL OR d.platform='fortiswitch') AND {place}
             ORDER BY j.requested,j.seq LIMIT 1""",
             pool=pool,
             **({"t": remote["tenant"], "s": remote["site"]} if remote else {}),
@@ -431,6 +470,9 @@ def next_job(c, pool, remote=None):
     if not row:
         return None
     job = claim(c, row["id"], row["platform"], ride=False)
+    if job and row["member"]:
+        # Sent to the FortiGate, naming the FortiSwitch behind it.
+        job["member"] = row["member"]
     return dict(row, port=job) if job else None
 
 
@@ -446,7 +488,7 @@ def finish(c, uid, outcome):
     row = (
         run(
             c,
-            """SELECT port,result FROM port_jobs WHERE device=:i AND kind='apply'
+            """SELECT port,result,job FROM port_jobs WHERE device=:i AND kind='apply'
             AND code='applied' AND finished>=:t ORDER BY seq DESC LIMIT 1""",
             i=uid,
             t=now() - 5,
@@ -454,9 +496,33 @@ def finish(c, uid, outcome):
         .mappings()
         .first()
     )
-    if row and row["result"]:
+    if not row:
+        return
+    if row["port"] == VLANS:
+        _reflect_vlan(c, uid, json.loads(row["job"])["vlan"])
+    elif row["result"]:
         _reflect(c, uid, row["port"], json.loads(row["result"]))
-        run(c, "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t", i=uid, t=now())
+    else:
+        return
+    # A managed switch is polled through its FortiGate, never on its own.
+    run(
+        c,
+        """UPDATE devices SET due=0 WHERE until_at<=:t AND
+        id=COALESCE((SELECT parent FROM devices WHERE id=:i),:i)""",
+        i=uid,
+        t=now(),
+    )
+
+
+def _reflect_vlan(c, uid, vlan):
+    latest = run(c, "SELECT latest FROM devices WHERE id=:i", i=uid).scalar()
+    try:
+        data = json.loads(latest or "{}")
+    except ValueError:
+        return
+    held = [v for v in data.get("vlans") or [] if v.get("id") != vlan["id"]]
+    data["vlans"] = [*held, {"id": vlan["id"], "name": vlan["name"]}]
+    run(c, "UPDATE devices SET latest=:l WHERE id=:i", l=json.dumps(data), i=uid)
 
 
 def settle(c, uid):
@@ -545,7 +611,9 @@ def record(c, uid, outcome, *, error=False):
             code = parsed.code
             saved = parsed.saved if parsed.saved in drivers.SAVE_CODES else None
             config = parsed.config.model_dump() if parsed.config else None
-            if code in ("read", "applied") and config is None:
+            if row["port"] == VLANS:
+                config = None
+            elif code in ("read", "applied") and config is None:
                 code = "unreadable" if code == "read" else "unconfirmed"
         except (ValidationError, ValueError, TypeError):
             code = "unreadable" if row["kind"] == "read" else "unconfirmed"
@@ -568,8 +636,8 @@ def record(c, uid, outcome, *, error=False):
         log(
             c,
             "stratum",
-            f"Port change {code or 'not sent'}",
-            f"{uid} {row['port']}",
+            f"{'VLAN' if row['port'] == VLANS else 'Port'} change {code or 'not sent'}",
+            uid if row["port"] == VLANS else f"{uid} {row['port']}",
             device[0],
             device[1],
         )
@@ -628,6 +696,8 @@ def _show(field, value):
 def editable(platform, config):
     """The fields the form may change for this port as it is now."""
     fields = list(FEATURES[platform])
+    if platform == "fortiswitch" and config.get("poe") is None:
+        fields.remove("poe")  # A port without PoE.
     vlan = ("mode", "access_vlan", "voice_vlan", "native_vlan", "allowed_vlans")
     if config.get("channel") is not None:
         # A member takes its VLANs and link settings from the port-channel.
@@ -672,6 +742,15 @@ def plan(
             ) from None
         if after["allowed_vlans"] == "none" and platform == "aoscx":
             raise HTTPException(422, "AOS-CX needs at least one allowed VLAN.")
+    if platform == "fortiswitch" and (after["mode"], after["allowed_vlans"]) == (
+        "trunk",
+        "none",
+    ):
+        raise HTTPException(
+            422,
+            "A FortiSwitch trunk needs at least one allowed VLAN. Choose Access for a "
+            "port with one VLAN.",
+        )
     if isinstance(after.get("description"), str):
         after["description"] = after["description"].strip()
     if after.get("storm") != before.get("storm") and after["storm"] != "off":
@@ -712,16 +791,17 @@ def plan(
         if bad == "description":
             raise HTTPException(
                 422,
-                "The description can use letters, numbers, spaces and . _ - : / ( ) [ ] , # & + @ = *, up to 64 characters.",
+                "The description can use letters, numbers, spaces and . _ - : / ( ) [ ] , # & + @ = *, up to "
+                f"{63 if platform == 'fortiswitch' else 64} characters.",
             )
         raise HTTPException(
             422, f"{LABELS.get(bad, 'A value')} is not a value this switch accepts."
         )
-    # AOS-CX keeps one VLAN tag: the other mode's fields read back as defaults.
+    # AOS-CX and FortiSwitch keep one VLAN tag: the other mode's fields read back as defaults.
     after = drivers.port_settled(platform, after)
     idle = (
         ()
-        if platform != "aoscx"
+        if platform not in drivers.ONE_TAG
         else ("access_vlan",)
         if after["mode"] == "trunk"
         else ("native_vlan", "allowed_vlans")
@@ -748,15 +828,14 @@ def plan(
             risky.remove("allowed_vlans")
     if "enabled" in risky and after["enabled"] and risky == ["enabled"]:
         risky = []
-    needs_confirm = bool(risky) and (
-        was_trunk or neighbor or drivers.port_channel(port)
-    )
+    channel = bool(drivers.port_channel(port) or item.get("aggregate"))
+    needs_confirm = bool(risky) and (was_trunk or neighbor or channel)
     if needs_confirm:
         what = (
             "a trunk"
             if was_trunk
             else "a port-channel"
-            if drivers.port_channel(port)
+            if channel
             else "a port with a neighbouring switch or access point"
         )
         warnings.append(
@@ -786,7 +865,9 @@ def plan(
             warnings.append(
                 f"VLAN {listed} was not seen on any port of this switch. "
                 + (
-                    "AOS-CX refuses a VLAN that does not exist."
+                    "Create it first: the FortiGate refuses a VLAN that does not exist."
+                    if platform == "fortiswitch"
+                    else "AOS-CX refuses a VLAN that does not exist."
                     if platform == "aoscx"
                     else "Make sure it exists, or the port will not pass traffic."
                 )
@@ -855,7 +936,14 @@ def _view(c, user, row, port):
         "blocked": blocked,
         # A platform administrator can turn port changes back on from the dialog.
         "can_enable": bool(ok and not on and user.get("platform_admin")),
-        "features": list(FEATURES.get(row["platform"], ())),
+        "features": [
+            f
+            for f in FEATURES.get(row["platform"], ())
+            if f != "poe"
+            or row["platform"] != "fortiswitch"
+            or not (job and job["config"])
+            or job["config"]["poe"] is not None
+        ],
         "editable": editable(row["platform"], job["config"])
         if job and job["config"]
         else [],
@@ -885,7 +973,7 @@ def read(user, uid, data):
         ok, why = support(row["platform"])
         if not ok or not drivers.port_name(row["platform"], data.port):
             raise HTTPException(409, why or "Stratum cannot configure this port.")
-        if row["parent"]:
+        if row["parent"] and row["platform"] not in THROUGH_PARENT:
             raise HTTPException(409, "This device is managed through its console.")
         _queue(c, user, row, data.port, "read", {})
         return _view(c, user, row, data.port)
@@ -977,6 +1065,73 @@ def change(user, uid, data):
             {"fields": [x["field"] for x in result["changes"]], "save": save},
         )
         return _view(c, user, row, data.port)
+
+
+def _vlan_view(c, user, row):
+    try:
+        latest = json.loads(row["latest"] or "{}")
+    except ValueError:
+        latest = {}
+    _expire(c, row["id"])
+    on = enabled(c)
+    return {
+        "vlans": sorted(latest.get("vlans") or [], key=lambda v: (v["id"], v["name"])),
+        "blocked": _blocked(c, user, row),
+        "can_enable": bool(not on and user.get("platform_admin")),
+        "job": _job(row["platform"], _latest(c, row["id"], VLANS)),
+    }
+
+
+def _vlan_device(c, user, uid):
+    row = _device(c, user, uid)
+    if row["platform"] not in THROUGH_PARENT:
+        raise HTTPException(
+            409, "Stratum creates VLANs here on FortiSwitches managed by a FortiGate."
+        )
+    return row
+
+
+def vlans(user, uid):
+    """The VLANs a FortiSwitch's ports can use, and the last request to add one."""
+    with db.engine.begin() as c:
+        return _vlan_view(c, user, _vlan_device(c, user, uid))
+
+
+def add_vlan(user, uid, data):
+    """Queue a new VLAN on the FortiLink of a FortiSwitch's FortiGate."""
+    require_admin(user)
+    name, about = data.name.strip(), data.description.strip()
+    if not drivers.VLAN_NAME.fullmatch(name):
+        raise HTTPException(
+            422,
+            "The name can use letters, numbers and . _ -, and starts with a letter or number.",
+        )
+    if not drivers.PORT_TEXT.fullmatch(about):
+        raise HTTPException(
+            422,
+            "The description can use letters, numbers, spaces and . _ - : / ( ) [ ] , # & + @ = *.",
+        )
+    with db.engine.begin() as c:
+        row = _vlan_device(c, user, uid)
+        view = _vlan_view(c, user, row)
+        if view["blocked"]:
+            raise HTTPException(409, view["blocked"])
+        if any(v["id"] == data.id for v in view["vlans"]):
+            raise HTTPException(409, f"VLAN {data.id} already exists.")
+        if any(v["name"].lower() == name.lower() for v in view["vlans"]):
+            raise HTTPException(409, "Another VLAN already has this name.")
+        wanted = {"id": data.id, "name": name, "description": about}
+        _queue(c, user, row, VLANS, "apply", {"kind": "vlan", "vlan": wanted})
+        log(
+            c,
+            user["name"],
+            "VLAN requested",
+            row["id"],
+            row["tenant"],
+            row["site"],
+            {"vlan": data.id},
+        )
+        return _vlan_view(c, user, row)
 
 
 def turn_on(user):

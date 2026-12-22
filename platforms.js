@@ -196,6 +196,18 @@ const platformRegistry = Object.freeze({
   "role": "firewall",
   "vendor": "Other"
  },
+ "fortiap": {
+  "acl": null,
+  "api": "FortiOS REST API (through its FortiGate)",
+  "capabilities": [
+   "poll",
+   "wireless"
+  ],
+  "label": "FortiAP (FortiGate wireless controller)",
+  "name": "FortiAP",
+  "role": "controller",
+  "vendor": "Fortinet"
+ },
  "fortigate": {
   "acl": null,
   "api": "SNMP (read-only)",
@@ -205,6 +217,19 @@ const platformRegistry = Object.freeze({
   "label": "FortiGate",
   "name": "FortiOS",
   "role": "firewall",
+  "vendor": "Fortinet"
+ },
+ "fortiswitch": {
+  "acl": null,
+  "api": "FortiOS REST API (through its FortiGate)",
+  "capabilities": [
+   "discovery",
+   "poll",
+   "port_config"
+  ],
+  "label": "FortiSwitch",
+  "name": "FortiSwitch",
+  "role": "member",
   "vendor": "Fortinet"
  },
  "ftd": {

@@ -6,17 +6,17 @@ An administrator can configure a switch port from the console without a CLI. Ope
 
 ## What you can set
 
-| Setting | Cisco IOS XE | Cisco IOS | Cisco NX-OS | Arista EOS | HPE Aruba CX |
-|---|---|---|---|---|---|
-| Description, enable or shut down | Yes | Yes | Yes | Yes | Yes |
-| Mode: access or trunk | Yes | Yes | Yes | Yes | Yes |
-| Access VLAN | Yes | Yes | Yes | Yes | Yes |
-| Native VLAN and allowed VLANs | Yes | Yes | Yes | Yes | Yes |
-| Voice VLAN | Yes | Yes | No | No | No |
-| Edge port (PortFast), BPDU guard | Yes | Yes | Yes | Yes | No |
-| Speed and duplex | Yes | Yes | Yes | No | No |
-| PoE on or off | Yes | Yes | No | No | No |
-| Broadcast storm control | Yes | Yes | Yes | Yes | No |
+| Setting | Cisco IOS XE | Cisco IOS | Cisco NX-OS | Arista EOS | HPE Aruba CX | FortiSwitch (through its FortiGate) |
+|---|---|---|---|---|---|---|
+| Description, enable or shut down | Yes | Yes | Yes | Yes | Yes | Yes |
+| Mode: access or trunk | Yes | Yes | Yes | Yes | Yes | Yes |
+| Access VLAN | Yes | Yes | Yes | Yes | Yes | Yes |
+| Native VLAN and allowed VLANs | Yes | Yes | Yes | Yes | Yes | Yes |
+| Voice VLAN | Yes | Yes | No | No | No | No |
+| Edge port (PortFast), BPDU guard | Yes | Yes | Yes | Yes | No | Yes |
+| Speed and duplex | Yes | Yes | Yes | No | No | Yes |
+| PoE on or off | Yes | Yes | No | No | No | Yes |
+| Broadcast storm control | Yes | Yes | Yes | Yes | No | No |
 
 **Cisco Business 250 and 350** offer description, enable or shut down, access or trunk, access, native and allowed VLANs, edge port, PoE and broadcast storm control (whole percentages). BPDU guard, voice VLAN, speed and duplex work differently on them and stay in their own web page or CLI. See [Cisco Business switches](cisco-business.md).
 
@@ -62,6 +62,7 @@ Port changes are **on by default**. A platform administrator can turn them off, 
 | EOS | eAPI `show running-config interfaces <port>` | A configuration session committed with `commit timer 00:03:00`, confirmed after the read-back | `abort`; EOS also rolls back by itself if Stratum never confirms |
 | IOS | SSH with the pinned host key, `show running-config interface <port>` | `configure terminal` in the same session | The reverse lines |
 | Cisco Business 250/350 | SSH with the confirmed key, `show running-config interface <port>` | `configure terminal` in the same session | The reverse lines |
+| FortiSwitch | FortiOS REST GET of the managed switch on its FortiGate | PUT of the port with only the changed fields; VLANs are checked to exist first | PUT of the original fields |
 | AOS-CX | REST v10.08 GET `/system/interfaces/<port>?selector=writable` | PUT of the same entry; VLANs are checked to exist first | PUT of the original entry |
 
 IOS XE model paths follow the YANG models for 16.9 to 26.2: `switchport-config` from 17.4, `portfast-v2` and `port-settings` from 17.15, `never-choice` for PoE from 17.3. A release that still reports the older containers is answered in the same containers.
@@ -73,6 +74,6 @@ Only fixed commands built from validated values are sent. A description may use 
 - **Not validated on hardware.** Every platform is tested against simulated switches (`test_port_config.py`). Try it on a spare port in a lab before production. The NX-OS `show running-config interface … all` layout and the classic IOS prompts in particular come from vendor documentation.
 - One request per switch at a time. A request no poll picks up in 15 minutes expires and nothing is sent.
 - NX-OS, classic IOS and Cisco Business apply lines one at a time. If the path to the switch is lost in the middle, Stratum reports that the change was not confirmed and cannot undo it; EOS undoes it by itself.
-- Not covered yet: creating VLANs, port-channel membership, port security (see the port panel), QoS, private VLANs and 802.1X.
+- Not covered yet: creating VLANs (except on FortiSwitches, see [fortinet.md](fortinet.md)), port-channel membership, port security (see the port panel), QoS, private VLANs and 802.1X.
 
 API: `GET /devices/{id}/port-config?port=`, `POST /devices/{id}/port-config/read`, `POST /devices/{id}/port-config` (without `approve` it returns the plan; with the plan's digest it queues the change). Code: `port_config.py`, the port section of `drivers.py`, `portconfig.js`, migration 081.

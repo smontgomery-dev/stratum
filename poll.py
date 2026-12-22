@@ -18,6 +18,7 @@ import config_save
 import connection_checks
 import dbfailover
 import events
+import fortinet
 import issues
 import meraki
 import outages
@@ -288,6 +289,9 @@ def record(d, result, *, connection=None):
     if host is not None:
         # Inventory and poll history keep counts. The report has its own table.
         result["esxi"] = virtual.summary(host)
+    forti = result.pop("_forti", None)
+    if forti is not None:
+        result["fortinet"] = fortinet.summary(forti)
     snapshots = []
     observations = []
     if details:
@@ -397,6 +401,14 @@ def record(d, result, *, connection=None):
                         "UPDATE devices SET latest=:p WHERE id=:i",
                         p=payload,
                         i=d["id"],
+                    )
+            if forti is not None:
+                try:
+                    with c.begin_nested():
+                        fortinet.sync(c, d["id"], forti, t)
+                except Exception:  # the firewall's own poll stands
+                    logging.getLogger(__name__).warning(
+                        "FortiSwitch and FortiAP update skipped", exc_info=True
                     )
             try:
                 with c.begin_nested():

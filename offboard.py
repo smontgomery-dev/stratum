@@ -243,7 +243,8 @@ def _device(c, user, uid, *, lock=False):
         raise HTTPException(404, "Device unavailable")
     if row["parent"]:
         raise HTTPException(
-            409, "This device is read through its UniFi console. Offboard the console."
+            409,
+            "This device is read through another device: its UniFi console, FortiGate or Meraki organization. Offboard that one.",
         )
     return dict(row)
 

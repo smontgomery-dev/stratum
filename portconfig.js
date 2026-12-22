@@ -19,7 +19,8 @@ const portConfig = (() => {
   let ctx = null, run = 0, timer = 0;
 
   const body = () => $('port-config-body');
-  const capable = d => !!d && !d.parent && (platformRegistry[d.platform]?.capabilities || []).includes('port_config');
+  // A FortiSwitch is configured through the FortiGate that manages it.
+  const capable = d => !!d && (!d.parent || d.platform === 'fortiswitch') && (platformRegistry[d.platform]?.capabilities || []).includes('port_config');
   const pending = job => ['queued','sending'].includes(job?.state);
   const speedName = v => v==='auto' ? 'Automatic' : +v>=1000 ? (+v/1000)+' Gb/s' : v+' Mb/s';
   const url = () => 'devices/'+ctx.d.id+'/port-config';
@@ -132,7 +133,7 @@ const portConfig = (() => {
         ${more.includes('poe') ? `<label>PoE<select name="poe">${options(poe, v.poe)}</select></label>` : ''}
         ${more.includes('speed') ? `<label>Speed<select name="speed">${options(speeds, v.speed)}</select></label>` : ''}
         ${more.includes('duplex') ? `<label>Duplex<select name="duplex">${options([['auto','Automatic'],['full','Full'],['half','Half']], v.duplex)}</select></label>` : ''}
-        ${more.includes('bpdu_guard') ? `<label>BPDU guard<select name="bpdu_guard"${can('bpdu_guard')?'':' disabled'}>${options([['default','Switch default'],['on','On'],['off','Off']], v.bpdu_guard)}</select></label>` : ''}
+        ${more.includes('bpdu_guard') ? `<label>BPDU guard<select name="bpdu_guard"${can('bpdu_guard')?'':' disabled'}>${options([...(ctx.d.platform === 'fortiswitch' ? [] : [['default','Switch default']]),['on','On'],['off','Off']], v.bpdu_guard)}</select></label>` : ''}
         ${more.includes('storm') ? `<label>Storm control %<input name="storm" inputmode="decimal" autocomplete="off" value="${escapeText(['off','custom'].includes(v.storm) ? '' : v.storm)}" placeholder="${v.storm==='custom' ? 'Custom (set on the switch)' : 'Off'}"></label>` : ''}
         ${more.includes('edge') ? `<label class="pc-check"><input type="checkbox" name="edge"${v.edge?' checked':''}${can('edge')?'':' disabled'}><span>Edge port (PortFast): for end devices only</span></label>` : ''}
         ${view.can_save ? `<label class="pc-check"><input type="checkbox" name="save" checked><span>Save to startup, so the change survives a restart</span></label>` : ''}
@@ -255,6 +256,61 @@ const portConfig = (() => {
       } finally {
         busy = false;
         if (button.isConnected) button.disabled = false;
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------- VLANs of a FortiSwitch
+  // The VLANs its ports can use, and a form that creates one on the FortiGate.
+  async function vlans(d) {
+    clearTimeout(timer);
+    const mine = ++run, base = 'devices/'+d.id+'/switch-vlans';
+    ctx = null;
+    $('port-config-title').textContent = 'VLANs';
+    $('port-config-context').textContent = d.name+' · '+d.site;
+    if (!$('port-config').open) $('port-config').showModal();
+    waiting('Loading…', 'Getting the VLANs of '+d.name+'.');
+    try {
+      let view = await api(base);
+      if (pending(view.job)) view = await follow(view, mine, base, '');
+      if (view && mine === run) vlanForm(d, base, view);
+    } catch (err) { if (mine === run) problem('Could not load the VLANs', err.message) }
+  }
+  function vlanForm(d, base, view, note, values = {}) {
+    const rows = view.vlans.filter(v => !/^(quarantine|qtn)\./.test(v.name));
+    draw(`<form id="pc-form" novalidate>
+      ${note ? `<div class="pc-note ${note.ok ? 'ok' : 'failed'}" role="${note.ok ? 'status' : 'alert'}">${escapeText(note.text)}</div>` : ''}
+      ${rows.length ? '<div class="pc-vlans">'+table(['VLAN','Name'], rows.map(v => [String(v.id), escapeText(v.name)]))+'</div>' : '<p>No VLANs reported yet.</p>'}
+      ${view.blocked ? `<p class="pc-hint">${escapeText(view.blocked)}</p>` : `<h3>Create a VLAN</h3><div class="pc-grid">
+        <label>VLAN ID<input name="id" inputmode="numeric" maxlength="4" autocomplete="off" value="${escapeText(values.id ?? '')}" placeholder="1 to 4094"></label>
+        <label>Name<input name="name" maxlength="15" autocomplete="off" spellcheck="false" value="${escapeText(values.name ?? '')}" placeholder="guest"></label>
+        <label>Description<input name="description" maxlength="63" autocomplete="off" value="${escapeText(values.description ?? '')}" placeholder="Optional"></label></div>
+      <p class="pc-hint">Created on the FortiGate for all switches on this FortiLink. It has no IP address, DHCP or firewall policy until you add them on the FortiGate.</p>`}
+      <div id="pc-error" class="alert" role="alert" hidden></div>
+      <div class="actions"><button type="button" data-pc-close>Close</button>${view.blocked ? '' : '<button class="primary" id="pc-apply">Create VLAN</button>'}</div>
+    </form>`);
+    const f = $('pc-form');
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (view.blocked) return;
+      const fail = text => { $('pc-error').textContent = text; $('pc-error').hidden = false };
+      const wanted = {id:+f.elements.id.value.trim(), name:f.elements.name.value.trim(), description:f.elements.description.value.trim()};
+      if (!Number.isInteger(wanted.id) || wanted.id < 1 || wanted.id > 4094) return fail('The VLAN ID must be a number from 1 to 4094.');
+      if (!wanted.name) return fail('Enter a name.');
+      const mine = ++run;
+      $('pc-apply').disabled = true;
+      $('pc-apply').innerHTML = '<i class="pc-spinner" aria-hidden="true"></i>Creating…';
+      try {
+        const result = await follow(await api(base, wanted), mine, base, '');
+        if (!result) return;
+        const ok = result.job.state === 'done';
+        sync().catch(() => {});
+        vlanForm(d, base, result, {ok, text:result.job.message}, ok ? {} : wanted);
+      } catch (err) {
+        if (mine !== run) return;
+        $('pc-apply').disabled = false;
+        $('pc-apply').textContent = 'Create VLAN';
+        fail(err.message);
       }
     };
   }
@@ -540,5 +596,5 @@ const portConfig = (() => {
     read();
   }
   $('port-config').addEventListener('close', () => { run++; clearTimeout(timer) });
-  return {open, capable, pickBox, drawBar};
+  return {open, vlans, capable, pickBox, drawBar};
 })();

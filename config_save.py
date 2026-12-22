@@ -67,6 +67,10 @@ NOT_NEEDED = {
         "Stratum only reads this firewall over SNMP and never changes it. Nothing to save.",
     ),
     "esxi": "Stratum only reads this ESXi host and never changes it. Nothing to save.",
+    **dict.fromkeys(
+        ("fortiswitch", "fortiap"),
+        "The FortiGate keeps this device's configuration and saves changes on its own. Nothing to save.",
+    ),
     "ups": "Stratum only reads this UPS over SNMP and never changes it. Nothing to save.",
     **dict.fromkeys(
         ("meraki", "meraki-ms", "meraki-mx"),

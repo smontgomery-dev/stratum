@@ -51,6 +51,7 @@ const cases = [
   ['aoss','Aruba 2930F-48G-PoE+-4SFP+ Switch',up(R(1,52).map(String)),'1-48 1000BASE-T | 49-52 SFP+'],
   ['aoss','Aruba 5406R zl2',up([...R(1,24).map(n=>'A'+n),...R(1,8).map(n=>'B'+n)]),'Module A 1-24 | Module B 1-8'],
   ['sonic','SONiC-LAB-48',up([...R(0,47).map(n=>'Ethernet'+n),...R(0,7).map(n=>'Ethernet'+(48+n*4))]),'1-56'],
+  ['fortiswitch','FortiSwitch 124E-FPOE',up([...R(1,28).map(n=>'port'+n),'servers']),'1-24 1000BASE-T | 25-28 SFP'],
   ['unifi-device','USW Pro 24 PoE',[...R(1,24).map(n=>({port:'Port '+n,state:'connected',connector:'RJ45'})),
     ...R(25,26).map(n=>({port:'Port '+n,state:'notconnect',connector:'SFP+'}))],'1-24 RJ45 | 25-26 SFP+'],
   ['cbs','CBS350-24P-4G',up([...R(1,28).map(n=>'gi1/0/'+n),'Po1']),'1-24 1000BASE-T | 25-28 SFP'],

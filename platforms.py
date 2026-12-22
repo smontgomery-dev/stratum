@@ -65,7 +65,8 @@ class Platform:
     name: str
     vendor: str
     # switch: polled directly. controller: a wireless controller or UniFi console.
-    # member: a device polled through its console (UniFi switches and gateways).
+    # member: a device polled through its console (UniFi switches and gateways) or its
+    # firewall (FortiSwitches).
     # firewall: read over SNMP. ups: a UPS read over SNMP (Infrastructure › UPS).
     # host: a virtualization host (Infrastructure › VMware ESXi).
     role: str
@@ -355,6 +356,34 @@ REGISTRY: dict[str, Platform] = {
             label="FortiGate",
             api="SNMP (read-only)",
         ),
+        # FortiSwitches and FortiAPs behind a FortiGate. Its poll reads them over the
+        # FortiOS REST API and they become member devices (fortinet.py).
+        Platform(
+            "fortiswitch",
+            "FortiSwitch",
+            "Fortinet",
+            "member",
+            "json",
+            None,
+            None,
+            None,
+            _caps(POLL, DISCOVERY, PORT_CONFIG),
+            label="FortiSwitch",
+            api="FortiOS REST API (through its FortiGate)",
+        ),
+        Platform(
+            "fortiap",
+            "FortiAP",
+            "Fortinet",
+            "controller",
+            "json",
+            None,
+            None,
+            None,
+            _caps(POLL, WIRELESS),
+            label="FortiAP (FortiGate wireless controller)",
+            api="FortiOS REST API (through its FortiGate)",
+        ),
         # A Meraki organization, read from the cloud Dashboard API by the hub. Its
         # MS switches and MX appliances become member devices (meraki.py).
         Platform(
@@ -620,7 +649,10 @@ REGISTRY = {
 
 # Registry order is the order discovery scans try identity reads.
 # Platforms an operator can enroll directly (members arrive through their console).
-ENROLLABLE = tuple(p.id for p in REGISTRY.values() if p.role != "member")
+# The FortiAP entry is a FortiGate's wireless controller, which arrives with the FortiGate.
+ENROLLABLE = tuple(
+    p.id for p in REGISTRY.values() if p.role != "member" and p.id != "fortiap"
+)
 SWITCHES = tuple(p.id for p in REGISTRY.values() if p.role == "switch")
 CONTROLLERS = tuple(p.id for p in REGISTRY.values() if p.role == "controller")
 NAMES = {p.id: p.name for p in REGISTRY.values()}
@@ -661,7 +693,8 @@ def is_host(platform: str) -> bool:
 
 def matrix() -> str:
     """The capability matrix in Markdown, as published in docs/drivers.md."""
-    shown = [p for p in REGISTRY.values() if p.role != "member"]
+    # Members configured from Stratum have a column; the others follow their console.
+    shown = [p for p in REGISTRY.values() if p.role != "member" or p.has(PORT_CONFIG)]
     head = "| Capability | " + " | ".join(p.name for p in shown) + " |"
     rule = "|---|" + "---|" * len(shown)
     rows = [

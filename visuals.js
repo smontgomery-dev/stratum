@@ -335,7 +335,14 @@ const switchFace = (() => {
     socketCache.set(data.id,map);
     return map;
   }
+  // A FortiSwitch model number ends in its copper port count; the SFP cages follow.
+  function fortiBanks(model) {
+    const m = /^FortiSwitch [1245](08|24|48)[A-Z](?:-F?POE)?$/.exec(String(model||''));
+    return m && [[1,+m[1],T1],[+m[1]+1,+m[1]+(m[1]==='08'?2:4),'SFP']];
+  }
   function hardware(model) {
+    const forti = fortiBanks(model);
+    if (forti) return forti;
     const map = sockets(model);
     if (map) {
       const banks = [];
@@ -368,6 +375,7 @@ const switchFace = (() => {
     const port = String(name||'').trim();
     let m;
     if ((m = /^Port (\d+)$/i.exec(port))) return {unit:'',module:'',number:+m[1],family:'port'};
+    if (platform==='fortiswitch') return (m = /^port(\d+)$/.exec(port)) ? {unit:'',module:'',primary:true,number:+m[1],family:'port'} : null;
     if ((platform==='aoscx' || !platform) && (m = /^(\d+)\/(\d+)\/(\d+)$/.exec(port)))
       return {unit:m[1],title:'Member '+m[1],module:m[2],primary:m[2]==='1',number:+m[3]};
     if (platform==='aoss' && (m = /^(?:(\d+)\/)?([A-Z]?)(\d+)$/.exec(port)))
@@ -489,7 +497,7 @@ const switchFace = (() => {
   }
 
   // Chassis finish and printed name per vendor family.
-  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',cbs:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI'};
+  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',cbs:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI',fortiswitch:'FORTINET'};
   function skin(model,platform) {
     const name = cleanModel(model);
     if (platform==='cbs' || /^CBS\d/.test(name)) return 'white';

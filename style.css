@@ -3131,3 +3131,5 @@ button.danger.primary {background:var(--red);color:var(--text)}
   .vm-flow {gap:8px}
   .vm-tools label:last-child {margin-left:0;flex:1 1 100%}
 }
+.device-links {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+#pc-form .pc-vlans {max-height:min(38dvh,320px);overflow:auto;margin-bottom:18px}

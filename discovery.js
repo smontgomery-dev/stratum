@@ -263,7 +263,7 @@ const discovery = (() => {
     $('scan-site').innerHTML = sites.map(s=>`<option>${esc(s.name)}</option>`).join('');
     const fill = () => { $('scan-networks').value = sites.find(s=>s.name===$('scan-site').value)?.networks || '' };
     $('scan-site').onchange = fill; fill();
-    $('scan-platforms').innerHTML = Object.entries(platforms).filter(([k])=>!['aos8','c9800','unifi','unifi-device','meraki','meraki-ms','meraki-mx'].includes(k)).map(([k,v])=>
+    $('scan-platforms').innerHTML = Object.entries(platforms).filter(([k])=>!['aos8','c9800','unifi','unifi-device','meraki','meraki-ms','meraki-mx','fortiswitch','fortiap'].includes(k)).map(([k,v])=>
       `<label><input type="checkbox" name="platform" value="${k}" ${['nxos','iosxe','eos'].includes(k)?'checked':''}> ${esc(v)}</label>`).join('');
     scanDialog.showModal();
   }

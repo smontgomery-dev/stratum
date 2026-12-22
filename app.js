@@ -668,7 +668,7 @@ function portCells({p,d}) {
   const detail=v=>v!=null&&v!==''?'<small class="port-sub">'+escapeText(v)+'</small>':'';
   const mode=portMode(p), native=p.native_vlan??p.native;
   const network=detail([p.address||'',mode==='Access'&&p.vlan?'VLAN '+p.vlan:'',mode==='Trunk'&&native?'Native '+native:'',p.vni?'VNI '+p.vni:'',p.tagged?.length?'Tagged '+p.tagged.join(', '):''].filter(Boolean).join(' · '));
-  const editable=(admin||preview())&&!d.parent && (portConfig.capable(d) || ['nxos','iosxe'].includes(d.platform));
+  const editable=(admin||preview())&&(!d.parent||portConfig.capable(d)) && (portConfig.capable(d) || ['nxos','iosxe'].includes(d.platform));
   const action=editable?'<button class="port-action" data-configure="'+escapeText(d.id)+'" data-port="'+escapeText(p.port)+'" aria-label="Configure '+escapeText(d.name+' '+p.port)+'">'+icon('configure')+'Configure</button>':
     '<button class="port-action" data-device="'+escapeText(d.id)+'" data-interface="'+escapeText(p.port)+'">Details</button>';
   const traffic=p.rx_bps==null&&p.tx_bps==null?'<span class="port-rate">—</span>':
@@ -1429,6 +1429,13 @@ function merakiReport(v) {
     '<p>No MS switches or MX appliances in this organization.</p>');
 }
 // The Meraki facts of one MS switch or MX appliance, read through its organization.
+function fortiMember(d) {
+  const m = d.latest?.fortiswitch, gate = devices.find(x=>x.id===d.parent);
+  if (!m) return '';
+  const facts = [['Managed by',gate && deviceLink(gate)],['FortiLink',m.fortilink && escapeText(m.fortilink)],
+    ['CPU',m.cpu!=null && m.cpu+'%'],['Memory',m.memory!=null && m.memory+'%']].filter(([,val])=>val);
+  return facts.length ? '<h3>FortiLink</h3><dl>'+facts.map(([k,val])=>`<div><dt>${k}</dt><dd>${val}</dd></div>`).join('')+'</dl>' : '';
+}
 function merakiMember(v) {
   const m = v.meraki_member;
   if (!m) return '';
@@ -1526,8 +1533,13 @@ async function inspect(id,requested) {
   $('device-title').textContent = ($('simulation').hidden ? '' : 'Demo · ') + d.name;
   // Meraki switches and appliances are managed in the Meraki dashboard, not by CLI.
   const merakiManaged=/^meraki/.test(d.platform);
-  $('switch-actions').hidden=isController(d)||isFirewall(d)||isUps(d)||isHost(d)||merakiManaged;
-  $('switch-config').hidden=$('switch-console').hidden=!(admin || location.protocol==='file:');
+  // A FortiSwitch is configured through its FortiGate: ports and VLANs here, no CLI.
+  const fortiManaged=d.platform==='fortiswitch';
+  $('switch-actions').hidden=isController(d)||isFirewall(d)||isUps(d)||isHost(d)||merakiManaged||(fortiManaged&&!admin);
+  $('switch-routes').hidden=fortiManaged;
+  $('switch-vlans').hidden=!fortiManaged;
+  $('switch-vlans').onclick=()=>portConfig.vlans(d);
+  $('switch-config').hidden=$('switch-console').hidden=fortiManaged||!(admin || location.protocol==='file:');
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
   // Everyone who can see a switch can read its command guide. It changes nothing.
   $('switch-commands').hidden=!commandHelper.supports(d.platform);
@@ -1567,7 +1579,7 @@ async function inspect(id,requested) {
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:isUps(d)?upsView.report(d,history):isHost(d)?virtualView.report(d,history):switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
-    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+report;
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
     const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup || requested) {
       faceSize?.disconnect();
@@ -2832,10 +2844,10 @@ function editDevice(d) {
     secret('Privacy password (AES)','privacy','Leave empty if it is the same as the authentication password.')
     : field(unifi?'UniFi site':cloud?'Meraki organization ID or name':'Username','username','','maxlength="100" autocomplete="off" spellcheck="false" placeholder="Unchanged"')+
       secret(unifi||cloud?'API key':'Password','password','Leave empty to keep the stored one.');
-  // FortiGate: an optional read-only REST API token, used for routing only.
+  // FortiGate: an optional REST API token for routing, FortiSwitches and FortiAPs.
   const forti = d.platform==='fortigate', hasApi = forti && !!d.latest?.api_read;
   const rest = forti ?
-    secret('FortiOS REST API token (optional, read-only)','api_token','For the routing table and BGP and OSPF neighbors, which FortiOS does not fully publish over SNMP. On the FortiGate: System, Administrators, Create New, REST API Admin, with a read-only profile and the site connector as a trusted host. Leave empty to keep the stored one.')+
+    secret('FortiOS REST API token (optional)','api_token','Adds the FortiSwitches and FortiAPs this FortiGate manages, and its routing table and neighbors. On the FortiGate: System, Administrators, Create New, REST API Admin, with the site connector as a trusted host. Its profile needs Read on Network and WiFi & Switch, or Read/Write on both to configure switch ports and VLANs from Stratum. Leave empty to keep the stored one.')+
     field('REST API HTTPS port','api_port','','inputmode="numeric" maxlength="5" placeholder="443 or unchanged"')+
     (hasApi?'<label class="check"><input type="checkbox" name="api_token_clear" value="1"> Remove the stored REST API token</label>':'') : '';
   editor('Edit '+d.name,'Change only what needs changing. Stratum polls the device again as soon as you save.',

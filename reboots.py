@@ -342,6 +342,8 @@ def _device(c, user, uid):
 
 def _support(row):
     """("api"|"manual"|"unifi"|None, detail)."""
+    if row["platform"] in ("fortiswitch", "fortiap"):
+        return None, "Restart this device from its FortiGate."
     if row["platform"] == "unifi-device" or row["parent"]:
         return (
             "unifi",

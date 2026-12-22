@@ -1162,7 +1162,8 @@ def revoke(c, user, username):
     return True
 
 
-NOT_CLOUD = "platform NOT IN ('meraki','meraki-ms','meraki-mx')"
+# FortiSwitches and FortiAPs are reached through their FortiGate (see fortinet.py).
+NOT_CLOUD = "platform NOT IN ('meraki','meraki-ms','meraki-mx','fortiswitch','fortiap')"
 
 
 def enrollment_target(c, user, site, address, *, create_site=True, cloud=False):

@@ -5124,6 +5124,18 @@ def api_login(username, password):
     return (token or None), port, pin
 
 
+async def api_problem(exc, address, port):
+    """Why the REST API could not be read, with the certificate to confirm if it was that."""
+    changed = isinstance(exc, PinMismatch)
+    if not changed and not untrusted(exc):
+        return {"state": "unreachable", "fingerprint": None}
+    try:
+        found = await certificate_fingerprint(address, port)
+    except (OSError, TimeoutError, ssl.SSLError):
+        found = None
+    return {"state": "changed" if changed else "untrusted", "fingerprint": found}
+
+
 class FortiOSRouting:
     """Routes and BGP and OSPF neighbors from the FortiOS REST API, read-only.
 
@@ -5178,17 +5190,7 @@ class FortiOSRouting:
                 for key, path in self.PATHS.items():
                     tables[key] = await self.table(client, key, path)
         except (httpx.RequestError, PinMismatch) as e:
-            changed = isinstance(e, PinMismatch)
-            if changed or untrusted(e):
-                try:
-                    found = await certificate_fingerprint(address, port)
-                except (OSError, TimeoutError, ssl.SSLError):
-                    found = None
-                return None, {
-                    "state": "changed" if changed else "untrusted",
-                    "fingerprint": found,
-                }
-            return None, {"state": "unreachable", "fingerprint": None}
+            return None, await api_problem(e, address, port)
         except Denied:
             return None, {"state": "denied", "fingerprint": None}
         if all(v is None for v in tables.values()):
@@ -5275,6 +5277,786 @@ class FortiOSRouting:
 
 class Denied(Exception):
     """The REST API refused the token (HTTP 401 or 403)."""
+
+
+# The managed-device tables of one FortiGate, inside the 25 second poll.
+FORTI_TIMEOUT = 18
+
+
+class FortiApi:
+    """GET, PUT and POST on the FortiOS REST API with an administrator token.
+
+    Every VDOM the token may read is asked for at once ("vdom=*"); a token limited to
+    one VDOM is refused that and asked again for its own. Rows carry their VDOM under
+    "_vdom" so a change goes back to the same place."""
+
+    def __init__(self, address, token, port=443, pin=None, transport=None, timeout=8):
+        transport, verify = device_trust(transport, pin)
+        host = address if port == 443 else f"{address}:{port}"
+        self.every = True
+        self.denied = False
+        self.client = httpx.AsyncClient(
+            base_url=f"https://{host}",
+            verify=verify,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+            },
+            trust_env=False,
+            timeout=timeout,
+            transport=transport,
+        )
+
+    async def __aenter__(self):
+        await self.client.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.client.__aexit__(*exc)
+
+    async def rows(self, path, **params):
+        """The result rows, or None when this release, token or model has no answer."""
+        tries = ({"vdom": "*"}, {}) if self.every else ({},)
+        r = None
+        for scope in tries:
+            r = await self.client.get("/api/v2/" + path, params={**params, **scope})
+            if r.status_code == 401:
+                raise Denied()
+            if r.status_code != 403:
+                if not scope:
+                    self.every = False
+                break
+        assert r is not None
+        if r.status_code == 403:
+            self.denied = True
+            return None
+        if r.status_code != 200:
+            return None
+        try:
+            body = r.json()
+        except ValueError:
+            return None
+        out = []
+        found = False
+        for part in body if isinstance(body, list) else [body]:
+            results = part.get("results") if isinstance(part, dict) else None
+            if not isinstance(results, list):
+                continue
+            found = True
+            vdom = part.get("vdom")
+            for row in results:
+                if isinstance(row, dict):
+                    own = row.get("vdom")
+                    out.append(
+                        dict(row, _vdom=own if isinstance(own, str) and own else vdom)
+                    )
+        return out if found else None
+
+    async def send(self, method, path, vdom, body):
+        return await self.client.request(
+            method,
+            "/api/v2/" + path,
+            params={"vdom": vdom} if vdom else None,
+            json=body,
+            timeout=30,
+        )
+
+
+def forti_hidden(name):
+    """The quarantine VLAN FortiOS puts on every FortiSwitch port on its own."""
+    return name == "quarantine" or str(name).startswith(("qtn.", "quarantine."))
+
+
+def forti_names(row, key):
+    value = row.get(key)
+    return [
+        str(v["vlan-name"])
+        for v in (value if isinstance(value, list) else [])
+        if isinstance(v, dict) and v.get("vlan-name")
+    ]
+
+
+def forti_vlans(row, ids):
+    """(mode, native VLAN, tagged VLANs) of a managed-switch port.
+
+    FortiOS names VLANs by their FortiGate interface; ids maps those to numbers. A port
+    with nothing tagged is an access port. "other" is a port whose VLANs are decided
+    elsewhere: an inter-switch or FortiLink port, NAC, a dynamic port policy, QinQ, or a
+    VLAN list Stratum cannot express."""
+    allowed = [n for n in forti_names(row, "allowed-vlans") if not forti_hidden(n)]
+    untagged = [n for n in forti_names(row, "untagged-vlans") if not forti_hidden(n)]
+    native_name = str(row.get("vlan") or "")
+    native = ids.get(native_name)
+    tagged = {ids.get(n) for n in allowed if n != native_name}
+    known = tagged - {None}
+    whole = row.get("allowed-vlans-all") == "enable"
+    if (
+        native is None
+        or None in tagged
+        or [n for n in untagged if n != native_name]
+        or row.get("access-mode") in ("nac", "dynamic")
+        or row.get("qnq")
+        or forti_uplink(row)
+    ):
+        return "other", native, known
+    if whole:
+        return "trunk", native, set(range(1, 4095))
+    return ("trunk" if known else "access"), native, known - {native}
+
+
+def forti_uplink(row):
+    """True for a port FortiLink itself uses: to the FortiGate or another FortiSwitch."""
+    return any(
+        row.get(k) not in (None, "", 0, "0", False, "disable")
+        for k in (
+            "fortilink-port",
+            "fortilink_port",
+            "isl-local-trunk-name",
+            "isl-peer-device-name",
+            "isl_peer_device_name",
+            "fgt-peer-device-name",
+            "fgt_peer_device_name",
+            "mclag-icl-port",
+            "mclag_icl",
+        )
+    )
+
+
+def forti_model(prefix):
+    """S124EF is a FortiSwitch 124E-FPOE, FP231F a FortiAP 231F."""
+    prefix = str(prefix or "").upper()
+    found = re.fullmatch(r"S(\d{3,4})([A-Z])([FPN]?)", prefix)
+    if found:
+        poe = {"F": "-FPOE", "P": "-POE"}.get(found[3], "")
+        return f"FortiSwitch {found[1]}{found[2]}{poe}"
+    found = re.fullmatch(r"(FP|PU|PS)(\d{2,4}[A-Z]+)", prefix)
+    if found:
+        return "FortiAP" + {"PU": "-U", "PS": "-S"}.get(found[1], "") + " " + found[2]
+    return prefix[:40] or None
+
+
+def forti_version(value):
+    """(model, release) from "S124EF-v7.4.3-build830,240703 (GA)"."""
+    found = re.match(
+        r"([A-Za-z0-9]+)-v(\d+(?:\.\d+)+)(?:[.,-]*build(\d+))?", str(value or "")
+    )
+    if not found:
+        return None, None
+    release = found[2]
+    if release.count(".") < 2 and found[3]:
+        release += f" build {int(found[3])}"
+    return forti_model(found[1]), release
+
+
+class FortiFabric:
+    """The FortiSwitches and FortiAPs a FortiGate manages, from the FortiOS REST API.
+
+    Read-only: the token's administrator profile needs read access to WiFi & Switch
+    (and Network for VLAN numbers). Returns ({"switches", "wireless"}, state); either is
+    None when the FortiGate gave no answer for it, so an unread table is never an empty
+    one. References (checked 2026-12-22): FortiOS monitor API switch-controller/
+    managed-switch (status, port-stats, health-status), switch-controller/detected-device,
+    wifi/managed_ap and wifi/client, and cmdb switch-controller/managed-switch,
+    system/interface and wireless-controller/vap, releases 6.4 to 7.6."""
+
+    SWITCHES = 300
+    PORTS = 128
+    MACS = 30000
+    APS = 2000
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address, token, port, pin, hostname=None):
+        if not permitted(address):
+            raise PermissionError()
+        self.address, self.hostname = address, hostname
+        try:
+            async with FortiApi(address, token, port, pin, self.transport) as api:
+                switches = await self.first(
+                    api,
+                    ("monitor/switch-controller/managed-switch/status", {}),
+                    # FortiOS 6.x
+                    (
+                        "monitor/switch-controller/managed-switch",
+                        {"poe": "true", "port_stats": "true"},
+                    ),
+                )
+                points = await self.optional(api, "monitor/wifi/managed_ap")
+                if switches is None and points is None:
+                    state = "denied" if api.denied else "unavailable"
+                    return None, {"state": state, "fingerprint": None}
+                asks = {
+                    "interfaces": (
+                        "cmdb/system/interface",
+                        {"format": "name|vlanid|interface|type|status"},
+                    )
+                }
+                if switches:
+                    asks |= {
+                        "config": ("cmdb/switch-controller/managed-switch", {}),
+                        "macs": ("monitor/switch-controller/detected-device", {}),
+                        "health": (
+                            "monitor/switch-controller/managed-switch/health-status",
+                            {},
+                        ),
+                        "arp": ("monitor/network/arp", {}),
+                    }
+                    if not any("port_stats" in s for s in switches):
+                        asks["stats"] = (
+                            "monitor/switch-controller/managed-switch/port-stats",
+                            {},
+                        )
+                if points:
+                    asks |= {
+                        "stations": ("monitor/wifi/client", {}),
+                        "vaps": (
+                            "cmdb/wireless-controller/vap",
+                            {"format": "name|ssid"},
+                        ),
+                    }
+                if switches or points:
+                    asks["seen"] = (
+                        "monitor/user/device/query",
+                        {"format": "mac|hostname|ipv4_address"},
+                    )
+                answers = await asyncio.gather(
+                    *(self.optional(api, path, **q) for path, q in asks.values())
+                )
+                self.tables = dict(zip(asks, answers, strict=True))
+        except Denied:
+            return None, {"state": "denied", "fingerprint": None}
+        except (httpx.RequestError, PinMismatch) as e:
+            return None, await api_problem(e, address, port)
+        self.index(switches, points)
+        return {
+            "switches": None
+            if switches is None
+            else [
+                s for s in map(self.switch, switches[: self.SWITCHES]) if s is not None
+            ],
+            "wireless": self.controller(points) if points else None,
+        }, {"state": "ok", "fingerprint": None}
+
+    async def first(self, api, *asks):
+        for path, params in asks:
+            rows = await self.optional(api, path, **params)
+            if rows is not None:
+                return rows
+        return None
+
+    @staticmethod
+    async def optional(api, path, **params):
+        """One slow or odd table must not cost the others."""
+        try:
+            return await api.rows(path, **params)
+        except httpx.ReadTimeout:
+            return None
+
+    @staticmethod
+    def text(value, limit=64):
+        value = "".join(ch for ch in str(value or "") if ch.isprintable()).strip()
+        return value[:limit] or None
+
+    @staticmethod
+    def ip(value):
+        try:
+            found = ipaddress.IPv4Address(str(value))
+        except ValueError:
+            return None
+        return None if found.is_unspecified else str(found)
+
+    @staticmethod
+    def whole(value, low=0, high=10**15):
+        if isinstance(value, float) and abs(value) < 10**15:
+            value = round(value)
+        return value if type(value) is int and low <= value <= high else None
+
+    def index(self, switches, points):
+        """Lookups shared by the switches: VLAN numbers, MAC details, AP addresses."""
+        self.vlans, self.parents, self.up = {}, {}, {}
+        for row in self.tables.get("interfaces") or []:
+            name = row.get("name")
+            vlan = self.whole(row.get("vlanid"), 1, 4094)
+            if not isinstance(name, str):
+                continue
+            self.up[name] = row.get("status") != "down"
+            if vlan:
+                self.vlans[name] = vlan
+                self.parents[name] = row.get("interface")
+        self.hosts: dict = {}
+        for row in self.tables.get("arp") or []:
+            address = wireless.mac(row.get("mac"))
+            if address:
+                self.hosts[address] = [self.ip(row.get("ip")), None]
+        for row in self.tables.get("seen") or []:
+            address = wireless.mac(row.get("mac"))
+            if address:
+                held = self.hosts.setdefault(address, [None, None])
+                held[0] = held[0] or self.ip(row.get("ipv4_address"))
+                held[1] = self.text(row.get("hostname"))
+        self.ap_macs = {}
+        for row in points or []:
+            address = wireless.mac(row.get("board_mac"))
+            if address and address != "00:00:00:00:00:00":
+                self.ap_macs[address] = self.text(row.get("name")) or self.text(
+                    row.get("serial")
+                )
+        # FortiLink names a neighbouring switch by its ID; people know its name.
+        self.names = {
+            str(row[k]): self.text(row.get("name")) or str(row[k])
+            for row in switches or []
+            for k in ("serial", "switch_id")
+            if row.get(k)
+        }
+
+    @staticmethod
+    def serial(row):
+        """The serial number. Before 7.4 the configuration's switch-id is the serial."""
+        value = row.get("serial") or row.get("sn") or row.get("switch-id")
+        value = str(value or "").strip()
+        return value if re.fullmatch(r"[A-Za-z0-9_-]{4,35}", value) else None
+
+    def match(self, table, row):
+        """This switch's row in another table, by serial or switch ID."""
+        wanted = {
+            str(row.get(k)) for k in ("serial", "switch_id", "switch-id") if row.get(k)
+        }
+        for other in self.tables.get(table) or []:
+            for k in ("serial", "sn", "switch_id", "switch-id"):
+                if other.get(k) and str(other[k]) in wanted:
+                    return other
+        return {}
+
+    def switch(self, row):
+        serial = self.serial(row)
+        state = str(row.get("state") or "Authorized").lower()
+        if not serial or state != "authorized":
+            return None
+        config = self.match("config", row)
+        online = str(row.get("status") or "").lower().startswith("connected")
+        model, release = forti_version(row.get("os_version"))
+        ids = {
+            str(v) for k in ("serial", "switch_id", "name") for v in [row.get(k)] if v
+        } | {str(config[k]) for k in ("switch-id", "sn") if config.get(k)}
+        name = (
+            self.text(row.get("name"))
+            or self.text(config.get("name"))
+            or self.text(row.get("switch_id"))
+            or serial
+        )
+        link = row.get("fgt_peer_intf_name") or config.get("fsw-wan1-peer")
+        settings = {
+            str(p.get("port-name")): p
+            for p in config.get("ports") or []
+            if isinstance(p, dict) and p.get("port-name")
+        }
+        stats = row.get("port_stats") or self.match("stats", row).get("ports")
+        ports = (
+            self.ports(row.get("ports"), settings, stats if online else None)
+            if online
+            else None
+        )
+        uplinks = {p["port"] for p in ports or [] if p["uplink"]}
+        learned, neighbors = None, None
+        if online and self.tables.get("macs") is not None:
+            learned, points = self.learned(ids, {p["port"] for p in ports or []})
+            neighbors = [n for n in points if n["port"] not in uplinks]
+        if online:
+            neighbors = self.links(row.get("ports")) + (neighbors or [])
+        return {
+            "serial": serial,
+            "name": name,
+            "address": self.ip(row.get("connecting_from")),
+            "online": online,
+            "model": model,
+            "release": release,
+            "fortilink": self.text(link),
+            "ports": ports,
+            "neighbors": neighbors,
+            "learned": learned,
+            "vlans": None
+            if self.tables.get("interfaces") is None
+            else [
+                {"id": self.vlans[n], "name": n[:64]}
+                for n in sorted(self.vlans, key=lambda n: (self.vlans[n], n))
+                if self.parents[n] == link
+            ][:1000],
+            **self.health(self.match("health", row) if online else {}),
+        }
+
+    def health(self, row):
+        """CPU, memory and temperature. FortiSwitchOS reports them per performance group."""
+        load = row.get("performance") if isinstance(row, dict) else None
+        load = load if isinstance(load, dict) else {}
+
+        def percent(*names):
+            for name in names:
+                value = load.get(name)
+                if isinstance(value, dict):
+                    value = value.get("value", value.get("used"))
+                    if isinstance(value, dict):
+                        value = value.get("value")
+                if isinstance(value, str):
+                    value = value.strip().removesuffix("%")
+                    value = int(value) if value.isdecimal() else None
+                value = self.whole(value, 0, 100)
+                if value is not None:
+                    return value
+            return None
+
+        return {
+            "cpu": percent("cpu", "cpu_usage"),
+            "memory": percent("memory", "mem", "memory_usage"),
+        }
+
+    def ports(self, rows, settings, stats):
+        if not isinstance(rows, list):
+            return None
+        stats = stats if isinstance(stats, dict) else {}
+        out: list = []
+        seen = set()
+        for row in rows[: self.PORTS]:
+            name = self.text(row.get("interface")) if isinstance(row, dict) else None
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            out.append(
+                self.port(name, row, settings.get(name) or {}, stats.get(name) or {})
+            )
+        by_name = {p["port"]: p for p in out}
+        for name, config in settings.items():
+            # Trunks (link aggregates) exist only in the configuration.
+            if config.get("type") != "trunk" or name in seen or len(out) >= 256:
+                continue
+            members = [
+                by_name[m["member-name"]]
+                for m in config.get("members") or []
+                if isinstance(m, dict) and m.get("member-name") in by_name
+            ]
+            if not members or all(p["uplink"] for p in members):
+                continue  # FortiLink builds its own trunks between switches.
+            live = any(p["state"] == "connected" for p in members)
+            out.append(
+                self.port(name, {"status": "up" if live else "down"}, config, {})
+            )
+        return out
+
+    def port(self, name, row, config, stats):
+        speed_mbps = self.whole(row.get("speed"), 1, 400000)
+        up = row.get("status") == "up"
+        merged = {**row, **config}
+        if not config.get("vlan"):
+            merged["vlan"] = row.get("vlan")
+        mode, native, tagged = forti_vlans(merged, self.vlans)
+        listed = sorted(tagged) if 0 < len(tagged) <= 64 else None
+        capable = row.get("poe_capable") is True
+        enabled = str(row.get("poe_status") or "").startswith("enable")
+        power = row.get("port_power")
+        trunk = mode == "trunk" or (mode == "other" and (tagged or forti_uplink(row)))
+        return {
+            "port": name,
+            "state": "disabled"
+            if config.get("status") == "down"
+            else "connected"
+            if up
+            else "notconnect",
+            "speed": speed(speed_mbps * 10**6) if up and speed_mbps else None,
+            "vlan": "trunk" if trunk else str(native) if native else None,
+            "native_vlan": native if trunk else None,
+            "tagged": listed if trunk else None,
+            "description": self.text(config.get("description"), 240),
+            "uplink": forti_uplink({**config, **row}),
+            "aggregate": config.get("type") == "trunk",
+            "rx_bytes": self.whole(stats.get("rx-bytes"), 0, 10**18),
+            "tx_bytes": self.whole(stats.get("tx-bytes"), 0, 10**18),
+            "poe": {
+                "enabled": enabled,
+                "state": "up"
+                if isinstance(power, (int, float)) and power > 0
+                else "down",
+                "standard": None,
+            }
+            if capable
+            else None,
+        }
+
+    def learned(self, ids, ports):
+        """MAC addresses on this switch's ports, and the FortiAPs among them."""
+        out: list = []
+        points: list = []
+        seen = set()
+        for row in self.tables["macs"][: self.MACS]:
+            address = wireless.mac(row.get("mac"))
+            port_name = self.text(row.get("port_name"))
+            vlan = row.get("vlan_id")
+            vlan = int(vlan) if isinstance(vlan, str) and vlan.isdecimal() else vlan
+            vlan = self.whole(vlan, 1, 4094)
+            if (
+                str(row.get("switch_id")) not in ids
+                or not address
+                or not vlan
+                or port_name not in ports
+                or (address, port_name, vlan) in seen
+            ):
+                continue
+            seen.add((address, port_name, vlan))
+            ip, host = self.hosts.get(address) or (None, None)
+            out.append(
+                {
+                    "port": port_name,
+                    "mac": address,
+                    "vlan": vlan,
+                    "ip": ip,
+                    "name": host,
+                }
+            )
+            if address in self.ap_macs and not any(
+                p["port"] == port_name and p["remote_name"] == self.ap_macs[address]
+                for p in points
+            ):
+                points.append(
+                    self.neighbor(
+                        port_name, self.ap_macs[address], ip, "FortiAP", "access-point"
+                    )
+                )
+        return out, points
+
+    @staticmethod
+    def neighbor(port_name, name, address, platform, kind, remote_port=None):
+        return {
+            "port": port_name,
+            "remote_name": name,
+            "remote_address": address,
+            "remote_port": remote_port,
+            "protocol": None,
+            "platform": platform,
+            "capabilities": [kind],
+        }
+
+    def links(self, rows):
+        """FortiLink's own view of how the switches and the FortiGate are cabled."""
+        out = []
+        for row in rows or []:
+            name = self.text(row.get("interface")) if isinstance(row, dict) else None
+            if not name or row.get("status") != "up":
+                continue
+            peer = self.text(row.get("isl_peer_device_name"))
+            if peer:
+                out.append(
+                    self.neighbor(
+                        name,
+                        self.names.get(peer, peer),
+                        None,
+                        "FortiSwitch",
+                        "bridge",
+                        self.text(row.get("isl_peer_port_name")),
+                    )
+                )
+            elif row.get("fgt_peer_device_name") or row.get("fortilink_port") is True:
+                out.append(
+                    self.neighbor(
+                        name,
+                        self.hostname or self.text(row.get("fgt_peer_device_name")),
+                        self.address,
+                        "FortiGate",
+                        "router",
+                        self.text(row.get("fgt_peer_port_name")),
+                    )
+                )
+        return out
+
+    # ------------------------------------------------------------- FortiAP
+
+    @staticmethod
+    def band(radio):
+        channel = radio.get("oper_chan")
+        if "6G" in str(radio.get("radio_type") or "").upper():
+            return "6 GHz"
+        if type(channel) is not int or channel < 1:
+            return None
+        return "2.4 GHz" if channel <= 14 else "5 GHz"
+
+    def controller(self, rows):
+        """The FortiGate's wireless controller in the shape every controller uses."""
+        points: list = []
+        reports: dict = {}
+        keys: dict = {}
+        insight: dict = {"aps": [], "radios": []}
+        for row in rows[: self.APS]:
+            serial = self.text(row.get("serial") or row.get("wtp_id"), 35)
+            if not serial or str(row.get("state") or "authorized") != "authorized":
+                continue
+            address = wireless.mac(row.get("board_mac"))
+            if not address or address == "00:00:00:00:00:00":
+                key = hashlib.sha256(serial.encode()).hexdigest()[:24]
+            else:
+                key = wireless.ap_id(address)
+            if key in reports or any(p["id"] == key for p in points):
+                continue
+            joined = str(row.get("status") or "").lower() == "connected"
+            name = self.text(row.get("name")) or serial
+            points.append(
+                {
+                    "id": key,
+                    "name": name,
+                    "address": self.ip(row.get("local_ipv4_addr"))
+                    or self.ip(row.get("connecting_from")),
+                    "joined": joined,
+                }
+            )
+            if not joined:
+                continue
+            for value in (row.get("wtp_id"), row.get("serial")):
+                if value:
+                    keys[str(value)] = key
+            radios = [
+                r
+                for r in row.get("radio") or []
+                if isinstance(r, dict)
+                and self.whole(r.get("radio_id"), 0, 254) is not None
+                and str(r.get("mode") or "").lower()
+                not in ("not exist", "disabled", "")
+            ]
+            reports[key] = {
+                "clients": None if self.tables.get("stations") is None else [],
+                "radios": [
+                    {
+                        "slot": r["radio_id"],
+                        "band": self.band(r),
+                        "channel": self.whole(r.get("oper_chan"), 1, 233),
+                        "utilization": self.whole(
+                            r.get("channel_utilization_percent"), 0, 100
+                        ),
+                    }
+                    for r in radios
+                ],
+                "ssids": None,
+            }
+            model, release = forti_version(row.get("os_version"))
+            insight["aps"].append(
+                {
+                    "id": key,
+                    "name": name,
+                    "model": model,
+                    "software": release,
+                    "booted": self.whole(row.get("last_reboot_time_raw"), 1, 2**33),
+                    "joined_at": self.whole(row.get("join_time_raw"), 1, 2**33),
+                    "reboot": None,
+                    "site_tag": None,
+                    "rf_tag": None,
+                    "policy_tag": self.text(row.get("ap_profile")),
+                    "country": None,
+                    "uplink_mbps": self.whole(
+                        row.get("mesh_uplink_intf_speed"), 1, 400000
+                    ),
+                    "uplink_errors": None,
+                }
+            )
+            insight["radios"] += [self.radio(key, r) for r in radios]
+        total = self.stations(reports, keys)
+        for report in reports.values():
+            names = sorted({c["ssid"] for c in report["clients"] or [] if c["ssid"]})
+            report["ssids"] = names[:64] or None
+        vaps = self.tables.get("vaps")
+        result: dict = {
+            "status": "online",
+            "model": "FortiGate wireless controller",
+            "hostname": self.hostname,
+            "joined_aps": sum(p["joined"] for p in points),
+            "clients": total,
+            "access_points": points,
+            "_ap_reports": reports,
+            "_rf": {
+                **insight,
+                "rogues": None,
+                "rogue_counts": None,
+                "counters": None,
+                "failures": None,
+                "wlans": None,
+            },
+        }
+        if vaps is not None:
+            result["_wlans"] = [
+                {
+                    "ssid": wireless.ssid(v.get("ssid")),
+                    "profile": self.text(v.get("name")),
+                    # Each SSID is a FortiGate interface, enabled or down.
+                    "enabled": self.up.get(v.get("name")),
+                    "site": None,
+                }
+                for v in vaps[:4096]
+                if wireless.ssid(v.get("ssid"))
+            ]
+        if total is None:
+            result.update(status="partial", reason="Unavailable: wireless clients")
+        return result
+
+    def radio(self, key, r):
+        blank = dict.fromkeys(
+            (
+                "width",
+                "power_level",
+                "rx_util",
+                "tx_util",
+                "interference",
+                "changes",
+                "changed",
+                "tx_frames",
+                "retries",
+                "failed",
+                "scan",
+            )
+        )
+        return {
+            **blank,
+            "ap": key,
+            "slot": r["radio_id"],
+            "band": self.band(r),
+            "channel": self.whole(r.get("oper_chan"), 1, 233),
+            "up": True,
+            "enabled": True,
+            "power_dbm": self.whole(r.get("oper_txpower"), 0, 60),
+            "utilization": self.whole(r.get("channel_utilization_percent"), 0, 100),
+            "stations": self.whole(r.get("client_count"), 0, 10000),
+            "noise": self.whole(r.get("noise_floor"), -127, -1),
+            "flags": [],
+        }
+
+    def stations(self, reports, keys):
+        """Put each wireless client under its AP. The count, or None when unread."""
+        rows = self.tables.get("stations")
+        if rows is None:
+            return None
+        seen = set()
+        for row in rows:
+            address = wireless.mac(row.get("mac"))
+            if not address or address in seen:
+                continue
+            seen.add(address)
+            key = keys.get(str(row.get("wtp_id")))
+            if key is None:
+                continue
+            known = self.hosts.get(address) or (None, None)
+            signal = row.get("signal")
+            reports[key]["clients"].append(
+                {
+                    "mac": address,
+                    "ssid": wireless.ssid(row.get("ssid")),
+                    "slot": self.whole(row.get("wtp_radio"), 0, 254),
+                    "channel": self.whole(row.get("channel"), 1, 233),
+                    "rssi": signal
+                    if type(signal) is int and -127 <= signal <= -1
+                    else None,
+                    "hostname": self.text(row.get("hostname") or row.get("host"))
+                    or known[1],
+                    "ip": self.ip(row.get("ip")) or known[0],
+                    "mobility": None,
+                    "bytes_rx": self.whole(row.get("bytes_rx"), 0, 10**18),
+                    "bytes_tx": self.whole(row.get("bytes_tx"), 0, 10**18),
+                }
+            )
+        return len(seen)
 
 
 class SnmpFirewall:
@@ -5523,6 +6305,29 @@ class SnmpFirewall:
         result["model"] = self.text(model.get(self.MODEL), 80)
         vendor = self.vendor(system.get(self.SYSTEM + "2.0"))
         tunnels = None
+        fabric = None
+        token, port, pin = getattr(self, "rest", None) or (None, 443, None)
+        if token and vendor == "fortinet":
+            # FortiSwitches and FortiAPs come from the REST API while SNMP is read.
+            fabric = asyncio.create_task(
+                asyncio.wait_for(
+                    FortiFabric(self.api_transport).collect(
+                        self.host, token, port, pin, result["hostname"]
+                    ),
+                    FORTI_TIMEOUT,
+                )
+            )
+        try:
+            return await self.details(
+                session, result, health, described, vendor, tunnels, fabric
+            )
+        finally:
+            if fabric:
+                fabric.cancel()
+
+    async def details(
+        self, session, result, health, described, vendor, tunnels, fabric
+    ):
         if vendor == "fortinet":
             tunnels = await self.fortinet(session, result, health, described)
         elif vendor == "cisco":
@@ -5631,6 +6436,14 @@ class SnmpFirewall:
                 )
             except Exception:  # noqa: BLE001 - the rest of the poll stands without it
                 result["wan"] = None
+        if fabric:
+            try:
+                found, state = await fabric
+            except Exception:  # noqa: BLE001 - the firewall's own poll stands without it
+                found, state = None, {"state": "unreachable", "fingerprint": None}
+            result["_forti"] = found
+            result.setdefault("api_read", state)
+            result["api_read"]["devices"] = state["state"]
         return result
 
     # FORTINET-FORTIGATE-MIB fgLinkMonitorTable and fgVWLHealthCheckLinkTable
@@ -6751,6 +7564,16 @@ class MerakiDashboard:
         return await meraki.Dashboard(self.transport).collect(
             address, username, password
         )
+
+
+class FortiMember:
+    """A FortiSwitch or FortiAP. Its FortiGate's poll writes its samples (fortinet.py)."""
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        raise ValueError("Polled through its FortiGate")
 
 
 class MerakiMember:
@@ -7917,6 +8740,8 @@ class EsxiHost(HttpsMonitor):
 DRIVERS: dict[str, type[Monitor]] = {
     "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
+    "fortiswitch": FortiMember,
+    "fortiap": FortiMember,
     "asa": SnmpFirewall,
     "ftd": SnmpFirewall,
     "panos": SnmpFirewall,
@@ -8000,7 +8825,8 @@ async def observe(
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
         # Cisco Business has no routing reads.
-        and platform not in ("c9800", "unifi", "aos8", "meraki", "esxi", "cbs")
+        and platform
+        not in ("c9800", "unifi", "aos8", "meraki", "fortiap", "esxi", "cbs")
         # Firewalls and switches read over SNMP have no routing reads.
         and not issubclass(DRIVERS.get(platform, Monitor), SnmpFirewall)
         and result["status"] in ("online", "partial")
@@ -8026,6 +8852,9 @@ SAVE_NOT_NEEDED = (
     "junos",
     "unifi",
     "unifi-device",
+    # A FortiGate writes a REST API change to its configuration itself.
+    "fortiswitch",
+    "fortiap",
     # Firewalls are only read over SNMP: Stratum never changes them.
     "fortigate",
     "asa",
@@ -8668,6 +9497,9 @@ async def restart(platform, address, account, job, transport=None):
 # - Cisco Business 250/350: one SSH shell with the confirmed host key. Speed, duplex, BPDU
 #   guard and voice VLAN work differently there and are left alone.
 # - AOS-CX: REST v10.08 interface GET ?selector=writable, then PUT (as pyaoscx does).
+# - FortiSwitch behind a FortiGate: FortiOS cmdb/switch-controller/managed-switch/<id>/
+#   ports/<port> PUT with only the changed attributes (6.4 to 7.6), and POST
+#   cmdb/system/interface for a new VLAN on the FortiLink interface.
 PORT_TIMEOUT = 70
 # Waits before each read-back: a port can take half a minute to forward again.
 PORT_RETRY = (0.5, 3, 10, 20)
@@ -8687,6 +9519,8 @@ PORT_CODES = (
     "outside",
     "unreadable",
     "unsupported",
+    "vlan_exists",
+    "vlan_name",
 )
 PORT_BASE = (
     "description",
@@ -8721,7 +9555,28 @@ PORT_FEATURES = {
     "eos": (*PORT_BASE, "edge", "bpdu_guard", "storm"),
     "aoscx": PORT_BASE,
     "cbs": (*PORT_BASE, "edge", "poe", "storm"),
+    "fortiswitch": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "poe"),
 }
+# One VLAN setting serves as the access VLAN or as the trunk's native VLAN.
+ONE_TAG = ("aoscx", "fortiswitch")
+# FortiOS names speed and duplex together (cmdb managed-switch ports "speed").
+FORTI_SPEEDS = (
+    "10half",
+    "10full",
+    "100half",
+    "100full",
+    "1000auto",
+    "1000full",
+    "2500auto",
+    "2500full",
+    "5000auto",
+    "5000full",
+    "10000full",
+    "25000full",
+    "40000auto",
+    "40000full",
+    "100000full",
+)
 PORT_SPEEDS = (10, 100, 1000, 2500, 5000, 10000, 25000, 40000, 100000)
 # No quotes, semicolons, question marks, or control characters: a description is
 # placed on one command line. An NX-API request separates commands with " ; ".
@@ -8773,12 +9628,15 @@ def port_name(platform, name):
         return ("Ethernet" if physical else "Port-Channel") + found[2]
     if platform == "aoscx":
         return name if ArubaCX.PHYSICAL.fullmatch(name) else None
+    if platform == "fortiswitch":
+        # port1, or a trunk with the name an administrator gave it (15 characters).
+        return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,14}", name) else None
     return None
 
 
 def port_channel(name):
     """True for an aggregate (port-channel or LAG) rather than a physical port."""
-    return bool(re.match(r"(?i)po|lag", str(name or "")))
+    return bool(re.match(r"(?i)po(?!rt\d)|lag", str(name or "")))
 
 
 def vlan_members(text):
@@ -8965,12 +9823,36 @@ def port_parse(platform, name, text):
 def port_settled(platform, config):
     """Settings as a read reports them. AOS-CX keeps one VLAN tag and one trunk list,
     so the fields of the mode a port is not in read back as defaults."""
-    if platform != "aoscx" or not isinstance(config, dict):
+    if platform not in ONE_TAG or not isinstance(config, dict):
         return config
+    if platform == "fortiswitch":
+        config = forti_settled(config)
     if config.get("mode") == "trunk":
         return dict(config, access_vlan=1)
     if config.get("mode") == "access":
         return dict(config, native_vlan=1, allowed_vlans="all")
+    return config
+
+
+def forti_settled(config):
+    """FortiOS keeps the native VLAN out of the allowed list, and speed and duplex in
+    one value: a speed with no such duplex takes the one it has."""
+    config = dict(config)
+    if config.get("mode") == "trunk" and config.get("allowed_vlans") not in (
+        None,
+        "all",
+    ):
+        with contextlib.suppress(ValueError):
+            tagged = vlan_members(config["allowed_vlans"])
+            config["allowed_vlans"] = vlan_text(tagged - {config.get("native_vlan")})
+    rate = str(config.get("speed"))
+    if rate == "auto":
+        config["duplex"] = "auto"
+    elif rate.isdecimal() and rate + str(config.get("duplex")) not in FORTI_SPEEDS:
+        for duplex in ("full", "auto"):
+            if rate + duplex in FORTI_SPEEDS:
+                config["duplex"] = duplex
+                break
     return config
 
 
@@ -8989,21 +9871,27 @@ def port_valid(platform, before, after):
     """Refuse anything that is not one of the fixed, documented values."""
     fields = port_diff(platform, before, after)
     v = after
+    forti = platform == "fortiswitch"
     vlan = lambda x: type(x) is int and 1 <= x <= 4094
     rules = {
         "description": lambda x: (
-            isinstance(x, str) and x == x.strip() and PORT_TEXT.fullmatch(x)
+            isinstance(x, str)
+            and x == x.strip()
+            and PORT_TEXT.fullmatch(x)
+            and not (forti and len(x) > 63)
         ),
         "enabled": lambda x: type(x) is bool,
         "mode": lambda x: x in ("access", "trunk"),
         "access_vlan": vlan,
         "native_vlan": vlan,
         "allowed_vlans": lambda x: (
-            isinstance(x, str) and vlan_text(vlan_members(x)) == x
+            isinstance(x, str)
+            and vlan_text(vlan_members(x)) == x
+            and not (forti and x == "none")
         ),
         "voice_vlan": lambda x: x == "off" or vlan(x),
         "edge": lambda x: type(x) is bool,
-        "bpdu_guard": lambda x: x in ("default", "on", "off"),
+        "bpdu_guard": lambda x: x in ("on", "off") or (x == "default" and not forti),
         "speed": lambda x: (
             x == "auto"
             or (isinstance(x, str) and x.isdecimal() and x in map(str, PORT_SPEEDS))
@@ -9031,12 +9919,49 @@ def port_valid(platform, before, after):
         return False
 
 
+def _forti_lines(name, before, after):
+    """The FortiOS CLI equivalent of the REST change, shown for review."""
+    changed = set(port_diff("fortiswitch", before, after))
+    lines = []
+    switch = lambda on: "enable" if on else "disable"
+    if "description" in changed:
+        lines.append(f'set description "{after["description"]}"')
+    if changed & {"mode", "access_vlan", "native_vlan", "allowed_vlans"}:
+        trunk = after["mode"] == "trunk"
+        lines.append(
+            f"set vlan (VLAN {after['native_vlan' if trunk else 'access_vlan']})"
+        )
+        whole = trunk and after["allowed_vlans"] == "all"
+        lines.append(f"set allowed-vlans-all {switch(whole)}")
+        if trunk and not whole:
+            lines.append(f"set allowed-vlans (VLANs {after['allowed_vlans']})")
+    if "edge" in changed:
+        lines.append(f"set edge-port {switch(after['edge'])}")
+    if "bpdu_guard" in changed:
+        lines.append(f"set stp-bpdu-guard {switch(after['bpdu_guard'] == 'on')}d")
+    if changed & {"speed", "duplex"}:
+        lines.append(f"set speed {forti_speed(after)}")
+    if "poe" in changed:
+        lines.append(f"set poe-status {switch(after['poe'] != 'off')}")
+    if "enabled" in changed:
+        lines.append(f"set status {'up' if after['enabled'] else 'down'}")
+    return [f'edit "{name}"', *(" " + line for line in lines)] if lines else []
+
+
+def forti_speed(config):
+    if config["speed"] == "auto":
+        return "auto"
+    return config["speed"] + config["duplex"]
+
+
 def port_lines(platform, name, before, after):
     """The configuration lines that turn `before` into `after`.
 
     VLAN values come before the mode, so a new trunk never carries every VLAN for a
     moment. Turning a port off or on comes last.
     """
+    if platform == "fortiswitch":
+        return _forti_lines(name, before, after)
     changed = port_diff(platform, before, after)
     lines: list[str] = []
     cx = platform == "aoscx"
@@ -9749,9 +10674,238 @@ class _PortAruba:
         """The change is already in the running configuration."""
 
 
+def forti_login(address, account, transport=None):
+    """The FortiGate's REST API with the token stored for it."""
+    token, port, pin = api_login(*account)
+    if not token:
+        raise PortProblem("refused")
+    return FortiApi(address, token, port, pin, transport, timeout=15)
+
+
+async def forti_find(api, serial):
+    """(switch configuration, {VLAN interface: number} on its FortiLink) by serial."""
+    base = "cmdb/switch-controller/managed-switch"
+    rows = await api.rows(base)
+    if rows is None:
+        raise PortProblem("refused" if api.denied else "unreadable")
+    row = next((r for r in rows if FortiFabric.serial(r) == serial), None)
+    if not serial or row is None:
+        raise PortProblem("unreadable")
+    found = await api.rows(
+        "cmdb/system/interface", format="name|vlanid|interface|type|status"
+    )
+    if found is None:
+        raise PortProblem("refused" if api.denied else "unreadable")
+    link = row.get("fsw-wan1-peer")
+    vlans = {
+        r["name"]: r["vlanid"]
+        for r in found
+        if isinstance(r.get("name"), str)
+        and FortiFabric.whole(r.get("vlanid"), 1, 4094)
+        and (not link or r.get("interface") == link)
+    }
+    return row, vlans, {r.get("name") for r in found}
+
+
+class _PortForti:
+    """One port of a FortiSwitch, changed in its FortiGate's configuration."""
+
+    def __init__(self, name, api, member):
+        self.name, self.api, self.member = name, api, member
+        self.original: dict = {}
+        self.vlans: dict = {}
+        self.vdom = None
+        self.path = ""
+
+    async def read(self):
+        row, self.vlans, _ = await forti_find(self.api, self.member)
+        self.vdom = row.get("_vdom")
+        mkey = quote(str(row.get("switch-id")), safe="")
+        self.path = (
+            f"cmdb/switch-controller/managed-switch/{mkey}"
+            f"/ports/{quote(self.name, safe='')}"
+        )
+        ports = [p for p in row.get("ports") or [] if isinstance(p, dict)]
+        entry = next((p for p in ports if p.get("port-name") == self.name), None)
+        if entry is None:
+            raise PortProblem("unreadable")
+        self.original = self.original or entry
+        # FortiOS 7.2 and later report the inter-switch links in the monitor only.
+        live = {}
+        for item in (
+            await FortiFabric.optional(
+                self.api, "monitor/switch-controller/managed-switch/status"
+            )
+            or []
+        ):
+            if FortiFabric.serial(item) == self.member:
+                live = next(
+                    (
+                        p
+                        for p in item.get("ports") or []
+                        if isinstance(p, dict) and p.get("interface") == self.name
+                    ),
+                    {},
+                )
+        c = port_defaults("fortiswitch")
+        c["description"] = str(entry.get("description") or "")
+        c["enabled"] = entry.get("status") != "down"
+        c["edge"] = entry.get("edge-port") != "disable"
+        c["bpdu_guard"] = "on" if entry.get("stp-bpdu-guard") == "enabled" else "off"
+        capable = entry.get("poe-capable", live.get("poe_capable"))
+        c["poe"] = (
+            ("off" if entry.get("poe-status") == "disable" else "auto")
+            if capable in (1, True)
+            else None
+        )
+        rate = str(entry.get("speed") or "auto")
+        found = re.fullmatch(r"(\d+)(half|full|auto)", rate)
+        if found and int(found[1]) in PORT_SPEEDS:
+            c["speed"], c["duplex"] = found[1], found[2]
+        elif rate not in ("auto", "auto-module"):
+            c["speed"] = "custom"
+        mode, native, tagged = forti_vlans({**live, **entry}, self.vlans)
+        c["mode"] = mode
+        if mode == "trunk":
+            c["native_vlan"], c["allowed_vlans"] = native, vlan_text(tagged)
+        elif native:
+            c["access_vlan"] = native
+        c["channel"] = next(
+            (
+                str(p["port-name"])[:15]
+                for p in ports
+                if p.get("type") == "trunk"
+                and any(
+                    isinstance(m, dict) and m.get("member-name") == self.name
+                    for m in p.get("members") or []
+                )
+            ),
+            None,
+        )
+        return c
+
+    def vlan(self, number):
+        """The interface name of a VLAN, the shortest when several share the number."""
+        names = [n for n, v in self.vlans.items() if v == number]
+        if not names:
+            raise PortProblem("vlan_missing")
+        current = str(self.original.get("vlan") or "")
+        return current if current in names else min(names, key=lambda n: (len(n), n))
+
+    async def apply(self, before, after):
+        changed = set(port_diff("fortiswitch", before, after))
+        body: dict = {}
+        if "description" in changed:
+            body["description"] = after["description"]
+        if changed & {"mode", "access_vlan", "native_vlan", "allowed_vlans"}:
+            trunk = after["mode"] == "trunk"
+            body["vlan"] = self.vlan(after["native_vlan" if trunk else "access_vlan"])
+            whole = trunk and after["allowed_vlans"] == "all"
+            body["allowed-vlans-all"] = "enable" if whole else "disable"
+            if not whole:
+                held = forti_names(self.original, "allowed-vlans")
+                # FortiOS needs its quarantine VLAN to stay on the port.
+                names = [n for n in held if forti_hidden(n)]
+                for number in (
+                    sorted(vlan_members(after["allowed_vlans"])) if trunk else []
+                ):
+                    kept = [n for n in held if self.vlans.get(n) == number]
+                    names += kept or [self.vlan(number)]
+                body["allowed-vlans"] = [{"vlan-name": n} for n in names]
+        if "edge" in changed:
+            body["edge-port"] = "enable" if after["edge"] else "disable"
+        if "bpdu_guard" in changed:
+            on = after["bpdu_guard"] == "on"
+            body["stp-bpdu-guard"] = "enabled" if on else "disabled"
+        if changed & {"speed", "duplex"}:
+            body["speed"] = forti_speed(after)
+        if "poe" in changed:
+            body["poe-status"] = "disable" if after["poe"] == "off" else "enable"
+        if "enabled" in changed:
+            body["status"] = "up" if after["enabled"] else "down"
+        self.sent = tuple(body)
+        await self._put(body)
+
+    async def _put(self, body):
+        _http_port_problem(await self.api.send("PUT", self.path, self.vdom, body))
+
+    async def restore(self, before, after):
+        body = {}
+        for key in self.sent:
+            value = self.original.get(key)
+            if key == "allowed-vlans":
+                value = [{"vlan-name": n} for n in forti_names(self.original, key)]
+            body[key] = "" if value is None else value
+        await self._put(body)
+
+    async def confirm(self):
+        """FortiOS saved the change already."""
+
+
+VLAN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")
+
+
+async def _forti_vlan_job(address, account, job, transport=None):
+    """Create a VLAN for the FortiSwitches behind a FortiGate: an interface on their
+    FortiLink, without an address, so nothing is routed until someone adds one."""
+    if not permitted(address):
+        return {"code": "outside", "config": None}
+    wanted = job.get("vlan") or {}
+    number, name = wanted.get("id"), str(wanted.get("name") or "")
+    about = str(wanted.get("description") or "")
+    if (
+        type(number) is not int
+        or not 1 <= number <= 4094
+        or not VLAN_NAME.fullmatch(name)
+        or not PORT_TEXT.fullmatch(about)
+    ):
+        return {"code": "unsupported", "config": None}
+    sent = False
+    try:
+        async with (
+            asyncio.timeout(PORT_TIMEOUT),
+            forti_login(address, account, transport) as api,
+        ):
+            row, vlans, names = await forti_find(api, job.get("member"))
+            link = row.get("fsw-wan1-peer")
+            if not link:
+                return {"code": "unsupported", "config": None}
+            if number in vlans.values():
+                return {"code": "vlan_exists", "config": None}
+            if name.lower() in {str(n).lower() for n in names}:
+                return {"code": "vlan_name", "config": None}
+            body = {
+                "name": name,
+                "vdom": row.get("_vdom") or "root",
+                "type": "vlan",
+                "interface": link,
+                "vlanid": number,
+            }
+            if about:
+                body["description"] = about
+            sent = True
+            reply = await api.send(
+                "POST", "cmdb/system/interface", row.get("_vdom"), body
+            )
+            _http_port_problem(reply)
+            _, vlans, _ = await forti_find(api, job.get("member"))
+            done = vlans.get(name) == number
+            return {"code": "applied" if done else "unconfirmed", "config": None}
+    except PortProblem as exc:
+        return {"code": exc.code, "config": None}
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return {"code": "unconfirmed" if sent else _port_failure(exc), "config": None}
+
+
 @contextlib.asynccontextmanager
-async def _port_adapter(platform, address, account, name, release, transport):
+async def _port_adapter(
+    platform, address, account, name, release, transport, member=None
+):
     username, password = account
+    if platform == "fortiswitch":
+        async with forti_login(address, account, transport) as api:
+            yield _PortForti(name, api, member)
+        return
     if platform == "ios":
         async with (
             ssh_connect(
@@ -9795,7 +10949,7 @@ def _port_failure(exc):
     if isinstance(exc, PortProblem):
         return exc.code
     status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status in (401, 403) or isinstance(exc, asyncssh.PermissionDenied):
+    if status in (401, 403) or isinstance(exc, (asyncssh.PermissionDenied, Denied)):
         return "refused"
     if status is not None or isinstance(
         exc, (ValueError, KeyError, TypeError, AttributeError, StopIteration)
@@ -9809,9 +10963,13 @@ async def port_job(platform, address, account, job, transport=None):
 
     job: {"kind": "read"|"apply", "port", "release", "before", "after"}.
     Returns {"code": one of PORT_CODES, "config": normalized settings or None} and never
-    raises. "config" is what the port holds at the end, when that could be read."""
+    raises. "config" is what the port holds at the end, when that could be read.
+    A FortiSwitch is reached through its FortiGate: address and account are the
+    FortiGate's and job["member"] is the switch's serial number."""
     if platform not in PORT_FEATURES:
         return {"code": "unsupported", "config": None}
+    if job.get("kind") == "vlan":
+        return await _forti_vlan_job(address, account, job, transport)
     name = port_name(platform, job.get("port"))
     if not name:
         return {"code": "unsupported", "config": None}
@@ -9823,7 +10981,13 @@ async def port_job(platform, address, account, job, transport=None):
     try:
         async with asyncio.timeout(PORT_TIMEOUT):
             async with _port_adapter(
-                platform, address, account, name, job.get("release"), transport
+                platform,
+                address,
+                account,
+                name,
+                job.get("release"),
+                transport,
+                job.get("member"),
             ) as adapter:
                 config = await adapter.read()
                 if job.get("kind") != "apply":
@@ -9840,7 +11004,7 @@ async def port_job(platform, address, account, job, transport=None):
                     await adapter.apply(before, after)
                 except PortProblem as exc:
                     problem = exc.code
-                    if platform in ("iosxe", "eos", "aoscx"):
+                    if platform in ("iosxe", "eos", "aoscx", "fortiswitch"):
                         # The switch checks the whole change before taking any of it.
                         return {"code": problem, "config": config}
                 for wait in PORT_RETRY:

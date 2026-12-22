@@ -49,6 +49,7 @@ def test_connector_copies_match_registry():
         "unifi",
         "aos8",
         "meraki",
+        "fortiap",
     }  # drivers.observe keeps this tuple
     for module in (drivers, config_reader):
         assert "import platforms" not in Path(module.__file__).read_text(

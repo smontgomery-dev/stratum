@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.33",
+    "date": "2026-12-22",
+    "id": "5713cc749762",
+    "features": [
+      "FortiSwitches managed by a FortiGate are supported. Give the FortiGate a REST API token (Edit on its page) and each FortiSwitch appears as its own device with ports, VLANs, PoE, traffic, clients and cabling.",
+      "Configure FortiSwitch ports like any other switch: description, on or off, access or trunk, VLANs, PoE, edge port, BPDU guard, speed and duplex, one port or several at once. The new VLANs button on a FortiSwitch lists its VLANs and creates new ones.",
+      "FortiAPs managed by a FortiGate appear on the Wireless pages with their radios, SSIDs and clients."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.32",
     "date": "2026-12-22",
     "id": "e9cb1b908f62",

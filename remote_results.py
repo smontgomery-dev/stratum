@@ -149,6 +149,11 @@ class ApiStatus(Record):
 
     state: Literal["ok", "untrusted", "changed", "denied", "unreachable", "unavailable"]
     fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # The managed FortiSwitches and FortiAPs. Older connectors do not read them.
+    devices: (
+        Literal["ok", "untrusted", "changed", "denied", "unreachable", "unavailable"]
+        | None
+    ) = None
 
 
 class Ups(Record):
@@ -295,11 +300,52 @@ class Esxi(Record):
     ] = Field(max_length=12000)
 
 
+class SwitchVlan(Record):
+    id: int = Field(ge=1, le=4094)
+    name: str = Field(max_length=64)
+
+
+class UniFiPoE(Record):
+    enabled: bool
+    state: Literal["up", "down", "limited", "unknown"]
+    standard: str | None
+
+
+class FortiPort(Port):
+    native_vlan: int | None = Field(ge=1, le=4094)
+    tagged: list[Annotated[int, Field(ge=1, le=4094)]] | None = Field(max_length=64)
+    uplink: bool
+    aggregate: bool
+    rx_bytes: int | None = Field(ge=0, le=10**18)
+    tx_bytes: int | None = Field(ge=0, le=10**18)
+    poe: UniFiPoE | None
+
+
+class FortiSwitch(Record):
+    """One FortiSwitch behind a FortiGate (drivers.FortiFabric)."""
+
+    serial: str = Field(pattern=r"^[A-Za-z0-9_-]{4,35}$")
+    name: str = Field(min_length=1, max_length=64)
+    address: str | None = Field(max_length=15)
+    online: bool
+    model: str | None = Field(max_length=64)
+    release: str | None = Field(max_length=64)
+    fortilink: str | None = Field(max_length=64)
+    ports: list[FortiPort] | None = Field(max_length=256)
+    neighbors: list[Neighbor] | None = Field(max_length=2000)
+    learned: list[Learned] | None = Field(max_length=30000)
+    vlans: list[SwitchVlan] | None = Field(max_length=1000)
+    cpu: int | None = Field(ge=0, le=100)
+    memory: int | None = Field(ge=0, le=100)
+
+
 class Switch(Identity):
     health: Health | None = None
     esxi: Esxi | None = Field(default=None, alias="_esxi")
     ups: Ups | None = None
     api_read: ApiStatus | None = None
+    # Validated on its own (FortiDevices): the FortiSwitches and FortiAPs.
+    forti: dict | None = Field(default=None, alias="_forti")
     wan: list[WanLink] | None = Field(default=None, max_length=8)
     vpn: list[Tunnel] | None = Field(default=None, alias="_vpn", max_length=500)
     secure: list[SecureAddress] | None = Field(
@@ -463,10 +509,9 @@ class Controller(Identity):
     reports: dict[APId, Report] = Field(default_factory=dict, alias="_ap_reports")
 
 
-class UniFiPoE(Record):
-    enabled: bool
-    state: Literal["up", "down", "limited", "unknown"]
-    standard: str | None
+class FortiDevices(Record):
+    switches: list[FortiSwitch] | None = Field(max_length=300)
+    wireless: Controller | None
 
 
 class UniFiPort(Record):
@@ -569,6 +614,28 @@ class Peer(Record):
     prefixes: int | None
 
 
+def managed(found):
+    """What a FortiGate's managed devices report, checked like a poll of each."""
+    devices = FortiDevices.model_validate(found)
+    wifi = devices.wireless
+    if wifi and not wifi.reports.keys() <= {ap.id for ap in wifi.access_points or []}:
+        raise ValueError()
+    for switch in devices.switches or []:
+        names = {p.port for p in switch.ports or []}
+        if len(names) != len(switch.ports or []) or any(
+            entry.port not in names for entry in switch.learned or []
+        ):
+            raise ValueError()
+    return {
+        "switches": None
+        if devices.switches is None
+        else [s.model_dump() for s in devices.switches],
+        "wireless": wifi.model_dump(by_alias=True, exclude_unset=True)
+        if wifi
+        else None,
+    }
+
+
 def normalize(payload, platform, *, routing_enabled=False):
     if not isinstance(payload, dict):
         raise TypeError()
@@ -587,6 +654,16 @@ def normalize(payload, platform, *, routing_enabled=False):
     sample = dict(payload)
     tables = sample.pop("_routing", None)
     result = Switch.model_validate(sample).model_dump(exclude_unset=True, by_alias=True)
+    if result.get("_forti") is not None:
+        if platform != "fortigate":
+            raise ValueError()
+        try:
+            result["_forti"] = managed(result["_forti"])
+        except ValueError:
+            # Unusable FortiSwitch data must not cost the firewall its own poll.
+            result.pop("_forti")
+            if isinstance(result.get("api_read"), dict):
+                result["api_read"]["devices"] = "unavailable"
     ports = {p["port"]: p for p in result.get("ports") or []}
     for p in ports.values():
         if p.get("security_locked") and p["state"].lower() not in (

@@ -323,11 +323,26 @@ const firewallView = (() => {
     return (stats ? `<div class="fw-stats">${stats}</div>` : '') + restApi(d) + tunnels + logs;
   }
   // FortiGate: how the optional read-only REST API read (routing) went.
+  // What the REST API token brought in, and what to change when something is missing.
+  function managed(d) {
+    const f = d.latest?.fortinet, state = d.latest?.api_read?.devices;
+    const children = typeof devices === 'undefined' ? [] : devices.filter(x => x.parent === d.id);
+    const count = (n, up, one) => `${n} ${one}${n === 1 ? '' : one.endsWith('ch') ? 'es' : 's'} (${up} online)`;
+    const found = f ? [f.switches ? count(f.switches, f.switches_online, 'FortiSwitch') : '', f.aps ? count(f.aps, f.aps_online, 'FortiAP') : ''].filter(Boolean) : [];
+    if (found.length) return `<h3>FortiSwitches and FortiAPs</h3><p>${esc(found.join(' and '))}</p><div class="device-links">${children.map(x => deviceLink(x)).join('')}</div>`;
+    const why = {ok:'This FortiGate manages no FortiSwitches or FortiAPs.',
+      denied:'The REST API token cannot read them. Give its profile Read on WiFi & Switch, or Read/Write to configure switch ports.',
+      unavailable:'The FortiGate gave no answer for them.', unreachable:'The FortiGate\'s HTTPS API did not answer in time.'}[state];
+    return why ? `<p class="report-note"><b>FortiSwitches and FortiAPs:</b> ${esc(why)}</p>` : '';
+  }
   function restApi(d) {
-    const a = d.latest?.api_read;
     if (d.platform !== 'fortigate') return '';
-    if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors. Add a read-only REST API token under Edit to read the full routing table and neighbors.</p>` : '';
-    if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API (read-only token).</p>`;
+    return managed(d) + routingApi(d);
+  }
+  function routingApi(d) {
+    const a = d.latest?.api_read;
+    if (!a) return typeof admin !== 'undefined' && admin ? `<p class="report-note">Add a REST API token under Edit to bring in the FortiSwitches and FortiAPs this FortiGate manages, and its full routing table and neighbors. Without it, routing is read over SNMP, which on FortiOS leaves out OSPF and often BGP neighbors.</p>` : '';
+    if (a.state === 'ok') return `<p class="report-note">Routing is read over the FortiOS REST API.</p>`;
     if ((a.state === 'untrusted' || a.state === 'changed') && a.fingerprint) {
       const pin = a.fingerprint.match(/../g).join(':').toUpperCase();
       return `<div class="trust-certificate"><p>${a.state === 'changed' ? 'The FortiGate\'s HTTPS certificate changed since it was trusted.' : 'The FortiGate\'s HTTPS certificate is not trusted yet, so the REST API token was not sent.'} Routing is read over SNMP until you trust it.</p>

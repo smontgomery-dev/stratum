@@ -247,7 +247,7 @@ ACCESS = re.compile(r"(?i)^(gi|gigabitethernet|fa|fastethernet|ge-|ethernet|eth|
 AGGREGATE = re.compile(r"(?i)^(po|port-channel|bond|lag|ae)\d")
 SPEED = re.compile(r"(?i)^\s*([\d.]+)\s*([kmgt])?")
 SCALE = {None: 1e6, "k": 1e3, "m": 1e6, "g": 1e9, "t": 1e12}
-CONTROLLERS = {"aos8", "c9800", "unifi", "meraki"}
+CONTROLLERS = {"aos8", "c9800", "unifi", "meraki", "fortiap"}
 
 
 def speed_bps(value):

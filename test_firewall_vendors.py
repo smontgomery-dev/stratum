@@ -697,6 +697,8 @@ def fortios_api(seen, status=200, missing=()):
             return httpx.Response(status)
         if request.url.path in missing:
             return httpx.Response(404)
+        if request.url.path not in replies:
+            return httpx.Response(404)  # No FortiSwitches or FortiAPs.
         return httpx.Response(
             200, json={"status": "success", "results": replies[request.url.path]}
         )
@@ -718,7 +720,7 @@ def test_fortigate_routing_from_the_rest_api(monkeypatch):
     monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
     seen = []
     clean = read_with_api(fortios_api(seen))
-    assert clean["api_read"] == {"state": "ok", "fingerprint": None}
+    assert clean["api_read"]["state"] == "ok"
     tables = clean["_routing"]
     assert [
         (r["prefix"], r["protocol"], r["next_hop"], r["distance"])
