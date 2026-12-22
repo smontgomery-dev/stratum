@@ -6,9 +6,10 @@ site. The device calls live in drivers.save_startup (connectors ship drivers.py)
 return an outcome code only; this module turns codes into fixed sentences, so no
 device or connector text reaches the database or the browser.
 
-Writes stay off by default. A platform administrator turns this on in
-Settings › Device writes; STRATUM_CHANGEGUARD=1 also allows it, because that already
-turns device writes on for the installation.
+Writes stay off by default, except the configure-mode console (DEFAULT_ON). A
+platform administrator turns each on or off in Settings › Device writes;
+STRATUM_CHANGEGUARD=1 also allows them, because that already turns device writes
+on for the installation.
 
 Vendor references (checked 2026-12-19):
 - NX-OS: `copy running-config startup-config` through NX-API CLI (Cisco NX-API
@@ -118,6 +119,9 @@ WRITE_NAMES = {
     "firmware": "Scheduled software updates",
     "console": "Configure-mode console",
 }
+# On until a platform administrator turns it off: the remote console is how
+# administrators work on their switches.
+DEFAULT_ON = {"console"}
 
 
 def support(platform):
@@ -143,9 +147,8 @@ def enabled(c, name=SETTING):
     """True when the named device write is on (or ChangeGuard turns every write on)."""
     if forced():
         return True
-    return bool(
-        run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=name).scalar()
-    )
+    value = run(c, "SELECT enabled FROM write_settings WHERE name=:n", n=name).scalar()
+    return name in DEFAULT_ON if value is None else bool(value)
 
 
 def _setting(c, name):
@@ -159,7 +162,7 @@ def _setting(c, name):
         .first()
     )
     return {
-        "enabled": forced() or bool(row and row["enabled"]),
+        "enabled": forced() or (bool(row["enabled"]) if row else name in DEFAULT_ON),
         "forced": forced(),
         "actor": row["actor"] if row else None,
         "updated": row["updated"] if row else None,
