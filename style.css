@@ -3253,6 +3253,44 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .ops .flow-guide {margin-bottom:10px}
 .flow-site .table-scroll,.flow-site pre {overflow-x:auto}
 .flow-site>p {margin:8px 0}
+.syn-tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:6px}
+.syn-tile {padding:14px 18px;display:grid;gap:4px}
+.syn-tile small {color:var(--muted);font-size:12px}
+.syn-tile b {font-size:24px;font-weight:620;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.syn-tile b.error,.syn-tile b.partial {color:var(--tone)}
+.syn-head {justify-content:space-between}
+.syn-check {padding:16px 18px;margin-bottom:12px}
+.syn-top {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.syn-top>div:not(.syn-actions),.syn-detail .hist-title>div {display:grid;gap:2px;min-width:0}
+.syn-top>div:not(.syn-actions) {flex:1 1 200px}
+.syn-top small,.syn-detail .hist-title small {color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.syn-actions {display:flex;gap:8px}
+.syn-sites {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:8px;margin-top:14px}
+.ops .syn-site {display:grid;gap:3px;justify-items:start;justify-content:start;align-content:start;text-align:left;padding:10px 12px;height:auto;border-left:3px solid var(--tone);white-space:normal}
+.syn-site.online {--tone:var(--green)}
+.syn-site.pending,.syn-site.stale {--tone:var(--border)}
+.syn-site b {font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.syn-site span {font-size:13px;font-weight:450;color:var(--text)}
+.syn-site.error span,.syn-site.partial span {color:var(--tone)}
+.syn-site small {font-size:12px;font-weight:400;color:var(--muted)}
+.syn-detail .wan-bar,.syn-detail .wan-axis {margin-left:20px;margin-right:20px}
+.syn-detail .wan-bar {margin-top:4px}
+.syn-body {padding:4px 20px 20px}
+.ops .syn-body h3 {margin:20px 0 10px;font-size:13px;font-weight:600;color:var(--secondary)}
+.ops .syn-problem {display:flex;align-items:center;gap:8px;margin:0 0 14px;color:var(--red)}
+.syn-phases {display:flex;gap:2px;height:12px;border-radius:6px;overflow:hidden}
+.syn-phases i,.syn-key i {background:var(--tone)}
+.syn-phases .dns,.syn-key .dns {--tone:var(--secondary)}
+.syn-phases .connect,.syn-key .connect {--tone:var(--accent)}
+.syn-phases .tls,.syn-key .tls {--tone:var(--yellow)}
+.syn-phases .wait,.syn-key .wait {--tone:var(--green)}
+.syn-key {display:flex;flex-wrap:wrap;gap:6px 20px;list-style:none;margin:10px 0 0;padding:0;font-size:13px;color:var(--muted)}
+.syn-key i {display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px}
+.syn-key b {color:var(--text);font-weight:600}
+#guide-form fieldset {border:1px solid var(--line);border-radius:9px;padding:10px 14px 14px;margin:0}
+#guide-form fieldset label.inline {display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;margin:8px 0 0}
+#guide-form fieldset label.inline input {width:auto;margin:0;flex:none}
+#guide-form .syn-pick {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 14px;margin:8px 0 0 24px;max-height:180px;overflow:auto}
 .hist-settings {max-width:none}
 .hist-settings .net-note {padding-top:14px}
 .hist-settings input {width:110px}

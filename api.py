@@ -94,6 +94,7 @@ import software_updates
 import speedtests
 import sso
 import suspicious
+import synthetics
 import syslog_intake
 import talkers
 import tenancy as access
@@ -610,6 +611,11 @@ def traffic_script():
 @app.get("/flows.js", include_in_schema=False)
 def flows_script():
     return FileResponse(ASSETS / "flows.js", media_type="application/javascript")
+
+
+@app.get("/synthetics.js", include_in_schema=False)
+def synthetics_script():
+    return FileResponse(ASSETS / "synthetics.js", media_type="application/javascript")
 
 
 @app.get("/firewall.js", include_in_schema=False)
@@ -4636,6 +4642,36 @@ def flow_settings(data: flow_analysis.FlowSite, user: ScopedUser):
 @app.post("/flows/exporters/{uid}/remove")
 def flow_remove(uid: str, user: ScopedUser):
     return flow_analysis.remove(user, uid)
+
+
+# ------------------------------------------- synthetic monitoring (synthetics.py)
+
+
+@app.get("/synthetics")
+def synthetic_list(user: ScopedUser, site: str = ""):
+    """Every check with its state at each site."""
+    return synthetics.listing(user, site)
+
+
+@app.post("/synthetics", status_code=201)
+def synthetic_save(data: synthetics.Check, user: ScopedUser):
+    return synthetics.save(user, data)
+
+
+@app.get("/synthetics/{uid}")
+def synthetic_report(uid: str, user: ScopedUser, site: str, hours: int = 24):
+    """One check at one site over time."""
+    return synthetics.report(user, uid, site, hours)
+
+
+@app.post("/synthetics/{uid}/run")
+def synthetic_run(uid: str, user: ScopedUser):
+    return synthetics.ask(user, uid)
+
+
+@app.post("/synthetics/{uid}/remove")
+def synthetic_remove(uid: str, user: ScopedUser):
+    return synthetics.remove(user, uid)
 
 
 @app.get("/vpn/tunnels")

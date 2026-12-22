@@ -20,6 +20,7 @@ import events
 import ipam
 import mail as organization_mail
 import maintenance
+import synthetics
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
 from tenancy import audit, changes, require_admin, scope
@@ -36,6 +37,7 @@ class Rule(BaseModel):
         "compliance",
         "scope",
         "address",
+        "synthetic",
     ]
     # "email", "webhook" and "teams" (set up on the worker), or "ch:<id>" for a channel
     # added on the Alerts page (alert_channels.py).
@@ -327,12 +329,13 @@ def evaluate():
                                 " · valid",
                             ),
                         )
-            elif k in ("scope", "address"):
-                found = (
-                    ipam.scope_alerts(c, t, s, old)
-                    if k == "scope"
-                    else ipam.conflict_alerts(c, t, s)
-                )
+            elif k in ("scope", "address", "synthetic"):
+                if k == "synthetic":
+                    found = synthetics.alerts(c, t, s, old)
+                elif k == "scope":
+                    found = ipam.scope_alerts(c, t, s, old)
+                else:
+                    found = ipam.conflict_alerts(c, t, s)
                 for key, label, down, words in found:
                     visit(key, label, down, words=words)
             else:

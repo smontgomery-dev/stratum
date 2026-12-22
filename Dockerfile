@@ -15,6 +15,7 @@ COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.js
 COPY wan_speed.py speedtests.py receiver_ports.py troubleshooting.js ./
 COPY reports.py report_layout.py pdf.py reports.js ./
 COPY flow_collector.py flow_analysis.py flows.js ./
+COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./

@@ -70,6 +70,7 @@
 !install-site.ps1
 !workflows.js
 !flows.js
+!synthetics.js
 !config_backups.js
 !alerts.js
 !compliance.js

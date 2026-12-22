@@ -42,6 +42,7 @@ import routing
 import site_install
 import software_updates
 import speedtests
+import synthetics
 import syslog_intake
 import unifi_actions
 import wan_quality
@@ -388,6 +389,7 @@ def exchange(identity, message):
         connector_address.record(c, remote, message)
         if remote["role"] != "standby":
             wan_quality.accept_from_site(c, remote, message.get("probe"))
+            synthetics.accept_from_site(c, remote, message.get("synthetics"))
         if remote["role"] != "shared":
             # Older site services ignore this key and keep working.
             jobs["role"] = remote["role"]
@@ -447,6 +449,8 @@ def site_config(c, remote):
     # Only where flow analysis is on: nothing listens for flow records otherwise.
     if flows := flow_analysis.config(c, remote["tenant"], remote["site"]):
         config["flows"] = flows
+    if checks := synthetics.config(c, remote["tenant"], remote["site"]):
+        config["synthetics"] = checks
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

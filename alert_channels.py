@@ -48,6 +48,7 @@ SEVERITY = {
     "device": "critical",
     "connector": "critical",
     "port": "warning",
+    "synthetic": "error",
     "backup": "warning",
     "compliance": "warning",
     "scope": "warning",
