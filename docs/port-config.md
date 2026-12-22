@@ -1,0 +1,60 @@
+# Configure a switch port
+
+An administrator can configure a switch port from the console without a CLI. Open a switch, select a port and choose **Configure port**, or choose **Configure** on **Network › Interfaces**.
+
+![Configure port: live settings in a form](port-config.png)
+
+## What you can set
+
+| Setting | Cisco IOS XE | Cisco IOS | Cisco NX-OS | Arista EOS | HPE Aruba CX |
+|---|---|---|---|---|---|
+| Description, enable or shut down | Yes | Yes | Yes | Yes | Yes |
+| Mode: access or trunk | Yes | Yes | Yes | Yes | Yes |
+| Access VLAN | Yes | Yes | Yes | Yes | Yes |
+| Native VLAN and allowed VLANs | Yes | Yes | Yes | Yes | Yes |
+| Voice VLAN | Yes | Yes | No | No | No |
+| Edge port (PortFast), BPDU guard | Yes | Yes | Yes | Yes | No |
+| Speed and duplex | Yes | Yes | Yes | No | No |
+| PoE on or off | Yes | Yes | No | No | No |
+| Broadcast storm control | Yes | Yes | Yes | Yes | No |
+
+Physical ports and port-channels are supported. A port that belongs to a port-channel only offers its description and enable or shut down, because the rest comes from the port-channel. Routed ports keep their description, state and link settings; for routed ports, SVIs and VXLAN the dialog links to the existing plan editor. Junos, ArubaOS-Switch, Dell OS10, SONiC, UniFi, Meraki and SNMP-polled switches are not supported yet, and the dialog says so.
+
+## How a change is applied
+
+1. **Read.** Stratum reads the port's current settings from the switch, so the form never starts from a stale poll.
+2. **Review.** The dialog lists each setting before and after, the equivalent commands, and warnings. A change that can cut off a trunk, a port-channel or a port with a neighbouring switch or access point needs a tick box.
+3. **Apply.** Stratum reads the port again and stops if someone changed it in the meantime. It sends only the settings that differ.
+4. **Confirm.** Stratum reads the port back. If the switch did not end up with what was asked, Stratum puts the previous settings back and says so.
+5. **Save (optional).** With Save to startup turned on, tick **Save to startup after the change is confirmed**. Without it the change is lost when the switch restarts.
+
+![Review before applying](port-config-review.png)
+
+Both the read and the apply ride on the switch's next poll, sent by whoever polls it: the server, or the site connector at a connector site. They use the login stored for the switch, which needs write access (privilege 15, network-admin, or the AOS-CX administrators group with `https-server rest access-mode read-write`). A read-only login can still open the form; the apply reports that the switch refused.
+
+## Turning it off
+
+Port changes are **on by default**. A platform administrator can turn them off, and back on, in **Settings › Device writes › Port changes**. While they are off the dialog explains why and shows a **Turn on port changes** button to platform administrators. Only administrators (organization or site) can change a port. Every request and outcome is in the audit log with the setting names, never the values.
+
+## How each platform is changed
+
+| Platform | Read | Change | Undo |
+|---|---|---|---|
+| IOS XE | RESTCONF GET of `Cisco-IOS-XE-native:native/interface/<type>=<name>` | PUT of the same entry with only the changed leaves replaced; the switch validates the whole entry first | PUT of the original entry |
+| NX-OS | NX-API `show running-config interface <port> all` | NX-API `cli_conf` | The reverse lines |
+| EOS | eAPI `show running-config interfaces <port>` | A configuration session committed with `commit timer 00:03:00`, confirmed after the read-back | `abort`; EOS also rolls back by itself if Stratum never confirms |
+| IOS | SSH with the pinned host key, `show running-config interface <port>` | `configure terminal` in the same session | The reverse lines |
+| AOS-CX | REST v10.08 GET `/system/interfaces/<port>?selector=writable` | PUT of the same entry; VLANs are checked to exist first | PUT of the original entry |
+
+IOS XE model paths follow the YANG models for 16.9 to 26.2: `switchport-config` from 17.4, `portfast-v2` and `port-settings` from 17.15, `never-choice` for PoE from 17.3. A release that still reports the older containers is answered in the same containers.
+
+Only fixed commands built from validated values are sent. A description may use letters, numbers, spaces and `. _ - : / ( ) [ ] , # & + @ = *`. Device replies never leave the driver: the server stores an outcome code and the normalized settings, and writes its own sentences.
+
+## Limits
+
+- **Not validated on hardware.** Every platform is tested against simulated switches (`test_port_config.py`). Try it on a spare port in a lab before production. The NX-OS `show running-config interface … all` layout and the classic IOS prompts in particular come from vendor documentation.
+- One request per switch at a time. A request no poll picks up in 15 minutes expires and nothing is sent.
+- NX-OS and classic IOS apply lines one at a time. If the path to the switch is lost in the middle, Stratum reports that the change was not confirmed and cannot undo it; EOS undoes it by itself.
+- Not covered yet: creating VLANs, port-channel membership, port security (see the port panel), QoS, private VLANs and 802.1X.
+
+API: `GET /devices/{id}/port-config?port=`, `POST /devices/{id}/port-config/read`, `POST /devices/{id}/port-config` (without `approve` it returns the plan; with the plan's digest it queues the change). Code: `port_config.py`, the port section of `drivers.py`, `portconfig.js`, migration 081.

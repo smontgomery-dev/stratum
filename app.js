@@ -660,7 +660,7 @@ function portCells({p,d}) {
   const detail=v=>v!=null&&v!==''?'<small class="port-sub">'+escapeText(v)+'</small>':'';
   const mode=portMode(p), native=p.native_vlan??p.native;
   const network=detail([p.address||'',mode==='Access'&&p.vlan?'VLAN '+p.vlan:'',mode==='Trunk'&&native?'Native '+native:'',p.vni?'VNI '+p.vni:'',p.tagged?.length?'Tagged '+p.tagged.join(', '):''].filter(Boolean).join(' · '));
-  const editable=(admin||preview())&&!d.parent && ['nxos','iosxe'].includes(d.platform);
+  const editable=(admin||preview())&&!d.parent && (portConfig.capable(d) || ['nxos','iosxe'].includes(d.platform));
   const action=editable?'<button class="port-action" data-configure="'+escapeText(d.id)+'" data-port="'+escapeText(p.port)+'" aria-label="Configure '+escapeText(d.name+' '+p.port)+'">'+icon('configure')+'Configure</button>':
     '<button class="port-action" data-device="'+escapeText(d.id)+'" data-interface="'+escapeText(p.port)+'">Details</button>';
   const traffic=p.rx_bps==null&&p.tx_bps==null?'<span class="port-rate">—</span>':
@@ -1123,7 +1123,8 @@ function portHistory(port,history,model,report,d) {
     (d.platform==='nxos' && /^10\.3\(/.test(d.latest.release) && /^N9K-/.test(model))
   ));
   return `<div class="port-current"><strong>${escapeText(port.port)}</strong>${linkBadge(port,model)}<span>${escapeText(values.join(' · '))}</span>
-    ${d && edit&&!d.parent&&['nxos','iosxe'].includes(d.platform)?'<button id="edit-vlan">VLAN settings</button>':''}
+    ${d && (admin||preview()) && portConfig.capable(d) && (preview() || status(d)==='online' || status(d)==='partial')?'<button id="port-configure" class="primary">'+icon('configure')+'Configure port</button>':
+      d && edit&&!d.parent&&['nxos','iosxe'].includes(d.platform)?'<button id="edit-vlan">VLAN settings</button>':''}
     ${d && edit?'<button id="edit-description">'+icon('configure')+'Edit description</button>':''}</div>
     ${d && report && !isFirewall(d) ? portSecurity(port,report,d) : ''}
     <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
@@ -1178,6 +1179,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     group.dataset.selected = name;
     const p = list[selectedIndex], d = devices.find(row=>row.id===selected);
     info.innerHTML = portHistory(p,history,model,wired,d)+monitor.port(p,wired,d);
+    if($('port-configure'))$('port-configure').onclick=()=>portConfig.open(d,p.port);
     if($('edit-vlan'))$('edit-vlan').onclick=()=>configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Access VLAN');
     const edit=$('edit-description');
     if(edit)edit.onclick=()=>startWorkflow('description',{device:d,port:p,site:d.site});
@@ -1658,7 +1660,8 @@ $('shell').addEventListener('click',e => {
   if(data.configure) {
     const d=scoped().find(d=>d.id===data.configure);
     const p=d?.latest.ports?.find(p=>p.port===data.port);
-    if(p)configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Interface');
+    if(p && portConfig.capable(d))portConfig.open(d,p.port);
+    else if(p)configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Interface');
     return;
   }
   if (data.device) inspect(data.device,data.interface);

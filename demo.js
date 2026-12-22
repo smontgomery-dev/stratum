@@ -95,6 +95,20 @@ window.demoTerminal=function(term,d) {
       tagged:[...new Set([...(f.mode==='trunk'?old.tagged||[]:[]),...(f.tagged||'').split(',').filter(Boolean),...(f.vni&&f.mode==='trunk'?[f.vlan]:[])])].filter(v=>v!==f.native)});
   };
   window.previewDescription=(id,port,value)=>descriptions.set(id+'|'+port,value);
+  // The Configure port dialog (portconfig.js): show the reviewed settings in the demo inventory.
+  window.previewPortConfig=(id,port,c)=>{
+    const key=id+'|'+port, trunk=c.mode==='trunk';
+    const tagged=trunk&&!['all','none'].includes(c.allowed_vlans)?c.allowed_vlans.split(',').flatMap(x=>{
+      const [a,b=a]=x.split('-').map(Number);
+      return b-a>63?[]:Array.from({length:b-a+1},(_,n)=>String(a+n));
+    }).filter(v=>+v!==c.native_vlan):[];
+    descriptions.set(key,c.description);
+    const edit={...portEdits.get(key),...(c.mode==='routed'?{}:{mode:trunk?'trunk':'access',vlan:trunk?'trunk':String(c.access_vlan),
+      native_vlan:trunk?c.native_vlan:null,tagged})};
+    // Turning a port back on returns it to the link state the demo gave it.
+    if(c.enabled){delete edit.state;delete edit.speed}else Object.assign(edit,{state:'disabled',speed:null});
+    portEdits.set(key,edit);
+  };
   function secureAddresses(index,j,p) {
     if(index===0 && j===35)return [
       {port:p.port,mac:'02:42:16:ab:00:36',type:'sticky',vlan:104},

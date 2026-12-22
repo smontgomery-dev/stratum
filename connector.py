@@ -62,6 +62,7 @@ from drivers import (
     firmware_step,
     observe,
     permitted,
+    port_run,
     read_clock,
     restart,
     run_unifi_action,
@@ -94,7 +95,7 @@ def limit(kind, job):
     if (
         kind == "poll"
         and isinstance(job, dict)
-        and (job.get("restart") or job.get("clock"))
+        and (job.get("restart") or job.get("clock") or job.get("port"))
     ):
         return LONG_POLL
     return LIMITS[kind]
@@ -120,6 +121,10 @@ async def execute(kind, job):
             return await asyncio.wait_for(monitor.collect(address, *account), 14)
         # The server decides whether routing is read (on unless it sets
         # STRATUM_ROUTING=0) and sends the SSH host key it trusts for this device.
+        changed = None
+        if isinstance(job.get("port"), dict):
+            # Before the poll, so the poll shows the port as it now is.
+            changed = await port_run(job["platform"], address, account, job["port"])
         result = await observe(
             job["platform"],
             address,
@@ -127,6 +132,8 @@ async def execute(kind, job):
             bool(job.get("routing")),
             host_key=job.get("host_key"),
         )
+        if changed:
+            result["_port"] = changed
         if job.get("save") and result.get("status") != "error":
             # Before the backup read, so a backup taken now matches startup.
             result["_save"] = await save_startup(job["platform"], address, account)

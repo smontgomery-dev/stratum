@@ -242,7 +242,7 @@ const roleBadge = role => {
     unavailable:['error','Unavailable'],silent:['stale','No heartbeat']}[role] || ['pending',escapeText(role)];
   return `<span class="badge ${tone}">${label}</span>`;
 };
-// Device writes: the one switch Stratum may change today is Save to startup.
+// Device writes: which changes administrators can make to devices from Stratum.
 let writesInfo = null, writesNote = '', writesRead = 0;
 function readWrites(force=false) {
   if (!force && Date.now() - writesRead < 15000) return;
@@ -252,6 +252,7 @@ function readWrites(force=false) {
     .finally(()=>{ if (page==='settings' && settingsTab==='writes') settingsPage() });
 }
 const writeOptions = [
+  ['ports','Port changes','Administrators can configure a switch port from the device page: access or trunk, VLANs, description, shut down and more. Stratum reads the port first, shows the exact change for review, reads it back afterwards and restores the old settings if the switch did not take them. On unless you turn it off. Cisco IOS, IOS XE and NX-OS, Arista EOS and HPE Aruba CX.'],
   ['save_startup','Save to startup','Administrators can save a switch\'s running configuration to its startup configuration from the device page. Works for switches the server polls and switches at connector sites.'],
   ['restart','Scheduled restarts','Administrators can schedule a restart in the site\'s time zone from the device page (Schedule). Stratum checks the device clock and NTP first and does nothing if the clock is off. Cisco, Arista, Juniper and HPE Aruba CX.'],
   ['firmware','Scheduled software updates','Administrators can upload Cisco Catalyst 9000 images and schedule an update. The image is copied to the switch ahead of time; at the scheduled time the switch activates it and rolls back on its own if Stratum cannot confirm it.'],
@@ -268,9 +269,9 @@ function writesTab() {
   const forced = w.forced ? '<p class="report-note-muted">Device writes are on for this whole installation (ChangeGuard), so this stays on.</p>' : '';
   return `<section class="panel writes-panel"><div class="panel-title"><h2>Device writes</h2>
       <span class="badge ${anyOn ? 'online' : 'stale'}">${anyOn ? 'On' : 'Off'}</span></div>
-    <div class="writes-body"><p>Stratum only reads from devices unless you turn a write on here.</p>
+    <div class="writes-body"><p>Choose which changes administrators can make to devices from Stratum. Port changes are on by default; the others are off until you turn them on.</p>
     ${writeOptions.map(([name,title,text])=>{
-      const item = (w.writes || {})[name] || (name==='save_startup' ? w : {enabled:false});
+      const item = (w.writes || {})[name] || (name==='save_startup' ? w : {enabled:name==='ports'});
       return `<label class="writes-option"><input type="checkbox" data-write="${name}" ${item.enabled ? 'checked' : ''} ${w.forced || !platformAdmin ? 'disabled' : ''}>
       <span><strong>${title}</strong><br>${text}</span></label>`;
     }).join('')}

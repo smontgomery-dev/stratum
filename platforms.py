@@ -36,6 +36,7 @@ WIRELESS_PLAN = "wireless_plan"  # The Wireless setup wizard plans SSIDs here.
 WIRED_CLIENTS = "wired_clients"  # Wired client list from the device.
 PORT_SECURITY = "port_security"  # Secure MAC counts and lock state.
 SAVE_CONFIG = "save_config"  # Save running to startup on request (config_save.py).
+PORT_CONFIG = "port_config"  # Configure a port from the console (port_config.py).
 
 CAPABILITIES = {
     POLL: "Inventory and port polling",
@@ -54,6 +55,7 @@ CAPABILITIES = {
     WIRED_CLIENTS: "Wired client list from the controller",
     PORT_SECURITY: "Port security",
     SAVE_CONFIG: "Save running config to startup",
+    PORT_CONFIG: "Port configuration from the console",
 }
 
 
@@ -109,7 +111,13 @@ REGISTRY: dict[str, Platform] = {
             None,
             443,
             _caps(
-                *_SWITCH, ROUTING, DISCOVERY, CHANGEGUARD, PORT_SECURITY, SAVE_CONFIG
+                *_SWITCH,
+                ROUTING,
+                DISCOVERY,
+                CHANGEGUARD,
+                PORT_SECURITY,
+                SAVE_CONFIG,
+                PORT_CONFIG,
             ),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
@@ -126,7 +134,7 @@ REGISTRY: dict[str, Platform] = {
             "eos",
             None,
             443,
-            _caps(*_SWITCH, ROUTING, DISCOVERY, SAVE_CONFIG),
+            _caps(*_SWITCH, ROUTING, DISCOVERY, SAVE_CONFIG, PORT_CONFIG),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
@@ -143,7 +151,13 @@ REGISTRY: dict[str, Platform] = {
             None,
             443,
             _caps(
-                *_SWITCH, ROUTING, DISCOVERY, CHANGEGUARD, PORT_SECURITY, SAVE_CONFIG
+                *_SWITCH,
+                ROUTING,
+                DISCOVERY,
+                CHANGEGUARD,
+                PORT_SECURITY,
+                SAVE_CONFIG,
+                PORT_CONFIG,
             ),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
@@ -176,7 +190,7 @@ REGISTRY: dict[str, Platform] = {
             "ios",
             None,
             22,
-            _caps(*_SWITCH, ROUTING, SAVE_CONFIG),
+            _caps(*_SWITCH, ROUTING, SAVE_CONFIG, PORT_CONFIG),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
@@ -224,7 +238,7 @@ REGISTRY: dict[str, Platform] = {
             "aoscx",
             None,
             443,
-            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG),
+            _caps(*_SWITCH, DISCOVERY, SAVE_CONFIG, PORT_CONFIG),
             ("ipv4", "ipv6", "mac"),
             ("port", "vlan", "routed"),
             "CLI by hand",
