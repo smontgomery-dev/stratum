@@ -359,3 +359,15 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 .audit-facts dt{color:var(--muted)}.audit-facts dd{margin:0;overflow-wrap:anywhere}
 #audit-more{margin-top:14px}
 @media(max-width:740px){.ops .audit-row summary{grid-template-columns:minmax(0,1fr) auto}.audit-row time{grid-column:1/-1}.audit-what{grid-column:1/-1;grid-row:3}.audit-where{text-align:right}}
+
+/* Weekly reports */
+.ops .report-form{display:grid;gap:14px;margin:14px 0 26px}
+.ops .report-form>p{margin:0}
+.report-when{display:grid;grid-template-columns:repeat(2,minmax(110px,170px)) minmax(0,320px);gap:12px}
+.report-form textarea{width:100%;resize:vertical}
+.ops .report-head{justify-content:space-between}
+#report-page td{vertical-align:top}
+#report-page td .port-sub{display:block;white-space:normal;margin-top:3px}
+#report-page td .op-row{flex-wrap:nowrap}
+#report-page [role=status]:empty,#report-page [role=alert]:empty{display:none}
+@media(max-width:740px){.report-when{grid-template-columns:1fr 1fr}.report-when label:last-child{grid-column:1/-1}}

@@ -20,7 +20,8 @@ Set it up on **Alerts › Email delivery**:
 
 Notification rules with the **email** channel send to the site's recipients. An
 automation's email action sends to its destination's recipients, through the mailbox
-of the site the run belongs to (or the organization's).
+of the site the run belongs to (or the organization's). [Weekly reports](reports.md) go
+out through the organization's mailbox to their own list of people.
 
 ## One-time setup: sign-in apps (platform administrator)
 
