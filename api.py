@@ -1428,7 +1428,7 @@ def trust_ssh_key(uid: str, data: SshKeyTrust, user: ScopedUser):
 
 
 @app.get("/devices/{uid}/access")
-def console_access(uid: str, user: ScopedUser):
+def console_access(uid: str, user: ScopedUser, account: CurrentUser):
     access.require_admin(user)
     with engine.connect() as c:
         row = gateway.device(c, user, uid)
@@ -1465,6 +1465,8 @@ def console_access(uid: str, user: ScopedUser):
             if stored and not entry
             else None,
             "configure_allowed": config_save.enabled(c, "console"),
+            # Who can turn configure mode on, when this person cannot.
+            "configure_help": gateway.configure_help(c, account, user),
             "monitoring_login": row["platform"] != "unifi-device",
         }
 

@@ -121,6 +121,34 @@ def blocked(c, access, own_login):
     return None
 
 
+def configure_help(c, account, user):
+    """Why this person cannot turn on configure mode themselves, and what fixes it.
+
+    Configure mode is a platform setting (Settings, Device writes). Global
+    administrators see a button; everyone else gets the reason that applies to
+    them, so the console never stops at a general note."""
+    if user["platform_admin"]:
+        return None
+    if account.get("app_tenant") is not None:
+        host = db.run(
+            c,
+            "SELECT hostname FROM access_apps WHERE id=:a",
+            a=account.get("access_app") or "",
+        ).scalar()
+        return (
+            f"You signed in through {host or 'an organization address'}, which is set "
+            "up as an organization's address, so this session has no Global "
+            "administrator rights. Sign in through the internal management address, "
+            "or mark this address Internal management under Settings, Cloudflare "
+            "Access, then turn on Settings, Device writes, Configure-mode console."
+        )
+    return (
+        "Your account is an organization administrator. A Global administrator turns "
+        "it on under Settings, Device writes, Configure-mode console, or makes your "
+        "account a Global administrator under Administrators."
+    )
+
+
 def stored_grant(c, user, row):
     """Console access set up on the device page, for every administrator in scope."""
     found = (

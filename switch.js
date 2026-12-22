@@ -710,7 +710,7 @@ async function openConsole(d,plan=[],apply=false) {
         catch(error) { note(error.message); if ($('console-enable')) $('console-enable').disabled=false }
       };
     } else {
-      note(why+' A platform administrator can turn it on under Settings › Device writes › Configure-mode console.');
+      note(why+' '+(result.configure_help||'A Global administrator can turn it on under Settings › Device writes › Configure-mode console.'));
       box.replaceChildren();
     }
     if (!plan.length) byHand(result,'Use a read-only login instead');
