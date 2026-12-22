@@ -50,7 +50,7 @@ const setupGuide = (() => {
       actions:() => [{label:'Add administrators', page:'members'}]},
     account:{title:'Protect your account', brief:'Two-step sign-in for you.',
       text:'Add an authenticator app, so a stolen password is not enough to sign in as you. Keep the recovery codes somewhere safe.',
-      actions:() => [{label:'Set up two-step sign-in', run:() => openAccount(false)}]},
+      actions:() => [{label:'Set up two-step sign-in', page:'account'}]},
   };
   const names = list => list.slice(0, 5).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '');
   const find = id => data?.steps.find(s => s.id === id);
@@ -171,8 +171,6 @@ const setupGuide = (() => {
     };
   }
   $('guide-bar').onclick = e => { if (e.target.closest('[data-guide-back]')) { follow = null; navigate('setup') } };
-  // The account dialog does not refresh the console by itself.
-  $('account').addEventListener('close', () => { if (page === 'setup' && !$('shell').hidden) showOperation() });
   return {page:draw, refresh};
 })();
 operationsPages.setup = setupGuide.page;

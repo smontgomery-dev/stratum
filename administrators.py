@@ -336,6 +336,33 @@ def profile(c, user, data: Profile):
     return True
 
 
+class OwnProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    display_name: str = Field(default="", max_length=120)
+
+
+def own_profile(c, name: str, data: OwnProfile):
+    """The name a person gives themselves. The username stays next to it on the
+    Administrators page. The email stays with administrators, because invitations
+    are addressed to it."""
+    before = run(c, "SELECT display_name FROM users WHERE name=:n", n=name).scalar()
+    if before != data.display_name:
+        run(
+            c,
+            "UPDATE users SET display_name=:d WHERE name=:n",
+            d=data.display_name,
+            n=name,
+        )
+        log(
+            c,
+            name,
+            "change own display name",
+            name,
+            detail={"before": before, "after": data.display_name},
+        )
+    return {"display_name": data.display_name}
+
+
 def addresses(c, user) -> list[dict]:
     """The Cloudflare Access addresses the Add administrator wizard may invite to:
     the organization's own, and for Global administrators the internal one."""

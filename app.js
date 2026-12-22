@@ -122,7 +122,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {account:'Your account',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -130,7 +130,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['setup','organizations','locations','health','connector-traffic','inventory','firmware','members','audit','settings','events'];
+const orgPages = ['account','setup','organizations','locations','health','connector-traffic','inventory','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -312,7 +312,7 @@ $('login').onsubmit = async e => {
       // The password was right. Two-step sign-in must be set up before the console opens.
       $('login').reset();
       showSecondFactor(false);
-      openAccount(true);
+      openAccount();
       return;
     }
     $('login').reset();
@@ -348,6 +348,12 @@ $('logout').onclick = async () => {
   }
   catch (e) {message('warning',e.message)}
 };
+// Your picture and name at the top of the sidebar.
+function showIdentity() {
+  const name = currentUser.display_name || currentUser.name;
+  $('identity').textContent = name;
+  $('account-open').title = name+' · '+roleName()+' · Your account';
+}
 function showConsole(result) {
   currentUser = result.user;
   platformAdmin = !!currentUser.platform_admin;
@@ -360,7 +366,8 @@ function showConsole(result) {
   guideHidden = !!result.guide_hidden;
   $('access').hidden = true;
   $('shell').hidden = false;
-  $('identity').textContent = result.user.name;
+  currentUser.display_name = result.display_name || '';
+  showIdentity();
   currentUser.picture = result.picture || '';
   paintAvatar($('avatar'), currentUser.name, currentUser.picture);
   $('role').textContent = roleName();
@@ -811,6 +818,7 @@ function render() {
   $('monitoring-view').hidden=page!=='monitoring';
   // Drop the hidden page so its summary never doubles up with Health's in the DOM.
   if (page!=='monitoring') $('monitoring-view').replaceChildren();
+  if (page!=='account') window.closeAccountPage?.();
   $('diagram-view').hidden=page!=='diagram';
   $('settings-view').hidden=page!=='settings';
   if (page!=='settings' && $('local-ai-root')) { $('settings-view').replaceChildren(); delete $('settings-view').dataset.html; }
@@ -923,6 +931,8 @@ function navigate(next,filter='',view={}) {
   // All organizations and the organization overview open from the switcher, so it marks them.
   $('choose-org').classList.toggle('active',section==='organizations');
   $('choose-site').classList.toggle('active',section==='locations');
+  $('account-open').classList.toggle('active',page==='account');
+  if (page==='account') $('account-open').setAttribute('aria-current','page'); else $('account-open').removeAttribute('aria-current');
   revealPage();
   // Each Security page is its own page: its own title, with the icon its sidebar entry has.
   if (securityPages.includes(page)) $('title').insertAdjacentHTML('afterbegin',objectIcon(page));
@@ -1643,8 +1653,8 @@ function revealPage(){
 function layoutNavigation(){
   const slim=!mobileNavigation.matches && $('shell').classList.contains('compact');
   const expanded=!mobileNavigation.matches&&!slim;
-  // The organization and site switcher sits at the top of the sidebar, under the logo, in every layout.
-  const anchor=document.querySelector('#sidebar .brand');
+  // The organization and site switcher sits at the top of the sidebar, under the logo and your account, in every layout.
+  const anchor=document.querySelector('#sidebar .account');
   if(anchor.nextElementSibling!==$('scope-bar'))anchor.after($('scope-bar'));
   $('menu').setAttribute('aria-expanded',String(expanded || $('shell').classList.contains('open')));
   for(const group of groups){
@@ -2936,220 +2946,4 @@ function paintPicture(name, picture) {
 }
 function paintAvatars(root) {
   root.querySelectorAll('[data-avatar]').forEach(el=>paintAvatar(el,el.dataset.avatar,el.dataset.picture));
-}
-const pictureSize = 256;
-function pictureSection(info) {
-  return `<section class="account-section" id="picture-section"><h3>${icon('user')}Profile picture</h3>
-    <div class="picture-row">${avatarHtml(info.name,info.picture)}
-      <div><p>Shown next to your name here and to administrators of your organizations.</p>
-      <div class="actions"><button type="button" class="primary" id="picture-choose">${info.picture ? 'Change picture' : 'Upload picture'}</button>${
-        info.picture ? '<button type="button" id="picture-remove">Remove</button>' : ''}</div></div></div>
-    <input type="file" id="picture-file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Profile picture file" hidden></section>`;
-}
-function bindPicture(info) {
-  paintAvatars($('picture-section'));
-  $('picture-choose').onclick = () => $('picture-file').click();
-  $('picture-file').onchange = async e => {
-    const file = e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    message('account-error');
-    try {
-      if (file.size > 25e6) throw Error('Choose a picture smaller than 25 MB.');
-      const bitmap = await createImageBitmap(file).catch(()=>{ throw Error('This file could not be opened as a picture. Use a PNG or JPEG.') });
-      cropPicture(info,bitmap);
-    } catch (err) { message('account-error',err.message) }
-  };
-  if ($('picture-remove')) $('picture-remove').onclick = async e => {
-    e.target.disabled = true;
-    message('account-error');
-    try { await api('account/picture/remove',{}); showPicture(info,'') }
-    catch (err) { message('account-error',err.message); e.target.disabled = false }
-  };
-}
-// Swaps only the picture section, so a password being typed below stays.
-function showPicture(info, picture) {
-  info.picture = currentUser.picture = picture;
-  $('picture-section').outerHTML = pictureSection(info);
-  bindPicture(info);
-  paintAvatar($('avatar'),info.name,picture);
-  $('picture-choose').focus();
-  for (const m of members) if (m.username===info.name) m.picture = picture;
-  if (page==='members') drawPeople();
-}
-// Drag, use the arrow keys or zoom to place the picture in the circle.
-function cropPicture(info, bitmap) {
-  $('picture-section').innerHTML = `<h3>${icon('user')}Profile picture</h3>
-    <div class="picture-row crop"><canvas id="picture-crop" width="${pictureSize}" height="${pictureSize}" tabindex="0" role="img" aria-label="Picture position. Drag or use the arrow keys to move it."></canvas>
-      <div><p>Drag the picture to place it.</p>
-      <label>Zoom <input type="range" id="picture-zoom" min="1" max="4" step="0.01" value="1"></label>
-      <div class="actions"><button type="button" class="primary" id="picture-save">Save picture</button><button type="button" id="picture-cancel">Cancel</button></div></div></div>`;
-  const canvas = $('picture-crop'), pen = canvas.getContext('2d',{willReadFrequently:true});
-  const fit = pictureSize/Math.min(bitmap.width,bitmap.height);
-  let scale = fit, x = (pictureSize-bitmap.width*scale)/2, y = (pictureSize-bitmap.height*scale)/2;
-  const draw = () => {
-    x = Math.min(0,Math.max(pictureSize-bitmap.width*scale,x));
-    y = Math.min(0,Math.max(pictureSize-bitmap.height*scale,y));
-    pen.clearRect(0,0,pictureSize,pictureSize);
-    pen.imageSmoothingQuality = 'high';
-    pen.drawImage(bitmap,x,y,bitmap.width*scale,bitmap.height*scale);
-  };
-  $('picture-zoom').oninput = e => {
-    const next = fit*e.target.value, middle = pictureSize/2;
-    x = middle-(middle-x)*next/scale; y = middle-(middle-y)*next/scale; scale = next;
-    draw();
-  };
-  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); e.preventDefault(); canvas.focus() };
-  canvas.onpointermove = e => {
-    if (!canvas.hasPointerCapture(e.pointerId)) return;
-    const ratio = pictureSize/canvas.clientWidth;
-    x += e.movementX*ratio; y += e.movementY*ratio; draw();
-  };
-  canvas.onkeydown = e => {
-    const step = {ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];
-    if (!step) return;
-    e.preventDefault(); x += step[0]; y += step[1]; draw();
-  };
-  $('picture-cancel').onclick = () => { bitmap.close(); message('account-error'); showPicture(info,info.picture) };
-  $('picture-save').onclick = async e => {
-    e.target.disabled = true;
-    message('account-error');
-    try {
-      // PNG keeps a transparent logo transparent; photos are far smaller as JPEG.
-      const clear = pen.getImageData(0,0,pictureSize,pictureSize).data.some((v,i)=>i%4===3 && v<255);
-      let image = canvas.toDataURL(clear ? 'image/png' : 'image/jpeg',.9);
-      if (image.length > 260000) {
-        pen.globalCompositeOperation = 'destination-over';
-        pen.fillStyle = '#fff'; pen.fillRect(0,0,pictureSize,pictureSize);
-        pen.globalCompositeOperation = 'source-over';
-        image = canvas.toDataURL('image/jpeg',.9);
-      }
-      const saved = await api('account/picture',{image:image.split(',')[1]});
-      pictures.set(info.name+' '+saved.picture,image);
-      bitmap.close();
-      showPicture(info,saved.picture);
-    } catch (err) { message('account-error',err.message); e.target.disabled = false }
-  };
-  draw();
-  canvas.focus();
-}
-
-// Account security: two-step sign-in (TOTP), password and other sessions.
-// In setup mode the password was just checked and only enrolment is possible.
-let accountSetup = false;
-async function openAccount(setup=false) {
-  accountSetup = setup;
-  message('account-error');
-  $('account-close').setAttribute('aria-label', setup ? 'Cancel and sign out' : 'Close your account');
-  try {
-    renderAccount(await api('account'));
-  } catch (err) {
-    $('account-body').innerHTML = '';
-    message('account-error', err.message);
-  }
-  if (!$('account').open) $('account').showModal();
-}
-$('account-open').onclick = $('avatar').onclick = () => openAccount(false);
-$('account-close').onclick = () => {
-  $('account').close();
-  if (accountSetup) location.reload();
-};
-$('account').oncancel = e => { if (accountSetup) e.preventDefault() };
-function accountForm(id, fields, button, handler) {
-  return {html:`<form id="${id}" class="account-form">${fields}<div class="actions"><button class="primary">${button}</button></div></form>`, id, handler};
-}
-function bindAccount(forms) {
-  forms.forEach(f => {
-    $(f.id).onsubmit = async e => {
-      e.preventDefault();
-      message('account-error');
-      const submit = $(f.id).querySelector('button.primary');
-      submit.disabled = true;
-      try { await f.handler(form(f.id)) }
-      catch (err) { message('account-error', err.message) }
-      finally { submit.disabled = false }
-    };
-  });
-}
-function renderAccount(info) {
-  const forms = [];
-  const password = (label='Current password') => field(label,'password','','type="password" autocomplete="current-password" required maxlength="512"');
-  if (info.sso) {
-    // Passwords, two-step sign-in and access come from the identity provider.
-    $('account-body').innerHTML = pictureSection(info) + `<section class="account-section"><h3>${icon('shield')}Single sign-on</h3>
-      <p>You signed in with ${escapeText(info.sso_label || 'single sign-on')}. Your password, two-step sign-in and access are managed there. Access is refreshed at every sign-in from your groups.</p></section>`;
-    bindPicture(info);
-    return;
-  }
-  let html = (info.setup ? '' : pictureSection(info)) + `<section class="account-section"><h3>${icon('shield')}Two-step sign-in</h3>`;
-  if (info.mfa) {
-    html += `<p><span class="badge online">On</span> A code from your authenticator app is needed at every sign-in.
-      ${info.recovery_left} of 10 recovery codes left.</p>`;
-    if (!info.mfa_required) {
-      const off = accountForm('mfa-off', password() + field('Code from the app, or a recovery code','code','','required maxlength="32" autocomplete="one-time-code"'),
-        'Turn off', async data => { await api('account/mfa/disable', data); renderAccount(await api('account')) });
-      html += off.html; forms.push(off);
-    } else {
-      html += '<small>This server requires two-step sign-in for your account.</small>';
-    }
-  } else {
-    html += `<p>${info.setup ? '<b>This server requires two-step sign-in.</b> ' : ''}Use an authenticator app such as
-      Microsoft Authenticator, Google Authenticator, 1Password or Bitwarden.</p>`;
-    const start = accountForm('mfa-start', info.setup ? '' : password(), 'Set up', async data => {
-      const setup = await api('account/mfa/start', data);
-      showEnrolment(setup);
-    });
-    html += start.html; forms.push(start);
-  }
-  html += '</section>';
-  if (!info.setup) {
-    const change = accountForm('password-change',
-      field('Current password','current','','type="password" autocomplete="current-password" required maxlength="512"') +
-      field('New password','new','','type="password" autocomplete="new-password" required minlength="14" maxlength="512"') +
-      field('Repeat the new password','again','','type="password" autocomplete="new-password" required minlength="14" maxlength="512"'),
-      'Change password', async data => {
-        if (data.new !== data.again) throw Error('The new passwords do not match.');
-        await api('account/password', {current:data.current, new:data.new});
-        $(change.id).reset();
-        message('account-error');
-        $('account-body').insertAdjacentHTML('afterbegin', '<p class="alert">Password changed. Other sessions were signed out.</p>');
-      });
-    const sessions = accountForm('sessions-end', '', 'Sign out other sessions', async () => {
-      const done = await api('account/sessions/revoke', {});
-      $(sessions.id).querySelector('button').textContent = `Signed out ${done.ended} other session${done.ended === 1 ? '' : 's'}`;
-    });
-    html += `<section class="account-section"><h3>${icon('lock')}Password</h3>${change.html}</section>
-      <section class="account-section"><h3>${icon('logout')}Sessions</h3>
-      <p>Sessions end after ${info.idle_minutes} minutes without activity, and after 8 hours.</p>${sessions.html}</section>`;
-    forms.push(change, sessions);
-  }
-  $('account-body').innerHTML = html;
-  bindAccount(forms);
-  if (!info.setup) bindPicture(info);
-}
-function showEnrolment(setup) {
-  const groups = setup.secret.match(/.{1,4}/g).join(' ');
-  const confirm = accountForm('mfa-confirm', field('Code shown in the app','code','','required inputmode="numeric" autocomplete="one-time-code" maxlength="8"'),
-    'Turn on', async data => {
-      const done = await api('account/mfa/confirm', data);
-      showRecovery(done.recovery);
-    });
-  // The QR code is SVG generated by the server from the secret above.
-  $('account-body').innerHTML = `<section class="account-section"><h3>${icon('shield')}Scan with your authenticator app</h3>
-    ${setup.qr ? `<div class="totp-qr">${setup.qr}</div>` : ''}
-    <p>Or enter this key: <code class="mono totp-key">${escapeText(groups)}</code></p>
-    <p><a href="${escapeText(setup.uri)}">Open in an authenticator app on this device</a></p>${confirm.html}</section>`;
-  bindAccount([confirm]);
-  $(confirm.id).querySelector('input').focus();
-}
-function showRecovery(codes) {
-  $('account-body').innerHTML = `<section class="account-section"><h3>${icon('check')}Two-step sign-in is on</h3>
-    <p>Save these recovery codes somewhere safe. Each one signs you in once if you lose your phone. They are not shown again.</p>
-    <pre class="mono recovery-codes">${codes.map(escapeText).join('\n')}</pre>
-    <div class="actions"><button id="recovery-copy">${icon('copy')}Copy</button><button class="primary" id="recovery-done">I saved them</button></div></section>`;
-  $('recovery-copy').onclick = () => navigator.clipboard?.writeText(codes.join('\n'));
-  $('recovery-done').onclick = async () => {
-    if (accountSetup) { location.reload(); return; }
-    renderAccount(await api('account'));
-  };
 }

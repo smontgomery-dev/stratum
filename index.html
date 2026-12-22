@@ -57,6 +57,7 @@
   <script defer src="./virtual.js"></script>
   <script defer src="./history.js"></script>
   <script defer src="./setup_guide.js"></script>
+  <script defer src="./account.js"></script>
   <script defer src="./wan.js"></script>
   <script defer src="./internet.js"></script>
   <script defer src="./outages.js"></script>
@@ -124,6 +125,15 @@
     <button id="backdrop" hidden aria-label="Close navigation"></button>
     <aside id="sidebar">
       <div class="brand"><img src="./stratum.png" alt=""><span>STRATUM</span></div>
+      <div class="account">
+        <button type="button" id="account-open">
+          <span id="avatar" class="avatar" aria-hidden="true"></span><span class="account-name"><b id="identity"></b><small id="role"></small></span>
+        </button>
+        <div class="account-links">
+          <button type="button" id="account-settings" title="Account settings"><i data-icon="user"></i><span>Account</span></button>
+          <button type="button" id="logout" title="Log out"><i data-icon="logout"></i><span>Log out</span></button>
+        </div>
+      </div>
       <div id="scope-bar" role="group" aria-label="Organizations and sites">
         <button id="choose-org" aria-haspopup="dialog" aria-controls="scope-picker" aria-expanded="false">
           <i data-nav-icon="organizations"></i><span>Organization<b id="org-name"></b></span><i data-icon="right"></i>
@@ -213,12 +223,6 @@
         <i data-nav-icon="release"></i><span>What’s new</span><small></small>
       </button>
       <div class="mode" title="Console access requires a separate grant"><i data-nav-icon="polling"></i><span>Read-only polling</span></div>
-      <div class="account">
-        <button type="button" id="avatar" class="avatar" aria-label="Your account and profile picture" title="Your account and profile picture"></button>
-        <div><b id="identity"></b><small id="role"></small></div>
-        <button id="account-open" class="icon" aria-label="Your account" title="Your account"><i data-nav-icon="account"></i></button>
-        <button id="logout" class="icon" aria-label="Sign out" title="Sign out"><i data-icon="logout"></i></button>
-      </div>
     </aside>
     <main>
       <header>
@@ -614,7 +618,7 @@
     </div>
   </dialog>
   <dialog id="account" aria-labelledby="account-title">
-    <div class="dialog-head"><h2 id="account-title">Your account</h2><button type="button" class="icon" id="account-close" aria-label="Close your account"><i data-icon="close"></i></button></div>
+    <div class="dialog-head"><h2 id="account-title">Two-step sign-in</h2><button type="button" class="icon" id="account-close" aria-label="Cancel and sign out"><i data-icon="close"></i></button></div>
     <div id="account-body"></div>
     <div class="alert" role="alert" id="account-error" hidden></div>
   </dialog>

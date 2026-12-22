@@ -238,6 +238,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./virtual.js",
         "./history.js",
         "./setup_guide.js",
+        "./account.js",
         "./sitemap.js",
         "./wan.js",
         "./internet.js",

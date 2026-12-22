@@ -154,11 +154,17 @@
 #sidebar nav .active small:not(.nav-health) {color:inherit;background:var(--tint)}
 #sidebar .mode {color:var(--muted);font-weight:500;font-size:11.5px;margin:8px 10px 10px}
 #sidebar .mode svg {color:var(--muted)}
-#sidebar .account {gap:8px;padding:10px 4px}
+#sidebar .account {display:block;margin-top:12px}
+#sidebar #account-open {width:100%;justify-content:flex-start;gap:10px;padding:5px 6px;border:0;border-radius:9px;background:none;text-align:left}
+#sidebar #account-open:is(:hover,.active) {background:var(--subtle)}
+#sidebar #account-open.active #identity {color:var(--accent)}
+#sidebar #avatar {--size:36px;font-size:13px}
+.account-name {min-width:0}
+.account-links {display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+#sidebar .account-links button {min-height:28px;height:28px;padding:0 8px;gap:6px;font-size:12px;font-weight:500;border-radius:6px;color:var(--secondary)}
+.account-links svg {width:14px;height:14px}
+.account-links:has(#logout[hidden]) {grid-template-columns:1fr}
 .avatar {background:var(--tint);border:1px solid var(--accent-line)}
-.account #account-open {margin-left:auto}
-.account #logout {margin-left:0}
-#sidebar .account button.icon {width:28px;height:32px}
 #sidebar .brand,#shell header {background:var(--sidebar)}
 #shell header {gap:12px}
 header #scope-bar {
@@ -264,8 +270,11 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   .compact .nav-group summary {display:none}
   .compact .nav-group+.nav-group {border-top:1px solid var(--line);padding-top:8px}
   .compact #sidebar nav button {justify-content:center;padding:0;height:34px;min-height:34px}
-  .compact #sidebar .account {flex-direction:column;gap:2px}
   .compact #sidebar .account button {margin:0}
+  .compact #sidebar #account-open {justify-content:center;padding:4px 0}
+  .compact #sidebar #avatar {display:grid}
+  .compact #sidebar #account-settings {display:none}
+  .compact #sidebar .account-links {grid-template-columns:1fr}
   .compact #sidebar #scope-bar button {padding:0}
   .compact #sidebar #scope-bar span {display:none}
   .compact #sidebar #scope-bar {margin-top:6px}
@@ -381,7 +390,6 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   filter:drop-shadow(0 0 .65px #e3efff9c)
 }
 .art-account {background-position:100% 100%}
-#account-open .illustrated {width:22px;height:22px}
 .compact #sidebar nav .nav-health:not([hidden]) {right:5px;top:5px}
 .art-dashboard {background-position:0% 0%}
 .art-organizations {background-position:20% 0%}

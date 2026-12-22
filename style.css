@@ -204,8 +204,6 @@ nav small {margin-left:auto}
 nav .active small {background:var(--tint);color:inherit}
 .mode {margin:0 10px 17px;gap:8px;font-size:12px;font-weight:500}
 .mode svg {color:var(--accent)}
-.account {padding:18px 8px;border-top:1px solid var(--line);gap:11px}
-.account div:nth-child(2) {min-width:0}
 .account b,.account small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .account b {font-size:12px;font-weight:580}
 .account small {font-size:11px}
@@ -214,7 +212,6 @@ nav .active small {background:var(--tint);color:inherit}
   flex:none;border-radius:50%;color:var(--accent);background:linear-gradient(145deg,var(--accent-line),var(--tint));
   border:1px solid var(--accent-line)
 }
-#logout {margin-left:auto}
 header {
   min-height:var(--toolbar);padding:0 var(--gutter);background:var(--input);
   border-bottom:1px solid var(--line);gap:18px
@@ -257,13 +254,11 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 #backdrop {position:fixed;inset:0;background:#0009;width:100%;height:100%;border:0;z-index:2}
 @media(min-width:901px) {
   #shell.compact {--rail:74px}
-  .compact aside :is(h3,span,small,.account div) {display:none}
+  .compact aside :is(h3,span,small) {display:none}
   .compact aside button {justify-content:center;padding:0;margin:4px 0}
   .compact aside .brand {padding:0;justify-content:center}
   .compact aside img {margin:0}
-  .compact aside .account,.compact .mode {justify-content:center}
-
-  .compact .account:has(#logout[hidden]) {display:none}
+  .compact .mode {justify-content:center}
   #backdrop {display:none}
 }
 
@@ -2275,6 +2270,18 @@ button.tcl.tvm {grid-template-columns:18px minmax(0,1fr) auto auto}
 .uports-legend .uport:first-child {margin-left:0}
 /* Account security */
 #account {width:min(520px,94vw)}
+#account-error {margin:0 0 14px}
+.account-page {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(400px,100%),1fr));gap:16px;align-items:start;max-width:1080px}
+.account-page > div {display:grid;gap:16px;min-width:0}
+.account-page > .account-section {max-width:560px}
+#account-body.account-page .account-section {background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0}
+.account-page .account-section > p {margin:10px 0 14px}
+.account-page .access-facts {margin:12px 0 16px}
+.account-page h3 + form {margin-top:14px}
+.account-page .account-form .actions {margin-top:0}
+.account-page #mfa-cancel {margin-top:12px}
+.account-note {scroll-margin-top:90px;grid-column:1/-1;display:flex;align-items:center;gap:8px;margin:0;padding:10px 14px;border-radius:9px;background:var(--success-bg);color:var(--text)}
+.account-note svg {width:17px;height:17px;color:var(--green)}
 .account-section {border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
 .account-section:first-child {border-top:0;margin-top:0;padding-top:0}
 .account-section h3 {display:flex;align-items:center;gap:8px;font-size:14px;margin:0}

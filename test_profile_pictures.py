@@ -105,3 +105,20 @@ def test_only_people_who_see_the_person_see_the_picture(client):
 def test_needs_a_session(client):
     assert client.get("/account/picture").status_code == 401
     assert send(client, png()).status_code == 401
+
+
+def test_own_display_name(client):
+    login(client)
+    saved = client.post("/account/profile", json={"display_name": "  Sam M  "})
+    assert saved.json() == {"display_name": "Sam M"}
+    assert client.get("/inventory").json()["display_name"] == "Sam M"
+    me = client.get("/account").json()
+    assert (me["display_name"], me["email"], me["sessions"]) == ("Sam M", "", 1)
+    # Only the name: invitations are addressed to the email, so administrators keep it.
+    both = {"display_name": "Sam", "email": "x@example.test"}
+    assert client.post("/account/profile", json=both).status_code == 422
+    long = client.post("/account/profile", json={"display_name": "x" * 121})
+    assert long.status_code == 422
+    assert client.get("/account").json()["display_name"] == "Sam M"
+    actions = [a["action"] for a in client.get("/audit").json()]
+    assert actions.count("change own display name") == 1

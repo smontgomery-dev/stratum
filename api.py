@@ -446,6 +446,11 @@ def virtual_script():
     return FileResponse(ASSETS / "virtual.js", media_type="application/javascript")
 
 
+@app.get("/account.js", include_in_schema=False)
+def account_script():
+    return FileResponse(ASSETS / "account.js", media_type="application/javascript")
+
+
 @app.get("/setup_guide.js", include_in_schema=False)
 def setup_guide_script():
     return FileResponse(ASSETS / "setup_guide.js", media_type="application/javascript")
@@ -1080,7 +1085,8 @@ def account(holder: AccountHolder):
         row = (
             run(
                 c,
-                "SELECT mfa_secret,mfa_recovery,sso_provider FROM users WHERE name=:n",
+                """SELECT mfa_secret,mfa_recovery,sso_provider,email,display_name
+                FROM users WHERE name=:n""",
                 n=holder["name"],
             )
             .mappings()
@@ -1093,9 +1099,18 @@ def account(holder: AccountHolder):
             else None
         )
         picture = profile_pictures.revision(c, holder["name"])
+        open_sessions = run(
+            c,
+            "SELECT COUNT(*) FROM sessions WHERE owner=:n AND expires>:t",
+            n=holder["name"],
+            t=now(),
+        ).scalar()
     return {
         "name": holder["name"],
         "picture": picture,
+        "display_name": row["display_name"],
+        "email": row["email"],
+        "sessions": open_sessions,
         "mfa": bool(row["mfa_secret"]),
         "mfa_required": required,
         "setup": holder["setup"],
@@ -1271,6 +1286,12 @@ def end_other_sessions(user: CurrentUser, request: Request):
     return {"ended": ended}
 
 
+@app.post("/account/profile")
+def set_account_profile(data: administrators.OwnProfile, user: CurrentUser):
+    with engine.begin() as c:
+        return administrators.own_profile(c, user["name"], data)
+
+
 @app.get("/account/picture")
 def account_picture(user: ScopedUser, username: str = ""):
     with engine.connect() as c:
@@ -1346,10 +1367,11 @@ def inventory(request: Request, user: ScopedUser):
         if user["sites"] is not None:
             sites = [s for s in sites if s.name in user["sites"]]
         current = [s for s in sites if not user["scope"] or s.name == user["scope"]]
-        org_nets, seen, guide_hidden = run(
+        org_nets, seen, guide_hidden, display_name = run(
             c,
             """SELECT networks, (SELECT release_seen FROM users WHERE name=:owner),
-            (SELECT hidden FROM setup_guides g WHERE g.tenant=organizations.id)
+            (SELECT hidden FROM setup_guides g WHERE g.tenant=organizations.id),
+            (SELECT display_name FROM users WHERE name=:owner)
             FROM organizations WHERE id=:t""",
             t=user["tenant"],
             owner=user["name"],
@@ -1371,6 +1393,7 @@ def inventory(request: Request, user: ScopedUser):
         "user": jsonable_encoder(user),
         "release_seen": seen or "",
         "guide_hidden": bool(guide_hidden),
+        "display_name": display_name or "",
         "picture": picture,
         "sites": [
             (

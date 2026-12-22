@@ -55,7 +55,14 @@ The [console grant and device account](routing.md#enable-an-interactive-session)
 
 ## Your account and profile picture
 
-Click your picture or initials at the bottom of the sidebar to open **Your account**. **Upload picture** takes a PNG, JPEG, WebP or GIF up to 25 MB; drag and zoom to place it in the circle, then **Save picture**. **Remove** goes back to your initials. Everyone sets only their own picture, whichever way they sign in.
+Your picture (or initials), name and role are at the top left of the console, under the logo, with **Account** and **Log out** below them. In the compact sidebar, click the picture for your account and the icon under it to log out.
+
+**Your account** has:
+
+- **Profile picture** — **Upload picture** takes a PNG, JPEG, WebP or GIF up to 25 MB; drag and zoom to place it in the circle, then **Save picture**. **Remove** goes back to your initials. Everyone sets only their own picture, whichever way they sign in.
+- **Profile** — your display name, and your username, email and access. An administrator changes your email, because invitations are addressed to it.
+- **Appearance** — the color theme for this browser.
+- **Two-step sign-in**, **Password** and **Sessions** — set up an authenticator app, change your password and log out your other browsers. Accounts from single sign-on manage the first two at their identity provider.
 
 The picture appears next to your name and on the Administrators page, for people who can already see you there. The browser crops it to 256 × 256 pixels before sending, so camera location and other metadata never leave the computer. The server accepts only a square PNG or JPEG of at most 200 KB and stores it in the database (`user_pictures`), so backups include it. Setting and removing a picture is recorded in the change log.
 

@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.40 · 2026-12-22 · `f4fbd3bccd1b`
+
+### Features and improvements
+
+- Your picture and name are now at the top left, under the logo, with Account and Log out buttons.
+- New Your account page: profile picture, display name, color theme, two-step sign-in, password and sessions in one place.
+
 ## 2026.12.22.39 · 2026-12-22 · `9aadc2650885`
 
 ### Features and improvements

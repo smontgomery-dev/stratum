@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.40",
+    "date": "2026-12-22",
+    "id": "f4fbd3bccd1b",
+    "features": [
+      "Your picture and name are now at the top left, under the logo, with Account and Log out buttons.",
+      "New Your account page: profile picture, display name, color theme, two-step sign-in, password and sessions in one place."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.39",
     "date": "2026-12-22",
     "id": "9aadc2650885",
