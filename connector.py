@@ -266,16 +266,22 @@ def console_limit(job) -> int:
 
 
 async def console_session(host, port, context, folder, job):
-    """One terminal: SSH to the switch (pinned host key), relayed to the hub."""
+    """One terminal: SSH to the switch (pinned host key), relayed to the hub.
+
+    The SSH login and the second hub connection both take several round trips,
+    so they run side by side: the terminal is ready when the slower of the two
+    is, not after both in turn. The job came over the authenticated exchange, and
+    a session the hub then refuses is closed at once."""
     import asyncssh
 
     if not permitted(job["address"]):
         return
-    async with outbound(host, port, context, folder) as ws:
-        await ws.send(f"console:{job['id']}:{job['token']}")
-        if await asyncio.wait_for(ws.recv(), 8) != "console":
-            return
-        opened = False
+    loop = asyncio.get_running_loop()
+    shell = loop.create_future()
+    finished = asyncio.Event()
+
+    async def hold():
+        # Opens and closes the SSH session in this one task.
         try:
             async with drivers.console_shell(
                 job["address"],
@@ -283,60 +289,88 @@ async def console_session(host, port, context, folder, job):
                 job["password"],
                 asyncssh.import_known_hosts(job["host_key"] + "\n"),
                 job.get("legacy", True),
-            ) as (proc, old):
-                opened = True
-                # "legacy": the switch offered only older SSH algorithms.
-                await ws.send(
-                    json.dumps({"ready": True, **({"legacy": True} if old else {})})
-                )
-
-                async def down():
-                    while True:
-                        frame = json.loads(await ws.recv())
-                        if frame.get("resize"):
-                            cols, rows = frame["resize"]
-                            proc.change_terminal_size(
-                                max(20, min(300, int(cols))),
-                                max(4, min(100, int(rows))),
-                            )
-                        elif isinstance(frame.get("data"), str):
-                            proc.stdin.write(frame["data"][:8192])
-                            await proc.stdin.drain()
-
-                async def up():
-                    while True:
-                        block = await proc.stdout.read(8192)
-                        if not block:
-                            return
-                        await ws.send(json.dumps({"data": block}))
-
-                tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
-                try:
-                    # The hub ends the session at its limit; this is the backstop.
-                    await asyncio.wait(
-                        tasks,
-                        return_when=asyncio.FIRST_COMPLETED,
-                        timeout=console_limit(job) + 60,
-                    )
-                finally:
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
-        except Exception as exc:  # noqa: BLE001 - a fixed code, never device text
-            if not opened:
-                # Tell the administrator why (drivers.SSH_FAILURES), not just that.
-                with suppress(Exception):
-                    await ws.send(
-                        json.dumps(
-                            {
-                                "error": drivers.ssh_failure(exc),
-                                "kind": drivers.failure_kind(exc),
-                            }
-                        )
-                    )
+            ) as pair:
+                shell.set_result(pair)
+                await finished.wait()
+        except Exception as exc:  # noqa: BLE001 - reported below as a fixed code
+            if not shell.done():
+                shell.set_exception(exc)
         finally:
+            if not shell.done():
+                shell.cancel()
+
+    holder = asyncio.create_task(hold())
+    try:
+        async with outbound(host, port, context, folder) as ws:
+            await ws.send(f"console:{job['id']}:{job['token']}")
+            if await asyncio.wait_for(ws.recv(), 8) != "console":
+                return
+            await relay(ws, shell, job)
+    finally:
+        finished.set()
+        if not shell.done():
+            holder.cancel()
+        await asyncio.gather(holder, return_exceptions=True)
+        if shell.done() and not shell.cancelled():
+            shell.exception()  # retrieved: a refused session's error is not logged
+
+
+async def relay(ws, shell, job):
+    """Pass the terminal between the hub and the switch once SSH is open."""
+    opened = False
+    try:
+        proc, old = await shell
+        opened = True
+        # "legacy": the switch offered only older SSH algorithms.
+        await ws.send(json.dumps({"ready": True, **({"legacy": True} if old else {})}))
+
+        async def down():
+            while True:
+                frame = json.loads(await ws.recv())
+                if frame.get("resize"):
+                    cols, rows = frame["resize"]
+                    proc.change_terminal_size(
+                        max(20, min(300, int(cols))),
+                        max(4, min(100, int(rows))),
+                    )
+                elif isinstance(frame.get("data"), str):
+                    proc.stdin.write(frame["data"][:8192])
+                    await proc.stdin.drain()
+
+        async def up():
+            while True:
+                block = await proc.stdout.read(8192)
+                if not block:
+                    return
+                await ws.send(json.dumps({"data": block}))
+
+        tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
+        try:
+            # The hub ends the session at its limit; this is the backstop.
+            await asyncio.wait(
+                tasks,
+                return_when=asyncio.FIRST_COMPLETED,
+                timeout=console_limit(job) + 60,
+            )
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+    except Exception as exc:  # noqa: BLE001 - a fixed code, never device text
+        if not opened:
+            # Tell the administrator why (drivers.SSH_FAILURES), not just that.
             with suppress(Exception):
-                await ws.send(json.dumps({"closed": True}))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "error": drivers.ssh_failure(exc),
+                            "kind": drivers.failure_kind(exc),
+                        }
+                    )
+                )
+    finally:
+        with suppress(Exception):
+            await ws.send(json.dumps({"closed": True}))
 
 
 def console_work(host, port, context, folder, job):

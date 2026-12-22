@@ -401,6 +401,77 @@ class Prompted(Server):
         return (username, list(responses)) == ("netops", ["console-only"])
 
 
+def test_connector_opens_ssh_while_the_hub_link_opens(monkeypatch):
+    """The SSH login and the hub connection run side by side, so the terminal is
+    ready after the slower of the two, not after both. A link the hub refuses
+    closes the SSH session that was already opening."""
+    monkeypatch.setattr(connector, "permitted", lambda address, networks=None: True)
+    real = connector.drivers.ssh_connect
+    DELAY = 0.8
+
+    async def scenario(accepted):
+        server = await asyncssh.listen(
+            "127.0.0.1",
+            0,
+            server_host_keys=[KEY],
+            server_factory=Server,
+            process_factory=shell,
+        )
+        port = server.sockets[0].getsockname()[1]
+        to_site, from_site = asyncio.Queue(), asyncio.Queue()
+        await to_site.put("console" if accepted else "refused")
+        calls = []
+
+        @asynccontextmanager
+        async def outbound(host, port_, context, folder=None):
+            await asyncio.sleep(DELAY)  # TLS and the channel through Cloudflare
+            yield Link(to_site, from_site)
+
+        @asynccontextmanager
+        async def slow_ssh(address, **kw):
+            calls.append(asyncio.get_running_loop().time())
+            await asyncio.sleep(DELAY)  # the switch's key exchange and login
+            async with real(address, **{**kw, "port": port}) as session:
+                yield session
+
+        monkeypatch.setattr(connector, "outbound", outbound)
+        monkeypatch.setattr(connector.drivers, "ssh_connect", slow_ssh)
+        blob = KEY.export_public_key("openssh").decode().split()[1]
+        job = {
+            "id": "r1",
+            "kind": "session",
+            "address": "127.0.0.1",
+            "username": "netops",
+            "password": "console-only",
+            "host_key": f"127.0.0.1 ssh-ed25519 {blob}",
+            "token": "t" * 43,
+        }
+        began = asyncio.get_running_loop().time()
+        session = asyncio.create_task(
+            connector.console_session("hub", 443, None, None, job)
+        )
+        try:
+            await asyncio.wait_for(from_site.get(), 5)  # the console hello
+            if not accepted:
+                await asyncio.wait_for(session, 5)
+                return calls, None
+            ready = json.loads(await asyncio.wait_for(from_site.get(), 10))
+            took = asyncio.get_running_loop().time() - began
+            assert ready == {"ready": True}
+            await to_site.put(None)
+            await asyncio.wait_for(session, 5)
+            return calls, took
+        finally:
+            session.cancel()
+            server.close()
+
+    calls, took = asyncio.run(scenario(True))
+    # One delay plus the real login, well under the two delays in a row.
+    assert took < 2 * DELAY - 0.2, took
+    calls, took = asyncio.run(scenario(False))
+    assert took is None and len(calls) == 1
+
+
 def test_console_shell_opens_old_and_prompting_switches(monkeypatch):
     import drivers
 

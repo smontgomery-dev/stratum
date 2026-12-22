@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.15",
+    "date": "2026-12-22",
+    "id": "0b72b9bb2f3a",
+    "features": [],
+    "fixes": [
+      "The remote console opens about a second sooner for switches at connector sites: the connector logs in to the switch while its connection back to Stratum is still being set up."
+    ]
+  },
+  {
     "version": "2026.12.22.14",
     "date": "2026-12-22",
     "id": "9f0f45c26b9d",
