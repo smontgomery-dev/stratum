@@ -203,6 +203,11 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#release-notes footer button');
     await receipt;
     await page.reload();
+    // A new administrator lands on the getting started guide until a device exists.
+    await page.waitForSelector('.guide-steps');
+    assert.match(await page.innerText('.guide-progress'),/of 9 steps/);
+    await shot('getting-started');
+    await page.click('nav [data-page=dashboard]');
     await page.waitForSelector('#first');
     assert(await page.isHidden('#release-notes'));
     await page.click('#release-open');

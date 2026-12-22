@@ -55,6 +55,7 @@
   <script defer src="./vpn.js"></script>
   <script defer src="./ups.js"></script>
   <script defer src="./virtual.js"></script>
+  <script defer src="./setup_guide.js"></script>
   <script defer src="./wan.js"></script>
   <script defer src="./internet.js"></script>
   <script defer src="./outages.js"></script>
@@ -133,6 +134,7 @@
       <nav aria-label="Console">
         <details class="nav-group nav-more" data-more="overview" open>
           <summary title="Overview"><span>Overview</span><i data-icon="down"></i></summary>
+          <button data-page="setup" title="Getting started" hidden><i data-nav-icon="setup"></i><span>Getting started</span><small id="setup-count" hidden></small></button>
           <button data-page="dashboard" title="Network-wide"><i data-nav-icon="dashboard"></i><span>Network-wide</span></button>
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
@@ -231,6 +233,7 @@
       </header>
       <div class="workspace">
         <div id="warning" role="alert" class="alert" hidden></div>
+        <div id="guide-bar" role="status" hidden></div>
         <div class="heading">
           <h1 id="title">Network-wide</h1>
           <p id="updated" role="status"></p>
@@ -294,6 +297,7 @@
             <h2 id="start-title">Connect your first device</h2>
             <p id="start-text">Monitor switches and wireless controllers by site.</p>
             <button class="primary" id="first"><i data-icon="plus"></i>Add device</button>
+            <button id="start-guide" hidden>Open the getting started guide</button>
           </div>
           <div id="checklist">
             <article><i data-icon="pin"></i><h2>Management network</h2>

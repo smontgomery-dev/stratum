@@ -79,6 +79,7 @@ import receiver_ports
 import recommendations
 import routing
 import security
+import setup_guide
 import site_install
 import software_updates
 import speedtests
@@ -437,6 +438,11 @@ def ups_script():
 @app.get("/virtual.js", include_in_schema=False)
 def virtual_script():
     return FileResponse(ASSETS / "virtual.js", media_type="application/javascript")
+
+
+@app.get("/setup_guide.js", include_in_schema=False)
+def setup_guide_script():
+    return FileResponse(ASSETS / "setup_guide.js", media_type="application/javascript")
 
 
 @app.get("/app_logos.js", include_in_schema=False)
@@ -1334,9 +1340,10 @@ def inventory(request: Request, user: ScopedUser):
         if user["sites"] is not None:
             sites = [s for s in sites if s.name in user["sites"]]
         current = [s for s in sites if not user["scope"] or s.name == user["scope"]]
-        org_nets, seen = run(
+        org_nets, seen, guide_hidden = run(
             c,
-            """SELECT networks, (SELECT release_seen FROM users WHERE name=:owner)
+            """SELECT networks, (SELECT release_seen FROM users WHERE name=:owner),
+            (SELECT hidden FROM setup_guides g WHERE g.tenant=organizations.id)
             FROM organizations WHERE id=:t""",
             t=user["tenant"],
             owner=user["name"],
@@ -1357,6 +1364,7 @@ def inventory(request: Request, user: ScopedUser):
     payload = {
         "user": jsonable_encoder(user),
         "release_seen": seen or "",
+        "guide_hidden": bool(guide_hidden),
         "picture": picture,
         "sites": [
             (
@@ -2904,6 +2912,19 @@ def organization_status(data: access.OrganizationStatus, user: ScopedUser):
 
 class Confirmation(BaseModel):
     confirm: str = Field(default="", max_length=253)
+
+
+# Getting started guide for an organization's administrators (setup_guide.py).
+@app.get("/setup-guide")
+def setup_guide_read(user: ScopedUser):
+    with engine.connect() as c:
+        return setup_guide.read(c, user)
+
+
+@app.post("/setup-guide")
+def setup_guide_change(data: setup_guide.Change, user: ScopedUser):
+    with engine.begin() as c:
+        return setup_guide.change(c, user, data)
 
 
 @app.get("/onboarding")

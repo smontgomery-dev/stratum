@@ -3133,3 +3133,64 @@ button.danger.primary {background:var(--red);color:var(--text)}
 }
 .device-links {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
 #pc-form .pc-vlans {max-height:min(38dvh,320px);overflow:auto;margin-bottom:18px}
+/* Overview › Getting started (setup_guide.js) and its strip on other pages */
+.guide {max-width:880px}
+.guide-head {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:start;margin-bottom:20px}
+.ops .guide-head h2 {margin:0;font-size:20px;letter-spacing:-.3px}
+.guide-head p {margin:4px 0 0;max-width:62ch}
+.guide-progress {grid-column:1/-1;display:flex;align-items:center;gap:14px;margin-top:12px;font-size:13px;font-variant-numeric:tabular-nums}
+.guide-progress span {white-space:nowrap}
+.guide-progress progress {appearance:none;flex:1;height:6px;border:0;border-radius:3px;overflow:hidden;background:var(--hover);color:var(--green)}
+.guide-progress progress::-webkit-progress-bar {background:var(--hover)}
+.guide-progress progress::-webkit-progress-value {background:var(--green);border-radius:3px}
+.guide-progress progress::-moz-progress-bar {background:var(--green);border-radius:3px}
+.guide-steps {list-style:none;margin:0;padding:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.guide-steps li + li {border-top:1px solid var(--line)}
+.guide-step {display:grid;grid-template-columns:26px minmax(0,1fr) auto 16px;gap:14px;align-items:center;width:100%;padding:13px 18px;border:0;border-radius:0;background:none;text-align:left;white-space:normal}
+.guide-step:hover {background:var(--subtle)}
+.guide-step:focus-visible {outline-offset:-3px}
+.guide-step > svg {width:16px;height:16px;color:var(--muted);transition:transform .15s}
+.guide-steps .open .guide-step > svg {transform:rotate(180deg)}
+.guide-name {display:grid;gap:1px;min-width:0}
+.guide-name b {color:var(--text);font-size:14.5px;font-weight:600}
+.guide-name small {font-size:13px;font-weight:400}
+.ops .guide-state {font-size:12.5px;font-weight:450}
+.ops .guide-steps .done .guide-state {color:var(--green)}
+.ops .guide-steps :is(.done,.skipped):not(.open) .guide-name b {color:var(--secondary);font-weight:500}
+.guide-mark {display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;border:1px solid var(--stroke);font-size:12.5px;font-weight:600}
+.ops .open > .guide-step .guide-mark:not(.done) {border-color:var(--orange);color:var(--text)}
+.guide-mark.done {border:0;color:var(--green)}
+.guide-mark svg {width:24px;height:24px}
+.guide-mark.skipped {border-style:dashed}
+.guide-body {padding:0 18px 20px 58px}
+.guide-body p {margin:0 0 14px;max-width:66ch;color:var(--secondary)}
+.guide-body .guide-note {padding:9px 12px;border-radius:8px;background:var(--warning-bg);color:var(--text)}
+.guide-checks {list-style:none;margin:0 0 16px;padding:0;display:grid;gap:7px;font-size:13.5px}
+.guide-steps .guide-checks li {display:flex;align-items:center;gap:9px;border:0;color:var(--secondary)}
+.guide-checks .guide-mark {width:17px;height:17px}
+.guide-checks .guide-mark svg {width:17px;height:17px}
+.guide-facts {margin:0 0 16px;display:grid;gap:6px;font-size:13.5px}
+.guide-facts div {display:grid;grid-template-columns:minmax(90px,max-content) minmax(0,1fr);gap:14px}
+.guide-facts dt {color:var(--muted)}
+.guide-facts dd {margin:0;color:var(--text);overflow-wrap:anywhere}
+.guide-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.guide-head .guide-actions {grid-column:1/-1;margin-top:14px}
+.ops .guide-actions .guide-site {display:flex;align-items:center;gap:9px;font-size:13px}
+.guide-actions .guide-skip {margin-left:auto;background:none;border-color:transparent;color:var(--muted)}
+.guide-actions .guide-skip:hover {color:var(--text)}
+.guide-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#guide-bar:not([hidden]) {display:flex;align-items:center;gap:14px;margin-bottom:18px;padding:11px 14px;border:1px solid var(--accent-line);border-radius:10px;background:var(--panel)}
+#guide-bar p {display:grid;gap:1px;flex:1;min-width:0;margin:0;font-size:13px}
+#guide-bar p span {color:var(--muted)}
+#guide-bar button {flex:none}
+#start-guide {margin-left:8px}
+@media (max-width:640px) {
+  .guide-head {grid-template-columns:minmax(0,1fr)}
+  .guide-head > button {justify-self:start;margin-top:8px}
+  .guide-step {padding:12px 14px;gap:11px}
+  .guide-body {padding:0 14px 18px}
+  .guide-actions .guide-skip {margin-left:0}
+  #guide-bar:not([hidden]) {flex-wrap:wrap}
+  #guide-bar p {flex-basis:70%}
+  #start-guide {margin:10px 0 0}
+}

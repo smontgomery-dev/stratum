@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.34",
+    "date": "2026-12-22",
+    "id": "d8a2b9b0db6e",
+    "features": [
+      "Overview › Getting started walks a new administrator through setup: management networks, sites, site connectors, the first device, alerts, configuration backups, device logs, the team and two-step sign-in. It ticks off each step when it is really done, shows how many are left, and opens by itself after sign-in until the first device is added.",
+      "Steps you do not need can be marked as not needed, and the guide can be hidden from the menu. Search the console for \"Getting started\" to open it again."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.33",
     "date": "2026-12-22",
     "id": "5713cc749762",

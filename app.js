@@ -58,6 +58,7 @@ const icons = {
 };
 // Small filled object symbols for navigation and inventory. Keep action icons outlined.
 const navigationIcons = {
+  setup:'<path class="steel" d="M2 1h12v14H2z"/><path class="cut" d="M3 2h10v12H3z"/><path class="wire" d="M8.500 5h3.500M8.500 9h3.500M8.500 12.500h3.500"/><path class="wire" style="--ink:#41965f" d="M4 5l1 1 2-2.200M4 9l1 1 2-2.200"/><circle class="gold" cx="5.300" cy="12.500" r="1"/>',
   automations:'<path class="steel" d="M1 2h6v5H1zm8 7h6v5H9z"/><path class="wire" d="M4 7v4.5h5"/><path class="gold" d="M12 1 9.5 5h2l-1 3.5L14 4h-2z"/>',
   'connector-traffic':'<path class="steel" d="M1 10h3v5H1zm5-4h3v9H6zm5-5h3v14h-3z"/><path class="gold" d="M11 1h3v4h-3z"/>',
   // The five Security pages share this one drawn style, in the sidebar and in each page header.
@@ -120,7 +121,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'VMware ESXi',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'VMware ESXi',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -128,7 +129,7 @@ const can = (platform,capability) => !!platformRegistry[platform]?.capabilities.
 const directoryPages = ['organizations','locations','members','site'];
 // Organization pages cover every site, like an organization menu. Every other page
 // works on the one site chosen in the site selector.
-const orgPages = ['organizations','locations','health','connector-traffic','inventory','firmware','members','audit','settings','events'];
+const orgPages = ['setup','organizations','locations','health','connector-traffic','inventory','firmware','members','audit','settings','events'];
 const orgPage = name => orgPages.includes(name);
 let currentUser = {}, locations = [], members = [], platformAdmin = false;
 // Console state lives in the URL hash so a refresh, a shared link or Back and Forward
@@ -160,6 +161,7 @@ function chooseSite(name) {
   try { sessionStorage.setItem(siteKey(),name) } catch {}
 }
 const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending'};
+let guideHidden = false; // Someone hid the getting started guide (setup_guide.js).
 let devices = [], admin = false, enrollmentEnabled = false, events = [], page = 'dashboard', selected = '';
 let offset = 0, sort = -1, ascending = true, epoch = 0, graphId = 0, detailId = 0;
 const pageSize = 20;
@@ -354,6 +356,7 @@ function showConsole(result) {
   document.querySelectorAll('.platform').forEach(el=>el.hidden=!platformAdmin);
   $('vpc-open').hidden = !admin && location.protocol!=='file:';
   enrollmentEnabled = result.enrollment_enabled;
+  guideHidden = !!result.guide_hidden;
   $('access').hidden = true;
   $('shell').hidden = false;
   $('identity').textContent = result.user.name;
@@ -773,6 +776,7 @@ function drawTable() {
   }
 }
 function welcome() {
+  $('start-guide').hidden = !accessible('setup');
   $('first').hidden = !admin || !enrollmentEnabled;
   $('checklist').hidden = !admin;
   if (!admin) {
@@ -787,10 +791,11 @@ function welcome() {
   $('network-info').classList.toggle('blocked',!enrollmentEnabled);
   $('network-info').innerHTML = enrollmentEnabled
     ? 'Use an IPv4 address within the configured management networks.'
-    : platformAdmin ? 'Set <code>MANAGEMENT_CIDRS</code> to approved IPv4 networks on the API and worker, then restart both services.'
+    : platformAdmin ? 'Add the IPv4 networks your devices are managed on. The getting started guide takes you there.'
       : 'Ask your administrator to assign management networks to your organization and site.';
 }
 function render() {
+  setupGuide.refresh();
   $('port-tools').hidden=page!=='interfaces';
   ++wlanRequest;
   $('ssid-note').hidden=page!=='ssids';
@@ -968,7 +973,7 @@ function applyRoute(route=readRoute()) {
   restoring = true;
   try {
     // Sign-in lands on Monitoring (what the switches raised, who uses the most traffic)
-    // once a device exists. Before that, the dashboard shows the first-switch steps.
+    // once a device exists. Before that, administrators get the getting started guide.
     // Accounts with more than one organization start at the list of organizations.
     if (['wired','clients'].includes(route.page)) {
       siteClients.preset(route.page==='wired' ? 'wired' : 'wireless');
@@ -976,7 +981,7 @@ function applyRoute(route=readRoute()) {
     }
     const target = Object.hasOwn(titles,route.page) && accessible(route.page) ? route.page :
       !route.page && currentUser.organizations.filter(o=>o.access!=='none').length > 1 ? 'organizations' :
-      devices.length ? 'monitoring' : 'dashboard';
+      devices.length ? 'monitoring' : accessible('setup') && !guideHidden ? 'setup' : 'dashboard';
     if (route.site && locations.some(s=>s.name===route.site)) chooseSite(route.site);
     $('site').value = orgPage(target) ? '' : pickSite(route.site);
     $('count').textContent = scoped().length;
@@ -1669,6 +1674,7 @@ $('noc').onclick = async () => {
 };
 $('add').onclick = $('first').onclick = () => enroll();
 $('reload').onclick = sync;
+$('start-guide').onclick = () => navigate('setup');
 $('range').onchange = activity;
 $('site').onchange = () => {
   if ($('site').value) chooseSite($('site').value);
@@ -1781,6 +1787,8 @@ function accessible(next) {
   if (next==='organizations') return platformAdmin || currentUser.organizations.filter(o=>o.access!=='none').length > 1;
   if (['locations','inventory','firmware'].includes(next)) return wholeOrg;
   if (['site-clients','vlans','ssids','wl-overview','wl-rf','wl-air','wl-events'].includes(next) && currentUser.monitor_only) return false;
+  // The guide sets up a whole organization. The demo has nothing to set up.
+  if (next==='setup') return admin && !currentUser.scope && !preview();
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
   if (next==='offboarded') return admin;
