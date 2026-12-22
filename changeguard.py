@@ -8,6 +8,7 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
+import approvals
 import db
 import workflows
 from db import now, run, vault
@@ -203,7 +204,9 @@ def public(row):
     }
 
 
-def enqueue(user, x):
+def enqueue(user, x, approval=None):
+    """approval names the request a second administrator approved (approvals.py): the
+    plan is built again and must still be what they approved."""
     require_admin(user)
     if not enabled():
         raise HTTPException(403, "ChangeGuard writes disabled.")
@@ -222,8 +225,14 @@ def enqueue(user, x):
             reason = eligibility(c, user, plan)
             if reason:
                 raise HTTPException(409, reason)
+            if approval:
+                x = x.model_copy(update={"approve": plan["digest"]})
             if plan["digest"] != x.approve:
                 raise HTTPException(409, "Plan changed. Validate again.")
+            if approval:
+                approvals.redeem(c, user, approval, "guard", approvals.guard_core(plan))
+            elif approvals.required(c, user["tenant"]):
+                return {"asked": approvals.ask_guard(c, user, plan)}
             if (
                 plan.get("delivery")
                 and run(
@@ -268,6 +277,8 @@ def enqueue(user, x):
                         409, "A target is already reserved or has an open console."
                     )
                 run(c, "INSERT INTO guard_locks VALUES(:d,:i)", d=device["id"], i=uid)
+            if approval:
+                approvals.used(c, approval, uid)
             row = fetch(c, uid)
             event(c, row, "queued", user["name"])
             return public(row)

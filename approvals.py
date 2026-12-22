@@ -1,0 +1,744 @@
+"""Change approvals: a second administrator signs off before a change is pushed.
+
+Off until an organization's administrator turns it on. While it is on, the places
+that send configuration to a device call required() and, instead of sending, ask():
+
+- port:    a port change (port_config.change). Sent as soon as it is approved.
+- vlan:    a VLAN on a FortiGate (port_config.add_vlan). Sent as soon as it is approved.
+- guard:   a ChangeGuard deployment (changeguard.enqueue). It arms a 60 second timer
+           that somebody must confirm, so the requester starts it once it is approved.
+- vpc:     a vPC deployment (vpc.stage), started by the requester for the same reason.
+- console: a configure-mode console (gateway.issue). Stratum cannot limit what is
+           typed there, so the approval opens it for one person, one switch and a
+           few hours.
+- policy:  turning approvals off again. One person cannot switch the rule off.
+
+Rules that hold for every kind:
+- Nobody approves their own request, and only a Full administrator of the site may.
+- What was approved is what is sent: the change is stored with the request (encrypted)
+  and compared again before it goes out. A port is also re-read by the driver, which
+  stops when it changed on the switch in the meantime.
+- The requester's access is checked again at that moment.
+
+Any new code that writes configuration to a device must pass through here.
+"""
+
+import hashlib
+import json
+import secrets
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError
+
+import db
+from db import now, run, vault
+from tenancy import context, log, require_admin, scope
+
+WAIT = 7 * 86400  # A request nobody answered.
+START = 24 * 3600  # An approved change that was not started or could not be sent.
+KEEP = 365 * 86400
+HOURS = (1, 2, 4, 8)
+SENT_ON_APPROVAL = ("port", "vlan")
+STARTED = ("guard", "vpc")
+KINDS = {
+    "port": "Port change",
+    "vlan": "New VLAN",
+    "guard": "Configuration change",
+    "vpc": "vPC setup",
+    "console": "Configure-mode console",
+    "policy": "Turn off change approvals",
+}
+CONSOLE_NEEDED = (
+    "This organization requires a second administrator to approve a configure-mode "
+    "console. Ask for approval first."
+)
+
+
+class Policy(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    required: bool
+    reason: str = Field("", max_length=300)
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    note: str = Field("", max_length=300)
+
+
+class Console(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=300)
+    hours: Literal[1, 2, 4, 8] = 1
+    # What the requester means to run, for the approver to read.
+    lines: str = Field("", max_length=20000)
+
+
+# ---------------------------------------------------------------- policy
+
+
+def required(c, tenant):
+    return bool(
+        run(
+            c, "SELECT required FROM approval_policies WHERE tenant=:t", t=tenant
+        ).scalar()
+    )
+
+
+def _approvers(c, tenant, besides):
+    """Active accounts, other than one, that can approve anywhere in the organization."""
+    return run(
+        c,
+        """SELECT COUNT(*) FROM users u WHERE u.disabled IS NULL AND u.name<>:n AND
+        (u.role='admin' OR EXISTS (SELECT 1 FROM memberships m WHERE m.username=u.name
+         AND m.tenant=:t AND m.access='full'))""",
+        n=besides,
+        t=tenant,
+    ).scalar_one()
+
+
+def _set(c, tenant, on, actor):
+    values = {"t": tenant, "r": int(on), "a": actor, "u": now()}
+    if not run(
+        c,
+        "UPDATE approval_policies SET required=:r,actor=:a,updated=:u WHERE tenant=:t",
+        **values,
+    ).rowcount:
+        run(
+            c,
+            """INSERT INTO approval_policies(tenant,required,actor,updated)
+            VALUES(:t,:r,:a,:u)""",
+            **values,
+        )
+
+
+def _policy(c, user):
+    row = (
+        run(
+            c,
+            "SELECT required,actor,updated FROM approval_policies WHERE tenant=:t",
+            t=user["tenant"],
+        )
+        .mappings()
+        .first()
+    )
+    return {
+        "required": bool(row and row["required"]),
+        "actor": row["actor"] if row else None,
+        "updated": row["updated"] if row else None,
+        "can_change": not user["scope"],
+        "others": _approvers(c, user["tenant"], user["name"]),
+    }
+
+
+def save_policy(user, data):
+    """Turn approvals on at once. Turning them off is itself a request."""
+    require_admin(user, organization=True)
+    with db.engine.begin() as c:
+        on = required(c, user["tenant"])
+        if data.required and not on:
+            if not _approvers(c, user["tenant"], user["name"]):
+                raise HTTPException(
+                    409,
+                    "Add a second administrator with Full organization access first. "
+                    "Nobody can approve their own changes.",
+                )
+            _set(c, user["tenant"], True, user["name"])
+            log(c, user["name"], "Change approvals turned on", "", user["tenant"])
+        elif on and not data.required:
+            ask(
+                c,
+                user,
+                "policy",
+                target="",
+                payload={"title": "Changes are pushed without a second administrator"},
+                reason=data.reason,
+            )
+    return listing(user)
+
+
+def turn_off_from_host(tenant):
+    """Break glass: `python db.py --approvals-off ORGANIZATION` on the server."""
+    with db.engine.begin() as c:
+        found = run(
+            c, "SELECT id FROM organizations WHERE id=:t OR name=:t", t=tenant
+        ).all()
+        if len(found) != 1:
+            raise SystemExit("Unknown organization")
+        _set(c, found[0][0], False, "local")
+        log(c, "local", "Change approvals turned off", "from the host", found[0][0])
+
+
+# ---------------------------------------------------------------- requests
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def _seal(value):
+    return vault().encrypt(json.dumps(value).encode()).decode()
+
+
+def _open(row):
+    return json.loads(vault().decrypt(row["payload"].encode()))
+
+
+def expire(c, tenant=None):
+    t = now()
+    run(
+        c,
+        """UPDATE change_requests SET finished=:t,state='expired' WHERE expires<=:t AND
+        state IN ('pending','approved') AND (:tenant='' OR tenant=:tenant)""",
+        t=t,
+        tenant=tenant or "",
+    )
+
+
+def ask(c, user, kind, *, target, payload, device=None, core=None, reason=""):
+    """Store a change for a second administrator. Returns what the browser shows.
+
+    target names what the change touches: one open request for each. core is what must
+    still be the same when the change is sent."""
+    expire(c, user["tenant"])
+    site = device["site"] if device else None
+    held = run(
+        c,
+        """SELECT actor FROM change_requests WHERE tenant=:t AND kind=:k AND target=:g
+        AND state='pending'""",
+        t=user["tenant"],
+        k=kind,
+        g=target,
+    ).scalar()
+    if held:
+        raise HTTPException(
+            409,
+            f"A request from {held} for this is already waiting for approval. "
+            "See Configuration › Approvals.",
+        )
+    t = now()
+    run(c, "DELETE FROM change_requests WHERE created<:t", t=t - KEEP)
+    rid = secrets.token_hex(12)
+    try:
+        run(
+            c,
+            """INSERT INTO change_requests(id,tenant,site,device,kind,state,actor,reason,
+            created,expires,target,fingerprint,payload)
+            VALUES(:id,:t,:s,:d,:k,'pending',:a,:r,:now,:e,:g,:f,:p)""",
+            id=rid,
+            t=user["tenant"],
+            s=site,
+            d=device.get("id") if device else None,
+            k=kind,
+            a=user["name"],
+            r=reason.strip()[:300],
+            now=t,
+            e=t + WAIT,
+            g=target,
+            f=_digest(core if core is not None else payload),
+            p=_seal(payload),
+        )
+    except IntegrityError:
+        raise HTTPException(
+            409, "A request for this is already waiting for approval."
+        ) from None
+    _log(c, user["name"], "Approval requested", user["tenant"], site, kind, rid)
+    return {"id": rid, "kind": kind, "state": "pending", "message": WAITING}
+
+
+CONSOLE_WARNING = (
+    "Stratum cannot limit what is typed in the console. The lines are what the "
+    "requester plans to run."
+)
+WAITING = "Sent for approval. Nothing is sent to the device until a second administrator approves it."
+
+
+def _log(c, actor, action, tenant, site, kind, rid, **detail):
+    # The kind and the request only: descriptions and lines stay out of the audit.
+    log(c, actor, action, f"{KINDS[kind]} {rid}", tenant, site, detail or None)
+
+
+def _lookup(c, user, rid):
+    row = (
+        run(
+            c,
+            """SELECT r.*,d.name AS device_name FROM change_requests r
+            LEFT JOIN devices d ON d.id=r.device WHERE r.id=:i AND r.tenant=:tenant
+            AND (:scope='' OR r.site=:scope)""",
+            i=rid,
+            **scope(user),
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        raise HTTPException(404, "Request not found")
+    return row
+
+
+def _move(c, row, before, state, **values):
+    """One step, once: False when somebody else got there first."""
+    values = {"state": state, **values}
+    return bool(
+        run(
+            c,
+            f"UPDATE change_requests SET {','.join(f'{k}=:{k}' for k in values)} "
+            "WHERE id=:id AND state=:was",
+            id=row["id"],
+            was=before,
+            **values,
+        ).rowcount
+    )
+
+
+GONE = "This request was already answered. Refresh the list."
+
+
+def _requester(c, row):
+    """The requester with the access they have now, or None."""
+    account = (
+        run(
+            c,
+            "SELECT name,role FROM users WHERE name=:n AND disabled IS NULL",
+            n=row["actor"],
+        )
+        .mappings()
+        .first()
+    )
+    if not account:
+        return None
+    try:
+        user = context(
+            c, {**account, "app_tenant": None}, row["tenant"], row["site"] or ""
+        )
+    except HTTPException:
+        return None
+    if user["role"] != "admin" or user["scope"] not in ("", row["site"]):
+        return None
+    return user
+
+
+def decide(user, rid, approve, data):
+    require_admin(user)
+    with db.engine.begin() as c:
+        expire(c, user["tenant"])
+        row = _lookup(c, user, rid)
+        if approve and row["actor"] == user["name"]:
+            raise HTTPException(
+                403, "You cannot approve your own change. Ask another administrator."
+            )
+        t = now()
+        state = "approved" if approve else "rejected"
+        kind = row["kind"]
+        requester = _requester(c, row) if approve else None
+        if approve and not requester:
+            raise HTTPException(
+                409,
+                f"{row['actor']} no longer has administrator access here. Reject this request.",
+            )
+        span = START
+        if kind == "console":
+            span = _open(row)["hours"] * 3600
+        if not _move(
+            c,
+            row,
+            "pending",
+            state,
+            decided_by=user["name"],
+            decided=t,
+            note=data.note,
+            expires=t + span,
+            finished=None if approve else t,
+        ):
+            raise HTTPException(409, GONE)
+        _log(
+            c,
+            user["name"],
+            "Change approved" if approve else "Change rejected",
+            row["tenant"],
+            row["site"],
+            kind,
+            rid,
+            requested_by=row["actor"],
+        )
+        if approve and kind == "policy":
+            _set(c, row["tenant"], False, user["name"])
+            _move(c, row, "approved", "done", finished=t)
+            log(
+                c,
+                user["name"],
+                "Change approvals turned off",
+                f"requested by {row['actor']}",
+                row["tenant"],
+            )
+        elif approve and kind in SENT_ON_APPROVAL:
+            _push(c, _lookup(c, user, rid))
+    return listing(user)
+
+
+def cancel(user, rid):
+    """Withdraw a request, or take an approval back before it is used."""
+    require_admin(user)
+    with db.engine.begin() as c:
+        row = _lookup(c, user, rid)
+        if row["state"] == "pending" and row["actor"] != user["name"]:
+            raise HTTPException(403, "Reject this request instead.")
+        if row["state"] not in ("pending", "approved") or not _move(
+            c, row, row["state"], "cancelled", finished=now()
+        ):
+            raise HTTPException(409, GONE)
+        _log(
+            c,
+            user["name"],
+            "Approval request withdrawn",
+            row["tenant"],
+            row["site"],
+            row["kind"],
+            rid,
+            requested_by=row["actor"],
+        )
+    return listing(user)
+
+
+# ---------------------------------------------------------------- sending
+
+
+def _reserved(c, device):
+    return run(c, "SELECT 1 FROM reserved_devices WHERE device=:d", d=device).first()
+
+
+def _push(c, row):
+    """Queue an approved port or VLAN change. Waits while the switch is busy: a
+    device takes one port request at a time, and advance() comes back to it."""
+    import port_config
+
+    t = now()
+
+    def fail(why):
+        _move(c, row, "approved", "failed", result=why[:300], finished=t)
+
+    user = _requester(c, row)
+    if not user:
+        return fail(f"{row['actor']} no longer has administrator access here.")
+    try:
+        device = port_config._device(c, user, row["device"])
+    except HTTPException:
+        return fail("The device is no longer in Stratum.")
+    if device["site"] != row["site"]:
+        return fail("The device moved to another site after the request.")
+    if port_config.busy(c, device["id"]) or _reserved(c, device["id"]):
+        return None
+    why = port_config._blocked(c, user, device)
+    if why:
+        return fail(why)
+    payload = _open(row)
+    if not _move(c, row, "approved", "sent", finished=t):
+        return None
+    ref = port_config.send_approved(c, user, device, payload)
+    run(c, "UPDATE change_requests SET ref=:r WHERE id=:i", r=ref, i=row["id"])
+    return None
+
+
+def advance(c, device=None):
+    """Send approved port changes whose switch was busy, oldest approval first."""
+    waiting = (
+        run(
+            c,
+            """SELECT * FROM change_requests r WHERE state='approved'
+            AND kind IN ('port','vlan') AND expires>:t AND (:d='' OR device=:d)
+            AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
+             AND j.state IN ('queued','sending'))
+            AND NOT EXISTS (SELECT 1 FROM reserved_devices g WHERE g.device=r.device)
+            ORDER BY decided,created,id LIMIT 5""",
+            t=now(),
+            d=device or "",
+        )
+        .mappings()
+        .all()
+    )
+    for row in waiting:
+        _push(c, row)
+
+
+def redeem(c, user, rid, kind, core):
+    """Use an approval for the change about to be queued, inside its transaction."""
+    row = _lookup(c, user, rid)
+    if row["kind"] != kind or row["actor"] != user["name"]:
+        raise HTTPException(403, "This approval belongs to another change.")
+    if row["state"] != "approved" or row["expires"] <= now():
+        raise HTTPException(409, "This change is not approved, or its approval ended.")
+    if row["fingerprint"] != _digest(core):
+        raise HTTPException(
+            409,
+            "The switches changed since the approval, so the change would differ from "
+            "what was approved. Review it in Wizards and ask again.",
+        )
+    if not _move(c, row, "approved", "sent", finished=now()):
+        raise HTTPException(409, GONE)
+
+
+def used(c, rid, ref):
+    run(c, "UPDATE change_requests SET ref=:r WHERE id=:i", r=ref, i=rid)
+
+
+def start(user, rid):
+    """The requester starts an approved deployment that has a confirmation timer."""
+    require_admin(user)
+    with db.engine.begin() as c:
+        row = _lookup(c, user, rid)
+        if row["actor"] != user["name"]:
+            raise HTTPException(403, f"Only {row['actor']} can start this change.")
+        if row["kind"] not in STARTED or row["state"] != "approved":
+            raise HTTPException(409, "This request has nothing to start.")
+        payload = _open(row)
+    if row["kind"] == "guard":
+        import changeguard
+        import workflows
+
+        intent = workflows.Intent(**payload["intent"])
+        job = changeguard.enqueue(user, intent, approval=rid)
+    else:
+        import vpc
+
+        job = vpc.stage(user, vpc.Stage(**payload["stage"]), approval=rid)
+    return {"kind": row["kind"], "job": job}
+
+
+def guard_core(plan):
+    """What was approved in a ChangeGuard plan, without values every poll changes."""
+    return {
+        "intent": {k: v for k, v in plan["intent"].items() if k != "approve"},
+        "devices": [
+            {k: d.get(k) for k in ("id", "serial", "address", "lines", "ports")}
+            for d in plan["devices"]
+        ],
+    }
+
+
+def ask_guard(c, user, plan):
+    site = plan["intent"]["site"]
+    core = guard_core(plan)
+    return ask(
+        c,
+        user,
+        "guard",
+        target=_digest(core),
+        device={"id": None, "site": site},
+        core=core,
+        payload={
+            "title": plan["intent"]["kind"].replace("_", " ").capitalize(),
+            "intent": core["intent"],
+            "devices": [
+                {
+                    "name": d["name"],
+                    "lines": list(d["lines"]),
+                }
+                for d in plan["devices"]
+            ],
+            "warnings": [plan["risk"]],
+        },
+    )
+
+
+# ---------------------------------------------------------------- console
+
+
+def console_window(c, tenant, name, device):
+    """When this person's approved configure-mode console on a switch ends, or None."""
+    return run(
+        c,
+        """SELECT MAX(expires) FROM change_requests WHERE tenant=:t AND kind='console'
+        AND state='approved' AND actor=:a AND device=:d AND expires>:now""",
+        t=tenant,
+        a=name,
+        d=device,
+        now=now(),
+    ).scalar()
+
+
+def console_ends(c, user, device, access):
+    """How long a console may stay open: None without a limit, 0 when it needs
+    approval first. Observe uses a login the switch keeps read-only."""
+    if access != "configure" or not required(c, user["tenant"]):
+        return None
+    return console_window(c, user["tenant"], user["name"], device) or 0
+
+
+def console_view(c, user, device):
+    """What the terminal panel needs to know."""
+    if not required(c, user["tenant"]):
+        return None
+    waiting = run(
+        c,
+        """SELECT 1 FROM change_requests WHERE tenant=:t AND kind='console' AND
+        state='pending' AND target=:g AND expires>:now""",
+        t=user["tenant"],
+        g=f"{device} {user['name']}",
+        now=now(),
+    ).first()
+    return {
+        "until": console_window(c, user["tenant"], user["name"], device),
+        "waiting": bool(waiting),
+        "hours": HOURS,
+    }
+
+
+def ask_console(user, uid, data):
+    require_admin(user)
+    with db.engine.begin() as c:
+        if not required(c, user["tenant"]):
+            raise HTTPException(409, "This organization does not require approvals.")
+        row = (
+            run(
+                c,
+                """SELECT id,name,site FROM devices WHERE id=:i AND tenant=:tenant
+                AND (:scope='' OR site=:scope)""",
+                i=uid,
+                **scope(user),
+            )
+            .mappings()
+            .first()
+        )
+        if not row:
+            raise HTTPException(404, "Device not found")
+        lines = [x.rstrip() for x in data.lines.splitlines() if x.strip()]
+        return ask(
+            c,
+            user,
+            "console",
+            target=f"{uid} {user['name']}",
+            device=dict(row),
+            reason=data.reason,
+            payload={
+                "title": f"Console for {data.hours} hour{'s' * (data.hours > 1)}",
+                "hours": data.hours,
+                "devices": [{"name": row["name"], "lines": lines}] if lines else [],
+                "warnings": [
+                    CONSOLE_WARNING,
+                ],
+            },
+        )
+
+
+# ---------------------------------------------------------------- the page
+
+
+def _outcome(c, row):
+    """What became of a change that was sent: (state, sentence, still running)."""
+    if row["kind"] in SENT_ON_APPROVAL:
+        import port_config
+
+        job = (
+            run(c, "SELECT * FROM port_jobs WHERE id=:i", i=row["ref"])
+            .mappings()
+            .first()
+        )
+        if not job:
+            return "sent", "", False
+        view = port_config._job("", job)
+        state = {"done": "done", "failed": "failed"}.get(job["state"], "sent")
+        return state, view["message"], state == "sent"
+    table, column = (
+        ("change_plans", "state")
+        if row["kind"] == "guard"
+        else ("vpc_changes", "status")
+    )
+    state = run(c, f"SELECT {column} FROM {table} WHERE id=:i", i=row["ref"]).scalar()
+    if state == "confirmed":
+        return "done", "Confirmed on the switches.", False
+    if state in ("rolled_back", "rejected", "cancelled"):
+        return "failed", state.replace("_", " ").capitalize() + ".", False
+    return "sent", "Started. Confirm it before its timer ends.", state is not None
+
+
+def _public(c, user, row):
+    payload = _open(row)
+    state, result, active = row["state"], row["result"], False
+    if state == "sent":
+        state, result, active = _outcome(c, row)
+    elif state == "approved" and row["kind"] in SENT_ON_APPROVAL:
+        result, active = "Waiting for an earlier change on this switch.", True
+    mine = row["actor"] == user["name"]
+    pending = row["state"] == "pending"
+    return {
+        **{
+            k: row[k]
+            for k in (
+                "id",
+                "kind",
+                "site",
+                "device",
+                "device_name",
+                "actor",
+                "reason",
+                "created",
+                "expires",
+                "decided_by",
+                "decided",
+                "note",
+                "ref",
+            )
+        },
+        "label": KINDS[row["kind"]],
+        "title": payload.get("title", ""),
+        "changes": payload.get("changes", []),
+        "devices": payload.get("devices", []),
+        "warnings": payload.get("warnings", []),
+        "state": state,
+        "result": result,
+        "active": active,
+        "mine": mine,
+        "can_approve": pending and not mine,
+        "can_cancel": (pending and mine)
+        or (row["state"] == "approved" and row["kind"] not in SENT_ON_APPROVAL),
+        "can_start": mine and row["state"] == "approved" and row["kind"] in STARTED,
+    }
+
+
+def listing(user):
+    require_admin(user)
+    with db.engine.begin() as c:
+        expire(c, user["tenant"])
+        rows = (
+            run(
+                c,
+                """SELECT r.*,d.name AS device_name FROM change_requests r
+                LEFT JOIN devices d ON d.id=r.device WHERE r.tenant=:tenant
+                AND (:scope='' OR r.site=:scope) ORDER BY
+                CASE r.state WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
+                r.created DESC,r.id LIMIT 200""",
+                **scope(user),
+            )
+            .mappings()
+            .all()
+        )
+        return {
+            "now": now(),
+            "policy": _policy(c, user),
+            "requests": [_public(c, user, r) for r in rows],
+        }
+
+
+def summary(user):
+    """For the sidebar: how many requests wait for this person."""
+    require_admin(user)
+    with db.engine.connect() as c:
+        counts = dict(
+            run(
+                c,
+                """SELECT CASE WHEN actor=:me THEN 'mine' ELSE 'others' END,COUNT(*)
+                FROM change_requests WHERE tenant=:tenant AND (:scope='' OR site=:scope)
+                AND expires>:t AND ((state='pending' AND actor<>:me) OR
+                (state='approved' AND actor=:me AND kind IN ('guard','vpc')))
+                GROUP BY 1""",
+                me=user["name"],
+                t=now(),
+                **scope(user),
+            ).all()
+        )
+        return {
+            "required": required(c, user["tenant"]),
+            "waiting": counts.get("others", 0),
+            "ready": counts.get("mine", 0),
+        }

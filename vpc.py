@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+import approvals
 import changeguard
 import db
 from tenancy import audit, log, require_admin, scope
@@ -296,7 +297,7 @@ def lookup(c, user, uid):
     return row
 
 
-def stage(user, request):
+def stage(user, request, approval=None):
     require_admin(user)
     uid = secrets.token_hex(12)
     try:
@@ -329,6 +330,27 @@ def stage(user, request):
             if lab and not plan["lab"]:
                 raise HTTPException(403, "Device deployment is disabled for this plan.")
             site = plan["peers"][0]["site"]
+            if lab and approval:
+                approvals.redeem(c, user, approval, "vpc", plan["digest"])
+            elif lab and approvals.required(c, user["tenant"]):
+                return {
+                    "asked": approvals.ask(
+                        c,
+                        user,
+                        "vpc",
+                        target=plan["digest"],
+                        device={"id": None, "site": site},
+                        core=plan["digest"],
+                        payload={
+                            "title": f"vPC domain {request.setup.domain}",
+                            "stage": request.model_dump(mode="json"),
+                            "devices": [
+                                {"name": p["name"], "lines": p["lines"]}
+                                for p in plan["peers"]
+                            ],
+                        },
+                    )
+                }
             t = db.now()
             db.run(
                 c,
@@ -349,6 +371,8 @@ def stage(user, request):
             )
             for peer in plan["peers"]:
                 db.run(c, "INSERT INTO vpc_locks VALUES(:d,:id)", d=peer["id"], id=uid)
+            if approval:
+                approvals.used(c, approval, uid)
             audit(c, user, "vPC " + request.mode + " staged", uid, site)
             return public(lookup(c, user, uid))
     except IntegrityError:

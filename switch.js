@@ -741,6 +741,16 @@ async function openConsole(d,plan=[],apply=false) {
     reveal([]);
     return;
   }
+  if (access==='configure' && result.approval && !result.approval.until) {
+    // Configure mode needs a second administrator (approvals.py).
+    state('Approval needed');
+    note(plan.length?'Applying this plan needs an approved console.':'Changes need a second administrator in this organization.');
+    $('terminal-setup').hidden=false;
+    $('terminal-setup').replaceChildren(approvalsView.consoleForm(d,result.approval,plan,()=>{approvalsView.refresh();dispose();openConsole(d,plan)}));
+    term.writeln('No session opened.');
+    reveal([]);
+    return;
+  }
   if (result.configured) {
     $('terminal-setup').hidden=false;
     const ends=result.expires?' · Access until '+escapeText(new Date(result.expires*1000).toLocaleDateString()):'';

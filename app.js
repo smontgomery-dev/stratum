@@ -69,6 +69,7 @@ const navigationIcons = {
   acls:'<path class="steel" d="M1 1h14v14H1z"/><path class="cut" d="M2 2h12v12H2z"/><path class="wire" d="M7 5h5M7 8h5M7 11h5"/><path class="leaf" d="M3 4h2v2H3zm0 3h2v2H3z"/><path fill="#ce5952" d="M3 10h2v2H3z"/>',
   backups: '<path class="gold" d="M1 2h5l2 2h7v10H1z"/><path class="wire cut" d="M8 12V6L5.5 8.5M8 6l2.5 2.5"/>',
   alerts: '<path class="gold" d="M1 12c4-4 0-9 6-10V0h2v2c6 1 2 6 6 10z"/><path class="steel" d="M6 13h4a2 2 0 0 1-4 0"/>',
+  approvals: '<path class="steel" d="M1 1h11v14H1z"/><path class="cut" d="M2 2h9v12H2z"/><path class="wire" d="M4 5h5M4 8h3"/><circle class="leaf" cx="11.5" cy="11" r="4"/><path class="wire cut" d="m9.5 11 1.500 1.500 2.500-3"/>',
   compliance: '<path class="leaf" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="wire cut" d="m5 8 2 2 4-5"/>',
   offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
   members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
@@ -122,7 +123,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {account:'Your account',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {account:'Your account',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -377,7 +378,7 @@ function showConsole(result) {
   document.querySelectorAll('nav .nav-group').forEach(g=>g.hidden=![...g.querySelectorAll('button[data-page]')].some(b=>!b.hidden));
   layoutNavigation();
   setDevices(result.devices);
-  window.reloadVpc?.(); window.refreshChanges?.();
+  window.reloadVpc?.(); window.refreshChanges?.(); window.refreshApprovals?.();
   if (tenant && location.protocol !== 'file:') sessionStorage.setItem('stratum.org',tenant);
   applyRoute();
   showRelease(result.release_seen);
@@ -1075,7 +1076,7 @@ async function sync() {
     if (result.database_mode==='fallback') message('warning','The main database is unreachable. Stratum is running on its onboard copy: monitoring continues and changes are paused until the database is back.');
     else if (result.database_mode==='staging') message('warning','Stratum is switching to the external database. Changes are paused for a moment.');
     setDevices(result.devices);
-    window.reloadVpc?.(); window.refreshChanges?.();
+    window.reloadVpc?.(); window.refreshChanges?.(); window.refreshApprovals?.();
     render();
     if ($('detail').open) inspect(selected);
     if ($('ap-panel').open) refreshAccessPoint();
@@ -1807,6 +1808,7 @@ function accessible(next) {
   if (next==='setup') return admin && !currentUser.scope && !preview();
   if (next==='acls') return admin||preview();
   if (next==='backups') return admin;
+  if (next==='approvals') return admin;
   if (next==='offboarded') return admin;
   if (next==='alerts') return admin;
   if (next==='compliance') return admin;

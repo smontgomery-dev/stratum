@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.44 · 2026-12-22 · `5559c3d140e2`
+
+### Features and improvements
+
+- Configuration › Approvals: port changes, FortiGate VLANs, ChangeGuard and vPC deployments and configure-mode consoles can wait until a second administrator approves them. Off until you turn it on for an organization.
+- Approvers see who asked, why, what changes and the configuration lines. Nobody can approve their own change, and turning approvals off needs a second administrator too.
+
 ## 2026.12.22.43 · 2026-12-22 · `b9368d2fdaf5`
 
 ### Features and improvements

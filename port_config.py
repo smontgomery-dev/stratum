@@ -27,6 +27,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+import approvals
 import config_save
 import db
 import drivers
@@ -166,6 +167,8 @@ class Change(BaseModel):
     confirm: bool = False
     # The digest of the reviewed plan. Without it the plan is returned, nothing is sent.
     approve: str | None = Field(None, max_length=64)
+    # For the second administrator, when the organization requires approvals.
+    reason: str = Field("", max_length=300)
 
 
 class NewVlan(BaseModel):
@@ -173,6 +176,7 @@ class NewVlan(BaseModel):
     id: Vlan
     name: str = Field(min_length=1, max_length=15)
     description: str = Field("", max_length=63)
+    reason: str = Field("", max_length=300)
 
 
 class Stored(BaseModel):
@@ -341,13 +345,19 @@ def _latest(c, uid, port=None):
     )
 
 
+def busy(c, uid):
+    _expire(c, uid)
+    return bool(
+        run(
+            c,
+            "SELECT 1 FROM port_jobs WHERE device=:i AND state IN ('queued','sending')",
+            i=uid,
+        ).first()
+    )
+
+
 def _queue(c, user, row, port, kind, job):
-    _expire(c, row["id"])
-    if run(
-        c,
-        "SELECT 1 FROM port_jobs WHERE device=:i AND state IN ('queued','sending')",
-        i=row["id"],
-    ).first():
+    if busy(c, row["id"]):
         raise HTTPException(
             409, "Another port request is on its way to this switch. Try again shortly."
         )
@@ -452,6 +462,8 @@ def next_job(c, pool, remote=None):
         else """NOT EXISTS (SELECT 1 FROM remote_sites r
             WHERE r.tenant=d.tenant AND r.site=d.site)"""
     )
+    # Approved changes that waited for their switch.
+    approvals.advance(c)
     row = (
         run(
             c,
@@ -955,6 +967,8 @@ def _view(c, user, row, port):
             and config_save.enabled(c)
         ),
         "hint": HINTS.get(row["platform"], ""),
+        # Apply asks a second administrator instead of sending.
+        "approval": approvals.required(c, row["tenant"]),
         "job": job,
     }
 
@@ -1046,25 +1060,66 @@ def change(user, uid, data):
             raise HTTPException(
                 409, "Confirm that you understand the risk to this link."
             )
-        _queue(
-            c,
-            user,
-            row,
-            data.port,
-            "apply",
-            {"before": before, "after": after, "save": save},
-        )
-        log(
-            c,
-            user["name"],
-            "Port change requested",
-            f"{row['id']} {data.port}",
-            row["tenant"],
-            row["site"],
-            # Field names only: descriptions and VLAN plans stay out of the audit trail.
-            {"fields": [x["field"] for x in result["changes"]], "save": save},
-        )
+        job = {"before": before, "after": after, "save": save}
+        fields = [x["field"] for x in result["changes"]]
+        if approvals.required(c, row["tenant"]):
+            asked = approvals.ask(
+                c,
+                user,
+                "port",
+                target=f"{row['id']} {data.port}",
+                device=row,
+                reason=data.reason,
+                payload={
+                    "title": data.port,
+                    "port": data.port,
+                    "job": job,
+                    "fields": fields,
+                    "changes": result["changes"],
+                    "devices": [{"name": row["name"], "lines": result["lines"]}],
+                    "warnings": result["warnings"],
+                },
+            )
+            return {**_view(c, user, row, data.port), "asked": asked}
+        _send(c, user, row, data.port, job, fields)
         return _view(c, user, row, data.port)
+
+
+def _send(c, user, row, port, job, fields):
+    ref = _queue(c, user, row, port, "apply", job)
+    log(
+        c,
+        user["name"],
+        "Port change requested",
+        f"{row['id']} {port}",
+        row["tenant"],
+        row["site"],
+        # Field names only: descriptions and VLAN plans stay out of the audit trail.
+        {"fields": fields, "save": job["save"]},
+    )
+    return ref
+
+
+def _send_vlan(c, user, row, wanted):
+    ref = _queue(c, user, row, VLANS, "apply", {"kind": "vlan", "vlan": wanted})
+    log(
+        c,
+        user["name"],
+        "VLAN requested",
+        row["id"],
+        row["tenant"],
+        row["site"],
+        {"vlan": wanted["id"]},
+    )
+    return ref
+
+
+def send_approved(c, user, row, payload):
+    """Queue exactly the change a second administrator approved (approvals.py). The
+    driver reads the port again first and stops when it is not as it was reviewed."""
+    if "vlan" in payload:
+        return _send_vlan(c, user, row, payload["vlan"])
+    return _send(c, user, row, payload["port"], payload["job"], payload["fields"])
 
 
 def _vlan_view(c, user, row):
@@ -1078,6 +1133,7 @@ def _vlan_view(c, user, row):
         "vlans": sorted(latest.get("vlans") or [], key=lambda v: (v["id"], v["name"])),
         "blocked": _blocked(c, user, row),
         "can_enable": bool(not on and user.get("platform_admin")),
+        "approval": approvals.required(c, row["tenant"]),
         "job": _job(row["platform"], _latest(c, row["id"], VLANS)),
     }
 
@@ -1121,16 +1177,30 @@ def add_vlan(user, uid, data):
         if any(v["name"].lower() == name.lower() for v in view["vlans"]):
             raise HTTPException(409, "Another VLAN already has this name.")
         wanted = {"id": data.id, "name": name, "description": about}
-        _queue(c, user, row, VLANS, "apply", {"kind": "vlan", "vlan": wanted})
-        log(
-            c,
-            user["name"],
-            "VLAN requested",
-            row["id"],
-            row["tenant"],
-            row["site"],
-            {"vlan": data.id},
-        )
+        if approvals.required(c, row["tenant"]):
+            asked = approvals.ask(
+                c,
+                user,
+                "vlan",
+                target=f"{row['id']} {data.id}",
+                device=row,
+                reason=data.reason,
+                payload={
+                    "title": f"VLAN {data.id} {name}",
+                    "vlan": wanted,
+                    "changes": [
+                        {"label": label, "before": "", "after": str(value)}
+                        for label, value in (
+                            ("VLAN", data.id),
+                            ("Name", name),
+                            ("Description", about),
+                        )
+                        if value
+                    ],
+                },
+            )
+            return {**_vlan_view(c, user, row), "asked": asked}
+        _send_vlan(c, user, row, wanted)
         return _vlan_view(c, user, row)
 
 

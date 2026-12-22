@@ -36,6 +36,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 import administrators
 import ai_review
 import alerts
+import approvals
 import automation_catalog
 import automations
 import backups
@@ -538,6 +539,11 @@ def operations_script():
 @app.get("/diagram.js", include_in_schema=False)
 def diagram_script():
     return FileResponse(ASSETS / "diagram.js", media_type="application/javascript")
+
+
+@app.get("/approvals.js", include_in_schema=False)
+def approvals_script():
+    return FileResponse(ASSETS / "approvals.js", media_type="application/javascript")
 
 
 @app.get("/config_backups.js", include_in_schema=False)
@@ -1622,6 +1628,10 @@ def console_access(uid: str, user: ScopedUser, account: CurrentUser):
             if stored and not entry
             else None,
             "configure_allowed": config_save.enabled(c, "console"),
+            # Set when configure mode needs a second administrator (approvals.py).
+            "approval": approvals.console_view(c, user, uid)
+            if user["role"] == "admin"
+            else None,
             # Who can turn configure mode on, when this person cannot.
             "configure_help": gateway.configure_help(c, account, user),
             "monitoring_login": row["platform"] != "unifi-device",
@@ -3819,6 +3829,49 @@ def port_config_read(uid: str, data: port_config.Read, user: ScopedUser):
 @app.post("/devices/{uid}/port-config")
 def port_config_change(uid: str, data: port_config.Change, user: ScopedUser):
     return port_config.change(user, uid, data)
+
+
+# ---------------------------------------------------------------- change approvals
+
+
+@app.get("/approvals")
+def approval_list(user: ScopedUser):
+    return approvals.listing(user)
+
+
+@app.get("/approvals/summary")
+def approval_summary(user: ScopedUser):
+    return approvals.summary(user)
+
+
+@app.post("/approvals/policy")
+def approval_policy(data: approvals.Policy, user: ScopedUser):
+    return approvals.save_policy(user, data)
+
+
+@app.post("/approvals/{rid}/approve")
+def approval_approve(rid: str, data: approvals.Decision, user: ScopedUser):
+    return approvals.decide(user, rid, True, data)
+
+
+@app.post("/approvals/{rid}/reject")
+def approval_reject(rid: str, data: approvals.Decision, user: ScopedUser):
+    return approvals.decide(user, rid, False, data)
+
+
+@app.post("/approvals/{rid}/cancel")
+def approval_cancel(rid: str, user: ScopedUser):
+    return approvals.cancel(user, rid)
+
+
+@app.post("/approvals/{rid}/start")
+def approval_start(rid: str, user: ScopedUser):
+    return approvals.start(user, rid)
+
+
+@app.post("/devices/{uid}/console-approval")
+def approval_console(uid: str, data: approvals.Console, user: ScopedUser):
+    return approvals.ask_console(user, uid, data)
 
 
 @app.get("/devices/{uid}/switch-vlans")

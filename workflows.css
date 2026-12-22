@@ -324,3 +324,18 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:740px){#compliance-overview .backup-tools>.op-row{flex-wrap:wrap}.ops .check-result{grid-template-columns:1fr auto}.ops .check-result>div{grid-column:1/-1}}
 .ops p>button.link{display:inline;min-height:0;padding:0}
 .ops .check-result+.op-box{margin-top:18px;padding-top:4px}
+
+/* Change approvals */
+#approvals>h2{margin:22px 0 10px}
+#approvals article,#approvals .approval-past{margin-bottom:10px}
+#approvals .approval-past{padding:12px 16px}
+#approvals .approval>.op-row .badge{margin-left:auto}
+#approvals .approval-past summary small{margin-left:auto}
+#approvals .approval footer{margin-top:14px}#approvals .approval footer:not(:has(button,span)){display:none}
+.approval-changes{list-style:none;margin:12px 0;padding:0;display:grid;gap:6px}
+.approval-changes li{display:block}.approval-changes span{display:inline-block;min-width:130px;color:var(--muted)}
+.approval-reason{color:var(--text)}
+#approvals .approval-warning,#guide .approval-warning{color:var(--yellow)}#approvals .approval-error{color:var(--red)}
+#guide .approval-review>*{margin:0 0 10px}
+#approvals details details,#approvals article details,#guide details[data-lines]{padding:10px 14px;margin:10px 0}
+#approvals pre,#guide details[data-lines] pre{max-height:40vh;overflow:auto;font:12px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}

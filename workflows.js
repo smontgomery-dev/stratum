@@ -366,6 +366,10 @@ const startWorkflow=(()=>{
           <label class="inline"><input type="checkbox" name="consent" required>I reviewed the plan and approve applying it to ${plan.devices.length} ${plan.devices.length===1?"switch":"switches"}.</label></div>
           <footer>${back}<button type="button" data-rehearse>Rehearse only</button>${action('Apply with ChangeGuard',true)}</footer>`,async()=>{
             const job=await api('changeguard',{...x,approve:plan.digest});
+            if(job.asked){
+              approvalsView.refresh();
+              return panel(title,`<h3>Sent for approval</h3><p>${esc(job.asked.message)} Then start it from Configuration › Approvals.</p>`)
+            }
             window.refreshChanges();
             if($('guide').open)observeChange(job.id)
           });

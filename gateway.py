@@ -13,6 +13,7 @@ import asyncssh
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, WebSocketDisconnect
 
+import approvals
 import cf_access
 import config_save
 import console_relay
@@ -226,6 +227,8 @@ def issue(user, uid, cookie, purpose):
                 403,
                 "No matching console grant. Check the administrator's access policy.",
             )
+        if approvals.console_ends(c, user, uid, purpose) == 0:
+            raise HTTPException(409, approvals.CONSOLE_NEEDED)
         db.run(c, "DELETE FROM console_sessions WHERE expires<=:now", now=db.now())
         # A session this same sign-in left behind (a closed tab, a reload) gives way.
         for old in supersede(uid, cookie):
@@ -299,11 +302,15 @@ def authorize(uid, key, cookie, opening=False):
             ).first()
         ):
             raise PermissionError()
+        # An approved configure-mode console closes when its approval ends.
+        ends = approvals.console_ends(c, user, uid, entry["access"])
+        if ends == 0:
+            raise PermissionError()
         if not db.run(
             c,
             """UPDATE console_sessions SET connected=1,expires=:new
             WHERE ticket=:k AND connected=:active AND expires>:now""",
-            new=min(t + 35, entry["expires"]),
+            new=min(t + 35, entry["expires"], ends or t + 35),
             k=key,
             active=int(not opening),
             now=t,

@@ -140,9 +140,10 @@ const portConfig = (() => {
       </div>${other ? '<button type="button" id="pc-other" class="pc-link">Routed port, SVI and VXLAN</button>' : ''}</details>` : ''}
       <datalist id="pc-vlans">${view.vlans.map(id => `<option value="${id}">`).join('')}</datalist>
       <div id="pc-summary" class="pc-summary" aria-live="polite"></div>
+      ${view.approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-warning" class="pc-note warn" role="alert" hidden></div>
       <div id="pc-error" class="alert" role="alert" hidden></div>
-      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>Apply</button></div>
+      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${view.approval ? 'Send for approval' : 'Apply'}</button></div>
     </form>`);
     const f = $('pc-form');
     const value = name => f.querySelector(`.pc-seg[data-name=${name}] [aria-pressed=true]`)?.dataset.value;
@@ -188,7 +189,7 @@ const portConfig = (() => {
       for (const el of f.querySelectorAll('[data-for]')) el.hidden = mode !== 'dynamic' && el.dataset.for !== mode;
       confirmed = false;
       $('pc-warning').hidden = $('pc-error').hidden = true;
-      $('pc-apply').textContent = preview() ? 'Update demo' : 'Apply';
+      $('pc-apply').textContent = preview() ? 'Update demo' : view.approval ? 'Send for approval' : 'Apply';
       let changes = [], unknown = [];
       try {
         const s = collect();
@@ -215,7 +216,7 @@ const portConfig = (() => {
       let settings;
       try { settings = collect() } catch (err) { return fail(err.message) }
       const mine = ++run, button = $('pc-apply');
-      const request = {port:ctx.port, revision:view.job.id, settings, save:!!f.save?.checked};
+      const request = {port:ctx.port, revision:view.job.id, settings, save:!!f.save?.checked, reason:f.reason?.value.trim() || ''};
       busy = true;
       button.disabled = true;
       try {
@@ -226,7 +227,7 @@ const portConfig = (() => {
           confirmed = true;
           $('pc-warning').textContent = plan.warnings[0];
           $('pc-warning').hidden = false;
-          button.textContent = 'Apply anyway';
+          button.textContent = view.approval ? 'Send anyway' : 'Apply anyway';
           return;
         }
         if (preview()) {
@@ -235,9 +236,10 @@ const portConfig = (() => {
           return form(plan.after, {ok:true, text:'Done. The demo was updated; nothing was sent.'});
         }
         sending = true;
-        button.innerHTML = '<i class="pc-spinner" aria-hidden="true"></i>Applying…';
+        button.innerHTML = '<i class="pc-spinner" aria-hidden="true"></i>'+(view.approval ? 'Sending…' : 'Applying…');
         for (const el of f.elements) if (el !== button && !el.dataset.pcClose) el.disabled = true;
         let result = await api(url(), {...request, approve:plan.digest, confirm:confirmed});
+        if (result.asked) { approvalsView.refresh(); return form(config, {ok:true, text:result.asked.message}) }
         result = await follow(result, mine);
         if (!result) return;
         ctx.view = result;
@@ -287,7 +289,7 @@ const portConfig = (() => {
         <label>Description<input name="description" maxlength="63" autocomplete="off" value="${escapeText(values.description ?? '')}" placeholder="Optional"></label></div>
       <p class="pc-hint">Created on the FortiGate for all switches on this FortiLink. It has no IP address, DHCP or firewall policy until you add them on the FortiGate.</p>`}
       <div id="pc-error" class="alert" role="alert" hidden></div>
-      <div class="actions"><button type="button" data-pc-close>Close</button>${view.blocked ? '' : '<button class="primary" id="pc-apply">Create VLAN</button>'}</div>
+      <div class="actions"><button type="button" data-pc-close>Close</button>${view.blocked ? '' : `<button class="primary" id="pc-apply">${view.approval ? 'Send for approval' : 'Create VLAN'}</button>`}</div>
     </form>`);
     const f = $('pc-form');
     f.onsubmit = async e => {
@@ -301,7 +303,9 @@ const portConfig = (() => {
       $('pc-apply').disabled = true;
       $('pc-apply').innerHTML = '<i class="pc-spinner" aria-hidden="true"></i>Creating…';
       try {
-        const result = await follow(await api(base, wanted), mine, base, '');
+        const sent = await api(base, wanted);
+        if (sent.asked) { approvalsView.refresh(); return vlanForm(d, base, sent, {ok:true, text:sent.asked.message}) }
+        const result = await follow(sent, mine, base, '');
         if (!result) return;
         const ok = result.job.state === 'done';
         sync().catch(() => {});
@@ -309,7 +313,7 @@ const portConfig = (() => {
       } catch (err) {
         if (mine !== run) return;
         $('pc-apply').disabled = false;
-        $('pc-apply').textContent = 'Create VLAN';
+        $('pc-apply').textContent = view.approval ? 'Send for approval' : 'Create VLAN';
         fail(err.message);
       }
     };
@@ -555,7 +559,7 @@ const portConfig = (() => {
       button.hidden = $('pc-warning').hidden = true;
     }
     note.textContent = 'Applying…';
-    let done = 0, failed = 0;
+    let done = 0, failed = 0, asked = 0;
     const last = new Map([...plans.keys()].map(i => [list[i].d.id, i]));
     await perSwitch(async (t, i) => {
       const item = plans.get(i);
@@ -570,6 +574,7 @@ const portConfig = (() => {
           let plan = item.plan;
           if (save) plan = (await api(base(t), {...item.request, save:true})).plan;
           let view = await api(base(t), {...item.request, save, approve:plan.digest, confirm:true});
+          if (view.asked) { asked++; picked.delete(t.key); return say(i, 'Sent for approval', 'ok') }
           view = await follow(view, mine, base(t), t.port);
           if (!view) return;
           if (view.job.state !== 'done') { failed++; return say(i, view.job.message, 'failed') }
@@ -580,7 +585,9 @@ const portConfig = (() => {
       } catch (err) { failed++; say(i, err.message, 'failed') }
     });
     if (!live()) return;
-    note.textContent = (done === 1 ? '1 port changed' : done+' ports changed')+(failed ? ', '+failed+' not changed. Those keep their previous settings unless the line says otherwise.' : '.')
+    if (asked) approvalsView.refresh();
+    note.textContent = asked ? (asked === 1 ? '1 change waits' : asked+' changes wait')+' for a second administrator. Nothing was sent to the switches yet.'+(failed ? ' '+failed+' could not be sent for approval.' : '')
+      : (done === 1 ? '1 port changed' : done+' ports changed')+(failed ? ', '+failed+' not changed. Those keep their previous settings unless the line says otherwise.' : '.')
       +(preview() ? ' The demo was updated; nothing was sent.' : '');
     sync().catch(() => {}).finally(drawBar);
   }

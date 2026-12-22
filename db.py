@@ -452,6 +452,12 @@ if __name__ == "__main__":
                 t=now(),
             )
         print("Single sign-on is off. Local accounts sign in with their passwords.")
+    elif len(sys.argv) == 3 and sys.argv[1] == "--approvals-off":
+        # Break glass: nobody is left to approve (approvals.py).
+        import approvals
+
+        approvals.turn_off_from_host(sys.argv[2])
+        print("Change approvals are off for this organization.")
     elif len(sys.argv) == 3 and sys.argv[1] == "--reset-mfa":
         with engine.begin() as c:
             if not run(

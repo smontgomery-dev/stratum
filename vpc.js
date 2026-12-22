@@ -263,8 +263,13 @@
     run(async()=>{
       if (!step) return links();
       if (step===1) return review(await request('/preview',settings()));
-      if (step===2) return showJob(await request('/stage',{setup:plan.setup,digest:plan.digest,
-        mode:plan.lab?'lab':'rehearsal',reviewed:$('vpc-check').checked}));
+      if (step===2) {
+        const staged=await request('/stage',{setup:plan.setup,digest:plan.digest,
+          mode:plan.lab?'lab':'rehearsal',reviewed:$('vpc-check').checked});
+        // Held for a second administrator (approvals.py); it is started from Approvals.
+        if (staged.asked) { window.refreshApprovals?.(); dialog.close(); return navigate('approvals') }
+        return showJob(staged);
+      }
       if (job.status==='pending') return showJob(await request('/'+job.id+'/confirm',{}));
       if (job.status==='uncertain' && platformAdmin) return showJob(await request('/'+job.id+'/verify',{}));
       if (!active(job)) begin();

@@ -82,6 +82,7 @@ def test_setup_with_the_monitoring_login_opens_the_terminal(
         "configured": False,
         "blocked": None,
         "configure_allowed": True,
+        "approval": None,
         "configure_help": None,
         "monitoring_login": True,
     }

@@ -83,6 +83,8 @@ Usage: ./stratumctl COMMAND
                          server polls itself. Shows the SSH key to confirm, asks for
                          the console login. Default 30 days, all administrators
   reset-mfa NAME         Turn off two-step sign-in for an account that lost its device
+  approvals-off ORG      Turn off change approvals for an organization when nobody is
+                         left to approve
   set-mfa all|admins|off Who must use Stratum's own two-step sign-in
   set-sso TEAM AUD       Require Cloudflare Access (for example Duo SSO) for the console.
                          TEAM is the Zero Trust team name, AUD the application's AUD tag.
@@ -610,6 +612,11 @@ reset_mfa() {
     name=${1:-}
     case $name in *[!A-Za-z0-9._@-]*|'') fail "Give the account name" ;; esac
     docker compose exec -T "$(app_service)" python db.py --reset-mfa "$name"
+}
+
+approvals_off() {
+    [ $# -eq 1 ] && [ -n "$1" ] || fail "Give the organization's name in quotes"
+    docker compose exec -T "$(app_service)" python db.py --approvals-off "$1"
 }
 
 set_mfa() {
@@ -1564,7 +1571,7 @@ elif [ "$(compose_files)" = compose.redundant.yaml ]; then
     esac
     if [ "$(setting STRATUM_HA_NODE)" = node-c ]; then
         case ${1:-help} in
-            admin|status|backup|reset-mfa) fail "Run this command on application host A or B" ;;
+            admin|status|backup|reset-mfa|approvals-off) fail "Run this command on application host A or B" ;;
         esac
     fi
 fi
@@ -1590,6 +1597,7 @@ case ${1:-help} in
     tunnel) case ${2:-} in off) tunnel_off ;; check) tunnel_check ;; *) fail "Use: ./stratumctl tunnel off" ;; esac ;;
     console-grant) shift; console_grant "$@" ;;
     reset-mfa) shift; reset_mfa "$@" ;;
+    approvals-off) shift; approvals_off "$@" ;;
     set-mfa) shift; set_mfa "$@" ;;
     set-sso) shift; set_sso "$@" ;;
     help|-h|--help) usage ;;

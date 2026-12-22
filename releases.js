@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.44",
+    "date": "2026-12-22",
+    "id": "5559c3d140e2",
+    "features": [
+      "Configuration › Approvals: port changes, FortiGate VLANs, ChangeGuard and vPC deployments and configure-mode consoles can wait until a second administrator approves them. Off until you turn it on for an organization.",
+      "Approvers see who asked, why, what changes and the configuration lines. Nobody can approve their own change, and turning approvals off needs a second administrator too."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.43",
     "date": "2026-12-22",
     "id": "b9368d2fdaf5",

@@ -68,6 +68,7 @@
 !workflows.js
 !config_backups.js
 !compliance.js
+!approvals.js
 !workflows.css
 !vendor/
 !vendor/*.js
