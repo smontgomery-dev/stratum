@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.16 · 2026-12-22 · `93df5416813b`
+
+### Features and improvements
+
+- On Network-wide the site map is now a small panel on the left. The internet connection sits beside it and the device status below it.
+
 ## 2026.12.22.15 · 2026-12-22 · `c94fd85cd56c`
 
 ### Features and improvements

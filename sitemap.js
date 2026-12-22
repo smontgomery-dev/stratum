@@ -279,9 +279,9 @@ const siteMap = (() => {
     const xs = points.map(p => p.x), ys = points.map(p => p.y);
     const x = [Math.min(...xs),Math.max(...xs)], y = [Math.min(...ys),Math.max(...ys)];
     // Room for names beside the markers and for the header over the map.
-    const fit = Math.min((size.w-Math.min(340,size.w*.35))/((x[1]-x[0]) || 1e-9),(size.h-TOP-76)/((y[1]-y[0]) || 1e-9));
+    const fit = Math.min((size.w-Math.min(340,size.w*.44))/((x[1]-x[0]) || 1e-9),(size.h-TOP-76)/((y[1]-y[0]) || 1e-9));
     const z = clamp(Math.log2(fit/TILE),least(),limit);
-    return {x:(x[0]+x[1])/2,y:(y[0]+y[1])/2-(TOP-20)/2/(TILE*2**z),z};
+    return {x:(x[0]+x[1])/2,y:(y[0]+y[1])/2-(TOP-44)/2/(TILE*2**z),z};
   }
   const visible = () => sites.filter(p => !hiddenStates.has(p.health.state));
   function gestures() {
@@ -563,7 +563,7 @@ const siteMap = (() => {
   }
   function summary() {
     const counts = order.map(k => [k,sites.filter(p => p.health.state===k).length]).filter(c => c[1]).reverse();
-    const html = counts.map(([k,n]) => `<button type="button" data-state="${k}" class="is-${k}" aria-pressed="${!hiddenStates.has(k)}" title="Show or hide these sites"><b>${n}</b> ${words[k]}</button>`).join('');
+    const html = counts.map(([k,n]) => `<button type="button" data-state="${k}" class="is-${k}" aria-pressed="${!hiddenStates.has(k)}" title="${words[k]}: click to show or hide these sites"><b>${n}</b><span>${words[k]}</span></button>`).join('');
     const target = box.querySelector('.sm-states');
     if (target.shown===html) return;
     const held = target.contains(document.activeElement) && document.activeElement.dataset.state;

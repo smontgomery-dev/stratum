@@ -4,7 +4,9 @@ Both are on **Overview → Network-wide**. Migrations 083 (site positions) and 0
 
 ## Site map
 
-Every site you may open is a dot in the colour of its health: online, needs attention, offline, no poll yet or no devices. Offline sites pulse. Sites close together form a circle whose ring shows the mix; click it to zoom in. Click a dot for the device counts, the site's internet address and **Open site**. The counts at the top filter by state. Zoom with the buttons or Ctrl and the mouse wheel, drag to move, and use **Hide** to fold it away in this browser.
+The map is a side panel on the left, with the internet connection beside it and the device status below. A site without a firewall has its charts beside the map instead. On narrow windows and phones the panels stack.
+
+Every site you may open is a dot in the colour of its health: online, needs attention, offline, no poll yet or no devices. Offline sites pulse. Sites close together form a circle whose ring shows the mix; click it to zoom in. Click a dot for the device counts, the site's internet address and **Open site**. The coloured counts at the top filter by state; point at one for its name. Zoom with the buttons or Ctrl and the mouse wheel, drag to move, and use **Hide** to fold it away in this browser.
 
 **Where a site is.** Create site and the New site wizard ask for one of the two:
 

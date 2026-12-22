@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.16",
+    "date": "2026-12-22",
+    "id": "93df5416813b",
+    "features": [
+      "On Network-wide the site map is now a small panel on the left. The internet connection sits beside it and the device status below it."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.15",
     "date": "2026-12-22",
     "id": "c94fd85cd56c",
