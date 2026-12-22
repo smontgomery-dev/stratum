@@ -16,7 +16,7 @@ import win32netcon
 import win32security
 import win32service
 import win32serviceutil as scm
-from installer import FIREWALL, TITLE
+from site_firewall import DEFAULT, FIREWALL, rule_name
 from site_service import SERVICE
 from site_status import STATES
 
@@ -168,7 +168,7 @@ def firewall_rules():
     """Names of this product's inbound firewall rules that exist."""
     found = []
     for _, protocol, ports in FIREWALL:
-        rule = f"{TITLE} ({protocol} {ports})"
+        rule = rule_name(protocol, ports)
         shown = subprocess.run(
             ["netsh", "advfirewall", "firewall", "show", "rule", f"name={rule}"],
             capture_output=True,
@@ -177,6 +177,11 @@ def firewall_rules():
         )
         if shown.returncode == 0:
             found.append(rule)
+            # One rule each (an upgrade or repair adds no second one), and never
+            # open to every address.
+            assert shown.stdout.count(rule) == 1, shown.stdout
+            for source in DEFAULT.split(",")[1:]:
+                assert source in shown.stdout, shown.stdout
     return found
 
 

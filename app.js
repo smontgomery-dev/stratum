@@ -2196,7 +2196,7 @@ function manageConnectors(site) {
   function hostCleanup(runtime) {
     const steps = runtime==='windows'
       ? '<p>On the site computer open Settings › Apps, find Stratum Site Connector and choose Uninstall.</p>'
-      : `<p>Linux or Raspberry Pi:</p><code>cd /opt/stratum-site &amp;&amp; sudo docker compose -f compose.connector.yaml down -v --rmi local &amp;&amp; cd / &amp;&amp; sudo rm -rf /opt/stratum-site</code>
+      : `<p>Linux or Raspberry Pi:</p><code>cd /opt/stratum-site &amp;&amp; { [ ! -f site-firewall.sh ] || sudo sh site-firewall.sh remove; } &amp;&amp; sudo docker compose -f compose.connector.yaml down -v --rmi local &amp;&amp; cd / &amp;&amp; sudo rm -rf /opt/stratum-site</code>
         <p>Windows with Docker Desktop (PowerShell as administrator):</p><code>cd $env:ProgramData\\StratumSite; docker compose -f compose.connector.yaml down -v --rmi local; cd \\; Remove-Item -Recurse -Force $env:ProgramData\\StratumSite</code>`;
     return `<details><summary>Remove it from the host</summary>${steps}<small>Use the folder you installed into if you changed it.</small></details>`;
   }

@@ -15,7 +15,7 @@ COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
 # What remote sites download from the hub (site_install.py).
-COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 ./
+COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 site-firewall.sh ./
 # Platform admin downloads. Only the connector guides pass .dockerignore.
 COPY package_connector.py Stratum-Site-Connector-x64.msi Stratum-DHCP-DNS-Agent-x64.msi ./
 COPY docs/ ./docs/

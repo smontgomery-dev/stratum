@@ -46,6 +46,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Connector host firewall — `claude/syslog-firewall` (no migration): Windows connector 0.8.1 rules limited to private and site networks, `site-firewall.sh` for ufw and firewalld, see [syslog.md](../syslog.md#host-firewall). Open: run the Windows connector workflow (install, upgrade, removal), try real ufw and firewalld hosts, and find why sam's connector gets no syslog (read Receivers first).
+
 External database — `claude/project-thread-1x687q` (migration **078**): all data on a Patroni cluster behind a FortiGate virtual server, Settings › Database (test, prepare and switch), onboard fallback with exactly-once history replay, `install-database.sh`. See [database.md](../database.md). The installer asks local or external on first install, and `stratumctl move-database` moves live. Open: a fresh Docker install on an external server; run it against Sam's real Patroni pair and FortiGate; browser check of the Database tab.
 
 Alert email over OAuth — `claude/project-thread-1x687q` (migration **080**): Alerts › Email delivery, per-organization and per-site Google Workspace (service account or signed-in mailbox) and Microsoft 365 (app registration with certificate or secret, or signed-in mailbox) senders and alert recipients; alert emails and the automation email action use them, SMTP stays as a fallback. See [email-alerts.md](../email-alerts.md). Open: send through a real Workspace and Microsoft 365 tenant on the dev server; HTML email; per-rule recipients.

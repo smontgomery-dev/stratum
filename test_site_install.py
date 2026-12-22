@@ -290,6 +290,12 @@ def test_site_script_runs_with_stubs(tmp_path):
         '  *" ps "*) echo connector ;; esac\n'
     )
     (stubs / "id").write_text("#!/bin/sh\necho 0\n")
+    # Stand-ins, so the test never reaches this computer's firewall.
+    (stubs / "ufw").write_text(
+        f'#!/bin/sh\necho "ufw $*" >> "{log.as_posix()}"\n'
+        '[ "$1" != status ] || echo "Status: active"\n'
+    )
+    (stubs / "firewall-cmd").write_text("#!/bin/sh\nexit 252\n")
     (stubs / "chown").write_text("#!/bin/sh\nexit 0\n")
     for stub in stubs.iterdir():
         stub.write_text(stub.read_text(), newline="\n")
@@ -315,6 +321,10 @@ def test_site_script_runs_with_stubs(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "--pinnedpubkey" in calls and "X-Stratum-Pair: code" in calls
     assert "docker build" in calls
+    # Syslog is allowed from the site's networks before the connector starts.
+    rule = "ufw allow from 192.0.2.0/25 to any port 514 proto udp"
+    if "INTAKE_UDP_PUBLISH=0.0.0.0:514" in (target / ".env").read_text():
+        assert calls.index(rule) < calls.index("up -d --force-recreate")
     env = (target / ".env").read_text()
     assert "CONNECTOR_HOST=hub.example.net" in env
     assert "MANAGEMENT_CIDRS=192.0.2.0/25" in env

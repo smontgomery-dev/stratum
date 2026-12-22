@@ -133,6 +133,7 @@ In Stratum, open **Sites > Connectors** and choose **Uninstall** for the connect
 
 ```sh
 cd /opt/stratum-site
+sudo sh site-firewall.sh remove   # syslog rules it added to ufw or firewalld
 docker compose -f compose.connector.yaml down -v
 ```
 

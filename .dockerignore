@@ -49,6 +49,7 @@
 !Dockerfile.connector
 !compose.connector.yaml
 !install-site.sh
+!site-firewall.sh
 !install-site.ps1
 !workflows.js
 !workflows.css

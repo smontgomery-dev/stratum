@@ -40,6 +40,7 @@ BUNDLE = (
     "requirements-connector.txt",
     "Dockerfile.connector",
     "compose.connector.yaml",
+    "site-firewall.sh",
 )
 SCRIPTS = {"install.sh": "install-site.sh", "install.ps1": "install-site.ps1"}
 KINDS = {

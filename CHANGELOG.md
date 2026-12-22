@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.3 · 2026-12-22 · `906289aaa108`
+
+### Features and improvements
+
+- The Linux site installer allows syslog (UDP 514) from the site's management networks when ufw or firewalld is active, and can take its own rules back.
+
+### Bug fixes
+
+- The Windows connector's firewall rules accept private networks and the site's own networks instead of any address. Saving the settings puts a missing rule back.
+
 ## 2026.12.22.2 · 2026-12-22 · `f45709520324`
 
 ### Features and improvements
