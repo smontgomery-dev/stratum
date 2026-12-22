@@ -53,6 +53,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [acls.md](acls.md) — vendor-neutral access lists.
 - [suspicious-clients.md](suspicious-clients.md) — access ports and wired clients that behave oddly (replugs, many MACs, spoofing, security violations), with an optional AI review.
 - [cves.md](cves.md) — CVEs matched to switch and firewall releases (NVD, CISA KEV, EPSS, optional Cisco PSIRT) with patching plans.
+- [hyper-v.md](hyper-v.md) — Microsoft Hyper-V under Infrastructure › Virtual hosts: preparing the host for WinRM, virtual switches, VLANs, virtual machines and the traffic of every adapter.
 - [proxmox.md](proxmox.md) — Proxmox VE under Infrastructure › Virtual hosts: bridges, VLANs, SDN, virtual machines, containers and the traffic of every adapter.
 - [esxi.md](esxi.md) — VMware ESXi under Infrastructure › Virtual hosts: virtual switches, virtual machines and the traffic of every vNIC, read from each host.
 - [ups.md](ups.md) — Infrastructure › UPS power: UPS units read over SNMP (UPS-MIB, APC PowerNet-MIB), with issues and automation triggers.

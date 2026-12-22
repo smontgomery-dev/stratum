@@ -43,6 +43,7 @@ const firewallVendors = (() => {
     // UPS makers (Infrastructure › UPS power), as monogram tiles.
     apc: ['APC by Schneider Electric', null, 'APC', '#3dcd58'], eaton: ['Eaton', null, 'E', '#005eb8'],
     cyberpower: ['CyberPower', null, 'CP', '#0b3d91'], vertiv: ['Vertiv', null, 'V', '#fe5b1a'],
+    microsoft: ['Microsoft', 'Microsoft', 'MS', '#0078d4'],
     vmware: ['VMware', 'VMware', 'VM', '#607078'], proxmox: ['Proxmox', 'Proxmox', 'PX', '#e57000'],
     tripplite: ['Tripp Lite', null, 'TL', '#c8102e'],
   };

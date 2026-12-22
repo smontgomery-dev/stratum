@@ -19,6 +19,9 @@ const virtualView = (() => {
       kinds:{bridge:'Linux bridge',ovs:'Open vSwitch bridge',sdn:'Software-defined network'},
       rate:'Proxmox VE: the time between the last two polls.',
       quiet:'Proxmox VE does not report the traffic, speed or cable state of physical adapters.'},
+    hyperv:{name:'Microsoft Hyper-V',release:'',tools:'Integration services',lost:'Link down',
+      kinds:{external:'External switch',internal:'Internal switch (host and machines)',private:'Private switch (machines only)'},
+      rate:'Hyper-V: the time between the last two polls.'},
   };
   const say = h => words[h.platform] || {name:'Host',release:'',tools:'Guest agent',lost:'Link down',kinds:{},rate:''};
   const rate = n => {
@@ -185,7 +188,7 @@ const virtualView = (() => {
     const nics = host ? r.nics.map(n => ({...n,key:n.name,label:n.name})) : vm.nics;
     const facts = host ? [] : [['State',powers[vm.power][1]],['Guest system',vm.guest],['Host name',vm.hostname],['IP address',vm.ip],
       ['Processor',`${formatCount(vm.cpus)} vCPU${vm.cpu_mhz != null && vm.power === 'on' ? ` · ${(vm.cpu_mhz/1000).toFixed(1)} GHz used` : ''}`],
-      ['Memory',size(vm.memory_mb)+(vm.memory_used_mb != null && vm.power === 'on' ? ` · ${size(vm.memory_used_mb)} active` : '')],
+      ['Memory',size(vm.memory_mb)+(vm.memory_used_mb != null && vm.power === 'on' ? ` · ${size(vm.memory_used_mb)} in use` : '')],
       ['Running for',vm.uptime_seconds != null && vm.power === 'on' ? span(vm.uptime_seconds) : null],[say(h).tools,vm.tools == null ? null : vm.tools ? 'Running' : 'Not running']].filter(([,v]) => v);
     const spans = [[1,'1 hour'],[24,'24 hours'],[168,'7 days']].map(([k,v]) => `<button data-hours="${k}" aria-pressed="${state.hours === k}">${v}</button>`).join('');
     const cards = nics.map(n => {

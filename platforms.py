@@ -639,6 +639,21 @@ REGISTRY: dict[str, Platform] = {
             label="Proxmox VE",
             api="Proxmox VE REST API",
         ),
+        # A Windows Server with the Hyper-V role, read over WinRM: fixed WMI queries,
+        # no command runs on the host.
+        Platform(
+            "hyperv",
+            "Hyper-V",
+            "Microsoft",
+            "host",
+            "json",
+            None,
+            None,
+            5986,
+            _caps(POLL, CHECK),
+            label="Microsoft Hyper-V",
+            api="WinRM (WMI)",
+        ),
         Platform(
             "unifi-device",
             "UniFi",

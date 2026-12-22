@@ -76,6 +76,9 @@ const enroll = (() => {
     proxmox:{vendor:'proxmox',kind:'host',name:'Proxmox VE',os:'7 or later',protocol:'REST API',port:8006,example:'pve-01',
       title:'Proxmox VE host',carries:'bridges, VLANs, virtual machines and containers',user:'API token ID',secret:'API token secret',sample:'stratum@pve!monitor',
       requirement:'In Proxmox VE, open Datacenter, Permissions. Add a user such as stratum@pve, then an API token for it, and give both the role PVEAuditor on the path /. Enter the full token ID, user@realm!name, and the secret that Proxmox VE shows once. Add every node of a cluster by its own address: the same token works for all of them. Stratum only reads: bridges, VLANs, SDN, virtual machines, containers and the traffic of each of their adapters.'},
+    hyperv:{vendor:'microsoft',kind:'host',name:'Microsoft Hyper-V',os:'Windows Server 2016 or later',protocol:'WinRM',port:5986,example:'hv-01',
+      title:'Hyper-V host',carries:'virtual switches and virtual machines',user:'Windows account',sample:'stratum or DOMAIN\\stratum',guide:'hyper-v.md',
+      requirement:'The host needs a WinRM listener on HTTPS 5986 and an account in the groups Remote Management Users, Hyper-V Administrators and Performance Monitor Users, with read access to three WMI namespaces. The guide has the commands to paste. Use a separate account, not Administrator. Add each cluster node by its own address. Nothing is installed on the host and Stratum runs no command there. It only reads: virtual switches, VLANs, virtual machines and the traffic of every virtual adapter.'},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
     'snmp-cisco':{vendor:'cisco',platform:'snmp',name:'Cisco switch',os:'Any IOS or NX-OS release',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-cbs':{vendor:'cisco',platform:'snmp',name:'Cisco Business',os:'CBS220, or any CBS over SNMP',protocol:'SNMP',port:161,example:'office-sw-01',requirement:SNMP_SWITCH},
@@ -293,6 +296,7 @@ const enroll = (() => {
     fields.name.setAttribute('aria-label',$('enroll-name').textContent);
     $('enroll-profile').innerHTML=icon(meraki()?'topology':host()?'topology':ups()?'power':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
+    if (item.guide && !demo) $('protocol').insertAdjacentHTML('beforeend',` <a href="https://github.com/smontgomery-dev/stratum/blob/main/docs/${item.guide}" target="_blank" rel="noopener">Open the guide</a>`);
     message('enroll-error');
   }
   function snmpFields() {

@@ -93,6 +93,7 @@ UNMATCHED = {
     "barracuda": "Barracuda CloudGen Firewall has no product entry in NVD. Check Barracuda's security advisories",
     "esxi": "ESXi releases are not matched yet. Check Broadcom's VMware security advisories",
     "proxmox": "Proxmox VE releases are not matched in NVD. Check the Proxmox security advisories",
+    "hyperv": "Windows releases are not matched here. Check Windows Update on the host",
     "ups": "UPS network cards are not matched in NVD. Check the UPS vendor's security advisories",
     "fortiswitch": "FortiSwitch releases are not matched in NVD yet. Check Fortinet's PSIRT advisories",
     "fortiap": "FortiAP releases are not matched in NVD yet. Check Fortinet's PSIRT advisories",

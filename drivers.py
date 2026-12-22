@@ -337,12 +337,20 @@ PINNABLE = frozenset(
         "aos8",
         "esxi",
         "proxmox",
+        "hyperv",
         "cbs",
     )
 )
 # Virtualization hosts. Keep in step with the role "host" in platforms.py.
-HOSTS = ("esxi", "proxmox")
-PORTS = {"junos": 3443, "aos8": 4343, "ios": 22, "cbs": 22, "proxmox": 8006}
+HOSTS = ("esxi", "proxmox", "hyperv")
+PORTS = {
+    "junos": 3443,
+    "aos8": 4343,
+    "ios": 22,
+    "cbs": 22,
+    "proxmox": 8006,
+    "hyperv": 5986,
+}
 
 
 def account(username):
@@ -2947,6 +2955,7 @@ class ConnectionMonitor(HttpsMonitor):
                     "aoss": ArubaOS,
                     "esxi": EsxiHost,
                     "proxmox": ProxmoxHost,
+                    "hyperv": HypervHost,
                 }[self.platform](self.transport)
                 async with driver.client(address, username, password) as client:
                     result = await driver.identity(client)
@@ -9399,6 +9408,1071 @@ class ProxmoxHost(HttpsMonitor):
         return result
 
 
+def md4(data: bytes) -> bytes:
+    """MD4 (RFC 1320). NTLM needs it, and OpenSSL 3 no longer offers it."""
+    mask = 0xFFFFFFFF
+    data += (
+        b"\x80" + bytes((55 - len(data)) % 64) + (8 * len(data)).to_bytes(8, "little")
+    )
+    state = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476]
+    rounds = (
+        (lambda x, y, z: x & y | ~x & z, 0, (3, 7, 11, 19), range(16)),
+        (
+            lambda x, y, z: x & y | x & z | y & z,
+            0x5A827999,
+            (3, 5, 9, 13),
+            (0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15),
+        ),
+        (
+            lambda x, y, z: x ^ y ^ z,
+            0x6ED9EBA1,
+            (3, 9, 11, 15),
+            (0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15),
+        ),
+    )
+    for start in range(0, len(data), 64):
+        block = data[start : start + 64]
+        words = [int.from_bytes(block[i : i + 4], "little") for i in range(0, 64, 4)]
+        a, b, c, d = state
+        for mix, constant, shifts, order in rounds:
+            for i, k in enumerate(order):
+                total = (a + mix(b, c, d) + words[k] + constant) & mask
+                turn = shifts[i % 4]
+                a, b, c, d = d, (total << turn | total >> 32 - turn) & mask, b, c
+        state = [
+            (old + new) & mask for old, new in zip(state, (a, b, c, d), strict=True)
+        ]
+    return b"".join(n.to_bytes(4, "little") for n in state)
+
+
+class HypervProblem(UniFiProblem):
+    """Why a Hyper-V host could not be read, in fixed text."""
+
+
+class NtlmAuth(httpx.Auth):
+    """Windows sign-in for WinRM: NTLMv2 inside the Negotiate scheme (MS-NLMP).
+
+    Only used inside TLS, so messages are not sealed. The answer is bound to the
+    host's certificate (channel binding) and carries an integrity code. Windows
+    authenticates the connection, so requests after the first need no header. One
+    sign-in per poll is tried: a wrong password must not lock the account.
+    """
+
+    requires_response_body = True
+    # Unicode, target name, NTLM, always sign, extended session security, target
+    # information, 128 and 56 bit.
+    FLAGS = 0x1 | 0x4 | 0x200 | 0x8000 | 0x80000 | 0x800000 | 0x20000000 | 0x80000000
+    SCHEME = re.compile(r"^(Negotiate|NTLM)(?:\s+([A-Za-z0-9+/=]+))?$", re.IGNORECASE)
+    DENIED = (
+        "The host refused the login. Check the username (NAME for a local account, "
+        "DOMAIN\\name for a domain account) and the password, and that NTLM is allowed."
+    )
+
+    def __init__(self, username, password):
+        domain, _, name = username.rpartition("\\")
+        self.domain = "" if domain == "." else domain
+        self.name = name
+        self.password = password
+        self.refused = False
+
+    @staticmethod
+    def seal(key, *parts):
+        return hmac.new(key, b"".join(parts), "md5").digest()
+
+    def hello(self):
+        return (
+            b"NTLMSSP\0"
+            + (1).to_bytes(4, "little")
+            + self.FLAGS.to_bytes(4, "little")
+            + bytes(16)
+        )
+
+    @staticmethod
+    def binding(response):
+        """The channel binding of the host's certificate (RFC 5929), or None."""
+        stream = response.extensions.get("network_stream")
+        peer = stream.get_extra_info("ssl_object") if stream else None
+        der = peer.getpeercert(binary_form=True) if peer else None
+        if not der:
+            return None
+        name = "sha256"
+        with contextlib.suppress(Exception):
+            from cryptography import x509
+
+            used = x509.load_der_x509_certificate(der).signature_hash_algorithm
+            if used and used.name in ("sha384", "sha512"):
+                name = used.name
+        data = b"tls-server-end-point:" + hashlib.new(name, der).digest()
+        return hashlib.md5(
+            bytes(16) + len(data).to_bytes(4, "little") + data, usedforsecurity=False
+        ).digest()
+
+    def answer(self, hello, challenge, binding=None, nonce=None):
+        """The authenticate message for the host's challenge."""
+
+        def number(at, size):
+            return int.from_bytes(challenge[at : at + size], "little")
+
+        if (
+            len(challenge) < 48
+            or challenge[:8] != b"NTLMSSP\0"
+            or number(8, 4) != 2
+            or not number(20, 4) & 0x1
+        ):
+            raise ValueError("Unexpected sign-in answer")
+        size, start = number(40, 2), number(44, 4)
+        told, pairs, stamp, flags = challenge[start : start + size], [], None, 0
+        at = 0
+        while at + 4 <= len(told):
+            kind, length = (
+                int.from_bytes(told[at + i : at + i + 2], "little") for i in (0, 2)
+            )
+            value = told[at + 4 : at + 4 + length]
+            at += 4 + length
+            if kind == 0:
+                break
+            if kind == 7 and length == 8:
+                stamp = value
+            if kind == 6 and length == 4:
+                flags = int.from_bytes(value, "little")
+            elif kind != 10:
+                pairs.append((kind, value))
+        # 2: this message carries an integrity code.
+        pairs.append((6, (flags | 2).to_bytes(4, "little")))
+        if binding:
+            pairs.append((10, binding))
+        target = b"".join(
+            k.to_bytes(2, "little") + len(v).to_bytes(2, "little") + v for k, v in pairs
+        ) + bytes(4)
+        nonce = nonce or os.urandom(8)
+        moment = stamp or int((time.time() + 11644473600) * 10**7).to_bytes(8, "little")
+        key = self.seal(
+            md4(self.password.encode("utf-16-le")),
+            (self.name.upper() + self.domain).encode("utf-16-le"),
+        )
+        server = challenge[24:32]
+        blob = b"\1\1" + bytes(6) + moment + nonce + bytes(4) + target + bytes(4)
+        proof = self.seal(key, server, blob)
+        fields = (
+            # A host that sends its time wants no LM answer.
+            bytes(24) if stamp else self.seal(key, server, nonce) + nonce,
+            proof + blob,
+            self.domain.encode("utf-16-le"),
+            self.name.encode("utf-16-le"),
+            b"",
+            b"",
+        )
+        head, body, offset = b"", b"", 88
+        for value in fields:
+            length = len(value).to_bytes(2, "little")
+            head += length + length + (offset + len(body)).to_bytes(4, "little")
+            body += value
+        agreed = number(20, 4) & self.FLAGS
+        start = (
+            b"NTLMSSP\0"
+            + (3).to_bytes(4, "little")
+            + head
+            + agreed.to_bytes(4, "little")
+            + bytes(8)
+        )
+        code = self.seal(
+            self.seal(key, proof), hello, challenge, start + bytes(16) + body
+        )
+        return start + code + body
+
+    def offered(self, response):
+        """The scheme the host accepts and what it said with it."""
+        for line in response.headers.get_list("www-authenticate"):
+            for part in line.split(","):
+                found = self.SCHEME.match(part.strip())
+                if found:
+                    return found.group(1), base64.b64decode(found.group(2) or "")
+        return None, b""
+
+    def auth_flow(self, request):
+        response = yield request
+        if response.status_code != 401:
+            return
+        scheme, _ = self.offered(response)
+        if scheme is None:
+            raise HypervProblem(
+                "The host does not offer Windows sign-in (Negotiate) for WinRM. Turn it "
+                'on: winrm set winrm/config/service/auth @{Negotiate="true"}'
+            )
+        if self.refused:
+            raise HypervProblem(self.DENIED)
+        hello = self.hello()
+        opening = httpx.Request(
+            "POST",
+            request.url,
+            headers={
+                "Host": request.headers["Host"],
+                "Authorization": f"{scheme} {base64.b64encode(hello).decode()}",
+                "Content-Length": "0",
+            },
+        )
+        response = yield opening
+        _, challenge = self.offered(response)
+        if response.status_code != 401 or not challenge:
+            raise HypervProblem(self.DENIED)
+        reply = self.answer(hello, challenge, self.binding(response))
+        request.headers["Authorization"] = (
+            f"{scheme} {base64.b64encode(reply).decode()}"
+        )
+        self.refused = True  # Until the host accepts it.
+        response = yield request
+        if response.status_code == 401:
+            raise HypervProblem(self.DENIED)
+        self.refused = False
+
+
+class HypervHost(HttpsMonitor):
+    """A Microsoft Hyper-V host over WinRM (WS-Management, HTTPS 5986).
+
+    Nothing is installed on the host and no command runs there. The only operations
+    sent are Enumerate and Pull of fixed WMI classes, the same data Hyper-V Manager
+    reads. Classes and fields are Microsoft's documented Hyper-V WMI provider (v2),
+    NetAdapter provider and performance counters, on Windows Server 2016 and later.
+
+    Traffic is the byte counter of each adapter. The hub works out the rates.
+    """
+
+    HOST_LIMIT = 40 * 1024 * 1024  # All replies of one poll together.
+    VMS = 1024
+    NICS = 32
+    ROWS = 20000  # The most rows read of one class.
+    PORT = 5986
+    HYPERV = "root/virtualization/v2"
+    NETWORK = "root/StandardCimv2"
+    SYSTEM = "root/cimv2"
+    GUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+    ENVELOPE = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"'
+        ' xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing"'
+        ' xmlns:n="http://schemas.xmlsoap.org/ws/2004/09/enumeration"'
+        ' xmlns:w="http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"><s:Header>'
+        "<a:To>{to}</a:To>"
+        '<w:ResourceURI s:mustUnderstand="true">'
+        "http://schemas.microsoft.com/wbem/wsman/1/wmi/{space}/*</w:ResourceURI>"
+        '<a:ReplyTo><a:Address s:mustUnderstand="true">'
+        "http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous"
+        "</a:Address></a:ReplyTo>"
+        '<a:Action s:mustUnderstand="true">'
+        "http://schemas.xmlsoap.org/ws/2004/09/enumeration/{action}</a:Action>"
+        '<w:MaxEnvelopeSize s:mustUnderstand="true">512000</w:MaxEnvelopeSize>'
+        "<a:MessageID>uuid:{message}</a:MessageID>"
+        "<w:OperationTimeout>PT8.000S</w:OperationTimeout>"
+        "</s:Header><s:Body>{body}</s:Body></s:Envelope>"
+    )
+    # Msvm_ComputerSystem.EnabledState. Saved is 6 (32769 before), paused 9 (32768).
+    POWER: ClassVar[dict] = {
+        2: "on",
+        3: "off",
+        4: "on",
+        6: "suspended",
+        9: "suspended",
+        10: "on",
+        32768: "suspended",
+        32769: "suspended",
+    }
+    BLIND = (
+        "The account signs in but may not read Hyper-V. Check that the host has the "
+        "Hyper-V role, and that the account is in Remote Management Users, Hyper-V "
+        "Administrators and Performance Monitor Users and may read the three WMI "
+        "namespaces named in the Hyper-V guide."
+    )
+
+    def __init__(self, transport=None):
+        super().__init__(transport)
+        self.read_bytes = 0
+
+    # ------------------------------------------------------------ the WS-Man session
+
+    def client(self, address, username, password):
+        if not permitted(address):
+            raise PermissionError()
+        login, pin = account(username)
+        transport, verify = device_trust(self.transport, pin)
+        return httpx.AsyncClient(
+            base_url=f"https://{address}:{self.PORT}",
+            verify=verify,
+            auth=NtlmAuth(login, password),
+            trust_env=False,
+            timeout=10,
+            transport=transport,
+            headers={"Content-Type": "application/soap+xml;charset=UTF-8"},
+        )
+
+    async def call(self, client, space, action, body):
+        """One Enumerate or Pull. Returns its response element."""
+        data = bytearray()
+        # Windows ties the sign-in to the connection: requests go one after another.
+        async with client.stream(
+            "POST",
+            "/wsman",
+            content=self.ENVELOPE.format(
+                to=f"{client.base_url}wsman",
+                space=space,
+                action=action,
+                message=os.urandom(16).hex(),
+                body=body,
+            ).encode(),
+        ) as response:
+            async for chunk in response.aiter_bytes(chunk_size=65536):
+                self.read_bytes += len(chunk)
+                if self.read_bytes > self.HOST_LIMIT:
+                    raise ValueError("Reply too large")
+                data.extend(chunk)
+        # A fault comes with status 400 or 500 and its own envelope.
+        if response.status_code not in (200, 400, 500):
+            response.raise_for_status()
+            raise ValueError("Unexpected answer")
+        root = (
+            await asyncio.to_thread(Xml.read, bytes(data))
+            if len(data) > 200_000
+            else Xml.read(bytes(data))
+        )
+        found = root.one("Envelope", "Body")
+        if found is None:
+            raise ValueError("Not a SOAP reply")
+        fault = found.one("Fault")
+        if fault is not None:
+            code = fault.get("Code", "Subcode", "Value", limit=60) or "Unknown"
+            raise EsxiFault(code.split(":")[-1])
+        answer = found.one(action + "Response")
+        if answer is None:
+            raise ValueError("Unexpected answer")
+        return answer
+
+    async def rows(self, client, space, kind, fields, where=""):
+        """Chosen fields of every instance of one WMI class."""
+        query = f"select {','.join(fields)} from {kind}{where}"
+        answer = await self.call(
+            client,
+            space,
+            "Enumerate",
+            "<n:Enumerate><w:OptimizeEnumeration/><w:MaxElements>500</w:MaxElements>"
+            '<w:Filter Dialect="http://schemas.microsoft.com/wbem/wsman/1/WQL">'
+            f"{EsxiHost.quote(query)}</w:Filter></n:Enumerate>",
+        )
+        found: list = []
+        while True:
+            items = answer.one("Items")
+            found += items.kids if items else []
+            context = answer.one("EnumerationContext")
+            if (
+                answer.one("EndOfSequence") is not None
+                or context is None
+                or not context.text.strip()
+                or len(found) >= self.ROWS
+            ):
+                return found[: self.ROWS]
+            answer = await self.call(
+                client,
+                space,
+                "Pull",
+                "<n:Pull><n:EnumerationContext>"
+                f"{EsxiHost.quote(context.text.strip())}</n:EnumerationContext>"
+                "<n:MaxElements>500</n:MaxElements></n:Pull>",
+            )
+
+    # ------------------------------------------------------------ readers
+
+    @classmethod
+    def ids(cls, text):
+        """Every GUID in an identifier or object path, in order."""
+        return [g.lower() for g in cls.GUID.findall(text or "")]
+
+    @staticmethod
+    def moment(row, name):
+        """Unix seconds of a WMI time, sent as <Datetime> inside the field."""
+        text = row.get(name, "Datetime", limit=40) or row.get(name, limit=40)
+        found = re.fullmatch(r"(.{19})(?:\.\d+)?(Z|[+-]\d\d:\d\d)?", text or "")
+        return (
+            yang_moment(found.group(1) + (found.group(2) or "Z").replace("Z", "+00:00"))
+            if found
+            else None
+        )
+
+    @staticmethod
+    def texts(row, name, limit=45):
+        """A field that holds a list comes as one element per value."""
+        return [t for t in (k.get(limit=limit) for k in row.all(name)) if t]
+
+    @staticmethod
+    def ranges(vlans):
+        """10,11,12,20 as 10-12,20."""
+        spans: list = []
+        for n in sorted({v for v in vlans if 0 < v < 4095}):
+            if spans and spans[-1][1] == n - 1:
+                spans[-1][1] = n
+            else:
+                spans.append([n, n])
+        return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
+
+    @classmethod
+    def network_of(cls, row):
+        """How a switch port treats VLANs: a name for the group and its VLAN."""
+        mode = row.whole("OperationMode") if row else None
+        if mode == 2:
+            native = row.whole("NativeVlanId", high=4094)
+            allowed = [k.whole(high=4095) or 0 for k in row.all("TrunkVlanIdArray")]
+            name = "Trunk " + (cls.ranges(allowed) or "without VLANs")
+            return (name + (f", native {native}" if native else ""))[:128], None
+        if mode == 3:
+            pair = [row.whole(f"{k}VlanId", low=1) for k in ("Primary", "Secondary")]
+            return "Private VLAN " + "/".join(str(n) for n in pair if n), None
+        vlan = row.whole("AccessVlanId", high=4094) if row else None
+        return (f"VLAN {vlan}", vlan) if vlan else ("Untagged", 0)
+
+    # ------------------------------------------------------------ what a host reports
+
+    async def identity(self, client):
+        return self.describe(*await self.system(client))
+
+    async def system(self, client):
+        """The computer, its operating system and its serial number."""
+        try:
+            (computer,) = await self.rows(
+                client,
+                self.SYSTEM,
+                "Win32_ComputerSystem",
+                ("Name", "Domain", "PartOfDomain", "Manufacturer", "Model"),
+            )
+            (windows,) = await self.rows(
+                client,
+                self.SYSTEM,
+                "Win32_OperatingSystem",
+                (
+                    "Caption",
+                    "Version",
+                    "LastBootUpTime",
+                    "LocalDateTime",
+                    "TotalVisibleMemorySize",
+                    "FreePhysicalMemory",
+                ),
+            )
+        except EsxiFault as exc:
+            if str(exc) == "AccessDenied":
+                raise HypervProblem(self.BLIND) from None
+            raise
+        try:
+            bios = await self.rows(client, self.SYSTEM, "Win32_BIOS", ("SerialNumber",))
+        except EsxiFault:
+            bios = []
+        # The connection check must not accept a Windows server without Hyper-V.
+        try:
+            guests = await self.rows(
+                client,
+                self.HYPERV,
+                "Msvm_ComputerSystem",
+                ("Name", "ElementName", "EnabledState", "OnTimeInMilliseconds"),
+            )
+        except EsxiFault:
+            guests = []
+        if not guests:
+            raise HypervProblem(self.BLIND)
+        return computer, windows, bios, guests
+
+    def describe(self, computer, windows, bios, _guests):
+        name = computer.get("Name", limit=64)
+        joined = computer.flag("PartOfDomain")
+        domain = computer.get("Domain", limit=120) if joined else None
+        maker, model = computer.get("Manufacturer", limit=60), computer.get("Model")
+        booted, current = (
+            self.moment(windows, k) for k in ("LastBootUpTime", "LocalDateTime")
+        )
+        return {
+            "hostname": f"{name}.{domain}".lower() if name and domain else name,
+            "model": " ".join(p for p in (maker, model) if p)[:160] or None,
+            "serial": bios[0].get("SerialNumber", limit=60) if bios else None,
+            "release": " ".join(
+                p
+                for p in (
+                    (windows.get("Caption") or "").removeprefix("Microsoft ").strip(),
+                    f"({windows.get('Version', limit=24)})",
+                )
+                if p
+            ),
+            "uptime_seconds": uptime_since(booted, current) if booted else None,
+        }
+
+    async def adapters(self, client):
+        """Windows network adapters by GUID, hidden ones left out."""
+        found = {}
+        for row in await self.rows(
+            client,
+            self.NETWORK,
+            "MSFT_NetAdapter",
+            (
+                "Name",
+                "InterfaceGuid",
+                "PermanentAddress",
+                "DriverName",
+                "Speed",
+                "MtuSize",
+                "MediaConnectState",
+                "InterfaceOperationalStatus",
+                "HardwareInterface",
+                "Hidden",
+            ),
+        ):
+            guid, name = self.ids(row.get("InterfaceGuid")), row.get("Name", limit=80)
+            if not guid or not name or row.flag("Hidden"):
+                continue
+            up = (
+                row.whole("MediaConnectState") == 1
+                and row.whole("InterfaceOperationalStatus") == 1
+            )
+            bits = row.whole("Speed", low=1, high=10**13)
+            driver = (row.get("DriverName") or "").replace("/", "\\").split("\\")[-1]
+            found[guid[0]] = {
+                "name": name,
+                "mac": xe_mac(row.get("PermanentAddress") or ""),
+                "driver": driver[:32] or None,
+                "mbps": bits // 10**6 or None if bits and up else None,
+                "up": up,
+                "mtu": row.whole("MtuSize", high=65535),
+                "hardware": row.flag("HardwareInterface") is True,
+            }
+        return found
+
+    async def switches(self, client, adapters):
+        """Virtual switches by GUID, every switch port, and the names of the uplinks."""
+        found = {}
+        for row in await self.rows(
+            client, self.HYPERV, "Msvm_VirtualEthernetSwitch", ("Name", "ElementName")
+        ):
+            guid = self.ids(row.get("Name"))
+            if guid:
+                found[guid[0]] = {
+                    "name": row.get("ElementName", limit=80) or "Virtual switch",
+                    "kind": "private",
+                    "mtu": None,
+                    "ports": None,
+                    "ports_free": None,
+                    "uplinks": [],
+                    "promiscuous": None,
+                    "mac_changes": None,
+                    "forged": None,
+                    "teaming": None,
+                    "active": [],
+                    "standby": [],
+                }
+        names: dict = {}
+        for item in found.values():
+            # Hyper-V allows two switches with one name. The views tell them by name.
+            names[item["name"]] = names.get(item["name"], 0) + 1
+            if names[item["name"]] > 1:
+                item["name"] = f"{item['name'][:74]} ({names[item['name']]})"
+        # Switch embedded teaming: the switch has one team port, the team its members.
+        teams: dict = {}
+        with contextlib.suppress(EsxiFault):
+            for row in await self.rows(
+                client,
+                self.HYPERV,
+                "Msvm_VirtualEthernetSwitchNicTeamingMember",
+                ("*",),
+            ):
+                ends = [
+                    self.ids(self.every(row.one(k)))
+                    for k in ("Antecedent", "Dependent")
+                ]
+                if all(ends):
+                    teams.setdefault(ends[0][-1], []).append(ends[1][-1])
+        ports = {}
+        for row in await self.rows(
+            client,
+            self.HYPERV,
+            "Msvm_EthernetPortAllocationSettingData",
+            ("InstanceID", "ElementName", "EnabledState", "HostResource"),
+        ):
+            path = self.ids(row.get("InstanceID", limit=256))
+            if len(path) < 2:
+                continue
+            resources = self.texts(row, "HostResource", limit=1000)
+            ports[path[0], path[1]] = row
+            switch = found.get(path[0])
+            if switch is None:
+                continue
+            for text in resources:
+                if "Msvm_ExternalEthernetPort" in text:
+                    switch["kind"] = "external"
+                    outside = self.ids(text)[-1:]
+                    for guid in teams.get(outside[0], outside) if outside else []:
+                        nic = adapters.get(guid)
+                        if nic and nic["name"] not in switch["uplinks"]:
+                            switch["uplinks"].append(nic["name"])
+                            switch["mtu"] = nic["mtu"] or switch["mtu"]
+                    if outside and outside[0] in teams:
+                        switch["teaming"] = "Switch embedded"
+                elif "Msvm_ComputerSystem" in text and switch["kind"] == "private":
+                    switch["kind"] = "internal"
+        for item in found.values():
+            item["uplinks"] = sorted(item["uplinks"])[:32]
+            if len(item["uplinks"]) > 1:
+                item["active"] = item["uplinks"]
+        return found, ports
+
+    @classmethod
+    def every(cls, node):
+        """All text below an element, such as the keys of an object reference."""
+        if node is None:
+            return ""
+        return " ".join([node.text, *(cls.every(k) for k in node.kids)])
+
+    async def machines(self, client, guests, switches, ports, vlans):
+        """Virtual machines with their network adapters, and what was not readable."""
+        missing: list = []
+
+        async def owned(kind, fields, by="InstanceID", space=self.HYPERV):
+            """Rows by virtual machine. Checkpoints and templates have other owners."""
+            held: dict = {}
+            try:
+                for row in await self.rows(client, space, kind, fields):
+                    path = self.ids(row.get(by, limit=256))
+                    if path:
+                        held.setdefault(path[0], []).append((path, row))
+            except EsxiFault:
+                missing.append(kind)
+            return held
+
+        cards: dict = {}
+        for kind, label in (
+            ("Msvm_SyntheticEthernetPortSettingData", "Synthetic"),
+            ("Msvm_EmulatedEthernetPortSettingData", "Legacy"),
+        ):
+            for owner, rows in (
+                await owned(kind, ("InstanceID", "ElementName", "Address"))
+            ).items():
+                cards.setdefault(owner, []).extend((p, r, label) for p, r in rows)
+        processors = await owned(
+            "Msvm_ProcessorSettingData", ("InstanceID", "VirtualQuantity")
+        )
+        planned = await owned(
+            "Msvm_MemorySettingData",
+            ("InstanceID", "VirtualQuantity", "Limit", "DynamicMemoryEnabled"),
+        )
+        assigned = await owned(
+            "Msvm_Memory", ("SystemName", "BlockSize", "NumberOfBlocks"), "SystemName"
+        )
+        share = await owned(
+            "Msvm_Processor", ("SystemName", "LoadPercentage"), "SystemName"
+        )
+        told = await owned(
+            "Msvm_KvpExchangeComponent",
+            ("SystemName", "GuestIntrinsicExchangeItems"),
+            "SystemName",
+        )
+        addresses: dict = {}
+        for rows in (
+            await owned(
+                "Msvm_GuestNetworkAdapterConfiguration", ("InstanceID", "IPAddresses")
+            )
+        ).values():
+            for path, row in rows:
+                addresses[path[-1]] = self.texts(row, "IPAddresses")[:8]
+        empty = Xml("")
+
+        def first(held, guid):
+            rows = held.get(guid)
+            return rows[0][1] if rows else empty
+
+        found = []
+        for row in guests:
+            guid = self.ids(row.get("Name"))
+            if not guid or len(found) >= self.VMS:
+                continue  # The host itself is in this class too, under its own name.
+            uid = guid[0]
+            power = self.POWER.get(row.whole("EnabledState") or 0, "unknown")
+            nics = []
+            for path, card, label in cards.get(uid, [])[: self.NICS]:
+                if len(path) < 2:
+                    continue
+                place = ports.get((uid, path[1]))
+                targets = (
+                    self.ids(" ".join(self.texts(place, "HostResource", limit=1000)))
+                    if place
+                    else []
+                )
+                switch = next((switches[t] for t in targets if t in switches), None)
+                group, vlan = self.network_of(vlans.get((uid, path[1])))
+                nics.append(
+                    {
+                        "key": path[1],
+                        "label": card.get("ElementName", limit=80) or "Network Adapter",
+                        "type": label,
+                        "mac": xe_mac(card.get("Address") or ""),
+                        "portgroup": group if switch else None,
+                        "switch": switch["name"] if switch else None,
+                        "vlan": vlan if switch else None,
+                        "connected": power == "on"
+                        and switch is not None
+                        and place.whole("EnabledState") != 3,
+                        "ips": addresses.get(path[1], []) if power == "on" else [],
+                        "rx_bps": None,
+                        "tx_bps": None,
+                        "rx_drops": None,
+                        "tx_drops": None,
+                    }
+                )
+            cpus = first(processors, uid).whole("VirtualQuantity", high=4096)
+            busy = [
+                n
+                for _, r in share.get(uid, [])
+                if (n := r.whole("LoadPercentage", high=100)) is not None
+            ]
+            plan = first(planned, uid)
+            size = plan.whole("VirtualQuantity", high=10**9)
+            # A machine with several NUMA nodes has one row per node.
+            parts = [
+                (r.whole("BlockSize") or 0) * (r.whole("NumberOfBlocks") or 0) // 2**20
+                for _, r in assigned.get(uid, [])
+            ]
+            used = parts[0] if power == "on" and len(parts) == 1 and parts[0] else None
+            ceiling = plan.whole("Limit", high=10**9)
+            if plan.flag("DynamicMemoryEnabled") and ceiling and ceiling < 2**20:
+                size = ceiling  # The default ceiling of 1 TB says nothing.
+            if size and used:
+                size = max(size, used)
+            guest = self.guest(first(told, uid)) if power == "on" else {}
+            ips = [i for n in nics for i in n["ips"]]
+            uptime = row.whole("OnTimeInMilliseconds")
+            found.append(
+                {
+                    "id": uid,
+                    "name": row.get("ElementName") or "Unnamed",
+                    "power": power,
+                    "guest": (guest.get("OSName") or "")[:100] or None,
+                    "hostname": guest.get("FullyQualifiedDomainName"),
+                    "ip": next((i for i in ips if ":" not in i), None),
+                    "tools": True if guest else None,
+                    "cpus": cpus,
+                    "memory_mb": size,
+                    # Of the machine's own processors, turned into MHz by collect.
+                    "cpu_mhz": round(sum(busy) / len(busy)) if busy else None,
+                    "memory_used_mb": used,
+                    "uptime_seconds": uptime_seconds(uptime // 1000)
+                    if uptime and power == "on"
+                    else None,
+                    "nics": nics,
+                }
+            )
+        essential = {
+            "Msvm_SyntheticEthernetPortSettingData": "virtual network adapters"
+        }
+        return found, [essential[k] for k in missing if k in essential]
+
+    @staticmethod
+    def guest(row):
+        """What integration services report: items of XML text with a Name and Data."""
+        found = {}
+        for item in row.all("GuestIntrinsicExchangeItems")[:64]:
+            pair = dict(
+                re.findall(
+                    r'<PROPERTY\s+NAME="(Name|Data)"[^>]*>\s*<VALUE>([^<]{0,400})</VALUE>',
+                    item.text,
+                )
+            )
+            text = "".join(
+                ch if ch.isprintable() else " "
+                for ch in Xml._plain(pair.get("Data", ""))
+            )
+            if pair.get("Name") and text.strip():
+                found[pair["Name"]] = text.strip()[:128]
+        return found
+
+    async def own_adapters(self, client, switches, ports, vlans, adapters):
+        """The host's own virtual adapters ("vEthernet (name)") and their addresses."""
+        places = {}
+        for (owner, port_id), row in ports.items():
+            if owner in switches and any(
+                "Msvm_ComputerSystem" in t
+                for t in self.texts(row, "HostResource", limit=1000)
+            ):
+                places.setdefault(row.get("ElementName", limit=80), (owner, port_id))
+        addresses = {}
+        with contextlib.suppress(EsxiFault):
+            for row in await self.rows(
+                client,
+                self.SYSTEM,
+                "Win32_NetworkAdapterConfiguration",
+                ("SettingID", "IPAddress"),
+                " where IPEnabled=TRUE",
+            ):
+                guid = self.ids(row.get("SettingID"))
+                if guid:
+                    addresses[guid[0]] = self.texts(row, "IPAddress")
+        found = []
+        for guid, nic in adapters.items():
+            named = re.fullmatch(r"vEthernet \((.+)\)", nic["name"])
+            place = places.get(named.group(1)) if named else None
+            if place is None:
+                continue
+            ips = addresses.get(guid, [])
+            found.append(
+                {
+                    "name": nic["name"],
+                    "portgroup": self.network_of(vlans.get(place))[0],
+                    "switch": switches[place[0]]["name"],
+                    "ip": next((i for i in ips if ":" not in i), next(iter(ips), None)),
+                    "mac": nic["mac"],
+                    "mtu": nic["mtu"],
+                }
+            )
+        return found[:64]
+
+    async def counters(self, client, adapters, known):
+        """The byte counters of every virtual and physical adapter."""
+        values, at = {}, None
+        for row in await self.rows(
+            client,
+            self.SYSTEM,
+            "Win32_PerfRawData_NvspNicStats_HyperVVirtualNetworkAdapter",
+            (
+                "Name",
+                "BytesReceivedPersec",
+                "BytesSentPersec",
+                "DroppedPacketsIncomingPersec",
+                "DroppedPacketsOutgoingPersec",
+                "Timestamp_Sys100NS",
+            ),
+        ):
+            stamp = row.whole("Timestamp_Sys100NS", low=1, high=2**64)
+            if stamp and at is None:
+                at = stamp / 10**7 - 11644473600  # Windows counts from 1601.
+            # "<machine>_<adapter>_<machine GUID>--<adapter GUID>"
+            path = self.ids(row.get("Name", limit=1000))[-2:]
+            if len(path) == 2 and tuple(path) in known:
+                values["/".join(path)] = [
+                    row.whole(k, high=2**64)
+                    for k in (
+                        "BytesReceivedPersec",
+                        "BytesSentPersec",
+                        "DroppedPacketsIncomingPersec",
+                        "DroppedPacketsOutgoingPersec",
+                    )
+                ]
+        physical = {n["name"] for n in adapters}
+        for row in await self.rows(
+            client,
+            self.NETWORK,
+            "MSFT_NetAdapterStatisticsSettingData",
+            (
+                "Name",
+                "ReceivedBytes",
+                "SentBytes",
+                "ReceivedDiscardedPackets",
+                "OutboundDiscardedPackets",
+            ),
+        ):
+            name = row.get("Name", limit=80)
+            if name in physical:
+                values["host/" + name] = [
+                    row.whole(k, high=2**64)
+                    for k in (
+                        "ReceivedBytes",
+                        "SentBytes",
+                        "ReceivedDiscardedPackets",
+                        "OutboundDiscardedPackets",
+                    )
+                ]
+        # A host without running machines gives no time of its own.
+        return (at if at and at > 0 else time.time()), values
+
+    async def load(self, client):
+        """Run time of each logical processor in 100 ns, and the host's clock."""
+        found = {}
+        for row in await self.rows(
+            client,
+            self.SYSTEM,
+            "Win32_PerfRawData_HvStats_HyperVHypervisorLogicalProcessor",
+            ("Name", "PercentTotalRunTime", "Timestamp_Sys100NS"),
+        ):
+            name = row.get("Name")
+            ran = row.whole("PercentTotalRunTime", high=2**64)
+            at = row.whole("Timestamp_Sys100NS", low=1, high=2**64)
+            if name and name != "_Total" and None not in (ran, at):
+                found[name] = (ran, at)
+        return found
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        deadline = asyncio.get_running_loop().time() + 22
+        missing: list = []
+
+        async def part(name, reading, otherwise):
+            """One part of the report. What cannot be read is named, not fatal."""
+            try:
+                async with asyncio.timeout_at(deadline):
+                    return await reading
+            except (ValueError, KeyError, TimeoutError, httpx.HTTPError) as exc:
+                if isinstance(exc, HypervProblem):
+                    raise
+                if name and name not in missing:
+                    missing.append(name)
+                return otherwise
+
+        async with self.client(address, username, password) as client:
+            computer, windows, bios, guests = await self.system(client)
+            result: dict = self.describe(computer, windows, bios, guests) | {
+                "status": "online",
+                "neighbors": None,  # Windows does not report LLDP neighbors here.
+            }
+            before = await part(None, self.load(client), {})
+            adapters = await part("physical adapters", self.adapters(client), {})
+            switches, ports = await part(
+                "virtual switches", self.switches(client, adapters), ({}, {})
+            )
+            vlans = {}
+            for row in await part(
+                "VLANs",
+                self.rows(
+                    client,
+                    self.HYPERV,
+                    "Msvm_EthernetSwitchPortVlanSettingData",
+                    (
+                        "InstanceID",
+                        "OperationMode",
+                        "AccessVlanId",
+                        "NativeVlanId",
+                        "TrunkVlanIdArray",
+                        "PrimaryVlanId",
+                        "SecondaryVlanId",
+                    ),
+                ),
+                [],
+            ):
+                path = self.ids(row.get("InstanceID", limit=256))
+                if len(path) >= 2:
+                    vlans[path[0], path[1]] = row
+            machines, lost = await part(
+                "virtual machines",
+                self.machines(client, guests, switches, ports, vlans),
+                (None, []),
+            )
+            missing += lost
+            carried = {u: s["name"] for s in switches.values() for u in s["uplinks"]}
+            physical = [
+                nic
+                for nic in adapters.values()
+                if nic["hardware"] or nic["name"] in carried
+            ]
+            physical.sort(key=lambda n: n["name"])
+            physical = physical[:64]
+            known = {
+                (vm["id"], nic["key"]) for vm in machines or [] for nic in vm["nics"]
+            }
+            at, values = await part(
+                "traffic", self.counters(client, physical, known), (None, {})
+            )
+            after = await part(None, self.load(client), {})
+            kernel = await part(
+                None,
+                self.own_adapters(client, switches, ports, vlans, adapters),
+                [],
+            )
+            processors = await part(
+                None,
+                self.rows(
+                    client,
+                    self.SYSTEM,
+                    "Win32_Processor",
+                    ("Name", "NumberOfCores", "MaxClockSpeed"),
+                ),
+                [],
+            )
+        mhz = processors[0].whole("MaxClockSpeed", high=10**5) if processors else None
+        for vm in machines or []:
+            share, cpus = vm["cpu_mhz"], vm["cpus"]
+            vm["cpu_mhz"] = (
+                None
+                if None in (share, cpus, mhz) or vm["power"] != "on"
+                else share * cpus * mhz // 100
+            )
+        size, free = (
+            windows.whole(k, high=2**50)
+            for k in ("TotalVisibleMemorySize", "FreePhysicalMemory")
+        )
+        result["ports"] = [
+            port(
+                nic["name"],
+                "connected" if nic["up"] else "down",
+                str(nic["mbps"] * 10**6) if nic["mbps"] else None,
+                f"Uplink of {carried[nic['name']]}" if nic["name"] in carried else None,
+            )
+            | {"rx_bps": None, "tx_bps": None}
+            for nic in physical
+        ]
+        result["_esxi"] = {
+            "cpu_model": processors[0].get("Name", limit=100) if processors else None,
+            "cores": sum(p.whole("NumberOfCores", high=1024) or 0 for p in processors)
+            or None,
+            "cpu_pct": self.busy(before, after),
+            "memory_pct": min(100, round(100 * (size - free) / size))
+            if size and free is not None and free <= size
+            else None,
+            "memory_bytes": size * 1024 if size else None,
+            "maintenance": None,
+            "nics": [
+                {k: nic[k] for k in ("name", "mac", "driver", "mbps", "up")}
+                | dict.fromkeys(("rx_bps", "tx_bps", "rx_drops", "tx_drops"))
+                for nic in physical
+            ],
+            "switches": list(switches.values())[:160],
+            "portgroups": self.groups(machines or [], kernel),
+            "kernel": kernel,
+            "vms": machines,
+            "counters": {"at": at, "values": values} if values else None,
+        }
+        if missing:
+            result.update(
+                status="partial",
+                reason=f"The host did not report its {' and '.join(missing)}",
+            )
+        return result
+
+    @staticmethod
+    def busy(before, after):
+        """Processor use of the whole host between two readings, in percent."""
+        shares = [
+            (ran - before[name][0]) / (at - before[name][1])
+            for name, (ran, at) in after.items()
+            if name in before and at > before[name][1] and ran >= before[name][0]
+        ]
+        return min(100, round(100 * sum(shares) / len(shares))) if shares else None
+
+    @staticmethod
+    def groups(machines, kernel):
+        """Hyper-V has no port groups: one group per VLAN in use on each switch."""
+        found: dict = {}
+        used = [nic for vm in machines for nic in vm["nics"]]
+        for item in [*used, *kernel]:
+            if item["switch"] and item["portgroup"]:
+                vlan = re.fullmatch(r"VLAN (\d+)", item["portgroup"])
+                found[item["switch"], item["portgroup"]] = (
+                    int(vlan.group(1))
+                    if vlan
+                    else 0
+                    if item["portgroup"] == "Untagged"
+                    else None
+                )
+        return [
+            {
+                "name": name,
+                "switch": switch,
+                "vlan": vlan,
+                "promiscuous": None,
+                "mac_changes": None,
+                "forged": None,
+                "teaming": None,
+                "active": [],
+                "standby": [],
+            }
+            for (switch, name), vlan in found.items()
+        ][:512]
+
+
 DRIVERS: dict[str, type[Monitor]] = {
     "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
@@ -9420,6 +10494,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "ups": SnmpUps,
     "esxi": EsxiHost,
     "proxmox": ProxmoxHost,
+    "hyperv": HypervHost,
     "ios": ClassicCatalyst,
     "cbs": CiscoBusiness,
     "nxos": Nexus,

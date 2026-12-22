@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.37 · 2026-12-22 · `f16fd6bd7a86`
+
+### Features and improvements
+
+- Microsoft Hyper-V hosts are supported, on Windows Server 2016 or later. See each host's external, internal and private virtual switches, the VLANs and virtual machines on them, and the physical adapters they leave by.
+- See the traffic out of and into every network adapter of each Hyper-V virtual machine, now and over 1 hour, 24 hours or 7 days. The machines also appear in Clients and the network diagram.
+- Add Hyper-V hosts with Add device › Virtualization host › Microsoft. Nothing is installed on the host, and a guide has the PowerShell commands that prepare it.
+
 ## 2026.12.22.36 · 2026-12-22 · `e1f1411be0e0`
 
 ### Features and improvements
