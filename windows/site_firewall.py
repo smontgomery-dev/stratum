@@ -56,6 +56,8 @@ def firewall(syslog=SYSLOG_PORT, traps=TRAP_PORT):
             ",".join(map(str, OPENED)),
             f"{TITLE} (alternate syslog and trap ports)",
         ),
+        # NetFlow and sFlow (flow_collector.PORTS), used when Stratum asks for them.
+        ("Flows", "UDP", "2055,6343", f"{TITLE} (NetFlow and sFlow)"),
         ("Tls", "TCP", "6514", f"{TITLE} (TCP 6514)"),
         ("Agents", "TCP", "6516", f"{TITLE} (TCP 6516)"),
     )

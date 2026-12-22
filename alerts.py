@@ -8,24 +8,38 @@ import ssl
 import time
 import uuid
 from email.message import EmailMessage
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+import alert_channels
 import db
 import events
+import ipam
 import mail as organization_mail
+import maintenance
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
-from tenancy import audit, require_admin, scope
+from tenancy import audit, changes, require_admin, scope
 
 
 class Rule(BaseModel):
     site: str
-    kind: Literal["device", "port", "connector", "config", "backup", "compliance"]
-    channels: set[Literal["email", "webhook", "teams"]] = Field(max_length=3)
+    kind: Literal[
+        "device",
+        "port",
+        "connector",
+        "config",
+        "backup",
+        "compliance",
+        "scope",
+        "address",
+    ]
+    # "email", "webhook" and "teams" (set up on the worker), or "ch:<id>" for a channel
+    # added on the Alerts page (alert_channels.py).
+    channels: set[Annotated[str, Field(max_length=80)]] = Field(max_length=20)
 
 
 def save(user, data):
@@ -38,7 +52,15 @@ def save(user, data):
             **scope(user),
         ).first():
             raise HTTPException(404, "Site unavailable")
+        for channel in data.channels:
+            if not alert_channels.usable(c, user["tenant"], data.site, channel):
+                raise HTTPException(422, "Choose an alert channel this site can use")
         key = {"t": user["tenant"], "s": data.site, "k": data.kind}
+        old = run(
+            c,
+            "SELECT channels FROM alert_rules WHERE tenant=:t AND site=:s AND kind=:k",
+            **key,
+        ).scalar()
         run(
             c,
             """INSERT INTO alert_rules VALUES(:t,:s,:k,:channels,'{}',0)
@@ -46,14 +68,24 @@ def save(user, data):
             channels=json.dumps(sorted(data.channels)),
             **key,
         )
-        for channel in {"email", "webhook", "teams"} - data.channels:
+        for channel in set(json.loads(old or "[]")) - data.channels:
             run(
                 c,
                 "UPDATE alert_events SET outcome='cancelled' WHERE tenant=:t AND site=:s AND kind=:k AND channel=:ch AND outcome='queued'",
                 ch=channel,
                 **key,
             )
-        audit(c, user, "Alert rule", data.kind, data.site)
+        audit(
+            c,
+            user,
+            "Alert rule",
+            data.kind,
+            data.site,
+            detail=changes(
+                {"channels": alert_channels.names(c, user, json.loads(old or "[]"))},
+                {"channels": alert_channels.names(c, user, data.channels)},
+            ),
+        )
     return {"saved": True}
 
 
@@ -67,65 +99,134 @@ def dashboard(user):
         )
         events = run(
             c,
-            "SELECT site,kind,stamp,message,channel,outcome,attempts FROM alert_events WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY stamp DESC LIMIT 100",
+            "SELECT site,kind,stamp,message,channel,outcome,attempts,problem FROM alert_events WHERE tenant=:tenant AND (:scope='' OR site=:scope) ORDER BY stamp DESC LIMIT 100",
             **scope(user),
         )
         return {
             "rules": [dict(r._mapping, channels=json.loads(r.channels)) for r in rules],
             "events": [dict(e._mapping) for e in events],
+            "channels": alert_channels.listing(c, user),
+            "maintenance": maintenance.listing(c, user),
+            "settle": maintenance.settle(),
         }
 
 
-def emit(c, t, s, k, channels, message):
+def emit(c, t, s, k, channels, message, *, ref=None, state="info", due=0):
+    """Queue one message per channel. ``ref`` names what it is about, the same for the
+    outage (``state`` down) and its recovery (up), so PagerDuty can resolve it."""
     for channel in channels:
-        run(
-            c,
-            "INSERT INTO alert_events VALUES(:i,:t,:s,:k,:n,:m,:ch,'queued',0,0)",
-            i=uuid.uuid4().hex,
-            t=t,
-            s=s,
-            k=k,
-            n=now(),
-            m=message,
-            ch=channel,
-        )
+        _record(c, t, s, k, message, channel, "queued", ref, state, due)
 
 
-def _device_event(c, device, kind, words):
-    """One message for a rule fed by the backups instead of evaluate()."""
+def _record(c, t, s, k, message, channel, outcome, ref, state, due=0):
+    run(
+        c,
+        """INSERT INTO alert_events(id,tenant,site,kind,stamp,message,channel,outcome,attempts,due,ref,state)
+        VALUES(:i,:t,:s,:k,:n,:m,:ch,:o,0,:due,:ref,:st)""",
+        i=uuid.uuid4().hex,
+        t=t,
+        s=s,
+        k=k,
+        n=now(),
+        m=message,
+        ch=channel,
+        o=outcome,
+        due=due,
+        ref=ref,
+        st=state,
+    )
+
+
+def _muted(c, t, s, k, message, ref, state):
+    """Note in the delivery history what a maintenance window kept quiet."""
+    _record(c, t, s, k, message, "", "muted", ref, state)
+
+
+def _device_rule(c, device, kind):
+    """The rule for one device, and when its alerts resume (0: not muted)."""
     row = run(
         c,
         """SELECT r.tenant,r.site,r.channels,d.name FROM devices d JOIN alert_rules r
-    ON d.tenant=r.tenant AND d.site=r.site WHERE d.id=:i AND r.kind=:k""",
+    ON d.tenant=r.tenant AND d.site=r.site WHERE d.id=:i AND r.kind=:k AND r.channels<>'[]'""",
         i=device,
         k=kind,
     ).first()
-    if row:
-        emit(
-            c,
-            row.tenant,
-            row.site,
-            kind,
-            json.loads(row.channels),
-            f"{row.name} · {words}",
-        )
+    if not row:
+        return None, 0
+    sites, devices = maintenance.coverage(c, row.tenant)
+    return row, max(sites.get(row.site, 0), devices.get(device, 0))
 
 
 def config_changed(c, device, added=None, removed=None):
+    row, quiet = _device_rule(c, device, "config")
+    if not row:
+        return
     lines = ""
     if added or removed:
         lines = f" ({added or 0} lines added, {removed or 0} removed)"
-    _device_event(c, device, "config", "configuration changed" + lines)
+    message = f"{row.name} · configuration changed{lines}"
+    if quiet:
+        # Changes are what a window is for; it is recorded and not sent later.
+        _muted(c, row.tenant, row.site, "config", message, None, "info")
+    else:
+        emit(c, row.tenant, row.site, "config", json.loads(row.channels), message)
 
 
-def backup(c, device, words):
-    """Backups of a device keep failing, or work again (backups.py)."""
-    _device_event(c, device, "backup", words)
+def backup(c, device, words, *, failing):
+    """Backups of a device keep failing, or work again (backups.py). Returns False when
+    a maintenance window mutes it, so that a failure is raised again afterwards."""
+    row, quiet = _device_rule(c, device, "backup")
+    if not row:
+        return True
+    if quiet and failing:
+        return False
+    # Someone was told about the failure, so the recovery follows after the window.
+    emit(
+        c,
+        row.tenant,
+        row.site,
+        "backup",
+        json.loads(row.channels),
+        f"{row.name} · {words}",
+        ref=f"backup/{device}",
+        state="down" if failing else "up",
+        due=quiet,
+    )
+    return True
 
 
-def drift(c, device, words):
-    """A configuration change broke a baseline, or fixed it (compliance.py)."""
-    _device_event(c, device, "compliance", words)
+def drift(c, device, words, *, failing):
+    """A configuration change broke a baseline, or fixed it (compliance.py). In a
+    maintenance window the message waits; drift fixed before the end is never sent."""
+    row, quiet = _device_rule(c, device, "compliance")
+    if not row:
+        return
+    ref = f"compliance/{device}"
+    message = f"{row.name} · {words}"
+    if (
+        not failing
+        and run(
+            c,
+            """UPDATE alert_events SET outcome='muted' WHERE tenant=:t AND kind='compliance'
+            AND ref=:r AND state='down' AND outcome='queued' AND attempts=0 AND due>:n""",
+            t=row.tenant,
+            r=ref,
+            n=now(),
+        ).rowcount
+    ):
+        _muted(c, row.tenant, row.site, "compliance", message, ref, "up")
+        return
+    emit(
+        c,
+        row.tenant,
+        row.site,
+        "compliance",
+        json.loads(row.channels),
+        message,
+        ref=ref,
+        state="down" if failing else "up",
+        due=quiet,
+    )
 
 
 def evaluate():
@@ -138,9 +239,13 @@ def evaluate():
             t=stamp,
             n=stamp + 15,
         ).all()
+        covered: dict[str, tuple] = {}
         for t, s, k, channels, snapshot in due:
             old = json.loads(snapshot)
             state: dict[str, bool] = {}
+            if t not in covered:
+                covered[t] = maintenance.coverage(c, t, stamp)
+            sites, devices = covered[t]
 
             def visit(
                 key,
@@ -154,7 +259,20 @@ def evaluate():
                 current=state,
                 destinations=channels,
                 words=(" · down", " · recovered"),
+                quiet=s in sites,
             ):
+                message = label + (words[0] if down else words[1])
+                ref, now_is = f"{kind}/{key}", "down" if down else "up"
+                if quiet:
+                    # In a maintenance window: keep the state last alerted on, so it is
+                    # compared again afterwards. "~" remembers what was already noted.
+                    last = previous.get("~" + key, previous.get(key))
+                    if key in previous:
+                        current[key] = previous[key]
+                    current["~" + key] = down
+                    if last != down and (last is not None or down and kind != "port"):
+                        _muted(c, tenant, site, kind, message, ref, now_is)
+                    return
                 current[key] = down
                 if previous.get(key, False) != down and (
                     key in previous or kind != "port"
@@ -165,7 +283,9 @@ def evaluate():
                         site,
                         kind,
                         json.loads(destinations),
-                        label + (words[0] if down else words[1]),
+                        message,
+                        ref=ref,
+                        state=now_is,
                     )
 
             if k == "connector":
@@ -207,6 +327,14 @@ def evaluate():
                                 " · valid",
                             ),
                         )
+            elif k in ("scope", "address"):
+                found = (
+                    ipam.scope_alerts(c, t, s, old)
+                    if k == "scope"
+                    else ipam.conflict_alerts(c, t, s)
+                )
+                for key, label, down, words in found:
+                    visit(key, label, down, words=words)
             else:
                 for r in run(
                     c,
@@ -220,14 +348,15 @@ def evaluate():
                     down = d.get("status") == "error" or bool(
                         r.due and stamp > r.due + 60
                     )
+                    quiet = s in sites or r.id in devices
                     if k == "device":
-                        visit(r.id, r.name, down)
+                        visit(r.id, r.name, down, quiet=quiet)
                     elif down or not d.get("ports"):
                         state.update(
                             {
                                 key: v
                                 for key, v in old.items()
-                                if key.startswith(r.id + "/")
+                                if key.lstrip("~").startswith(r.id + "/")
                             }
                         )
                     else:
@@ -245,6 +374,7 @@ def evaluate():
                                     r.id + "/" + p["port"],
                                     r.name + " · " + p["port"],
                                     p["state"] not in ("up", "connected"),
+                                    quiet=quiet,
                                 )
             run(
                 c,
@@ -299,7 +429,7 @@ async def dispatch(transport=None):
         ).first()
     if not row:
         return False
-    outcome = "sent"
+    outcome, problem = "sent", None
     try:
         message = f"Stratum · {row.site} · {row.kind} · {row.message}"
         # Email goes through the organization's mailbox (mail.py, Google Workspace
@@ -314,6 +444,8 @@ async def dispatch(transport=None):
             pass
         elif row.channel == "email":
             await asyncio.to_thread(mail, _route(row), message)
+        elif row.channel.startswith(alert_channels.PREFIX):
+            await asyncio.to_thread(alert_channels.deliver, row, transport)
         else:
             destination = _route(row)
             url = httpx.URL(destination)
@@ -345,7 +477,13 @@ async def dispatch(transport=None):
                     if not response.is_success:
                         raise ValueError()
     except Exception as exc:  # noqa: BLE001 - never log URLs, tokens or SMTP diagnostics
-        outcome = "failed" if row.attempts >= 5 else "queued"
+        final = getattr(exc, "final", False)
+        outcome = "failed" if final or row.attempts >= 5 else "queued"
+        # These two are written for administrators and hold no secrets.
+        shown = isinstance(
+            exc, (organization_mail.MailError, alert_channels.ChannelError)
+        )
+        problem = str(exc)[:160] if shown else None
         events.emit(
             "alert.failed",
             "Alert delivery failed"
@@ -355,10 +493,7 @@ async def dispatch(transport=None):
             site=row.site,
             tenant=row.tenant,
             attempt=row.attempts,
-            # MailError text is written for administrators and holds no secrets.
-            error=str(exc)[:160]
-            if isinstance(exc, organization_mail.MailError)
-            else type(exc).__name__,
+            error=problem or type(exc).__name__,
         )
     else:
         events.emit(
@@ -371,8 +506,9 @@ async def dispatch(transport=None):
     with db.engine.begin() as c:
         run(
             c,
-            "UPDATE alert_events SET outcome=:o,due=:n WHERE id=:i AND attempts=:a AND outcome='queued'",
+            "UPDATE alert_events SET outcome=:o,due=:n,problem=:p WHERE id=:i AND attempts=:a AND outcome='queued'",
             o=outcome,
+            p=problem,
             n=now() + 30 * 2 ** min(row.attempts, 6),
             i=row.id,
             a=row.attempts,

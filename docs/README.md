@@ -12,6 +12,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [security.md](security.md) — security model, internet exposure review and the December 2026 audits.
 - [protocols.md](protocols.md) — every protocol, port, cryptographic choice and dependency used by the hub and site connectors.
 - [sso.md](sso.md) — Single sign-on: Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 / OpenID Connect provider.
+- [audit-log.md](audit-log.md) — Audit log: search and export who did what, from where, with values before and after.
 - [getting-started.md](getting-started.md) — Overview › Getting started: the setup guide for an organization's administrators.
 - [administration.md](administration.md) — organizations, sites, accounts and device onboarding.
 - [read-api.md](read-api.md) — read-only API tokens, `/api/v1/summary`, status webhooks and reaching Stratum from the LAN (schema: [api-v1.openapi.json](api-v1.openapi.json), checked by test_read_api).
@@ -35,12 +36,15 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Monitoring
 - [monitoring.md](monitoring.md) — issues and top talkers.
 - [history.md](history.md) — Overview › History: ports, devices and clients over months and years, and how long every kind of history is kept.
+- [reports.md](reports.md) — Overview › Reports: a weekly PDF per organization about uptime, capacity and risks, by email.
 - [site-map.md](site-map.md) — Network-wide: site map with health, where sites are placed, and each site's WAN address and connection stability.
 - [internet.md](internet.md) — Network › Internet and Overview › Outages: pings every second, uptime, jitter, loss, the provider, and power, internet and weather outages around each site.
 - [troubleshooting.md](troubleshooting.md) — Troubleshooting › Speed test: download, upload and latency of a site's internet connection, run by its connector.
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
+- [flow-analysis.md](flow-analysis.md) — Overview › Flow analysis: top talkers, applications and conversations per interface from NetFlow, IPFIX and sFlow, with setup per vendor.
 - [connector-traffic.md](connector-traffic.md) — which site and connector send the hub the most.
 - [application-logos.md](application-logos.md) — the bundled application logo set, its sources and licences.
+- [ipam.md](ipam.md) — Network → IP addresses: subnets, DHCP scope use, address conflicts and their alerts.
 - [dhcp-dns-agent.md](dhcp-dns-agent.md) — DHCP/DNS agent (connector MSI role, pushes to the on-site connector), client IPs, names and device types, and the client drill-down.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).
@@ -60,6 +64,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [proxmox.md](proxmox.md) — Proxmox VE under Infrastructure › Virtual hosts: bridges, VLANs, SDN, virtual machines, containers and the traffic of every adapter.
 - [esxi.md](esxi.md) — VMware ESXi under Infrastructure › Virtual hosts: virtual switches, virtual machines and the traffic of every vNIC, read from each host.
 - [ups.md](ups.md) — Infrastructure › UPS power: UPS units read over SNMP (UPS-MIB, APC PowerNet-MIB), with issues and automation triggers.
+- [alert-channels.md](alert-channels.md) — Alerts: Teams, Slack, PagerDuty and signed webhooks, and maintenance windows that mute alerts.
 - [email-alerts.md](email-alerts.md) — Alerts › Email delivery: alert and automation email from each organization's Google Workspace or Microsoft 365 mailbox over OAuth, with per-site mailboxes and recipients.
 - [threat-intel.md](threat-intel.md) — open threat feeds (Spamhaus DROP, abuse.ch, Emerging Threats, optional VirusTotal) matched against firewall traffic and DNS.
 - [port-security.md](port-security.md) — port security (reading, adding and removing allowed MACs) and interface descriptions.
@@ -68,6 +73,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [fortinet.md](fortinet.md) — FortiSwitches and FortiAPs managed by a FortiGate: setup, port configuration and VLANs.
 - [save-config.md](save-config.md) — save a switch's running configuration to startup from its device page.
 - [scheduled-tasks.md](scheduled-tasks.md) — scheduled restarts at site local time, and Catalyst 9000 software updates staged ahead of the window.
+- [firmware-rollouts.md](firmware-rollouts.md) — upgrade the Catalyst 9000 switches of a site in waves, with checks, a way back and rollback.
 
 ## Agents
 - [agents/NEXT.md](agents/NEXT.md) — current state and ordered work queue.

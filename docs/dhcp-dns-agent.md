@@ -152,11 +152,14 @@ code holds no secret that is useful after pairing.
 
 ### What the agent reads
 
-`Get-DhcpServerv4Scope` and `Get-DhcpServerv4Lease`, the vendor and user class of new
+`Get-DhcpServerv4Scope` and `Get-DhcpServerv4Lease`; since agent 2.1.0 also scope
+statistics, exclusion ranges, failover partner and declined addresses, and once an hour
+reservations and the router option, for [IP addresses](ipam.md); the vendor and user class of new
 leases and renewals from today's and yesterday's DHCP audit log (`DhcpSrvLog-<day>.log`,
 event IDs 10 and 11), and A records from primary forward zones (not `_msdcs` or
 TrustAnchors, at most 50,000). Scripts are fixed text run through `powershell.exe`; no
-raw output is logged.
+raw output is logged. A script sent on standard input must end with an empty line, or
+PowerShell never runs its last block and answers nothing (agents before 2.1.0).
 
 ### Plain-language errors
 

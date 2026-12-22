@@ -21,6 +21,7 @@ Every network protocol, port, cryptographic choice and third-party component tha
 | SAML metadata URL, OIDC issuer (Duo, Okta, Google, others) | HTTPS | Single sign-on | HTTPS only, no redirects, 1 MB limit |
 | `services.nvd.nist.gov`, `www.cisa.gov`, `api.first.org` | HTTPS | CVE threat intelligence (NVD CVE API 2.0, CISA KEV, FIRST EPSS) | Fixed https URLs, no redirects |
 | Status webhooks, alert webhooks and Microsoft Teams | HTTPS (webhooks also HTTP) | Notifications | Loopback, link-local and metadata addresses refused; HMAC-SHA256 signature header |
+| `hooks.slack.com`, `events.pagerduty.com`, `events.eu.pagerduty.com` | HTTPS | Alert channels (Slack, PagerDuty), see [alert-channels.md](alert-channels.md) | HTTPS only, no redirects |
 | SMTP server (`STRATUM_ALERT_ROUTES`) | SMTP with STARTTLS (587) | Alert email | Certificate verified with system CAs |
 | Local AI server (Ollama, OpenAI-compatible, Open WebUI) | HTTP or HTTPS on the LAN | AI reviews | Platform admin: private or loopback addresses only, address pinned, no redirects. Legacy per-organization connections: no loopback, link-local or metadata |
 | PostgreSQL (`DATABASE_URL`) | PostgreSQL wire protocol 5432 | Database (SQLite for single-host installs) | Inside the Compose network; TLS per `DATABASE_URL` |

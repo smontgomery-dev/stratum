@@ -130,6 +130,26 @@ HISTORY: tuple[History, ...] = (
         key=("connector", "bucket"),
     ),
     History(
+        "flow_usage",
+        ("bucket", "exporter", "step", "client", "server", "port"),
+        column="bucket",
+        counters=("bytes", "packets", "flows"),
+        key=(
+            "exporter",
+            "step",
+            "bucket",
+            "client",
+            "server",
+            "proto",
+            "port",
+            "app",
+            "up",
+            "in_if",
+            "out_if",
+            "echo",
+        ),
+    ),
+    History(
         "wan_history",
         ("bucket", "device", "name"),
         column="bucket",
@@ -201,6 +221,13 @@ HISTORY: tuple[History, ...] = (
         key=("device", "client"),
     ),
     History(
+        "dhcp_usage",
+        ("bucket", "server", "scope"),
+        column="bucket",
+        counters=("used",),
+        key=("server", "scope", "bucket"),
+    ),
+    History(
         "site_outages",
         ("started", "tenant", "site"),
         column="started",
@@ -210,7 +237,8 @@ HISTORY: tuple[History, ...] = (
 )
 HISTORY_TABLES = {h.table for h in HISTORY}
 # Never copied into the fallback: history (above), the HA lease that belongs to
-# the shared database, the threat feeds (fetched again) and bookkeeping.
+# the shared database, the threat feeds (fetched again), the PDFs of
+# weekly reports and bookkeeping.
 NOT_MIRRORED = HISTORY_TABLES | {
     "migrations",
     "ha_epoch",
@@ -220,6 +248,7 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "threat_intel",
     "fallback_replays",
     "history_progress",
+    "report_files",
 }
 
 

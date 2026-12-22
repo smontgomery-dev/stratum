@@ -1,7 +1,8 @@
 'use strict';
 // CVEs: the releases switches run, matched against NVD, CISA KEV and FIRST EPSS on
 // the server (threat_intel.py), with patching plans. Advice only: nothing here
-// changes a device. Plan upgrade hands off to the Firmware upgrade workflow.
+// changes a device. A Catalyst 9000 plan opens a site rollout (rollouts.js) with its
+// switches and release filled in; other plans go to the Firmware upgrade workflow.
 const cveView = (() => {
   const esc = escapeText;
   const tone = {1:'error',2:'error',3:'partial',4:'stale'};
@@ -73,19 +74,24 @@ const cveView = (() => {
       s.items?.length ? `<ul>${s.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>` : ''}${
       s.link ? ` ${link(s.link, s.link_label||'Vendor fixes')}` : ''}${
       s.page ? ` <button class="link" data-page="${esc(s.page)}">Open ${esc(titles[s.page]||s.page)}</button>` : ''}</li>`).join('');
-    const waves = [[p.pilot], ...p.waves].map((w,i)=>`<li><b>${i?'Wave '+i:'Pilot'}</b> ${names(w).map(x=>esc(x.name)+' <small>'+esc(x.site)+'</small>').join(', ')}</li>`).join('');
-    const canPlan = admin && t && t.state==='scanned' && !t.same && !t.remaining_p1;
+    const waves = [[p.pilot], ...p.waves].map((w,i)=>`<li><b>${i?'Wave '+(i+1):'Pilot'}</b> ${names(w).map(x=>esc(x.name)+' <small>'+esc(x.site)+'</small>').join(', ')}</li>`).join('');
+    const rolling = p.devices.map(id=>d.upgrading?.[id]).filter(Boolean);
+    const runs = [...new Map(rolling.map(r=>[r.rollout,r])).values()];
+    const viaRollout = p.platform==='iosxe' && p.models.some(rollouts.catalyst);
+    const sites = [...new Set(names(p.devices.filter(id=>!d.upgrading?.[id])).filter(x=>rollouts.catalyst(x.model)).map(x=>x.site))];
+    const canPlan = !viaRollout && admin && t && t.state==='scanned' && !t.same && !t.remaining_p1;
     return `<details class="cve-plan" data-open="plan:${esc(p.platform+p.version)}" ${open?'open':''}>
       <summary class="op-row">${badge(p.priority,p.priority_label)}<b>${esc(platformName(p.platform))} ${esc(p.version)}</b>
         <span>${formatCount(p.devices.length)} switch${p.devices.length===1?'':'es'} · ${esc(p.sites.join(', '))}</span>
-        <span>${counts}</span><span>Patch by ${shortDay(p.deadline)}</span></summary>
+        <span>${counts}</span><span>Patch by ${shortDay(p.deadline)}</span>${rolling.length ? '<span class="badge stale">Upgrade planned</span>' : ''}</summary>
       <div class="cve-plan-body">
         <p>${esc(p.models.join(', ')||'Model not reported')} · ${targetText}${p.fixed.length?' · NVD fixed in '+esc(p.fixed.slice(0,4).join(', ')):''}</p>
         ${life}
         <h3>Remediation steps</h3><ol class="cve-steps">${steps}</ol>
         <h3>Rollout</h3><ul class="cve-waves">${waves}</ul>
         ${p.advisories.length ? `<h3>Advisories</h3><p>${p.advisories.map(a=>link(a.url,a.cve)).join(' · ')}</p>` : ''}
-        <p class="op-row">${canPlan ? `<button class="primary" data-cve-plan="${esc(p.platform)}|${esc(p.version)}">${icon('sync')}Plan upgrade to ${esc(t.version)}</button>` : ''}
+        ${runs.map(r=>`<p>${icon('chip')} ${formatCount(rolling.filter(x=>x.rollout===r.rollout).length)} of these switches at ${esc(r.site)} go to ${esc(r.version)} in a site rollout${r.state==='paused'?', which is <b class="error">paused</b>':''}. <button class="link" data-page="firmware">Open rollout</button></p>`).join('')}
+        <p class="op-row">${viaRollout && admin ? sites.slice(0,6).map(s=>`<button class="primary" data-cve-rollout="${esc(p.platform)}|${esc(p.version)}" data-site="${esc(s)}">${icon('chip')}Upgrade ${sites.length>1||p.sites.length>1?esc(s):'these switches'}</button>`).join('') : ''}${canPlan ? `<button class="primary" data-cve-plan="${esc(p.platform)}|${esc(p.version)}">${icon('sync')}Plan upgrade to ${esc(t.version)}</button>` : ''}
           <button data-page="firmware">${icon('arrow')}Open Firmware</button>
           <button data-cve-show="${esc(p.platform)}|${esc(p.version)}">Show the ${formatCount(c.total)} CVEs</button></p>
       </div></details>`;
@@ -276,6 +282,13 @@ const cveView = (() => {
       const [platform,version] = b.dataset.cveShow.split('|');
       Object.assign(state,{tab:'findings', release:platform+' '+version, priority:'', kev:false, q:''});
       render(root,d);
+    });
+    root.querySelectorAll('[data-cve-rollout]').forEach(b=>b.onclick=()=>{
+      const [platform,version] = b.dataset.cveRollout.split('|');
+      const p = d.plans.find(x=>x.platform===platform && x.version===version);
+      const t = p.target;
+      rollouts.start({site:b.dataset.site, devices:d.devices.filter(x=>p.devices.includes(x.id) && x.site===b.dataset.site && rollouts.catalyst(x.model) && !d.upgrading?.[x.id]).map(x=>x.id),
+        version:t && !t.same && !t.remaining_p1 ? t.version : ''});
     });
     root.querySelectorAll('[data-cve-plan]').forEach(b=>b.onclick=()=>{
       const [platform,version] = b.dataset.cvePlan.split('|');

@@ -376,6 +376,6 @@ const historyView = (() => {
     try { draw(await api('settings/history')) }
     catch (error) { root.innerHTML = `<div class="panel">${empty('warning','Settings unavailable',error.message)}</div>` }
   }
-  return {page,port,settings};
+  return {page,port,settings,chart,hover,facts};
 })();
 operationsPages.history = historyView.page;

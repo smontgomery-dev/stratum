@@ -633,7 +633,7 @@ td time {cursor:help}
   #list td[data-column=Time] {grid-column:1/-1}
 }
 @container (min-width:500px) and (max-width:735px) {
-  #list:not([data-view=audit]) tr {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #list tr {grid-template-columns:repeat(3,minmax(0,1fr))}
   #list td[data-column=Description] {grid-column:span 2}
 }
 @container (max-width:315px) {
@@ -3241,6 +3241,18 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .hist-grid>div {min-width:0}
 .hist-grid h3 {margin:10px 20px 0;font-size:13px;font-weight:600}
 .hist [aria-busy=true],.hist[aria-busy=true] {opacity:.6;transition:opacity .2s .15s}
+.flow-pick label {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);min-width:0}
+.flow-pick select {max-width:min(280px,60vw);color:var(--text)}
+.flow-filters {padding:12px 20px 0;font-size:13px;color:var(--muted)}
+.flow-filters button {min-height:29px;padding:0 9px;font-size:12px;color:var(--accent);background:var(--tint)}
+.flow-filters button svg {width:11px;height:11px}
+.flow-top {border-top:1px solid var(--line);margin-top:14px}
+.flow-top b small {display:inline-block;min-width:34px;text-align:right;font-weight:400;overflow:visible}
+.flow-top button.link {max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
+.flow-tables h3 {margin:14px 20px 6px;font-size:13px;font-weight:600;color:var(--secondary)}
+.ops .flow-guide {margin-bottom:10px}
+.flow-site .table-scroll,.flow-site pre {overflow-x:auto}
+.flow-site>p {margin:8px 0}
 .hist-settings {max-width:none}
 .hist-settings .net-note {padding-top:14px}
 .hist-settings input {width:110px}
@@ -3257,3 +3269,102 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #port-info #port-traffic .port-caption {flex-wrap:wrap}
 .device-past {margin:8px 0 0}
 @media(max-width:600px) {.hist-side,.hist-side input {width:100%} .hist-side input {flex:1 1 130px}}
+/* Site firmware rollouts (rollouts.js) */
+#rollout-dialog {width:min(860px,96vw);padding:22px 24px}
+#rollout-dialog h3 {margin:20px 0 8px;font-size:14px}
+#rollout-dialog .task-row {margin-top:10px;align-items:flex-start}
+#rollout-dialog .task-row select {width:100%}
+#rollout-dialog .task-row>button {align-self:flex-end}
+.rollout-pick {max-height:min(38dvh,380px);overflow:auto;border:1px solid var(--line);border-radius:10px}
+.rollout-pick td {vertical-align:top}
+.rollout-pick td select {min-width:104px}
+.rollout-switch {display:flex !important;gap:10px;align-items:flex-start;margin:0 !important}
+.rollout-switch input {width:auto !important;margin:3px 0 0 !important;flex:none}
+.rollout-switch b {display:block;color:var(--text)}
+.rollout-switch small {display:block;color:var(--muted);margin:0}
+.rollout-notes {list-style:none;margin:0;padding:0;font-size:12.5px;white-space:normal;min-width:220px}
+.rollout-notes li {padding:1px 0 3px 14px;position:relative;color:var(--secondary)}
+.rollout-notes li::before {content:"";position:absolute;left:0;top:7px;width:7px;height:7px;border-radius:50%;background:var(--yellow)}
+.rollout-notes li.error::before {background:var(--red)}
+.rollout-cves {display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--secondary)}
+.rollout-cves svg {width:16px;height:16px;flex:none;color:var(--green)}
+.rollout-cves.bad svg {color:var(--yellow)}
+#firmware-rollouts {margin-bottom:26px}
+.rollout.paused {border-color:color-mix(in srgb,var(--red) 55%,var(--line))}
+.rollout-now {font-size:13.5px;margin:12px 0 10px}
+.rollout-bar {display:flex;height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:0 0 6px}
+.rollout-bar span {display:block;height:100%;transition:width .4s}
+.rollout-bar .ok {background:var(--green)}
+.rollout-bar .bad {background:var(--red)}
+.rollout-jobs summary,.rollout-later summary,.rollout-past summary {cursor:pointer;font-size:13px;color:var(--secondary);margin-top:10px}
+.rollout-jobs td {vertical-align:top}
+.rollout-jobs td:nth-child(5) {white-space:normal;min-width:240px}
+.rollout .actions {align-items:center;flex-wrap:wrap}
+.ops .rollout details {border:0;padding:0;margin:0;background:none}
+.rollout .rollout-jobs[open]>summary {margin-bottom:8px}
+.rollout .actions {margin-top:14px}
+.rollout-pick td select {margin-top:0}
+.cve-waves + .op-row {margin-top:14px}
+.tasks-head p button.link {display:inline;width:auto;margin:0;padding:0;font-size:inherit}
+
+
+/* Network › IP addresses (ipam.js) */
+.ipam {display:grid;gap:18px;min-width:0}
+.ipam>.panel {margin:0;min-width:0}
+.ipam .port-sub {display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+.ipam .muted {color:var(--muted)}
+.ipam .panel-title h2 {margin:0 auto 0 0}
+.ops .ipam details,.ops .ipam article {margin:0;padding:0;border:0;border-radius:0;background:none}
+.ip-table {overflow-x:auto}
+.ip-table td {vertical-align:top}
+.ip-meter {display:grid;grid-template-columns:42px minmax(70px,150px);align-items:center;gap:2px 8px;min-width:150px;--fill:var(--blue)}
+.ip-meter+.ip-meter {margin-top:9px}
+.ip-meter.full {--fill:var(--yellow)}
+.ip-meter b {font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.ip-meter small {grid-column:1/-1;color:var(--muted);font-size:12px}
+.ip-meter small strong {color:var(--text);font-weight:600}
+.ip-bar {display:block;height:6px;border-radius:3px;background:color-mix(in srgb,var(--fill) 20%,transparent);overflow:hidden}
+.ip-bar i {display:block;height:100%;border-radius:3px;background:var(--fill)}
+.ip-head {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 18px 4px}
+.ipam .ip-head h2 {margin:0;flex:1 1 220px;font-size:18px;overflow-wrap:anywhere}
+.ip-head h2 .mono {font-size:17px}
+.ip-head .op-row {display:flex;gap:8px}
+.ipam .net-facts:not(.slim) dd .mono {font-size:17px}
+.ip-group>summary {padding:14px 18px;cursor:pointer;font-weight:600;color:var(--text)}
+.ip-group>summary b {color:var(--muted);font-weight:500;margin-left:4px}
+.ops .ipam .ip-group+.ip-group {border-top:1px solid var(--line)}
+.ip-group>p {margin:0;padding:12px 18px;color:var(--muted)}
+.ops .ipam .ip-conflict {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:12px 18px;border-top:1px solid var(--line)}
+.ip-conflict>div {display:flex;gap:11px;min-width:0}
+.ip-conflict svg {flex:none;width:17px;height:17px;margin-top:1px;color:var(--red)}
+.ip-conflict.soft svg {color:var(--yellow)}
+.ip-conflict p {margin:3px 0;color:var(--secondary);max-width:78ch}
+.ip-conflict small {color:var(--muted);overflow-wrap:anywhere}
+.ip-conflict b.mono {font-size:13px;color:var(--text);margin-right:5px}
+.ip-conflict button {flex:none}
+.ip-scope-now {padding:14px 20px 0}
+.ip-scope-now .ip-meter {grid-template-columns:52px minmax(100px,320px)}
+.ip-scope-now .ip-meter b {font-size:18px}
+.ip-scope .net-facts.slim {padding:12px 20px 18px}
+.ip-scope .net-note {padding:10px 20px 0}
+.ip-chart {position:relative}
+.ip-chart .net-cursor {top:0}
+.ip-size {stroke:var(--muted);fill:none;stroke-width:1.5;stroke-dasharray:5 4}
+.ip-map {display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px;padding:14px 18px 0}
+.ip-map button,.ip-key i,.ip-state i {--dot:transparent;background:var(--dot);border:1px solid var(--border);color:var(--muted);box-shadow:none}
+.ip-map button {display:grid;place-items:center;min-width:0;min-height:0;height:23px;padding:0;border-radius:4px;font-size:10px;font-weight:500;font-variant-numeric:tabular-nums}
+.ip-map button:hover {outline:2px solid var(--text);outline-offset:-1px;transform:none}
+.ip-map .used,.ip-key .used,.ip-state .used {--dot:color-mix(in srgb,var(--blue) 62%,var(--panel));border-color:transparent;color:var(--text)}
+.ip-map .held,.ip-key .held,.ip-state .held {--dot:color-mix(in srgb,var(--blue) 24%,var(--panel));border-color:var(--blue);color:var(--text)}
+.ip-map .pool,.ip-key .pool,.ip-state .pool {--dot:color-mix(in srgb,var(--blue) 9%,var(--panel));border-style:dashed}
+.ip-map .risk,.ip-key .risk,.ip-state .risk {--dot:var(--yellow);border-color:transparent;color:var(--panel);font-weight:700}
+.ip-map .conflict,.ip-key .conflict,.ip-state .conflict {--dot:var(--red);border-color:transparent;color:var(--panel);font-weight:700}
+.ip-key {display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:11px 18px 0;color:var(--muted);font-size:12.5px}
+.ip-key span,.ip-state {display:inline-flex;align-items:center;gap:6px}
+.ip-key b {color:var(--text);font-weight:600}
+.ip-key i,.ip-state i {display:inline-grid;place-items:center;flex:none;width:12px;height:12px;border-radius:3px;font:700 9px/1 sans-serif}
+@media(max-width:900px) {.ip-map {grid-template-columns:repeat(16,minmax(0,1fr))}}
+@media(max-width:600px) {
+  .ip-conflict {flex-wrap:wrap}
+  .ip-map {padding-inline:12px}
+}

@@ -125,6 +125,12 @@ CATALOG: dict[str, Event] = {
     "alert.compliance.failed": Event(
         1506, "alert", W, "Configuration not compared with its baseline"
     ),
+    "alert.report.created": Event(1520, "alert", I, "Weekly report created"),
+    "alert.report.sent": Event(1521, "alert", I, "Weekly report emailed"),
+    "alert.report.failed": Event(1522, "alert", W, "Weekly report failed"),
+    "alert.report.incomplete": Event(
+        1523, "alert", W, "Weekly report is missing a part"
+    ),
     "alert.automation.finished": Event(1510, "alert", I, "Automation run finished"),
     "alert.automation.step.failed": Event(1511, "alert", W, "Automation step failed"),
     "alert.automation.delivery.failed": Event(
@@ -205,6 +211,13 @@ CATALOG: dict[str, Event] = {
         1706, "syslog", E, "Syslog messages could not be stored"
     ),
     "syslog.forwarded": Event(1707, "syslog", D, "Syslog batch received", store=False),
+    # NetFlow and sFlow at a site connector (flow_collector.py)
+    "flows.listener.started": Event(
+        1750, "connector", I, "Flow record listener started"
+    ),
+    "flows.listener.failed": Event(
+        1751, "connector", E, "Flow record listener could not start"
+    ),
     # Delivery of Stratum's own logs
     "log.forward.failed": Event(1800, "logging", W, "Log forwarding unavailable"),
     "log.destination.changed": Event(1801, "logging", I, "Log destinations changed"),
@@ -267,6 +280,8 @@ MAX_FIELDS = 24
 request_id: contextvars.ContextVar[str] = contextvars.ContextVar(
     "request_id", default=""
 )
+# The address of the browser or API client being served, for the audit log.
+client: contextvars.ContextVar[str] = contextvars.ContextVar("client", default="")
 actor: contextvars.ContextVar[str] = contextvars.ContextVar("actor", default="")
 tenant: contextvars.ContextVar[str] = contextvars.ContextVar("tenant", default="")
 

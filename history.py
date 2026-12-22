@@ -152,6 +152,15 @@ KINDS = {
         high=400,
         env="STRATUM_FIREWALL_DAYS",
     ),
+    "flows": Kind(
+        title="Flow analysis",
+        text="Talkers, applications and conversations per interface and hour, from NetFlow and sFlow. Two days are also kept per 5 minutes.",
+        tables=(("flow_usage", "bucket", HOUR),),
+        compact=30,
+        roomy=90,
+        low=3,
+        high=400,
+    ),
     "connectors": Kind(
         title="Connector traffic",
         text="What each site connector sent the hub, per 10 minutes.",
@@ -161,11 +170,38 @@ KINDS = {
         low=8,
         high=1830,
     ),
+    "scopes": Kind(
+        title="DHCP scope use",
+        text="How many addresses of each DHCP scope were in use, per hour.",
+        tables=(("dhcp_usage", "bucket", 0),),
+        compact=400,
+        roomy=1830,
+        low=30,
+        high=1830,
+    ),
     "configs": Kind(
         title="Configuration versions",
         text="Saved configurations. The newest 10 of every device and versions marked Keep always stay.",
         tables=(("config_versions", "stamp", 0),),
         compact=1830,
+        roomy=1830,
+        low=30,
+        high=3660,
+    ),
+    "audit": Kind(
+        title="Audit log",
+        text="Who signed in, and who changed what. Shown on Administration › Audit log.",
+        tables=(("audit", "stamp", 0),),
+        compact=1830,
+        roomy=1830,
+        low=365,
+        high=3660,
+    ),
+    "reports": Kind(
+        title="Weekly reports",
+        text="The PDF reports of every organization.",
+        tables=(("reports", "created", 0), ("report_files", "", 0)),
+        compact=400,
         roomy=1830,
         low=30,
         high=3660,
@@ -691,6 +727,8 @@ def _prune(table, column, cut, *, where="", batch=6 * HOUR, batches=400):
 def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
+    import reports
+
     t = t or now()
     removed = 0
     for name, step in (("detail", FINE), ("hourly", HOUR), ("daily", DAY)):
@@ -718,6 +756,9 @@ def prune(t=None):
             cut=t - seconds("clients") - DAY,
         )
         removed += backups.prune(c, t - seconds("configs"))
+        removed += reports.prune(c, t - seconds("reports"))
+    removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
+    with db.engine.begin() as c:
         for table, column, _ in KINDS["internet"].tables:
             removed += run(
                 c,
@@ -1341,6 +1382,8 @@ def public(user):
         for name, kind in KINDS.items():
             oldest = []
             for table, column, step in kind.tables:
+                if not column:
+                    continue  # Goes with the table before it.
                 where = f" WHERE step={step}" if step else ""
                 first = run(c, f"SELECT MIN({column}) FROM {table}{where}").scalar()
                 if first:

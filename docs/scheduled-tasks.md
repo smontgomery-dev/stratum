@@ -11,7 +11,7 @@ Every task, upcoming or finished, is listed on **Operations › Scheduled tasks*
 
 ## Turn it on
 
-Both are device writes, so they are off by default. A platform administrator turns them on in **Settings › Device writes**, with **Scheduled restarts** and **Scheduled software updates**. The change is recorded in the Change log. If a write is turned off, scheduled tasks of that kind do not start, and they show as missed.
+Both are device writes, so they are off by default. A platform administrator turns them on in **Settings › Device writes**, with **Scheduled restarts** and **Scheduled software updates**. The change is recorded in the audit log. If a write is turned off, scheduled tasks of that kind do not start, and they show as missed.
 
 ## Site time and the device clock
 
@@ -55,6 +55,8 @@ The update follows the Cisco install workflow, in four steps:
 4. **Commit.** Stratum polls every 30 seconds while the switch reloads. Once the switch answers twice on the new release, Stratum runs `install commit`.
 
 If Stratum can't reach the switch after the reload, for example because the upgrade broke the uplink or the path to Stratum, nothing gets committed. The switch then rolls itself back to the old release when the auto-abort timer runs out (60 minutes by default, 30 to 240 minutes). No help from Stratum is needed for that. If the switch comes back on the old release, the task shows **Rolled back**.
+
+To upgrade several switches of a site together, use a [site rollout](firmware-rollouts.md).
 
 ### Images
 

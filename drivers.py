@@ -7410,6 +7410,7 @@ class SnmpSwitch(SnmpFirewall):
                 "description": self.text(alias.get(i), 120),
                 "rx_bps": bps(first_in, last_in, i),
                 "tx_bps": bps(first_out, last_out, i),
+                "if_index": int(i),
             }
             ports.append(row)
             by_index[i] = row
@@ -12794,7 +12795,8 @@ async def port_run(platform, address, account, job, transport=None):
 #
 # References (checked 2026-12-19 against YangModels vendor/cisco/xe 17121 to 2621):
 # - Cisco-IOS-XE-install-rpc: install {uuid, path} (= install add), activate {uuid, path,
-#   auto-abort-timer-val 30..1200 min}, install-commit {uuid}.
+#   auto-abort-timer-val 30..1200 min}, install-commit {uuid}, abort {uuid} (= install
+#   abort: an activated, uncommitted switch reloads into its last committed release).
 # - Cisco-IOS-XE-install-oper: install-oper-data/install-oper and install-oper-hist keyed by
 #   op-uuid with op-status (install-op-succ, install-op-fail, ...); install-location-information
 #   oper-state boot-mode and sys-activity, install-version-state-info.
@@ -12832,6 +12834,7 @@ STAGE_CODES = (
 )
 ACTIVATE_CODES = (*RESTART_CODES, "busy", "missing")
 COMMIT_CODES = ("committed", "refused", "unreachable", "failed")
+ABORT_CODES = ("sent", "refused", "unreachable", "failed")
 IMAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.bin$")
 
 
@@ -13145,6 +13148,38 @@ async def xe_commit(address, account, job, transport=None):
         return {"code": "failed"}
 
 
+async def xe_abort(address, account, job, transport=None):
+    """Return an activated, uncommitted switch to its previous release now, instead of
+    when its auto-abort timer ends. The switch reloads. {"code"}. Never raises."""
+    if not permitted(address):
+        return {"code": "unreachable"}
+    username, password = account
+    try:
+        async with Catalyst(transport).client(address, username, password) as client:
+            uid = "stratum-abort-" + job.get("id", "")[:24]
+            try:
+                await _install_rpc(client, "abort", {"uuid": uid})
+            except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ReadError):
+                return {"code": "sent"}
+            loop = asyncio.get_running_loop()
+            try:
+                outcome = await _install_op(client, uid, loop.time() + 60, settle=30)
+            except (httpx.HTTPError, OSError):
+                # The switch went down to reload.
+                return {"code": "sent"}
+            return {"code": "failed" if outcome == "failed" else "sent"}
+    except PermissionError:
+        return {"code": "refused"}
+    except httpx.HTTPStatusError as exc:
+        return {
+            "code": "refused" if exc.response.status_code in (401, 403) else "failed"
+        }
+    except (httpx.ConnectError, httpx.ConnectTimeout, OSError, TimeoutError):
+        return {"code": "unreachable"}
+    except Exception:  # noqa: BLE001 - fixed outcomes only
+        return {"code": "failed"}
+
+
 async def firmware_step(job, path=None, progress=None, transport=None):
     """Run one software install step handed out by the server (central or connector)."""
     account = [job["username"], job["password"]]
@@ -13155,4 +13190,6 @@ async def firmware_step(job, path=None, progress=None, transport=None):
         return await xe_activate(job["address"], account, job, transport)
     if step == "commit":
         return await xe_commit(job["address"], account, job, transport)
+    if step == "abort":
+        return await xe_abort(job["address"], account, job, transport)
     return {"code": "failed"}

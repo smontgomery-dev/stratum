@@ -739,7 +739,7 @@ operationsPages.firmware=async(root,current)=>{
   if(!current())return;
   const rows=all.filter(r=>!$('site').value||r.site===$('site').value);
   const key=JSON.stringify([targets,rows]);
-  if(root.children.length&&root.key===key)return;
+  if(root.children.length&&root.key===key&&$('firmware-rollouts'))return;
   root.key=key;
   const groups=new Map();
   for(const r of rows){
@@ -747,13 +747,15 @@ operationsPages.firmware=async(root,current)=>{
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(r)
   }
-  root.innerHTML=`<div class="op-row"><h2>Firmware inventory</h2>${admin&&!currentUser.scope?'<button id="target-version">Manage targets</button>':''}</div>
+  // Catalyst 9000 switches are upgraded by a rollout (rollouts.js); the others get a plan.
+  root.innerHTML=`${preview()?'':'<section id="firmware-rollouts"></section>'}<div class="op-row"><h2>Firmware inventory</h2>${admin&&!currentUser.scope?'<button id="target-version">Manage targets</button>':''}</div>
     <p>${rows.filter(r=>r.status==='Compliant').length} compliant · ${rows.filter(r=>r.status==='Mismatch').length} mismatched · ${rows.length} in scope</p>`+
     (Array.from(groups.values()).map(group=>{
       const r=group[0];
       return `<details><summary>${esc(platforms[r.platform])} · ${esc(r.model)} · ${esc(r.version)} · ${group.length} devices · <strong>${esc(r.status)}</strong> · target ${esc(r.target||'unset')}</summary>
       ${group.map(d=>`<article class="op-row"><b>${esc(d.name)}</b><span>${esc(d.site)}</span>${d.status==='Mismatch'?`<button data-stage="${esc(d.id)}">Plan upgrade</button>`:''}</article>`).join('')}</details>`
     }).join('')||'<p>No devices in this scope.</p>');
+  rollouts.mount();
   const edit=$('target-version');
   if(edit)edit.onclick=()=>{
     const f=panel('Organization targets','<p>Applies across all sites. Clear a version to remove the target.</p>'+field('platform','Platform',Object.entries(platforms))+field('version','Exact version',null,'',true)+action('Save target',true),async values=>{
@@ -764,33 +766,9 @@ operationsPages.firmware=async(root,current)=>{
   };
   for(const b of root.querySelectorAll('[data-stage]'))b.onclick=()=>{
     const d=rows.find(r=>r.id===b.dataset.stage);
+    if(admin&&d.platform==='iosxe'&&rollouts.catalyst(d.model))return rollouts.start({site:d.site,devices:[d.id],version:d.target});
     startWorkflow('firmware',{site:d.site,platform:d.platform,ids:[d.id],fields:{version:d.target}})
   }
-};
-
-operationsPages.alerts=async(root,current)=>{
-  const {esc,panel,field,action}=opUI;
-  const [data,mail]=await Promise.all([api('alerts'),api('mail').catch(()=>null)]);
-  if(!current())return;
-  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed',backup:'Configuration backup failing',compliance:'Configuration drifted from its baseline'};
-  const site=$('site').value;
-  const rows=data.events.filter(r=>!site||site===r.site);
-  const sites=locations.filter(s=>!site||s.name===site);
-  if(!sites.length){root.textContent='Create a site first.';return}
-  root.innerHTML=(mail?mailSection(mail,site):'')+'<h2>Notification rules</h2><p>Choose a rule to manage site deliveries. Email goes through the mailbox above; webhooks and Teams use the destinations configured on the worker.</p><div class="op-grid">'+Object.entries(rules).map(([kind,name])=>{
-    const active=data.rules.filter(r=>r.kind===kind&&r.channels.length&&(!site||r.site===site));
-    return `<button data-rule="${kind}">${icon('pulse')}<b>${name}</b><span>${site?esc(active[0]?.channels.join(' · ')||'Off'):active.length+' sites enabled'}</span></button>`
-  }).join('')+'</div><h2>Delivery history</h2>'+ (rows.map(r=>`<article class="op-row"><b>${esc(r.site)} · ${esc(r.message)}</b><span>${date(r.stamp)} · ${r.channel} · ${r.outcome} · ${r.attempts} attempts</span></article>`).join('')||'<p>No notifications recorded.</p>');
-  for(const b of root.querySelectorAll('[data-rule]'))b.onclick=()=>{
-    const kind=b.dataset.rule;
-    const f=panel(rules[kind],field('site','Site',sites.map(s=>s.name),site)+['email','webhook','teams'].map(ch=>`<label class="inline"><input name="channel" type="checkbox" value="${ch}"> ${ch}</label>`).join('')+'<p>Clear all channels to turn this rule off.</p>'+action('Save rule',true),async values=>{
-      await api('alerts',{site:values.site,kind,channels:new FormData(f).getAll('channel')});
-      $('guide').close();showOperation()
-    });
-    const select=()=>{const rule=data.rules.find(r=>r.site===f.elements.site.value&&r.kind===kind);for(const box of f.querySelectorAll('[name=channel]'))box.checked=!!rule?.channels.includes(box.value)};
-    f.elements.site.onchange=select;select()
-  };
-  if(mail)bindMail(root,mail);
 };
 
 // Alert email (mail.py). The simple path is one click: Sign in with Google or

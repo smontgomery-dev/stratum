@@ -31,6 +31,7 @@
   <script defer src="./clientdetail.js"></script>
   <script defer src="./vlans.js"></script>
   <script defer src="./schedules.js"></script>
+  <script defer src="./rollouts.js"></script>
   <script defer src="./local_ai.js"></script>
   <script defer src="./settings.js"></script>
   <script defer src="./signin_setup.js"></script>
@@ -40,8 +41,10 @@
   <link rel="stylesheet" href="./workflows.css">
   <script defer src="./workflows.js"></script>
   <script defer src="./config_backups.js"></script>
+  <script defer src="./alerts.js"></script>
   <script defer src="./compliance.js"></script>
   <script defer src="./approvals.js"></script>
+  <script defer src="./audit_log.js"></script>
   <script defer src="./commands.js"></script>
   <script defer src="./syslog.js"></script>
   <script defer src="./firewall.js"></script>
@@ -59,6 +62,9 @@
   <script defer src="./ups.js"></script>
   <script defer src="./virtual.js"></script>
   <script defer src="./history.js"></script>
+  <script defer src="./reports.js"></script>
+  <script defer src="./ipam.js"></script>
+  <script defer src="./flows.js"></script>
   <script defer src="./setup_guide.js"></script>
   <script defer src="./account.js"></script>
   <script defer src="./wan.js"></script>
@@ -154,6 +160,8 @@
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
           <button data-page="outages" title="Outages in the area"><i data-nav-icon="outages"></i><span>Outages</span></button>
           <button data-page="history" title="History of ports, devices and clients"><i data-nav-icon="history"></i><span>History</span></button>
+          <button class="admin" data-page="reports" title="Weekly reports"><i data-nav-icon="reports"></i><span>Reports</span></button>
+          <button data-page="flows" title="Flow analysis: talkers, applications and conversations per interface"><i data-nav-icon="flows"></i><span>Flow analysis</span></button>
         </details>
         <details class="nav-group nav-more" data-more="network" open>
           <summary title="Network"><span>Network</span><i data-icon="down"></i></summary>
@@ -161,6 +169,7 @@
           <button data-page="interfaces" title="Interfaces"><i data-nav-icon="interfaces"></i><span>Interfaces</span></button>
           <button data-page="site-clients" title="Clients"><i data-nav-icon="clients"></i><span>Clients</span></button>
           <button data-page="vlans" title="VLANs"><i data-nav-icon="vlans"></i><span>VLANs</span></button>
+          <button data-page="ipam" title="IP addresses"><i data-nav-icon="ipam"></i><span>IP addresses</span></button>
           <button data-page="routing" title="Routing"><i data-nav-icon="routing"></i><span>Routing</span></button>
           <button data-page="vpn" title="VPN tunnels"><i data-nav-icon="vpn"></i><span>VPN tunnels</span></button>
           <button data-page="internet" title="Internet connection"><i data-nav-icon="internet"></i><span>Internet</span></button>
@@ -218,7 +227,7 @@
           <button data-page="firmware" title="Firmware"><i data-nav-icon="firmware"></i><span>Firmware</span></button>
           <button data-page="site" title="Site settings"><i data-nav-icon="site"></i><span>Site settings</span></button>
           <button data-page="members" title="Administrators"><i data-nav-icon="members"></i><span>Administrators</span></button>
-          <button data-page="audit" title="Change log"><i data-nav-icon="audit"></i><span>Change log</span></button>
+          <button data-page="audit" title="Audit log"><i data-nav-icon="audit"></i><span>Audit log</span></button>
           <button class="platform" hidden data-page="events" title="System log"><i data-nav-icon="events"></i><span>System log</span></button>
           <button id="settings-nav" hidden data-page="settings" title="Settings"><i data-nav-icon="settings"></i><span>Settings</span></button>
         </details>

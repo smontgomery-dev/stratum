@@ -222,6 +222,10 @@ def test_loopback(client, monkeypatch, tmp_path):
 
     monkeypatch.setattr(site_receiver, "Intake", Box)
     monkeypatch.setenv("CONNECTOR_INTAKE", "udp")
+    flows = connector.flow_collector.Collector(accept=lambda address: True)
+    flows.host = "127.0.0.1"
+    monkeypatch.setattr(connector, "FLOWS", flows)
+    monkeypatch.setattr(connector.flow_collector, "EARLY", 0)
     calls = []
     version = {
         "chassis_id": "Lab-N9K",
@@ -352,6 +356,28 @@ def test_loopback(client, monkeypatch, tmp_path):
                 # The connector drops its copy only after the hub's reply arrives.
                 await wait_for(lambda: not boxes[0].buffer)
                 assert boxes[0].status()["listening"]["udp"]
+                # Flow analysis: the hub's setting opens the ports at the site, and what
+                # a device sent comes back as sums per conversation.
+                from test_flow_collector import free, v5
+
+                ports = {"netflow_port": free(), "sflow_port": free()}
+                on = {"site": SITE, "enabled": True, **ports}
+                assert client.post("/flows/settings", json=on).is_success
+                await wait_for(lambda: len(flows.open) == 2)
+
+                def listening():
+                    [row] = client.get("/flows?site=" + SITE).json()["sites"]
+                    return row["connectors"][0]["state"] == "ready"
+
+                await wait_for(listening)
+                record = ("192.0.2.99", "198.51.100.1", 6, 50000, 443, 1, 2, 5000, 5)
+                flows.receive(v5([record]), device["address"])
+                await wait_for(lambda: client.get("/flows").json()["exporters"])
+                [sender] = client.get("/flows").json()["exporters"]
+                assert (sender["address"], sender["bytes"]) == (device["address"], 5000)
+                await wait_for(lambda: not flows.queue)
+                assert client.post("/flows/settings", json=on | {"enabled": False}).is_success  # fmt: skip
+                await wait_for(lambda: not flows.open)
                 # A speed test runs at the site and reports through the same channel.
                 started = await asyncio.to_thread(
                     client.post, "/speedtests", json={"site": SITE}

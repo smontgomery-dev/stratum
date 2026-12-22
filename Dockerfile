@@ -4,15 +4,17 @@ COPY redundancy.py ha_setup.py ./
 COPY requirements.txt requirements-connector.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 -m stratum && mkdir /state /run/stratum-db && chown stratum /state /run/stratum-db
 COPY changeguard.py guard_worker.py guard_device.py guard_remote.py wizard_commands.py wizard_reference.py connector_address.py ./
-COPY compliance.py compliance_checks.py compliance.js firmware.py alerts.py read_api.py backups.py config_reader.py config_save.py port_config.py approvals.py approvals.js unifi_members.py unifi_actions.py meraki.py fortinet.py platforms.py acl.py ./
-COPY workflows.js config_backups.js config_restore.py workflows.css workflows.py commands.js ./
-COPY client_identity.py dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic.js firewall.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
+COPY compliance.py compliance_checks.py compliance.js firmware.py alerts.py alert_channels.py maintenance.py read_api.py backups.py config_reader.py config_save.py port_config.py approvals.py approvals.js unifi_members.py unifi_actions.py meraki.py fortinet.py platforms.py acl.py ./
+COPY workflows.js alerts.js config_backups.js config_restore.py audit_log.js audit_log.py workflows.css workflows.py commands.js ./
+COPY client_identity.py ipam.py ipam.js dhcp_role.py events.py log_destinations.py syslog_intake.py syslog.js firewall_logs.py hub_traffic.py traffic.js firewall.js site_receiver.py snmp_trap.py offboard.py offboard.js ./
 COPY api.py serve.py db.py dbfailover.py fleet_init.py ha.py security.py sso.py cf_access.py administrators.py profile_pictures.py onboarding.py access_setup.js administrators.js onboarding.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js ups.js virtual.js virtual.py history.js history.py setup_guide.js account.js setup_guide.py threat_intel.py threat_feeds.py cves.js cves.png device_pages.py cluster.py ./
 COPY automations.py automation_catalog.py automations.js automations.css mail.py ./
 COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz internet.js outages.js ./
 COPY wan_speed.py speedtests.py receiver_ports.py troubleshooting.js ./
+COPY reports.py report_layout.py pdf.py reports.js ./
+COPY flow_collector.py flow_analysis.py flows.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./
@@ -21,7 +23,7 @@ COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfi
 # Platform admin downloads. Only the connector guides pass .dockerignore.
 COPY package_connector.py Stratum-Site-Connector-x64.msi Stratum-DHCP-DNS-Agent-x64.msi ./
 COPY docs/ ./docs/
-COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js portconfig.js operations.js diagram.js diagrams.py monitor.js settings.js signin_setup.js discovery.js siteclients.js clientdetail.js vlans.js schedules.js reboots.py software_updates.py routing.py gateway.py console_grants.py console_relay.py ./
+COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js portconfig.js operations.js diagram.js diagrams.py monitor.js settings.js signin_setup.js discovery.js siteclients.js clientdetail.js vlans.js schedules.js rollouts.js reboots.py software_updates.py firmware_rollouts.py routing.py gateway.py console_grants.py console_relay.py ./
 COPY switch_models.js visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./
 ENV STATE=/state PYTHONDONTWRITEBYTECODE=1
 USER 10001

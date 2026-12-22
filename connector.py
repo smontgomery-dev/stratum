@@ -45,6 +45,10 @@ try:
 except ImportError:  # installs from before connection quality measurements
     site_probe = None  # type: ignore[assignment]
 try:
+    import flow_collector
+except ImportError:  # installs from before flow analysis
+    flow_collector = None  # type: ignore[assignment]
+try:
     import wan_speed
 except ImportError:  # installs from before speed tests
     wan_speed = None  # type: ignore[assignment]
@@ -740,6 +744,8 @@ class Rekey(Exception):
 CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None}
 # Once-a-second pings of this site's internet connection, when the hub asks for them.
 PROBER = site_probe.Prober() if site_probe else None
+# NetFlow and sFlow from this site's devices, when the hub turned it on.
+FLOWS = flow_collector.Collector() if flow_collector else None
 CONFIG_FILE = "site-config.json"
 # Firewalls log every connection: they get a far larger share of the intake.
 FIREWALL_RATE = 2000
@@ -786,6 +792,14 @@ def apply_config(data, intake=None, save=True):
             pings = None  # bad ping settings never hold back the others
             PROBER.configure(None)
     os.environ["MANAGEMENT_CIDRS"] = networks
+    flows = data.get("flows")
+    if FLOWS is not None:
+        # After the networks: they decide who may send.
+        try:
+            FLOWS.configure(flow_collector.settings(flows))
+        except ValueError:
+            flows = None
+            FLOWS.configure(None)
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -807,6 +821,7 @@ def apply_config(data, intake=None, save=True):
                         "firewalls": sorted(firewalls),
                         "probe": pings,
                         "ports": ports,
+                        "flows": flows,
                     }
                 ),
                 encoding="utf-8",
@@ -821,8 +836,8 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        if apply_config(saved, save=False) and "ports" not in saved:
-            # Saved by a version that dropped the ports: ask the hub again.
+        if apply_config(saved, save=False) and not ({"ports", "flows"} <= saved.keys()):
+            # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
 
 
@@ -1091,6 +1106,9 @@ async def _channel(
             measured = PROBER.message() if PROBER and not leaving else None
             if measured:
                 message["probe"] = measured
+            flows = FLOWS.message() if FLOWS and not leaving else None
+            if flows:
+                message["flows"] = flows
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
             if not isinstance(jobs, dict):
@@ -1137,6 +1155,8 @@ async def _channel(
             del batch
             if measured:
                 PROBER.delivered(measured)
+            if flows:
+                FLOWS.delivered(flows)
             if relayed:
                 agents.delivered(relayed)
                 agents.apply(jobs.pop("dhcp", None))
@@ -1461,6 +1481,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
     finally:
         if PROBER is not None:
             PROBER.close()
+        if FLOWS is not None:
+            FLOWS.close()
         if intake is not None:
             intake.close()
         if agents is not None:

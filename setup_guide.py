@@ -63,7 +63,7 @@ def _alerts(c, tenant):
             continue
         parts["rule"] = True
         if set(channels) - {"email"}:
-            delivers = True  # A webhook or Teams, set up on the worker.
+            delivers = True  # Teams, Slack, PagerDuty or a webhook.
         elif not delivers:
             own, people = mail.effective(c, tenant, site)
             delivers = bool(own and own["status"] in ("ready", "untested") and people)

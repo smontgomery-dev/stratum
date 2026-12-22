@@ -105,6 +105,10 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1511 | `alert.automation.step.failed` | alert | warning | Automation step failed |
 | 1512 | `alert.automation.delivery.failed` | alert | warning | Automation notification failed |
 | 1513 | `alert.automation.worker.failed` | alert | error | Automation engine turn failed |
+| 1520 | `alert.report.created` | alert | info | Weekly report created |
+| 1521 | `alert.report.sent` | alert | info | Weekly report emailed |
+| 1522 | `alert.report.failed` | alert | warning | Weekly report failed |
+| 1523 | `alert.report.incomplete` | alert | warning | Weekly report is missing a part |
 | 1600 | `connector.connected` | connector | info | Site connector connected |
 | 1601 | `connector.disconnected` | connector | info | Site connector disconnected |
 | 1602 | `connector.rejected` | security | warning | Site connector rejected |
@@ -137,6 +141,8 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1705 | `syslog.dropped` | syslog | warning | Syslog messages dropped |
 | 1706 | `syslog.store.failed` | syslog | error | Syslog messages could not be stored |
 | 1707 | `syslog.forwarded` | syslog | debug | Syslog batch received (not stored) |
+| 1750 | `flows.listener.started` | connector | info | Flow record listener started |
+| 1751 | `flows.listener.failed` | connector | error | Flow record listener could not start |
 | 1800 | `log.forward.failed` | logging | warning | Log forwarding unavailable |
 | 1801 | `log.destination.changed` | logging | info | Log destinations changed |
 | 1802 | `log.destination.failed` | logging | warning | Log destination unavailable |

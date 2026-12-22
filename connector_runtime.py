@@ -65,6 +65,7 @@ EXTRA = (
     "dhcp_role",
     "site_probe",
     "wan_speed",
+    "flow_collector",
     "connector_keys",
 )
 # Never served from a release: the launcher itself and the pinned packages.

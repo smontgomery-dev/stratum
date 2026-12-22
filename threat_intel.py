@@ -1008,7 +1008,8 @@ def state(c):
 
 
 def releases(c):
-    """Every (platform, release) in use or chosen as a firmware target, all tenants."""
+    """Every (platform, release) in use, chosen as a firmware target or uploaded as an
+    image, all tenants."""
     pairs = set()
     for d in run(c, "SELECT platform,latest FROM devices"):
         release = json.loads(d.latest or "{}").get("release")
@@ -1017,6 +1018,8 @@ def releases(c):
     for t in run(c, "SELECT platform,version FROM firmware_targets"):
         if t.version:
             pairs.add((t.platform, t.version))
+    for i in run(c, "SELECT DISTINCT version FROM firmware_images"):
+        pairs.add(("iosxe", i.version))
     return sorted(pairs)
 
 
@@ -1700,6 +1703,44 @@ def report(user, site=""):
         "plans": plans,
         "next_steps": _next_steps(ordered, devices, plans, s, enabled()),
     }
+
+
+def compare(c, platform, running, versions):
+    """What each version clears of the CVEs matched to the running releases:
+    {version: {"state", "cleared", "cleared_kev", "remaining", "remaining_p1"}}."""
+    if not versions:
+        return {}
+    cache, kev, _, _, epss, _, _ = _load(c)
+    now_open: dict = {}
+    for release in running:
+        now_open.update(_scan(cache, platform, release)[1])
+    out: dict[str, dict] = {}
+    for version in versions:
+        found, matched = _scan(cache, platform, version)
+        if found != "scanned":
+            out[version] = {"state": "pending" if found == "pending" else "unsupported"}
+            continue
+        cleared = [cid for cid in now_open if cid not in matched]
+        urgent = [
+            cid
+            for cid, r in matched.items()
+            if priority(
+                r,
+                {**(r.get("kev") or {}), **(kev.get(cid) or {})} or None,
+                epss.get(cid),
+            )[0]
+            == 1
+        ]
+        out[version] = {
+            "state": "scanned",
+            "cleared": len(cleared),
+            "cleared_kev": sum(
+                1 for cid in cleared if kev.get(cid) or now_open[cid].get("kev")
+            ),
+            "remaining": len(matched),
+            "remaining_p1": len(urgent),
+        }
+    return out
 
 
 def _plan(group, findings, targets, cache, today):

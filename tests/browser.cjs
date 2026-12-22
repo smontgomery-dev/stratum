@@ -339,7 +339,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=backups]');
     assert.equal(await page.locator('.nav-more[data-more=ops]').getAttribute('open'),'');
     assert.equal(await page.locator('nav [data-page=clients]').count(),0);
-    // The change log is an organization page, like the rest of the organization menu.
+    // The audit log is an organization page, like the rest of the organization menu.
     await page.click('nav [data-page=audit]');
     assert(await page.isHidden('#site'));
     await page.getByText('enroll',{exact:true}).waitFor();

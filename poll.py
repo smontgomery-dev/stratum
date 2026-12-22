@@ -18,8 +18,10 @@ import config_save
 import connection_checks
 import dbfailover
 import events
+import firmware_rollouts
 import fortinet
 import history
+import ipam
 import issues
 import meraki
 import outages
@@ -27,6 +29,7 @@ import platforms
 import port_config
 import read_api
 import reboots
+import reports
 import routing
 import software_updates
 import speedtests
@@ -804,6 +807,8 @@ async def schedule_worker():
             with engine.begin() as c:
                 reboots.expire(c)
                 software_updates.expire(c)
+            with engine.begin() as c:
+                firmware_rollouts.advance(c)
         except Exception:  # noqa: BLE001 - retried on the next turn
             logging.getLogger(__name__).warning("Scheduled task check skipped")
         await asyncio.sleep(20)
@@ -831,10 +836,12 @@ async def main():
         schedule_worker(),
         software_updates.worker(),
         speedtests.worker(),
+        reports.worker(),
         threat_intel.worker(),
         threat_feeds.worker(),
         outages.worker(),
         wan_quality.worker(),
+        ipam.worker(),
         dbfailover.worker(),
         port_worker(),
         *(worker() for _ in range(concurrency())),

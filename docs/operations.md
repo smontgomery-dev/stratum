@@ -26,6 +26,8 @@ These are fixture targets. Vendor references describe the underlying reads, not 
 
 ## Alert routes
 
+Add Teams, Slack, PagerDuty and webhook destinations on the Alerts page instead, see [alert-channels.md](alert-channels.md). The routes below still work.
+
 Set STRATUM_ALERT_ROUTES on the polling worker via a secret. The JSON keys are organization ID and exact site name. Update routes after site renames. Example with reserved addresses
 
 ```json

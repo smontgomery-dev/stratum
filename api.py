@@ -35,8 +35,10 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 import administrators
 import ai_review
+import alert_channels
 import alerts
 import approvals
+import audit_log
 import automation_catalog
 import automations
 import backups
@@ -58,14 +60,18 @@ import drivers
 import events
 import firewall_logs
 import firmware
+import firmware_rollouts
+import flow_analysis
 import gateway
 import history
 import hub_traffic
+import ipam
 import isp
 import issues
 import lan_ai
 import log_destinations
 import mail
+import maintenance
 import meraki
 import offboard
 import onboarding
@@ -79,6 +85,7 @@ import read_api
 import reboots
 import receiver_ports
 import recommendations
+import reports
 import routing
 import security
 import setup_guide
@@ -274,6 +281,7 @@ async def observe(request: Request, call_next):
     """One http.request event per request, with a request id the console shows on errors."""
     rid = events.new_request_id()
     token = events.request_id.set(rid)
+    address = events.client.set(security.client_ip(request))
     started = time.perf_counter()
     try:
         response = await call_next(request)
@@ -293,6 +301,7 @@ async def observe(request: Request, call_next):
         )
     finally:
         events.request_id.reset(token)
+        events.client.reset(address)
     elapsed = time.perf_counter() - started
     status = response.status_code
     fields = {
@@ -452,6 +461,11 @@ def account_script():
     return FileResponse(ASSETS / "account.js", media_type="application/javascript")
 
 
+@app.get("/reports.js", include_in_schema=False)
+def reports_script():
+    return FileResponse(ASSETS / "reports.js", media_type="application/javascript")
+
+
 @app.get("/setup_guide.js", include_in_schema=False)
 def setup_guide_script():
     return FileResponse(ASSETS / "setup_guide.js", media_type="application/javascript")
@@ -516,9 +530,19 @@ def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
 
 
+@app.get("/ipam.js", include_in_schema=False)
+def ip_addresses_script():
+    return FileResponse(ASSETS / "ipam.js", media_type="application/javascript")
+
+
 @app.get("/clientdetail.js", include_in_schema=False)
 def client_detail_script():
     return FileResponse(ASSETS / "clientdetail.js", media_type="application/javascript")
+
+
+@app.get("/rollouts.js", include_in_schema=False)
+def rollouts_script():
+    return FileResponse(ASSETS / "rollouts.js", media_type="application/javascript")
 
 
 @app.get("/schedules.js", include_in_schema=False)
@@ -546,6 +570,16 @@ def approvals_script():
     return FileResponse(ASSETS / "approvals.js", media_type="application/javascript")
 
 
+@app.get("/audit_log.js", include_in_schema=False)
+def audit_log_script():
+    return FileResponse(ASSETS / "audit_log.js", media_type="application/javascript")
+
+
+@app.get("/alerts.js", include_in_schema=False)
+def alerts_script():
+    return FileResponse(ASSETS / "alerts.js", media_type="application/javascript")
+
+
 @app.get("/config_backups.js", include_in_schema=False)
 def config_backups_script():
     return FileResponse(
@@ -571,6 +605,11 @@ def syslog_script():
 @app.get("/traffic.js", include_in_schema=False)
 def traffic_script():
     return FileResponse(ASSETS / "traffic.js", media_type="application/javascript")
+
+
+@app.get("/flows.js", include_in_schema=False)
+def flows_script():
+    return FileResponse(ASSETS / "flows.js", media_type="application/javascript")
 
 
 @app.get("/firewall.js", include_in_schema=False)
@@ -1031,11 +1070,22 @@ def login(data: Login, request: Request, response: Response):
                 log(c, data.username, "login (setup required)", ip)
                 outcome = "setup"
             else:
-                log(c, data.username, "login", ip)
+                log(c, data.username, "login", ip, detail={"method": "Password"})
                 start_session(c, response, data.username)
         else:
             security.failed(c, ip, data.username)
-            log(c, data.username, "login failed", ip)
+            log(
+                c,
+                data.username,
+                "login failed",
+                ip,
+                detail={
+                    "method": "Password",
+                    "reason": "The second-step code did not work"
+                    if outcome == "code failed"
+                    else "Wrong name or password, or password sign-in is not allowed",
+                },
+            )
     if outcome == "code needed":
         return JSONResponse(
             status_code=401, content={"detail": MFA_PROMPT, "mfa": True}
@@ -2958,6 +3008,56 @@ def audit_entries(user: ScopedUser, limit: int = 200, before: int = 0):
         ]
 
 
+AuditFilter = Annotated[str, Query(max_length=200)]
+
+
+def audit_filters(
+    q: AuditFilter = "",
+    actor: AuditFilter = "",
+    kind: AuditFilter = "",
+    site: AuditFilter = "",
+    since: int = 0,
+    until: int = 0,
+):
+    return {
+        "q": q,
+        "actor": actor,
+        "kind": kind,
+        "site": site,
+        "since": since,
+        "until": until,
+    }
+
+
+AuditFilters = Annotated[dict, Depends(audit_filters)]
+
+
+@app.get("/audit/search")
+def audit_search(
+    user: ScopedUser,
+    filters: AuditFilters,
+    before: int = 0,
+    limit: int = audit_log.PAGE,
+):
+    return audit_log.search(user, before=before, limit=limit, **filters)
+
+
+@app.get("/audit/options")
+def audit_options(user: ScopedUser):
+    return audit_log.options(user)
+
+
+# A POST, so it needs the console's header: it records the export and hands out
+# everything the filters match.
+@app.post("/audit/export")
+def audit_export(user: ScopedUser, filters: AuditFilters):
+    return Response(
+        audit_log.export(user, **filters),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="stratum-audit.csv"'},
+    )
+
+
 @app.post("/organizations", status_code=201)
 def add_organization(data: NewOrganization, user: ScopedUser):
     with engine.begin() as c:
@@ -3556,7 +3656,19 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
                 )
         except IntegrityError:
             raise HTTPException(409, "Name or address already registered") from None
-        audit(c, user, "edit device", f"{uid} {' '.join(changed)}", d["site"])
+        new = {"name": name, "address": address}
+        old = {key: d[key] for key in new}
+        for label in ("username", "password", "API token", "API port"):
+            if label in changed:  # that it changed, never its value
+                old[label], new[label] = "", "changed"
+        audit(
+            c,
+            user,
+            "edit device",
+            f"{uid} {' '.join(changed)}",
+            d["site"],
+            detail=access.changes(old, new),
+        )
     return {"changed": changed}
 
 
@@ -3925,6 +4037,36 @@ def change_alerts(data: alerts.Rule, user: ScopedUser):
     return alerts.save(user, data)
 
 
+@app.post("/alerts/channels")
+def save_alert_channel(data: alert_channels.Channel, user: ScopedUser):
+    return alert_channels.save(user, data)
+
+
+@app.post("/alerts/channels/{uid}/test")
+def test_alert_channel(uid: str, user: ScopedUser):
+    return alert_channels.test(user, uid)
+
+
+@app.post("/alerts/channels/{uid}/remove")
+def remove_alert_channel(uid: str, user: ScopedUser):
+    return alert_channels.remove(user, uid)
+
+
+@app.post("/alerts/maintenance")
+def save_maintenance(data: maintenance.Window, user: ScopedUser):
+    return maintenance.save(user, data)
+
+
+@app.post("/alerts/maintenance/{uid}/end")
+def end_maintenance(uid: str, user: ScopedUser):
+    return maintenance.end(user, uid)
+
+
+@app.post("/alerts/maintenance/{uid}/remove")
+def remove_maintenance(uid: str, user: ScopedUser):
+    return maintenance.remove(user, uid)
+
+
 # Alert email over Google Workspace or Microsoft 365 OAuth (mail.py).
 @app.get("/mail")
 def mail_settings(request: Request, user: ScopedUser):
@@ -3999,6 +4141,39 @@ def wan_links(
 ):
     """Internet links reported by firewalls, with their stability over the period."""
     return wan.report(user, site, hours)
+
+
+# ---------------------------------------------------------------- weekly reports
+
+
+@app.get("/reports")
+def weekly_reports(user: ScopedUser):
+    return reports.view(user)
+
+
+@app.post("/reports", status_code=202)
+def make_report(data: reports.Create, user: ScopedUser):
+    return reports.create(user, data)
+
+
+@app.post("/reports/schedule")
+def schedule_reports(data: reports.Schedule, user: ScopedUser):
+    return reports.save(user, data)
+
+
+@app.get("/reports/{report}/pdf")
+def report_pdf(report: str, user: ScopedUser):
+    name, content = reports.download(user, report)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@app.post("/reports/{report}/email", status_code=202)
+def email_report(report: str, user: ScopedUser):
+    return reports.email(user, report)
 
 
 # ---------------------------------------------------------------- long history
@@ -4232,6 +4407,51 @@ def software_jobs(user: ScopedUser, site: str = ""):
     return software_updates.site_view(user, site)
 
 
+@app.get("/software/rollouts")
+def rollout_list(user: ScopedUser, site: str = ""):
+    return firmware_rollouts.listing(user, site)
+
+
+@app.post("/software/rollouts/review")
+def rollout_review(data: firmware_rollouts.Review, user: ScopedUser):
+    return firmware_rollouts.review(user, data)
+
+
+@app.post("/software/rollouts")
+def rollout_create(data: firmware_rollouts.Create, user: ScopedUser):
+    return firmware_rollouts.create(user, data)
+
+
+@app.post("/software/rollouts/{rid}/pause")
+def rollout_pause(rid: str, user: ScopedUser):
+    return firmware_rollouts.pause(user, rid)
+
+
+@app.post("/software/rollouts/{rid}/resume")
+def rollout_resume(rid: str, data: firmware_rollouts.Resume, user: ScopedUser):
+    return firmware_rollouts.resume(user, rid, data)
+
+
+@app.post("/software/rollouts/{rid}/retry")
+def rollout_retry(rid: str, data: firmware_rollouts.Switch, user: ScopedUser):
+    return firmware_rollouts.retry(user, rid, data)
+
+
+@app.post("/software/rollouts/{rid}/skip")
+def rollout_skip(rid: str, data: firmware_rollouts.Switch, user: ScopedUser):
+    return firmware_rollouts.skip(user, rid, data)
+
+
+@app.post("/software/rollouts/{rid}/cancel")
+def rollout_cancel(rid: str, user: ScopedUser):
+    return firmware_rollouts.cancel(user, rid)
+
+
+@app.post("/software/rollouts/{rid}/rollback")
+def rollout_rollback(rid: str, user: ScopedUser):
+    return firmware_rollouts.rollback(user, rid)
+
+
 @app.get("/tasks/devices")
 def task_targets(user: ScopedUser, site: str = ""):
     return software_updates.targets(user, site)
@@ -4250,7 +4470,9 @@ def firmware_target(data: firmware.Target, user: ScopedUser):
 @app.get("/cves")
 def cve_exposure(user: ScopedUser, site: str = ""):
     """Switch releases matched against NVD, CISA KEV and EPSS, with patching plans."""
-    return threat_intel.report(user, site)
+    data = threat_intel.report(user, site)
+    data["upgrading"] = firmware_rollouts.upgrading(user, site)
+    return data
 
 
 @app.post("/cves/refresh")
@@ -4384,6 +4606,38 @@ def firewall_summary(
     return firewall_logs.summary(user, site=site, hours=hours, firewall=firewall)
 
 
+# ------------------------------------------- NetFlow and sFlow (flow_analysis.py)
+
+
+@app.get("/flows")
+def flow_list(user: ScopedUser, site: str = ""):
+    """Sites with flow analysis and the devices that send flow records."""
+    return flow_analysis.listing(user, site)
+
+
+@app.get("/flows/summary")
+def flow_summary(
+    user: ScopedUser,
+    exporter: str,
+    interface: int = 0,
+    hours: int = 1,
+    host: str = "",
+    app: str = "",
+):
+    """Top talkers, applications and conversations of a device or one interface."""
+    return flow_analysis.summary(user, exporter, interface, hours, host, app)
+
+
+@app.post("/flows/settings")
+def flow_settings(data: flow_analysis.FlowSite, user: ScopedUser):
+    return flow_analysis.save(user, data)
+
+
+@app.post("/flows/exporters/{uid}/remove")
+def flow_remove(uid: str, user: ScopedUser):
+    return flow_analysis.remove(user, uid)
+
+
 @app.get("/vpn/tunnels")
 def vpn_tunnel_list(user: ScopedUser, site: str = ""):
     return vpn_tunnels.listing(user, site)
@@ -4415,6 +4669,42 @@ def dhcp_server_code(uid: str, user: ScopedUser):
 @app.post("/dhcp-servers/{uid}/remove")
 def dhcp_server_remove(uid: str, user: ScopedUser):
     return client_identity.remove(user, uid)
+
+
+# ------------------------------------- Network › IP addresses (ipam.py)
+@app.get("/ipam")
+def ip_overview(user: ScopedUser, site: str = ""):
+    return ipam.overview(user, site)
+
+
+@app.get("/ipam/usage")
+def ip_scope_usage(server: str, scope: str, user: ScopedUser, days: int = 30):
+    return ipam.usage(user, server, scope, days)
+
+
+@app.get("/ipam/subnets/{uid}")
+def ip_subnet(uid: str, user: ScopedUser):
+    return ipam.subnet(user, uid)
+
+
+@app.post("/ipam/subnets")
+def ip_subnet_save(data: ipam.Subnet, user: ScopedUser):
+    return ipam.save_subnet(user, data)
+
+
+@app.post("/ipam/subnets/{uid}/remove")
+def ip_subnet_remove(uid: str, user: ScopedUser):
+    return ipam.remove_subnet(user, uid)
+
+
+@app.post("/ipam/addresses")
+def ip_address_save(data: ipam.Address, user: ScopedUser):
+    return ipam.save_address(user, data)
+
+
+@app.post("/ipam/conflicts")
+def ip_conflict_ignore(data: ipam.Ignore, user: ScopedUser):
+    return ipam.ignore(user, data)
 
 
 @app.get("/clients/identities")
@@ -4675,6 +4965,8 @@ def sso_finish(request: Request, flow: str = ""):
             )
         with engine.begin() as c:
             username = sso.provision(c, provider, identity, ip)
+            item = sso.connection(sso.read(c)[0], provider)
+            method = item["label"] if item else provider
     except sso.Denied as exc:
         with engine.begin() as c:
             sso.denied(c, exc, ip)
@@ -4685,7 +4977,7 @@ def sso_finish(request: Request, flow: str = ""):
         status_code=303, headers={"Location": sso.base_url(request) + "/"}
     )
     with engine.begin() as c:
-        log(c, username, "login", ip)
+        log(c, username, "login", ip, detail={"method": method})
         start_session(c, response, username)
     response.delete_cookie(sso.COOKIE, path="/", secure=security.secure_cookies())
     return response

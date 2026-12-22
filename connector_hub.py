@@ -31,6 +31,7 @@ import discovery_scans
 import drivers
 import events
 import firewall_logs
+import flow_analysis
 import guard_remote
 import poll
 import port_config
@@ -403,6 +404,8 @@ def exchange(identity, message):
             jobs["uninstall"] = True
         # Syslog and SNMP traps received at the site (site_receiver.py).
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
+        # NetFlow and sFlow, added up at the site (flow_collector.py).
+        flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
         return jobs
 
 
@@ -441,6 +444,9 @@ def site_config(c, remote):
     # Only when someone set a port here, so the connector's own setting stands.
     if ports := receiver_ports.requested(remote):
         config["ports"] = ports
+    # Only where flow analysis is on: nothing listens for flow records otherwise.
+    if flows := flow_analysis.config(c, remote["tenant"], remote["site"]):
+        config["flows"] = flows
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

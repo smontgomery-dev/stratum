@@ -533,6 +533,11 @@ def test_windows_firewall_rules_are_read_correctly():
     assert allows(5555, app, [rule.replace("LPort=514", "LPort=5500-5600")])
     # Windows adds a block rule when someone answers its question with Cancel.
     assert not allows(514, app, [rule, wide.replace("Allow", "Block")])
+    # A rule an administrator added for the port alone, not one for some service.
+    port_only = rule.replace(f"App={app}|", "")
+    assert allows(514, app, [port_only]) and not allows(515, app, [port_only])
+    assert not allows(514, app, [port_only + "Svc=dnscache|"])
+    assert not allows(514, app, [port_only.replace("LPort=514|LPort=162|", "")])
     rules = site_receiver.windows_rules()  # reads only
     assert rules is None or all(isinstance(r, str) for r in rules)
 

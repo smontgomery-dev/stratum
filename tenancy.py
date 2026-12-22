@@ -207,21 +207,62 @@ def entered_networks(text):
     return found
 
 
+def _plain(value):
+    if isinstance(value, (set, frozenset)):
+        return sorted(value)
+    return value
+
+
+def changes(before: dict | None, after: dict | None, *, skip=()) -> dict | None:
+    """{"before": …, "after": …} with only what differs, or None when nothing does.
+
+    A field whose name says it is a secret is reported as changed, never with its value.
+    """
+    old, new = before or {}, after or {}
+    out: dict[str, dict] = {"before": {}, "after": {}}
+    for key in sorted({*old, *new}):
+        was, is_ = _plain(old.get(key)), _plain(new.get(key))
+        if key in skip or was == is_:
+            continue
+        if events._SECRET.search(key):
+            was, is_ = ("set" if was else None), ("changed" if is_ else None)
+        out["before"][key], out["after"][key] = was, is_
+    return out if out["after"] else None
+
+
+def _detail(detail):
+    text = json.dumps(detail, sort_keys=True, default=str) if detail else None
+    if text and len(text) > 8000:
+        # Cut JSON cannot be read back: name what changed instead.
+        fields = detail.get("after")
+        text = json.dumps(
+            {
+                "too_long": sorted(
+                    map(str, fields if isinstance(fields, dict) else detail)
+                )
+            }
+        )[:8000]
+    return text
+
+
 def log(c, actor, action, subject="", tenant=None, site=None, detail=None):
     """One audit row. detail (before and after access, for example) is stored as
-    JSON and must never hold secrets."""
+    JSON and must never hold secrets. The client address and request id come from
+    the request being served; background work has neither."""
     events.audited(actor, action, subject, tenant, site)
     run(
         c,
-        """INSERT INTO audit(stamp,actor,action,subject,tenant,site,detail)
-        VALUES(:t,:a,:b,:s,:tenant,:site,:d)""",
+        """INSERT INTO audit(stamp,actor,action,subject,tenant,site,detail,ip,request_id)
+        VALUES(:t,:a,:b,:s,:tenant,:site,:d,:ip,:rid)""",
         t=now(),
         a=actor,
         b=action,
         s=subject,
         tenant=tenant,
         site=site,
-        d=json.dumps(detail, sort_keys=True, default=str)[:8000] if detail else None,
+        d=_detail(detail),
+        ip=events.client.get() or None,
+        rid=events.request_id.get() or None,
     )
 
 
@@ -382,8 +423,8 @@ def require_admin(user, *, organization=False, platform=False):
         raise HTTPException(403, "Insufficient administrative access")
 
 
-def audit(c, user, action, subject, site=None):
-    log(c, user["name"], action, subject, user["tenant"], site)
+def audit(c, user, action, subject, site=None, detail=None):
+    log(c, user["name"], action, subject, user["tenant"], site, detail)
 
 
 def outside_message(outside, allowed):
@@ -870,8 +911,20 @@ def check_site(c, user, data, original=None):
     return nets
 
 
+def _site_facts(c, tenant, name):
+    row = run(
+        c,
+        """SELECT name,location,networks,tags,latitude,longitude FROM sites
+        WHERE tenant=:t AND name=:n""",
+        t=tenant,
+        n=name,
+    ).first()
+    return dict(row._mapping) if row else None
+
+
 def _write_site(c, user, data, original, nets, fields):
     tenant = user["tenant"]
+    before = _site_facts(c, tenant, original) if original is not None else None
     if original is not None:
         if (
             not nets
@@ -930,7 +983,37 @@ def _write_site(c, user, data, original, nets, fields):
                 n=data.name,
                 s=source,
             )
-    audit(c, user, "edit site" if original else "create site", data.name, data.name)
+            # Channels that belong to the other site stay there.
+            foreign = {
+                "ch:" + i
+                for (i,) in run(
+                    c,
+                    "SELECT id FROM alert_channels WHERE tenant=:t AND site IS NOT NULL",
+                    t=tenant,
+                )
+            }
+            for kind, channels in run(
+                c,
+                "SELECT kind,channels FROM alert_rules WHERE tenant=:t AND site=:n",
+                t=tenant,
+                n=data.name,
+            ).all():
+                run(
+                    c,
+                    "UPDATE alert_rules SET channels=:v WHERE tenant=:t AND site=:n AND kind=:k",
+                    v=json.dumps([x for x in json.loads(channels) if x not in foreign]),
+                    t=tenant,
+                    n=data.name,
+                    k=kind,
+                )
+    audit(
+        c,
+        user,
+        "edit site" if original else "create site",
+        data.name,
+        data.name,
+        detail=changes(before, _site_facts(c, tenant, data.name)),
+    )
     return {"name": data.name}
 
 
