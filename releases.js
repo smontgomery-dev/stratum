@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.1",
+    "date": "2026-12-22",
+    "id": "0fb10a6560e6",
+    "features": [],
+    "fixes": [
+      "With cloudflared on another machine and `STRATUM_TRUSTED_PROXIES` left at its default, every request could wait seconds for a DNS lookup and pages took 20 seconds or more to load. The lookup now happens at startup and then in the background."
+    ]
+  },
+  {
     "version": "2026.12.21.8",
     "date": "2026-12-21",
     "id": "911bc2282940",

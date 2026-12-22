@@ -85,6 +85,8 @@ cd /opt/stratum && sudo ./stratumctl set-tunnel stratum.example.net --own-cloudf
 
 Use the console's public hostname, or another hostname whose Cloudflare service points at the same place. It needs no token and starts no container: it sets `CONNECTOR_TUNNEL=1`, `CONNECTOR_HOST` and `CONNECTOR_BIND=127.0.0.1`, keeps `STRATUM_PUBLIC_URL` if it is set, restarts Stratum, and checks that `https://HOST/stratum/connector/v1` answers through Cloudflare. `tunnel off` restores the direct hub.
 
+Also set `STRATUM_TRUSTED_PROXIES` in `.env` to the address of each machine that runs cloudflared, for example `10.0.0.5/32,10.0.0.6/32`, and run `docker compose up -d`. The default names the bundled container, which does not run here, so every visitor would share the tunnel's address in sign-in limits and logs.
+
 ### Cloudflare settings that matter
 
 - **SSL/TLS:** the edge serves HTTPS. Use **Always Use HTTPS** and a minimum TLS version of 1.2.
