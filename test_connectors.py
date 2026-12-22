@@ -364,7 +364,8 @@ def test_loopback(client, monkeypatch, tmp_path):
 
                 await wait_for(measured)
                 assert measured()["down_mbps"] == 93.5
-                assert connector.SPEED.message()["report"] is None
+                # Like syslog, the report is dropped once the hub's reply arrives.
+                await wait_for(lambda: connector.SPEED.message()["report"] is None)
                 report = next(iter(client.get("/wired").json().values()))
                 assert report["entries"][0]["ip"] == "192.0.2.99"
                 assert "02:00:00:00:00:ab" not in client.get("/inventory").text
