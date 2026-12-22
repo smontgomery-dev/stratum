@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.7 · 2026-12-22 · `9307159d13c9`
+
+### Features and improvements
+
+- A separate Stratum DHCP/DNS Agent installer (Stratum-DHCP-DNS-Agent-x64.msi) next to the Site Connector one. It opens straight on the agent setup and opens no ports on the server.
+- Sites has a DHCP/DNS agents button on each site's row, in Site settings and in the site's Connectors. Add agent copies the setup code and offers the installer download in one step.
+- On a Windows DHCP or DNS server, or when an agent setup code is on the clipboard, setup opens on the agent with the code filled in.
+
 ## 2026.12.22.6 · 2026-12-22 · `7cf33144552e`
 
 ### Features and improvements

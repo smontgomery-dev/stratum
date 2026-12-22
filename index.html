@@ -490,12 +490,16 @@
       <a href="./connectors/download/Stratum-Site-Connector-x64.msi" download id="download-msi">
         <i data-icon="download"></i><span>Windows x64 · MSI<b id="msi-version"></b><small>Windows service with guided setup and tray icon</small></span>
       </a>
+      <a href="./connectors/download/Stratum-DHCP-DNS-Agent-x64.msi" download id="download-agent-msi" hidden>
+        <i data-icon="download"></i><span>Windows DHCP/DNS Agent · MSI<small>For a Windows DHCP or DNS server: sends leases and names to the site connector. Add the agent under Sites › DHCP/DNS agents for its setup code.</small></span>
+      </a>
       <a href="./connectors/download/stratum-site-connector.zip" download id="download-zip">
         <i data-icon="download"></i><span>Docker · ZIP<small>Linux, Raspberry Pi and Windows · Build files and guides</small></span>
       </a>
       <details>
         <summary>Verify downloads · SHA-256</summary>
         <div id="windows-hash">Windows x64<code></code></div>
+        <div id="agent-hash" hidden>DHCP/DNS Agent<code></code></div>
         <div>Docker<code id="docker-hash"></code></div>
       </details>
       <small>Packages contain no credentials. When ready, open Sites → Connectors and create a pairing code for the site.</small>
@@ -541,7 +545,10 @@
       <details id="release-key" hidden><summary>Release signing key SHA-256</summary><code></code></details>
     </section>
     <div id="connector-list"></div>
-    <div class="dhcp-agent-entry"><button type="button" id="add-dhcp-agent">Add DHCP/DNS agent</button><small>For a Windows DHCP or DNS server at this site. It reports leases and names through the site connector.</small></div>
+    <section class="dhcp-agent-entry" aria-labelledby="dhcp-agent-entry-title">
+      <div><strong id="dhcp-agent-entry-title">DHCP/DNS agents</strong><small>Windows DHCP and DNS servers at this site send client IP addresses, names and device types through this connector.</small></div>
+      <button type="button" id="add-dhcp-agent" class="primary"><i data-icon="plus"></i>Add DHCP/DNS agent</button>
+    </section>
     <section id="connector-install" hidden>
       <div class="install-head">
         <label for="install-command">Run this on the site machine</label>

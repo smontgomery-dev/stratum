@@ -17,7 +17,7 @@ COPY connector.py connector_runtime.py connector_release.py connector_updates.py
 # What remote sites download from the hub (site_install.py).
 COPY connector_pki.py site_install.py connector_enroll.py site_guard.py Dockerfile.connector compose.connector.yaml install-site.sh install-site.ps1 ./
 # Platform admin downloads. Only the connector guides pass .dockerignore.
-COPY package_connector.py Stratum-Site-Connector-x64.msi ./
+COPY package_connector.py Stratum-Site-Connector-x64.msi Stratum-DHCP-DNS-Agent-x64.msi ./
 COPY docs/ ./docs/
 COPY connection_checks.py discovery_scans.py network.js enroll.js switch.js portconfig.js operations.js diagram.js diagrams.py monitor.js settings.js signin_setup.js discovery.js siteclients.js clientdetail.js vlans.js schedules.js reboots.py software_updates.py routing.py gateway.py console_grants.py console_relay.py ./
 COPY switch_models.js visuals.js ap.js vpc.js vpc.py vpc_worker.py inter.woff2 INTER-LICENSE.txt ./

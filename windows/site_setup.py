@@ -167,6 +167,52 @@ def pair_agent(text, apply=None):
     return config.get("name") or "This server", config.get("site") or ""
 
 
+# Windows services of the DHCP Server and DNS Server roles.
+SERVER_ROLES = (("DHCPServer", "DHCP Server"), ("DNS", "DNS Server"))
+
+
+def server_roles(installed=None):
+    """The DHCP and DNS Server roles this computer runs, by display name."""
+    if installed is None:
+
+        def installed(service):  # pragma: no cover - Windows only
+            import winreg
+
+            try:
+                winreg.CloseKey(
+                    winreg.OpenKey(
+                        winreg.HKEY_LOCAL_MACHINE,
+                        rf"SYSTEM\CurrentControlSet\Services\{service}",
+                    )
+                )
+                return True
+            except OSError:
+                return False
+
+    return [name for service, name in SERVER_ROLES if installed(service)]
+
+
+def agent_code(clipboard):
+    """A DHCP/DNS agent setup code from the clipboard, or "" (never anything else)."""
+    text = (clipboard or "").strip()
+    if not text.startswith(AGENT_PREFIX) or len(text) > 4096:
+        return ""
+    import dhcp_role
+
+    try:
+        dhcp_role.read_setup_code(text)
+    except ValueError:
+        return ""
+    return text
+
+
+def opens_as_agent(hint, code, roles, connector_paired):
+    """Start on the DHCP/DNS agent page: the agent installer was run, an agent
+    setup code was copied, or this is a DHCP or DNS server that is not already a
+    paired site connector."""
+    return bool(hint or code or (roles and not connector_paired))
+
+
 def agent_problem(error):
     """A failure of the agent pairing as one sentence."""
     import dhcp_role
@@ -196,8 +242,11 @@ def explain(error):
     return "Setup could not finish. Run it again as an administrator."
 
 
-def show():
-    """Run the wizard. Returns "menu" to open the advanced settings next."""
+def show(agent_hint=False, connector_paired=False):
+    """Run the wizard. Returns "menu" to open the advanced settings next.
+
+    ``agent_hint`` is set by the DHCP/DNS Agent installer: start on that role.
+    ``connector_paired``: this computer is already a site connector."""
     import tkinter as tk
 
     import site_status
@@ -279,7 +328,8 @@ def show():
     if mark:
         tk.Label(rail, image=mark, bg=PANEL).pack(anchor="w")
     label(rail, "S T R A T U M", 9, ORANGE, True).pack(anchor="w", pady=(8, 0))
-    label(rail, "Site connector", 13, bold=True).pack(anchor="w", pady=(0, 18))
+    role_name = label(rail, "Site connector", 13, bold=True)
+    role_name.pack(anchor="w", pady=(0, 18))
     marks = []
     for name in PAGES:
         item = label(rail, name, 10, DIM)
@@ -331,6 +381,7 @@ def show():
         check()
 
     def go(page):
+        role_name.configure(text="Site connector")
         state["page"] = max(0, page)
         for index, item in enumerate(marks):
             done = index < state["page"]
@@ -372,16 +423,28 @@ def show():
 
     def agent(text=""):
         clear()
-        back.configure(text="Back", command=lambda: go(0))
-        back.pack(side="left")
+        role_name.configure(text="DHCP/DNS agent")
+        for item in marks:
+            item.configure(text="    " + item.cget("text").strip(" ✓•"), fg=DIM)
+        back.pack_forget()
+        roles = server_roles()
         heading(
             "Set up the DHCP/DNS agent",
-            "Run this on a Windows DHCP or DNS server. In Stratum, open Sites, then "
-            "Connectors, choose Add DHCP/DNS agent and copy the setup code. The agent "
-            "sends leases and names to the site connector at this site, never to the internet.",
+            (
+                f"This server runs {' and '.join(roles)}. "
+                if roles
+                else "Run this on a Windows DHCP or DNS server. "
+            )
+            + "In Stratum, open Sites › Connectors › DHCP/DNS agents and choose Add agent: "
+            "the setup code is copied for you. Paste it here. The agent sends leases and "
+            "names to this site's connector, never to the internet.",
         )
         box = field(content, text, lines=4)
         box.focus_set()
+        extra.configure(text="This is a site connector", command=lambda: go(0))
+        extra.pack(side="right", padx=8)
+        if text:
+            say("The setup code you copied in Stratum is filled in. Choose Pair.")
 
         def done(error, result):
             if error:
@@ -614,7 +677,14 @@ def show():
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", close)
-    go(0)
+    try:
+        copied = agent_code(root.clipboard_get())
+    except tk.TclError:  # nothing, or no text, on the clipboard
+        copied = ""
+    if opens_as_agent(agent_hint, copied, server_roles(), connector_paired):
+        agent(copied)
+    else:
+        go(0)
     root.mainloop()
     pool.shutdown(wait=False)
     setup.cleanup()

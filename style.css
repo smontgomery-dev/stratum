@@ -2393,8 +2393,9 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .secure-entries code {font:12px var(--mono);color:var(--text)}
 .secure-entries span:nth-of-type(2) {text-transform:capitalize}
 .managed .secure-entries>div {grid-template-columns:minmax(130px,1fr) minmax(66px,1fr) minmax(56px,auto) auto}
-.dhcp-agent-entry {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
-.dhcp-agent-entry small {color:var(--secondary);flex:1;min-width:220px}
+.dhcp-agent-entry {display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0;padding:12px 14px;border:1px solid var(--accent-line);border-radius:10px;background:var(--tint)}
+.dhcp-agent-entry > div {flex:1;min-width:220px;display:grid;gap:3px}
+.dhcp-agent-entry small {color:var(--secondary)}
 #secure-add {font-size:12px;min-height:28px;padding:4px 10px}
 .secure-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .secure-actions button {font-size:12px;min-height:28px;padding:4px 10px}
@@ -2740,7 +2741,13 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .drill-row-actions {display:flex;gap:6px;justify-content:flex-end}
 .dhcp-issued {background:var(--tint);border:1px solid var(--accent-line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
 .dhcp-issued input {font-size:12px}
-.dhcp-add {margin-top:18px;border-top:1px solid var(--line);padding-top:6px}
+.dhcp-add {margin-bottom:16px}
+.dhcp-add-row {display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.dhcp-add-row label {flex:1;min-width:160px}
+.dhcp-steps {margin:10px 0;padding-left:20px;display:grid;gap:10px}
+.dhcp-steps li > small {display:block;color:var(--secondary);margin-top:3px}
+.dhcp-steps .button, .dhcp-steps button {margin-left:6px}
+.dhcp-issued details {margin:6px 0}
 @media(max-width:600px) {
   #client-drill {--inset:16px}
   #client-drill dl.drill-facts {grid-template-columns:1fr}
