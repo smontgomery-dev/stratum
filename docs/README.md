@@ -24,6 +24,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [drivers.md](drivers.md) — platform drivers and capabilities (checked by test_registry).
 - [compatibility-matrix.md](compatibility-matrix.md) — tested OS releases and what still needs a lab.
 - [aruba.md](aruba.md) — HPE Aruba AOS-CX and AOS-S.
+- [cisco-business.md](cisco-business.md) — Cisco Business 250 and 350 over SSH, and the 220 series over SNMP.
 - [snmp-switches.md](snmp-switches.md) — any switch polled over SNMPv3 from standard MIBs, next to the vendor APIs.
 - [unifi.md](unifi.md) — Ubiquiti UniFi consoles.
 - [meraki.md](meraki.md) — Cisco Meraki organizations: MS switches and MX appliances through the Dashboard API, Meraki syslog and SNMP traps.

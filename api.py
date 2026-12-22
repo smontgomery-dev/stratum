@@ -2174,7 +2174,9 @@ def trust_certificate(uid: str, data: CertificateTrust, user: ScopedUser):
         if offered != data.fingerprint:
             raise HTTPException(
                 409,
-                "The device now reports a different certificate. Poll again and compare.",
+                "The device now reports a different "
+                + ("SSH key" if row["platform"] == "cbs" else "certificate")
+                + ". Poll again and compare.",
             )
         username, password = json.loads(vault().decrypt(row["secret"].encode()))
         secret = (
@@ -2187,7 +2189,13 @@ def trust_certificate(uid: str, data: CertificateTrust, user: ScopedUser):
             .decode()
         )
         run(c, "UPDATE devices SET secret=:k,due=0 WHERE id=:i", k=secret, i=uid)
-        audit(c, user, "trust certificate", uid, row["site"])
+        audit(
+            c,
+            user,
+            "trust SSH key" if row["platform"] == "cbs" else "trust certificate",
+            uid,
+            row["site"],
+        )
     return {"fingerprint": data.fingerprint}
 
 

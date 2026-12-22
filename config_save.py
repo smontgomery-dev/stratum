@@ -20,6 +20,8 @@ Vendor references (checked 2026-12-19):
 - IOS XE and Catalyst 9800: RESTCONF RPC `POST /restconf/operations/cisco-ia:save-config`
   (Cisco-IA YANG model, the RESTCONF equivalent of `write memory`).
 - Classic IOS: `write memory` over SSH with the pinned host key.
+- Cisco Business 250/350: `write memory` over SSH, answering its overwrite question
+  (Cisco Business 350 CLI Guide, File System Commands).
 - AOS-CX: `PUT /rest/v10.08/fullconfigs/startup-config?from=/rest/v10.08/fullconfigs/running-config`
   (AOS-CX REST "Copy to/from running-config or startup-config"). Needs
   `https-server rest access-mode read-write`.
@@ -89,6 +91,7 @@ HINTS = {
     "iosxe": "privilege 15",
     "c9800": "privilege 15",
     "ios": "privilege 15",
+    "cbs": "privilege 15",
     "aoscx": "administrators group and https-server rest access-mode read-write",
     "aoss": "manager account",
 }

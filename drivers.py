@@ -320,7 +320,8 @@ def failure_kind(exc) -> str:
 # unchanged to site connectors. Only the login reaches the device; the pin selects
 # the pinned transport below (see "Certificate pinning").
 ACCOUNT_PIN = re.compile(r";pin=([0-9a-f]{64})$")
-# HTTPS platforms that accept a pin. Classic IOS uses SSH; UniFi keeps its own
+# HTTPS platforms that accept a pin, and Cisco Business, where the pin is the SHA-256
+# of the SSH host key. Classic IOS uses a known_hosts file; UniFi keeps its own
 # site;pin=;port= field.
 PINNABLE = frozenset(
     (
@@ -335,9 +336,10 @@ PINNABLE = frozenset(
         "c9800",
         "aos8",
         "esxi",
+        "cbs",
     )
 )
-PORTS = {"junos": 3443, "aos8": 4343, "ios": 22}
+PORTS = {"junos": 3443, "aos8": 4343, "ios": 22, "cbs": 22}
 
 
 def account(username):
@@ -2505,6 +2507,389 @@ class ClassicCatalyst:
             return {"status": "error", "reason": "SSH connection or command failed"}
 
 
+class HostKeyUnconfirmed(asyncssh.HostKeyNotVerifiable):
+    """A switch whose SSH host key nobody confirmed yet, or that changed."""
+
+    def __init__(self, fingerprint, changed):
+        super().__init__("Host key not confirmed")
+        self.fingerprint, self.changed = fingerprint, changed
+
+
+class _KeyCheck(asyncssh.SSHClient):
+    """Accepts one confirmed host key, before any login is sent."""
+
+    def __init__(self, pin):
+        self.pin, self.seen = pin, None
+
+    def validate_host_public_key(self, host, addr, port, key):
+        self.seen = hashlib.sha256(key.public_data).hexdigest()
+        return bool(self.pin) and hmac.compare_digest(self.seen, self.pin)
+
+
+class BusinessShell:
+    """An interactive shell on a Cisco Business 250 or 350 switch.
+
+    These switches take no SSH exec requests, so commands are typed in a shell and
+    read up to the next prompt. With ``ip ssh password-auth`` the login happens in
+    SSH. Without it (the factory setting) SSH lets the client in and the shell asks
+    for the user name and password; both are answered once.
+    """
+
+    # The prompt is the only thing on the last, unfinished line.
+    PROMPT = re.compile(r"(?:^|\n)[^\s#>()]{1,64}(?:\([\w-]+\))*([#>]) ?$")
+    USER = re.compile(r"(?i)(?:^|\n)\s*user ?name: ?$")
+    PASSWORD = re.compile(r"(?i)(?:^|\n)\s*password: ?$")
+    OVERWRITE = re.compile(r"(?i)overwrite file[^\n]*(?:\(y/n\)|\[yes/)[^\n]*$")
+    ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+    # "% Unrecognized command", "% bad parameter value"; not "%LINK-W-Down: gi1".
+    REFUSED = re.compile(r"(?m)^\s*%\s*(?![A-Z0-9_]+-[A-Z]-)\S")
+    LIMIT = 2 * 1024 * 1024
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.privileged = False
+
+    async def until(self, *patterns, seconds=8):
+        """Output up to the first pattern that ends it: (text, pattern)."""
+        text = ""
+        async with asyncio.timeout(seconds):
+            while True:
+                block = await self.proc.stdout.read(65536)
+                if not block:
+                    raise ConnectionError()
+                text = self.ESCAPES.sub("", text + block).replace("\r", "")
+                if len(text) > self.LIMIT:
+                    raise ValueError("Output too long")
+                # Prompts are short: only the end of the text can hold one.
+                tail = text[-400:]
+                for pattern in patterns:
+                    if pattern.search(tail):
+                        return text, pattern
+
+    async def login(self, username, password):
+        asked = []
+        while True:
+            text, found = await self.until(
+                self.PROMPT, self.USER, self.PASSWORD, seconds=10
+            )
+            if found is self.PROMPT:
+                break
+            if found in asked:
+                # Asked again: the switch refused. Never try twice.
+                raise asyncssh.PermissionDenied("Login refused")
+            asked.append(found)
+            self.proc.stdin.write((username if found is self.USER else password) + "\n")
+        self.privileged = text.rstrip().endswith("#")
+        await self.run("terminal datadump")
+        await self.run("terminal width 0")
+
+    async def run(self, command, seconds=8):
+        """The output of one command, without its echo and the prompt after it."""
+        self.proc.stdin.write(command + "\n")
+        text, _ = await self.until(self.PROMPT, seconds=seconds)
+        body = text.split("\n")
+        if command in body[0]:
+            body = body[1:]
+        return "\n".join(body[:-1])
+
+    async def show(self, command, seconds=8):
+        """run(), or ValueError when the switch does not accept the command."""
+        text = await self.run(command, seconds)
+        if self.REFUSED.match(text.lstrip("\n")):
+            raise ValueError("Command not accepted")
+        return text
+
+    async def save(self):
+        self.proc.stdin.write("write memory\n")
+        text, found = await self.until(self.OVERWRITE, self.PROMPT, seconds=15)
+        if found is self.OVERWRITE:
+            self.proc.stdin.write("Y\n")
+            text, _ = await self.until(self.PROMPT, seconds=15)
+        if not re.search(r"(?i)copy succeeded|completed successfully", text):
+            if not self.privileged:
+                raise PermissionError()
+            raise ValueError("Not saved")
+
+
+@contextlib.asynccontextmanager
+async def business_shell(address, username, password):
+    """A logged-in BusinessShell. The host key must be the confirmed one."""
+    login, pin = account(username)
+    check = _KeyCheck(pin)
+    try:
+        async with (
+            ssh_connect(
+                address,
+                port=22,
+                username=username,
+                password=password,
+                client_factory=lambda: check,
+                # Trust nothing by file: _KeyCheck decides.
+                known_hosts=([], [], []),
+                config=None,
+                agent_path=None,
+                client_keys=None,
+                preferred_auth="password,keyboard-interactive",
+                connect_timeout=8,
+                login_timeout=8,
+            ) as session,
+            session.create_process(
+                term_type="vt100",
+                term_size=(250, 48),
+                encoding="utf-8",
+                errors="replace",
+            ) as proc,
+        ):
+            shell = BusinessShell(proc)
+            await shell.login(login, password)
+            yield shell
+    except asyncssh.HostKeyNotVerifiable:
+        if check.seen is None:
+            raise
+        raise HostKeyUnconfirmed(check.seen, bool(pin)) from None
+
+
+class CiscoBusiness:
+    """Cisco Business 250 and 350 series over SSH. Fixed show commands only.
+
+    Commands and output follow the Cisco Business 350 CLI Guide and output recorded
+    on CBS350, C1300 and SG500 switches by the community.ciscosmb project. The 220
+    series runs other software and is read over SNMP instead.
+    """
+
+    UNCONFIRMED = "Confirm this switch's SSH key before Stratum sends the password."
+    CHANGED = "The switch's SSH key changed. Compare the new fingerprint before Stratum sends the password."
+    # "gi1/0/5  1G-Copper  Full  1000  Enabled  Off  Up", and "Po1 -- … Not Present".
+    PORT = re.compile(
+        r"^((?:fa|gi|tw|fi|te|twe|fo|hu|po)\d[\d/]*)\s+\S+\s+(\S+)\s+(\d+|--)\s+\S+\s+\S+"
+        r"\s+(Up|Down|Not Present|Suspended)\b",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    CAPABILITIES: ClassVar[dict[str, str]] = {
+        "B": "bridge",
+        "R": "router",
+        "W": "access-point",
+        "T": "telephone",
+        "D": "docsis",
+        "H": "station",
+        "r": "repeater",
+    }
+    # Leave room for the reply in the 25 seconds a poll may take.
+    BUDGET = 17
+
+    @staticmethod
+    def one(values):
+        """The value when there is exactly one: a stack never lends a member's."""
+        values = {v.strip() for v in values if v.strip()}
+        return next(iter(values)) if len(values) == 1 else None
+
+    @classmethod
+    def identity(cls, system, version, inventory):
+        def field(name):
+            hit = re.search(rf"(?m)^{name}:[ \t]*(\S.*?)[ \t]*$", system)
+            return hit[1] if hit else None
+
+        # The unit table: " 1       CBS350-24P-4G".
+        table = re.search(r"(?m)^Unit +Type *\n[- ]+\n((?: *\d+ +\S+ *\n?)+)", system)
+        units = re.findall(r"(?m)^ *\d+ +(\S+)", table[1]) if table else []
+        # A chassis is named by its unit number; other entries are transceivers.
+        chassis = re.findall(
+            r'(?m)^NAME: *"?\d+"? .*\n+PID: *(\S+).*?\bSN: *(\S+)', inventory
+        )
+        described = (field("System Description") or "").split(" ")[0]
+        release = re.search(r"(?m)^Active-image:.*\n\s*Version: *(\S+)", version)
+        up = re.fullmatch(
+            r"(\d+),(\d+):(\d+):(\d+)",
+            field(r"System Up Time \(days,hour:min:sec\)") or "",
+        )
+        result = {
+            "hostname": field("System Name"),
+            "model": cls.one(units)
+            if units
+            else cls.one(p for p, _ in chassis)
+            or (described if re.match(r"[A-Z]+\d", described) else None),
+            "serial": chassis[0][1] if len(chassis) == 1 else None,
+            "release": release[1] if release else None,
+        }
+        if not any(result.values()):
+            raise ValueError("Unrecognized switch identity")
+        days, hours, minutes, seconds = map(int, up.groups()) if up else (0, 0, 0, 0)
+        result["uptime_seconds"] = (
+            uptime_seconds(days * 86400 + hours * 3600 + minutes * 60 + seconds)
+            if up
+            else None
+        )
+        return result
+
+    @staticmethod
+    def sections(config):
+        """{short interface name: its configuration} from a running configuration."""
+        found: dict[str, str] = {}
+        for block in re.findall(r"(?m)^interface \S+[ \t]*\n(?:[ \t].*\n?)*", config):
+            found[xe_port(block.split(None, 2)[1])] = block
+        return found
+
+    @classmethod
+    def ports(cls, status, config):
+        """The port table. ``config`` is None when the account may not read it."""
+        sections = cls.sections(config) if config is not None else {}
+        default = re.search(r"(?m)^\s*default-vlan vlan (\d+)", config or "")
+        rows = []
+        for name, _, rate, state in cls.PORT.findall(status):
+            if state.lower() == "not present":
+                continue
+            row = port(
+                name,
+                {"up": "connected", "suspended": "suspended"}.get(
+                    state.lower(), "notconnect"
+                ),
+                int(rate) * 10**6 if rate.isdecimal() else None,
+            )
+            if config is not None:
+                c = port_defaults("cbs")
+                section = sections.get(xe_port(name))
+                if section:
+                    c = port_parse("cbs", name, section)
+                row["description"] = c["description"]
+                if not c["enabled"]:
+                    row["state"] = "disabled"
+                access = c["access_vlan"]
+                if default and "switchport access vlan" not in (section or ""):
+                    access = int(default[1])
+                row["vlan"] = {"trunk": "trunk", "access": str(access)}.get(c["mode"])
+            rows.append(row)
+        if not rows:
+            raise ValueError("No interface table")
+        return rows
+
+    @staticmethod
+    def learned(output):
+        rows = []
+        if not re.search(r"(?i)mac address\s+port\s+type", output):
+            raise ValueError("No MAC table")
+        for vlan, mac, name in re.findall(
+            r"(?mi)^\s*(\d+)\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s+([a-z]+\d[\d/]*)\s+dynamic\b",
+            output,
+        ):
+            mac = xe_mac(mac)
+            if mac and 1 <= int(vlan) <= 4094:
+                rows.append(
+                    {
+                        "port": name,
+                        "mac": mac,
+                        "vlan": int(vlan),
+                        "ip": None,
+                        "name": None,
+                    }
+                )
+        return rows[:8192]
+
+    @classmethod
+    def neighbors(cls, output):
+        """LLDP neighbors. Long cells wrap onto the next line of the same column."""
+        lines = output.splitlines()
+        rule = next(
+            (i for i, x in enumerate(lines) if re.fullmatch(r"(?:-+ +){5}-+ *", x)),
+            None,
+        )
+        if rule is None:
+            raise ValueError("No neighbor table")
+        spans = [m.span() for m in re.finditer(r"-+", lines[rule])]
+        rows: list[list[str]] = []
+        for line in lines[rule + 1 :]:
+            if not line.strip():
+                continue
+            cells = [line[a:b].strip() for a, b in spans]
+            if cells[0]:
+                rows.append(cells)
+            elif rows:
+                rows[-1] = [x + y for x, y in zip(rows[-1], cells, strict=True)]
+        return [
+            {
+                "port": name,
+                "remote_name": system or device or None,
+                "remote_address": None,
+                "remote_port": remote or None,
+                "protocol": "LLDP",
+                "platform": None,
+                "capabilities": [
+                    cls.CAPABILITIES[c]
+                    for c in re.split(r"[,\s]+", caps)
+                    if c in cls.CAPABILITIES
+                ],
+            }
+            for name, device, remote, system, caps, _ in rows[:512]
+        ]
+
+    async def collect(
+        self, address: str, username: str, password: str, *, identity_only=False
+    ) -> dict:
+        if not permitted(address):
+            raise PermissionError()
+        started = time.monotonic()
+        try:
+            async with business_shell(address, username, password) as shell:
+                result = self.identity(
+                    await shell.show("show system"),
+                    await shell.run("show version"),
+                    await shell.run("show inventory"),
+                )
+                if identity_only:
+                    return result
+                config = None
+                with contextlib.suppress(ValueError):
+                    config = await shell.show("show running-config")
+                    if not re.search(r"(?m)^(?:interface|hostname|vlan) ", config):
+                        config = None
+                result.update(status="online", neighbors=None, _learned=None)
+                try:
+                    result["ports"] = self.ports(
+                        await shell.show("show interfaces status"), config
+                    )
+                except ValueError:
+                    result.update(
+                        status="partial", ports=None, reason="Port table unavailable"
+                    )
+                else:
+                    if config is None:
+                        result.update(
+                            status="partial",
+                            reason="VLANs and descriptions need an account with privilege level 15",
+                        )
+                for key, command, parse in (
+                    ("neighbors", "show lldp neighbors", self.neighbors),
+                    ("_learned", "show mac address-table", self.learned),
+                ):
+                    left = self.BUDGET - (time.monotonic() - started)
+                    if left < 1:
+                        break
+                    try:
+                        result[key] = parse(await shell.show(command, min(left, 8)))
+                    except ValueError:
+                        continue
+                    except TimeoutError:
+                        # The rest of the reply is still arriving: stop reading.
+                        break
+                return result
+        except HostKeyUnconfirmed as exc:
+            return {
+                "status": "error",
+                "reason": self.CHANGED if exc.changed else self.UNCONFIRMED,
+                "fingerprint": exc.fingerprint,
+            }
+        except asyncssh.PermissionDenied:
+            reason = "SSH login refused. Check the username and password."
+        except asyncssh.KeyExchangeFailed:
+            reason = "The switch offers only outdated SSH algorithms. Update its firmware, or add it over SNMP."
+        except asyncssh.ChannelOpenError:
+            reason = "The switch accepted the SSH login but opened no session. It may have too many open."
+        except TimeoutError:
+            reason = "The switch did not answer over SSH in time"
+        except (asyncssh.Error, OSError):
+            reason = "No SSH answer. Enable it on the switch with: ip ssh server"
+        return {"status": "error", "reason": reason}
+
+
 class ConnectionMonitor(HttpsMonitor):
     """One identity read with the same scope, transport and trust as inventory."""
 
@@ -2540,6 +2925,13 @@ class ConnectionMonitor(HttpsMonitor):
                 )
                 if result.get("status") == "error":
                     return failure(result["reason"])
+            elif self.platform == "cbs":
+                result = await CiscoBusiness().collect(
+                    address, username, password, identity_only=True
+                )
+                if result.get("status") == "error":
+                    # A key to confirm comes with its fingerprint.
+                    return {**empty, **result}
             else:
                 driver = {
                     "nxos": Nexus,
@@ -7541,6 +7933,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "ups": SnmpUps,
     "esxi": EsxiHost,
     "ios": ClassicCatalyst,
+    "cbs": CiscoBusiness,
     "nxos": Nexus,
     "eos": Arista,
     "sonic": Sonic,
@@ -7606,7 +7999,8 @@ async def observe(
         with_routing
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
-        and platform not in ("c9800", "unifi", "aos8", "meraki", "esxi")
+        # Cisco Business has no routing reads.
+        and platform not in ("c9800", "unifi", "aos8", "meraki", "esxi", "cbs")
         # Firewalls and switches read over SNMP have no routing reads.
         and not issubclass(DRIVERS.get(platform, Monitor), SnmpFirewall)
         and result["status"] in ("online", "partial")
@@ -7754,6 +8148,14 @@ async def _save_ios(addr, username, password, transport):
             raise ValueError()
 
 
+async def _save_cbs(addr, username, password, transport):
+    try:
+        async with business_shell(addr, username, password) as shell:
+            await shell.save()
+    except asyncssh.PermissionDenied:
+        raise PermissionError() from None
+
+
 async def _save_aoscx(addr, username, password, transport):
     driver = ArubaCX(transport)
     async with driver.client(addr, username, password) as client:
@@ -7776,6 +8178,7 @@ SAVE_CALLS = {
     "iosxe": _save_iosxe,
     "c9800": _save_iosxe,
     "ios": _save_ios,
+    "cbs": _save_cbs,
     "aoscx": _save_aoscx,
     "aoss": _save_aoss,
 }
@@ -8262,6 +8665,8 @@ async def restart(platform, address, account, job, transport=None):
 # - EOS: eAPI configuration session with "commit timer" (as NAPALM's commit-confirm), so
 #   the switch undoes the change itself when Stratum cannot reach it to confirm.
 # - IOS: one SSH shell with the pinned host key.
+# - Cisco Business 250/350: one SSH shell with the confirmed host key. Speed, duplex, BPDU
+#   guard and voice VLAN work differently there and are left alone.
 # - AOS-CX: REST v10.08 interface GET ?selector=writable, then PUT (as pyaoscx does).
 PORT_TIMEOUT = 70
 # Waits before each read-back: a port can take half a minute to forward again.
@@ -8315,6 +8720,7 @@ PORT_FEATURES = {
     "nxos": (*PORT_BASE, "edge", "bpdu_guard", "speed", "duplex", "storm"),
     "eos": (*PORT_BASE, "edge", "bpdu_guard", "storm"),
     "aoscx": PORT_BASE,
+    "cbs": (*PORT_BASE, "edge", "poe", "storm"),
 }
 PORT_SPEEDS = (10, 100, 1000, 2500, 5000, 10000, 25000, 40000, 100000)
 # No quotes, semicolons, question marks, or control characters: a description is
@@ -8344,7 +8750,7 @@ class PortProblem(Exception):
 def port_name(platform, name):
     """The interface name used in configuration, or None when it is not a switch port."""
     name = str(name or "").strip()
-    if platform in ("iosxe", "ios"):
+    if platform in ("iosxe", "ios", "cbs"):
         found = re.fullmatch(r"([a-z-]+)(\d+(?:/\d+){0,3})", xe_port(name))
         if not found or found[1] not in XE_KINDS:
             return None
@@ -8441,7 +8847,7 @@ def _storm(value):
 
 
 def port_parse(platform, name, text):
-    """One interface section of a running configuration (NX-OS, EOS, IOS)."""
+    """One interface section of a running configuration (NX-OS, EOS, IOS, CBS)."""
     wanted = xe_port(name)
     section, inside = [], False
     for raw in str(text).replace("\r", "").splitlines():
@@ -8471,7 +8877,11 @@ def port_parse(platform, name, text):
         elif rest == "shutdown":
             c["enabled"] = off
         elif rest.startswith("description"):
-            c["description"] = "" if off else rest[len("description ") :].strip()
+            text = "" if off else rest[len("description ") :].strip()
+            if platform == "cbs" and re.fullmatch(r'".*"', text):
+                # Cisco Business quotes a description with spaces.
+                text = text[1:-1].strip()
+            c["description"] = text
         elif off:
             continue
         elif found := re.fullmatch(r"switchport mode (\S+)(.*)", rest):
@@ -8483,6 +8893,13 @@ def port_parse(platform, name, text):
                 # Dot1q tunnels, private VLANs and FEX fabric ports.
                 else "other"
             )
+        elif platform == "cbs" and rest == "switchport access vlan none":
+            c["mode"] = "other"
+        elif platform == "cbs" and (
+            found := re.fullmatch(r"switchport trunk allowed vlan remove (\S+)", rest)
+        ):
+            before = vlan_members("all") if allowed is None else allowed
+            allowed = before - vlan_members(found[1])
         elif found := re.fullmatch(r"switchport access vlan (\d+)", rest):
             c["access_vlan"] = int(found[1])
         elif found := re.fullmatch(r"switchport trunk native vlan (\S+)", rest):
@@ -8528,6 +8945,9 @@ def port_parse(platform, name, text):
         elif found := re.fullmatch(r"storm-control broadcast (?:level )?(.+)", rest):
             if c["storm"] is not None:
                 level = found[1].split()
+                if platform == "cbs" and len(level) > 1:
+                    # Also traps or shuts the port down: leave it to the CLI.
+                    level = ["custom"]
                 c["storm"] = (
                     _storm(level[0])
                     if re.fullmatch(r"\d+(?:\.\d+)?", level[0])
@@ -8600,6 +9020,11 @@ def port_valid(platform, before, after):
             )
         ),
     }
+    if platform == "cbs":
+        # Whole percentages only.
+        rules["storm"] = lambda x: (
+            x == "off" or (isinstance(x, str) and bool(re.fullmatch(r"[1-9]\d?", x)))
+        )
     try:
         return set(after) == set(before) and all(rules[k](v[k]) for k in fields)
     except (ValueError, TypeError, KeyError):
@@ -8619,6 +9044,8 @@ def port_lines(platform, name, before, after):
     trunk = after["mode"] == "trunk"
     if "description" in changed:
         text = after["description"]
+        if platform == "cbs" and " " in text:
+            text = f'"{text}"'
         lines.append(f"description {text}" if text else "no description")
     if cx:
         # The CLI equivalent of the REST change, shown for review.
@@ -8669,7 +9096,7 @@ def port_lines(platform, name, before, after):
             elif after["edge"]:
                 lines.append(
                     "spanning-tree portfast"
-                    + (" trunk" if trunk and platform != "eos" else "")
+                    + (" trunk" if trunk and platform not in ("eos", "cbs") else "")
                 )
             else:
                 lines.append("no spanning-tree portfast")
@@ -8690,8 +9117,11 @@ def port_lines(platform, name, before, after):
             )
         if "storm" in changed:
             lines.append(
-                "no storm-control broadcast" + ("" if platform == "eos" else " level")
+                "no storm-control broadcast"
+                + ("" if platform in ("eos", "cbs") else " level")
                 if after["storm"] == "off"
+                else f"storm-control broadcast level {after['storm']}"
+                if platform == "cbs"
                 else f"storm-control broadcast level {float(after['storm']):.2f}"
             )
     if "enabled" in changed:
@@ -8901,6 +9331,34 @@ class _PortIos(_PortCli):
             await self._line("end")
         if problem:
             raise problem
+
+
+class _PortBusiness(_PortCli):
+    def __init__(self, platform, name, shell):
+        super().__init__(platform, name)
+        self.shell = shell
+
+    async def text(self):
+        if not self.shell.privileged:
+            raise PortProblem("refused")
+        text = await self.shell.show(
+            f"show running-config interface {self.name}", seconds=15
+        )
+        if not re.search(r"(?m)^interface ", text):
+            # A port with factory settings has no section.
+            if re.sub(r"(?i)empty configuration", "", text).strip(" \n!."):
+                raise ValueError("interface")
+            return f"interface {self.name}\n"
+        return text
+
+    async def send(self, lines):
+        await self.shell.run("configure terminal")
+        try:
+            for line in lines:
+                if self.shell.REFUSED.search(await self.shell.run(line.strip(), 15)):
+                    raise PortProblem("rejected")
+        finally:
+            await self.shell.run("end")
 
 
 def _release_at_least(release, major, minor):
@@ -9313,6 +9771,10 @@ async def _port_adapter(platform, address, account, name, release, transport):
             ) as proc,
         ):
             yield _PortIos(platform, name, proc)
+        return
+    if platform == "cbs":
+        async with business_shell(address, username, password) as shell:
+            yield _PortBusiness(platform, name, shell)
         return
     driver = ArubaCX(transport) if platform == "aoscx" else HttpsMonitor(transport)
     async with driver.client(address, username, password) as client:

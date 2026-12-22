@@ -68,6 +68,7 @@ HINTS = {
     "eos": "privilege 15",
     "iosxe": "privilege 15",
     "ios": "privilege 15",
+    "cbs": "privilege 15",
     "aoscx": "administrators group and https-server rest access-mode read-write",
 }
 # Where the others are configured today.
@@ -676,6 +677,10 @@ def plan(
     if after.get("storm") != before.get("storm") and after["storm"] != "off":
         try:
             level = float(after["storm"])
+            if platform == "cbs" and level != int(level):
+                raise HTTPException(
+                    422, "This switch takes a whole percentage from 1 to 99, or off."
+                )
             if not 0 < level < 100:
                 raise ValueError
             after["storm"] = f"{round(level, 2):g}"

@@ -1259,13 +1259,19 @@ function showPorts(list,history,saved,requested,model,wired) {
   if (saved.focus) search.focus({preventScroll:true});
 }
 
+// An SSH host key as OpenSSH prints it, from the hexadecimal digest the poller stores.
+const sshFingerprint = hex => 'SHA256:'+btoa(String.fromCharCode(...hex.match(/../g).map(b=>parseInt(b,16)))).replace(/=+$/,'');
+const sshCompare = address => `<p>To compare, run this on a computer on the same network. One of its lines should show the same fingerprint.</p>
+  <code class="fingerprint">ssh-keyscan ${escapeText(address)} | ssh-keygen -lf -</code>`;
 // A switch with a self-signed HTTPS certificate: compare its fingerprint, then pin it.
+// Cisco Business switches are read over SSH, so theirs is the host key.
 function trustBox(d) {
   const v = d.latest, port = {junos:3443,aos8:4343}[d.platform];
-  const pin = v.fingerprint.match(/../g).join(':').toUpperCase();
+  const ssh = d.platform==='cbs';
+  const pin = ssh ? sshFingerprint(v.fingerprint) : v.fingerprint.match(/../g).join(':').toUpperCase();
   return `<div class="trust-certificate"><p>${escapeText(v.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${escapeText(pin)}</code>
-    <p>To compare, open https://${escapeText(d.address)}${port?':'+port:''} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>
-    ${admin ? `<button type="button" class="primary" data-trust="${escapeText(v.fingerprint)}">Trust this certificate and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
+    ${ssh ? sshCompare(d.address) : `<p>To compare, open https://${escapeText(d.address)}${port?':'+port:''} in a browser on the same network and view the certificate's SHA-256 fingerprint.</p>`}
+    ${admin ? `<button type="button" class="primary" data-trust="${escapeText(v.fingerprint)}">Trust this ${ssh?'key':'certificate'} and poll again</button>` : '<p>An administrator can trust it.</p>'}</div>`;
 }
 $('device-report').addEventListener('click', async event => {
   // A Meraki organization lists its switches and appliances: open one.

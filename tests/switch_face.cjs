@@ -52,7 +52,19 @@ const cases = [
   ['aoss','Aruba 5406R zl2',up([...R(1,24).map(n=>'A'+n),...R(1,8).map(n=>'B'+n)]),'Module A 1-24 | Module B 1-8'],
   ['sonic','SONiC-LAB-48',up([...R(0,47).map(n=>'Ethernet'+n),...R(0,7).map(n=>'Ethernet'+(48+n*4))]),'1-56'],
   ['unifi-device','USW Pro 24 PoE',[...R(1,24).map(n=>({port:'Port '+n,state:'connected',connector:'RJ45'})),
-    ...R(25,26).map(n=>({port:'Port '+n,state:'notconnect',connector:'SFP+'}))],'1-24 RJ45 | 25-26 SFP+']
+    ...R(25,26).map(n=>({port:'Port '+n,state:'notconnect',connector:'SFP+'}))],'1-24 RJ45 | 25-26 SFP+'],
+  ['cbs','CBS350-24P-4G',up([...R(1,28).map(n=>'gi1/0/'+n),'Po1']),'1-24 1000BASE-T | 25-28 SFP'],
+  ['cbs','CBS250-48T-4G',up(R(1,52).map(n=>'gi'+n)),'1-48 1000BASE-T | 49-52 SFP'],
+  // The 10G uplinks count from 1 again beside gi1, on each stack member.
+  ['cbs','CBS350-24T-4X',up([...R(1,24).map(n=>'gi1/0/'+n),...R(1,4).map(n=>'te1/0/'+n),...R(1,24).map(n=>'gi2/0/'+n),...R(1,4).map(n=>'te2/0/'+n)]),
+    '[Member 1] 1-24 1000BASE-T | 10G uplinks 1-4 SFP+ || [Member 2] 1-24 1000BASE-T | 10G uplinks 1-4 SFP+'],
+  ['cbs','CBS250-48T-4X',up([...R(1,48).map(n=>'gi'+n),...R(1,4).map(n=>'te'+n)]),'1-48 1000BASE-T | 10G uplinks 1-4 SFP+'],
+  // Not in the library: the name states the ports.
+  ['cbs','CBS350-48T-4X',up([...R(1,48).map(n=>'gi1/0/'+n),...R(1,4).map(n=>'te1/0/'+n)]),'1-48 1000BASE-T | 10G uplinks 1-4 SFP+'],
+  ['snmp','CBS220-24P-4G',up(R(1,28).map(n=>'gi'+n)),'1-24 1000BASE-T | 25-28 SFP'],
+  ['cbs','CBS350-8P-E-2G',up(R(1,10).map(n=>'gi'+n)),'1-8 1000BASE-T | 9-10 SFP'],
+  ['cbs','CBS350-8MGP-2X',up([...R(1,6).map(n=>'gi1/0/'+n),...R(7,8).map(n=>'tw1/0/'+n),...R(1,2).map(n=>'te1/0/'+n)]),
+    '1-8 RJ45 | 10G uplinks 1-2 SFP+']
 ];
 for (const [platform,model,ports,expected] of cases)
   assert.equal(describe(platform,model,ports),expected,`${platform} ${model}`);
@@ -101,6 +113,7 @@ for (const model of ['C9200-48P','C9200L-48P-4X','C9300-48P','C9300-48S','C9300X
   'DCS-7050SX3-48YC8-F','DCS-7280SR3-48YC8-F','DCS-7050TX3-48C8-F','DCS-7050CX3-32S-F','CCS-720XP-48ZC2-F','CCS-720XP-24ZY4-F','DCS-7010T-48-F',
   'EX2300-48P','EX3400-48P','EX4300-48P','EX4400-48F','QFX5120-48Y-AFO2','QFX5110-48S-AFO','QFX5100-48S-6Q','S5248F-ON','S5232F-ON',
   'N3248TE-ON','JL661A 6300M 48G CL4 PoE 4SFP56 Swch','JL668A 6300F 24G 4SFP56 Swch','JL675A 6100 48G CL4 4SFP+ Swch',
+  'CBS220-24T-4G','CBS250-16T-2G','CBS250-8T-E-2G','CBS350-24P-4G','CBS350-24FP-4X','CBS350-48P-4X','CBS350-48T-4G',
   'Aruba 2930F-48G-PoE+-4SFP+ Switch','JL627A 8325-32C','JL624A 8325-48Y8C','JL704C 8360-48Y6C v2']) {
   const panel = face.panelFor(model), map = face.hardware(model);
   assert(panel,'panel for '+model);
@@ -112,4 +125,9 @@ for (const label of ['Connected','10 / 100 Mbps','Disconnected','Disabled','Erro
 assert.equal(face.optical('N9K-C93108TC-EX','Ethernet1/49'),true);
 assert.equal(face.optical('N9K-C93108TC-EX','Ethernet1/2'),false);
 assert.equal(face.optical('C9300-48P','Te1/1/1'),true);
+// A Cisco Business face is white, with four cages in one row beside 24 ports.
+const cbs = face.render({platform:'cbs',latest:{model:'CBS350-24T-4X',ports:up([...R(1,24).map(n=>'gi1/0/'+n),...R(1,4).map(n=>'te1/0/'+n)])}});
+assert.match(cbs,/class="chassis skin-white/);
+assert.match(cbs,/class="socket-bank rows-1 optic"/);
+assert.equal((cbs.match(/<button class="jack/g)||[]).length,28);
 console.log('Switch face checks passed ('+cases.length+' layouts)');

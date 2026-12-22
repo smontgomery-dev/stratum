@@ -106,5 +106,6 @@ Wireless fixes are listed in the controller table above.
   - AOS-CX 10.16;
   - ArubaOS 8 login and the `/mm/mynode` path on a Conductor-managed controller.
 - NX-OS `show port-security address` and `show interface status err-disabled` JSON (no published reference found).
+- Cisco Business 250 and 350 (firmware 3.x): simulated SSH switches with Cisco's documented output only. Check the prompts, a long LLDP table, a stack and a save on hardware.
 - Junos routing over SSH (no profile defined) and classic IOS tables beyond the IPv4 route table.
 - Stacks and HA pairs that share one model keep the model unknown by design. Showing the shared model is a candidate change.

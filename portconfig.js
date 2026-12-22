@@ -13,6 +13,7 @@ const portConfig = (() => {
     nxos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe'].includes(f)),
     eos:Object.keys(FIELDS).filter(f=>!['voice_vlan','poe','speed','duplex'].includes(f)),
     aoscx:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans'],
+    cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
   };
   const WAIT = 180000;
   let ctx = null, run = 0, timer = 0;
@@ -277,19 +278,19 @@ const portConfig = (() => {
     const after = {...before, ...settings};
     const fields = Object.keys(FIELDS).filter(f => before[f] !== after[f]);
     if (!fields.length) throw Error('Nothing to change: the port already has these settings.');
-    const nx = d.platform === 'nxos', cx = d.platform === 'aoscx', trunk = after.mode === 'trunk';
+    const nx = d.platform === 'nxos', cx = d.platform === 'aoscx', cbs = d.platform === 'cbs', trunk = after.mode === 'trunk';
     const line = {
-      description:() => after.description ? 'description '+after.description : 'no description',
+      description:() => after.description ? 'description '+(cbs && after.description.includes(' ') ? '"'+after.description+'"' : after.description) : 'no description',
       access_vlan:() => (cx ? 'vlan access ' : 'switchport access vlan ')+after.access_vlan,
       voice_vlan:() => after.voice_vlan === 'off' ? 'no switchport voice vlan' : 'switchport voice vlan '+after.voice_vlan,
       native_vlan:() => (cx ? 'vlan trunk native ' : 'switchport trunk native vlan ')+after.native_vlan,
       allowed_vlans:() => (cx ? 'vlan trunk allowed ' : 'switchport trunk allowed vlan ')+after.allowed_vlans,
       mode:() => cx ? null : 'switchport mode '+after.mode,
-      edge:() => after.edge ? (nx ? 'spanning-tree port type edge' : 'spanning-tree portfast')+(trunk && d.platform !== 'eos' ? ' trunk' : '') : nx ? 'no spanning-tree port type' : 'no spanning-tree portfast',
+      edge:() => after.edge ? (nx ? 'spanning-tree port type edge' : 'spanning-tree portfast')+(trunk && !cbs && d.platform !== 'eos' ? ' trunk' : '') : nx ? 'no spanning-tree port type' : 'no spanning-tree portfast',
       bpdu_guard:() => after.bpdu_guard === 'default' ? 'no spanning-tree bpduguard' : 'spanning-tree bpduguard '+(after.bpdu_guard === 'on' ? 'enable' : 'disable'),
       speed:() => 'speed '+after.speed, duplex:() => 'duplex '+after.duplex,
       poe:() => 'power inline '+(after.poe === 'off' ? 'never' : 'auto'),
-      storm:() => after.storm === 'off' ? 'no storm-control broadcast level' : 'storm-control broadcast level '+(+after.storm).toFixed(2),
+      storm:() => after.storm === 'off' ? 'no storm-control broadcast'+(cbs ? '' : ' level') : 'storm-control broadcast level '+(cbs ? after.storm : (+after.storm).toFixed(2)),
       enabled:() => after.enabled ? 'no shutdown' : 'shutdown',
     };
     const order = ['description','access_vlan','voice_vlan','native_vlan','allowed_vlans','mode','edge','bpdu_guard','speed','duplex','poe','storm','enabled'];

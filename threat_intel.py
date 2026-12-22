@@ -57,6 +57,7 @@ PRODUCTS = {
     "iosxe": (("cisco", "ios_xe"),),
     "c9800": (("cisco", "ios_xe"),),
     "ios": (("cisco", "ios"),),
+    "cbs": "NVD lists Cisco Business firmware per model, not per release. Check Cisco's security advisories for the model",
     "eos": (("arista", "eos"),),
     "junos": (("juniper", "junos"),),
     "os10": (("dell", "smartfabric_os10"),),

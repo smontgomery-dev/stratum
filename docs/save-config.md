@@ -30,6 +30,7 @@ The login Stratum polls with needs write access for this one call. Read-only acc
 | Arista EOS | eAPI `enable`, then `copy running-config startup-config` | privilege 15 or a role that allows copy |
 | Catalyst IOS XE, Catalyst 9800 | RESTCONF `POST /restconf/operations/cisco-ia:save-config` | privilege 15 |
 | Catalyst IOS | `write memory` over SSH (pinned host key) | privilege 15 |
+| Cisco Business 250, 350 | `write memory` over SSH (confirmed key), answering its overwrite question | privilege 15 |
 | HPE Aruba AOS-CX | REST `PUT /rest/v10.08/fullconfigs/startup-config?from=/rest/v10.08/fullconfigs/running-config` | administrators group and `https-server rest access-mode read-write` |
 | HPE Aruba AOS-S | REST v7 `/cli` with `write memory` | manager account |
 | Juniper Junos | Nothing: committed changes already persist | — |

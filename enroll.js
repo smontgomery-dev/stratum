@@ -12,6 +12,8 @@ const enroll = (() => {
       requirement:'Enable RESTCONF with read access to the IOS XE inventory and interface models.'},
     ios:{vendor:'cisco',name:'Cisco Catalyst',os:'Classic IOS',protocol:'SSH',example:'access-sw-01',
       requirement:'Pin the switch host key on the worker. Use an account that supports read-only SSH exec without paging.'},
+    cbs:{vendor:'cisco',name:'Cisco Business',os:'CBS250 and CBS350',protocol:'SSH',example:'office-sw-01',
+      requirement:'On the switch, turn on SSH with ip ssh server and, for sign-in within SSH, ip ssh password-auth. Use an account with privilege level 15: a lower level still shows ports, neighbors and learned MACs, but not VLANs, descriptions or configuration backups, and it cannot change ports. Test connection shows the SSH key to confirm. For traffic charts, or for a Cisco Business 220, choose the SNMP entry.'},
     eos:{vendor:'arista',name:'Arista Networks',os:'EOS',protocol:'eAPI',example:'dc1-spine-01',
       requirement:'Enable eAPI over HTTPS. Allow read-only JSON requests for version and interface status.'},
     sonic:{vendor:'sonic',name:'SONiC',os:'OpenConfig',protocol:'RESTCONF',example:'rack-sw-01',
@@ -71,6 +73,7 @@ const enroll = (() => {
       requirement:'Enter the address of the ESXi host itself, not of vCenter. Create a local user on the host (Manage, Security & users, Users) and give it the Read-only role (Host, Actions, Permissions). Do not use root: ESXi locks an account for 15 minutes after 5 wrong passwords. A host in lockdown mode needs the user on its exception list. The free ESXi license works. Stratum only reads: virtual switches, port groups, virtual machines and the traffic of every virtual adapter.'},
     // SNMP for switches, offered under each vendor next to its API. The driver key is platform.
     'snmp-cisco':{vendor:'cisco',platform:'snmp',name:'Cisco switch',os:'Any IOS or NX-OS release',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
+    'snmp-cbs':{vendor:'cisco',platform:'snmp',name:'Cisco Business',os:'CBS220, or any CBS over SNMP',protocol:'SNMP',port:161,example:'office-sw-01',requirement:SNMP_SWITCH},
     'snmp-arista':{vendor:'arista',platform:'snmp',name:'Arista switch',os:'Any EOS release',protocol:'SNMP',port:161,example:'dc1-leaf-01',requirement:SNMP_SWITCH},
     'snmp-dell':{vendor:'dell',platform:'snmp',name:'Dell switch',os:'OS10, OS9 or N-Series',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
     'snmp-aruba':{vendor:'aruba',platform:'snmp',name:'HPE Aruba switch',os:'AOS-CX, AOS-S or Instant On',protocol:'SNMP',port:161,example:'access-sw-01',requirement:SNMP_SWITCH},
@@ -109,14 +112,16 @@ const enroll = (() => {
   const merakiHosts=['api.meraki.com','api.meraki.ca','api.meraki.cn','api.meraki.in','api.gov-meraki.com'];
   // A UniFi console is read with an API key and a UniFi site name.
   const unifi=()=>platform()==='unifi';
-  const portOf=(id,p)=>id==='ios'?22:p.port||443;
-  const endpoint=()=>meraki()?'Dashboard API · HTTPS 443 · read-only':snmp()?'SNMP · UDP 161 · read-only':platform()==='ios'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
+  const portOf=(id,p)=>p.protocol==='SSH'?22:p.port||443;
+  const endpoint=()=>meraki()?'Dashboard API · HTTPS 443 · read-only':snmp()?'SNMP · UDP 161 · read-only':profile().protocol==='SSH'?'SSH · Port 22':profile().protocol+' · HTTPS '+portOf(platform(),profile());
   const fullName=()=>profile().name+' · '+profile().os;
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
   let step=0,busy=false,testing=null,tested=false;
   // The UniFi site field carries the confirmed certificate pin and a non-default port.
-  const pinText=p=>p.match(/../g).join(':').toUpperCase();
+  const pinText=p=>platform()==='cbs'?sshFingerprint(p):p.match(/../g).join(':').toUpperCase();
+  // Cisco Business is read over SSH: the pin is its host key, not a certificate.
+  const sshKey=()=>platform()==='cbs';
   function account(data) {
     delete data.unifi_port;
     data.platform=driver();
@@ -168,10 +173,10 @@ const enroll = (() => {
     if (result.status==='error' && result.fingerprint && !$('unifi-pin').dataset.pin) {
       // First contact with a self-signed certificate: confirm it. No key or password was sent.
       const port=unifi()?Number($('unifi-port').value):portOf(platform(),profile());
-      checkState('partial',unifi()?'Confirm the console certificate':host()?'Confirm the host certificate':'Confirm the switch certificate');
+      checkState('partial',unifi()?'Confirm the console certificate':host()?'Confirm the host certificate':sshKey()?'Confirm the switch SSH key':'Confirm the switch certificate');
       box.innerHTML=`<p>${e(result.reason)}</p><p>SHA-256 fingerprint</p><code class="fingerprint">${e(pinText(result.fingerprint))}</code>`+
-        `<p>Open https://${e(fields.address.value)}${port===443?'':':'+e(port)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`+
-        '<button type="button" class="primary" id="unifi-trust">Trust this certificate and test again</button>';
+        (sshKey()?sshCompare(fields.address.value):`<p>Open https://${e(fields.address.value)}${port===443?'':':'+e(port)} in a browser on the same network and compare the certificate's SHA-256 fingerprint.</p>`)+
+        '<button type="button" class="primary" id="unifi-trust">Trust this '+(sshKey()?'key':'certificate')+' and test again</button>';
       $('unifi-trust').onclick=()=>{showPin(result.fingerprint);$('test-connection').click()};
     } else if (result.status==='error') {
       checkState('error','Connection not verified');
@@ -300,7 +305,7 @@ const enroll = (() => {
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
     if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':'Read-only account',fields.username.value]);
     if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
-    else if (!demo && $('unifi-pin').value) rows.push(['Device certificate',$('unifi-pin').value]);
+    else if (!demo && $('unifi-pin').value) rows.push([sshKey()?'SSH key':'Device certificate',$('unifi-pin').value]);
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
       'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Infrastructure → VMware ESXi with its virtual switches and virtual machines.':ups()?' It appears under Infrastructure → UPS power with its battery, runtime and load.':firewall()?' It appears on Devices with its health and interfaces, and its syslog is accepted under Security → Firewall logs.':controller()?' It appears under Wireless with its access points and SSIDs.':meraki()?' Its MS switches and MX appliances appear on Devices after the first poll.':unifi()?'':snmp()?' It appears on Devices with its ports, VLANs, neighbors and learned MACs.':' Administrators can open its remote console from the device page.');

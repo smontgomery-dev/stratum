@@ -149,6 +149,9 @@ const switchFace = (() => {
     [/^C9500-32C\b/, [[1,32,'QSFP28']]],
     [/^C9500-16X\b/, [[1,16,'SFP+']]],
     [/^WS-C(?:2960XR?|2960X|3650|3850)-(24|48)[A-Z]/, m=>[[1,+m[1],T1]]],
+    // Cisco Business models the library does not list. Multigigabit models are left out.
+    [/^CBS[23]\d0-(8|16|24|48)(?:T|P|FP|PP)(?:-E)?-([24])G\b/, m=>[[1,+m[1],T1],[+m[1]+1,+m[1]+Number(m[2]),'SFP']]],
+    [/^CBS[23]\d0-(24|48)(?:T|P|FP|PP)-4X\b/, m=>[[1,+m[1],T1]]],
     // Arista (Ethernet49/1 is the first lane of cage 49)
     [/^DCS-7(?:050SX3|280SR3)-48YC8\b/, [[1,48,'SFP28'],[49,56,'QSFP100']]],
     [/^DCS-7050SX3-48YC12\b/, [[1,48,'SFP28'],[49,60,'QSFP100']]],
@@ -246,7 +249,7 @@ const switchFace = (() => {
 
   function cleanModel(model) {
     // Nexus models are reported as N9K-C93108TC-EX or Nexus 3172PQ.
-    return String(model||'').trim().replace(/^(?:cisco\s+)?nexus\s*(\d{4})/i,(_,n)=>(n[0]==='3'?'N3K-C':'N9K-C')+n)
+    return String(model||'').trim().replace(/^(?:cisco\s+)?W?(CBS\d{3}-)/i,'$1').replace(/^(?:cisco\s+)?nexus\s*(\d{4})/i,(_,n)=>(n[0]==='3'?'N3K-C':'N9K-C')+n)
       .replace(/^(?:Aruba|HPE Aruba(?: Networking)?)\s+/i,'');
   }
   // Aruba model names carry the port mix, for example "6300M 48G CL4 PoE 4SFP56"
@@ -354,6 +357,9 @@ const switchFace = (() => {
   const modularArista = model => /^DCS-7[358]\d\d/i.test(cleanModel(model));
   const modularNexus = model => /^N[79]K-C9[45]\d\d\b|^N7K/i.test(cleanModel(model));
 
+  // On these models the 10G uplinks are numbered from 1 again, beside gi1 and up.
+  const businessUplinks = model => /^CBS[23]\d0-.*-\dX\b/i.test(cleanModel(model));
+
   const family = /^(eth(?:ernet)?|gi(?:gabitethernet)?|fa(?:stethernet)?|te(?:ngigabitethernet)?|twe(?:ntyfivegige)?|tw(?:ogigabitethernet)?|fi(?:vegigabitethernet)?|fo(?:rtygigabitethernet)?|hu(?:ndredgig(?:abitethernet|e))?|twohundredgige|fourhundredgige)\s*(\d+(?:\/\d+){0,3})(?::(\d+))?$/i;
 
   // Returns {unit, title, module, primary, number, lane, family} or null for
@@ -376,6 +382,10 @@ const switchFace = (() => {
     if (!(m = family.exec(port))) return null;
     const fam = m[1], path = m[2].split('/').map(Number), colon = m[3];
     if (/^(?:gi(?:gabitethernet)?)$/i.test(fam) && m[2]==='0/0' && platform!=='ios') return null;
+    if (/^te/i.test(fam) && businessUplinks(model)) {
+      const unit = path.length===3 ? String(path[0]) : '';
+      return {unit,title:unit && 'Member '+unit,module:'Te',primary:false,number:path.at(-1),family:fam};
+    }
     const nexus = platform==='nxos' || (!platform && /^eth/i.test(fam) && path.length>=2);
     if (platform==='eos' || (!platform && /^eth/i.test(fam) && path.length===1)) {
       if (path.length===1) return {unit:'',module:'',primary:true,number:path[0],family:fam};
@@ -400,7 +410,7 @@ const switchFace = (() => {
   function reportedBanks(items,hint=()=>'') {
     const banks = [];
     for (const item of items) {
-      const media = reportedMedia(item.p) || hint(item) || familyMedia(item.family);
+      const media = reportedMedia(item.p) || (item.module==='Te' ? 'SFP+' : hint(item)) || familyMedia(item.family);
       const last = banks.at(-1);
       if (last && last.media===media) last.slots.push(item);
       else banks.push({media,slots:[item]});
@@ -435,6 +445,11 @@ const switchFace = (() => {
     [/^C9500-24Y4C/, ()=>'id mc 1-24 ~10 | 25-28'],
     [/^C9500-16X/, ()=>'id mc ~12 1-8 9-16 nm'],
     [/^C9500-32C/, ()=>`id mc ${blocks(1,32,2)}`],
+    // Cisco Business: ports on the right, four cages in one row (24) or two by two (48)
+    [/^CBS[23]\d0-8\w*(?:-E)?-2G\b/, ()=>'id con 1-4:1 5-8:1 | 9-10:1'],
+    [/^CBS[23]\d0-16\w*-2G\b/, ()=>'id con ~16 1-8 9-16 | 17-18:1'],
+    [/^CBS[23]\d0-24(?:T|P|FP|PP)-4([GX])\b/, m=>`id con ~8 1-12 13-24 | ${m[1]==='X' ? 'Te@1-4:1' : '25-28:1'}`],
+    [/^CBS[23]\d0-48(?:T|P|FP|PP)-4([GX])\b/, m=>`id con ${blocks(1,48,12)} | ${m[1]==='X' ? 'Te@1-4' : '49-52'}`],
     // Cisco Nexus
     [/^N9K-C93(?:180YC|108TC)-(?:EX|FX3P|FX3|FX)\b/, ()=>`id ${blocks(1,48,16)} | ${blocks(49,54,2)}`],
     [/^N9K-C9348GC-FXP\b/, ()=>`id ${blocks(1,48,12)} | 49-52 53-54`],
@@ -474,9 +489,10 @@ const switchFace = (() => {
   }
 
   // Chassis finish and printed name per vendor family.
-  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI'};
+  const vendors = {nxos:'CISCO',iosxe:'CISCO',ios:'CISCO',cbs:'CISCO',eos:'ARISTA',junos:'JUNIPER',os10:'DELL',aoscx:'ARUBA',aoss:'ARUBA',sonic:'SONiC',unifi:'UniFi','unifi-device':'UniFi','meraki-ms':'MERAKI','meraki-mx':'MERAKI'};
   function skin(model,platform) {
     const name = cleanModel(model);
+    if (platform==='cbs' || /^CBS\d/.test(name)) return 'white';
     if (/^WS-C2960/.test(name)) return 'graphite';
     if (/^(?:C9|WS-C3[68]50|N[39]K)/.test(name) || ['iosxe','nxos'].includes(platform)) return 'silver';
     if (platform==='ios') return 'graphite';
@@ -556,7 +572,7 @@ const switchFace = (() => {
       mod.families.get(fam).push(a);
     }
     const map = hardware(model);
-    const look = {skin:skin(model,platform),vendor:vendors[platform]||'',model:modelData(model)?.name || cleanModel(model) || ''};
+    const look = {skin:skin(model,platform),vendor:vendors[platform] || (/^CBS\d/.test(cleanModel(model)) ? 'CISCO' : ''),model:modelData(model)?.name || cleanModel(model) || ''};
     const ordered = [...units.values()].sort((a,b)=>collator.compare(a.unit,b.unit));
     return ordered.map(u=>{
       const title = units.size>1 || u.title.startsWith('Slot') || u.title.startsWith('FEX') ? u.title : '';
@@ -666,7 +682,7 @@ const switchFace = (() => {
     let target = items;
     const mediaFor = (module,number,item) => (item && reportedMedia(item.p)) ||
       data?.get((module??'P')+'|'+number) ||
-      (module==null ? map?.find(([a,b])=>number>=a && number<=b)?.[2] : null) ||
+      (module==null ? map?.find(([a,b])=>number>=a && number<=b)?.[2] : module==='Te' ? 'SFP+' : null) ||
       (item ? (module!=null && shared(platform) ? moduleMedia(item) : familyMedia(item.family)) : '');
     function bank(module,numbers,rows,name) {
       let slots;
@@ -747,6 +763,7 @@ const switchFace = (() => {
   }
 
   function moduleName(module,platform) {
+    if (module==='Te') return '10G uplinks';
     if (platform==='junos') return 'PIC '+module;
     if (platform==='aoss') return module ? 'Module '+module : '';
     return module==='' ? '' : 'Module '+module;

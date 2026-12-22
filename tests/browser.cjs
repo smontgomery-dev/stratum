@@ -242,7 +242,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('nav [data-page=dashboard]');
     await page.click('#first');
     await shot('add-switch');
-    assert.equal(await page.locator('#enroll-profiles button').count(),3);
+    assert.equal(await page.locator('#enroll-profiles button').count(),6);
     await page.click('[data-profile=ios]');
     assert.equal(await page.inputValue('#platform'),'ios');
     await page.click('[data-vendor=sonic]');

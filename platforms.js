@@ -112,6 +112,22 @@ const platformRegistry = Object.freeze({
   "role": "controller",
   "vendor": "Cisco"
  },
+ "cbs": {
+  "acl": null,
+  "api": "SSH",
+  "capabilities": [
+   "backup",
+   "check",
+   "discovery",
+   "poll",
+   "port_config",
+   "save_config"
+  ],
+  "label": "Cisco Business 250 / 350",
+  "name": "Cisco Business",
+  "role": "switch",
+  "vendor": "Cisco"
+ },
  "checkpoint": {
   "acl": null,
   "api": "SNMP (read-only)",

@@ -198,6 +198,20 @@ REGISTRY: dict[str, Platform] = {
             label="Catalyst IOS",
             api="SSH",
         ),
+        # Cisco Business 250 and 350. The 220 series runs other software: use "snmp".
+        Platform(
+            "cbs",
+            "Cisco Business",
+            "Cisco",
+            "switch",
+            "cli",
+            None,
+            None,
+            22,
+            _caps(POLL, DISCOVERY, BACKUP, CHECK, SAVE_CONFIG, PORT_CONFIG),
+            label="Cisco Business 250 / 350",
+            api="SSH",
+        ),
         Platform(
             "junos",
             "Junos",

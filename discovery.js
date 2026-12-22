@@ -25,6 +25,9 @@ const discovery = (() => {
     const t = String(text || '');
     if (/N[3579]K|Nexus/i.test(t)) return 'nxos';
     if (/Arista|DCS-|CCS-/i.test(t)) return 'eos';
+    // The 220 series runs other software and is read over SNMP.
+    if (/CBS220/i.test(t)) return 'snmp-cbs';
+    if (/CBS[23]50/i.test(t)) return 'cbs';
     if (/C9[2-6]\d\d|Catalyst 9|IOS[ -]?XE/i.test(t)) return 'iosxe';
     if (/WS-C|Catalyst [23]\d{3}/i.test(t)) return 'ios';
     if (/Juniper|\bEX\d|\bQFX/i.test(t)) return 'junos';

@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.32",
+    "date": "2026-12-22",
+    "id": "e9cb1b908f62",
+    "features": [
+      "Cisco Business 250 and 350 switches (CBS250, CBS350): add them under Add device, Cisco. Stratum shows their ports on a matching switch face, VLANs, neighbors and connected devices, backs up the configuration, saves to startup and configures ports.",
+      "Cisco Business 220 switches (CBS220) can be added over SNMP, read only, with their own switch face."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.31",
     "date": "2026-12-22",
     "id": "2a7a285cf8dc",

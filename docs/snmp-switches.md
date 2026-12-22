@@ -17,6 +17,8 @@ Stratum only reads. The poller sends SNMP GET and GETBULK and nothing else (the 
 
 A table the switch does not offer reads as unavailable, never as empty. Catalyst switches keep MAC tables per VLAN context, so learned MACs are usually unavailable there. CDP is not read.
 
+Cisco Business: the 220 series is read this way (**Cisco → Cisco Business CBS220**); the 250 and 350 series have their own [SSH platform](cisco-business.md), and SNMP is an alternative that adds traffic rates.
+
 ## What it does not do
 
 Backups, ACLs, routing tables, Test connection, port security and ChangeGuard need the vendor API, so an SNMP switch has only **Inventory and port polling** and **LLDP / CDP neighbors and MAC tables** in the [capability matrix](drivers.md). The wizards still plan for it (the site-wide VLAN includes it), but give no lines to apply. Prefer the vendor platform when the switch has one.

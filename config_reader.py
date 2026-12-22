@@ -19,6 +19,7 @@ from drivers import (
     Junos,
     UniFi,
     UniFiTarget,
+    business_shell,
     permitted,
     ssh_connect,
     unifi_version,
@@ -32,6 +33,8 @@ RELEASES = {
     "iosxe": XE_TABLES,
     "c9800": r"17\.(?:9|1[0-8])\b",
     "ios": r"15\.[0-2]\b",
+    # Cisco Business 250 and 350 firmware.
+    "cbs": r"3\.\d+\.\d+",
     "eos": EOS_TABLES,
     "junos": r"(?:2[1-4])\.[1-4]",
     "sonic": SONIC_TABLES,
@@ -40,7 +43,7 @@ RELEASES = {
     "aoss": ArubaOS.RELEASE.pattern,
 }
 # Platforms whose backup is CLI text (platforms.Platform.config == "cli").
-CLI = ("nxos", "eos", "ios", "aoscx", "aoss")
+CLI = ("nxos", "eos", "ios", "cbs", "aoscx", "aoss")
 LIMIT = 512 * 1024
 SENSITIVE = re.compile(
     r"password|secret|community|credential|pre.shared|private[-_ ]key|authentication|passphrase|key|string-key|token|certificate|username|snmp.user|radius.server|tacacs|encrypted|shared.secret|passwd|hash|(^|\s)psk\b",
@@ -76,6 +79,17 @@ def sanitize(text):
     return "\n".join(lines)
 
 
+def business(text):
+    """A Cisco Business configuration without its file header and SSH2 key blocks."""
+    text = re.sub(r"(?ms)^config-file-header$.*?^ssd-control-end\b[^\n]*\n", "", text)
+    text = re.sub(
+        r"(?ms)^---- BEGIN [^\n]*?----[^\n]*\n.*?^---- END [^\n]*\n?", "", text
+    )
+    if "---- BEGIN SSH2" in text:
+        raise ValueError()
+    return text
+
+
 def flatten(node, path=""):
     if isinstance(node, dict):
         for k, v in sorted(node.items()):
@@ -106,6 +120,9 @@ async def read(platform, addr, account, transport):
                 "show running-config", check=True, timeout=8, encoding="utf-8"
             )
             return output.stdout
+    if platform == "cbs":
+        async with business_shell(addr, username, password) as shell:
+            return business(await shell.show("show running-config"))
     if platform in ("aoscx", "aoss"):
         # Each Aruba read holds one REST session and logs out when done.
         aruba = (ArubaCX if platform == "aoscx" else ArubaOS)(transport)

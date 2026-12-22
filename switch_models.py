@@ -27,6 +27,8 @@ import yaml
 FAMILIES = [
     ("Cisco", r"^(C9200|C9300|C9500-|WS-C2960|WS-C3650|WS-C3850|C1000-|C1300-)", "iosxe"),
     ("Cisco", r"^(N9K-C93|N9K-C9336|N9K-C9348|N9K-C9364|N3K-C3)", "nxos"),
+    # Cisco Business. "iosxe" only shortens the interface names (Gi1, Te1/0/1).
+    ("Cisco", r"^CBS[23]\d0-", "iosxe"),
     ("Arista", r"^(DCS|CCS)-7", "eos"),
     ("Juniper", r"^(EX[234]\d{3}|QFX5)", "junos"),
     ("Dell", r"^PowerSwitch-(S4|S5|N3|Z9)", "os10"),
@@ -105,8 +107,12 @@ def build(root: Path) -> dict[str, list]:
             if len(ports) < 4:
                 continue
             # Keyed by part number (or file name); the console also matches the model name.
-            ident = re.sub(r"[^A-Z0-9+]", "", (data.get("part_number") or path.stem.replace("PowerSwitch-", "")).upper())
-            name = re.sub(r"^(PowerSwitch|HPE)\s+", "", str(data.get("model")))
+            # Some Cisco Business files carry another model's part number: their file name is right.
+            business = path.stem.startswith("CBS")
+            if business and path.stem.endswith("G"):
+                ports = [(n, m.replace("SFP+", "SFP")) for n, m in ports]
+            ident = re.sub(r"[^A-Z0-9+]", "", (not business and data.get("part_number") or path.stem.replace("PowerSwitch-", "")).upper())
+            name = re.sub(r"^(PowerSwitch|HPE)\s+", "", path.stem if business else str(data.get("model")))
             models[ident] = [name, ";".join(runs(ports, platform)), platform]
     return models
 
