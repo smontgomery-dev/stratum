@@ -37,6 +37,7 @@ import administrators
 import ai_review
 import alerts
 import approvals
+import audit_log
 import automation_catalog
 import automations
 import backups
@@ -274,6 +275,7 @@ async def observe(request: Request, call_next):
     """One http.request event per request, with a request id the console shows on errors."""
     rid = events.new_request_id()
     token = events.request_id.set(rid)
+    address = events.client.set(security.client_ip(request))
     started = time.perf_counter()
     try:
         response = await call_next(request)
@@ -293,6 +295,7 @@ async def observe(request: Request, call_next):
         )
     finally:
         events.request_id.reset(token)
+        events.client.reset(address)
     elapsed = time.perf_counter() - started
     status = response.status_code
     fields = {
@@ -544,6 +547,11 @@ def diagram_script():
 @app.get("/approvals.js", include_in_schema=False)
 def approvals_script():
     return FileResponse(ASSETS / "approvals.js", media_type="application/javascript")
+
+
+@app.get("/audit_log.js", include_in_schema=False)
+def audit_log_script():
+    return FileResponse(ASSETS / "audit_log.js", media_type="application/javascript")
 
 
 @app.get("/config_backups.js", include_in_schema=False)
@@ -1031,11 +1039,22 @@ def login(data: Login, request: Request, response: Response):
                 log(c, data.username, "login (setup required)", ip)
                 outcome = "setup"
             else:
-                log(c, data.username, "login", ip)
+                log(c, data.username, "login", ip, detail={"method": "Password"})
                 start_session(c, response, data.username)
         else:
             security.failed(c, ip, data.username)
-            log(c, data.username, "login failed", ip)
+            log(
+                c,
+                data.username,
+                "login failed",
+                ip,
+                detail={
+                    "method": "Password",
+                    "reason": "The second-step code did not work"
+                    if outcome == "code failed"
+                    else "Wrong name or password, or password sign-in is not allowed",
+                },
+            )
     if outcome == "code needed":
         return JSONResponse(
             status_code=401, content={"detail": MFA_PROMPT, "mfa": True}
@@ -2958,6 +2977,56 @@ def audit_entries(user: ScopedUser, limit: int = 200, before: int = 0):
         ]
 
 
+AuditFilter = Annotated[str, Query(max_length=200)]
+
+
+def audit_filters(
+    q: AuditFilter = "",
+    actor: AuditFilter = "",
+    kind: AuditFilter = "",
+    site: AuditFilter = "",
+    since: int = 0,
+    until: int = 0,
+):
+    return {
+        "q": q,
+        "actor": actor,
+        "kind": kind,
+        "site": site,
+        "since": since,
+        "until": until,
+    }
+
+
+AuditFilters = Annotated[dict, Depends(audit_filters)]
+
+
+@app.get("/audit/search")
+def audit_search(
+    user: ScopedUser,
+    filters: AuditFilters,
+    before: int = 0,
+    limit: int = audit_log.PAGE,
+):
+    return audit_log.search(user, before=before, limit=limit, **filters)
+
+
+@app.get("/audit/options")
+def audit_options(user: ScopedUser):
+    return audit_log.options(user)
+
+
+# A POST, so it needs the console's header: it records the export and hands out
+# everything the filters match.
+@app.post("/audit/export")
+def audit_export(user: ScopedUser, filters: AuditFilters):
+    return Response(
+        audit_log.export(user, **filters),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="stratum-audit.csv"'},
+    )
+
+
 @app.post("/organizations", status_code=201)
 def add_organization(data: NewOrganization, user: ScopedUser):
     with engine.begin() as c:
@@ -3556,7 +3625,19 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
                 )
         except IntegrityError:
             raise HTTPException(409, "Name or address already registered") from None
-        audit(c, user, "edit device", f"{uid} {' '.join(changed)}", d["site"])
+        new = {"name": name, "address": address}
+        old = {key: d[key] for key in new}
+        for label in ("username", "password", "API token", "API port"):
+            if label in changed:  # that it changed, never its value
+                old[label], new[label] = "", "changed"
+        audit(
+            c,
+            user,
+            "edit device",
+            f"{uid} {' '.join(changed)}",
+            d["site"],
+            detail=access.changes(old, new),
+        )
     return {"changed": changed}
 
 
@@ -4675,6 +4756,8 @@ def sso_finish(request: Request, flow: str = ""):
             )
         with engine.begin() as c:
             username = sso.provision(c, provider, identity, ip)
+            item = sso.connection(sso.read(c)[0], provider)
+            method = item["label"] if item else provider
     except sso.Denied as exc:
         with engine.begin() as c:
             sso.denied(c, exc, ip)
@@ -4685,7 +4768,7 @@ def sso_finish(request: Request, flow: str = ""):
         status_code=303, headers={"Location": sso.base_url(request) + "/"}
     )
     with engine.begin() as c:
-        log(c, username, "login", ip)
+        log(c, username, "login", ip, detail={"method": method})
         start_session(c, response, username)
     response.delete_cookie(sso.COOKIE, path="/", secure=security.secure_cookies())
     return response

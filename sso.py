@@ -52,6 +52,7 @@ import db
 import security
 from db import now, run
 from tenancy import RANK, log
+from tenancy import changes as differs
 
 FLOW_SECONDS = 600
 SKEW = 180
@@ -528,6 +529,51 @@ def _clean(c, item: Connection, before: dict | None, secret: dict) -> dict:
     return stored
 
 
+def _grant_text(m: dict) -> str:
+    where = {
+        "platform": "platform administrator",
+        "organization": m["tenant"],
+        "site": f"{m['tenant']} site {m['target']}",
+        "tag": f"{m['tenant']} sites tagged {m['target']}",
+    }[m["level"]]
+    return f"{m['group']} → {where} ({m['privilege']})"
+
+
+def _facts(item: dict | None) -> dict:
+    """What the audit log records about a sign-in method: no secret or key. Who gets
+    in, and as what, is decided by the group mappings, so those are listed."""
+    if not item:
+        return {}
+    keep = "enabled idp_entity_id sso_url metadata_url tenant_id issuer client_id credential username_attribute groups_attribute username_claim groups_claim scopes"
+    facts = {k.replace("_", " "): item.get(k) for k in keep.split() if item.get(k)}
+    # "credential" would read as a secret; this is only which kind is used.
+    if facts.pop("credential", None) and item["protocol"] == "oidc":
+        facts["signs in with"] = item["credential"]
+    if item.get("certificate"):
+        try:
+            facts["certificate"] = certificate_info(item["certificate"])["sha256"]
+        except ValueError:
+            facts["certificate"] = "unreadable"
+    facts["groups"] = sorted(_grant_text(m) for m in item["mappings"])
+    return facts
+
+
+def access_facts(c, username: str) -> dict:
+    """Everything an account may reach, for the before and after of a group sync."""
+    from tenancy import access_snapshot
+
+    role = run(c, "SELECT role FROM users WHERE name=:n", n=username).scalar()
+    facts: dict[str, Any] = {"platform administrator": role == "admin"}
+    for tenant, name in run(
+        c,
+        """SELECT o.id,o.name FROM memberships m JOIN organizations o ON o.id=m.tenant
+        WHERE m.username=:n ORDER BY o.name""",
+        n=username,
+    ).all():
+        facts[name] = access_snapshot(c, tenant, username)
+    return facts
+
+
 def save(c, user, data: Settings, request) -> dict:
     from tenancy import require_admin
 
@@ -547,6 +593,11 @@ def save(c, user, data: Settings, request) -> dict:
         "local": data.local,
     }
     secret = {k: v for k, v in secret.items() if k.split("#")[0] in ids}
+    new_secrets = {
+        i.id
+        for i in data.connections
+        if i.client_secret and i.client_secret.get_secret_value().strip()
+    }
     if (
         new["local"] == "admins"
         and not run(
@@ -579,7 +630,22 @@ def save(c, user, data: Settings, request) -> dict:
     changes += [
         f"{i['label']} {'on' if i['enabled'] else 'off'}" for i in new["connections"]
     ]
-    log(c, user["name"], "update single sign-on", ", ".join(changes) or "none")
+    facts = {"local accounts": (config["local"], new["local"])}
+    for cid in dict.fromkeys([*before, *after]):
+        was, is_ = _facts(before.get(cid)), _facts(after.get(cid))
+        name = (after.get(cid) or before[cid])["label"]
+        facts |= {f"{name}: {k}": (was.get(k), is_.get(k)) for k in {*was, *is_}}
+        if cid in new_secrets:
+            facts[f"{name}: client secret"] = (None, "changed")
+    log(
+        c,
+        user["name"],
+        "update single sign-on",
+        ", ".join(changes) or "none",
+        detail=differs(
+            {k: v[0] for k, v in facts.items()}, {k: v[1] for k, v in facts.items()}
+        ),
+    )
     return public(c, request)
 
 
@@ -828,7 +894,13 @@ def denied(c, exc: Denied, ip: str):
     if exc.linked:
         _clear(c, exc.username)
         run(c, "DELETE FROM sessions WHERE owner=:n", n=exc.username)
-    log(c, exc.username or "sso", "sso sign-in failed", ip)
+    log(
+        c,
+        exc.username or "sso",
+        "sso sign-in failed",
+        ip,
+        detail={"reason": str(exc)[:300]},
+    )
 
 
 # ------------------------------------------------- certificate credentials
@@ -1679,12 +1751,10 @@ def provision(c, provider: str, identity: dict, ip: str) -> str:
             ).first()
             is not None,
         )
+    held = access_facts(c, username) if account else None
     role = "admin" if platform or kept_admin else "viewer"
     source = "direct" if kept_admin else "sso" if platform else None
     if account:
-        if account["role"] != role:
-            log(c, "sso", f"{label} group sync", username,
-                detail={"before": account["role"], "after": role})
         run(
             c,
             "UPDATE users SET role=:r,admin_source=:s WHERE name=:n",
@@ -1704,7 +1774,6 @@ def provision(c, provider: str, identity: dict, ip: str) -> str:
             s=subject,
             a=source,
         )
-        log(c, "sso", f"create {label} account", username)
     _clear(c, username)
     for tenant, (org_access, sites, tags) in usable.items():
         if org_access:
@@ -1749,6 +1818,12 @@ def provision(c, provider: str, identity: dict, ip: str) -> str:
                 g=tag,
                 p=privilege,
             )
+    moved = differs(held, access_facts(c, username))
+    if not account:
+        log(c, "sso", f"create {label} account", username, detail=moved)
+    elif moved:
+        # The identity provider's groups gave this person different access.
+        log(c, "sso", f"{label} group sync", username, detail=moved)
     return username
 
 

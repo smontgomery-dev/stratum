@@ -570,7 +570,7 @@ const scheduled = (() => {
       e.preventDefault();
       act(async () => {
         const reason = $('restart-reason').value.trim();
-        if (!reason) throw Error('Enter a reason. It appears in the change log.');
+        if (!reason) throw Error('Enter a reason. It appears in the audit log.');
         state.restart = await api('devices/'+state.device.id+'/restart', {date:$('restart-date').value, time:$('restart-time').value,
           reason, save:$('restart-save') ? $('restart-save').checked : false});
         state.notice = 'Restart scheduled.';

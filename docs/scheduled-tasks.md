@@ -11,7 +11,7 @@ Every task, upcoming or finished, is listed on **Operations › Scheduled tasks*
 
 ## Turn it on
 
-Both are device writes, so they are off by default. A platform administrator turns them on in **Settings › Device writes**, with **Scheduled restarts** and **Scheduled software updates**. The change is recorded in the Change log. If a write is turned off, scheduled tasks of that kind do not start, and they show as missed.
+Both are device writes, so they are off by default. A platform administrator turns them on in **Settings › Device writes**, with **Scheduled restarts** and **Scheduled software updates**. The change is recorded in the audit log. If a write is turned off, scheduled tasks of that kind do not start, and they show as missed.
 
 ## Site time and the device clock
 

@@ -1,5 +1,20 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.45",
+    "date": "2026-12-22",
+    "id": "00e00eb2ea50",
+    "features": [
+      "Change log is now Audit log. Search it, filter by person, kind of activity, site and time, and open an entry to see the values before and after.",
+      "Every audit entry now records the address it came from and a reference that also finds it in the System log.",
+      "Download the audit entries you filtered as a CSV file.",
+      "Sign-ins show their method, and single sign-on refusals show the reason.",
+      "When someone's Okta, Microsoft or other identity provider groups change their access, the audit log shows it before and after. Changes to group mappings are listed too.",
+      "Organization administrators can see the sign-ins of the people in their organization.",
+      "Settings › History sets how long the audit log is kept, from 1 to 10 years. Entries older than 5 years are now deleted unless you change it."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.44",
     "date": "2026-12-22",
     "id": "5559c3d140e2",

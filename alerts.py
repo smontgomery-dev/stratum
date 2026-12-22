@@ -19,7 +19,7 @@ import events
 import mail as organization_mail
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
-from tenancy import audit, require_admin, scope
+from tenancy import audit, changes, require_admin, scope
 
 
 class Rule(BaseModel):
@@ -39,6 +39,11 @@ def save(user, data):
         ).first():
             raise HTTPException(404, "Site unavailable")
         key = {"t": user["tenant"], "s": data.site, "k": data.kind}
+        old = run(
+            c,
+            "SELECT channels FROM alert_rules WHERE tenant=:t AND site=:s AND kind=:k",
+            **key,
+        ).scalar()
         run(
             c,
             """INSERT INTO alert_rules VALUES(:t,:s,:k,:channels,'{}',0)
@@ -53,7 +58,17 @@ def save(user, data):
                 ch=channel,
                 **key,
             )
-        audit(c, user, "Alert rule", data.kind, data.site)
+        audit(
+            c,
+            user,
+            "Alert rule",
+            data.kind,
+            data.site,
+            detail=changes(
+                {"channels": json.loads(old) if old else []},
+                {"channels": sorted(data.channels)},
+            ),
+        )
     return {"saved": True}
 
 

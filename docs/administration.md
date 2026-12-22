@@ -22,7 +22,7 @@ Choose an **organization** and then a **site** in the desktop header. Use the bu
 
 - **Overview → Organizations** lists every organization you can open with its status, sites, devices online / needing attention / offline, connectors, firmware off target, administrators and site tags. It is the landing page when you have more than one organization.
 - **Overview → Sites** lists every site in the organization with its health, tags and collection path, and has **Create site**.
-- **Administration** contains **Health**, **Inventory** (every device in the organization), **Firmware**, **Administrators**, **Change log** (the audit log) and, for platform administrators, **Settings**.
+- **Administration** contains **Health**, **Inventory** (every device in the organization), **Firmware**, **Administrators**, **Audit log** and, for platform administrators, **Settings**.
 
 **Administration → Site settings** shows the chosen site's name, location, tags, networks, collection path and your access. Changing views does not grant additional permissions.
 
@@ -64,7 +64,7 @@ Your picture (or initials), name and role are at the top left of the console, un
 - **Appearance** — the color theme for this browser.
 - **Two-step sign-in**, **Password** and **Sessions** — set up an authenticator app, change your password and log out your other browsers. Accounts from single sign-on manage the first two at their identity provider.
 
-The picture appears next to your name and on the Administrators page, for people who can already see you there. The browser crops it to 256 × 256 pixels before sending, so camera location and other metadata never leave the computer. The server accepts only a square PNG or JPEG of at most 200 KB and stores it in the database (`user_pictures`), so backups include it. Setting and removing a picture is recorded in the change log.
+The picture appears next to your name and on the Administrators page, for people who can already see you there. The browser crops it to 256 × 256 pixels before sending, so camera location and other metadata never leave the computer. The server accepts only a square PNG or JPEG of at most 200 KB and stores it in the database (`user_pictures`), so backups include it. Setting and removing a picture is recorded in the audit log.
 
 ## Collector boundaries
 

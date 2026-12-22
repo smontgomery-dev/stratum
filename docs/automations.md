@@ -53,7 +53,7 @@ The builder lays a workflow out as connected blocks: **WHEN** (one trigger), **I
 - **Execution identity.** An enabled automation runs as its owner (whoever enabled it last). No session token or JWT is stored. Before every run and step the owner's account and role are rebuilt from the database; if the owner was disabled, removed or lost the sites, the run stops as *blocked* and the automation is suspended until someone with access enables it again.
 - **Secrets.** Teams and webhook URLs, email recipients, webhook signing secrets and the SMTP password are encrypted with the Stratum vault and never returned; only a host or address hint is shown. A webhook's signing secret is shown once at creation. Webhooks are signed with HMAC-SHA256 (`X-Stratum-Signature: sha256=…` over `timestamp.body`, with `X-Stratum-Timestamp` and `X-Stratum-Delivery`). Teams addresses must be on Microsoft's webhook hosts; Global administrators can restrict all destinations to an approved host list. Delivery refuses private and internal addresses.
 - **Safety limits.** Platform emergency stop, organization stop, concurrent runs per organization, event runs per site and per automation per hour, cooldowns, per-device locks and a 30-step limit per section. Suspended and archived organizations do not run.
-- **Audit and logs.** Create, update, enable, disable, archive, run, cancel, retry, destination and settings changes are in the change log. Events 1510–1513 (`alert.automation.*`) go to the System log and log destinations.
+- **Audit and logs.** Create, update, enable, disable, archive, run, cancel, retry, destination and settings changes are in the audit log. Events 1510–1513 (`alert.automation.*`) go to the System log and log destinations.
 
 ## Deployment
 

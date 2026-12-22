@@ -123,7 +123,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {account:'Your account',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {account:'Your account',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -164,7 +164,7 @@ function chooseSite(name) {
 }
 const labels = {online:'Online',partial:'Partial',stale:'Stale',error:'Poll error',pending:'Pending'};
 let guideHidden = false; // Someone hid the getting started guide (setup_guide.js).
-let devices = [], admin = false, enrollmentEnabled = false, events = [], page = 'dashboard', selected = '';
+let devices = [], admin = false, enrollmentEnabled = false, page = 'dashboard', selected = '';
 let offset = 0, sort = -1, ascending = true, epoch = 0, graphId = 0, detailId = 0;
 const pageSize = 20;
 
@@ -699,12 +699,7 @@ function drawTable() {
   const q = $('search').value.trim().toLowerCase();
   const state = $('state').value;
   let headers, rows, values, cells;
-  if (page === 'audit') {
-    headers = ['Time','Account','Action','Subject','Site'];
-    rows = events;
-    values = r => [r.stamp,r.actor,r.action,r.subject,r.site];
-    cells = r => [date(r.stamp),r.actor,r.action,r.subject || '—',r.site].map(escapeText);
-  } else if (page === 'ssids') {
+  if (page === 'ssids') {
     headers=['SSID','State','Profile','Controller','Platform','Site','Last poll'];
     rows=wlanRows.filter(r=>!state || wlanState(r)===state);
     values=r=>[r.ssid,wlanStates[wlanState(r)],r.profile,r.d.name,platforms[r.d.platform],r.d.site,r.stamp,r.site];
@@ -778,8 +773,6 @@ function drawTable() {
     $('list').innerHTML = empty('wifi','No current AP records','Check the controller status and the selected site.');
   } else if (page === 'interfaces') {
     $('list').innerHTML = empty('ports','No interface data','Interfaces appear after a switch reports port status.');
-  } else if (page === 'audit') {
-    $('list').innerHTML = empty('history','No audit entries','Account and device actions appear here.');
   } else {
     $('list').innerHTML = empty('switch','No devices enrolled','Add a device to begin monitoring.');
   }
@@ -882,12 +875,12 @@ function render() {
     drawDirectory();
     return;
   }
-  const start = !devices.length && page !== 'audit' && !wirelessView();
+  const start = !devices.length && !wirelessView();
   $('welcome').hidden = !start;
   $('records').hidden = start;
   $('overview').hidden = start || page !== 'dashboard';
   const demoEnrollment = location.protocol==='file:' && page==='devices';
-  $('add').hidden = start || (!demoEnrollment && (!admin || !enrollmentEnabled)) || page === 'audit' || wirelessView();
+  $('add').hidden = start || (!demoEnrollment && (!admin || !enrollmentEnabled)) || wirelessView();
   if (start) return welcome();
   if (page === 'dashboard') {
     overview();
@@ -937,19 +930,18 @@ function navigate(next,filter='',view={}) {
   revealPage();
   // Each Security page is its own page: its own title, with the icon its sidebar entry has.
   if (securityPages.includes(page)) $('title').insertAdjacentHTML('afterbegin',objectIcon(page));
-  const tableNames = {interfaces:'Switch ports',dashboard:'Devices',audit:'Recent events',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
+  const tableNames = {interfaces:'Switch ports',dashboard:'Devices',wireless:'Controllers',aps:'Access points',ssids:'Configured SSIDs'};
   $('table-title').textContent = tableNames[page] || 'Inventory';
-  const nouns = {audit:'events',interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};
+  const nouns = {interfaces:'interfaces',wireless:'controllers',aps:'access points',ssids:'SSIDs'};
   $('search').placeholder = page==='interfaces'?'Find a port or VLAN':'Filter '+(nouns[page] || 'devices');
   $('search').setAttribute('aria-label',$('search').placeholder);
-  $('state').hidden = page === 'audit';
   const opts = page==='ssids' ? wlanStates : page==='aps' ? joinLabels : page === 'interfaces' ? {connected:'Connected',down:'Inactive',trunk:'Trunks',locked:'Security locked',secured:'Has secure MACs',other:'Other states'} : {...labels,attention:'Needs attention'};
   $('state').replaceChildren(new Option('All states',''),...Object.entries(opts).map(([k,v])=>new Option(v,k)));
   $('state').value = filter;
   if ($('state').selectedIndex < 0) $('state').value = '';
   closeMenu();
   render();
-  if (page === 'audit' || page === 'members') sync();
+  if (page === 'members') sync();
   window.scrollTo(0,0);
   writeRoute(true);
 }
@@ -1061,7 +1053,7 @@ async function sync() {
   nextRefresh = Date.now() + refreshEvery;
   if (isOffline()) return showOffline();
   try {
-    const [result, logs, grants] = await Promise.all([api('inventory'),page === 'audit' ? api('audit') : null,
+    const [result, grants] = await Promise.all([api('inventory'),
       page === 'members' ? api(peoplePath()) : null]);
     if (!result || id !== epoch) return;
     if (result.user.role!==currentUser.role || result.user.scope!==currentUser.scope ||
@@ -1069,7 +1061,6 @@ async function sync() {
     currentUser = result.user;
     locations = result.sites;
     if (grants) members = grants;
-    if (logs) events = logs;
     enrollmentEnabled = result.enrollment_enabled;
     clearConnectionWarning();
     // The worker serves from the onboard copy while the external database is down (dbfailover.py).
@@ -2688,7 +2679,7 @@ function deleteOrg(row) {
   const holds = [[row.devices,'device','devices'],[row.connectors,'connector','connectors']].filter(h=>h[0]).map(([n,one,many])=>formatCount(n)+' '+(n===1?one:many));
   const blocked = holds.length ? `<p class="error" role="alert">${escapeText(row.name)} still has ${holds.join(' and ')}. Delete or move them first. Nothing on the devices changes when you do.</p>` : '';
   editor('Delete '+row.name, 'This cannot be undone.',
-    blocked+`<ul class="offboard-notes"><li>${formatCount(row.sites)} ${row.sites===1?'site':'sites'}, the access of ${formatCount(row.people)} ${row.people===1?'person':'people'}, alert rules, API tokens, firewall and syslog records and the change log of this organization are deleted permanently.</li>
+    blocked+`<ul class="offboard-notes"><li>${formatCount(row.sites)} ${row.sites===1?'site':'sites'}, the access of ${formatCount(row.people)} ${row.people===1?'person':'people'}, alert rules, API tokens, firewall and syslog records and the audit log of this organization are deleted permanently.</li>
       <li>People keep their sign-in and their access to other organizations.</li>${row.id===tenant?'<li>You are working in this organization. Afterwards Stratum opens another one.</li>':''}</ul>`+
     `<input type="hidden" name="id" value="${escapeText(row.id)}"><input type="hidden" name="confirm" value="${escapeText(row.name)}">`,
     async data=>{

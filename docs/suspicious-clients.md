@@ -44,7 +44,7 @@ Two or more signals on the same port raise a low finding to medium. Polling only
 
 ## Marking a finding as expected
 
-Administrators can **Mark as expected** with a short note (a hot desk dock, a lab hub, a VM host). The finding stays listed under **Show marked expected** but leaves the counts, until someone chooses **Watch again**. Both are in the change log. Viewers see findings with MAC addresses shortened and no IP addresses; monitor-only accounts do not see the page.
+Administrators can **Mark as expected** with a short note (a hot desk dock, a lab hub, a VM host). The finding stays listed under **Show marked expected** but leaves the counts, until someone chooses **Watch again**. Both are in the audit log. Viewers see findings with MAC addresses shortened and no IP addresses; monitor-only accounts do not see the page.
 
 ## AI review
 

@@ -267,6 +267,8 @@ MAX_FIELDS = 24
 request_id: contextvars.ContextVar[str] = contextvars.ContextVar(
     "request_id", default=""
 )
+# The address of the browser or API client being served, for the audit log.
+client: contextvars.ContextVar[str] = contextvars.ContextVar("client", default="")
 actor: contextvars.ContextVar[str] = contextvars.ContextVar("actor", default="")
 tenant: contextvars.ContextVar[str] = contextvars.ContextVar("tenant", default="")
 

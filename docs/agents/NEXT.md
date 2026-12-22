@@ -50,6 +50,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+Audit log — `claude/audit-log` (migration **103**; 099 to 102 are claimed by sibling threads of 2026-12-22): see [audit-log.md](../audit-log.md). Open: before and after values for automations, mail, log destinations and threat feeds; a real Entra ID and Okta tenant for sign-in.
+
 Change approvals — `claude/change-approvals` (migration **105**): Configuration › Approvals, `approvals.py`, see [approvals.md](../approvals.md). Merged to main. Open: notify approvers by email or chat; try a held port change on a real switch.
 
 Internet quality, provider and outages — `claude/site-internet-outages` (migration **085**): see [internet.md](../internet.md). Open: a real site with a connector, a Windows connector (`IcmpSendEcho`), alerts for an outage or a poor connection.
@@ -133,7 +135,7 @@ Installer handoff — [ad473a1 passed all 14 jobs](https://github.com/smontgomer
 6. **Recovery.** Exercise `./stratumctl upgrade` from a `main` install (abff8ed, migration 009, no stratumctl) after `git pull`; the release-candidate path passed in a Docker 29 lab.
    Both Docker labs restored the original image, schema, row and key after a failed migration health check. Still needed on staging: off-host restore, scheduled retention and a two-host upgrade. Unify console and CLI backup locations.
 7. **Platform alert route.** Cluster events 1900–1905 reach the System log and log forwarding only. Add an email/Teams route if operators need failover paging.
-8. **Audit cursor.** `/audit?before=` pages by second and can skip same-second rows; switch to an id cursor.
+8. **Audit cursor.** Done for the page: `/audit/search` ends each page on a whole second. The older `GET /audit` list still can skip same-second rows.
 9. **External validation (needs Sam's lab, never production):** Microsoft 365 enterprise application (SAML), Duo SAML and Entra ID OpenID Connect on real tenants (docs/sso.md); real Cloudflare tunnel with one Linux site; site installer on Raspberry Pi arm64/armv7; Windows MSI receiving syslog and a trap from a real switch, token pairing, tunnel transport, code signing, certificate renewal; UniFi OS console (API key, pinning, one restart and one PoE cycle on a lab port); NX-OS 9.3 and IOS XE 16.12 tables (docs/compatibility-matrix.md "What still needs a lab"); rendered ACLs per vendor; switch face port maps per model; offboarding undo lines; VXLAN wizard output on OS10, AOS-CX and IOS XE.
 10. **After the lab:** gate UniFi `acl-rules` (10.0+) and `firewall/policies` (10.1+) on `UniFi.unifi_version()`; `syslog` and `issue` alert rule kinds; Helm/k8s read-only root filesystem; AI review against Sam's Ollama + Open WebUI server.
 

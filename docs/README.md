@@ -12,6 +12,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [security.md](security.md) — security model, internet exposure review and the December 2026 audits.
 - [protocols.md](protocols.md) — every protocol, port, cryptographic choice and dependency used by the hub and site connectors.
 - [sso.md](sso.md) — Single sign-on: Microsoft 365, Duo, Okta, Google Workspace or any SAML 2.0 / OpenID Connect provider.
+- [audit-log.md](audit-log.md) — Audit log: search and export who did what, from where, with values before and after.
 - [getting-started.md](getting-started.md) — Overview › Getting started: the setup guide for an organization's administrators.
 - [administration.md](administration.md) — organizations, sites, accounts and device onboarding.
 - [read-api.md](read-api.md) — read-only API tokens, `/api/v1/summary`, status webhooks and reaching Stratum from the LAN (schema: [api-v1.openapi.json](api-v1.openapi.json), checked by test_read_api).

@@ -633,7 +633,7 @@ td time {cursor:help}
   #list td[data-column=Time] {grid-column:1/-1}
 }
 @container (min-width:500px) and (max-width:735px) {
-  #list:not([data-view=audit]) tr {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #list tr {grid-template-columns:repeat(3,minmax(0,1fr))}
   #list td[data-column=Description] {grid-column:span 2}
 }
 @container (max-width:315px) {

@@ -170,6 +170,15 @@ KINDS = {
         low=30,
         high=3660,
     ),
+    "audit": Kind(
+        title="Audit log",
+        text="Who signed in, and who changed what. Shown on Administration › Audit log.",
+        tables=(("audit", "stamp", 0),),
+        compact=1830,
+        roomy=1830,
+        low=365,
+        high=3660,
+    ),
     "events": Kind(
         title="System log",
         text="Stratum's own warnings, errors and key events.",
@@ -718,6 +727,8 @@ def prune(t=None):
             cut=t - seconds("clients") - DAY,
         )
         removed += backups.prune(c, t - seconds("configs"))
+    removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
+    with db.engine.begin() as c:
         for table, column, _ in KINDS["internet"].tables:
             removed += run(
                 c,
