@@ -24,7 +24,7 @@ from tenancy import audit, require_admin, scope
 
 class Rule(BaseModel):
     site: str
-    kind: Literal["device", "port", "connector", "config", "backup"]
+    kind: Literal["device", "port", "connector", "config", "backup", "compliance"]
     channels: set[Literal["email", "webhook", "teams"]] = Field(max_length=3)
 
 
@@ -123,12 +123,17 @@ def backup(c, device, words):
     _device_event(c, device, "backup", words)
 
 
+def drift(c, device, words):
+    """A configuration change broke a baseline, or fixed it (compliance.py)."""
+    _device_event(c, device, "compliance", words)
+
+
 def evaluate():
     with db.engine.begin() as c:
         stamp = now()
         due = run(
             c,
-            """UPDATE alert_rules SET due=:n WHERE due<=:t AND kind NOT IN ('config','backup') AND channels<>'[]'
+            """UPDATE alert_rules SET due=:n WHERE due<=:t AND kind NOT IN ('config','backup','compliance') AND channels<>'[]'
         RETURNING tenant,site,kind,channels,snapshot""",
             t=stamp,
             n=stamp + 15,

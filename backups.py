@@ -18,7 +18,7 @@ import alerts
 import config_restore
 import db
 import platforms
-from config_reader import REASONS, REDACTED, sanitize
+from config_reader import KEY_NUMBER, REASONS, REDACTED, sanitize
 from db import now, run, vault
 from tenancy import audit, require_admin, scope
 
@@ -318,12 +318,13 @@ def text_of(encrypted):
 
 def same(old, new):
     """Whether two versions are the same configuration. Versions stored before redacted
-    lines kept their command words match any redacted line."""
+    lines kept their command words, or before NTP servers with a key number were kept,
+    match those lines."""
     if old == new:
         return True
     a, b = old.split("\n"), new.split("\n")
     return len(a) == len(b) and all(
-        x == y or (x == REDACTED and y.endswith(REDACTED))
+        x == y or (x == REDACTED and (y.endswith(REDACTED) or KEY_NUMBER.match(y)))
         for x, y in zip(a, b, strict=True)
     )
 
@@ -360,6 +361,8 @@ def _failed(c, uid, job, code, t):
 
 def record(c, uid, release, text, t, error=None):
     """Keep what a poll read, or why it read nothing."""
+    import compliance  # It reads stored versions through this module.
+
     job = run(
         c,
         "SELECT hours,due,fails,alerted,asked FROM backup_jobs WHERE device=:i AND asked IS NOT NULL",
@@ -425,6 +428,7 @@ def record(c, uid, release, text, t, error=None):
             outcome = "changed" if previous else "baseline"
             if previous:
                 alerts.config_changed(c, uid, added, removed)
+            compliance.captured(c, uid, before, config)
     if job.alerted:
         alerts.backup(c, uid, "configuration backup working again")
     run(

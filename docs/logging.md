@@ -100,6 +100,7 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 1503 | `alert.webhook.delivered` | alert | info | Status webhook delivered |
 | 1504 | `alert.webhook.failed` | alert | warning | Status webhook delivery failed |
 | 1505 | `alert.webhook.unavailable` | alert | error | Status webhook evaluation failed |
+| 1506 | `alert.compliance.failed` | alert | warning | Configuration not compared with its baseline |
 | 1510 | `alert.automation.finished` | alert | info | Automation run finished |
 | 1511 | `alert.automation.step.failed` | alert | warning | Automation step failed |
 | 1512 | `alert.automation.delivery.failed` | alert | warning | Automation notification failed |

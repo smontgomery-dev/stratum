@@ -280,14 +280,11 @@ def test_aoscx_configuration(monkeypatch):
     assert "hostname campus-cx-01" in config and "ntp server 192.0.2.123" in config
     assert "AQBapZ" not in config and "[redacted]" in config
     assert ("GET", "/configs/running-config") in calls and calls[-1][1] == "/logout"
-    import compliance
+    import compliance_checks
 
-    hits = {
-        k
-        for k, (_, pattern) in compliance.TEMPLATES.items()
-        if re.search(pattern, config, re.IGNORECASE)
-    }
-    assert {"ntp", "logging", "ssh"} <= hits
+    assert {"ntp", "logging", "ssh"} <= compliance_checks.suggest(
+        "aoscx", config
+    ).keys()
 
 
 def aoss_fixtures():

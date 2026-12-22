@@ -48,6 +48,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 
 ## Changes and wizards
 - [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
+- [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.
 - [changeguard.md](changeguard.md) — ChangeGuard timed rollback and BGP peering.
 - [routing.md](routing.md) — routing views and switch access.

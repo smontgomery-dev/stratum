@@ -435,6 +435,8 @@ def purge(c, uid):
         "wired_reports",
         "backup_jobs",
         "config_versions",
+        "compliance_results",
+        "compliance_exceptions",
         "issue_changes",
         "issues",
         "talker_usage",

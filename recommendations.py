@@ -185,7 +185,7 @@ RULES = {
     "compliance_fail": (
         "security",
         "Configuration check failing",
-        "A compliance template selected for the site fails on the latest backup.",
+        "The latest backup does not meet a compliance baseline.",
     ),
     "auth_failures": (
         "security",
@@ -1098,29 +1098,30 @@ def fleet_rules(f):
         )
 
 
-def compliance_rules(user, by_name):
+def compliance_rules(user, by_id):
     if user["role"] != "admin":
         return
     import compliance
+    from compliance_checks import SERIOUS, shorten
 
     try:
         report = compliance.report(user)
     except HTTPException:
         return
     for row in report["devices"]:
-        failed = [k for k, v in row["checks"].items() if v == "Fail"]
-        if not failed:
+        if not row["failing"]:
             continue
-        d = by_name.get(row["name"])
+        failed = [x["key"] for x in row["failing"]]
+        d = by_id.get(row["id"])
         yield finding(
             "compliance_fail",
-            "high" if "ssh" in failed else "medium",
+            "high" if set(failed) & set(SERIOUS) else "medium",
             site=row["site"],
             device=d,
             evidence=[
-                ("Failing checks", ", ".join(report["templates"][k] for k in failed))
+                ("Failing checks", shorten([x["name"] for x in row["failing"]], 8))
             ],
-            action="Apply the missing settings (the NTP/syslog and switch setup wizards cover NTP, logging and SNMP).",
+            action="Open the device on the Compliance page: it shows what differs and, where Stratum knows them, the lines that fix it.",
             page="compliance",
         )
 
@@ -1149,7 +1150,6 @@ def evaluate(user, site=""):
             raise HTTPException(404, "Site unavailable")
         f = gather(c, user, site)
         by_id = {d["id"]: d for d in f["devices"]}
-        by_name = {d["name"]: d for d in f["devices"]}
         found = []
         for d in f["devices"]:
             found.extend(device_rules(c, f, d))
@@ -1157,7 +1157,7 @@ def evaluate(user, site=""):
         found.extend(syslog_rules(f, by_id))
         found.extend(site_rules(f, by_id, user))
         found.extend(fleet_rules(f))
-    found.extend(compliance_rules(user, by_name))
+    found.extend(compliance_rules(user, by_id))
     if site:
         found = [x for x in found if x["site"] in (site, "")]
     unique: dict[str, dict] = {}

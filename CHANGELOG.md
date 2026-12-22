@@ -2,6 +2,21 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.43 · 2026-12-22 · `b9368d2fdaf5`
+
+### Features and improvements
+
+- Compliance now works with baselines: say which NTP, syslog and DNS servers, access rules, banner and SNMP settings devices should have, for all sites or some, and see every device that differs.
+- Drift is flagged when a configuration change breaks a baseline, with the time of the change, and a new alert rule tells you.
+- Add your own lines that must or must not be in a configuration, also under every matching interface.
+- Start a baseline from the security basics or from a device you trust.
+- A device's page shows what was found and, for most checks on Cisco, Arista and Aruba switches, the lines that fix it, for you to review and paste. Accept an exception with a reason, or download the list as CSV.
+
+### Bug fixes
+
+- SNMPv3 passwords in Aruba AOS-CX configurations are removed from backups, including those already stored whenever they are shown or used.
+- NTP servers that use a key number are kept in backups.
+
 ## 2026.12.22.42 · 2026-12-22 · `f9a46c0b614c`
 
 ### Bug fixes

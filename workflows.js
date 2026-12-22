@@ -729,26 +729,6 @@ function observeChange(id){
   refresh()
 }
 
-operationsPages.compliance=async(root,current)=>{
-  const {esc,panel,action}=opUI;
-  const {templates,policies,devices:rows}=await api('compliance');
-  if(!current())return;
-  const sites=locations.filter(s=>!$('site').value||s.name===$('site').value);
-  root.innerHTML='<h2>Configuration compliance</h2><p>Checks look for explicit settings in the latest sanitized backup. Defaults and inherited policies may require manual review.</p>'+sites.map(({name})=>{
-    const list=policies[name]||[];
-    return `<article><div class="op-row"><b>${esc(name)}</b><button data-controls="${esc(name)}">Choose templates · ${list.length}</button></div>
-    ${list.length?rows.filter(r=>r.site===name).map(r=>`<details><summary>${esc(r.name)} · ${Object.values(r.checks).includes('Unavailable')?'Unavailable':Object.values(r.checks).filter(s=>s==='Pass').length+' / '+list.length+' passed'} · ${date(r.stamp)}</summary>
-    ${list.map(k=>`<p>${esc(templates[k])} · <strong class="${r.checks[k]==='Fail'?'removed':r.checks[k]==='Pass'?'added':''}">${r.checks[k]}</strong></p>`).join('')}</details>`).join(''):'<p>No active checks.</p>'}</article>`
-  }).join('');
-  for(const b of root.querySelectorAll('[data-controls]'))b.onclick=()=>{
-    const site=b.dataset.controls;
-    const form=panel(site,Object.entries(templates).map(([k,v])=>`<label class="inline"><input type="checkbox" name="rule" value="${k}" ${policies[site]?.includes(k)?'checked':''}> ${esc(v)}</label>`).join('')+action('Apply checks',true),async()=>{
-      await api('compliance',{site,templates:new FormData(form).getAll('rule')});
-      $('guide').close();showOperation()
-    })
-  }
-};
-
 operationsPages.firmware=async(root,current)=>{
   const {esc,field,panel,action}=opUI;
   const {targets,devices:all}=preview()?{targets:{},devices:scoped().map(d=>({...d,version:d.latest.release,model:d.latest.model,status:'No target'}))}:await api('firmware');
@@ -788,7 +768,7 @@ operationsPages.alerts=async(root,current)=>{
   const {esc,panel,field,action}=opUI;
   const [data,mail]=await Promise.all([api('alerts'),api('mail').catch(()=>null)]);
   if(!current())return;
-  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed',backup:'Configuration backup failing'};
+  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed',backup:'Configuration backup failing',compliance:'Configuration drifted from its baseline'};
   const site=$('site').value;
   const rows=data.events.filter(r=>!site||site===r.site);
   const sites=locations.filter(s=>!site||s.name===site);

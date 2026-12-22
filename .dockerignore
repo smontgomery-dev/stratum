@@ -67,6 +67,7 @@
 !install-site.ps1
 !workflows.js
 !config_backups.js
+!compliance.js
 !workflows.css
 !vendor/
 !vendor/*.js
