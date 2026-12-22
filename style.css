@@ -316,7 +316,7 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 .fw-stat b {font-size:19px}.fw-stat b.partial {color:var(--yellow)}.fw-stat b.error {color:var(--red)}
 /* Network-wide site map (sitemap.js): the drawing sits straight on the panel. Colours follow the theme. */
 #site-map {
-  position:relative;margin-bottom:16px;overflow:hidden;
+  position:relative;margin-bottom:16px;overflow:hidden;container-type:inline-size;
   --sm-land:color-mix(in srgb,var(--text) 3.5%,var(--panel));--sm-dot:color-mix(in srgb,var(--text) 20%,var(--panel));
   --sm-shore:color-mix(in srgb,var(--text) 17%,var(--panel));--sm-border:color-mix(in srgb,var(--text) 22%,var(--panel));
   --sm-region:color-mix(in srgb,var(--text) 12%,var(--panel));--sm-label:color-mix(in srgb,var(--muted) 78%,var(--panel));--sm-halo:var(--panel);
@@ -330,6 +330,7 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 #site-map :is(.is-empty,.is-unknown) {--pin:var(--sm-empty)}
 .sm-head {position:absolute;z-index:3;inset:0 0 auto;display:flex;align-items:center;gap:6px 18px;padding:16px 20px;pointer-events:none}
 .sm-head>*,.sm-states button {pointer-events:auto}
+.sm-head h2 {white-space:nowrap}
 #site-map.closed .sm-head {position:static}
 #site-map.placing .sm-head {display:none}
 .sm-states {display:flex;flex-wrap:wrap;gap:0 14px;margin-right:auto;pointer-events:none}
@@ -340,6 +341,8 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 .sm-states button::before,.sm-state::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--pin);flex:none}
 .sm-states button[aria-pressed=false] {opacity:.45}
 .sm-states button[aria-pressed=false]::before {background:none;box-shadow:inset 0 0 0 1.5px var(--pin)}
+/* In a narrow panel the counts stand alone; their names are in the tooltip and for screen readers. */
+@container (max-width:560px) {.sm-states button span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 .sm-stage {position:relative;height:clamp(340px,48vh,500px);overflow:hidden;cursor:grab;touch-action:pan-y;user-select:none}
 .sm-stage.moving {cursor:grabbing}
 .sm-stage.placing {cursor:crosshair}
@@ -360,7 +363,7 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 .sm-pin.left span {left:auto;right:31px}
 .sm-pin.here span {margin:0 4px}
 .sm-pin.quiet span {display:none}
-.sm-pin.quiet:is(:hover,:focus-visible) span {display:block}
+.sm-pin.quiet:is(:hover,:focus-visible,[aria-expanded=true]) span {display:block;padding:0 7px;border-radius:7px;background:var(--panel);box-shadow:0 0 0 1px var(--line)}
 .sm-pin:is(:hover,.here,[aria-expanded=true]) span {color:var(--text)}
 #site-map .sm-pin:is(:hover,:focus-visible,[aria-expanded=true]) {z-index:2}
 #site-map .sm-pin:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
@@ -411,6 +414,27 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 .sm-list button {min-height:34px;padding:0 9px}
 .sm-list p {padding:7px 9px;font-size:12px}
 .sm-list>span {padding:6px 9px;font-size:13px}
+/* Network-wide layout: the map is a side panel on the left; connection and charts have the room.
+   Panels keep their own bottom margin, so a hidden one leaves no gap. */
+@media(min-width:1000px) {
+  #site-side {display:grid;column-gap:16px;grid-template-columns:minmax(300px,1fr) minmax(0,2.35fr);grid-template-rows:auto 1fr;
+    grid-template-areas:"map wan" "status polling" "traffic traffic"}
+  #site-side>.charts {display:contents}
+  #site-side .panel {margin:0 0 16px}
+  #site-map {grid-area:map}
+  #wan-links {grid-area:wan}
+  #traffic-top {grid-area:traffic}
+  #polling {grid-area:polling}
+  #status-split {grid-area:status}
+  #site-map .sm-body,#site-map .sm-stage {height:100%}
+  #site-map .sm-stage {min-height:320px}
+  /* Two links or more are as tall as the map and the device status together. */
+  #site-side:has(.wan-link+.wan-link) {grid-template-areas:"map wan" "status wan" "polling polling" "traffic traffic"}
+  /* No link to show: the charts move up beside the map. */
+  #site-side:not(:has(.wan-link)) {grid-template-areas:"map polling status" "wan wan wan" "traffic traffic traffic";grid-template-columns:minmax(300px,1fr) minmax(0,1.3fr) minmax(290px,1fr);grid-template-rows:auto}
+  /* Folded, or without sites, the map takes no column. */
+  #site-side:has(>#site-map:is(.closed,[hidden])) {grid-template-areas:"map map" "wan wan" "traffic traffic" "polling status";grid-template-columns:minmax(0,1.58fr) minmax(300px,1fr);grid-template-rows:auto}
+}
 /* Network-wide internet connection (wan.js) */
 #wan-links {margin-bottom:16px}
 #wan-links .panel-title {border-bottom:1px solid var(--line)}
@@ -447,9 +471,7 @@ kbd {margin-left:auto;border:1px solid var(--border);padding:1px 5px;border-radi
 .where-result button {min-height:28px;font-size:12px;padding:0 10px;white-space:normal}
 @media(max-width:640px) {
   .sm-stage {height:360px}
-  .sm-head {flex-wrap:wrap;justify-content:space-between;padding:14px 16px}
-  .sm-states {order:3;width:100%;gap:0 11px}
-  #site-map .sm-states button {font-size:12px}
+  .sm-head {padding:14px 16px}
   .sm-missing {left:16px}
 }
 @media(prefers-reduced-motion:reduce) {.sm-hint,.sm-pin i {transition:none} .sm-pin.is-offline::before {animation:none!important}}

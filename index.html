@@ -297,21 +297,23 @@
         <section id="overview">
           <div class="panel" id="metrics" role="group" aria-label="Network summary"></div>
           <div id="port-lockouts" role="alert" hidden></div>
+          <div id="site-side">
           <section class="panel" id="site-map" aria-label="Site map" hidden></section>
           <section class="panel" id="wan-links" aria-label="Internet connection" hidden></section>
           <section class="panel" id="traffic-top" hidden></section>
           <div class="charts">
-            <section class="panel">
+            <section class="panel" id="polling">
               <div class="panel-title"><h2>Polling activity</h2>
                 <button id="chart-type" class="icon" aria-label="Show stacked bars" title="Show stacked bars"><i data-icon="bars"></i></button>
                 <select aria-label="Time range" id="range"><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option></select>
               </div>
               <div id="activity"></div>
             </section>
-            <section class="panel">
+            <section class="panel" id="status-split">
               <div class="panel-title"><h2>Device status</h2></div>
               <div id="distribution"></div>
             </section>
+          </div>
           </div>
         </section>
         <section id="firewall-strip" hidden></section>
