@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.1",
+    "date": "2026-12-22",
+    "id": "7f1299821b09",
+    "features": [
+      "Network-wide has a site map: every site as a pin with its health, circles for sites close together, and the site's devices and internet address when you click it. The map is built in, so site locations never leave your server.",
+      "Creating a site asks for its address, or its latitude and longitude, and puts it on the map. Existing sites use the location they already have, and administrators can move any pin.",
+      "Network-wide shows each site's internet connection from its firewall: the WAN address, primary and backup links, availability, drops, latency, jitter and packet loss over 24 hours, 7 days or 30 days."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.21.8",
     "date": "2026-12-21",
     "id": "911bc2282940",

@@ -3,3 +3,4 @@
 stratumctl text eol=lf
 .githooks/* text eol=lf
 *.msi binary
+*.gz binary

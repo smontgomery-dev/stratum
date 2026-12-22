@@ -10,7 +10,7 @@ COPY client_identity.py dhcp_role.py events.py log_destinations.py syslog_intake
 COPY api.py serve.py db.py dbfailover.py fleet_init.py ha.py security.py sso.py cf_access.py administrators.py onboarding.py access_setup.js administrators.js onboarding.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js ups.js threat_intel.py threat_feeds.py cves.js cves.png device_pages.py cluster.py ./
 COPY automations.py automation_catalog.py automations.js automations.css mail.py ./
-COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py ./
+COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./

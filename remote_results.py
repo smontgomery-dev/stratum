@@ -126,6 +126,24 @@ class Tunnel(Record):
     description: str | None = Field(default=None, max_length=120)
 
 
+class WanLink(Record):
+    """One internet link of a firewall (drivers.SnmpFirewall.internet)."""
+
+    name: str = Field(min_length=1, max_length=64)
+    status: Literal["up", "down"]
+    ip: str | None = Field(default=None, max_length=45)
+    gateway: str | None = Field(default=None, max_length=45)
+    main: bool = False
+    # What the figures come from: a performance SLA, a link monitor, or link state only.
+    source: Literal["sla", "monitor", "link"] = "link"
+    latency_ms: int | float | None = Field(default=None, ge=0, le=60000)
+    jitter_ms: int | float | None = Field(default=None, ge=0, le=60000)
+    loss_pct: int | float | None = Field(default=None, ge=0, le=100)
+    rx_bps: int | None = Field(default=None, ge=0, le=10**13)
+    tx_bps: int | None = Field(default=None, ge=0, le=10**13)
+    speed: int | None = Field(default=None, ge=0, le=10**6)
+
+
 class ApiStatus(Record):
     """How a firewall's optional REST API read went (drivers.FortiOSRouting)."""
 
@@ -169,6 +187,7 @@ class Switch(Identity):
     health: Health | None = None
     ups: Ups | None = None
     api_read: ApiStatus | None = None
+    wan: list[WanLink] | None = Field(default=None, max_length=8)
     vpn: list[Tunnel] | None = Field(default=None, alias="_vpn", max_length=500)
     secure: list[SecureAddress] | None = Field(
         default=None, alias="_secure", max_length=30000

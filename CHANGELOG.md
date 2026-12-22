@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.1 · 2026-12-22 · `7f1299821b09`
+
+### Features and improvements
+
+- Network-wide has a site map: every site as a pin with its health, circles for sites close together, and the site's devices and internet address when you click it. The map is built in, so site locations never leave your server.
+- Creating a site asks for its address, or its latitude and longitude, and puts it on the map. Existing sites use the location they already have, and administrators can move any pin.
+- Network-wide shows each site's internet connection from its firewall: the WAN address, primary and backup links, availability, drops, latency, jitter and packet loss over 24 hours, 7 days or 30 days.
+
 ## 2026.12.21.8 · 2026-12-21 · `911bc2282940`
 
 ### Features and improvements

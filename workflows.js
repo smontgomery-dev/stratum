@@ -305,7 +305,7 @@ const startWorkflow=(()=>{
         neighbors:input('protocols','Advertise',['LLDP','LLDP and CDP']),
         wireless:input('ssid','SSID')+vlan+input('group','AP group'),
         firmware:input('version','Target version')+input('batch','Devices per wave',null,'1'),
-        bootstrap:input('location','Location',null,'',true)+input('networks','Site subnets · comma separated'),
+        bootstrap:input('location','Address, or latitude and longitude')+input('networks','Site subnets · comma separated'),
         restart:input('reason','Reason'),
         poe:input('reason','Reason'),
         vxlan:`<p>Select the leaf switches that act as VTEPs. Spines and route reflectors keep their own configuration. Switches take VTEP addresses in the order listed: ${names.join(', ')}.</p>`+

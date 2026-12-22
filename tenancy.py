@@ -10,7 +10,14 @@ from typing import Literal
 
 import sqlalchemy
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 import events
 from db import digest, now, run
@@ -44,6 +51,16 @@ class Site(BaseModel):
     networks: str = Field(default="", max_length=1024)
     tags: str = Field(default="", max_length=400)
     copy_alerts: str | None = Field(default=None, max_length=80)
+    # Exact place on the site map. Left out of a request, a saved one is kept;
+    # null means the map follows the address in location (places.py).
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def both_coordinates(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Give both a latitude and a longitude")
+        return self
 
     @field_validator("tags")
     @classmethod
@@ -804,6 +821,9 @@ def save_site(c, user, data, original=None):
         "r": data.networks,
         "l": data.location,
         "g": data.tags,
+        "lat": data.latitude,
+        "lon": data.longitude,
+        "placed": int(bool({"latitude", "longitude"} & data.model_fields_set)),
     }
     return _write_site(c, user, data, original, nets, fields)
 
@@ -865,7 +885,9 @@ def _write_site(c, user, data, original, nets, fields):
             raise HTTPException(409, "Remote sites require a management network.")
         if not run(
             c,
-            """UPDATE sites SET name=:n,location=:l,networks=:r,tags=:g
+            """UPDATE sites SET name=:n,location=:l,networks=:r,tags=:g,
+                  latitude=CASE WHEN :placed=1 THEN :lat ELSE latitude END,
+                  longitude=CASE WHEN :placed=1 THEN :lon ELSE longitude END
                   WHERE tenant=:t AND name=:old""",
             old=original,
             **fields,
@@ -893,9 +915,9 @@ def _write_site(c, user, data, original, nets, fields):
             raise HTTPException(404, "Site to copy from is unavailable")
         run(
             c,
-            """INSERT INTO sites(tenant,name,location,networks,tags)
-            VALUES(:t,:n,:l,:r,:g)""",
-            **fields,
+            """INSERT INTO sites(tenant,name,location,networks,tags,latitude,longitude)
+            VALUES(:t,:n,:l,:r,:g,:lat,:lon)""",
+            **{k: v for k, v in fields.items() if k != "placed"},
         )
         if source:
             # Like cloning a network: the new site starts with the same alert rules.

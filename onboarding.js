@@ -59,7 +59,7 @@ function onboardDraw() {
     + (o.address ? `<small>They are invited to ${escapeText(o.address.hostname)} and have no Stratum password. After their first sign-in there, approve them on the Administrators page.</small>`
       : field('Password (14+ characters, only while Cloudflare Access sign-in is off)','password','','type="password" minlength="14" autocomplete="new-password"'));
   if (step===4) body = `<label>Sites, one per line<textarea name="sites" rows="6" placeholder="Headquarters\nWarehouse">${escapeText((o.sites?.length ? o.sites : d.sites || []).join('\n'))}</textarea></label>
-    <small>Up to 120. Locations, networks and tags can be set later on each site.</small>`;
+    <small>Up to 120. Afterwards, the map on Network-wide asks for each site&#39;s address or coordinates. Networks and tags can be set later too.</small>`;
   if (step===5) body = `<p>Site connectors link the customer's networks to Stratum over an outbound connection. Install one per site from Connectors after the organization opens${g.connector_host ? `; they connect to <code>${escapeText(g.connector_host)}</code>` : ''}.</p>
     <p class="muted">Connectors never use the sign-in address: they authenticate with their own certificate and are never sent to an interactive login.</p>`;
   if (step===6) body = `<dl class="access-facts"><dt>Organization</dt><dd>${escapeText(org.display_name || org.name || o.name)}${org.customer_id ? ' · '+escapeText(org.customer_id) : ''}</dd>

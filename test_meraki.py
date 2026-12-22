@@ -242,6 +242,21 @@ def dashboard(seen=None, *, page_size=None, limit_once=False, status=None):
             return httpx.Response(200, json=STATUSES)
         if path == root + "/appliance/uplink/statuses":
             return httpx.Response(200, json=UPLINKS)
+        if path == root + "/devices/uplinksLossAndLatency":
+            readings = [
+                {"lossPercent": 0.0, "latencyMs": 18.0},
+                {"lossPercent": 2.0, "latencyMs": 22.0},
+                {"lossPercent": None, "latencyMs": None},
+            ]
+            bad = [{"lossPercent": 90.0, "latencyMs": 400.0}]
+            common = {"networkId": NET_HQ, "serial": MX1, "uplink": "wan1"}
+            return httpx.Response(
+                200,
+                json=[
+                    common | {"ip": "198.51.100.8", "timeSeries": bad},
+                    common | {"ip": "198.51.100.9", "timeSeries": readings},
+                ],
+            )
         if path == root + "/switch/ports/statuses/bySwitch":
             return httpx.Response(
                 200, json={"items": PORTS, "meta": {"counts": {"items": {"total": 2}}}}
@@ -298,6 +313,11 @@ def test_organization_read_matches_the_dashboard():
         "public_ip": "198.51.100.10",
         "gateway": "203.0.113.1",
         "assigned_by": "static",
+        "main": True,
+        # Two probed addresses: the better one, averaged over its readings.
+        "latency_ms": 20.0,
+        "loss_pct": 1.0,
+        "source": "cloud",
     }
     assert edge["uplinks"][1]["status"] == "down"
     assert edge["address"] == "192.0.2.1"

@@ -27,6 +27,7 @@ The Stratum server reads the Dashboard API itself, over HTTPS, every poll interv
 | Online, alerting, offline | `GET /organizations/{id}/devices/availabilities` |
 | LAN and public IP when the inventory has none | `GET /organizations/{id}/devices/statuses` |
 | MX uplinks and warm spare | `GET /organizations/{id}/appliance/uplink/statuses` |
+| MX uplink latency and packet loss, last 5 minutes (optional) | `GET /organizations/{id}/devices/uplinksLossAndLatency` |
 | MS port status, speed, PoE, errors | `GET /organizations/{id}/switch/ports/statuses/bySwitch` |
 | MS port names and VLANs | `GET /organizations/{id}/switch/ports/bySwitch` |
 | Wired clients of the last hour | `GET /networks/{id}/clients` (switch networks, first 20) |

@@ -864,6 +864,8 @@ function render() {
   if (page === 'dashboard') {
     overview();
     activity();
+    siteMap.draw($('site-map'));
+    wanView.draw($('wan-links'));
     firewallView.top($('traffic-top'));
   }
   if(page==='ssids') return loadNetworks();
@@ -1952,7 +1954,8 @@ function siteState(row) {
   const local = devices.filter(d=>d.site===row.name);
   const online = local.filter(d=>status(d)==='online').length;
   const issues = local.filter(d=>['partial','stale','error'].includes(status(d))).length;
-  const down = row.remote && !row.connected;
+  // Offline when nothing at the site answers, or its connector has gone quiet.
+  const down = (row.remote && !row.connected) || (local.length>0 && local.every(d=>['stale','error'].includes(status(d))));
   const state = down ? 'offline' : issues ? 'attention' : !local.length ? 'empty' : online===local.length ? 'online' : 'pending';
   return {local,online,issues,state};
 }
@@ -2630,16 +2633,17 @@ function editSite(row) {
     '<small>The new site starts with the same alert rules and channels.</small>';
   editor(row?'Edit site':'Create site',activeOrganization().name,
     field('Site name','name',row?.name,'required maxlength="80"')+
-    field('Location','location',row?.location,'maxlength="160" placeholder="City, building or campus"')+
+    siteMap.locationFields(row)+
     field('Tags','tags',row?.tags,'maxlength="400" placeholder="For example: retail east-region" spellcheck="false"')+
     '<small>Group sites with short words. People can be given access to every site with a tag.</small>'+
     networkField(row?.networks,'No networks yet. The site uses the organization\'s networks.')+
     '<small>Site admins can enroll devices, and the site connector accepts syslog, only within these networks.</small>'+copy,
     async data=>{
       if (!data.copy_alerts) delete data.copy_alerts;
-      await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),data);
+      await api('sites'+(row?'?original='+encodeURIComponent(row.name):''),siteMap.position(data));
       if (!row || siteChoice===row.name) chooseSite(data.name);
     },row?'Save':'Create site');
+  siteMap.wireLocation($('editor-fields'),!row);
 }
 // Administrators. Organization access is Full, Read-only or None. With None, a person
 // gets privileges on chosen sites, or on every site carrying a tag. Each administrator

@@ -274,11 +274,12 @@ window.demoTerminal=function(term,d) {
       return reading;
     });
   }
+  const spot = (latitude,longitude) => ({latitude,longitude,label:'',source:'pin'});
   // Collection paths are simulated. East DC has one of two connectors offline.
   const locations = [
-    {name:'Central DC',location:'Main data center',tags:'datacenter primary',remote:false,connected:0},
-    {name:'East DC',location:'East campus',tags:'datacenter east',remote:true,connected:1},
-    {name:'Lab',location:'Integration lab',tags:'lab',remote:true,connected:1}
+    {name:'Central DC',location:'Main data center',position:spot(32.777,-96.797),tags:'datacenter primary',remote:false,connected:0},
+    {name:'East DC',location:'East campus',position:spot(39.044,-77.487),tags:'datacenter east',remote:true,connected:1},
+    {name:'Lab',location:'Integration lab',position:spot(39.739,-104.985),tags:'lab',remote:true,connected:1}
   ];
   const connectors = {
     'East DC':[['east-connector-01','connected',4],['east-connector-02','offline',2400]],
@@ -295,7 +296,7 @@ window.demoTerminal=function(term,d) {
   });
   window.demoEnroll = ({name,site,address,platform},tenant) => {
     const inventory=window.previewData('inventory',tenant);
-    if (!inventory.sites.some(s=>s.name===site)) addedSites[tenant].push({name:site,location:'Simulated site',tags:'',remote:false,connected:0});
+    if (!inventory.sites.some(s=>s.name===site)) addedSites[tenant].push({name:site,location:'Simulated site',position:null,tags:'',remote:false,connected:0});
     const id=fixtures.push([name,site,models[platform],'online',platform,address,tenant])-1;
     return {id:String(id)};
   };
@@ -624,6 +625,33 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       return {clients,total:clients.length,limit:5000,
         controllers:controllers.map(d=>({id:d.id,name:d.name,site:d.site,stamp:d.latest.stamp,current:true}))};
     }
+    if (route === 'wan') {
+      // Simulated internet links: [site, firewall, link, ISP, address, latency, main].
+      const params=new URLSearchParams(query);
+      const site=params.get('site'), hours=Number(params.get('hours')||24), step=hours<=24?600:hours*25;
+      const first=end-hours*3600, start=first-first%step;
+      const links=[
+        ['Central DC','dc1-fw-01','wan1','Metro Fiber','198.51.100.10',6,true,[52,53]],
+        ['Central DC','dc1-fw-01','wan2','Coax Broadband','203.0.113.44',19,false,[101,102,103]],
+        ['East DC','dc2-fw-01','port1','Metro Fiber','198.51.100.66',11,true,[]],
+        ['North campus','north-fw-01','wan1','Prairie Telecom','203.0.113.130',14,true,[30]],
+        ['Lake house','lake-house','WAN','Lake Fiber','198.51.100.7',11,true,[]]
+      ].filter(([name])=>window.previewData('inventory',tenant).sites.some(s=>s.name===name)).map(([name,firewall,link,isp,ip,base,main,down],n)=>{
+        const timeline=[];
+        for(let at=start,i=0;at<end;at+=step,i++) {
+          const out=down.includes(i), gap=n===2&&i>70&&i<76, slow=n===1&&i%41===7;
+          timeline.push({at,seconds:step,polls:gap?0:5,up:gap?0:out?1:5,latency_ms:gap?null:Math.round((base+(i*7%5)*.6+(slow?22:0))*10)/10,loss_pct:gap?null:slow?6.4:0});
+        }
+        const heard=timeline.filter(s=>s.polls), polls=heard.length*5, up=heard.reduce((v,s)=>v+s.up,0);
+        const last=down.length?start+(down.at(-1)+1)*step:first-86400*12;
+        return {device:'demo-fw-'+n,firewall,platform:firewall==='lake-house'?'unifi':'fortigate',site:name,name:link,status:'up',since:last,first_seen:first-86400*30,last_seen:end-20,
+          isp,source:'sla',rx_bps:(main?212e6:3e6)/(n+1),tx_bps:(main?48e6:1e6)/(n+1),speed:1e9,main,ip,public_ip:ip,gateway:null,
+          now:{latency_ms:base+.4,jitter_ms:.8,loss_pct:0},availability:Math.round(up/polls*1e4)/100,drops:down.length?1:0,
+          latency_ms:Math.round(heard.reduce((v,s)=>v+s.latency_ms,0)/heard.length*10)/10,latency_max_ms:Math.max(...heard.map(s=>s.latency_ms)),
+          jitter_ms:.8,loss_pct:Math.round(heard.reduce((v,s)=>v+s.loss_pct,0)/heard.length*100)/100,gap_seconds:(timeline.length-heard.length)*step,...(name===site?{timeline}:{})};
+      });
+      return {hours,stamp:end,links};
+    }
     if (route === 'inventory') {
       const devices = fixtures.map(([name,site,,,platform='nxos'],i) => {
         const latest = history(i,end,1)[0];
@@ -641,8 +669,8 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       // UniFi switches appear as their own devices, read through their console.
       for (const d of devices.filter(x=>x.platform==='unifi')) devices.push(...unifiMembers(d));
       return {user:{role:'viewer',name:'Demo viewer',tenant,organizations,access:'read',privilege:'read',scope:'',sites:null,monitor_only:false},devices,
-        sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',tags:'campus',remote:false,connected:0}]:
-          tenant==='homes'?[{name:'Lake house',location:'Residential · UniFi',tags:'unifi home',remote:false,connected:0}]:locations),...addedSites[tenant]]};
+        sites:[...(tenant==='north'?[{name:'North campus',location:'Campus network',position:spot(44.977,-93.265),tags:'campus',remote:false,connected:0}]:
+          tenant==='homes'?[{name:'Lake house',location:'Residential · UniFi',position:spot(38.2,-92.63),tags:'unifi home',remote:false,connected:0}]:locations),...addedSites[tenant]]};
     }
     if (route === 'system/update') {
       // A simulated history: the last update failed its checks and was rolled back.
