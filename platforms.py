@@ -352,7 +352,7 @@ REGISTRY: dict[str, Platform] = {
             None,
             None,
             161,
-            _caps(POLL),
+            _caps(POLL, BACKUP),
             label="FortiGate",
             api="SNMP (read-only)",
         ),

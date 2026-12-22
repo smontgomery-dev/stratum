@@ -1558,6 +1558,8 @@ async function inspect(id,requested) {
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);
   $('switch-config').hidden=$('switch-console').hidden=fortiManaged||!(admin || location.protocol==='file:');
+  $('switch-backups').hidden=!admin||!can(d.platform,'backup')||preview();
+  $('switch-backups').onclick=()=>{ $('detail').close(); backupsView.open(d.id) };
   $('switch-routes').onclick=()=>{ $('detail').close(); openRouting(d.id) };
   // Everyone who can see a switch can read its command guide. It changes nothing.
   $('switch-commands').hidden=!commandHelper.supports(d.platform);

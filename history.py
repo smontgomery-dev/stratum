@@ -26,6 +26,7 @@ import time
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+import backups
 import db
 from db import now, run
 
@@ -159,6 +160,15 @@ KINDS = {
         roomy=400,
         low=8,
         high=1830,
+    ),
+    "configs": Kind(
+        title="Configuration versions",
+        text="Saved configurations. The newest 10 of every device and versions marked Keep always stay.",
+        tables=(("config_versions", "stamp", 0),),
+        compact=1830,
+        roomy=1830,
+        low=30,
+        high=3660,
     ),
     "events": Kind(
         title="System log",
@@ -707,6 +717,7 @@ def prune(t=None):
             "DELETE FROM client_names WHERE last_seen<:cut",
             cut=t - seconds("clients") - DAY,
         )
+        removed += backups.prune(c, t - seconds("configs"))
         for table, column, _ in KINDS["internet"].tables:
             removed += run(
                 c,

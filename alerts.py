@@ -24,7 +24,7 @@ from tenancy import audit, require_admin, scope
 
 class Rule(BaseModel):
     site: str
-    kind: Literal["device", "port", "connector", "config"]
+    kind: Literal["device", "port", "connector", "config", "backup"]
     channels: set[Literal["email", "webhook", "teams"]] = Field(max_length=3)
 
 
@@ -91,22 +91,36 @@ def emit(c, t, s, k, channels, message):
         )
 
 
-def config_changed(c, device):
+def _device_event(c, device, kind, words):
+    """One message for a rule fed by the backups instead of evaluate()."""
     row = run(
         c,
         """SELECT r.tenant,r.site,r.channels,d.name FROM devices d JOIN alert_rules r
-    ON d.tenant=r.tenant AND d.site=r.site WHERE d.id=:i AND r.kind='config'""",
+    ON d.tenant=r.tenant AND d.site=r.site WHERE d.id=:i AND r.kind=:k""",
         i=device,
+        k=kind,
     ).first()
     if row:
         emit(
             c,
             row.tenant,
             row.site,
-            "config",
+            kind,
             json.loads(row.channels),
-            row.name + " · configuration changed",
+            f"{row.name} · {words}",
         )
+
+
+def config_changed(c, device, added=None, removed=None):
+    lines = ""
+    if added or removed:
+        lines = f" ({added or 0} lines added, {removed or 0} removed)"
+    _device_event(c, device, "config", "configuration changed" + lines)
+
+
+def backup(c, device, words):
+    """Backups of a device keep failing, or work again (backups.py)."""
+    _device_event(c, device, "backup", words)
 
 
 def evaluate():
@@ -114,7 +128,7 @@ def evaluate():
         stamp = now()
         due = run(
             c,
-            """UPDATE alert_rules SET due=:n WHERE due<=:t AND kind<>'config' AND channels<>'[]'
+            """UPDATE alert_rules SET due=:n WHERE due<=:t AND kind NOT IN ('config','backup') AND channels<>'[]'
         RETURNING tenant,site,kind,channels,snapshot""",
             t=stamp,
             n=stamp + 15,

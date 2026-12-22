@@ -407,7 +407,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('#switch-routes');
     await page.locator('#route-message').getByText(/No routing snapshot yet/).waitFor();
     await page.click('[data-page=backups]');
-    await page.waitForSelector('#capture');
+    await page.waitForSelector('#backup-overview');
     await page.click('[data-page=firmware]');
     await page.waitForSelector('#target-version');
     await page.click('[data-page=alerts]');

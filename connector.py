@@ -95,7 +95,7 @@ SCAN_WIDTH = 32
 SCAN_SECONDS = 840
 # "port": a port read or change, run at once (drivers.PORT_TIMEOUT plus a save).
 LIMITS = {"poll": 60, "check": 22, "scan": 900, "action": 30, "port": 100}
-# A poll that also checks the clock or restarts the device gets the longer lease the
+# A poll that also reads a backup, checks the clock or restarts the device gets the longer lease the
 # hub grants it (connector_hub.LONG_POLL).
 LONG_POLL = 150
 
@@ -104,7 +104,7 @@ def limit(kind, job):
     if (
         kind == "poll"
         and isinstance(job, dict)
-        and (job.get("restart") or job.get("clock") or job.get("port"))
+        and any(job.get(k) for k in ("restart", "clock", "port", "backup"))
     ):
         return LONG_POLL
     return LIMITS[kind]

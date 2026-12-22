@@ -1,5 +1,26 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.41",
+    "date": "2026-12-22",
+    "id": "4c0fa451e087",
+    "features": [
+      "Config backups now opens with every device at the site: which ones are backed up, which are failing and why, and what changed in the last 7 days.",
+      "Set one backup schedule for a whole site or all sites. Devices you add later follow it.",
+      "What changed shows each configuration change with the unchanged parts folded. Versions can be searched, downloaded, given a note and kept for good.",
+      "Go back to this writes the lines that return a Cisco NX-OS, IOS or Business, Arista or Aruba switch to an earlier version, for you to review and paste.",
+      "FortiGate configurations can be backed up, including the FortiSwitches and FortiAPs they manage. The API token needs read and write access to System.",
+      "A device that reports a configuration change over syslog or SNMP traps is backed up about a minute later.",
+      "A new alert rule tells you when a device's backups keep failing and when they work again."
+    ],
+    "fixes": [
+      "A failed backup is tried again after 5 minutes instead of waiting for the next scheduled time, which could be a week.",
+      "Backups at sites with a connector no longer fail or get lost when they become due while the device is being polled.",
+      "Recommendations no longer call a backup old because the configuration has not changed, and now notice backups that fail.",
+      "SNMP communities in snmp-server host lines and logins inside URLs are removed from backups, including those already stored whenever they are shown or used.",
+      "Large switch stacks no longer exceed the backup size and time limits."
+    ]
+  },
+  {
     "version": "2026.12.22.40",
     "date": "2026-12-22",
     "id": "f4fbd3bccd1b",

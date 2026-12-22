@@ -94,9 +94,18 @@ def claim():
             return None
         if not row:
             return None
+        backup = backups.claim(c, row["id"])
+        if backup:
+            # Room for a large configuration after the poll itself.
+            run(
+                c,
+                "UPDATE devices SET until_at=:u WHERE id=:id",
+                u=t + 150,
+                id=row["id"],
+            )
         return dict(
             row,
-            backup=backups.due(c, row["id"]),
+            backup=backup,
             save=config_save.claim(c, row["id"]),
             port=port_config.claim(c, row["id"], row["platform"]),
             host_key=routing.host_key(c, row["id"]),
@@ -252,6 +261,7 @@ def record(d, result, *, connection=None):
     due = t + max(30, int(os.getenv("INTERVAL", "120")))
     result = dict(result, stamp=t)
     config = result.pop("_config", None)
+    config_error = result.pop("_config_error", None)
     saved = result.pop("_save", None)
     port_outcome = result.pop("_port", None)
     clock = result.pop("_clock", None)
@@ -359,7 +369,11 @@ def record(d, result, *, connection=None):
                         restart.update(device=named[0], site=named[1], tenant=named[2])
                     events.emit("poll.restarted", **restart)
             if d.get("backup"):
-                backups.record(c, d["id"], result.get("release"), config, t)
+                if result.get("status") == "error":
+                    config_error = "offline"
+                backups.record(
+                    c, d["id"], result.get("release"), config, t, config_error
+                )
             if d.get("save"):
                 config_save.record(
                     c,

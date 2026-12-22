@@ -20,6 +20,7 @@ import re
 
 from fastapi import HTTPException
 
+import backups
 import db
 import issues as issue_store
 import lifecycle
@@ -214,7 +215,7 @@ RULES = {
     "backup_stale": (
         "configuration",
         "Configuration backup failing or old",
-        "The last backup failed, or the newest copy is older than twice the schedule.",
+        "Backups keep failing, or the last good one is older than twice the schedule.",
     ),
     "no_syslog": (
         "visibility",
@@ -392,7 +393,7 @@ def gather(c, user, site=""):
         r.device: dict(r._mapping)
         for r in run(
             c,
-            """SELECT j.device,j.hours,j.outcome,(SELECT MAX(stamp) FROM config_versions v WHERE v.device=j.device) AS newest
+            """SELECT j.device,j.hours,j.outcome,j.fails,j.reason,j.good AS newest
             FROM backup_jobs j JOIN devices d ON d.id=j.device
             WHERE d.tenant=:tenant AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)""",
             **params,
@@ -1007,7 +1008,9 @@ def site_rules(f, by_id, user):
                 )
             if user["role"] == "admin":
                 job = f["backups"].get(d["id"])
-                if not job:
+                if not platforms.has(d["platform"], platforms.BACKUP):
+                    pass
+                elif not job or not job["hours"]:
                     yield finding(
                         "no_backup",
                         "low",
@@ -1016,7 +1019,9 @@ def site_rules(f, by_id, user):
                         action="Schedule configuration backups so drift and compliance can be checked.",
                         page="backups",
                     )
-                elif job["outcome"] in ("failed", "error") or (
+                # The last good read, not the last change: a configuration nobody
+                # touches stays the newest version for months.
+                elif job["fails"] >= 2 or (
                     job["newest"] and t - job["newest"] > 2 * job["hours"] * 3600
                 ):
                     yield finding(
@@ -1025,9 +1030,14 @@ def site_rules(f, by_id, user):
                         site=site,
                         device=d,
                         evidence=[
-                            ("Last outcome", job["outcome"] or "none"),
                             (
-                                "Newest copy (hours ago)",
+                                "Last outcome",
+                                backups.WHY.get(
+                                    job["reason"] or "", job["outcome"] or "none"
+                                ),
+                            ),
+                            (
+                                "Last good backup (hours ago)",
                                 (t - job["newest"]) // 3600
                                 if job["newest"]
                                 else "none",

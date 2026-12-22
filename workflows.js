@@ -663,60 +663,6 @@ operationsPages.security=operationsPages.acls=async(root,current)=>{
   if(versions.dataset.ready!=='yes'){versions.dataset.ready='yes';await choose()}
 };
 
-operationsPages.backups=async(root,current)=>{
-  const {field,esc,panel,action}=opUI;
-  // A UniFi switch's settings are captured in its console's snapshot.
-  const choices=scoped().filter(d=>!['unifi-device','meraki','meraki-ms','meraki-mx','fortiswitch','fortiap'].includes(d.platform)).map(d=>[d.id,d.name]);
-  if(!choices.length){root.textContent='No devices in this scope.';return}
-  const id=root.querySelector('[name=device]')?.value||choices[0][0];
-  const base='devices/'+encodeURIComponent(id)+'/backups';
-  const data=await api(base);
-  if(!current())return;
-  const key=JSON.stringify([choices,id,data]);
-  if(root.key===key&&root.children.length)return;
-  root.key=key;
-  const {versions,schedule:s}=data;
-  root.innerHTML=`<div class="op-box">${field('device','Device',choices,id)}
-    <p>Read-only · encrypted after redaction. Identical snapshots share one version.</p>
-    <form>${field('interval','Capture interval',['0','1','6','12','24','168'].map(n=>[n,n==='0'?'Off':'Every '+n+' hours']),String(s.hours||0))}
-    <div class="op-row">${action('Save schedule',true)}<button type="button" id="capture">Capture now</button><span role="status">${esc(s.outcome||'No captures')} · ${date(s.checked)} ${s.due?'· Next poll after '+date(s.due):''}</span></div></form></div>
-    <h2>Version history</h2><div id="version-actions"></div>${versions.map((v,i)=>`<article class="op-row"><b>${date(v.stamp)}</b><span>${esc(v.release)} · ${v.digest.slice(0,12)}</span><button data-read="${i}">View</button></article>`).join('')||'<p>No versions yet. Enable a schedule or request a capture on the next poll.</p>'}`;
-  root.querySelector('[name=device]').onchange=showOperation;
-  async function save(immediate){
-    const msg=root.querySelector('[role=status]');
-    try{
-      const hours=immediate?s.hours||0:Number(root.querySelector('[name=interval]').value);
-      await api(base,{hours,immediate});root.key=null;await showOperation()
-    }catch(e){msg.textContent=e.message}
-  }
-  root.querySelector('form').onsubmit=e=>{e.preventDefault();save(false)};
-  $('capture').onclick=()=>save(true);
-  if(versions.length>1){
-    const list=versions.map(v=>[v.id,date(v.stamp)+' · '+v.digest.slice(0,8)]);
-    const actions=$('version-actions');
-    actions.innerHTML=`<form class="op-row">${field('left','Before',list,list[1][0])}${field('right','After',list)}${action('Compare',true)}</form><div></div>`;
-    actions.firstElementChild.onsubmit=async e=>{
-      e.preventDefault();
-      const params=new URLSearchParams(new FormData(e.target));
-      const output=actions.lastElementChild;
-      output.textContent='Comparing…';
-      try{
-        const result=await api('devices/'+encodeURIComponent(id)+'/comparison?'+params);
-        const count=result.rows.filter(([op])=>op!=='equal').length;
-        output.innerHTML=`<label class="inline"><input type="checkbox"> Changes only · ${count} changed rows</label>
-          <div class="op-scroll"><table class="op-diff"><thead><tr><th>Before</th><th>After</th></tr></thead><tbody>${result.rows.map(([op,i,a,j,b])=>`<tr class="${op}"><td><small>${i||''}</small> ${esc(a)}</td><td><small>${j||''}</small> ${esc(b)}</td></tr>`).join('')}</tbody></table></div>`;
-        output.querySelector('input').onchange=e=>output.classList.toggle('only-changes',e.target.checked)
-      }catch(err){output.textContent=err.message}
-    }
-  }
-  for(const b of root.querySelectorAll('[data-read]'))b.onclick=async()=>{
-    try{
-      const v=versions[b.dataset.read], r=await api(base+'/'+v.id);
-      if(root.key===key&&page==='backups')panel('Configuration · '+date(v.stamp),'<pre>'+esc(r.config)+'</pre>')
-    }catch(e){root.querySelector('[role=status]').textContent=e.message}
-  }
-};
-
 // Restore active jobs after reload, independent of the wizard and browser countdown.
 window.refreshChanges=async()=>{
   if(!admin||preview())return;
@@ -842,7 +788,7 @@ operationsPages.alerts=async(root,current)=>{
   const {esc,panel,field,action}=opUI;
   const [data,mail]=await Promise.all([api('alerts'),api('mail').catch(()=>null)]);
   if(!current())return;
-  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed'};
+  const rules={device:'Device down',port:'Port down',connector:'Connector down',config:'Configuration changed',backup:'Configuration backup failing'};
   const site=$('site').value;
   const rows=data.events.filter(r=>!site||site===r.site);
   const sites=locations.filter(s=>!site||s.name===site);

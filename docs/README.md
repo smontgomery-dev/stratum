@@ -47,6 +47,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [local-ai.md](local-ai.md) — one shared private AI server (Ollama, OpenAI-compatible, Open WebUI) with per-site opt-in, incident and capacity briefs.
 
 ## Changes and wizards
+- [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
 - [operations.md](operations.md) — wizards, backups, alerts, firmware, templates, command helper.
 - [changeguard.md](changeguard.md) — ChangeGuard timed rollback and BGP peering.
 - [routing.md](routing.md) — routing views and switch access.

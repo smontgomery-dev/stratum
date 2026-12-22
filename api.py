@@ -540,6 +540,13 @@ def diagram_script():
     return FileResponse(ASSETS / "diagram.js", media_type="application/javascript")
 
 
+@app.get("/config_backups.js", include_in_schema=False)
+def config_backups_script():
+    return FileResponse(
+        ASSETS / "config_backups.js", media_type="application/javascript"
+    )
+
+
 @app.get("/workflows.js", include_in_schema=False)
 def workflow_script():
     return FileResponse(ASSETS / "workflows.js", media_type="application/javascript")
@@ -3769,6 +3776,21 @@ def schedule_versions(uid: str, data: backups.Schedule, user: ScopedUser):
     return backups.schedule(user, uid, data)
 
 
+@app.get("/backups")
+def backup_overview(user: ScopedUser):
+    return backups.overview(user)
+
+
+@app.post("/backups/policy")
+def backup_policy(data: backups.Policy, user: ScopedUser):
+    return backups.policy(user, data)
+
+
+@app.post("/backups/devices")
+def backup_devices(data: backups.Bulk, user: ScopedUser):
+    return backups.bulk(user, data)
+
+
 @app.get("/devices/{uid}/save-config")
 def save_config_status(uid: str, user: ScopedUser):
     return config_save.status(user, uid)
@@ -3814,9 +3836,25 @@ def read_version(uid: str, vid: str, user: ScopedUser):
     return {"config": backups.version(user, uid, vid)}
 
 
+@app.get("/devices/{uid}/backups/{vid}/restore")
+def restore_plan(uid: str, vid: str, user: ScopedUser):
+    return backups.restore(user, uid, vid)
+
+
+@app.post("/devices/{uid}/backups/{vid}/note")
+def annotate_version(uid: str, vid: str, data: backups.Note, user: ScopedUser):
+    return backups.annotate(user, uid, vid, data)
+
+
 @app.get("/devices/{uid}/comparison")
-def compare_versions(uid: str, left: str, right: str, user: ScopedUser):
-    return backups.compare(user, uid, left, right)
+def compare_versions(
+    uid: str,
+    left: str,
+    right: str,
+    user: ScopedUser,
+    context: Annotated[int | None, Query(ge=0, le=50)] = None,
+):
+    return backups.compare(user, uid, left, right, context)
 
 
 @app.get("/alerts")

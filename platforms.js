@@ -212,6 +212,7 @@ const platformRegistry = Object.freeze({
   "acl": null,
   "api": "SNMP (read-only)",
   "capabilities": [
+   "backup",
    "poll"
   ],
   "label": "FortiGate",

@@ -104,8 +104,9 @@ def claim_poll(c, remote, capacity=1):
     username, password = json.loads(db.vault().decrypt(row["secret"].encode()))
     clock = reboots.clock_job(c, row["id"])
     order = reboots.claim(c, row["id"])
-    if clock or order:
-        # Room for the clock read, a save and the restart after the poll itself.
+    backup = backups.claim(c, row["id"])
+    if clock or order or backup:
+        # Room for the backup, clock read, a save and the restart after the poll itself.
         run(
             c,
             "UPDATE devices SET until_at=:u WHERE id=:i",
@@ -118,7 +119,7 @@ def claim_poll(c, remote, capacity=1):
         "address": row["address"],
         "username": username,
         "password": password,
-        "backup": backups.due(c, row["id"]),
+        "backup": backup,
         "save": config_save.claim(c, row["id"]),
         # A port read or change (port_config.py); older connectors ignore it and the
         # request is reported as needing a connector update.
@@ -249,6 +250,7 @@ def accept(c, remote, kind, report):
     if device and allowed(remote, device["address"]):
         payload = dict(report["result"])
         config = payload.pop("_config", None)
+        config_error = payload.pop("_config_error", None)
         saved = payload.pop("_save", None)
         port_outcome = payload.pop("_port", None)
         clock = payload.pop("_clock", None)
@@ -270,8 +272,11 @@ def accept(c, remote, kind, report):
                 **rejected(exc),
             )
             return
-        if backups.due(c, device["id"]):
+        if backups.asked(c, device["id"]):
+            # Only when this poll was told to read it: a backup that became due since
+            # is read by the next poll.
             result["_config"] = config
+            result["_config_error"] = config_error
             device = dict(device, backup=True)
         if config_save.sending(c, device["id"]):
             # Only a fixed outcome code is accepted; older connectors send none.

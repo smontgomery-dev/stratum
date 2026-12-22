@@ -25,6 +25,7 @@ from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, SecretStr
 
+import backups
 import db
 import lan_ai
 import recommendations
@@ -567,7 +568,7 @@ def payload(c, user, site, include_configs):
             s=site,
         ):
             try:
-                text = mask_config(vault().decrypt(r.encrypted.encode()).decode())
+                text = mask_config(backups.text_of(r.encrypted))
             except InvalidToken:
                 continue
             text = text[:CONFIG_LIMIT]

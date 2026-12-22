@@ -277,3 +277,28 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 .ops .mail-card button.link{align-self:flex-start;justify-content:flex-start;width:auto}
 .ops .mail-card form.mail-add{display:flex;grid-template-columns:none}
 .ops .mail-card form.mail-add button{width:auto;flex:none}
+
+/* Config backups */
+.backup-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+.backup-tiles b{display:block;font-size:26px}
+.backup-tiles .online{color:var(--green)}.backup-tiles .error{color:var(--red)}.backup-tiles .partial{color:var(--yellow)}
+.ops .backup-site{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2fr) auto auto;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+#backup-search{width:min(280px,100%)}
+.ops .backup-tools{justify-content:space-between;margin-top:18px}
+.ops .backup-bulk{margin-top:12px;padding:10px 14px;border:1px solid var(--accent);border-radius:10px}
+.ops .backup-bulk[hidden]{display:none}
+.ops .backup-status:empty{display:none}
+#backup-overview td:first-child,#backup-overview th:first-child{width:34px}
+#backup-overview .scroll{margin-top:14px}
+#backup-overview td .badge{white-space:normal}
+.backup-delta{white-space:nowrap;font-variant-numeric:tabular-nums}
+.backup-delta ins{color:var(--green);text-decoration:none}.backup-delta del{color:var(--red);text-decoration:none}
+.ops .backup-version{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px 18px;padding:12px 16px}
+.backup-version>div>small{display:block}
+.ops .backup-version p{margin:4px 0 0;color:var(--text)}
+.ops .op-diff .backup-skip td{text-align:center;color:var(--muted);background:var(--raised)}
+#guide .backup-text{max-height:52vh;overflow:auto;font:12px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--line);border-radius:8px}
+@media(max-width:740px){.ops .backup-site{grid-template-columns:1fr auto}.ops .backup-site small{grid-column:1/-1;grid-row:2}.ops .backup-version{grid-template-columns:1fr}}
+#backup-overview td .port-sub{display:block;white-space:normal;overflow:visible;margin-top:3px}
+#backup-overview td{vertical-align:top}
+.ops .op-row>h2{margin:0}

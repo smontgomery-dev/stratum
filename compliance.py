@@ -7,8 +7,9 @@ from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+import backups
 import db
-from db import run, vault
+from db import run
 from tenancy import audit, require_admin, scope
 
 TEMPLATES = {
@@ -81,7 +82,7 @@ def report(user):
             content = None
             if selected and r.encrypted and r.outcome != "unavailable":
                 try:
-                    text = vault().decrypt(r.encrypted.encode()).decode()
+                    text = backups.text_of(r.encrypted)
                     content = "\n".join(
                         line
                         for line in text.lower().splitlines()

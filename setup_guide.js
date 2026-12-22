@@ -38,7 +38,7 @@ const setupGuide = (() => {
       checks:() => [['Mailbox connected', data.alerts.mailbox], ['Someone receives alert email', data.alerts.recipients], ['A rule is on', data.alerts.rule]],
       actions:() => [{label:'Set up alerts', page:'alerts'}]},
     backups:{title:'Back up configurations', brief:'Keep a history of every change.',
-      text:'Choose a device and a capture interval. Stratum stores a new version when the configuration changed, encrypted and with passwords removed.',
+      text:'Choose how often each site is backed up. New devices follow the schedule of their site. Stratum stores a new version when a configuration changed, encrypted and with passwords removed.',
       needs:() => devices.length ? '' : 'devices',
       actions:() => [{label:'Set up backups', page:'backups'}]},
     logs:{title:'Receive device logs', brief:'Syslog and SNMP traps in one place.',

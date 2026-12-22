@@ -66,6 +66,7 @@
 !site-firewall.sh
 !install-site.ps1
 !workflows.js
+!config_backups.js
 !workflows.css
 !vendor/
 !vendor/*.js

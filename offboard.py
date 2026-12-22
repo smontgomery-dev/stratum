@@ -23,6 +23,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, SecretStr
 
+import backups
 import db
 import platforms
 import receiver_ports
@@ -321,7 +322,7 @@ def _history(c, uid):
                 "stamp": v.stamp,
                 "release": v.release,
                 "digest": v.digest,
-                "config": vault().decrypt(v.encrypted.encode()).decode(),
+                "config": backups.text_of(v.encrypted),
             }
         )
     issues = [

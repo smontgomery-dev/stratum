@@ -10,9 +10,7 @@ The device panel's **Commands** button opens the guide for that switch. In the S
 
 ## Configuration history
 
-Admins choose a device under Config backups. Capture now uses the next poll, including when the site is remote. Upgrade the site bundle with the server. An old connector cannot provide a snapshot. Off is the default. A failed capture leaves history intact. Keep the vault key with your recovery materials. Only scoped administrators can read decrypted versions. Limit access as configuration may contain private data even after best-effort redaction.
-
-Versions contain normalized configuration lines or sorted model paths. They are for comparison, not for restoring secrets or replacing device startup configurations. Limit 512 KiB and 15,000 lines per version. Missing permissions, unsupported releases, timeouts and unrecognized responses appear as unavailable. Identical consecutive snapshots are deduplicated. No automatic expiry.
+See [config-backups.md](config-backups.md).
 
 ### Fixed reads and reference material
 

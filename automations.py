@@ -1779,17 +1779,20 @@ def _event_subjects(c, row, kind, t):
     if kind == "backup.failed":
         rows = run(
             c,
-            f"""SELECT b.device,b.checked,d.name,d.site FROM backup_jobs b JOIN devices d ON d.id=b.device
-            WHERE {where} AND b.outcome='unavailable' AND b.checked>=:since""",
+            f"""SELECT b.device,COALESCE(b.failing_since,b.checked) AS since,d.name,d.site
+            FROM backup_jobs b JOIN devices d ON d.id=b.device
+            WHERE {where} AND b.outcome='unavailable'
+            AND COALESCE(b.failing_since,b.checked)>=:since""",
             since=since,
             **params,
         ).mappings()
         return [
             {
-                "subject": f"backup:{r['device']}:{r['checked']}",
+                # Retries of one failure are one event.
+                "subject": f"backup:{r['device']}:{r['since']}",
                 "site": r["site"],
                 "device": r["device"],
-                "since": r["checked"],
+                "since": r["since"],
                 "label": f"{r['name']} · configuration backup failed",
             }
             for r in rows

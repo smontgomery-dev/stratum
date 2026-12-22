@@ -197,7 +197,10 @@ def test_offboard_archive(client):
     assert opened["issues"][0]["kind"] == "link_down"
     assert opened["messages"][0]["message"] == "Interface down"
     assert "config" not in opened["versions"][0]
-    assert client.get(f"/archives/{archive}/versions/v1").json()["config"] == CONFIG
+    assert (
+        client.get(f"/archives/{archive}/versions/v1").json()["config"]
+        == CONFIG.strip()
+    )
     login(client, "viewer")
     assert client.get("/archives").status_code == 403
     login(client)

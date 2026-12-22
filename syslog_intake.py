@@ -985,6 +985,11 @@ def _unknown(c, receiver, source, entry, directory):
 
 def _feed_issues(c, device, msg: Message, stamp):
     """Hand transitions to the issues dashboard. Never fails the syslog write."""
+    if msg.kind == "config_change":
+        import backups
+
+        # Capture soon, so the version is close to the change and its author.
+        backups.changed(c, device["id"])
     if issues is None:
         return
     calls: list[tuple[str, tuple, dict]] = []
