@@ -37,6 +37,7 @@ BUNDLE = (
     "site_receiver.py",
     "snmp_trap.py",
     "dhcp_role.py",
+    "wan_speed.py",
     "requirements-connector.txt",
     "Dockerfile.connector",
     "compose.connector.yaml",

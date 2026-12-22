@@ -237,6 +237,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./ups.js",
         "./sitemap.js",
         "./wan.js",
+        "./troubleshooting.js",
         "./offboard.js",
         "./vendor/xterm.js",
         "./vendor/addon-fit.js",

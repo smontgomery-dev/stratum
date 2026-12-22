@@ -33,6 +33,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 ## Monitoring
 - [monitoring.md](monitoring.md) — issues and top talkers.
 - [site-map.md](site-map.md) — Network-wide: site map with health, where sites are placed, and each site's WAN address and connection stability.
+- [troubleshooting.md](troubleshooting.md) — Troubleshooting › Speed test: download, upload and latency of a site's internet connection, run by its connector.
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
 - [connector-traffic.md](connector-traffic.md) — which site and connector send the hub the most.
 - [application-logos.md](application-logos.md) — the bundled application logo set, its sources and licences.

@@ -63,6 +63,7 @@ EXTRA = (
     "guard_device",
     "wizard_commands",
     "dhcp_role",
+    "wan_speed",
 )
 # Never served from a release: the launcher itself and the pinned packages.
 RESERVED = frozenset(

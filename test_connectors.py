@@ -277,6 +277,8 @@ def test_loopback(client, monkeypatch, tmp_path):
             json={"ins_api": {"outputs": {"output": {"body": body, "code": "200"}}}},
         )
 
+    speed = {"down_mbps": 93.5, "bytes": 1, "server": "speed.example.net"}
+    monkeypatch.setattr(connector.wan_speed.Test, "run", lambda self: speed)
     transport = httpx.MockTransport(responder)
     monkeypatch.setitem(drivers.DRIVERS, "nxos", lambda: drivers.Nexus(transport))
     monkeypatch.setattr(
@@ -350,6 +352,19 @@ def test_loopback(client, monkeypatch, tmp_path):
                 # The connector drops its copy only after the hub's reply arrives.
                 await wait_for(lambda: not boxes[0].buffer)
                 assert boxes[0].status()["listening"]["udp"]
+                # A speed test runs at the site and reports through the same channel.
+                started = await asyncio.to_thread(
+                    client.post, "/speedtests", json={"site": SITE}
+                )
+                assert started.status_code == 201, started.text
+
+                def measured():
+                    test = client.get("/speedtests?site=" + SITE).json()["tests"][0]
+                    return test["result"]
+
+                await wait_for(measured)
+                assert measured()["down_mbps"] == 93.5
+                assert connector.SPEED.message()["report"] is None
                 report = next(iter(client.get("/wired").json().values()))
                 assert report["entries"][0]["ip"] == "192.0.2.99"
                 assert "02:00:00:00:00:ab" not in client.get("/inventory").text

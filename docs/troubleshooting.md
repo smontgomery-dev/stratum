@@ -1,0 +1,35 @@
+# Troubleshooting: internet speed test
+
+**Troubleshooting → Speed test** measures the internet connection of the site chosen in the site selector: download, upload, latency, jitter, and latency while the line is busy. Administrators start a test; everyone who can see the site sees the results.
+
+## Where a test runs
+
+| Site | Runs on | Measures |
+|---|---|---|
+| With a site connector | The connector host | The site's own internet connection |
+| Without a connector | The Stratum server | The server's internet connection. The page says so |
+
+The connector takes the test in its normal outbound exchange with the hub, so nothing new listens at the site. It needs outbound HTTPS to the speed test server, directly or through `CONNECTOR_PROXY`. Connectors get this feature through their signed update. One installed before December 19, 2026 needs the current connector installed once.
+
+When the site's firewall reports a WAN link with the public address the test left from, the result names that link and says whether it is the primary or the backup.
+
+## What it does to the line
+
+A test takes about 20 seconds and fills the line on purpose. It stops at 500 MB down and 250 MB up; a **light test** stops at 60 MB and 30 MB, for metered or mobile links. One test runs per site at a time, with a minute between tests. Nothing runs on a schedule.
+
+- Download and upload use six connections for up to 8 seconds each. The first quarter (at most 2 seconds) is left out while the connections speed up.
+- Uploads count when the server has received them, not when they are handed to the network card.
+- **Latency while busy** is the higher of the latencies measured during download and upload. Up to 60 ms added is fine; from 200 ms calls and remote desktops suffer. Traffic shaping on the firewall helps.
+- Other traffic at the same time, a slow connector host or a 1 Gbps network port lower the result.
+
+## Speed test server
+
+Tests run against `speed.cloudflare.com`, which sees the site's public address. Cloudflare publishes no promise for use by other products, and limits heavy use: a test that is cut short says so, and one that is refused can be repeated after about an hour.
+
+To use a server of your own, set `STRATUM_SPEEDTEST_URL=https://speed.example.net` in `.env` on the Stratum server and restart. It must be `https` and answer `GET /__down?bytes=N` and `POST /__up`, as [Cloudflare's worker template](https://github.com/cloudflare/worker-speedtest-template) does. `GET /cdn-cgi/trace` is optional and gives the public address.
+
+To test from a site host without the console: `python wan_speed.py [https://server]`.
+
+## For developers
+
+`wan_speed.py` measures (standard library only, threads, shipped in the connector release). `speedtests.py` queues, hands out and stores tests in `speed_tests` (migration 086, the newest 100 per site). The exchange carries a `speed` key: `{busy, report}` from the site and `{id, url, light}` from the hub. Connectors that send no key are given no test.

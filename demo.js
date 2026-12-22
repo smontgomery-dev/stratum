@@ -314,6 +314,7 @@ window.demoTerminal=function(term,d) {
     const id=fixtures.push([name,site,models[platform],'online',platform,address,tenant])-1;
     return {id:String(id)};
   };
+  const speedRuns=new Map();
   window.previewData = (path,tenant='demo') => {
     const visible = i => tenant===(fixtures[i]?.[6] || (fixtures[i]?.[1]==='North campus'?'north':'demo'));
     const end = Math.floor(Date.now()/1000);
@@ -638,6 +639,27 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       }));
       return {clients,total:clients.length,limit:5000,
         controllers:controllers.map(d=>({id:d.id,name:d.name,site:d.site,stamp:d.latest.stamp,current:true}))};
+    }
+    if (route === 'speedtests' || route === 'speedtests/start') {
+      // Simulated speed tests: a finished history, and a run that plays through in 16 seconds.
+      const site=new URLSearchParams(query).get('site'), key=tenant+'|'+site;
+      const remote=!!window.previewData('inventory',tenant).sites.find(s=>s.name===site)?.remote;
+      const lines={'Central DC':[934,921,6,'wan1','Metro Fiber','198.51.100.10'],'East DC':[812,790,11,'port1','Metro Fiber','198.51.100.66'],
+        'North campus':[486,52,14,'wan1','Prairie Telecom','203.0.113.130'],'Lake house':[941,868,11,'WAN','Lake Fiber','198.51.100.7']};
+      const [down,up,base,name,isp,ip]=lines[site]||[212,24,18,null,null,'203.0.113.201'];
+      if (route.endsWith('start')) { speedRuns.set(key,end); return {id:'demo'} }
+      const one=(at,n)=>{
+        const r=k=>1-(n*37%11)/100*k;
+        return {id:'demo-'+at,actor:'Demo admin',light:false,state:'done',runner:remote?'connector':'server',connector:remote?'site-connector-1':null,created:at-22,started:at-20,finished:at,progress:null,error:null,
+          result:{down_mbps:Math.round(down*r(1)*10)/10,up_mbps:Math.round(up*r(1.4)*10)/10,latency_ms:base+n%3*.4,jitter_ms:.7,down_latency_ms:base+21,up_latency_ms:base+(up<100?94:26),limited:false,bytes:Math.round(Math.min(500,down)+Math.min(250,up))*1e6,server:'speed.cloudflare.com',colo:'ORD',ip,link:name&&{name,main:true,isp}}};
+      };
+      const tests=[3,27,75,171].map((h,n)=>one(end-h*3600,n+1)), began=speedRuns.get(key);
+      if (began) {
+        const t=end-began;
+        if (t>=16) tests.unshift(one(began+16,0));
+        else tests.unshift({...one(end,0),result:null,finished:null,state:t<1?'queued':'running',progress:t<1?null:t<3?{phase:'latency',mbps:null}:t<10?{phase:'down',mbps:down*(.93+t%3*.03)}:{phase:'up',mbps:up*(.93+t%3*.03)}});
+      }
+      return {runner:remote?'connector':'server',connected:true,server:'speed.cloudflare.com',stamp:end,tests};
     }
     if (route === 'wan') {
       // Simulated internet links: [site, firewall, link, ISP, address, latency, main].

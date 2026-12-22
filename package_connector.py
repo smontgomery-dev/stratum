@@ -17,6 +17,7 @@ FILES = (
     "site_receiver.py",
     "snmp_trap.py",
     "dhcp_role.py",
+    "wan_speed.py",
     "drivers.py",
     "config_reader.py",
     "routing.py",

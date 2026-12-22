@@ -25,6 +25,8 @@ x-common: &common
   # 1 when connectors have their own hostname and port 8001: the dashboard port
   # then refuses connector traffic. ./stratumctl set-tunnel APP --connector HOST.
   CONNECTOR_DEDICATED: ${CONNECTOR_DEDICATED:-0}
+  # Another server for speed tests (docs/troubleshooting.md). Empty uses Cloudflare.
+  STRATUM_SPEEDTEST_URL: ${STRATUM_SPEEDTEST_URL:-}
   # Structured logs (events.py): json or text, and the level. Warnings, errors and
   # key events also go to the System log page for STRATUM_EVENT_DAYS days.
   STRATUM_LOG_FORMAT: ${STRATUM_LOG_FORMAT:-json}
