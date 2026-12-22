@@ -211,7 +211,7 @@ with db.engine.begin() as c:
             wait_for(
                 lambda: current.is_file() and not (updates / "trial.json").exists()
             )
-            assert json.loads(current.read_text())["version"] == version()
+            assert json.loads(current.read_text())["version"] == version(2)
             assert (updates / "release.pub").is_file()
             print("Windows connector confirmed the signed hub release.")
             if installed_service:

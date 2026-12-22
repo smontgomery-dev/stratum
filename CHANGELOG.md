@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.55 · 2026-12-22 · `c8d357690e8b`
+
+### Features and improvements
+
+- The DHCP/DNS agent and the site connector can run on the same Windows computer. Needs Windows installer 0.10.0.
+- The Windows tray icon shows the status of both, and the agent can be removed without uninstalling the connector.
+
+### Bug fixes
+
+- Setting up the DHCP/DNS agent on a computer that runs the site connector no longer stops the connector.
+
 ## 2026.12.22.54 · 2026-12-22 · `c30b05ec2a5a`
 
 ### Features and improvements

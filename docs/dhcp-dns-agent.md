@@ -240,3 +240,6 @@ Both roles on one computer: `test_windows_roles.py` (stand-ins for the Windows s
 each role leaves the other's files alone, the move from an earlier version, pairing and
 reporting over loopback) and `test_site_firewall.py` on Windows (the rules and services in
 both MSIs). `windows/verify_install.py` runs both services on a disposable Windows host.
+On 2026-12-22 the 0.10.0 installers were tried on a Windows PC without the DHCP role: over a
+paired 0.9.1 connector, both services running, each role kept by the other installer, and a
+clean uninstall. Reading real leases and names beside a connector still needs a pilot.
