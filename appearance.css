@@ -34,7 +34,33 @@
   --muted:#b2aac7; --secondary:#d4cfe6; --text:#faf7ff;
   --orange:#b498fc; --accent:#c6adff; --on-accent:#201037;
 }
-:is([data-theme="daylight"],[data-theme="harbor"],[data-theme="sage"],[data-theme="sand"]) {
+[data-theme="evergreen"] {
+  --base:#0a1411; --sidebar:#0e1b17; --panel:#13231e; --raised:#1b2f28;
+  --input:#0f1d18; --hover:#223a32; --line:#263f36; --border:#375548;
+  --muted:#9fb8ad; --secondary:#c5d8cf; --text:#f1f8f4;
+  --orange:#bcd651; --accent:#cbe26c; --on-accent:#1a2204;
+}
+[data-theme="slate"] {
+  --base:#20262f; --sidebar:#262d38; --panel:#2b3340; --raised:#343e4d;
+  --input:#252c37; --hover:#3c4859; --line:#414d5e; --border:#56647a;
+  --muted:#b3bfcf; --secondary:#d2dae5; --text:#f4f7fb;
+  --orange:#7fd0dc; --accent:#96dce6; --on-accent:#08262c;
+  --green:#6fdfb6; --red:#ffa3a8; --blue:#a6cbff;
+}
+[data-theme="espresso"] {
+  --base:#16110e; --sidebar:#1c1612; --panel:#231c17; --raised:#2f261f;
+  --input:#1b1511; --hover:#3a2f27; --line:#3d3229; --border:#554639;
+  --muted:#beac9b; --secondary:#dccfc1; --text:#fbf6ef;
+  --orange:#e2bd8b; --accent:#edcda2; --on-accent:#2a1a08;
+}
+[data-theme="contrast"] {
+  --base:#000; --sidebar:#000; --panel:#0a0a0a; --raised:#1a1a1a;
+  --input:#000; --hover:#2b2b2b; --line:#6b6b6b; --border:#9a9a9a;
+  --muted:#d6d6d6; --secondary:#ececec; --text:#fff;
+  --orange:#ffe100; --accent:#ffe100; --on-accent:#000;
+  --green:#5cffb8; --red:#ffa3a8; --yellow:#ffc04d; --blue:#a8d0ff;
+}
+:is([data-theme="daylight"],[data-theme="harbor"],[data-theme="sage"],[data-theme="sand"],[data-theme="lavender"],[data-theme="blush"]) {
   color-scheme:light;
   --base:#f3f6fa; --sidebar:#fff; --panel:#fff; --raised:#f5f7fb;
   --input:#fff; --hover:#edf2f8; --line:#dfe5ed; --border:#cbd5e2;
@@ -59,6 +85,16 @@
   --hover:#f3ece1; --line:#e8dfd1; --border:#d7caba; --muted:#716455;
   --secondary:#524839; --text:#352c22; --orange:#ac4917; --accent:#a33e0e;
 }
+[data-theme="lavender"] {
+  --base:#f4f3fb; --sidebar:#fcfbff; --raised:#f6f5fc; --hover:#ebe8f8;
+  --line:#dfdbf0; --border:#cac4e3; --muted:#625c7f; --secondary:#453f63; --text:#241e40;
+  --orange:#5f48c8; --accent:#543db9; --yellow:#8a5808;
+}
+[data-theme="blush"] {
+  --base:#faf3f5; --sidebar:#fffafb; --panel:#fffdfd; --input:#fffdfd; --raised:#fcf5f7;
+  --hover:#f7e8ed; --line:#efdbe1; --border:#dfc3cd; --muted:#775b66;
+  --secondary:#593d49; --text:#3b2029; --orange:#ad2a68; --accent:#9e215c; --yellow:#8a5808;
+}
 :root, [data-theme] {
   --tint:color-mix(in srgb,var(--orange) 12%,transparent);
   --accent-line:color-mix(in srgb,var(--orange) 35%,var(--line));
@@ -79,7 +115,7 @@
 .object-icon .led {--ink:#9affad;fill:var(--ink)}
 .object-icon .wire {fill:none;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
 .object-icon .radio {stroke-width:2}
-:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"]) .object-icon {
+:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="contrast"]) .object-icon {
   filter:brightness(1.23) saturate(.88)
 }
 
@@ -177,6 +213,10 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 .appearance-title {display:flex;align-items:center;justify-content:space-between;margin:-4px -4px 12px 2px}
 .appearance-title h2 {font-size:17px;letter-spacing:-.4px}
 #theme-list {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(min-width:620px) {
+  #appearance {width:540px}
+  #theme-list {grid-template-columns:repeat(3,1fr)}
+}
 #appearance button[data-theme-choice] {
   display:grid;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:7px;
   padding:7px 8px 9px;background:transparent;border:1px solid var(--line);
@@ -337,7 +377,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
 }
 #sidebar .mode {gap:8px}
 #sidebar #release-open {gap:8px;padding-inline:10px}
-:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"]) .object-icon.illustrated {
+:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="contrast"]) .object-icon.illustrated {
   filter:drop-shadow(0 0 .65px #e3efff9c)
 }
 .art-account {background-position:100% 100%}

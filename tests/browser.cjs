@@ -853,13 +853,13 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('dashboard');
     await page.click('header .appearance-button');
     const palettes = new Set();
-    for (const id of ['daylight','midnight','sage','violet','sand','harbor','stratum']) {
+    for (const id of ['daylight','midnight','sage','violet','sand','evergreen','slate','espresso','contrast','lavender','blush','harbor','stratum']) {
       await theme(id);
       assert.equal(await currentTheme(),id);
       palettes.add(await page.locator('header').evaluate(el=>getComputedStyle(el).backgroundColor));
       await fit();
     }
-    assert.equal(palettes.size,7);
+    assert.equal(palettes.size,13);
     await page.keyboard.press('Escape');
     await page.click('[data-more=network] summary');
     assert.equal(await page.isVisible('#sidebar [data-page=devices]'),false);

@@ -2,12 +2,18 @@
 (() => {
   const themes = {
     stratum: 'Stratum dark',
+    midnight: 'Midnight',
+    violet: 'Amethyst',
+    evergreen: 'Evergreen',
+    slate: 'Slate',
+    espresso: 'Espresso',
+    contrast: 'High contrast',
     daylight: 'Light',
     harbor: 'Navy & gold',
-    midnight: 'Midnight',
     sage: 'Sage',
-    violet: 'Amethyst',
-    sand: 'Sandstone'
+    sand: 'Sandstone',
+    lavender: 'Lavender',
+    blush: 'Blush'
   };
   const key = 'stratum.theme';
   const media = matchMedia('(prefers-color-scheme: dark)');

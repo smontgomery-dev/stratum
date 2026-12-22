@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.1",
+    "date": "2026-12-22",
+    "id": "99bc9a392759",
+    "features": [
+      "Six new color themes: Evergreen, Slate, Espresso, High contrast, Lavender and Blush. The Appearance menu now lists dark themes first, then light."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.21.8",
     "date": "2026-12-21",
     "id": "911bc2282940",
