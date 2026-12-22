@@ -11,6 +11,9 @@
 // or AP reports. Clicking a client opens its drill-down (clientdetail.js), where site
 // administrators can give it a nickname. Nicknames (client_aliases, keyed by site and MAC)
 // come with the identities; they show above the reported name and match in the search.
+// Running virtual machines come from the virtualization hosts (virtualView.hosts), one row per
+// connected network adapter. The host knows the machine, so its row replaces the wired
+// sighting of the same MAC on the physical switch.
 // The search term stays in the page: MACs and hostnames never go into the URL.
 const siteClients = (() => {
   const esc = escapeText;
@@ -20,7 +23,7 @@ const siteClients = (() => {
   const mayReadWired = () => admin || preview();
   const flat = mac => String(mac || '').toLowerCase().replace(/[^0-9a-f]/g,'');
   const view = () => $('site-clients-view');
-  const switches = () => scoped().filter(d=>!isController(d));
+  const switches = () => scoped().filter(d=>!isController(d) && !isHost(d));
   const controllers = () => scoped().filter(isController);
   const fresh = d => ['online','partial'].includes(status(d));
   const scopeKey = () => JSON.stringify([tenant,$('site').value,admin,scoped().map(d=>d.id+':'+d.latest.stamp)]);
@@ -39,6 +42,9 @@ const siteClients = (() => {
     if (r.kind==='dhcp') return `<span class="conn dhcp" title="${esc('Reported only by the DHCP server. It may sit behind an unmanaged switch, a phone or another network.')}">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/></svg><span>DHCP</span></span>`;
+    if (r.kind==='virtual') return `<span class="conn virtual" title="${esc('Virtual machine on '+r.hostName)}">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 4h18v13H3zM8 21h8M12 17v4"/><path d="m12 6.500 3.500 1.900v3.900L12 14.200l-3.500-1.900V8.400zM8.500 8.400l3.500 1.900 3.500-1.900M12 10.300v3.900"/></svg><span>Virtual</span></span>`;
     if (r.kind==='wired') return `<span class="conn wired" title="${esc('Wired · '+r.why.label+'. '+r.why.reason)}">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
         <path d="M7 3h10v7l-2 2H9l-2-2z"/><path d="M9.5 3v3M12 3v3M14.5 3v3"/><path d="M12 12v4c0 3-2 5-5 5H4"/></svg><span>Wired</span></span>`;
@@ -68,20 +74,20 @@ const siteClients = (() => {
     const request = loading = Promise.allSettled([
       controllers().length ? api('wireless/clients?site='+site) : Promise.resolve({clients:[],total:0,controllers:[]}),
       readWired ? api('wired?site='+site) : Promise.resolve({}),
-      api('clients/identities?site='+site)]);
-    const [wireless,wired,known] = await request;
+      api('clients/identities?site='+site),virtualView.hosts()]);
+    const [wireless,wired,known,hosts] = await request;
     if (loading!==request) return;
     loading = null;
     held = at;
-    data = combine(wireless.status==='fulfilled' ? wireless.value : null, wired.status==='fulfilled' ? wired.value : null,readWired);
+    data = combine(wireless.status==='fulfilled' ? wireless.value : null, wired.status==='fulfilled' ? wired.value : null,readWired,hosts.value ?? null);
     enrich(data,known.status==='fulfilled' ? known.value : null);
     nicknames(data,known.status==='fulfilled' ? known.value?.aliases : null);
-    if (wireless.status==='rejected' || wired.status==='rejected') key = '';
+    if (wireless.status==='rejected' || wired.status==='rejected' || !hosts.value) key = '';
     if (page==='site-clients') draw();
     if (page==='diagram') diagramPage();
   }
 
-  function combine(wireless,wired,readWired) {
+  function combine(wireless,wired,readWired,hosts) {
     const rows = [];
     const seen = new Set();
     for (const c of wireless?.clients || []) {
@@ -91,6 +97,21 @@ const siteClients = (() => {
         detail:[c.ssid,[c.band,c.channel ? 'ch '+c.channel : null].filter(Boolean).join(' '),Number.isInteger(c.rssi) ? c.rssi+' dBm' : null].filter(Boolean).join(' · '),
         ap:c.ap_id,controller:c.controller,station:c.id,down:c.tx_bps ?? null,up:c.rx_bps ?? null,
         search:[c.hostname,c.ip,c.mac,flat(c.mac),c.ssid,c.band,c.ap_name,c.controller_name,c.site,'wireless wi-fi wifi'].join(' ').toLowerCase()});
+    }
+    for (const h of hosts || []) for (const vm of h.current && h.report?.vms || []) {
+      if (vm.power!=='on') continue;
+      for (const n of vm.nics) {
+        const full = n.mac && !n.mac.startsWith('••');
+        // A machine that is moving can be reported by two hosts.
+        if (!n.connected || full && seen.has(flat(n.mac))) continue;
+        if (full) seen.add(flat(n.mac));
+        const vlan = virtualView.vlanName(n.vlan);
+        rows.push({kind:'virtual',name:vm.name,ip:n.ips.find(i=>!i.includes(':')) || n.ips[0] || (vm.nics.length===1 ? vm.ip : null),mac:n.mac,site:h.site,stamp:h.stamp,
+          where:h.name+(n.switch ? ' · '+n.switch : ''),
+          detail:[n.portgroup,vlan,vm.nics.length>1 ? n.label : null].filter(Boolean).join(' · '),
+          host:h.id,hostName:h.name,vm:vm.id,nic:n.key,vlan:n.vlan,vlanLabel:vlan || n.portgroup,guest:vm.guest,down:n.rx_bps ?? null,up:n.tx_bps ?? null,
+          search:[vm.name,vm.hostname,vm.ip,...n.ips,n.mac,flat(n.mac),vm.guest,h.name,h.site,n.switch,n.portgroup,vlan,'virtual machine vm'].join(' ').toLowerCase()});
+      }
     }
     const best = new Map();
     const list = switches();
@@ -127,6 +148,7 @@ const siteClients = (() => {
         search:[e.name,e.ip,e.mac,flat(e.mac),d.name,d.site,e.port,port,'vlan '+e.vlan,p?.description,why.label,'wired ethernet'].join(' ').toLowerCase()});
     }
     return {rows,wireless:!!wireless,wired:!!wired,readWired,reporting,missing,switches:list.length,
+      hosts,hostCount:scoped().filter(isHost).length,
       controllers:(wireless?.controllers || []),total:wireless?.total ?? 0,shown:wireless?.clients?.length ?? 0};
   }
 
@@ -153,7 +175,8 @@ const siteClients = (() => {
     }
     // Leased clients that no managed switch or AP reports. Only when every source could be
     // read, so a client is never shown as DHCP-only just because a report was missing.
-    const complete = (!result.switches || (result.readWired && result.wired && !result.missing.length)) && (result.wireless || !controllers().length);
+    const complete = (!result.switches || (result.readWired && result.wired && !result.missing.length)) && (result.wireless || !controllers().length) &&
+      (!result.hostCount || (result.hosts?.length===result.hostCount && result.hosts.every(h=>h.current && h.report?.vms)));
     if (!complete) return;
     const seen = new Set(result.rows.map(r=>flat(r.mac)).filter(Boolean));
     for (const i of known.identities || []) {
@@ -215,6 +238,11 @@ const siteClients = (() => {
         `${current} of ${list.length} ${list.length===1?'controller':'controllers'} reporting`+
         (current<list.length ? '. Wireless clients appear after the controller’s next successful poll.' : '.'));
     }
+    if (data.hostCount) {
+      const current = (data.hosts || []).filter(h=>h.current && h.report?.vms).length;
+      out.push(!data.hosts ? 'Could not read the virtual hosts. Retrying on refresh.' :
+        `${current} of ${data.hostCount} virtual ${data.hostCount===1?'host':'hosts'} reporting. Virtual machines are listed while they run.`);
+    }
     if (data.total>data.shown) out.push(`Wireless list shows the first ${formatCount(data.shown)} of ${formatCount(data.total)}.`);
     if (!admin && !preview() && data.wireless) out.push('MAC addresses are shortened for viewers.');
     const servers = data.dhcp?.servers || 0;
@@ -233,6 +261,7 @@ const siteClients = (() => {
     if (start>=rows.length) start = 0;
     const count = k => all.filter(r=>r.kind===k).length;
     const stats = [['','Clients',all.length],['wired','Wired',count('wired')],['wireless','Wireless',count('wireless')],
+      ...(count('virtual') ? [['virtual','Virtual machines',count('virtual')]] : []),
       ...(count('dhcp') ? [['dhcp','DHCP only',count('dhcp')]] : []),['noip','No IP reported',all.filter(r=>!r.ip).length]];
     const ssids = [...new Set(all.map(r=>r.ssid).filter(Boolean))].sort(collator.compare);
     if (state.ssid && data && !ssids.includes(state.ssid)) state.ssid = '';
@@ -244,7 +273,7 @@ const siteClients = (() => {
       <div class="wclient-tools">
         <div class="field filter">${icon('search')}<input id="sclient-search" type="search" maxlength="120" autocomplete="off"
           aria-label="Search clients" placeholder="Nickname, name, IP${admin||preview()?', MAC':''}, device type, switch, port, AP or SSID"></div>
-        <select id="sclient-kind" aria-label="Wired or wireless">${[['','Wired and wireless'],['wired','Wired only'],['wireless','Wireless only'],['dhcp','DHCP only'],['noip','No IP reported']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
+        <select id="sclient-kind" aria-label="Kind of client">${[['','All clients'],['wired','Wired only'],['wireless','Wireless only'],['virtual','Virtual machines only'],['dhcp','DHCP only'],['noip','No IP reported']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
         ${ssids.length ? `<select id="sclient-ssid" aria-label="Filter by SSID">${option('','All SSIDs',state.ssid)}${ssids.map(s=>option(s,s,state.ssid)).join('')}</select>` : ''}
         <select id="sclient-sort" aria-label="Sort clients">${[['name','Sort by name'],['ip','Sort by IP address'],['mac','Sort by MAC address'],['where','Sort by connection'],['signal','Weakest signal first']].map(([k,v])=>option(k,v,state.sort)).join('')}</select>
       </div>
@@ -266,12 +295,13 @@ const siteClients = (() => {
     const open = r => r.kind==='wired'
       ? `data-device="${esc(r.device)}" ${r.port==null?'':`data-interface="${esc(r.port)}"`}`
       : r.station ? `data-station="${esc(r.station)}" data-controller="${esc(r.controller)}"` : '';
-    const where = r => r.kind==='dhcp' ? `<span>${esc(r.where)}</span><small>${esc(r.detail || null)}</small>` : (r.kind==='wired'
+    const where = r => r.kind==='dhcp' ? `<span>${esc(r.where)}</span><small>${esc(r.detail || null)}</small>` : (r.kind==='virtual'
+      ? `<button class="ap-link" data-goto-vm="${esc(r.vm)}" data-vm-host="${esc(r.host)}"><span>${esc(r.where)}</span></button>` : r.kind==='wired'
       ? `<button class="ap-link" ${open(r)}><span>${esc(r.where)}</span></button>`
       : r.ap ? `<button class="ap-link" data-ap="${esc(r.ap)}" data-controller="${esc(r.controller)}"><span>${esc(r.where)}</span></button>` : `<span>${esc(r.where)}</span>`)+
       `<small>${esc(r.detail || null)}</small>`;
     // The client opens its drill-down; "Connected to" still opens the switch port or AP.
-    const kind = r => r.os ? `<small class="client-kind" title="${esc('Likely '+r.os+(r.confidence ? ' ('+r.confidence+'% sure)' : ''))}">${esc(r.os)}</small>` : '';
+    const kind = r => r.guest ? `<small class="client-kind" title="Guest system reported by the virtual host">${esc(r.guest)}</small>` : r.os ? `<small class="client-kind" title="${esc('Likely '+r.os+(r.confidence ? ' ('+r.confidence+'% sure)' : ''))}">${esc(r.os)}</small>` : '';
     // A nickname leads; the name the network reports stays underneath it.
     const name = r => r.nickname
       ? `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span class="client-nickname" title="Nickname">${esc(r.nickname)}</span>${icon('right')}</button>`+

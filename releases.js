@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.35",
+    "date": "2026-12-22",
+    "id": "8d1347bf5c1a",
+    "features": [
+      "Network › Clients lists running virtual machines with their own Virtual icon, showing the host, virtual switch, port group and VLAN each one uses.",
+      "The network diagram draws the virtual switches of each virtual host and the machines on them, with live traffic. Turn it on or off with Virtual above the diagram."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.34",
     "date": "2026-12-22",
     "id": "d8a2b9b0db6e",

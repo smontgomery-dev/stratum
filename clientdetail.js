@@ -18,7 +18,7 @@ const clientDetail = (() => {
     const text = s<90 ? 'just now' : s<5400 ? Math.round(s/60)+' min ago' : s<172800 ? Math.round(s/3600)+' h ago' : Math.round(s/86400)+' days ago';
     return `<time title="${esc(date(stamp))}">${text}</time>`;
   };
-  const categories = {computer:'Computer',phone:'Phone',tablet:'Tablet','phone-voip':'IP phone',printer:'Printer',network:'Network device',media:'Media device',iot:'IoT device'};
+  const categories = {computer:'Computer',phone:'Phone',tablet:'Tablet','phone-voip':'IP phone',printer:'Printer',network:'Network device',media:'Media device',iot:'IoT device',virtual:'Virtual machine'};
   // Small line glyphs per device type, drawn like the rest of the console's icons.
   const glyphs = {
     computer:'M3 5h18v11H3zM8 20h8M12 16v4',
@@ -29,6 +29,7 @@ const clientDetail = (() => {
     network:'M3 14h18v5H3zM7 16.5h.01M11 16.5h.01M12 14V9m-4-2a6 6 0 0 1 8 0M5 4a10 10 0 0 1 14 0',
     media:'M3 5h18v12H3zM8 21h8M10 9l5 2-5 2z',
     iot:'M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M5 5h14v14H5z',
+    virtual:'M3 4h18v13H3zM8 21h8M12 17v4M12 6.500l3.500 1.900v3.900L12 14.200l-3.500-1.900V8.400zM8.500 8.400l3.500 1.900 3.500-1.900M12 10.300v3.900',
     unknown:'M12 17h.01M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M3 3h18v18H3z'
   };
   const glyph = kind => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyphs[kind] || glyphs.unknown}"/></svg>`;
@@ -66,14 +67,16 @@ const clientDetail = (() => {
     const id = data?.identity || {};
     const reported = row.name || id.hostname || data?.dns?.[0];
     const name = row.nickname || reported || row.ip || row.mac || 'Client';
-    const kind = id.category || row.category || (row.kind==='wireless' ? 'phone' : null);
+    const kind = (row.kind==='virtual' ? 'virtual' : null) || id.category || row.category || (row.kind==='wireless' ? 'phone' : null);
     $('client-drill-title').textContent = name;
     $('client-drill-art').innerHTML = glyph(kind);
     const bits = [];
     if (row.nickname && reported) bits.push(`Reported as <span class="drill-os">${esc(reported)}</span>`);
-    if (id.os) bits.push(`<span class="drill-os">${esc(id.os)}</span>`);
+    // The host knows the guest system. A fingerprint is only a guess.
+    if (row.guest) bits.push(`<span class="drill-os">${esc(row.guest)}</span>`);
+    else if (id.os) bits.push(`<span class="drill-os">${esc(id.os)}</span>`);
     if (kind && categories[kind]) bits.push(esc(categories[kind]));
-    if (id.confidence) bits.push(`<span class="drill-confidence" title="How sure the fingerprint is. Several matching signals raise it.">${esc(id.confidence)}% sure</span>`);
+    if (id.confidence && !row.guest) bits.push(`<span class="drill-confidence" title="How sure the fingerprint is. Several matching signals raise it.">${esc(id.confidence)}% sure</span>`);
     return bits.join(' · ');
   }
 
@@ -133,6 +136,10 @@ const clientDetail = (() => {
       conn.push(fact('Connected to',`<button class="ap-link" data-drill-port>${esc(row.where)}${icon('right')}</button>`));
       conn.push(fact('Details',esc(row.detail || null)));
       if (row.why) conn.push(fact('How it was found',esc(row.why.label+(row.why.reason ? '. '+row.why.reason : ''))));
+    } else if (row.kind==='virtual') {
+      conn.push(fact('Runs on',esc(row.hostName)));
+      conn.push(fact('Virtual switch',esc(row.where.slice(row.hostName.length+3) || null)));
+      conn.push(fact('Network',esc(row.detail || null)));
     } else if (row.kind==='wireless') {
       conn.push(fact('Access point',row.ap ? `<button class="ap-link" data-ap="${esc(row.ap)}" data-controller="${esc(row.controller)}">${esc(row.where)}${icon('right')}</button>` : esc(row.where)));
       conn.push(fact('Wireless',esc(row.detail || null)));
@@ -145,6 +152,7 @@ const clientDetail = (() => {
     conn.push(fact('Last poll',row.stamp ? ago(row.stamp) : null));
     const actions = [];
     if (row.kind==='wireless' && row.station) actions.push(`<button data-drill-signal>Signal and roaming history</button>`);
+    if (row.kind==='virtual') actions.push(`<button data-goto-vm="${esc(row.vm)}" data-vm-host="${esc(row.host)}">Traffic history of every vNIC</button>`);
     if (row.kind==='wired' && row.device) actions.push(`<button data-drill-port>Open switch port</button>`);
     parts.push(section('Connection',`<dl class="drill-facts">${conn.join('')}</dl>${actions.length?`<div class="drill-actions">${actions.join('')}</div>`:''}`));
 
@@ -217,6 +225,7 @@ const clientDetail = (() => {
   panel.addEventListener('click',e=>{
     const row = current;
     if (!row) return;
+    if (e.target.closest('[data-goto-vm]')) { panel.close(); return }  // virtual.js opens the machine
     if (e.target.closest('[data-drill-unname]')) { saveNickname(''); return }
     if (e.target.closest('[data-drill-port]') && row.device) {
       panel.close();

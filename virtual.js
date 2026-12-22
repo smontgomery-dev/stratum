@@ -191,7 +191,7 @@ const virtualView = (() => {
   }
 
   // ------------------------------------------------------------ the page
-  async function page(root,current) {
+  async function show(root,current) {
     if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Virtual switches and machines are read from your ESXi hosts.</p></section>'; return }
     const site = $('site').value;
     const data = await api('virtual'+(site ? '?site='+encodeURIComponent(site) : ''));
@@ -265,9 +265,37 @@ const virtualView = (() => {
     const log = history.length ? table(['Time','Result','Diagnostic'],history.map(h => [date(h.stamp),badge(h.status),esc(h.reason)])) : '<p>Waiting for the first poll.</p>';
     return [head,(nics.length ? '<h3>Physical adapters</h3>'+table(['Adapter','Link','Speed','Use','Connected to','Out','In'],nics) : '')+'<h3>Recent polls</h3>'+log];
   }
+  // Clients and the network diagram show the same machines. One read serves both until a
+  // host reports again; a failed read is repeated at a later refresh.
+  let kept = null;
+  const available = () => !currentUser.monitor_only && !preview() && scoped().some(isHost);
+  const place = () => JSON.stringify([tenant,$('site').value,admin]);
+  // Resolves to the hosts of the open site, or to null when they could not be read.
+  function hosts() {
+    if (!available()) return Promise.resolve([]);
+    const at = place(), key = at+JSON.stringify(scoped().filter(isHost).map(d => d.id+':'+d.latest.stamp));
+    if (kept?.key !== key || kept.failed && Date.now()-kept.at > refreshEvery-1000) {
+      const entry = kept = {key,place:at,at:Date.now(),list:kept?.place === at ? kept.list : null};
+      entry.wait = api('virtual?site='+encodeURIComponent($('site').value)).then(r => { entry.list = r?.hosts || [] },() => { entry.failed = true })
+        .then(() => {
+          if (page === 'diagram' && kept === entry) diagramPage();
+          return entry.failed ? null : entry.list;
+        });
+    }
+    return kept.wait;
+  }
+  // The hosts already read for the open site, or null while the first read runs.
+  function snapshot() {
+    if (!available()) return [];
+    hosts();
+    return kept.place === place() ? kept.list : null;
+  }
+  const failed = () => !!kept?.failed;
   document.addEventListener('click',e => {
-    if (e.target.closest('[data-goto-esxi]')) { state.open = null; $('detail').close(); navigate('esxi') }
+    if (e.target.closest('[data-goto-esxi]')) { state.open = null; if ($('detail').open) $('detail').close(); navigate('esxi') }
+    const vm = e.target.closest('[data-goto-vm]');
+    if (vm) { state.open = {host:vm.dataset.vmHost,vm:vm.dataset.gotoVm}; navigate('esxi') }
   });
-  return {page,report};
+  return {page:show,report,available,hosts,snapshot,failed,vlanName};
 })();
 operationsPages.esxi = virtualView.page;

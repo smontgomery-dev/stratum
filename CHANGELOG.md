@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.35 · 2026-12-22 · `8d1347bf5c1a`
+
+### Features and improvements
+
+- Network › Clients lists running virtual machines with their own Virtual icon, showing the host, virtual switch, port group and VLAN each one uses.
+- The network diagram draws the virtual switches of each virtual host and the machines on them, with live traffic. Turn it on or off with Virtual above the diagram.
+
 ## 2026.12.22.34 · 2026-12-22 · `d8a2b9b0db6e`
 
 ### Features and improvements

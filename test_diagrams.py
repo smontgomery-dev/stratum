@@ -47,6 +47,7 @@ def test_saved_diagram(client):
             "sw1": {"x": -40, "y": 10},
             "aps:sw1": {"x": 0, "y": 200},
             "clients:sw1": {"x": 9, "y": 9},
+            "vs:sw1": {"x": 9, "y": 90},
         },
         "added": [cable("sw1", " Ethernet1/1 ", "sw2", "")],
         "hidden": [cable("sw1", "Ethernet1/2", "sw2", "Ethernet1/2")],

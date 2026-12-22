@@ -21,6 +21,12 @@ ESXi locks an account after several wrong passwords, so correct a wrong password
 - **Virtual machines**: every machine with its host, networks, IP addresses, traffic out and in, processor and memory. Sort by traffic, or search by name, IP, MAC, port group or VLAN. IP addresses need VMware Tools in the machine.
 - **One machine**: a chart per vNIC over 1 hour, 24 hours or 7 days. **Out** is what the machine sends, **In** is what it receives. The same charts exist for each uplink.
 
+## Clients and the network diagram
+
+- **Network › Clients** lists every running virtual machine with a **Virtual** icon, one row per connected network adapter, with its host, virtual switch, port group and VLAN. Such a row replaces the wired sighting of the same MAC address on the physical switch. Clicking it opens the client's details, where it can get a nickname. Machines that are off are not clients and are not listed.
+- **Network diagram** draws a tile under each host with its virtual switches and the machines on them, busiest first. The rates beside a virtual switch are those of its physical uplinks. Click a virtual switch for its uplinks and all its machines, or a machine for its charts. **Virtual** in the bar above the diagram turns this off; with **Clients** on, the machines then appear as clients of the host.
+- The line from a host to its physical switch comes from CDP or LLDP. A standard virtual switch speaks only CDP, so with switches that send only LLDP, add that link by hand with **Edit diagram**.
+
 ## Where traffic comes from
 
 The host averages each adapter over 20 seconds and keeps an hour of that. Each poll reads the last five minutes. Samples newer than the previous poll become one stored point with their average and their highest value, so a short burst between polls still shows as a peak. With a poll interval over five minutes, the time in between is not covered.

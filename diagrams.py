@@ -53,7 +53,8 @@ class Cable(Strict):
 
 
 class Layout(Strict):
-    # Keys are device ids, or "aps:" or "clients:" and a device id for its groups.
+    # Keys are device ids, or "aps:", "clients:" or "vs:" (virtual switches of a
+    # virtualization host) and a device id for the tile that belongs to it.
     nodes: dict[Annotated[str, Field(max_length=90)], Spot] = Field(
         default_factory=dict, max_length=4000
     )
@@ -75,6 +76,11 @@ def _site(c, user, site):
         raise HTTPException(404, "Site not found")
 
 
+def _owner(key: str) -> str:
+    """The device a drawn tile belongs to."""
+    return key.removeprefix("aps:").removeprefix("clients:").removeprefix("vs:")
+
+
 def _known(c, user, site, layout: dict) -> dict:
     """Leave out devices that were removed or moved to another site."""
     ids = {
@@ -87,11 +93,7 @@ def _known(c, user, site, layout: dict) -> dict:
         )
     }
     return {
-        "nodes": {
-            k: v
-            for k, v in layout["nodes"].items()
-            if k.removeprefix("aps:").removeprefix("clients:") in ids
-        },
+        "nodes": {k: v for k, v in layout["nodes"].items() if _owner(k) in ids},
         **{
             kind: [
                 link
