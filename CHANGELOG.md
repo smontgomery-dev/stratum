@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.5 · 2026-12-22 · `e87f5eb8d45f`
+
+### Features and improvements
+
+- Six new color themes: Evergreen, Slate, Espresso, High contrast, Lavender and Blush. The Appearance menu now lists dark themes first, then light.
+
 ## 2026.12.22.4 · 2026-12-22 · `16e90ae0af93`
 
 ### Features and improvements
