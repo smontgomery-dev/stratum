@@ -397,7 +397,9 @@ def _clear_alert_state(c, tenant, site, uid):
     ).all():
         state = json.loads(r.snapshot or "{}")
         kept = {
-            k: v for k, v in state.items() if k != uid and not k.startswith(uid + "/")
+            k: v
+            for k, v in state.items()
+            if k.lstrip("~") != uid and not k.lstrip("~").startswith(uid + "/")
         }
         if kept != state:
             run(
@@ -417,6 +419,7 @@ def purge(c, uid):
     run(c, "DELETE FROM samples WHERE device=:i", i=uid)
     run(c, "DELETE FROM syslog_messages WHERE device=:i", i=uid)
     run(c, "UPDATE discovery_found SET device=NULL WHERE device=:i", i=uid)
+    run(c, "DELETE FROM maintenance_targets WHERE device=:i", i=uid)
     # The rest cascade, but explicit deletes keep both engines and older schemas alike.
     for table in (
         "wlan_reports",
