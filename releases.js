@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.42",
+    "date": "2026-12-22",
+    "id": "f9a46c0b614c",
+    "features": [],
+    "fixes": [
+      "Upgrading from the command line no longer stops at the end to ask about management networks or other optional settings.",
+      "Restarting a stopped connector hub keeps its extra addresses."
+    ]
+  },
+  {
     "version": "2026.12.22.41",
     "date": "2026-12-22",
     "id": "4c0fa451e087",

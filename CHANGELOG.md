@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.42 · 2026-12-22 · `f9a46c0b614c`
+
+### Bug fixes
+
+- Upgrading from the command line no longer stops at the end to ask about management networks or other optional settings.
+- Restarting a stopped connector hub keeps its extra addresses.
+
 ## 2026.12.22.41 · 2026-12-22 · `4c0fa451e087`
 
 ### Features and improvements

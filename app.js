@@ -2644,7 +2644,7 @@ function editOrg(row) {
     field('Collector pool','collector',row?.collector || 'local',row?'readonly':'required maxlength="48"')+
     '<small>Match the COLLECTOR value on an existing polling worker. This cannot be changed later.</small>'+
     networkField(row?.networks,'No networks yet. Only platform administrators can enroll devices.')+
-    '<small>The networks this organization\'s devices live in, inside the networks the server allows (MANAGEMENT_CIDRS, set with sudo ./stratumctl setup).</small>'+
+    '<small>The networks this organization\'s devices live in, inside the networks the server allows. A network a platform administrator saves here is allowed on the server too.</small>'+
     (row?'':`<fieldset class="grants-editor"><legend>First administrator (optional)</legend>
       <small>They get Full access to this organization only, and can add its sites and people. They never see other organizations.</small>
       ${administratorFields()}</fieldset>`),

@@ -67,8 +67,8 @@ Usage: ./stratumctl COMMAND
                          organizations and sites, such as 10.42.50.0/24
   updates on|off         Turn the in-app Update now button on or off. Asks once for
                          a read-only GitHub token when the repository is private
-  setup                  Ask for anything still missing: networks, hub, in-app updates.
-                         "upgrade" runs this at the end when run in a terminal
+  setup                  Ask for the address site connectors use, if it is missing, and
+                         restart a connector hub that is not running
   set-tunnel HOSTNAME [--no-start]
                          Publish Stratum at https://HOSTNAME through Cloudflare Tunnel.
                          Reads the tunnel token from CLOUDFLARE_TUNNEL_TOKEN or asks.
@@ -346,8 +346,9 @@ updates_cmd() {
     esac
 }
 
-# Questions for anything a site connector or in-app updates still need.
-# Answers are optional: Enter skips each one.
+# Questions for anything a site connector still needs. Answers are optional:
+# Enter skips each one. Management networks are saved with a site in the console
+# and in-app updates have "updates on", so neither is asked for here.
 primary_ipv4() {
     ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1
 }
@@ -355,19 +356,20 @@ primary_ipv4() {
 # operator's own (set-tunnel --own-cloudflared sets only CONNECTOR_TUNNEL).
 has_tunnel() { has_profile tunnel || [ "$(setting CONNECTOR_TUNNEL)" = 1 ]; }
 
+hub_stopped() { [ -n "$(setting CONNECTOR_HOST)" ] && ! has_tunnel && ! hub_running; }
+restart_hub() {
+    host=$(setting CONNECTOR_HOST)
+    say ""
+    say "The connector hub for $host is not running, so connectors cannot pair. Restarting it."
+    # shellcheck disable=SC2046  # one argument per extra name
+    ( set_hub "$host" $(setting CONNECTOR_ALIASES | tr ',' ' ') ) ||
+        say "Fix the problem above, then run: sudo ./stratumctl setup"
+}
+
 setup_cmd() {
     tty_ok || { say "Run ./stratumctl setup in a terminal to finish setting up"; return 0; }
     if is_ha_node || is_ha_edge || is_fleet; then return 0; fi
     asked=
-    if [ -z "$(setting MANAGEMENT_CIDRS)" ]; then
-        asked=1
-        say ""
-        say "No management networks are set in .env. You can skip this: a platform administrator's"
-        say "site or organization network is allowed on this server when it is saved in Stratum."
-        printf 'Networks Stratum may manage, such as 10.42.50.0/24 (Enter to skip): ' >/dev/tty
-        IFS= read -r answer </dev/tty || true
-        [ -z "$answer" ] || ( set_networks "$answer" ) || say "Networks were not changed"
-    fi
     host=$(setting CONNECTOR_HOST)
     if [ -n "$host" ] && [ -z "$(setting CONNECTOR_ALIASES)" ] && ! has_tunnel &&
         is_ipv4 "$host" && in_cidrs "$host" "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"; then
@@ -382,11 +384,9 @@ setup_cmd() {
             host=$public
         fi
     fi
-    if [ -n "$host" ] && ! has_tunnel && ! hub_running; then
+    if hub_stopped; then
         asked=1
-        say ""
-        say "The connector hub for $host is not running, so connectors cannot pair. Restarting it."
-        ( set_hub "$host" ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
+        restart_hub
     elif [ -z "$host" ] && ! has_tunnel; then
         asked=1
         guess=$(primary_ipv4)
@@ -409,16 +409,7 @@ setup_cmd() {
             ( set_hub "$answer" $also ) || say "Fix the problem above, then run: sudo ./stratumctl setup"
         fi
     fi
-    if [ -d .git ] && ! has_profile updater; then
-        asked=1
-        say ""
-        say "The Update now button in Settings needs the updater service. It controls Docker"
-        say "on this host, so turn it on only on a server dedicated to Stratum."
-        printf 'Turn on in-app updates? [y/N] ' >/dev/tty
-        IFS= read -r answer </dev/tty || true
-        case $answer in y|Y|yes|YES) ( updates_cmd on ) || say "In-app updates stay off. Try again with: sudo ./stratumctl updates on" ;; esac
-    fi
-    [ -n "$asked" ] || say "Setup is complete: networks, connector address and in-app updates are set."
+    [ -n "$asked" ] || say "Setup is complete: the connector address is set."
 }
 
 # A public hostname, from a name or an https address.
@@ -879,7 +870,7 @@ doctor() {
     elif is_fleet || is_ha_node; then
         bad "Set MANAGEMENT_CIDRS: polling and enrollment are blocked without it"
     else
-        warn "MANAGEMENT_CIDRS is empty. A platform administrator's site network is allowed when it is saved in Stratum, or run ./stratumctl set-networks"
+        pass "Management networks come from the sites saved in Stratum"
     fi
     if [ -n "$host" ]; then
         if is_ipv4 "$host"; then
@@ -1422,7 +1413,10 @@ upgrade() {
     release_images
     say ""
     say "Upgraded to $(git rev-parse --short HEAD). The backup from before is $name."
-    [ -n "$YES" ] || setup_cmd
+    # An upgrade asks nothing about optional settings. It only repairs a stopped hub.
+    if [ -z "$YES" ] && ! is_ha_node && ! is_ha_edge && ! is_fleet && hub_stopped; then
+        restart_hub
+    fi
 }
 
 rollback_upgrade() {

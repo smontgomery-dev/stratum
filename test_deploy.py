@@ -1636,14 +1636,48 @@ def test_stratumctl_reads_settings_without_eval(tmp_path):
     assert f'"USER@10.80.0.11:{folder}/.env"' in done.stdout
 
 
-def test_setup_leaves_an_own_tunnel_alone(ctl):
-    """set-tunnel --own-cloudflared has no tunnel profile and no hub service. Setup,
-    which also ends an upgrade, must not start the direct hub on TCP 443."""
+def pretend_terminal(ctl):
+    """Prompts go to stderr and every answer is Enter."""
     script = ctl["repo"] / "stratumctl"
     source = script.read_text(encoding="utf-8")
     source = source.replace("(exec </dev/tty) 2>/dev/null", "true")
     source = source.replace("</dev/tty", "</dev/null").replace(">/dev/tty", ">&2")
     script.write_text(source, encoding="utf-8")
+
+
+@pytest.mark.parametrize("hub", ["", "CONNECTOR_HOST=10.10.10.254\n"])
+def test_upgrade_in_a_terminal_asks_nothing(ctl, hub):
+    """No management networks in .env, the updater off and no public hub name are
+    all valid, so an upgrade must not stop and ask about them."""
+    pretend_terminal(ctl)
+    ctl["git"]("commit", "-qam", "terminal")
+    env = ctl["repo"] / ".env"
+    env.write_text(env.read_text().replace("MANAGEMENT_CIDRS=10.0.0.0/8\n", "") + hub)
+    done = ctl["run"]("upgrade", "--no-fetch")
+    assert done.returncode == 0, done.stdout + done.stderr
+    said = done.stdout + done.stderr
+    assert "Upgraded to" in said
+    for prompt in ("Networks Stratum may manage", "in-app updates?", "Enter "):
+        assert prompt not in said
+    # A configured hub that is down is still repaired, without a question.
+    assert ("Restarting it" in said) == bool(hub)
+    assert "updater" not in env.read_text()
+
+
+def test_restarting_the_hub_keeps_its_other_names(ctl):
+    pretend_terminal(ctl)
+    env = ctl["repo"] / ".env"
+    with env.open("a") as f:
+        f.write("CONNECTOR_HOST=hub.example.net\nCONNECTOR_ALIASES=10.10.10.254\n")
+    done = ctl["run"]("setup")
+    assert "Restarting it" in done.stdout
+    assert "CONNECTOR_ALIASES=10.10.10.254\n" in env.read_text()
+
+
+def test_setup_leaves_an_own_tunnel_alone(ctl):
+    """set-tunnel --own-cloudflared has no tunnel profile and no hub service. Setup
+    must not start the direct hub on TCP 443."""
+    pretend_terminal(ctl)
     env = ctl["repo"] / ".env"
     with env.open("a") as f:
         f.write("CONNECTOR_HOST=connect.example.net\nCONNECTOR_TUNNEL=1\n")
