@@ -4,7 +4,10 @@ Each organization's administrators connect one mailbox that Stratum sends alert 
 automation email from, and choose who receives alerts. A site can use its own mailbox
 or its own recipients; everything it leaves unset comes from the organization.
 
-No SMTP password is stored. Four ways to connect, all OAuth 2.0:
+The simplest way is one click: Sign in with Google or Sign in with Microsoft. That
+uses one sign-in app per provider that the platform administrator registers once for
+the whole installation (Settings, or STRATUM_GOOGLE_CLIENT_ID / _SECRET and
+STRATUM_MICROSOFT_CLIENT_ID / _SECRET). Organizations can also bring their own:
 
 * Google, service account: a Google Cloud service account with domain-wide delegation
   for https://www.googleapis.com/auth/gmail.send signs a JWT (RFC 7523) as the sender
@@ -17,6 +20,7 @@ No SMTP password is stored. Four ways to connect, all OAuth 2.0:
   the sender mailbox with Exchange Online RBAC for Applications.
 * Microsoft, sign in: delegated Mail.Send through an administrator's sign-in to the
   sending mailbox (authorization code with PKCE), POST /me/sendMail.
+* SMTP: a mail server with a user name and password (legacy), STARTTLS or TLS.
 
 Rows live in mail_settings keyed by (tenant, site); site '' is the organization.
 Secrets (private keys, client secrets, refresh tokens) are encrypted with the
@@ -26,8 +30,11 @@ installation key and never returned to the browser or written to a log.
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
+import smtplib
+import ssl
 import threading
 import time
 import uuid
@@ -64,12 +71,20 @@ GRAPH_DELEGATED = (
 METHODS = {
     "google": ("service", "oauth"),
     "microsoft": ("app", "oauth"),
+    "smtp": ("password",),
 }
+SMTP_PORTS = (25, 465, 587, 2525)
+HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$|^\[?[0-9A-Fa-f:.]{2,45}\]?$")
 LABELS = {
     ("google", "service"): "Google Workspace · service account",
     ("google", "oauth"): "Google · signed-in mailbox",
     ("microsoft", "app"): "Microsoft 365 · app registration",
     ("microsoft", "oauth"): "Microsoft 365 · signed-in mailbox",
+    ("smtp", "password"): "SMTP server · user name and password",
+}
+SIGNED_IN = {
+    "google": "Signed in with Google",
+    "microsoft": "Signed in with Microsoft",
 }
 
 # Tests replace this with httpx.MockTransport.
@@ -217,7 +232,10 @@ def _sender_view(row) -> dict | None:
     out = {
         "provider": row["provider"],
         "method": row["method"],
-        "label": LABELS.get((row["provider"], row["method"]), row["provider"]),
+        "label": SIGNED_IN[row["provider"]]
+        if config.get("shared")
+        else LABELS.get((row["provider"], row["method"]), row["provider"]),
+        "shared": bool(config.get("shared")),
         "sender": row["sender"],
         "display": row["display"],
         "status": row["status"],
@@ -236,6 +254,11 @@ def _sender_view(row) -> dict | None:
             or secret.get("key")
         ),
         "connected": bool(secret.get("refresh_token")),
+        "host": config.get("host", ""),
+        "port": config.get("port"),
+        "security": config.get("security", ""),
+        "username": config.get("username", ""),
+        "password_set": bool(secret.get("password")),
     }
     if config.get("certificate"):
         out["certificate"] = config["certificate"]
@@ -273,8 +296,12 @@ def view(user, request=None):
             if not user["scope"] or s == user["scope"]
         ]
     org = rows.get("")
+    configured = apps()
     return {
         "can_organization": _can_org(user),
+        "can_platform": bool(user.get("platform_admin")),
+        # One-click sign-in is offered for each provider whose app is registered.
+        "signin": {k: bool(v.get("client_id")) for k, v in configured.items()},
         "redirect_uri": (sso.base_url(request) if request else "")
         + "/mail/oauth/callback",
         "organization": {
@@ -306,8 +333,8 @@ def view(user, request=None):
 class Sender(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     site: str = Field(default="", max_length=120)
-    provider: str = Field(default="", pattern="^(|google|microsoft)$")
-    method: str = Field(default="", pattern="^(|service|app|oauth)$")
+    provider: str = Field(default="", pattern="^(|google|microsoft|smtp)$")
+    method: str = Field(default="", pattern="^(|service|app|oauth|password)$")
     sender: str = Field(default="", max_length=254)
     display: str = Field(default="", max_length=80)
     directory: str = Field(default="", max_length=253)
@@ -316,6 +343,29 @@ class Sender(BaseModel):
     credential: str = Field(default="", pattern="^(|certificate|secret)$")
     service_key: str = Field(default="", max_length=10000)
     new_certificate: bool = False
+    host: str = Field(default="", max_length=253)
+    port: int = Field(default=587, ge=1, le=65535)
+    security: str = Field(default="starttls", pattern="^(starttls|tls)$")
+    username: str = Field(default="", max_length=254)
+    password: str = Field(default="", max_length=500)
+
+
+class SignIn(BaseModel):
+    site: str = Field(default="", max_length=120)
+    provider: str = Field(pattern="^(google|microsoft)$")
+
+
+class AppKeys(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    client_id: str = Field(default="", max_length=200)
+    # Empty keeps the saved secret.
+    client_secret: str = Field(default="", max_length=2000)
+    directory: str = Field(default="", max_length=253)
+
+
+class Apps(BaseModel):
+    google: AppKeys | None = None
+    microsoft: AppKeys | None = None
 
 
 class Recipients(BaseModel):
@@ -414,7 +464,32 @@ def save_sender(user, data: Sender):
             raise HTTPException(422, "Enter the sending mailbox's email address")
         config: dict = {}
         secret: dict = {}
-        if data.provider == "google" and data.method == "service":
+        if data.provider == "smtp":
+            host = data.host.strip().lower()
+            if not HOST.match(host):
+                raise HTTPException(
+                    422, "Enter the mail server's name, such as smtp.example.com"
+                )
+            if data.port not in SMTP_PORTS:
+                raise HTTPException(422, "Use port 587, 465, 25 or 2525")
+            if not sender:
+                raise HTTPException(422, "Enter the address Stratum sends from")
+            config = {
+                "host": host,
+                "port": data.port,
+                "security": data.security,
+                "username": data.username,
+            }
+            password = data.password or (
+                old_secret.get("password")
+                if old_config.get("host") == host
+                and old_config.get("username") == data.username
+                else ""
+            )
+            if data.username and not password:
+                raise HTTPException(422, "Enter the password")
+            secret = {"password": password} if password else {}
+        elif data.provider == "google" and data.method == "service":
             if data.service_key:
                 key = _service_key(data.service_key)
                 config = {
@@ -669,6 +744,21 @@ def _google_assertion(config, secret, sender):
 
 def _token_form(row, config, secret):
     provider, method = row["provider"], row["method"]
+    if config.get("shared"):
+        # One-click sign-in: the installation's app signs the refresh.
+        app = apps().get(provider) or {}
+        if not app.get("client_id"):
+            raise MailError(
+                "The installation's sign-in app was removed. Ask your Stratum administrator."
+            )
+        config = config | {
+            "client_id": app["client_id"],
+            "directory": config.get("directory")
+            or app.get("directory")
+            or "organizations",
+            "credential": "secret",
+        }
+        secret = secret | {"client_secret": app.get("client_secret", "")}
     if provider == "google" and method == "service":
         return GOOGLE_TOKEN, {
             "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -803,6 +893,52 @@ def _gmail_error(response) -> MailError:
     return MailError(f"Gmail refused the message ({status or response.status_code}).")
 
 
+def _smtp(row, recipients, subject, body):
+    config = _loads(row["config"], {})
+    secret = _open(row["secret"])
+    message = compose(row, recipients, subject, body)
+    context = ssl.create_default_context()
+    try:
+        if config.get("security") == "tls":
+            server = smtplib.SMTP_SSL(
+                config["host"],
+                int(config.get("port") or 465),
+                timeout=15,
+                context=context,
+            )
+        else:
+            server = smtplib.SMTP(
+                config["host"], int(config.get("port") or 587), timeout=15
+            )
+        with server:
+            if config.get("security") != "tls":
+                server.starttls(context=context)
+            if config.get("username"):
+                server.login(config["username"], secret.get("password", ""))
+            server.send_message(message)
+    except smtplib.SMTPAuthenticationError:
+        raise MailError(
+            "The mail server refused the user name or password. Microsoft 365 and "
+            "Google often turn basic sign-in off; Sign in with Microsoft or Google instead."
+        ) from None
+    except smtplib.SMTPNotSupportedError:
+        raise MailError(
+            "The mail server does not offer STARTTLS. Try TLS on port 465."
+        ) from None
+    except smtplib.SMTPRecipientsRefused:
+        raise MailError("The mail server refused the recipients.") from None
+    except smtplib.SMTPSenderRefused:
+        raise MailError("The mail server refused the sending address.") from None
+    except ssl.SSLError:
+        raise MailError(
+            "The mail server's certificate or TLS settings were refused."
+        ) from None
+    except (OSError, smtplib.SMTPException) as exc:
+        raise MailError(
+            f"Could not send through the mail server ({type(exc).__name__})."
+        ) from None
+
+
 def compose(row, recipients, subject, body) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = formataddr((row.get("display") or "Stratum", row["sender"]))
@@ -822,6 +958,10 @@ def send(row, recipients, subject, body):
     recipients = [r for r in recipients if EMAIL.match(r)]
     if not recipients:
         raise MailError("No alert email recipients are set")
+    if row["provider"] == "smtp":
+        _smtp(row, recipients, subject, body)
+        _mark(row, None)
+        return
     token = access_token(row)
     headers = {"authorization": f"Bearer {token}", "content-type": "application/json"}
     try:
@@ -951,11 +1091,57 @@ def _hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def start(user, data: Connect, request):
-    """Start the sign-in to the sending mailbox. Returns the provider's address,
-    which the console opens in a new tab."""
+def _authorize_url(provider, client_id, directory, redirect, state, verifier, hint):
+    challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect,
+        "response_type": "code",
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    if hint:
+        params["login_hint"] = hint
+    if provider == "google":
+        params |= {
+            "scope": f"openid email {GMAIL_SCOPE}",
+            "access_type": "offline",
+            "prompt": "consent",
+        }
+        return GOOGLE_AUTH + "?" + urlencode(params)
+    params |= {
+        "scope": GRAPH_DELEGATED,
+        "response_mode": "query",
+        "prompt": "select_account",
+    }
+    return f"{MS_LOGIN}/{directory}/oauth2/v2.0/authorize?" + urlencode(params)
+
+
+def _new_flow(c, user, site, request, pending):
     import sso
 
+    state = secrets.token_urlsafe(32)
+    verifier = secrets.token_urlsafe(48)
+    redirect = sso.base_url(request) + "/mail/oauth/callback"
+    run(c, "DELETE FROM mail_oauth_flows WHERE expires<:n", n=now())
+    run(
+        c,
+        """INSERT INTO mail_oauth_flows(handle,tenant,site,actor,verifier,redirect,expires)
+        VALUES(:h,:t,:s,:a,:v,:r,:e)""",
+        h=_hash(state),
+        t=user["tenant"],
+        s=site,
+        a=user["name"],
+        v=_seal({"verifier": verifier} | pending),
+        r=redirect,
+        e=now() + FLOW_SECONDS,
+    )
+    return state, verifier, redirect
+
+
+def start(user, data: Connect, request):
+    """Sign in again to the mailbox of a saved sign-in row (own app or shared)."""
     site = data.site
     with db.engine.begin() as c:
         _check(c, user, site)
@@ -963,51 +1149,60 @@ def start(user, data: Connect, request):
         if not row or row["method"] != "oauth":
             raise HTTPException(409, "Save a sign-in mailbox first")
         config = _loads(row["config"], {})
-        secret = _open(row["secret"])
-        if not secret.get("client_secret"):
-            raise HTTPException(409, "Enter the client secret first")
-        state = secrets.token_urlsafe(32)
-        verifier = secrets.token_urlsafe(48)
-        redirect = sso.base_url(request) + "/mail/oauth/callback"
-        run(c, "DELETE FROM mail_oauth_flows WHERE expires<:n", n=now())
-        run(
-            c,
-            """INSERT INTO mail_oauth_flows(handle,tenant,site,actor,verifier,redirect,expires)
-            VALUES(:h,:t,:s,:a,:v,:r,:e)""",
-            h=_hash(state),
-            t=user["tenant"],
-            s=site,
-            a=user["name"],
-            v=_seal({"verifier": verifier, "updated": row["updated"]}),
-            r=redirect,
-            e=now() + FLOW_SECONDS,
+        if config.get("shared"):
+            provider = row["provider"]
+        else:
+            secret = _open(row["secret"])
+            if not secret.get("client_secret"):
+                raise HTTPException(409, "Enter the client secret first")
+            provider = None
+    if provider:
+        return signin(user, SignIn(site=site, provider=provider), request)
+    with db.engine.begin() as c:
+        state, verifier, redirect = _new_flow(
+            c, user, site, request, {"updated": row["updated"]}
         )
-    challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
-    params = {
-        "client_id": config["client_id"],
-        "redirect_uri": redirect,
-        "response_type": "code",
-        "state": state,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
+    return {
+        "url": _authorize_url(
+            row["provider"],
+            config["client_id"],
+            config.get("directory", ""),
+            redirect,
+            state,
+            verifier,
+            row["sender"],
+        )
     }
-    if row["sender"]:
-        params["login_hint"] = row["sender"]
-    if row["provider"] == "google":
-        params |= {
-            "scope": f"openid email {GMAIL_SCOPE}",
-            "access_type": "offline",
-            "prompt": "consent",
-        }
-        url = GOOGLE_AUTH
-    else:
-        params |= {
-            "scope": GRAPH_DELEGATED,
-            "response_mode": "query",
-            "prompt": "select_account",
-        }
-        url = f"{MS_LOGIN}/{config['directory']}/oauth2/v2.0/authorize"
-    return {"url": url + "?" + urlencode(params)}
+
+
+def signin(user, data: SignIn, request):
+    """One click: sign in with Google or Microsoft through the installation's app.
+    Nothing changes until the sign-in finishes, so a working mailbox keeps working."""
+    app = apps().get(data.provider) or {}
+    if not app.get("client_id") or not app.get("client_secret"):
+        raise HTTPException(
+            409,
+            "Sign in with "
+            + ("Google" if data.provider == "google" else "Microsoft")
+            + " is not set up on this Stratum yet. A platform administrator sets it "
+            "up once under Alerts › Email delivery › Sign-in apps.",
+        )
+    with db.engine.begin() as c:
+        _check(c, user, data.site)
+        state, verifier, redirect = _new_flow(
+            c, user, data.site, request, {"shared": data.provider}
+        )
+    return {
+        "url": _authorize_url(
+            data.provider,
+            app["client_id"],
+            app.get("directory") or "organizations",
+            redirect,
+            state,
+            verifier,
+            "",
+        )
+    }
 
 
 def _id_token_email(token: str) -> str:
@@ -1058,35 +1253,60 @@ def callback(params) -> tuple[bool, str]:
     code = params.get("code") or ""
     if not code:
         return False, "The provider sent no sign-in code. Start again."
-    with db.engine.connect() as c:
-        row = _row(c, flow["tenant"], flow["site"])
     stored = _open(flow["verifier"])
-    if not row or row["method"] != "oauth" or row["updated"] != stored.get("updated"):
-        return False, "The mailbox settings changed during the sign-in. Start again."
-    config = _loads(row["config"], {})
-    secret = _open(row["secret"])
+    shared = stored.get("shared")
+    row = None
+    if shared:
+        provider = shared
+        app = apps().get(provider) or {}
+        config = {"shared": True, "directory": app.get("directory") or "organizations"}
+        client_id, client_secret = (
+            app.get("client_id", ""),
+            app.get("client_secret", ""),
+        )
+        secret = {}
+        if not client_id:
+            return False, "The sign-in app was removed. Ask your Stratum administrator."
+    else:
+        with db.engine.connect() as c:
+            row = _row(c, flow["tenant"], flow["site"])
+        if (
+            not row
+            or row["method"] != "oauth"
+            or row["updated"] != stored.get("updated")
+        ):
+            return (
+                False,
+                "The mailbox settings changed during the sign-in. Start again.",
+            )
+        provider = row["provider"]
+        config = _loads(row["config"], {})
+        secret = _open(row["secret"])
+        client_id, client_secret = config["client_id"], secret.get("client_secret", "")
     form = {
         "grant_type": "authorization_code",
         "code": code,
         "redirect_uri": flow["redirect"],
-        "client_id": config["client_id"],
-        "client_secret": secret.get("client_secret", ""),
+        "client_id": client_id,
+        "client_secret": client_secret,
         "code_verifier": stored.get("verifier", ""),
     }
-    if row["provider"] == "google":
+    if provider == "google":
         url = GOOGLE_TOKEN
     else:
-        url = f"{MS_LOGIN}/{config['directory']}/oauth2/v2.0/token"
+        url = (
+            f"{MS_LOGIN}/{config.get('directory') or 'organizations'}/oauth2/v2.0/token"
+        )
         form["scope"] = GRAPH_DELEGATED
     try:
-        data = _post_token(row["provider"], url, form)
+        data = _post_token(provider, url, form)
         if not data.get("refresh_token"):
             raise MailError(
                 "The provider sent no refresh token. Remove Stratum's access in the "
                 "account's security settings and connect again."
             )
         scopes = str(data.get("scope") or "")
-        if row["provider"] == "google":
+        if provider == "google":
             mailbox = _id_token_email(data.get("id_token", ""))
             if scopes and GMAIL_SCOPE not in scopes.split():
                 raise MailError("Allow Stratum to send email when Google asks.")
@@ -1110,38 +1330,151 @@ def callback(params) -> tuple[bool, str]:
     except httpx.HTTPError as exc:
         return False, f"Could not reach the provider ({type(exc).__name__})."
     secret["refresh_token"] = data["refresh_token"]
-    stamp = now()
+    tenant, site = flow["tenant"], flow["site"]
+    actor = {"name": flow["actor"], "tenant": tenant}
     with db.engine.begin() as c:
-        changed = run(
+        if shared:
+            current = _row(c, tenant, site)
+            fields = {
+                "provider": provider,
+                "method": "oauth",
+                "sender": mailbox,
+                "display": (current or {}).get("display") or "",
+                "config": json.dumps(config),
+                "secret": _seal(secret),
+                "status": "untested",
+                "problem": None,
+                "checked": None,
+            }
+            # The organization's first mailbox also receives the alerts until
+            # someone adds other recipients.
+            if not site and not _recipients(current):
+                fields["recipients"] = json.dumps([mailbox])
+            _upsert(c, actor, site, **fields)
+        elif not run(
             c,
             """UPDATE mail_settings SET secret=:s,sender=:m,status='untested',problem=NULL,
             updated=:n,actor=:a WHERE tenant=:t AND site=:site AND updated=:u""",
             s=_seal(secret),
             m=mailbox,
-            n=stamp,
+            n=now(),
             a=flow["actor"],
-            t=flow["tenant"],
-            site=flow["site"],
+            t=tenant,
+            site=site,
             u=row["updated"],
-        ).rowcount
-        if not changed:
+        ).rowcount:
             return (
                 False,
                 "The mailbox settings changed during the sign-in. Start again.",
             )
         tenancy.log(
-            c,
-            flow["actor"],
-            "Email mailbox connected",
-            mailbox,
-            flow["tenant"],
-            flow["site"] or None,
+            c, flow["actor"], "Email mailbox connected", mailbox, tenant, site or None
         )
-    _forget(flow["tenant"], flow["site"])
-    return (
-        True,
-        f"Stratum will send alert email from {mailbox}. You can close this tab and send a test email.",
+    _forget(tenant, site)
+    # Prove it works: one email to the recipients, so the card turns green.
+    try:
+        sent = deliver(
+            tenant,
+            site or None,
+            "Stratum email is connected",
+            f"Stratum will send alert email from {mailbox}.\n\n"
+            "You are receiving this because you are on the alert recipients list. "
+            "Change the list under Alerts › Email delivery.",
+        )
+    except MailError as exc:
+        return True, (
+            f"{mailbox} is connected, but the first email did not go out: {exc}"
+        )
+    return True, (
+        f"Done. Stratum sends alert email from {mailbox}"
+        + (" and sent a first email to the alert recipients." if sent else ".")
+        + " You can close this tab."
     )
+
+
+# ================================================================ sign-in apps
+
+
+def apps() -> dict:
+    """The installation's one-click sign-in apps. Environment variables win over
+    the ones saved under Alerts › Email delivery › Sign-in apps."""
+    import automations
+
+    with db.engine.connect() as c:
+        saved = automations.setting(c, "", "mail_apps")
+    saved = _open(saved) if isinstance(saved, str) else {}
+    out = {}
+    for provider, prefix in (("google", "GOOGLE"), ("microsoft", "MICROSOFT")):
+        item = dict(saved.get(provider) or {})
+        env_id = os.getenv(f"STRATUM_{prefix}_CLIENT_ID", "").strip()
+        if env_id:
+            item = {
+                "client_id": env_id,
+                "client_secret": os.getenv(f"STRATUM_{prefix}_CLIENT_SECRET", ""),
+                "directory": os.getenv(f"STRATUM_{prefix}_DIRECTORY", "")
+                or item.get("directory", ""),
+                "from_environment": True,
+            }
+        out[provider] = item
+    return out
+
+
+def apps_view(user, request=None):
+    tenancy.require_admin(user, platform=True)
+    import sso
+
+    return {
+        "redirect_uri": (sso.base_url(request) if request else "")
+        + "/mail/oauth/callback",
+        **{
+            provider: {
+                "client_id": item.get("client_id", ""),
+                "secret_set": bool(item.get("client_secret")),
+                "directory": item.get("directory", ""),
+                "from_environment": bool(item.get("from_environment")),
+            }
+            for provider, item in apps().items()
+        },
+    }
+
+
+def save_apps(user, data: Apps, request=None):
+    tenancy.require_admin(user, platform=True)
+    import automations
+
+    with db.engine.begin() as c:
+        saved = automations.setting(c, "", "mail_apps")
+        saved = _open(saved) if isinstance(saved, str) else {}
+        for provider in ("google", "microsoft"):
+            keys = getattr(data, provider)
+            if keys is None:
+                continue
+            if not keys.client_id:
+                saved.pop(provider, None)
+                continue
+            if not CLIENT_ID.match(keys.client_id):
+                raise HTTPException(422, "Enter the client ID as the provider shows it")
+            old = saved.get(provider) or {}
+            client_secret = keys.client_secret or (
+                old.get("client_secret")
+                if old.get("client_id") == keys.client_id
+                else ""
+            )
+            if not client_secret:
+                raise HTTPException(422, "Enter the client secret")
+            directory = keys.directory or ""
+            if directory and not DIRECTORY.match(directory):
+                raise HTTPException(422, "Enter a directory (tenant) ID or domain")
+            saved[provider] = {
+                "client_id": keys.client_id,
+                "client_secret": client_secret,
+                "directory": directory if provider == "microsoft" else "",
+            }
+        automations.put_setting(c, "", "mail_apps", _seal(saved) if saved else None)
+        tenancy.audit(
+            c, user, "Email sign-in apps saved", ", ".join(sorted(saved)) or "removed"
+        )
+    return apps_view(user, request)
 
 
 def keep_alive():
