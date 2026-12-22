@@ -333,6 +333,8 @@ def record(d, result, *, connection=None):
         ).rowcount:
             if change:
                 events.emit(change[0], **change[1])
+            if result.get("ports"):
+                port_config.settle(c, d["id"])
             if prior is not None:
                 restart = restarted(c, d, prior, result)
                 if restart:

@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.26 · 2026-12-22 · `e88ac28e95c2`
+
+### Features and improvements
+
+- Network › Interfaces: tick several ports (shift-click selects the whole range, like `interface range`) and choose Configure selected to set the same description, on/off state, access or trunk type, VLANs, voice VLAN, PoE, edge port or BPDU guard on all of them at once. Only what you set changes; each port shows its own result.
+
+### Bug fixes
+
+- A poll that was already running when a port change finished no longer puts the old values back in the port list.
+
 ## 2026.12.22.25 · 2026-12-22 · `5386608b9f08`
 
 ### Bug fixes

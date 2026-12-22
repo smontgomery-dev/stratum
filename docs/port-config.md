@@ -20,6 +20,16 @@ An administrator can configure a switch port from the console without a CLI. Ope
 
 Physical ports and port-channels are supported. A port that belongs to a port-channel only offers its description and enable or shut down, because the rest comes from the port-channel. Routed ports keep their description, state and link settings; for routed ports, SVIs and VXLAN the dialog links to the existing plan editor. Junos, ArubaOS-Switch, Dell OS10, SONiC, UniFi, Meraki and SNMP-polled switches are not supported yet, and the dialog says so.
 
+## Several ports at once
+
+On **Network › Interfaces**, tick the ports you want. Shift-click a second tick box to take every port between the two, the way `interface range` does; **Select all shown** takes the whole page, so filter by switch or search first to narrow it. The selection survives sorting, filtering and paging and can span switches.
+
+![Ports selected on the Interfaces page](port-config-select.png)
+
+**Configure selected** opens one form where every field starts as *Leave as is*. Only what you set is changed; each port keeps the rest of its settings. **Apply** then reads every selected port from its switch, shows what will change on each, and applies the ports one after another per switch (several switches run side by side). If some of the ports are trunks or uplinks, Stratum lists them and asks once before sending anything.
+
+Each port gets its own line with the result: *Done*, *Already set*, a setting the port does not have (PoE on a fibre uplink, for example), or the reason it was not changed. A port that fails keeps its previous settings and stays selected so you can try it again; the others are not held back. Every port is still its own audited change with its own read-back, exactly as when you configure it alone. Speed, duplex and storm control are set per port, from the single-port form. With save to startup turned on, the configuration is saved once per switch, after its last port.
+
 ## How a change is applied
 
 The dialog is one screen. It opens with the port's current settings, read from the switch. Change what you need; a box above the buttons lists each setting that will change, from and to. **Apply** sends it, and the result appears on the same screen with the settings the switch now has. Less common settings (voice VLAN, PoE, speed, duplex, BPDU guard, storm control, edge port) are under **More settings**.

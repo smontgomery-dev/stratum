@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.26",
+    "date": "2026-12-22",
+    "id": "e88ac28e95c2",
+    "features": [
+      "Network › Interfaces: tick several ports (shift-click selects the whole range, like `interface range`) and choose Configure selected to set the same description, on/off state, access or trunk type, VLANs, voice VLAN, PoE, edge port or BPDU guard on all of them at once. Only what you set changes; each port shows its own result."
+    ],
+    "fixes": [
+      "A poll that was already running when a port change finished no longer puts the old values back in the port list."
+    ]
+  },
+  {
     "version": "2026.12.22.25",
     "date": "2026-12-22",
     "id": "5386608b9f08",

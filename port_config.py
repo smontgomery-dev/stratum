@@ -42,6 +42,7 @@ LOST = 5 * 60
 FRESH = 15 * 60
 # Seconds a queued job waits for the fast path before a poll may carry it.
 FAST = 20
+RECENT = 120  # a poll that began before a change can finish this long after it
 KEEP = 30 * 86400
 # Matches connector.LONG_POLL: room for the change, its read-back and the poll.
 LEASE = 150
@@ -455,6 +456,20 @@ def finish(c, uid, outcome):
     if row and row["result"]:
         _reflect(c, uid, row["port"], json.loads(row["result"]))
         run(c, "UPDATE devices SET due=0 WHERE id=:i AND until_at<=:t", i=uid, t=now())
+
+
+def settle(c, uid):
+    """Keep changes that finished while a poll was in flight: that poll read the
+    switch before the change, and its result has just replaced the inventory."""
+    rows = run(
+        c,
+        """SELECT port,result FROM port_jobs WHERE device=:d AND kind='apply'
+        AND state='done' AND result IS NOT NULL AND finished>=:t ORDER BY seq""",
+        d=uid,
+        t=now() - RECENT,
+    ).mappings()
+    for row in rows.all():
+        _reflect(c, uid, row["port"], json.loads(row["result"]))
 
 
 def _reflect(c, uid, port, config):

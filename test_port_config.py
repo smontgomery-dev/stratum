@@ -1297,3 +1297,38 @@ def test_inventory_shows_a_confirmed_change_at_once(client):
     assert (p["vlan"], p["description"], p["state"]) == ("30", "Printer", "disabled")
     assert d["due"] == 0
     assert [x["port"] for x in d["latest"]["ports"]] == [x["port"] for x in PORTS]
+
+
+def test_a_poll_in_flight_does_not_undo_the_inventory(client):
+    login(client)
+    uid = ready(client)
+    url = f"/devices/{uid}/port-config"
+    client.post(url + "/read", json={"port": "Eth1/5"})
+    switch = Cli("nxos", "Ethernet1/5", NX_ALL)
+    run_poll(uid, switch.nxapi)
+    change = {
+        "port": "Eth1/5",
+        "revision": client.get(url, params={"port": "Eth1/5"}).json()["job"]["id"],
+        "settings": {"access_vlan": 30, "description": "Printer"},
+    }
+    digest = client.post(url, json=change).json()["plan"]["digest"]
+    # A poll claims the switch and reads it, then the change lands, then the poll is stored.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE devices SET due=0,until_at=0,lease=NULL WHERE id=:i", i=uid)
+    d = poll.claim()
+    assert client.post(url, json=dict(change, approve=digest)).is_success
+    run_poll(uid, switch.nxapi)
+    poll.record(d, {"status": "online", "ports": [dict(p) for p in PORTS]})
+
+    def port():
+        devices = client.get("/inventory").json()["devices"]
+        (d,) = [d for d in devices if d["id"] == uid]
+        return next(p for p in d["latest"]["ports"] if p["port"] == "Eth1/5")
+
+    assert (port()["vlan"], port()["description"]) == ("30", "Printer")
+    # Once the change is old, the switch's own report is what shows.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE port_jobs SET finished=finished-:s", s=port_config.RECENT + 1)
+        db.run(c, "UPDATE devices SET due=0,until_at=0,lease=NULL WHERE id=:i", i=uid)
+    poll.record(poll.claim(), {"status": "online", "ports": [dict(p) for p in PORTS]})
+    assert port()["vlan"] == "10"
