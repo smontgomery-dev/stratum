@@ -177,6 +177,29 @@ HISTORY: tuple[History, ...] = (
         ),
         key=("tenant", "site", "bucket"),
     ),
+    # Hours and days are worked out again from the 5-minute rows, which are sent
+    # with rolled=0 (history.py), so only their edges can meet a row that exists.
+    History(
+        "history",
+        ("bucket", "device", "step"),
+        column="bucket",
+        counters=("online", "partial", "error"),
+        key=("device", "step", "bucket"),
+    ),
+    History(
+        "client_traffic",
+        ("bucket", "device", "step", "client"),
+        column="bucket",
+        counters=("rx", "tx"),
+        key=("device", "step", "bucket", "client"),
+    ),
+    History(
+        "client_names",
+        ("last_seen", "device", "client"),
+        column="last_seen",
+        counters=("last_seen",),
+        key=("device", "client"),
+    ),
     History(
         "site_outages",
         ("started", "tenant", "site"),
@@ -196,6 +219,7 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "ha_events",
     "threat_intel",
     "fallback_replays",
+    "history_progress",
 }
 
 

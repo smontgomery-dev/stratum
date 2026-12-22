@@ -58,6 +58,7 @@ import events
 import firewall_logs
 import firmware
 import gateway
+import history
 import hub_traffic
 import isp
 import issues
@@ -433,6 +434,11 @@ def map_data_gzip():
 @app.get("/ups.js", include_in_schema=False)
 def ups_script():
     return FileResponse(ASSETS / "ups.js", media_type="application/javascript")
+
+
+@app.get("/history.js", include_in_schema=False)
+def history_script():
+    return FileResponse(ASSETS / "history.js", media_type="application/javascript")
 
 
 @app.get("/virtual.js", include_in_schema=False)
@@ -1995,11 +2001,17 @@ def decide_vpc(
     return vpc.decide(user, uid, decision)
 
 
+ACTIVITY_HOURS = (1, 24, 168, 720, 2160, 8760)
+
+
 @app.get("/activity")
 def activity(user: ScopedUser, hours: int = 1, site: str = ""):
     """Count poll results in 24 equal intervals, oldest first, including empty intervals."""
-    if hours not in (1, 24, 168):
-        raise HTTPException(422, "Choose 1, 24 or 168 hours")
+    if hours not in ACTIVITY_HOURS:
+        raise HTTPException(422, "Choose 1, 24, 168, 720, 2160 or 8760 hours")
+    if hours > 168:
+        with engine.connect() as c:
+            return {"buckets": history.activity(c, user, site, hours)}
     end = now() + 1
     start = end - 3600 * hours
     width = (end - start) // 24
@@ -2312,7 +2324,7 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
             ORDER BY o.stamp""",
             uid=uid,
             station=client_id,
-            cut=now() - 86400,
+            cut=now() - history.seconds("signal"),
             end_at=row["stamp"],
             **scope(user),
         ).mappings()
@@ -2324,6 +2336,7 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
         "controller": row["name"],
         "stamp": row["stamp"],
         "interval": max(30, int(os.getenv("INTERVAL", "120"))),
+        "kept_days": int(history.days("signal")),
         "observations": observations,
     }
 
@@ -2331,8 +2344,8 @@ def wireless_client(uid: str, client_id: str, user: ScopedUser):
 @app.get("/issues")
 def issue_list(user: ScopedUser, site: str = "", hours: int = 24):
     """Open issues and those that ended inside the window, from polls and syslog."""
-    if hours not in (1, 24, 168):
-        raise HTTPException(422, "Choose 1, 24 or 168 hours")
+    if hours not in ACTIVITY_HOURS:
+        raise HTTPException(422, "Choose 1, 24, 168, 720, 2160 or 8760 hours")
     with engine.begin() as c:
         return issues.listing(c, user, site=site, hours=hours)
 
@@ -2351,7 +2364,9 @@ def top_talkers(user: ScopedUser, site: str = "", hours: int = 1):
     access.require_clients(user)
     """Clients with the most traffic. Viewers see shortened MACs and no addresses."""
     if hours not in talkers.WINDOWS:
-        raise HTTPException(422, "Choose 1 or 24 hours")
+        raise HTTPException(422, "Choose 1, 24, 168, 720, 2160 or 8760 hours")
+    if hours > 24:
+        return history.clients(user, site, hours)
     with engine.connect() as c:
         return talkers.top(c, user, site=site, hours=hours)
 
@@ -2857,7 +2872,7 @@ def wired(
 
 
 @app.get("/devices/{uid}/history")
-def history(uid: str, user: ScopedUser):
+def device_polls(uid: str, user: ScopedUser):
     with engine.connect() as c:
         return [
             json.loads(r[0])
@@ -3861,10 +3876,88 @@ def site_timezone(site: str, data: reboots.TimeZone, user: ScopedUser):
 def wan_links(
     user: ScopedUser,
     site: str = "",
-    hours: Annotated[int, Query(ge=1, le=720)] = 24,
+    hours: Annotated[int, Query(ge=1, le=43920)] = 24,
 ):
     """Internet links reported by firewalls, with their stability over the period."""
     return wan.report(user, site, hours)
+
+
+# ---------------------------------------------------------------- long history
+
+Period = Annotated[int, Query(ge=1, le=history.SPANS)]
+Until = Annotated[int, Query(ge=0, le=2**40)]  # 0: now
+
+
+@app.get("/history/devices")
+def history_devices(
+    user: ScopedUser, site: str = "", hours: Period = 168, end: Until = 0
+):
+    """How every device did over the period: answered polls, processor, memory, clients."""
+    return history.overview(user, site, hours, end)
+
+
+@app.get("/history/interfaces")
+def history_interfaces(
+    user: ScopedUser,
+    site: str = "",
+    hours: Period = 168,
+    end: Until = 0,
+    sort: Literal["traffic", "average", "peak"] = "traffic",
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+):
+    """The busiest ports over the period, with the change from the one before."""
+    return history.interfaces(user, site, hours, end, sort, limit)
+
+
+@app.get("/history/clients")
+def history_clients(
+    user: ScopedUser,
+    site: str = "",
+    hours: Period = 168,
+    end: Until = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    access.require_clients(user)
+    return history.clients(user, site, hours, end, limit)
+
+
+@app.get("/history/client")
+def history_client(
+    user: ScopedUser,
+    client: Annotated[str, Query(pattern=r"^[0-9a-f]{32}$")],
+    site: str = "",
+    hours: Period = 168,
+    end: Until = 0,
+):
+    access.require_clients(user)
+    return history.client(user, client, site, hours, end)
+
+
+@app.get("/devices/{uid}/long-history")
+def device_history_long(uid: str, user: ScopedUser, hours: Period = 24, end: Until = 0):
+    """Every figure a device reported over the period, and its busiest ports."""
+    return history.device(user, uid, hours, end)
+
+
+@app.get("/devices/{uid}/long-history/port")
+def port_history_long(
+    uid: str,
+    user: ScopedUser,
+    port: Annotated[str, Query(min_length=1, max_length=80)],
+    hours: Period = 24,
+    end: Until = 0,
+):
+    return history.port(user, uid, port, hours, end)
+
+
+@app.get("/settings/history")
+def history_settings(user: ScopedUser):
+    return history.public(user)
+
+
+@app.post("/settings/history")
+def save_history_settings(data: history.Settings, user: ScopedUser):
+    return history.save(user, data)
 
 
 @app.get("/virtual")
@@ -3879,7 +3972,7 @@ def virtual_traffic(
     user: ScopedUser,
     device: Annotated[str, Query(min_length=1, max_length=64)],
     vm: Annotated[str, Query(pattern=r"^[\w.-]{1,64}$")],
-    hours: Annotated[int, Query(ge=1, le=168)] = 24,
+    hours: Annotated[int, Query(ge=1, le=43920)] = 24,
 ):
     """Traffic of one virtual machine's adapters, or of the uplinks (vm=host)."""
     access.require_clients(user)
@@ -3890,7 +3983,7 @@ def virtual_traffic(
 def internet_quality(
     user: ScopedUser,
     site: Annotated[str, Query(min_length=1, max_length=120)],
-    minutes: Annotated[int, Query(ge=5, le=129600)] = 60,
+    minutes: Annotated[int, Query(ge=5, le=2635200)] = 60,
 ):
     """The site's internet connection as measured every second, and its provider."""
     return wan_quality.report(user, site, minutes)
@@ -4235,7 +4328,7 @@ def application_events(
 ):
     """Stratum's own log (System log page). Platform administrators only."""
     access.require_admin(user, platform=True)
-    since = (time.time() - max(1, min(hours, 24 * 30)) * 3600) * 1000
+    since = (time.time() - max(1, min(hours, 24 * 400)) * 3600) * 1000
     with engine.connect() as c:
         return events.query(
             c, user, level=level, category=category, search=q, since_ms=since

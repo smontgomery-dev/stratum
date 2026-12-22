@@ -309,7 +309,7 @@ const syslogView = (() => {
     root.key = key;
     const devices = [...new Map(summary.devices.filter(d=>d.device).map(d => [d.device, d.name || d.device])).entries()];
     root.innerHTML = `<div class="op-row" style="justify-content:flex-end">
-        <label>Window <select id="syslog-hours">${options([['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days']], state.hours)}</select></label></div>
+        <label>Window <select id="syslog-hours">${options([['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']], state.hours)}</select></label></div>
       ${tiles(summary)}
       <h2>Findings</h2>${summary.findings.length ? summary.findings.map(finding).join('') : '<p>No problems found in this window.</p>'}
       ${summary.devices.length ? `<h2>Busiest devices</h2><div class="table-scroll"><table><thead><tr><th>Device</th><th>Site</th><th>Errors</th><th>Warnings</th><th>All</th><th>Last</th></tr></thead><tbody>
@@ -359,7 +359,7 @@ const syslogView = (() => {
       <form id="events-filter" class="op-row">
         <label>Level <select name="level">${options([['','All'],['warning','Warnings and worse'],['error','Errors and worse']], ev.level)}</select></label>
         <label>Category <select name="category">${options([['','All'], ...data.categories.map(c=>[c,c])], ev.category)}</select></label>
-        <label>Window <select name="hours">${options([['1','Last hour'],['24','24 hours'],['168','7 days'],['720','30 days']], ev.hours)}</select></label>
+        <label>Window <select name="hours">${options([['1','Last hour'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']], ev.hours)}</select></label>
         <label>Search <input name="q" maxlength="120" value="${esc(ev.q || '')}" placeholder="Text, user, event ID or reference"></label><button class="primary">Apply</button></form>
       ${data.events.length ? data.events.map(e => `<details><summary><span class="badge ${levelTone[e.level]}">${esc(e.level)}</span>
         ${new Date(e.stamp).toLocaleString()} · <b>${esc(e.message)}</b> · ${esc(e.service)} · ID <code>${esc(e.event_id ?? '')}</code> <code>${esc(e.event)}</code>${e.actor ? ' · '+esc(e.actor) : ''}</summary>

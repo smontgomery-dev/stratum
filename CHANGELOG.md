@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.38 · 2026-12-22 · `3d7f83c485fd`
+
+### Features and improvements
+
+- Overview › History shows the busiest ports, how every device did and the clients with the most traffic at a site, over 24 hours to 5 years or any such period in the past. Click a port, device or client for its chart, and save what you see as CSV.
+- Traffic, processor, memory, clients and availability are now kept per 5 minutes, hour and day, for up to 10 years. Polls still stored from before the update are added once.
+- Settings › History sets how long each of 12 kinds of history is kept and shows the oldest record and the size on PostgreSQL. With an external PostgreSQL server the default times are longer.
+- A selected port on a device page has a traffic chart for up to a year. Polling activity, WAN links, Internet, virtual machines, issues, top talkers, connector traffic, firewall logs, syslog and Wi-Fi signal offer longer periods.
+
 ## 2026.12.22.37 · 2026-12-22 · `f16fd6bd7a86`
 
 ### Features and improvements

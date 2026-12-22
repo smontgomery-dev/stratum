@@ -92,8 +92,8 @@ const trafficView = (() => {
     const key = JSON.stringify([data, state]);
     if (root.key === key && root.children.length) return;
     root.key = key;
-    const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days']];
-    root.innerHTML = `<p>Which sites and connectors send the hub the most: syslog lines, SNMP traps, firewall logs and device results, counted per 10 minutes for 7 days.
+    const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']].filter(([h]) => Number(h) <= Math.max(168,24*data.days));
+    root.innerHTML = `<p>Which sites and connectors send the hub the most: syslog lines, SNMP traps, firewall logs and device results, counted per 10 minutes for ${formatCount(data.days)} days.
         Use it to find the site making the most noise.</p>
       <div class="op-row" style="justify-content:flex-end;gap:12px;flex-wrap:wrap">
         <label>Rank by <select id="traffic-sort">${options(Object.entries(sorts), state.sort)}</select></label>

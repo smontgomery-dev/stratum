@@ -40,6 +40,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 import db
+import history
 from db import now, run
 
 BUCKET = 600
@@ -1135,13 +1136,8 @@ def _upsert(c, table, key, add, tenant, site):
 
 
 def days() -> int:
-    import os
-
-    try:
-        value = int(os.getenv("STRATUM_FIREWALL_DAYS", "") or 7)
-    except ValueError:
-        value = 7
-    return max(1, min(value, 90))
+    """Settings > History, else STRATUM_FIREWALL_DAYS."""
+    return int(history.days("firewall"))
 
 
 def prune(c):

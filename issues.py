@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 
+import history
 from db import now, run
 
 # Four changes (two down/up cycles) inside 30 minutes is a flap. A flap ends after
@@ -22,7 +23,6 @@ WINDOW = max(300, int(os.getenv("STRATUM_FLAP_WINDOW", "1800")))
 CHANGES = max(2, int(os.getenv("STRATUM_FLAP_CHANGES", "4")))
 # Syslog-only faults have no reliable "cleared" message on every platform.
 FAULT_QUIET = 86400
-KEEP = 7 * 86400
 
 KINDS = {
     "device_down": ("critical", "Device unreachable"),
@@ -398,13 +398,13 @@ def sweep(c, stamp=None, device=None):
     run(
         c,
         f"DELETE FROM issue_changes WHERE stamp<:cut{where}",
-        cut=stamp - KEEP,
+        cut=stamp - history.seconds("issues"),
         d=device,
     )
     run(
         c,
         f"DELETE FROM issues WHERE closed IS NOT NULL AND closed<:cut{where}",
-        cut=stamp - KEEP,
+        cut=stamp - history.seconds("issues"),
         d=device,
     )
 

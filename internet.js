@@ -5,7 +5,7 @@
 // blocks of 10 seconds (wan_quality.py). Time nobody measured is drawn as a gap.
 const internetView = (() => {
   const esc = escapeText;
-  const spans = [[15,'15 min'],[60,'1 hour'],[360,'6 hours'],[1440,'24 hours'],[10080,'7 days'],[43200,'30 days'],[129600,'90 days']];
+  const spans = [[15,'15 min'],[60,'1 hour'],[360,'6 hours'],[1440,'24 hours'],[10080,'7 days'],[43200,'30 days'],[129600,'90 days'],[525600,'1 year'],[1051200,'2 years']];
   const every = {1:'Every second',2:'Every 2 seconds',5:'Every 5 seconds',10:'Every 10 seconds'};
   let minutes = 60, data = null, key = '', asked = 0, timer = 0, editing = false, failed = '';
 
@@ -21,7 +21,7 @@ const internetView = (() => {
     if (s < 172800) return `${Math.floor(s/3600)} h${Math.floor(s%3600/60) ? ` ${Math.floor(s%3600/60)} min` : ''}`;
     return `${Math.floor(s/86400)} days`;
   }
-  const clock = (at,exact=false) => new Date(at*1000).toLocaleString([],minutes > 1440
+  const clock = (at,exact=false) => new Date(at*1000).toLocaleString([],minutes > 129600 ? {year:'numeric',month:'short',day:'numeric'} : minutes > 1440
     ? {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'} : {hour:'numeric',minute:'2-digit',...(exact ? {second:'2-digit'} : {})});
   const moment = at => new Date(at*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
   const voice = q => q==null ? '' : q >= 4 ? 'Good for calls' : q >= 3.6 ? 'Fair for calls' : q >= 3.1 ? 'Poor for calls' : 'Bad for calls';

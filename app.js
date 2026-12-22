@@ -89,6 +89,7 @@ const navigationIcons = {
   esxi: '<path class="steel" d="M1 1h14v5H1zm0 9h14v5H1z"/><path class="cut" d="M2.500 2.500h5v2h-5zm0 9h5v2h-5z"/><path class="wire" d="M8 6v4"/><circle class="leaf" cx="12" cy="3.500" r="1.300"/><circle class="gold" cx="12" cy="12.500" r="1.300"/>',
   ups: '<path class="steel" d="M1 4h12v9H1z"/><path class="steel" d="M13 6.5h2.5v4H13z"/><path class="cut" d="M2 5h10v7H2z"/><path class="gold" d="M8 5.6 4.6 9.2h2.3l-1 2.3L9.6 7.8H7.4z"/>',
   internet: '<circle class="steel" cx="8" cy="8" r="7"/><path class="wire cut" d="M1.500 8h13M8 1.500c-4.500 4-4.500 9 0 13M8 1.500c4.500 4 4.500 9 0 13"/><circle class="leaf" cx="12.500" cy="12.500" r="2.800"/>',
+  history: '<circle class="steel" cx="8" cy="8" r="7"/><circle class="cut" cx="8" cy="8" r="5.500"/><path class="wire" d="M8 4.500V8l2.800 1.800"/><path class="gold" d="M0 3.500h5v1.800H0z"/><path class="leaf" d="M0 1h1.800v4.300H0z"/>',
   outages: '<path class="steel" d="M8 0a6 6 0 0 1 6 6c0 4-3 7-6 10C5 13 2 10 2 6a6 6 0 0 1 6-6"/><circle class="cut" cx="8" cy="6" r="4.300"/><path class="gold" d="M9 2.200 5.600 6.700h2.100L7 9.800l3.400-4.500H8.300z"/>',
   speedtest: '<path class="steel" d="M0 12.500a8 8 0 0 1 16 0v.5H0z"/><path class="cut" d="M2.500 12.500a5.500 5.500 0 0 1 11 0z"/><path class="leaf" d="M11.900 8.600a5.500 5.500 0 0 1 1.600 3.900H8z"/><path class="wire" d="M8 12.500l3.200-4.300"/><circle class="gold" cx="8" cy="12.500" r="1.500"/>',
   tasks: '<path class="steel" d="M1 3h14v12H1z"/><path class="gold" d="M1 3h14v3H1z"/><path class="wire cut" d="M4 1v3m8-3v3"/><circle class="leaf" cx="10.5" cy="11" r="3"/><path class="wire cut" d="M10.5 9.5V11l1 1"/>',
@@ -121,7 +122,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
+const titles = {setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Change log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -1147,6 +1148,7 @@ function portHistory(port,history,model,report,d) {
       d && edit&&!d.parent&&['nxos','iosxe'].includes(d.platform)?'<button id="edit-vlan">VLAN settings</button>':''}
     ${d && edit?'<button id="edit-description">'+icon('configure')+'Edit description</button>':''}</div>
     ${d && report && !isFirewall(d) ? portSecurity(port,report,d) : ''}
+    <div id="port-traffic"></div>
     <div class="port-caption"><b>Link history</b><small>${rows.length} polls · Latest on right</small></div>
     <div class="link-ticks" aria-hidden="true">${ticks}</div>
     <ul>${changes.length?changes.join(''):'<li>'+empty+'</li>'}</ul>`;
@@ -1199,6 +1201,7 @@ function showPorts(list,history,saved,requested,model,wired) {
     group.dataset.selected = name;
     const p = list[selectedIndex], d = devices.find(row=>row.id===selected);
     info.innerHTML = portHistory(p,history,model,wired,d)+monitor.port(p,wired,d);
+    if (d) historyView.port($('port-traffic'),d,p.port,p.rx_bps!=null || p.tx_bps!=null);
     if($('port-configure'))$('port-configure').onclick=()=>portConfig.open(d,p.port);
     if($('edit-vlan'))$('edit-vlan').onclick=()=>configureSwitch(d,p.port,portMode(p)==='Trunk'?'Trunk':'Access VLAN');
     const edit=$('edit-description');
@@ -1584,7 +1587,8 @@ async function inspect(id,requested) {
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:isUps(d)?upsView.report(d,history):isHost(d)?virtualView.report(d,history):switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
-    const summaryBlock='<dl>'+summary.join('')+'</dl>'+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
+    const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button></p>`;
+    const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
     const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup || requested) {
       faceSize?.disconnect();

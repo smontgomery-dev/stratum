@@ -16,10 +16,10 @@ from __future__ import annotations
 import ipaddress
 
 import db
+import history
 from db import now, run
 
 BUCKET = 600
-KEEP_DAYS = 30
 # A link not reported for this long (interface renamed, firewall replaced) is dropped.
 FORGET = 7 * 86400
 LIMIT = 8
@@ -193,7 +193,7 @@ def _store(c, device, found, t):
         c,
         "DELETE FROM wan_history WHERE device=:d AND bucket<:cut",
         d=device,
-        cut=t - KEEP_DAYS * 86400,
+        cut=t - history.seconds("internet"),
     )
 
 
@@ -204,7 +204,7 @@ def _mean(total, count, unit):
 def _figures(rows, start, end):
     """Totals over history rows, and how long nobody could ask the firewall."""
     total = {n: sum(r[n] for r in rows) for n in COUNTED}
-    covered = {r["bucket"] for r in rows if r["polls"]}
+    covered = sum(r["covered"] for r in rows)
     # The bucket still filling is not a gap yet.
     asked = range(start - start % BUCKET, end - end % BUCKET, BUCKET)
     return {
@@ -220,7 +220,7 @@ def _figures(rows, start, end):
         "loss_pct": round(total["loss_sum"] / total["loss_polls"] / 100, 2)
         if total["loss_polls"]
         else None,
-        "gap_seconds": BUCKET * sum(b not in covered for b in asked),
+        "gap_seconds": BUCKET * max(0, len(asked) - covered),
     }
 
 
@@ -245,19 +245,26 @@ def report(user, site="", hours=24):
                 **scope,
             ).mappings()
         ]
-        history: dict = {}
+        # Added up by the database per step of the timeline: a year is 52,000 rows a link.
+        step = _step(hours)
+        recorded: dict = {}
         for r in run(
             c,
-            """SELECT h.* FROM wan_history h JOIN devices d ON d.id=h.device
+            f"""SELECT h.device,h.name,h.bucket-h.bucket%{step} AS bucket,
+            {",".join(f"SUM(h.{n}) AS {n}" for n in COUNTED)},MAX(h.latency_max) AS latency_max,
+            SUM(CASE WHEN h.polls>0 AND h.bucket<:full THEN 1 ELSE 0 END) AS covered
+            FROM wan_history h JOIN devices d ON d.id=h.device
             WHERE d.tenant=:t AND (:scope='' OR d.site=:scope) AND h.bucket>=:start
-            ORDER BY h.bucket""",
+            GROUP BY 1,2,3 ORDER BY 3""",
             start=start - start % BUCKET,
+            full=end - end % BUCKET,
             **scope,
         ).mappings():
-            history.setdefault((r["device"], r["name"]), []).append(r)
+            whole = {k: v if k in ("device", "name") else int(v) for k, v in r.items()}
+            recorded.setdefault((r["device"], r["name"]), []).append(whole)
     found = []
     for r in rows:
-        past = history.get((r["device"], r["name"]), [])
+        past = recorded.get((r["device"], r["name"]), [])
         began = max(start, r["first_seen"])
         item = {
             k: r[k]
@@ -298,9 +305,13 @@ def report(user, site="", hours=24):
     return {"hours": hours, "stamp": end, "links": found}
 
 
+def _step(hours):
+    return max(BUCKET, hours * 3600 // 144 // BUCKET * BUCKET)
+
+
 def _timeline(past, start, end, hours):
     """At most 144 equal steps from oldest to newest; polls is 0 where nobody asked."""
-    step = max(BUCKET, hours * 3600 // 144 // BUCKET * BUCKET)
+    step = _step(hours)
     first = start - start % step
     steps: dict = {}
     for r in past:

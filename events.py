@@ -374,11 +374,11 @@ class DatabaseSink(logging.Handler):
     record is dropped and counted.
     """
 
-    def __init__(self, keep_days=30):
+    def __init__(self, keep_days=None):
         super().__init__(logging.INFO)
         self.queue: queue.Queue = queue.Queue(maxsize=2000)
         self.dropped = 0
-        self.keep = keep_days * 86400
+        self.keep_days = keep_days  # None: Settings > History
         self.pruned = 0.0
         self.thread = threading.Thread(target=self._run, daemon=True, name="events")
         self.thread.start()
@@ -448,10 +448,13 @@ class DatabaseSink(logging.Handler):
                 rows,
             )
             if time.time() - self.pruned > 600:
+                import history
+
                 self.pruned = time.time()
+                days = self.keep_days or history.days("events")
                 c.execute(
                     text("DELETE FROM app_events WHERE stamp<:cut"),
-                    {"cut": int((time.time() - self.keep) * 1000)},
+                    {"cut": int((time.time() - days * 86400) * 1000)},
                 )
 
     def flush(self):
@@ -596,7 +599,7 @@ def setup(service: str, *, database: bool = True, level: str | None = None):
             logging.getLogger(name).handlers.clear()
             logging.getLogger(name).propagate = True
         if database and os.getenv("STRATUM_EVENT_STORE", "1") != "0":
-            sink = DatabaseSink(int(os.getenv("STRATUM_EVENT_DAYS", "30") or 30))
+            sink = DatabaseSink()
             sink.addFilter(Redactor())
             root.addHandler(sink)
         if database:

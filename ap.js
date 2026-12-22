@@ -161,13 +161,13 @@ const refreshClient = (() => {
     const low = Math.min(-90,Math.floor(Math.min(...valid.map(p=>p.rssi))/10)*10);
     const x = stamp => left+(right-left)*(stamp-start)/(hours*3600);
     const y = rssi => 12+(high-rssi)/(high-low)*126;
-    const time = stamp => new Date(stamp*1000).toLocaleTimeString([], {hourCycle:'h23',hour:'2-digit',minute:'2-digit'});
+    const time = stamp => new Date(stamp*1000).toLocaleString([], {hourCycle:'h23',...(hours>24?{month:'short',day:'numeric'}:{}),hour:'2-digit',minute:'2-digit'});
     let grid = '', lines = '', path = '', previous;
     for (let level=high; level>=low; level-=high-low>80?30:20) {
       grid += `<path d="M${left} ${y(level)}H${right}" stroke="var(--line)" stroke-dasharray="3 4"/>
         <text y="${y(level)+4}">${level}</text>`;
     }
-    const ticks = width>440 ? 6 : width>250 ? 3 : 2;
+    const ticks = hours>24 ? width>440 ? 3 : 2 : width>440 ? 6 : width>250 ? 3 : 2;
     for (let i=0;i<=ticks;i++) {
       const stamp = start+hours*3600*i/ticks;
       grid += `<text x="${x(stamp)}" y="164" text-anchor="${!i?'start':i===ticks?'end':'middle'}">${time(stamp)}</text>`;
@@ -230,6 +230,7 @@ const refreshClient = (() => {
     const c = report;
     $('client-message').hidden = true;
     $('client-content').hidden = false;
+    for (const b of range.children) b.hidden = +b.dataset.hours>24 && b.dataset.hours>c.kept_days*24;
     $('client-title').textContent = c.hostname || c.mac;
     $('client-art').innerHTML = objectIcon('clients');
     $('client-meta').textContent = [c.controller,'Last poll '+localStamp(c.stamp)].join(' · ');
@@ -239,7 +240,7 @@ const refreshClient = (() => {
       `<div><dt>${label}${objectIcon(art)}</dt><dd>${escapeText(value ?? 'Unavailable')}</dd></div>`).join('');
     const native = c.mobility?.length;
     const moves = native ? c.mobility : c.observations.filter((s,i,all)=>!i || s.ap_id!==all[i-1].ap_id);
-    $('roam-source').textContent = (native?'Controller associations':'Observed from polls')+' · 24h';
+    $('roam-source').textContent = (native?'Controller associations':'Observed from polls')+' · '+(c.kept_days>1?c.kept_days+' days':'24h');
     $('roaming').innerHTML = moves.map((s,i)=>{
       const previous = moves[i-1];
       const action = !previous ? (native?'Associated':'First seen') :

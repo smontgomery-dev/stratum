@@ -17,7 +17,7 @@
 | Hardware fault | Critical or warning | Syslog reports a fan, power supply, temperature, module, FPC or transceiver fault | A recovery message for the same part, or 24 hours without a repeat |
 | MAC address flapping | Warning | Syslog reports a MAC moving between two ports in one VLAN | 30 minutes without a repeat |
 
-`STRATUM_FLAP_WINDOW` (seconds, default 1800) and `STRATUM_FLAP_CHANGES` (default 4) tune flap detection. Ended issues stay listed for 7 days; the change history behind each flap is kept for 7 days.
+`STRATUM_FLAP_WINDOW` (seconds, default 1800) and `STRATUM_FLAP_CHANGES` (default 4) tune flap detection. Ended issues and the changes behind them are kept for 90 days, or 400 with an external PostgreSQL server ([history.md](history.md)).
 
 ### Where issues come from
 
@@ -26,7 +26,7 @@
 
 ## Top talkers
 
-The clients that sent and received the most traffic in the last hour or 24 hours, with their current rate.
+The clients that sent and received the most traffic in the last hour or 24 hours, with their current rate, and over 7, 30 or 90 days or a year from the [history](history.md).
 
 - **Wired.** The receive and transmit rate a switch reports for a port is credited to the client learned on it. A port with two to four learned addresses (a phone with a PC behind it) is listed as a shared port. Ports to other switches, routers and access points, aggregates and ports with more addresses are skipped because their traffic belongs to many clients. Today only Catalyst IOS XE 17.12 reports per-port rates; other platforms do not add wired talkers yet.
 - **Wireless.** Catalyst 9800 byte counters per associated client (`Cisco-IOS-XE-wireless-client-oper` `traffic-stats` `bytes-rx` and `bytes-tx`, uint64, IOS XE 17.12.1 model), read from the same table the poll already reads for RSSI. Traffic is the difference between two polls; a counter that goes backwards (a reconnect or a roam to another controller) starts again. UniFi's Integration API reports no client traffic.

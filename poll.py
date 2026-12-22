@@ -19,6 +19,7 @@ import connection_checks
 import dbfailover
 import events
 import fortinet
+import history
 import issues
 import meraki
 import outages
@@ -104,19 +105,15 @@ def claim():
         )
 
 
-SAMPLE_DAYS = 7
 PRUNE_STEP = (
     600  # Seconds of history removed per batch, about 15,000 rows at 3,000 devices.
 )
 
 
 def sample_retention():
-    """Seconds of poll history to keep: STRATUM_SAMPLE_DAYS, 1 to 400 days, default 7."""
-    try:
-        days = float(os.getenv("STRATUM_SAMPLE_DAYS") or SAMPLE_DAYS)
-    except ValueError:
-        days = SAMPLE_DAYS
-    return int(min(400, max(1, days)) * 86400)
+    """Seconds of full poll results to keep: Settings > History, else
+    STRATUM_SAMPLE_DAYS, 1 to 400 days, default 7."""
+    return history.seconds("polls")
 
 
 def store_sample(c, device, stamp, payload, status):
@@ -129,6 +126,8 @@ def store_sample(c, device, stamp, payload, status):
         # NULL marks rows written before migration 044 (see label_samples).
         s=status if isinstance(status, str) else "",
     )
+    # The same poll in the 5-minute, hourly and daily history that is kept for years.
+    history.poll(c, device, stamp, payload, status)
     # Trim only this device's most recently expired hour inside the poll. Older
     # rows (a shortened retention, devices no longer polled) go in prune_samples.
     cut = stamp - sample_retention()
@@ -467,7 +466,7 @@ def record(d, result, *, connection=None):
                     """DELETE FROM client_observations
                     WHERE device=:d AND (stamp<:cut OR stamp=:t)""",
                     d=d["id"],
-                    cut=t - 86400,
+                    cut=t - history.seconds("signal"),
                     t=t,
                 )
                 if observations:
@@ -745,7 +744,7 @@ def label_samples(batches=200, step=PRUNE_STEP):
 
 
 async def history_worker():
-    """Remove poll history past STRATUM_SAMPLE_DAYS every five minutes."""
+    """Remove full poll results past their time every five minutes."""
     while True:
         try:
             removed = await asyncio.to_thread(prune_samples)
@@ -757,6 +756,16 @@ async def history_worker():
                 )
         except Exception:
             logging.getLogger(__name__).exception("Poll history pruning failed.")
+        await asyncio.sleep(300)
+
+
+async def long_history_worker():
+    """Add polls up per hour and day, and drop what is past its time (history.py)."""
+    while True:
+        try:
+            await asyncio.to_thread(history.work)
+        except Exception:
+            logging.getLogger(__name__).exception("Adding up history failed.")
         await asyncio.sleep(300)
 
 
@@ -793,6 +802,7 @@ async def main():
     init()
     events.setup("worker")
     events.emit("system.started")
+    await asyncio.to_thread(history.chosen)  # before anything is pruned
     await asyncio.gather(
         heartbeat(),
         alerts.worker(),
@@ -801,6 +811,7 @@ async def main():
         connection_checks.worker(),
         ai_worker(),
         history_worker(),
+        long_history_worker(),
         cluster.watch(),
         unifi_actions.worker(),
         schedule_worker(),

@@ -23,6 +23,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 import db
+import history
 import site_probe
 from db import now, run
 
@@ -30,8 +31,6 @@ LOG = logging.getLogger(__name__)
 BLOCK = site_probe.BLOCK
 BUCKET = 300
 KEEP_BLOCKS = 2 * 86400
-KEEP_HISTORY = 90 * 86400
-KEEP_OUTAGES = 365 * 86400
 LATE = 86400 + 3600  # a connector delivers at most a day after an outage
 DEFAULT_TARGETS = ("1.1.1.1", "8.8.8.8")
 NAMES = {
@@ -243,8 +242,8 @@ def store(c, tenant, site, blocks, source, t, shift=0):
     if stored:
         for table, column, keep in (
             ("site_pings", "at", KEEP_BLOCKS),
-            ("site_ping_history", "bucket", KEEP_HISTORY),
-            ("site_outages", "ended", KEEP_OUTAGES),
+            ("site_ping_history", "bucket", history.seconds("internet")),
+            ("site_outages", "ended", history.seconds("internet")),
         ):
             # Once in a while is enough: a block arrives every 10 seconds.
             if t % 600 < 15:
@@ -420,7 +419,7 @@ def _finish(total, outages):
 
 def _bucketed(rows):
     """site_ping_history rows as one total."""
-    s = {k: sum(r[k] for r in rows) for k in HISTORY_SUMS}
+    s = {k: int(sum(r[k] for r in rows)) for k in HISTORY_SUMS}
     return {
         "seconds": s["seconds"],
         "down": s["down"],
@@ -474,6 +473,8 @@ def report(user, site, minutes=60):
     end = now()
     span = minutes * 60
     fine = span <= 86400
+    unit = BLOCK if fine else BUCKET
+    step = max(unit, -(-span // POINTS // unit) * unit)
     hidden = bool(user.get("monitor_only"))
     with db.engine.connect() as c:
         place = _site_row(c, user, site)
@@ -514,8 +515,11 @@ def report(user, site, minutes=60):
             rows = (
                 run(
                     c,
-                    """SELECT * FROM site_ping_history WHERE tenant=:t AND site=:s
-                    AND bucket>=:start ORDER BY bucket""",
+                    # Added up by the database: a year is 105,000 rows of 5 minutes.
+                    f"""SELECT bucket-bucket%{step} AS bucket,
+                    {",".join(f"SUM({n}) AS {n}" for n in HISTORY_SUMS)},MAX(high) AS high
+                    FROM site_ping_history WHERE tenant=:t AND site=:s
+                    AND bucket>=:start GROUP BY 1 ORDER BY 1""",
                     start=end - span - (end - span) % BUCKET,
                     **key,
                 )
@@ -523,8 +527,6 @@ def report(user, site, minutes=60):
                 .all()
             )
         provider = isp.of_site(c, user, site, hidden)
-    unit = BLOCK if fine else BUCKET
-    step = max(unit, -(-span // POINTS // unit) * unit)
     grouped: dict = {}
     for r in rows:
         at = r["at" if fine else "bucket"]

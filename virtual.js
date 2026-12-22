@@ -149,7 +149,7 @@ const virtualView = (() => {
       }
       return d;
     };
-    const clock = at => new Date(at*1000).toLocaleString([],state.hours > 24 ? {month:'short',day:'numeric',hour:'numeric'} : {hour:'numeric',minute:'2-digit'});
+    const clock = at => new Date(at*1000).toLocaleString([],state.hours > 168 ? {month:'short',day:'numeric',...(state.hours > 2160 ? {year:'numeric'} : {})} : state.hours > 24 ? {month:'short',day:'numeric',hour:'numeric'} : {hour:'numeric',minute:'2-digit'});
     const peak = key => rate(Math.max(...points.map(p => p[key] || 0)));
     return `<div class="net-charts vm-chart" tabindex="0" role="group" aria-label="${esc(label)}: traffic over time. Use the arrow keys to read values.">
       <div class="vm-legend"><span><i class="out"></i>Out <small>peak ${peak('tx_max')}</small></span><span><i class="in"></i>In <small>peak ${peak('rx_max')}</small></span></div>
@@ -190,7 +190,7 @@ const virtualView = (() => {
       ['Processor',`${formatCount(vm.cpus)} vCPU${vm.cpu_mhz != null && vm.power === 'on' ? ` · ${(vm.cpu_mhz/1000).toFixed(1)} GHz used` : ''}`],
       ['Memory',size(vm.memory_mb)+(vm.memory_used_mb != null && vm.power === 'on' ? ` · ${size(vm.memory_used_mb)} in use` : '')],
       ['Running for',vm.uptime_seconds != null && vm.power === 'on' ? span(vm.uptime_seconds) : null],[say(h).tools,vm.tools == null ? null : vm.tools ? 'Running' : 'Not running']].filter(([,v]) => v);
-    const spans = [[1,'1 hour'],[24,'24 hours'],[168,'7 days']].map(([k,v]) => `<button data-hours="${k}" aria-pressed="${state.hours === k}">${v}</button>`).join('');
+    const spans = [[1,'1 hour'],[24,'24 hours'],[168,'7 days'],[720,'30 days'],[2160,'90 days'],[8760,'1 year']].map(([k,v]) => `<button data-hours="${k}" aria-pressed="${state.hours === k}">${v}</button>`).join('');
     const cards = nics.map(n => {
       const about = host ? [n.up ? n.mbps ? (n.mbps >= 1000 ? n.mbps/1000+' Gbps' : n.mbps+' Mbps') : say(h).up || 'Link up' : say(h).lost,r.switches.filter(s => s.uplinks.includes(n.name)).map(s => s.name).join(', ') || 'Not used by a virtual switch',n.driver]
         : [n.portgroup,n.portgroup === vlanName(n.vlan) ? '' : vlanName(n.vlan),n.switch,n.type,n.connected || vm.power !== 'on' ? '' : 'Disconnected'];

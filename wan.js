@@ -6,7 +6,7 @@
 const wanView = (() => {
   const esc = escapeText;
   const words = {up:['online','Up'],degraded:['partial','Losing packets'],down:['error','Down'],unknown:['pending','Unknown']};
-  const periods = [[24,'Last 24 hours'],[168,'Last 7 days'],[720,'Last 30 days']];
+  const periods = [[24,'Last 24 hours'],[168,'Last 7 days'],[720,'Last 30 days'],[2160,'Last 90 days'],[8760,'Last year']];
   let hours = 24, key = '', at = 0, data = null, asking = false, box = null, shown = '';
 
   const lasting = seconds => {
@@ -20,7 +20,7 @@ const wanView = (() => {
   const quiet = l => now()-l.last_seen > 900;
 
   function when(seconds) {
-    return new Date(seconds*1000).toLocaleString([],hours > 24 ? {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'} : {hour:'numeric',minute:'2-digit'});
+    return new Date(seconds*1000).toLocaleString([],hours > 2160 ? {month:'short',day:'numeric',year:'numeric'} : hours > 24 ? {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'} : {hour:'numeric',minute:'2-digit'});
   }
   function bar(l) {
     const steps = l.timeline || [];

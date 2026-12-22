@@ -201,7 +201,7 @@ const firewallView = (() => {
     root.key = key;
     if (state.firewall && !list.firewalls.some(f => f.id === state.firewall)) state.firewall = '';
     const maxHours = 24 * (list.days || 7);
-    const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days']].filter(([h]) => Number(h) <= maxHours);
+    const windows = [['1','Last hour'],['6','6 hours'],['24','24 hours'],['168','7 days'],['720','30 days'],['2160','90 days'],['8760','1 year']].filter(([h]) => Number(h) <= maxHours);
     const tabs = {traffic:'Traffic', dns:'DNS', dhcp:'DHCP', events:'Events'};
     const body = {traffic:trafficTab, dns:dnsTab, dhcp:dhcpTab, events:eventsTab}[state.tab](summary);
     const sites = locations.map(s => s.name).filter(n => !$('site').value || n === $('site').value);

@@ -91,7 +91,7 @@ def test_loudest_site_ranks_first(client, monkeypatch, tmp_path):
     assert client.get("/traffic/connectors").json()["sites"] == []
     assert client.get("/traffic/connectors?hours=48").json()["sites"]
     with hub_traffic.db.engine.begin() as c:
-        hub_traffic.run(c, "UPDATE connector_traffic SET bucket=bucket-8*86400")
+        hub_traffic.run(c, "UPDATE connector_traffic SET bucket=bucket-400*86400")
         hub_traffic.prune(c)
         assert not hub_traffic.run(c, "SELECT COUNT(*) FROM connector_traffic").scalar()
 

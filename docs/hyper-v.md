@@ -46,7 +46,7 @@ Hyper-V has no read-only role. **Hyper-V Administrators** is the smallest group 
 
 - **Virtual switches**: external, internal and private. Hyper-V has no port groups, so each switch lists its machines by VLAN: "VLAN 20", "Untagged", or the VLANs of a trunk. The host's own adapters (`vEthernet`) are listed too. Uplinks are physical adapters with link and speed, also the members of switch embedded teaming (SET). An older Windows team (LBFO) shows as one uplink, the team.
 - **Virtual machines**: state, guest system, IP addresses, traffic, processor and memory. Guest system and addresses come from integration services in the machine. Memory in use is what the host has assigned to it.
-- **One machine**: a chart per vNIC over 1 hour, 24 hours or 7 days.
+- **One machine**: a chart per vNIC over 1 hour, 24 hours, 7, 30 or 90 days or a year.
 
 An uplink of a virtual switch that loses its link opens the same **link down** issue as a switch port.
 

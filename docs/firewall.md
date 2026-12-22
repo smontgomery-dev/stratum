@@ -11,7 +11,7 @@ firewall ──syslog UDP 514 / TLS 6514──▶ site connector ══ encrypte
 - It uses the same receiver as [switch syslog](syslog.md): nothing new listens on the main Stratum server, and the connector only accepts senders inside the site's management networks.
 - The hub sends each connector the addresses of its site's firewalls ([settings from the hub](connectors.md#settings-from-the-hub)). The connector gives those addresses a larger allowance (2,000 messages a second, burst 20,000, batches of 2,000) than switches, with no restart.
 - At the hub, lines from a registered firewall go to the firewall parser; all other lines go to switch syslog as before.
-- **What is kept:** connection counts and bytes per source, destination, protocol, port and action in 10-minute buckets; DNS lookups per client and name; the latest DHCP lease per MAC address (IP, host name); up to 200 event lines per batch, sanitized like switch syslog (passwords and keys redacted, 512 characters). Raw lines are not stored. Data is kept `STRATUM_FIREWALL_DAYS` (default 7) days.
+- **What is kept:** connection counts and bytes per source, destination, protocol, port and action in 10-minute buckets; DNS lookups per client and name; the latest DHCP lease per MAC address (IP, host name); up to 200 event lines per batch, sanitized like switch syslog (passwords and keys redacted, 512 characters). Raw lines are not stored. Data is kept `STRATUM_FIREWALL_DAYS` days (default 7, or 30 with an external PostgreSQL server); Settings › History changes it.
 - Viewers see user names in event lines masked, as on the Syslog page.
 
 ## Supported formats

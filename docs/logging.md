@@ -35,7 +35,7 @@ Fields whose names look like secrets (password, secret, token, cookie, authoriza
 | `STRATUM_LOG_FORMAT` | `json` | `json` or `text` |
 | `STRATUM_LOG_LEVEL` | `info` | `debug`, `info`, `warning`, `error` |
 | `STRATUM_EVENT_STORE` | `1` | `0` turns off the System log table |
-| `STRATUM_EVENT_DAYS` | `30` | System log retention |
+| `STRATUM_EVENT_DAYS` | `30` | System log retention, unless Settings › History sets another |
 | `STRATUM_LOG_FORWARD` | empty | `tls://host:6514`, `tcp://host:514` or `udp://host:514` |
 | `STRATUM_LOG_FORWARD_CA`, `_CERT`, `_KEY` | empty | Files inside the container for TLS forwarding |
 | `STRATUM_LOG_ROOTS` | empty | Extra folders (comma-separated, inside the containers) allowed as the journal folder |

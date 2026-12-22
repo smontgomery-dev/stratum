@@ -19,7 +19,7 @@ ESXi locks an account after several wrong passwords, so correct a wrong password
 
 - **Virtual switches**: one card per standard or distributed switch. Port groups with their VLAN and members on the left, uplinks with link, speed and traffic on the right. When the physical switch sends CDP or LLDP, the uplink also names that switch and port. A card says when an uplink has lost its link and when a switch has only one uplink.
 - **Virtual machines**: every machine with its host, networks, IP addresses, traffic out and in, processor and memory. Sort by traffic, or search by name, IP, MAC, port group or VLAN. IP addresses need VMware Tools in the machine.
-- **One machine**: a chart per vNIC over 1 hour, 24 hours or 7 days. **Out** is what the machine sends, **In** is what it receives. The same charts exist for each uplink.
+- **One machine**: a chart per vNIC over 1 hour, 24 hours, 7, 30 or 90 days or a year. **Out** is what the machine sends, **In** is what it receives. The same charts exist for each uplink.
 
 ## Clients and the network diagram
 

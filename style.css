@@ -3209,3 +3209,44 @@ button.danger.primary {background:var(--red);color:var(--text)}
   #guide-bar p {flex-basis:70%}
   #start-guide {margin:10px 0 0}
 }
+
+/* Monitor › History, the port traffic chart and Settings › History (history.js). */
+.hist {padding:0}
+.hist-head,.hist-tools {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px 0}
+.hist-tools {padding-bottom:14px;border-bottom:1px solid var(--line)}
+.hist-title,.hist-when,.hist-side {display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.ops .hist-title h2 {margin:0;overflow-wrap:anywhere}
+.hist-title button,.hist-side button {gap:7px}
+.hist-title svg,.hist-side button svg {width:15px;height:15px}
+.hist-when {font-size:13px;font-variant-numeric:tabular-nums;gap:4px}
+.hist-side input {width:170px}
+.ops .hist-side label.inline {display:flex;font-size:13px;color:var(--muted)}
+.ops .hist .segmented {flex-wrap:wrap}
+.hist .net-facts {border-top:0}
+.hist .net-facts dd small {display:block;margin-top:2px}
+.hist .net-note {padding:10px 20px 16px;margin:0}
+.hist-chart .vm-legend {padding:6px 0}
+.hist-table td {vertical-align:top;font-variant-numeric:tabular-nums}
+.hist-table td small {display:block;margin:2px 0 0;color:var(--muted);font-weight:400}
+.ops .hist-open {text-align:left;overflow-wrap:anywhere}
+.hist-bar {padding:0 20px 14px}
+.hist-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:6px 0;border-top:1px solid var(--line);padding-top:8px}
+.hist-grid>div {min-width:0}
+.hist-grid h3 {margin:10px 20px 0;font-size:13px;font-weight:600}
+.hist [aria-busy=true],.hist[aria-busy=true] {opacity:.6;transition:opacity .2s .15s}
+.hist-settings {max-width:none}
+.hist-settings .net-note {padding-top:14px}
+.hist-settings input {width:110px}
+.hist-settings td:first-child {min-width:240px;max-width:460px;white-space:normal}
+.hist-settings td small {white-space:normal}
+#history-settings,.hist-settings {min-width:0}
+.hist-save {display:flex;align-items:center;justify-content:flex-end;gap:14px;padding:14px 20px 0}
+.hist-save p {margin:0;font-size:13px}
+#port-traffic {margin:0 0 14px}
+#port-traffic .net-facts {padding:10px 0;border:0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+#port-traffic .net-facts dd {font-size:15px;letter-spacing:0}
+#port-traffic .net-charts {padding:0}
+#port-traffic .net-note {padding:8px 0 0}
+#port-info #port-traffic .port-caption {flex-wrap:wrap}
+.device-past {margin:8px 0 0}
+@media(max-width:600px) {.hist-side,.hist-side input {width:100%} .hist-side input {flex:1 1 130px}}

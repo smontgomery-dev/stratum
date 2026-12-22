@@ -15,7 +15,7 @@ On each check-in (`connector_hub.exchange` → `syslog_intake.accept_from_site` 
 | `firewall` | Syslog lines from a registered firewall (see Firewall logs). |
 | `results` | Poll, connection check, scan and UniFi action results returned. |
 
-Only counts are stored. Rows are kept for 8 days; the page offers 1 hour to 7 days. Sites polled by the server itself (no connector) do not appear.
+Only counts are stored. Rows are kept for 35 days, or 400 with an external PostgreSQL server ([history.md](history.md)); the page offers the periods that are kept. Sites polled by the server itself (no connector) do not appear.
 
 ## Page
 

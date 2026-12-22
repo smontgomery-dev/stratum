@@ -34,6 +34,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 
 ## Monitoring
 - [monitoring.md](monitoring.md) — issues and top talkers.
+- [history.md](history.md) — Overview › History: ports, devices and clients over months and years, and how long every kind of history is kept.
 - [site-map.md](site-map.md) — Network-wide: site map with health, where sites are placed, and each site's WAN address and connection stability.
 - [internet.md](internet.md) — Network › Internet and Overview › Outages: pings every second, uptime, jitter, loss, the provider, and power, internet and weather outages around each site.
 - [troubleshooting.md](troubleshooting.md) — Troubleshooting › Speed test: download, upload and latency of a site's internet connection, run by its connector.

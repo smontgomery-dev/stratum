@@ -55,6 +55,7 @@
   <script defer src="./vpn.js"></script>
   <script defer src="./ups.js"></script>
   <script defer src="./virtual.js"></script>
+  <script defer src="./history.js"></script>
   <script defer src="./setup_guide.js"></script>
   <script defer src="./wan.js"></script>
   <script defer src="./internet.js"></script>
@@ -139,6 +140,7 @@
           <button data-page="monitoring" title="Monitoring"><i data-nav-icon="monitoring"></i><span>Monitoring</span></button>
           <button data-page="noc" title="NOC dashboard"><i data-nav-icon="noc"></i><span>NOC dashboard</span></button>
           <button data-page="outages" title="Outages in the area"><i data-nav-icon="outages"></i><span>Outages</span></button>
+          <button data-page="history" title="History of ports, devices and clients"><i data-nav-icon="history"></i><span>History</span></button>
         </details>
         <details class="nav-group nav-more" data-more="network" open>
           <summary title="Network"><span>Network</span><i data-icon="down"></i></summary>
@@ -322,7 +324,7 @@
             <section class="panel" id="polling">
               <div class="panel-title"><h2>Polling activity</h2>
                 <button id="chart-type" class="icon" aria-label="Show stacked bars" title="Show stacked bars"><i data-icon="bars"></i></button>
-                <select aria-label="Time range" id="range"><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option></select>
+                <select aria-label="Time range" id="range"><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="2160">Last 90 days</option><option value="8760">Last year</option></select>
               </div>
               <div id="activity"></div>
             </section>
@@ -752,6 +754,8 @@
           <button data-hours="1">1h</button>
           <button data-hours="6">6h</button>
           <button data-hours="24">24h</button>
+          <button data-hours="168" hidden>7d</button>
+          <button data-hours="720" hidden>30d</button>
         </div>
       </div>
       <div class="trend-card">

@@ -27,7 +27,8 @@ const issuesView = (() => {
     while (n >= 1000 && i < units.length-1) { n /= 1000; i++ }
     return (i ? n.toFixed(n < 10 ? 1 : 0) : Math.round(n)) + ' ' + units[i];
   };
-  const hoursFor = () => state.range==='week' ? 168 : 24;
+  const windows = {active:24,day:24,week:168,month:720,quarter:2160,year:8760};
+  const hoursFor = () => windows[state.range];
   async function load(force=false) {
     const site = $('site').value;
     const key = [tenant,site,hoursFor(),state.talkers].join('|');
@@ -80,7 +81,7 @@ const issuesView = (() => {
     const where = c.kind==='wireless' ? [c.ap ? 'AP '+c.ap : null,c.ssid].filter(Boolean).join(' · ') :
       [c.port,c.vlan ? 'VLAN '+c.vlan : null].filter(Boolean).join(' · ');
     const ids = [c.ip,c.mac].filter(Boolean).filter(v=>v!==name).join(' · ');
-    const rate = c.rx_bps!=null ? `${bits(c.tx_bps)} ↓ · ${bits(c.rx_bps)} ↑ now` : 'Not seen in the last poll';
+    const rate = c.rx_bps!=null ? `${bits(c.tx_bps)} ↓ · ${bits(c.rx_bps)} ↑ now` : state.talkers > 24 ? c.last ? `Last seen ${ago(c.last)} ago` : '' : 'Not seen in the last poll';
     return `<li>
       <span class="talker-rank">${rank}</span>
       <div class="talker-who"><b>${icon(glyph)}<span>${escapeText(name)}</span>${c.kind==='shared' ? '<em>Shared port</em>' : ''}</b>
@@ -114,10 +115,10 @@ const issuesView = (() => {
     const detail = s.active ? `On ${formatCount(s.devices)} device${s.devices===1?'':'s'}${$('site').value ? ' at '+escapeText($('site').value) : ''}.` :
       'Switches have not raised any flaps, outages or hardware faults in this view.';
     const chip = (key,label) => `<button data-group="${key}" aria-pressed="${state.group===key}">${label} <small>${formatCount(key ? count(key) : s.active)}</small></button>`;
-    const ranges = [['active','Active'],['day','24 hours'],['week','7 days']].map(([k,l])=>
+    const ranges = [['active','Active'],['day','24 hours'],['week','7 days'],['month','30 days'],['quarter','90 days'],['year','1 year']].map(([k,l])=>
       `<button data-range="${k}" aria-pressed="${state.range===k}">${l}</button>`).join('');
     const top = traffic.clients[0] ? traffic.clients[0].rx + traffic.clients[0].tx : 0;
-    const emptyIssues = state.range==='active' ? empty('check','Nothing is wrong right now','Ended issues stay listed under 24 hours and 7 days.')
+    const emptyIssues = state.range==='active' ? empty('check','Nothing is wrong right now','Ended issues stay listed under the longer periods.')
       : empty('check','No issues in this window','Port flaps, links and neighbors going down, and hardware faults appear here.');
     const syslogHint = data.syslog_seen ? `Syslog last reported ${ago(data.syslog_seen)} ago.` :
       'No syslog received yet. Hardware faults, and flaps shorter than the poll interval, need switches to send syslog to their site connector.';
@@ -139,7 +140,7 @@ const issuesView = (() => {
         </section>
         <section class="panel talkers-panel" aria-label="Top talkers">
           <div class="panel-title"><h2>Top talkers</h2><span class="count">${formatCount(traffic.client_count)}</span>
-            <div class="segmented" role="group" aria-label="Traffic window">${[1,24].map(h=>`<button data-talkers="${h}" aria-pressed="${state.talkers===h}">${h===1?'1 hour':'24 hours'}</button>`).join('')}</div></div>
+            <div class="segmented" role="group" aria-label="Traffic window">${[[1,'1 hour'],[24,'24 hours'],[168,'7 days'],[720,'30 days'],[2160,'90 days'],[8760,'1 year']].map(([h,t])=>`<button data-talkers="${h}" aria-pressed="${state.talkers===h}">${t}</button>`).join('')}</div></div>
           ${traffic.clients.length ? `<div class="talker-total"><span>Total measured</span><strong>${bytes(traffic.total.rx+traffic.total.tx)}</strong>
               <small>${bytes(traffic.total.tx)} download · ${bytes(traffic.total.rx)} upload · ${formatCount(traffic.reporting_devices)} reporting device${traffic.reporting_devices===1?'':'s'}</small></div>
             <ol class="talker-list">${traffic.clients.map((c,i)=>talkerRow(c,top,i+1)).join('')}</ol>`

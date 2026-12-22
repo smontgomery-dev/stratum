@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 
 import db
+import history
 import platforms
 from db import now, run, vault
 
@@ -171,6 +172,7 @@ def record(c, device, host, t):
             s=seconds,
             data=json.dumps(found, separators=(",", ":")),
         )
+        history.traffic(c, device, t, found, seconds)
 
 
 def prune(c, cut):
@@ -261,6 +263,8 @@ def traffic(user, device, vm, hours):
             scope=user["scope"] or "",
         ).first():
             raise HTTPException(404, "Host not found")
+        if hours > 168 or hours * 3600 > history.seconds("polls"):
+            return history.machine(c, device, vm, hours)
         rows = run(
             c,
             """SELECT stamp,seconds,data FROM esxi_traffic WHERE device=:d AND stamp>=:s

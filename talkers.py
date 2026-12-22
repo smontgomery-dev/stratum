@@ -29,7 +29,7 @@ from issues import infrastructure
 KEEP = 86400 + 3600
 PER_POLL = 300
 SHARED = 4
-WINDOWS = (1, 24)
+WINDOWS = (1, 24, 168, 720, 2160, 8760)  # hours; past a day from history.clients
 
 
 def interval():

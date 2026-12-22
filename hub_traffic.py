@@ -19,10 +19,10 @@ import secrets
 from fastapi import HTTPException
 
 import db
+import history
 from db import now, run
 
 BUCKET = 600
-KEEP_DAYS = 8
 RESULT_KINDS = ("check", "poll", "scan", "action")
 
 
@@ -75,7 +75,7 @@ def prune(c) -> None:
     run(
         c,
         "DELETE FROM connector_traffic WHERE bucket<:cut",
-        cut=now() - KEEP_DAYS * 86400,
+        cut=now() - history.seconds("connectors"),
     )
 
 
@@ -87,9 +87,11 @@ def summary(user: dict, site: str = "", hours: int = 24) -> dict:
     """Sites and connectors ranked by what they sent in the window, with a timeline."""
     if user["scope"] and site and site != user["scope"]:
         raise HTTPException(403, "Site unavailable")
-    hours = max(1, min(int(hours), 24 * 7))
+    hours = max(1, min(int(hours), 24 * 1830))
     since = now() - hours * 3600
-    since -= since % BUCKET
+    # Bars of 10 minutes for a day, wider ones for longer periods.
+    wide = BUCKET * max(1, hours // 24)
+    since -= since % wide
     params = {
         "tenant": user["tenant"],
         "scope": user["scope"] or "",
@@ -115,8 +117,9 @@ def summary(user: dict, site: str = "", hours: int = 24) -> dict:
             WHERE {where} GROUP BY t.connector,t.site ORDER BY SUM(t.bytes) DESC LIMIT 50"""
         )
         timeline = rows(
-            f"""SELECT t.bucket,t.site,SUM(t.bytes) AS bytes,SUM(t.syslog+t.traps+t.firewall) AS lines
-            FROM connector_traffic t WHERE {where} GROUP BY t.bucket,t.site ORDER BY t.bucket"""
+            f"""SELECT t.bucket-t.bucket%{wide} AS bucket,t.site,SUM(t.bytes) AS bytes,
+            SUM(t.syslog+t.traps+t.firewall) AS lines
+            FROM connector_traffic t WHERE {where} GROUP BY 1,t.site ORDER BY 1"""
         )
     for group in (sites, connectors):
         for row in group:
@@ -128,7 +131,8 @@ def summary(user: dict, site: str = "", hours: int = 24) -> dict:
         s["share"] = round(s["bytes"] / total, 4) if total else 0
     return {
         "hours": hours,
-        "bucket": BUCKET,
+        "days": int(history.days("connectors")),
+        "bucket": wide,
         "sites": sites,
         "connectors": connectors,
         "timeline": [

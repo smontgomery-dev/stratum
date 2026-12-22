@@ -12,7 +12,7 @@ here. Each message is:
 3. classified into an event kind (link_down, neighbor_down, err_disabled,
    hardware, ...) with its subject (interface or neighbor);
 4. sanitized (control characters removed, secrets redacted, 1 KiB cap) and
-   stored for ``STRATUM_SYSLOG_DAYS`` (30 by default);
+   stored for as long as Settings > History says (30 days by default);
 5. passed to the issues dashboard (issues.py) when that module is installed.
 
 ``summary()`` turns the stored messages into findings: flapping ports and
@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import os
 import re
 import secrets
 import time
@@ -39,6 +38,7 @@ import client_identity
 import db
 import events
 import firewall_logs
+import history
 import hub_traffic
 import meraki
 from db import now, run
@@ -1049,8 +1049,10 @@ def _feed_issues(c, device, msg: Message, stamp):
 
 
 def prune(c, days=None):
-    days = days or int(os.getenv("STRATUM_SYSLOG_DAYS", "30") or 30)
-    run(c, "DELETE FROM syslog_messages WHERE stamp<:cut", cut=now() - days * 86400)
+    days = days or history.days("syslog")
+    run(
+        c, "DELETE FROM syslog_messages WHERE stamp<:cut", cut=int(now() - days * 86400)
+    )
     run(c, "DELETE FROM syslog_senders WHERE last_seen<:cut", cut=now() - 7 * 86400)
 
 
@@ -1103,7 +1105,7 @@ def messages(
 ):
     where, params = _where(user, site, device)
     severity = max(0, min(int(severity), 7))
-    since = now() - max(1, min(int(hours), 24 * 90)) * 3600
+    since = now() - max(1, min(int(hours), 24 * 400)) * 3600
     term = search.strip()[:120]
     like = "%" + term.lower().replace("%", "").replace("_", "") + "%"
     with db.engine.connect() as c:
@@ -1136,7 +1138,7 @@ def messages(
 def summary(user, *, site="", hours=24):
     """Counts, a timeline and findings for the window."""
     where, params = _where(user, site, "")
-    hours = max(1, min(int(hours), 24 * 30))
+    hours = max(1, min(int(hours), 24 * 400))
     end = now()
     since = end - hours * 3600
     with db.engine.connect() as c:
@@ -1157,7 +1159,7 @@ def summary(user, *, site="", hours=24):
                 **params,
             ).all()
         )
-        bucket = 3600 if hours > 6 else 600
+        bucket = 86400 if hours > 720 else 3600 if hours > 6 else 600
         timeline: dict[int, list[int]] = {}
         for slot, sev, n in run(
             c,
@@ -1334,7 +1336,7 @@ def status(user):
     return {
         "receivers": receivers,
         "unknown": senders,
-        "retention_days": int(os.getenv("STRATUM_SYSLOG_DAYS", "30") or 30),
+        "retention_days": int(history.days("syslog")),
         "snmp": snmp_sites(user),
     }
 

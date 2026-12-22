@@ -27,7 +27,7 @@ In a cluster, add every node by its own address. The same token works for all of
 - **Virtual switches**: one card per Linux bridge, Open vSwitch bridge and SDN zone. Guests are grouped by VLAN: *Untagged*, *VLAN 20*, or *Trunk 10,20* for an adapter with trunks. A bridge on a VLAN interface such as `eno1.50` counts as VLAN 50. Uplinks are the physical adapters behind the bridge, also through a bond, whose mode is shown. The node's own addresses are listed on the VLAN they belong to.
 - **SDN**: a card per zone on this node, with its VNets. VLAN and QinQ zones show the uplinks of their bridge. VXLAN and EVPN zones have none, because they leave in a tunnel from the node's own address; their VNets show the VNI.
 - **Virtual machines**: virtual machines and containers together, with networks, addresses, traffic, processor and memory. Containers say so under their name. Templates are left out.
-- **One machine**: a chart per adapter over 1 hour, 24 hours or 7 days.
+- **One machine**: a chart per adapter over 1 hour, 24 hours, 7, 30 or 90 days or a year.
 
 Addresses of a virtual machine need the QEMU guest agent, enabled in the machine's options and running in the guest. Containers need nothing.
 

@@ -39,7 +39,8 @@ function illustration(kind) {
 function pollPlot(buckets, hours, stacked, peak) {
   const width = buckets.length;
   const top = 4 * Math.ceil(peak/4);
-  const time = stamp => new Date(stamp * 1000).toLocaleString([],hours === '168'
+  const time = stamp => new Date(stamp * 1000).toLocaleString([],Number(hours) > 4000
+    ? {month:'short',day:'numeric',year:'numeric'} : Number(hours) > 168 ? {month:'short',day:'numeric'} : Number(hours) > 24
     ? {weekday:'short',hour:'numeric'} : {hour:'2-digit',minute:'2-digit'});
   const ticks = [4,3,2,1,0].map(i=>`<span><small>${(top*i/4).toLocaleString('en',{notation:'compact'})}</small></span>`);
   const keys = ['online','partial','error'];

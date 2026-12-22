@@ -21,7 +21,7 @@ A site connector keeps measuring while it cannot reach the server and delivers u
 
 An organization administrator changes the interval (1, 2, 5 or 10 seconds), the addresses, or turns it off under **Measurement**. One ping a second to three addresses uses about 0.5 GB a month. Where a network drops pings, the time to open a TCP connection to port 443 is measured instead and marked as such.
 
-Ten-second records are kept for 2 days, five-minute records for 90 days and outages for a year.
+Ten-second records are kept for 2 days, five-minute records and outages for 400 days, or 5 years with an external PostgreSQL server ([history.md](history.md)).
 
 ## Provider
 
