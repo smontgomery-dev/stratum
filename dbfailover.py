@@ -201,6 +201,13 @@ HISTORY: tuple[History, ...] = (
         key=("device", "client"),
     ),
     History(
+        "dhcp_usage",
+        ("bucket", "server", "scope"),
+        column="bucket",
+        counters=("used",),
+        key=("server", "scope", "bucket"),
+    ),
+    History(
         "site_outages",
         ("started", "tenant", "site"),
         column="started",

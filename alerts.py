@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import db
 import events
+import ipam
 import mail as organization_mail
 from connectors import OFFLINE_SECONDS, certificate_state
 from db import now, run
@@ -24,7 +25,16 @@ from tenancy import audit, changes, require_admin, scope
 
 class Rule(BaseModel):
     site: str
-    kind: Literal["device", "port", "connector", "config", "backup", "compliance"]
+    kind: Literal[
+        "device",
+        "port",
+        "connector",
+        "config",
+        "backup",
+        "compliance",
+        "scope",
+        "address",
+    ]
     channels: set[Literal["email", "webhook", "teams"]] = Field(max_length=3)
 
 
@@ -222,6 +232,14 @@ def evaluate():
                                 " · valid",
                             ),
                         )
+            elif k in ("scope", "address"):
+                found = (
+                    ipam.scope_alerts(c, t, s, old)
+                    if k == "scope"
+                    else ipam.conflict_alerts(c, t, s)
+                )
+                for key, label, down, words in found:
+                    visit(key, label, down, words=words)
             else:
                 for r in run(
                     c,

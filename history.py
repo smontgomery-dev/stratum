@@ -161,6 +161,15 @@ KINDS = {
         low=8,
         high=1830,
     ),
+    "scopes": Kind(
+        title="DHCP scope use",
+        text="How many addresses of each DHCP scope were in use, per hour.",
+        tables=(("dhcp_usage", "bucket", 0),),
+        compact=400,
+        roomy=1830,
+        low=30,
+        high=1830,
+    ),
     "configs": Kind(
         title="Configuration versions",
         text="Saved configurations. The newest 10 of every device and versions marked Keep always stay.",

@@ -508,6 +508,8 @@ def remove(user, uid):
         row = _owned(c, user, uid)
         run(c, "DELETE FROM client_dns_names WHERE server=:i", i=uid)
         run(c, "DELETE FROM client_identities WHERE source=:i", i=uid)
+        run(c, "DELETE FROM dhcp_usage WHERE server=:i", i=uid)
+        run(c, "DELETE FROM dhcp_scopes WHERE server=:i", i=uid)
         run(c, "DELETE FROM dhcp_servers WHERE id=:i", i=uid)
         audit(c, user, "remove DHCP/DNS agent", row.name, row.site)
     return True
@@ -580,6 +582,9 @@ class Name(BaseModel):
 class Report(BaseModel):
     agent: str = Field(default="", max_length=32)
     scopes: list[str] = Field(default_factory=list, max_length=4096)
+    # Scopes with their range and usage (ipam.ScopeReport), checked one by one there.
+    details: list[dict] = Field(default_factory=list, max_length=4096)
+    complete: bool = False
     leases: list[Lease] = Field(default_factory=list, max_length=LEASE_LIMIT)
     names: list[Name] = Field(default_factory=list, max_length=NAME_LIMIT)
     problem: str | None = Field(default=None, max_length=300)
@@ -683,6 +688,9 @@ def exchange(c, remote, payload) -> dict:
             held = merged.setdefault(agent, Report(agent=part.agent))
             held.leases.extend(part.leases)
             held.names.extend(part.names)
+            held.details.extend(part.details)
+            if part.complete:
+                held.complete = True
             if part.scopes or part.problem is not None or "problem" in item:
                 held.scopes = part.scopes or held.scopes
                 held.problem = part.problem
@@ -727,6 +735,10 @@ def ingest(c, server, data: Report, connector: str, address: str = "") -> dict:
             rows.append({"ip": ip, "name": name})
     if rows:
         _names(c, server["tenant"], server["site"], server["id"], rows, t)
+    if data.details or data.complete:
+        import ipam
+
+        ipam.take_scopes(c, server, data.details, data.scopes, data.complete, t)
     fields = {
         "t": t,
         "conn": connector,

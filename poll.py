@@ -21,6 +21,7 @@ import events
 import firmware_rollouts
 import fortinet
 import history
+import ipam
 import issues
 import meraki
 import outages
@@ -840,6 +841,7 @@ async def main():
         threat_feeds.worker(),
         outages.worker(),
         wan_quality.worker(),
+        ipam.worker(),
         dbfailover.worker(),
         port_worker(),
         *(worker() for _ in range(concurrency())),

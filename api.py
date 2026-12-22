@@ -63,6 +63,7 @@ import firmware_rollouts
 import gateway
 import history
 import hub_traffic
+import ipam
 import isp
 import issues
 import lan_ai
@@ -524,6 +525,11 @@ def discovery_script():
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/ipam.js", include_in_schema=False)
+def ip_addresses_script():
+    return FileResponse(ASSETS / "ipam.js", media_type="application/javascript")
 
 
 @app.get("/clientdetail.js", include_in_schema=False)
@@ -4588,6 +4594,42 @@ def dhcp_server_code(uid: str, user: ScopedUser):
 @app.post("/dhcp-servers/{uid}/remove")
 def dhcp_server_remove(uid: str, user: ScopedUser):
     return client_identity.remove(user, uid)
+
+
+# ------------------------------------- Network › IP addresses (ipam.py)
+@app.get("/ipam")
+def ip_overview(user: ScopedUser, site: str = ""):
+    return ipam.overview(user, site)
+
+
+@app.get("/ipam/usage")
+def ip_scope_usage(server: str, scope: str, user: ScopedUser, days: int = 30):
+    return ipam.usage(user, server, scope, days)
+
+
+@app.get("/ipam/subnets/{uid}")
+def ip_subnet(uid: str, user: ScopedUser):
+    return ipam.subnet(user, uid)
+
+
+@app.post("/ipam/subnets")
+def ip_subnet_save(data: ipam.Subnet, user: ScopedUser):
+    return ipam.save_subnet(user, data)
+
+
+@app.post("/ipam/subnets/{uid}/remove")
+def ip_subnet_remove(uid: str, user: ScopedUser):
+    return ipam.remove_subnet(user, uid)
+
+
+@app.post("/ipam/addresses")
+def ip_address_save(data: ipam.Address, user: ScopedUser):
+    return ipam.save_address(user, data)
+
+
+@app.post("/ipam/conflicts")
+def ip_conflict_ignore(data: ipam.Ignore, user: ScopedUser):
+    return ipam.ignore(user, data)
 
 
 @app.get("/clients/identities")

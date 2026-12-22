@@ -20,7 +20,8 @@ first use) and authenticates with the secret it received when it paired.
           <- {"t": "paired", "id": "...", "secret": "...", "name": "..."} | {"t": "error", "message": "..."}
     agent -> {"t": "hello", "id": "...", "secret": "...", "agent": VERSION, "release": "<code>"}
           <- {"t": "ok", "release": "<connector release code or null>"} | {"t": "error", ...}
-    agent -> {"t": "report", "scopes": [...], "leases": [...], "names": [...], "problem": ...}
+    agent -> {"t": "report", "scopes": [...], "details": [...], "leases": [...], "names": [...],
+              "problem": ...}
           <- {"t": "ack"}
     agent -> {"t": "release"}
           <- {"t": "release", "bundle": {...}} | {"t": "error", ...}
@@ -38,6 +39,7 @@ import collections
 import contextlib
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -50,11 +52,13 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 PORT = 6516
 MAX_LINE = 4_500_000
 LEASES_PER_REPORT = 2000
 NAMES_PER_REPORT = 5000
+SCOPES_PER_REPORT = 200
+ADDRESSES_PER_SCOPE = 2000  # reservations, declined or nameless leases of one scope
 EVERY = 120  # seconds between agent runs
 FULL_EVERY = 3600  # all leases, not only changed ones
 NAMES_EVERY = 3600
@@ -105,15 +109,38 @@ def read_setup_code(text: str) -> dict:
 LEASES_PS = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$out = @{ scopes = @(); leases = @(); problem = $null; audit = $null; dhcp = $false }
+$out = @{ scopes = @(); details = @(); leases = @(); problem = $null; audit = $null; dhcp = $false }
 if (Get-Module -ListAvailable -Name DhcpServer) {
   Import-Module DhcpServer
   $out.dhcp = $true
   try { $out.audit = (Get-DhcpServerAuditLog).Path } catch { }
   $list = New-Object System.Collections.ArrayList
   try { $scopes = @(Get-DhcpServerv4Scope) } catch { $scopes = @(); $out.problem = "Could not read DHCP scopes: $($_.Exception.Message)" }
+  $stats = @{}; $closed = @{}; $partners = @{}; $bad = @{}; $details = New-Object System.Collections.ArrayList
+  try { foreach ($t in @(Get-DhcpServerv4ScopeStatistics)) { $stats["$($t.ScopeId)"] = $t } } catch { }
+  try { foreach ($x in @(Get-DhcpServerv4ExclusionRange)) { $closed["$($x.ScopeId)"] += @(,@("$($x.StartRange)", "$($x.EndRange)")) } } catch { }
+  try { foreach ($f in @(Get-DhcpServerv4Failover)) { foreach ($i in @($f.ScopeId)) { $partners["$i"] = "$($f.PartnerServer)" } } } catch { }
+  try { foreach ($b in @(Get-DhcpServerv4Lease -BadLeases)) { $bad["$($b.ScopeId)"] += @("$($b.IPAddress)") } } catch { }
   foreach ($s in $scopes) {
-    $out.scopes += $s.ScopeId.IPAddressToString
+    $id = "$($s.ScopeId)"
+    $out.scopes += $id
+    $d = @{ scope = $id; name = "$($s.Name)"; mask = "$($s.SubnetMask)"; first = "$($s.StartRange)"; last = "$($s.EndRange)";
+      state = "$($s.State)"; superscope = "$($s.SuperscopeName)"; partner = $partners[$id]; excluded = @($closed[$id] | Where-Object { $_ }); declined = @($bad[$id] | Where-Object { $_ }) }
+    try { $d.lease = [int64]([TimeSpan]$s.LeaseDuration).TotalSeconds } catch { }
+    $t = $stats[$id]
+    if ($t) {
+      # The cmdlet shows short names for the properties of the class behind it.
+      $d.free = if ($null -ne $t.Free) { $t.Free } else { $t.AddressesFree }
+      $d.used = if ($null -ne $t.InUse) { $t.InUse } else { $t.AddressesInUse }
+      $d.reserved = if ($null -ne $t.Reserved) { $t.Reserved } else { $t.ReservedAddress }
+      $d.pending = if ($null -ne $t.Pending) { $t.Pending } else { $t.PendingOffers }
+    }
+    if ($deep) {
+      try { $d.reservations = @(Get-DhcpServerv4Reservation -ScopeId $id | ForEach-Object { @{ ip = "$($_.IPAddress)"; mac = "$($_.ClientId)"; name = "$($_.Name)" } }) } catch { }
+      # Option 3, the router. Reading an option that is not set is an error.
+      try { $d.gateway = "$(@((Get-DhcpServerv4OptionValue -ScopeId $id -OptionId 3).Value)[0])" } catch { $d.gateway = "" }
+    }
+    [void]$details.Add($d)
     try {
       foreach ($l in @(Get-DhcpServerv4Lease -ScopeId $s.ScopeId)) {
         $e = $null
@@ -124,8 +151,9 @@ if (Get-Module -ListAvailable -Name DhcpServer) {
     } catch { $out.problem = "Could not read leases in scope $($s.ScopeId): $($_.Exception.Message)" }
   }
   $out.leases = $list
+  $out.details = $details
 }
-ConvertTo-Json $out -Compress -Depth 4
+ConvertTo-Json $out -Compress -Depth 6
 """
 
 NAMES_PS = r"""
@@ -171,7 +199,9 @@ def powershell(script: str, timeout: int = 300) -> dict:
                 "-Command",
                 "-",
             ],
-            input=script.encode("utf-8"),
+            # Reading from standard input, PowerShell runs a block only after an
+            # empty line follows it. Without one it answers nothing at all.
+            input=(script.rstrip() + "\n\n\n").encode("utf-8"),
             capture_output=True,
             timeout=timeout,
             creationflags=flags,
@@ -200,6 +230,72 @@ _MAC = re.compile(r"[^0-9a-f]")
 def flat_mac(value) -> str | None:
     mac = _MAC.sub("", str(value or "").lower())
     return mac if len(mac) == 12 else None
+
+
+def _address(value) -> str | None:
+    try:
+        return str(ipaddress.IPv4Address(str(value or "").strip()))
+    except ValueError:
+        return None
+
+
+def _count(value) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def scope_details(raw, others: dict[str, list[str]], deep: dict) -> dict | None:
+    """One scope as the hub takes it: range, exclusions, reservations and usage.
+
+    Reservations and the router are read once an hour; ``deep`` holds them between
+    two of those reads. ``others`` are leases of clients without a MAC address."""
+    scope, mask = _address(raw.get("scope")), _address(raw.get("mask"))
+    first, last = _address(raw.get("first")), _address(raw.get("last"))
+    if not (scope and mask and first and last):
+        return None
+    held = deep.setdefault(scope, {"reservations": [], "gateway": None})
+    if isinstance(raw.get("reservations"), list):
+        held["reservations"] = [
+            {
+                "ip": _address(r.get("ip")),
+                "mac": flat_mac(r.get("mac")),
+                "name": str(r.get("name") or "")[:120] or None,
+            }
+            for r in raw["reservations"][:ADDRESSES_PER_SCOPE]
+            if isinstance(r, dict) and _address(r.get("ip"))
+        ]
+    if raw.get("gateway") is not None:
+        held["gateway"] = _address(raw["gateway"])
+    return {
+        "scope": scope,
+        "mask": mask,
+        "first": first,
+        "last": last,
+        "name": str(raw.get("name") or "")[:120] or None,
+        "active": str(raw.get("state") or "Active").lower() == "active",
+        "superscope": str(raw.get("superscope") or "")[:120] or None,
+        "partner": str(raw.get("partner") or "")[:120] or None,
+        "lease": _count(raw.get("lease")) or None,
+        "measured": raw.get("free") is not None and raw.get("used") is not None,
+        **{k: _count(raw.get(k)) for k in ("free", "used", "reserved", "pending")},
+        "excluded": [
+            [_address(pair[0]), _address(pair[1])]
+            for pair in (raw.get("excluded") or [])[:500]
+            if isinstance(pair, list)
+            and len(pair) == 2
+            and _address(pair[0])
+            and _address(pair[1])
+        ],
+        "declined": [
+            ip
+            for ip in map(_address, (raw.get("declined") or [])[:ADDRESSES_PER_SCOPE])
+            if ip
+        ],
+        "others": sorted(others.get(scope) or [])[:ADDRESSES_PER_SCOPE],
+        **held,
+    }
 
 
 def audit_classes(folder: str | None, now: float | None = None) -> dict[str, dict]:
@@ -266,19 +362,23 @@ class Collector:
         """The reports to send now, in order. Call commit() once all were accepted."""
         t = self.clock()
         problems = []
+        full = t - float(self.saved.get("full") or 0) >= FULL_EVERY
         try:
-            got = self.run(LEASES_PS)
+            got = self.run(f"$deep = ${str(full).lower()}\n" + LEASES_PS)
         except (RuntimeError, ValueError) as exc:
             got = {"scopes": [], "leases": [], "dhcp": False}
             problems.append(str(exc))
         if got.get("problem"):
             problems.append(str(got["problem"]))
         classes = self.classes(got.get("audit"), t) if got.get("dhcp") else {}
-        full = t - float(self.saved.get("full") or 0) >= FULL_EVERY
         old = self.saved.get("hashes") or {}
         hashes, leases = {}, []
+        others: dict[str, list[str]] = {}
         for lease in got.get("leases") or []:
             mac = flat_mac(lease.get("mac"))
+            if not mac and _address(lease.get("ip")):
+                # A client that sends another identifier than its MAC (RFC 4361).
+                others.setdefault(str(lease.get("scope")), []).append(lease["ip"])
             if not mac or not lease.get("ip"):
                 continue
             item = {
@@ -307,6 +407,25 @@ class Collector:
             hashes[mac] = digest
             if full or old.get(mac) != digest:
                 leases.append(item)
+        deep = {
+            k: dict(v)
+            for k, v in (self.saved.get("deep") or {}).items()
+            if k in (got.get("scopes") or [])
+        }
+        details = [
+            d
+            for d in (
+                scope_details(raw, others, deep)
+                for raw in got.get("details") or []
+                if isinstance(raw, dict)
+            )
+            if d
+        ]
+        digest = hashlib.sha256(
+            json.dumps([got.get("scopes"), details], sort_keys=True).encode()
+        ).hexdigest()[:16]
+        if not full and digest == self.saved.get("details"):
+            details = []
         names_due = t - float(self.saved.get("names") or 0) >= NAMES_EVERY
         names = []
         if names_due:
@@ -325,14 +444,20 @@ class Collector:
                     )
             except (RuntimeError, ValueError) as exc:
                 problems.append(str(exc))
-        head = {
+        head: dict = {
             "agent": VERSION,
             "scopes": [str(s)[:45] for s in got.get("scopes") or []][:4096],
             "problem": "; ".join(problems)[:300] or None,
             "leases": [],
             "names": [],
         }
-        out = [head]
+        if got.get("dhcp") and not got.get("problem"):
+            head["complete"] = True  # every scope of this server is in "scopes"
+        out: list[dict] = [head]
+        for i in range(0, len(details), SCOPES_PER_REPORT):
+            out.append(
+                {"agent": VERSION, "details": details[i : i + SCOPES_PER_REPORT]}
+            )
         for i in range(0, len(leases), LEASES_PER_REPORT):
             out.append({"agent": VERSION, "leases": leases[i : i + LEASES_PER_REPORT]})
         for i in range(0, len(names), NAMES_PER_REPORT):
@@ -341,6 +466,8 @@ class Collector:
             "full": t if full else self.saved.get("full", 0),
             "names": t if names_due and names else self.saved.get("names", 0),
             "hashes": hashes,
+            "details": digest,
+            "deep": deep,
         }
         return out
 

@@ -3294,3 +3294,65 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .rollout-pick td select {margin-top:0}
 .cve-waves + .op-row {margin-top:14px}
 .tasks-head p button.link {display:inline;width:auto;margin:0;padding:0;font-size:inherit}
+
+
+/* Network › IP addresses (ipam.js) */
+.ipam {display:grid;gap:18px;min-width:0}
+.ipam>.panel {margin:0;min-width:0}
+.ipam .port-sub {display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+.ipam .muted {color:var(--muted)}
+.ipam .panel-title h2 {margin:0 auto 0 0}
+.ops .ipam details,.ops .ipam article {margin:0;padding:0;border:0;border-radius:0;background:none}
+.ip-table {overflow-x:auto}
+.ip-table td {vertical-align:top}
+.ip-meter {display:grid;grid-template-columns:42px minmax(70px,150px);align-items:center;gap:2px 8px;min-width:150px;--fill:var(--blue)}
+.ip-meter+.ip-meter {margin-top:9px}
+.ip-meter.full {--fill:var(--yellow)}
+.ip-meter b {font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.ip-meter small {grid-column:1/-1;color:var(--muted);font-size:12px}
+.ip-meter small strong {color:var(--text);font-weight:600}
+.ip-bar {display:block;height:6px;border-radius:3px;background:color-mix(in srgb,var(--fill) 20%,transparent);overflow:hidden}
+.ip-bar i {display:block;height:100%;border-radius:3px;background:var(--fill)}
+.ip-head {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 18px 4px}
+.ipam .ip-head h2 {margin:0;flex:1 1 220px;font-size:18px;overflow-wrap:anywhere}
+.ip-head h2 .mono {font-size:17px}
+.ip-head .op-row {display:flex;gap:8px}
+.ipam .net-facts:not(.slim) dd .mono {font-size:17px}
+.ip-group>summary {padding:14px 18px;cursor:pointer;font-weight:600;color:var(--text)}
+.ip-group>summary b {color:var(--muted);font-weight:500;margin-left:4px}
+.ops .ipam .ip-group+.ip-group {border-top:1px solid var(--line)}
+.ip-group>p {margin:0;padding:12px 18px;color:var(--muted)}
+.ops .ipam .ip-conflict {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:12px 18px;border-top:1px solid var(--line)}
+.ip-conflict>div {display:flex;gap:11px;min-width:0}
+.ip-conflict svg {flex:none;width:17px;height:17px;margin-top:1px;color:var(--red)}
+.ip-conflict.soft svg {color:var(--yellow)}
+.ip-conflict p {margin:3px 0;color:var(--secondary);max-width:78ch}
+.ip-conflict small {color:var(--muted);overflow-wrap:anywhere}
+.ip-conflict b.mono {font-size:13px;color:var(--text);margin-right:5px}
+.ip-conflict button {flex:none}
+.ip-scope-now {padding:14px 20px 0}
+.ip-scope-now .ip-meter {grid-template-columns:52px minmax(100px,320px)}
+.ip-scope-now .ip-meter b {font-size:18px}
+.ip-scope .net-facts.slim {padding:12px 20px 18px}
+.ip-scope .net-note {padding:10px 20px 0}
+.ip-chart {position:relative}
+.ip-chart .net-cursor {top:0}
+.ip-size {stroke:var(--muted);fill:none;stroke-width:1.5;stroke-dasharray:5 4}
+.ip-map {display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px;padding:14px 18px 0}
+.ip-map button,.ip-key i,.ip-state i {--dot:transparent;background:var(--dot);border:1px solid var(--border);color:var(--muted);box-shadow:none}
+.ip-map button {display:grid;place-items:center;min-width:0;min-height:0;height:23px;padding:0;border-radius:4px;font-size:10px;font-weight:500;font-variant-numeric:tabular-nums}
+.ip-map button:hover {outline:2px solid var(--text);outline-offset:-1px;transform:none}
+.ip-map .used,.ip-key .used,.ip-state .used {--dot:color-mix(in srgb,var(--blue) 62%,var(--panel));border-color:transparent;color:var(--text)}
+.ip-map .held,.ip-key .held,.ip-state .held {--dot:color-mix(in srgb,var(--blue) 24%,var(--panel));border-color:var(--blue);color:var(--text)}
+.ip-map .pool,.ip-key .pool,.ip-state .pool {--dot:color-mix(in srgb,var(--blue) 9%,var(--panel));border-style:dashed}
+.ip-map .risk,.ip-key .risk,.ip-state .risk {--dot:var(--yellow);border-color:transparent;color:var(--panel);font-weight:700}
+.ip-map .conflict,.ip-key .conflict,.ip-state .conflict {--dot:var(--red);border-color:transparent;color:var(--panel);font-weight:700}
+.ip-key {display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:11px 18px 0;color:var(--muted);font-size:12.5px}
+.ip-key span,.ip-state {display:inline-flex;align-items:center;gap:6px}
+.ip-key b {color:var(--text);font-weight:600}
+.ip-key i,.ip-state i {display:inline-grid;place-items:center;flex:none;width:12px;height:12px;border-radius:3px;font:700 9px/1 sans-serif}
+@media(max-width:900px) {.ip-map {grid-template-columns:repeat(16,minmax(0,1fr))}}
+@media(max-width:600px) {
+  .ip-conflict {flex-wrap:wrap}
+  .ip-map {padding-inline:12px}
+}
