@@ -41,6 +41,7 @@ import site_install
 import software_updates
 import syslog_intake
 import unifi_actions
+import wan_quality
 from connector_link import (
     MAX_RESULT,
     PATH,
@@ -329,6 +330,8 @@ def exchange(identity, message):
                     )
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)
+        if remote["role"] != "standby":
+            wan_quality.accept_from_site(c, remote, message.get("probe"))
         if remote["role"] != "shared":
             # Older site services ignore this key and keep working.
             jobs["role"] = remote["role"]
@@ -378,6 +381,7 @@ def site_config(c, remote):
     config = {
         "networks": remote["networks"],
         "firewalls": firewall_logs.addresses(c, remote["tenant"], remote["site"]),
+        "probe": wan_quality.config(c, remote["tenant"], remote["site"]),
     }
     digest = hashlib.sha256(
         json.dumps(config, sort_keys=True, separators=(",", ":")).encode()

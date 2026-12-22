@@ -26,7 +26,7 @@ For the chosen site: each WAN link of its firewall or gateway with the address, 
 - **Latency, jitter and packet loss**: measured by the firewall itself, not by Stratum.
 - **No data**: time when the firewall did not answer. It is shown hatched and never counted as up or down.
 
-Links are read with every normal poll, so an outage shorter than the polling interval can be missed. History starts with the update to this version and is kept for 30 days. If the address is private, the firewall sits behind another router and Stratum says so; it does not ask an outside service for the public address. Monitor-only accounts see the state and figures without addresses.
+Links are read with every normal poll, so an outage shorter than the polling interval can be missed. History starts with the update to this version and is kept for 30 days. If the address is private, the firewall sits behind another router and Stratum says so. For measurements every second, shorter outages, the provider and outages in the area, see [internet.md](internet.md). Monitor-only accounts see the state and figures without addresses.
 
 | Firewall or gateway | Address and link state | Latency and loss |
 |---|---|---|

@@ -20,6 +20,7 @@ import dbfailover
 import events
 import issues
 import meraki
+import outages
 import platforms
 import port_config
 import read_api
@@ -32,6 +33,7 @@ import threat_intel
 import unifi_members
 import vpn_tunnels
 import wan
+import wan_quality
 import wireless
 from db import engine, init, installation_key, now, run, vault
 from drivers import (
@@ -723,6 +725,8 @@ async def main():
         software_updates.worker(),
         threat_intel.worker(),
         threat_feeds.worker(),
+        outages.worker(),
+        wan_quality.worker(),
         dbfailover.worker(),
         *(worker() for _ in range(concurrency())),
     )

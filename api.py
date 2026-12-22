@@ -66,6 +66,7 @@ import mail
 import meraki
 import offboard
 import onboarding
+import outages
 import package_connector
 import places
 import platforms
@@ -89,6 +90,7 @@ import updates
 import vpc
 import vpn_tunnels
 import wan
+import wan_quality
 import wireless
 import workflows
 from db import digest, engine, failover_error, init, now, run, vault
@@ -371,6 +373,16 @@ def vpn_script():
 @app.get("/sitemap.js", include_in_schema=False)
 def sitemap_js():
     return FileResponse(ASSETS / "sitemap.js", media_type="application/javascript")
+
+
+@app.get("/internet.js", include_in_schema=False)
+def internet_js():
+    return FileResponse(ASSETS / "internet.js", media_type="application/javascript")
+
+
+@app.get("/outages.js", include_in_schema=False)
+def outages_js():
+    return FileResponse(ASSETS / "outages.js", media_type="application/javascript")
 
 
 @app.get("/wan.js", include_in_schema=False)
@@ -3734,6 +3746,27 @@ def wan_links(
 ):
     """Internet links reported by firewalls, with their stability over the period."""
     return wan.report(user, site, hours)
+
+
+@app.get("/internet")
+def internet_quality(
+    user: ScopedUser,
+    site: Annotated[str, Query(min_length=1, max_length=120)],
+    minutes: Annotated[int, Query(ge=5, le=129600)] = 60,
+):
+    """The site's internet connection as measured every second, and its provider."""
+    return wan_quality.report(user, site, minutes)
+
+
+@app.post("/sites/{site}/internet")
+def internet_settings(site: str, data: wan_quality.Settings, user: ScopedUser):
+    return wan_quality.save(user, site, data)
+
+
+@app.get("/outages")
+def area_outages(user: ScopedUser, site: str = ""):
+    """Power, weather and internet outages around the sites' positions."""
+    return outages.report(user, site)
 
 
 @app.get("/places")

@@ -10,6 +10,7 @@ administrator to place them by hand.
 from __future__ import annotations
 
 import gzip
+import math
 import re
 import unicodedata
 from functools import lru_cache
@@ -270,6 +271,27 @@ def suggest(text, limit=8):
             if len(out) >= limit:
                 break
     return out
+
+
+def nearest(lat, lon, reach=3):
+    """The closest listed town within `reach` degrees, with its state's name."""
+    text, _, regions, _ = _tables()
+    best, shrink = None, max(0.1, math.cos(math.radians(lat))) ** 2
+    for line in text.split("\nP\t")[1:]:
+        _, name, region, country, y, x, _ = line.split("\t")
+        off = abs(float(x) - lon)
+        off = min(off, 360 - off)
+        far = (float(y) - lat) ** 2 + off * off * shrink
+        if best is None or far < best[0]:
+            best = (far, name, region, country)
+    if best is None or best[0] > reach * reach:
+        return None
+    _, name, region, country = best
+    return {
+        "name": name,
+        "country": country,
+        "region": regions.get(f"{country}.{region}", ""),
+    }
 
 
 class Position(BaseModel):

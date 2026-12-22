@@ -65,10 +65,11 @@ const wanView = (() => {
     const body = links.length ? links.map(link).join('') : `<p class="wan-none">${firewall
       ? 'The firewall at this site has not reported an internet link yet. It appears after the next poll, once the site connector has updated itself to this version.'
       : 'Add this site\'s firewall under Devices to see its WAN address and how stable the connection is.'}</p>`;
-    const html = `<div class="panel-title"><h2>Internet connection</h2><select aria-label="Period" ${links.length ? '' : 'hidden'}>${periods.map(([h,t]) => `<option value="${h}" ${h===hours ? 'selected' : ''}>${t}</option>`).join('')}</select></div>${body}`;
+    const html = `<div class="panel-title"><h2>Internet connection</h2><button type="button" class="link">Second by second</button><select aria-label="Period" ${links.length ? '' : 'hidden'}>${periods.map(([h,t]) => `<option value="${h}" ${h===hours ? 'selected' : ''}>${t}</option>`).join('')}</select></div>${body}`;
     if (shown===html) return;
     const held = document.activeElement===box.querySelector('select');
     box.innerHTML = html; shown = html;
+    box.querySelector('.panel-title .link').onclick = () => navigate('internet');
     const select = box.querySelector('select');
     select.onchange = () => { hours = Number(select.value); draw(box) };
     if (held) select.focus();

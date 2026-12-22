@@ -41,6 +41,10 @@ try:
 except ImportError:  # installs from before the DHCP/DNS agent link
     dhcp_role = None  # type: ignore[assignment]
 try:
+    import site_probe
+except ImportError:  # installs from before connection quality measurements
+    site_probe = None  # type: ignore[assignment]
+try:
     import site_guard
 except ImportError:  # older installed runtimes can still receive monitoring updates
     site_guard = None  # type: ignore[assignment]
@@ -679,6 +683,8 @@ class Rekey(Exception):
 
 # Site settings the hub sends (networks, firewalls), applied without a restart.
 CONFIG: dict = {"digest": None, "firewalls": set()}
+# Once-a-second pings of this site's internet connection, when the hub asks for them.
+PROBER = site_probe.Prober() if site_probe else None
 CONFIG_FILE = "site-config.json"
 # Firewalls log every connection: they get a far larger share of the intake.
 FIREWALL_RATE = 2000
@@ -717,6 +723,13 @@ def apply_config(data, intake=None, save=True):
         firewalls = {str(h.network_address) for h in hosts}
     except ValueError:
         return False
+    pings = data.get("probe")
+    if PROBER is not None:
+        try:
+            PROBER.configure(site_probe.settings(pings))
+        except (ValueError, TypeError):
+            pings = None  # bad ping settings never hold back the others
+            PROBER.configure(None)
     os.environ["MANAGEMENT_CIDRS"] = networks
     CONFIG.update(digest=digest, firewalls=firewalls)
     if intake is not None:
@@ -731,6 +744,7 @@ def apply_config(data, intake=None, save=True):
                         "digest": digest,
                         "networks": networks,
                         "firewalls": sorted(firewalls),
+                        "probe": pings,
                     }
                 ),
                 encoding="utf-8",
@@ -938,6 +952,10 @@ async def channel(
             relayed = agents.outgoing() if agents is not None and not leaving else None
             if relayed:
                 message["dhcp"] = relayed
+            # Latency, jitter and loss of this site's internet connection.
+            measured = PROBER.message() if PROBER and not leaving else None
+            if measured:
+                message["probe"] = measured
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
             if not isinstance(jobs, dict):
@@ -979,6 +997,8 @@ async def channel(
                 intake.delivered(len(batch))
                 intake.configure_snmp(jobs.pop("snmp", None))
             del batch
+            if measured:
+                PROBER.delivered(measured)
             if relayed:
                 agents.delivered(relayed)
                 agents.apply(jobs.pop("dhcp", None))
@@ -1290,6 +1310,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             await asyncio.sleep(delay + random.random())
             delay = min(30, delay * 2)
     finally:
+        if PROBER is not None:
+            PROBER.close()
         if intake is not None:
             intake.close()
         if agents is not None:

@@ -1,0 +1,498 @@
+"""Once-a-second pings, the outages in them, and the provider behind an address."""
+
+import gzip
+import json
+import socket
+import struct
+import time
+
+import httpx
+import pytest
+
+import connector
+import connector_hub as hub
+import db
+import isp
+import site_probe
+import wan_quality
+from test_app import login
+
+START = 1_800_000_000
+
+
+def ticks(plan, targets=("1.1.1.1", "8.8.8.8"), every=1):
+    """One character per ping: '.' both answer, 'a' only the first, 'x' none."""
+    out = {}
+    for i, mark in enumerate(plan):
+        first = 0.010 + (i % 2) * 0.002 if mark in ".a" else None
+        second = 0.020 if mark == "." else None
+        out[START + i * every] = dict(zip(targets, (first, second), strict=True))
+    return out
+
+
+def prober(plan, gateway=None, every=1, now=None):
+    p = site_probe.Prober(clock=lambda: p.time)
+    p.time = START
+    p.config = {
+        "every": every,
+        "targets": ["1.1.1.1", "8.8.8.8"],
+        "gateway": gateway,
+        "address": False,
+    }
+    for tick, answers in ticks(plan, every=every).items():
+        for address, took in answers.items():
+            p.note(tick, address, took)
+    p.time = now or START + len(plan) * every + 60
+    return p
+
+
+def test_three_silent_seconds_are_an_outage_and_two_are_not():
+    targets = ["1.1.1.1", "8.8.8.8"]
+    assert site_probe.runs(ticks("..xx..x.a"), targets, 1) == []
+    assert site_probe.runs(ticks(".xxx.aaaa.xxxx"), targets, 1) == [
+        (START + 1, START + 4),
+        (START + 10, START + 14),
+    ]
+    # Seconds nobody pinged do not join two short silences into an outage.
+    split = ticks("xx") | {t + 60: v for t, v in ticks("xx").items()}
+    assert site_probe.runs(split, targets, 1) == []
+
+
+def test_blocks_carry_exact_down_seconds_across_their_edge():
+    p = prober("." * 8 + "x" * 7 + "." * 5)
+    first, second = p.message()["blocks"]
+    assert (first["at"], first["seconds"], first["down"]) == (START, 10, [[8, 10]])
+    assert (second["at"], second["down"]) == (START + 10, [[0, 5]])
+    address, kind, _, sent, lost, average, low, high, jitter = first["targets"][0]
+    assert (address, kind, sent, lost) == ("1.1.1.1", "internet", 10, 2)
+    assert (average, low, high, jitter) == (110, 100, 120, 20)
+
+
+def test_nothing_counts_before_the_first_answer_and_blocks_wait_for_delivery():
+    assert prober("x" * 40).message() is None
+    p = prober("x" * 13 + "." * 17)
+    message = p.message()
+    # Silence before the first answer may be a network that drops pings.
+    assert [(b["at"], b["seconds"], b["down"]) for b in message["blocks"]] == [
+        (START + 10, 7, []),
+        (START + 20, 10, []),
+    ]
+    assert p.message()["blocks"] == message["blocks"]  # not acknowledged: again
+    p.delivered(message)
+    assert p.message() is None
+
+
+def test_an_open_block_is_held_until_an_outage_can_show():
+    assert prober("." * 10, now=START + 12).message() is None
+    assert len(prober("." * 10, now=START + 16).message()["blocks"]) == 1
+
+
+def test_settings_from_the_hub_are_checked():
+    good = {"every": 1, "targets": ["1.1.1.1"], "gateway": "10.0.0.1", "address": True}
+    assert site_probe.settings(good)["gateway"] == "10.0.0.1"
+    assert site_probe.settings(None) is None
+    for bad in (
+        {"every": 0},
+        {"targets": []},
+        {"targets": ["127.0.0.1"]},
+        {"targets": ["224.0.0.1"]},
+        {"targets": ["example.com"]},
+        {"targets": ["1.1.1.1"] * 5},
+        {"gateway": "169.254.0.1"},
+    ):
+        with pytest.raises(ValueError):
+            site_probe.settings(good | bad)
+
+
+def test_pinger_falls_back_to_tcp_and_keeps_what_answers(monkeypatch):
+    class Way:
+        def __init__(self, answer):
+            self.answer, self.asked = answer, 0
+
+        def echo(self, timeout):
+            self.asked += 1
+            return self.answer
+
+        def close(self):
+            pass
+
+    ways = {"icmp": Way(None), "tcp": Way(0.02)}
+    p = site_probe.Pinger("1.1.1.1")
+    monkeypatch.setattr(p, "way", ways.__getitem__)
+    assert [p.echo(1) for _ in range(5)] == [None, None, None, 0.02, 0.02]
+    assert p.method == "tcp" and ways["icmp"].asked == 3
+    # A provider's gateway has no web server: pings only.
+    p = site_probe.Pinger("10.0.0.1", fallback=False)
+    monkeypatch.setattr(p, "way", ways.__getitem__)
+    assert [p.echo(1) for _ in range(8)] == [None] * 8
+
+
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="Linux ping sockets")
+def test_real_ping_of_this_machine():
+    try:
+        way = site_probe.Icmp("127.0.0.1")
+    except PermissionError:
+        pytest.skip("Ping sockets are not allowed here")
+    try:
+        assert 0 < way.echo(1) < 1
+        assert 0 < way.echo(1) < 1
+    finally:
+        way.close()
+
+
+def test_public_address_from_dns_answer():
+    question = site_probe.dns_question("whoami.cloudflare", 3)
+    text = b"203.0.114.9"
+    record = struct.pack("!HHHIHB", 0xC00C, 16, 3, 0, len(text) + 1, len(text)) + text
+    answer = question[:2] + struct.pack("!5H", 0x8180, 1, 1, 0, 0) + question[12:]
+    assert site_probe.dns_text(question, answer + record) == "203.0.114.9"
+    assert site_probe.dns_text(question, b"\0\0" + answer[2:] + record) is None
+    assert site_probe.dns_text(question, answer) is None
+
+
+# ------------------------------------------------------------------ hub and server
+
+
+def block(at, down=(), latency=120, lost=0, gateway=None):
+    figures = [latency, 100, 300, 15] if lost < 10 else [None] * 4
+    rows = [
+        ["1.1.1.1", "internet", "icmp", 10, lost, *figures],
+        ["8.8.8.8", "internet", "icmp", 10, min(10, lost + 3), *figures],
+    ]
+    if gateway is not None:
+        heard = [20, 10, 30, 2] if gateway < 10 else [None] * 4
+        rows.append(["10.0.0.1", "gateway", "icmp", 10, gateway, *heard])
+    return {"at": at, "seconds": 10, "down": [list(d) for d in down], "targets": rows}
+
+
+def site(client, name="HQ"):
+    login(client)
+    made = client.post("/sites", json={"name": name, "networks": "192.0.2.0/25"})
+    assert made.is_success, made.text
+
+
+def remote(name="HQ"):
+    return {"tenant": "default", "site": name}
+
+
+def send(blocks, clock=None, address=None, name="HQ"):
+    with db.engine.begin() as c:
+        wan_quality.accept_from_site(
+            c,
+            remote(name),
+            {"clock": clock or db.now(), "blocks": blocks, "address": address},
+        )
+
+
+def test_measurements_become_uptime_latency_and_exact_outages(client):
+    site(client)
+    base = db.now() // 10 * 10 - 300
+    blocks = [block(base + i * 10) for i in range(20)]
+    blocks[5] = block(base + 50, [(4, 10)], lost=6, gateway=0)
+    blocks[6] = block(base + 60, [(0, 10)], lost=10, gateway=1)
+    blocks[7] = block(base + 70, [(0, 3)], lost=3, gateway=0)
+    send(blocks)
+    send(blocks)  # a lost acknowledgement repeats them: they count once
+    page = client.get("/internet?site=HQ&minutes=60").json()
+    (outage,) = page["outages"]
+    assert (outage["started"], outage["ended"]) == (base + 54, base + 73)
+    # The provider's gateway answered while the internet did not.
+    assert outage["gateway"] == "answered" and not outage["ongoing"]
+    s = page["summary"]
+    assert (s["measured_seconds"], s["down_seconds"], s["availability"]) == (
+        200,
+        19,
+        90.5,
+    )
+    assert (s["latency_ms"], s["low_ms"], s["high_ms"], s["jitter_ms"]) == (
+        12,
+        10,
+        30,
+        1.5,
+    )
+    # Loss follows the better target; the other one always loses three more.
+    assert s["loss_pct"] == 9.5
+    assert page["live"]["source"] == "connector" and not page["live"]["down"]
+    assert [t["kind"] for t in page["targets"]] == ["internet", "internet", "gateway"]
+    week = client.get("/internet?site=HQ&minutes=10080").json()
+    assert week["summary"]["down_seconds"] == 19 and week["summary"]["latency_ms"] == 12
+    assert sum(p["seconds"] for p in week["points"]) == 200
+    assert client.get("/internet?site=Nowhere").status_code == 404
+    assert client.get("/internet?site=HQ&minutes=1").status_code == 422
+
+
+def test_blocks_kept_during_an_outage_use_the_hubs_clock(client):
+    site(client)
+    now = db.now()
+    theirs = (now - 7000) // 10 * 10  # the site's clock is almost two hours slow
+    send([block(theirs - 40), block(theirs - 30)], clock=now - 7000)
+    points = client.get("/internet?site=HQ&minutes=15").json()["points"]
+    assert len(points) == 2 and all(now - 70 <= p["at"] <= now for p in points)
+
+
+def test_malformed_and_out_of_range_blocks_are_left_out(client):
+    site(client)
+    base = db.now() // 10 * 10 - 60
+    good = block(base)
+    bad = [
+        None,
+        [],
+        {},
+        good | {"at": base + 3},
+        good | {"seconds": 99},
+        good | {"down": [[8, 2]]},
+        good | {"targets": [["1.1.1.1", "internet", "icmp", 10, 11, 1, 1, 1, 1]]},
+        good | {"targets": [["<b>", "internet", "icmp", 10, 0, 1, 1, 1, 1]]},
+        block(base + 86400 * 3),
+        block(base - 86400 * 3),
+    ]
+    send(bad)
+    assert client.get("/internet?site=HQ").json()["summary"] is None
+    with db.engine.begin() as c:
+        for junk in (
+            None,
+            5,
+            {"blocks": 1},
+            {"blocks": [], "clock": "x", "address": 5},
+        ):
+            wan_quality.accept_from_site(c, remote(), junk)
+    send([*bad, good])
+    assert client.get("/internet?site=HQ").json()["summary"]["measured_seconds"] == 10
+
+
+def test_settings_reach_the_connector_and_are_guarded(client):
+    site(client)
+    fresh = {
+        "every": 1,
+        "targets": ["1.1.1.1", "8.8.8.8"],
+        "gateway": None,
+        "address": True,
+    }
+    with db.engine.connect() as c:
+        assert wan_quality.config(c, "default", "HQ") == fresh
+        first = hub.site_config(c, remote() | {"networks": "192.0.2.0/25"})
+    assert site_probe.settings(first["probe"]) == fresh
+    body = {"enabled": True, "every": 5, "targets": ["9.9.9.9"], "here": False}
+    assert client.post("/sites/HQ/internet", json=body).json() == body
+    with db.engine.connect() as c:
+        changed = hub.site_config(c, remote() | {"networks": "192.0.2.0/25"})
+    assert changed["probe"]["every"] == 5 and changed["digest"] != first["digest"]
+    for wrong in (
+        {"targets": ["example.com"]},
+        {"targets": []},
+        {"targets": ["127.0.0.1"]},
+        {"every": 3},
+    ):
+        assert client.post("/sites/HQ/internet", json=body | wrong).status_code == 422
+    assert client.post("/sites/None/internet", json=body).status_code == 404
+    client.post("/sites/HQ/internet", json=body | {"enabled": False})
+    with db.engine.connect() as c:
+        assert wan_quality.config(c, "default", "HQ") is None
+
+
+def test_connector_applies_ping_settings_and_survives_bad_ones(monkeypatch):
+    seen = []
+
+    class Fake:
+        def configure(self, config):
+            seen.append(config)
+
+    monkeypatch.setattr(connector, "PROBER", Fake())
+    monkeypatch.setitem(connector.CONFIG, "digest", None)
+    monkeypatch.setitem(connector.STATE, "path", None)
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    wanted = {"every": 2, "targets": ["1.1.1.1"], "gateway": None, "address": False}
+    base = {"digest": "a" * 64, "networks": "192.0.2.0/25", "firewalls": []}
+    assert connector.apply_config(base | {"probe": wanted}, save=False)
+    assert connector.apply_config(base | {"probe": {"every": "often"}}, save=False)
+    assert connector.apply_config(base, save=False)  # a hub from before this feature
+    assert seen == [wanted, None, None]
+
+
+def firewall(client):
+    body = {
+        "name": "edge",
+        "address": "192.0.2.90",
+        "site": "HQ",
+        "platform": "fortigate",
+        "username": "stratum",
+        "password": "authentication-pw\nprivacy-password",
+    }
+    return client.post("/devices", json=body).json()["id"]
+
+
+def test_server_measures_sites_without_a_connector(client):
+    site(client)
+    uid = firewall(client)
+
+    class Fake:
+        def __init__(self):
+            self.config = None
+
+        def configure(self, config):
+            self.config = config
+
+        def message(self):
+            return {"blocks": [block(db.now() // 10 * 10 - 30)], "address": None}
+
+        def delivered(self, message):
+            pass
+
+        def close(self):
+            self.config = None
+
+    server = wan_quality.Server(Fake)
+    server.sync()
+    assert not server.running  # no address known: nothing to measure
+    import wan
+
+    link = {"name": "wan1", "status": "up", "ip": "8.8.4.10", "main": True}
+    with db.engine.begin() as c:
+        wan.record(c, uid, {"status": "online", "wan": [link]}, db.now())
+    server.sync()
+    assert server.running["default", "HQ"].config["targets"] == ["8.8.4.10"]
+    server.collect()
+    assert client.get("/internet?site=HQ").json()["live"]["source"] == "outside"
+    settings = {"enabled": True, "every": 1, "targets": ["1.1.1.1"], "here": True}
+    client.post("/sites/HQ/internet", json=settings)
+    server.sync()
+    assert server.running["default", "HQ"].config["targets"] == ["1.1.1.1"]
+    client.post("/sites/HQ/internet", json=settings | {"enabled": False})
+    server.sync()
+    assert not server.running
+
+
+def test_quality_score():
+    assert wan_quality.quality(20, 1, 0) >= 4.3
+    assert wan_quality.quality(300, 30, 15) < 3
+    assert wan_quality.quality(None, None, 100) is None
+    assert wan_quality._availability(1, 10_000_000) < 100
+
+
+# ------------------------------------------------------------------ provider
+
+TABLE = (
+    "1.0.0.0\t1.0.0.255\t13335\tUS\tCLOUDFLARENET\n"
+    "8.8.4.0\t8.8.7.255\t64500\tUS\tLAKE-FIBER\n"
+    "8.8.8.0\t8.8.8.255\t0\tNone\tNot routed\n"
+    "9.9.9.0\t9.9.9.9\t64501\tDE\tPRAIRIE\n"
+)
+
+
+def test_table_lookup_finds_edges_and_skips_unrouted():
+    wanted = ["8.8.4.0", "8.8.7.255", "8.8.8.8", "9.9.9.9", "9.9.9.10"]
+    found = isp.lookup(TABLE.splitlines(True), wanted)
+    assert {a: v[0] for a, v in found.items()} == {
+        "8.8.4.0": 64500,
+        "8.8.7.255": 64500,
+        "9.9.9.9": 64501,
+    }
+
+
+def test_provider_is_resolved_here_without_sending_the_address(client):
+    site(client)
+    client.post("/sites", json={"name": "Lake"})
+    send([], address="8.8.4.10")
+    send([], address="8.8.5.20", name="Lake")
+    send([], address="10.1.1.1", name="Lake")  # private: not a public address
+    asked = []
+
+    def answer(request):
+        asked.append(str(request.url))
+        if "iptoasn" in str(request.url):
+            return httpx.Response(200, content=gzip.compress(TABLE.encode()))
+        row = {
+            "name": "Lake Fiber",
+            "website": "https://lake.example",
+            "status_dashboard": "javascript:alert(1)",
+            "info_type": "Cable/DSL/ISP",
+        }
+        return httpx.Response(200, json={"data": [row]})
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as web:
+        isp.refresh(web)
+        isp.refresh(web)
+    assert len(asked) == 2 and not any("8.8." in url for url in asked)
+    page = client.get("/internet?site=HQ").json()["isp"]
+    (link,) = page["connections"]
+    assert (link["asn"], link["name"], link["range"]) == (
+        64500,
+        "Lake Fiber",
+        "8.8.4.0/22",
+    )
+    assert link["address"] == "8.8.4.10"
+    assert link["network"]["website"] == "https://lake.example"
+    assert link["network"]["status_page"] is None  # only web links are offered
+    assert [p["site"] for p in page["same_provider"]] == ["HQ", "Lake"]
+
+
+def test_registry_names_are_shortened():
+    assert isp.plain("LEVEL3 - Level 3 Parent, LLC") == "Level 3 Parent, LLC"
+    assert isp.plain("LAKE-FIBER") == "LAKE-FIBER" and isp.plain(None) is None
+
+
+def test_primary_line_names_the_provider_until_it_fails(client):
+    import wan
+
+    site(client)
+    uid = firewall(client)
+
+    def poll(primary):
+        links = [
+            {"name": "wan1", "status": primary, "ip": "8.8.4.10", "main": True},
+            {"name": "wan2", "status": "up", "ip": "9.9.9.4", "main": False},
+        ]
+        with db.engine.begin() as c:
+            wan.record(c, uid, {"status": "online", "wan": links}, db.now())
+            isp.gather(c, db.now())
+            return isp.current(c, "default")["HQ"]["address"]
+
+    assert poll("up") == "8.8.4.10"
+    send([], address="8.8.4.10")
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_isp SET last_seen=last_seen-60 WHERE address='8.8.4.10'")
+        assert isp.current(c, "default")["HQ"]["address"] == "8.8.4.10"
+    send([], address="9.9.9.4")  # traffic now leaves by the backup line
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_isp SET last_seen=last_seen-60 WHERE address='8.8.4.10'")
+    assert poll("down") == "9.9.9.4"
+
+
+def test_monitor_accounts_see_quality_without_addresses(client):
+    site(client)
+    send([block(db.now() // 10 * 10 - 60, gateway=0)], address="8.8.4.10")
+    body = {"username": "watcher", "password": "only-for-testing", "access": "none"}
+    grant = {"sites": [{"site": "HQ", "privilege": "monitor"}]}
+    assert client.post("/members", json=body | grant).is_success
+    client.post("/logout")
+    login(client, "watcher")
+    answer = client.get("/internet?site=HQ")
+    assert answer.json()["summary"]["latency_ms"] == 12
+    assert "8.8.4.10" not in answer.text and "10.0.0.1" not in answer.text
+    settings = {"enabled": False, "every": 1, "targets": ["1.1.1.1"]}
+    assert client.post("/sites/HQ/internet", json=settings).status_code == 403
+
+
+def test_threads_ping_on_time_and_stop():
+    class Quick:
+        method = "icmp"
+
+        def __init__(self, address, fallback):
+            pass
+
+        def echo(self, timeout):
+            return 0.01
+
+        def close(self):
+            closed.append(1)
+
+    closed = []
+    p = site_probe.Prober(pinger=Quick, address=lambda: "8.8.4.10")
+    p.configure({"every": 1, "targets": ["1.1.1.1"], "gateway": None, "address": True})
+    time.sleep(2.3)
+    assert len(p.ticks) in (2, 3) and p.address == "8.8.4.10"
+    p.close()
+    deadline = time.time() + 3
+    while not closed and time.time() < deadline:
+        time.sleep(0.05)
+    assert closed and json.dumps(p.message()) == "null"
