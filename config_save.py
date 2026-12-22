@@ -66,6 +66,7 @@ NOT_NEEDED = {
         ),
         "Stratum only reads this firewall over SNMP and never changes it. Nothing to save.",
     ),
+    "proxmox": "Stratum only reads this Proxmox VE host and never changes it. Nothing to save.",
     "esxi": "Stratum only reads this ESXi host and never changes it. Nothing to save.",
     **dict.fromkeys(
         ("fortiswitch", "fortiap"),

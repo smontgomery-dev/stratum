@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.36 · 2026-12-22 · `e1f1411be0e0`
+
+### Features and improvements
+
+- Proxmox VE hosts are supported. See each host's Linux and Open vSwitch bridges, VLANs and SDN zones, the virtual machines and containers on them, and the physical adapters they leave by.
+- See the traffic out of and into every network adapter of each Proxmox virtual machine and container, now and over 1 hour, 24 hours or 7 days.
+- Add Proxmox hosts with Add device › Virtualization host. An API token with the PVEAuditor role is enough.
+- Infrastructure › VMware ESXi is now called Virtual hosts, and shows ESXi and Proxmox hosts together.
+
 ## 2026.12.22.35 · 2026-12-22 · `8d1347bf5c1a`
 
 ### Features and improvements

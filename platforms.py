@@ -68,7 +68,7 @@ class Platform:
     # member: a device polled through its console (UniFi switches and gateways) or its
     # firewall (FortiSwitches).
     # firewall: read over SNMP. ups: a UPS read over SNMP (Infrastructure › UPS).
-    # host: a virtualization host (Infrastructure › VMware ESXi).
+    # host: a virtualization host (Infrastructure › Virtual hosts).
     role: str
     # How Config backups store the running configuration.
     # cli: vendor CLI text. json: a flattened JSON document (see config_reader.flatten).
@@ -623,6 +623,21 @@ REGISTRY: dict[str, Platform] = {
             _caps(POLL, CHECK),
             label="VMware ESXi",
             api="vSphere Web Services API",
+        ),
+        # A Proxmox VE node read over its REST API with an API token: bridges, VLANs,
+        # SDN, virtual machines, containers and the traffic of each of their adapters.
+        Platform(
+            "proxmox",
+            "Proxmox VE",
+            "Proxmox",
+            "host",
+            "json",
+            None,
+            None,
+            8006,
+            _caps(POLL, CHECK),
+            label="Proxmox VE",
+            api="Proxmox VE REST API",
         ),
         Platform(
             "unifi-device",

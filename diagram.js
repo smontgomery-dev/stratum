@@ -324,7 +324,9 @@ function topoVirtual(local) {
   return {groups,switches:groups.reduce((n,g)=>n+g.switches.length,0),
     running:groups.reduce((n,g)=>n+new Set(g.switches.flatMap(v=>v.rows.filter(r=>r.on).map(r=>r.vm.id))).size,0)};
 }
-const vswitchLink = (g,v) => [v.state==='internal' ? 'No uplink, stays on this host' :
+// A VXLAN or EVPN zone of Proxmox VE has no uplink of its own, but does leave the host.
+const vswitchTunnel = v => /tunnelled/.test(v.s.detail || '');
+const vswitchLink = (g,v) => [v.state==='internal' ? vswitchTunnel(v) ? 'Tunnel from the host address' : 'No uplink, stays on this host' :
   ({up:'',down:'No link: ',degraded:'Link lost: '})[v.state]+(v.state==='up' ? v.nics : v.nics.filter(n=>!n.up)).map(n=>n.name).join(', '),
   !g.from.report.vms ? 'machines not reported' : !v.rows.length && 'no machines'].filter(Boolean).join(' · ');
 const topoMachine = (g,v,r,cls,inner) => `<button class="${cls}${r.on ? '' : ' off'}" data-goto-vm="${escapeText(r.vm.id)}" data-vm-host="${escapeText(g.from.id)}" title="${escapeText([r.vm.name,r.vm.ip,r.vm.guest,
@@ -346,7 +348,7 @@ function topoVirtualCard(at) {
     ${v.nics.length ? v.nics.map(n=>{
       const peer = g.from.neighbors.find(o=>o.port===n.name);
       return `<div class="tcard-cable"><span>${escapeText(n.name)} · ${n.up ? n.mbps ? topoRate(n.mbps*1e6) : 'Up' : 'No link'}</span>${peer?.remote_name ? `<small>${escapeText([peer.remote_name,peer.remote_port && shortPort(peer.remote_port)].filter(Boolean).join(' · '))}</small>` : ''}</div>`;
-    }).join('') : '<p class="tcard-sub">No uplink. Traffic stays on this host.</p>'}
+    }).join('') : `<p class="tcard-sub">${vswitchTunnel(v) ? 'No uplink of its own. Traffic leaves in a tunnel from the host address.' : 'No uplink. Traffic stays on this host.'}</p>`}
     <p class="tcard-sub">${formatCount(running)} of ${formatCount(v.rows.length)} virtual machines running</p>
     <div class="tcard-list tcard-clients">${v.rows.slice(0,most).map(r=>topoMachine(g,v,r,'tvm-item',
       `<span class="tcl-text"><b>${escapeText(r.vm.name)}</b><small>${escapeText([...r.vlans,r.vm.ip].filter(Boolean).join(' · '))}</small></span>${topoMachineRate(r)}`)).join('')}</div>

@@ -1,14 +1,26 @@
 'use strict';
 
-// Infrastructure › VMware ESXi: the virtual switches of every ESXi host, with their port
+// Infrastructure › Virtual hosts: the virtual switches of every host, with their port
 // groups, the virtual machines on them and the physical uplinks, and the traffic of every
-// virtual adapter (virtual.py on the hub, drivers.EsxiHost on the poller).
-// Rates are the host's newest 20-second average at the last poll. Nothing here contacts
+// virtual adapter (virtual.py on the hub, drivers.EsxiHost and others on the poller).
+// What differs between vendors is in words. Nothing here contacts
 // a host. "Out" is what a machine sends, "In" is what it receives.
 const virtualView = (() => {
   const esc = escapeText;
   const state = {tab:'switches', q:'', show:'all', sort:'out', open:null, hours:24};
   let past = null;
+  // What each platform calls things. kinds name a virtual switch, lost an uplink without
+  // a link, tools the guest agent, rate how its traffic is averaged.
+  const words = {
+    esxi:{name:'VMware ESXi',release:'ESXi ',tools:'VMware Tools',lost:'Link down',
+      kinds:{standard:'Standard switch',distributed:'Distributed switch'},
+      rate:'ESXi: the 20 seconds before the last poll.'},
+    proxmox:{name:'Proxmox VE',release:'',tools:'Guest agent',up:'Turned on',lost:'Turned off',
+      kinds:{bridge:'Linux bridge',ovs:'Open vSwitch bridge',sdn:'Software-defined network'},
+      rate:'Proxmox VE: the time between the last two polls.',
+      quiet:'Proxmox VE does not report the traffic, speed or cable state of physical adapters.'},
+  };
+  const say = h => words[h.platform] || {name:'Host',release:'',tools:'Guest agent',lost:'Link down',kinds:{},rate:''};
   const rate = n => {
     if (n == null) return '—';
     const units = ['bps','Kbps','Mbps','Gbps','Tbps'];
@@ -37,9 +49,9 @@ const virtualView = (() => {
     const speed = nic?.mbps ? (nic.mbps >= 1000 ? nic.mbps/1000+' Gbps' : nic.mbps+' Mbps') : '';
     return `<li class="vs-uplink ${nic?.up ? '' : 'down'}"><button class="link vm-name" data-open="${esc(h.id)}" data-vm="host" data-nic="${esc(name)}">
         <i class="vm-dot ${nic?.up ? 'online' : 'error'}"></i><span>${esc(name)}</span></button>
-      <small>${esc([nic?.up ? speed : 'Link down',role].filter(Boolean).join(' · '))}</small>
+      <small>${esc([nic?.up ? speed : say(h).lost,role].filter(Boolean).join(' · '))}</small>
       ${peer?.remote_name ? `<small class="vs-peer">${icon('switch')}${esc(peer.remote_name)}${peer.remote_port ? ' · '+esc(peer.remote_port) : ''}</small>` : ''}
-      ${nic ? flow(nic) : ''}</li>`;
+      ${nic && !say(h).quiet ? flow(nic) : ''}</li>`;
   }
   function groupsOf(h,s) {
     const known = h.report.portgroups.filter(g => g.switch === s.name).map(g => ({...g}));
@@ -51,8 +63,8 @@ const virtualView = (() => {
   function warnings(h,s) {
     const found = [];
     const lost = s.uplinks.filter(n => !h.report.nics.find(x => x.name === n)?.up);
-    if (lost.length) found.push(`${lost.join(', ')} ${lost.length > 1 ? 'have' : 'has'} no link`);
-    else if (s.uplinks.length === 1) found.push('One uplink: no redundancy');
+    if (lost.length) found.push(`${lost.join(', ')} ${say(h).quiet ? lost.length > 1 ? 'are turned off' : 'is turned off' : lost.length > 1 ? 'have no link' : 'has no link'}`);
+    else if (s.uplinks.length === 1 && s.kind !== 'sdn') found.push('One uplink: no redundancy');
     const open = [s.promiscuous && 'promiscuous mode',...h.report.portgroups.filter(g => g.switch === s.name && g.promiscuous && !s.promiscuous).map(g => `promiscuous mode on ${g.name}`)].filter(Boolean);
     if (open.length) found.push('Allows '+open.join(', '));
     return found;
@@ -63,23 +75,23 @@ const virtualView = (() => {
       const members = vms.flatMap(vm => vm.nics.filter(n => n.switch === s.name && n.portgroup === g.name).map(n => ({vm,n})))
         .sort((a,b) => (b.vm.power === 'on')-(a.vm.power === 'on') || (b.n.tx_bps || 0)-(a.n.tx_bps || 0) || a.vm.name.localeCompare(b.vm.name));
       const kernel = h.report.kernel.filter(k => k.switch === s.name && k.portgroup === g.name);
-      return `<li class="vs-group"><div class="vs-head"><b>${esc(g.name)}</b>${g.vlan == null ? '' : `<span class="vs-vlan">${esc(vlanName(g.vlan))}</span>`}
+      return `<li class="vs-group"><div class="vs-head"><b>${esc(g.name)}</b>${g.vlan == null || g.name === vlanName(g.vlan) ? '' : `<span class="vs-vlan">${esc(vlanName(g.vlan))}</span>`}
           <small>${members.length ? `${formatCount(members.length)} vNIC${members.length === 1 ? '' : 's'}` : kernel.length ? '' : 'Nothing connected'}</small></div>
         ${kernel.map(k => `<div class="vs-member"><span class="vm-name">${icon('shield')}<span>${esc(k.name)}</span></span><small>Host · ${esc(k.ip || 'no address')}</small></div>`).join('')}
         ${members.map(({vm,n}) => `<div class="vs-member ${vm.power === 'on' ? '' : 'off'}">${machineLink(h,vm,`<small>${esc(vm.nics.length > 1 ? n.label : n.ips.find(i => !i.includes(':')) || '')}${vm.power === 'on' && !n.connected ? ' · disconnected' : ''}</small>`)}${vm.power === 'on' ? flow(n) : `<small>${powers[vm.power][1]}</small>`}</div>`).join('')}</li>`;
     }).join('');
-    const facts = [s.kind === 'distributed' ? 'Distributed switch' : 'Standard switch',s.mtu && `MTU ${s.mtu}`,s.teaming && `Teaming: ${s.teaming.toLowerCase()}`].filter(Boolean);
+    const facts = [say(h).kinds[s.kind],s.detail,s.mtu && `MTU ${s.mtu}`,s.teaming && `Teaming: ${s.teaming.toLowerCase()}`].filter(Boolean);
     const warn = warnings(h,s);
     return `<section class="panel vs-card"><div class="panel-title"><h3>${esc(s.name)}</h3><small>${esc(facts.join(' · '))}</small>
         ${warn.map(w => `<span class="vs-warn">${icon('warning')}${esc(w)}</span>`).join('')}</div>
-      <div class="vs-map"><ul class="vs-groups" aria-label="Port groups">${rows || '<li class="vs-group"><small>No port groups.</small></li>'}</ul>
+      <div class="vs-map"><ul class="vs-groups" aria-label="Port groups">${rows || '<li class="vs-group"><small>Nothing connected.</small></li>'}</ul>
         <div class="vs-bar" aria-hidden="true"><span>${esc(s.name)}</span></div>
-        <ul class="vs-uplinks" aria-label="Physical uplinks">${s.uplinks.map(n => uplink(h,s,n)).join('') || '<li class="vs-uplink none"><b>No uplink</b><small>Traffic stays on this host</small></li>'}</ul></div></section>`;
+        <ul class="vs-uplinks" aria-label="Physical uplinks">${s.uplinks.map(n => uplink(h,s,n)).join('') || `<li class="vs-uplink none"><b>No uplink</b><small>${/tunnelled/.test(s.detail || '') ? 'Leaves in a tunnel from the host’s own address' : 'Traffic stays on this host'}</small></li>`}</ul></div></section>`;
   }
   function hostHead(h) {
     const r = h.report, live = h.report && !h.current ? 'stale' : h.status;
     const meter = (label,n) => `<span class="vh-meter"><small>${label}</small><b>${n == null ? '—' : n+'%'}</b><span class="ups-bar"><i style="width:${n || 0}%"></i></span></span>`;
-    const facts = [h.site,h.model,h.release && 'ESXi '+h.release.replace(/ build .*/,''),h.uptime_seconds != null && 'Up '+span(h.uptime_seconds)].filter(Boolean);
+    const facts = [h.site,r?.cluster && 'Cluster '+r.cluster,h.model,h.release && say(h).release+h.release.replace(/ build .*/,''),h.uptime_seconds != null && 'Up '+span(h.uptime_seconds)].filter(Boolean);
     return `<div class="vh-head">${objectIcon('esxi')}<div><button class="link vm-name" data-host="${esc(h.id)}"><span>${esc(h.name)}</span></button><small>${esc(facts.join(' · '))}</small></div>
       <span class="badge ${live === 'online' ? 'online' : live === 'error' ? 'error' : live || 'pending'}">${live === 'stale' ? 'Last report '+esc(date(h.stamp)) : live === 'online' ? 'Online' : live === 'partial' ? 'Partial' : live === 'error' ? 'Poll failed' : 'Waiting'}</span>
       ${r?.maintenance ? '<span class="badge partial">Maintenance mode</span>' : ''}${r ? meter('CPU',r.cpu_pct)+meter('Memory',r.memory_pct) : ''}</div>`;
@@ -104,7 +116,7 @@ const virtualView = (() => {
         <label>Search <input id="vm-search" type="search" value="${esc(state.q)}" placeholder="Name, IP, MAC, port group or VLAN"></label></div>
       ${table(['Virtual machine','Host','Network','IP address','Out','In','CPU','Memory'],rows.map(({h,vm,tx,rx}) => [
         machineLink(h,vm,`<small>${esc(vm.guest || powers[vm.power][1])}</small>`),esc(h.name),
-        vm.nics.map(n => `<span class="vm-net">${esc(n.portgroup || '—')}${n.vlan ? ` <span class="vs-vlan">${esc(vlanName(n.vlan))}</span>` : ''}</span>`).join('') || '—',
+        vm.nics.map(n => `<span class="vm-net">${esc(n.portgroup || '—')}${n.vlan && n.portgroup !== vlanName(n.vlan) ? ` <span class="vs-vlan">${esc(vlanName(n.vlan))}</span>` : ''}</span>`).join('') || '—',
         esc(vm.ip || vm.nics.flatMap(n => n.ips)[0] || '—'),
         vm.power === 'on' ? cell(tx) : '—',vm.power === 'on' ? cell(rx) : '—',
         vm.power === 'on' && vm.cpu_mhz != null ? `${(vm.cpu_mhz/1000).toFixed(1)} GHz<br><small>${formatCount(vm.cpus)} vCPU</small>` : `<small>${formatCount(vm.cpus)} vCPU</small>`,
@@ -174,25 +186,25 @@ const virtualView = (() => {
     const facts = host ? [] : [['State',powers[vm.power][1]],['Guest system',vm.guest],['Host name',vm.hostname],['IP address',vm.ip],
       ['Processor',`${formatCount(vm.cpus)} vCPU${vm.cpu_mhz != null && vm.power === 'on' ? ` · ${(vm.cpu_mhz/1000).toFixed(1)} GHz used` : ''}`],
       ['Memory',size(vm.memory_mb)+(vm.memory_used_mb != null && vm.power === 'on' ? ` · ${size(vm.memory_used_mb)} active` : '')],
-      ['Running for',vm.uptime_seconds != null && vm.power === 'on' ? span(vm.uptime_seconds) : null],['VMware Tools',vm.tools == null ? null : vm.tools ? 'Running' : 'Not running']].filter(([,v]) => v);
+      ['Running for',vm.uptime_seconds != null && vm.power === 'on' ? span(vm.uptime_seconds) : null],[say(h).tools,vm.tools == null ? null : vm.tools ? 'Running' : 'Not running']].filter(([,v]) => v);
     const spans = [[1,'1 hour'],[24,'24 hours'],[168,'7 days']].map(([k,v]) => `<button data-hours="${k}" aria-pressed="${state.hours === k}">${v}</button>`).join('');
     const cards = nics.map(n => {
-      const about = host ? [n.up ? n.mbps ? (n.mbps >= 1000 ? n.mbps/1000+' Gbps' : n.mbps+' Mbps') : 'Link up' : 'Link down',r.switches.filter(s => s.uplinks.includes(n.name)).map(s => s.name).join(', ') || 'Not used by a virtual switch',n.driver]
-        : [n.portgroup,vlanName(n.vlan),n.switch,n.type,n.connected || vm.power !== 'on' ? '' : 'Disconnected'];
+      const about = host ? [n.up ? n.mbps ? (n.mbps >= 1000 ? n.mbps/1000+' Gbps' : n.mbps+' Mbps') : say(h).up || 'Link up' : say(h).lost,r.switches.filter(s => s.uplinks.includes(n.name)).map(s => s.name).join(', ') || 'Not used by a virtual switch',n.driver]
+        : [n.portgroup,n.portgroup === vlanName(n.vlan) ? '' : vlanName(n.vlan),n.switch,n.type,n.connected || vm.power !== 'on' ? '' : 'Disconnected'];
       const drops = (n.rx_drops || 0)+(n.tx_drops || 0);
-      return `<section class="panel vm-nic" data-adapter="${esc(n.key)}"><div class="panel-title"><h3>${esc(n.label)}</h3><small>${esc(about.filter(Boolean).join(' · '))}</small>${h.current ? flow(n) : ''}</div>
-        ${chart(past?.data?.adapters[n.key],n.label)}
+      return `<section class="panel vm-nic" data-adapter="${esc(n.key)}"><div class="panel-title"><h3>${esc(n.label)}</h3><small>${esc(about.filter(Boolean).join(' · '))}</small>${h.current && !(host && say(h).quiet) ? flow(n) : ''}</div>
+        ${host && say(h).quiet ? '' : chart(past?.data?.adapters[n.key],n.label)}
         <p class="net-note">${n.mac ? `MAC ${esc(n.mac)}` : ''}${n.ips?.length ? ` · ${esc(n.ips.join(', '))}` : ''}${drops ? ` · <span class="error">${formatCount(drops)} packets dropped in the last 5 minutes</span>` : ''}</p></section>`;
     }).join('');
     return `<div class="op-row vm-back"><button data-back>${icon('left')}Back</button><div class="segmented" role="group" aria-label="Period">${spans}</div></div>
       <h2 class="vm-title">${host ? objectIcon('esxi')+`<span>${esc(h.name)} · physical adapters</span>` : dot(vm.power)+`<span>${esc(vm.name)}</span>`}</h2>
-      ${host ? '' : `<p class="net-quiet">On ${esc(h.name)} · ${esc(h.site)}</p><dl class="ups-facts vm-facts">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`}
+      ${host ? say(h).quiet ? `<p class="net-quiet">${esc(say(h).quiet)}</p>` : '' : `<p class="net-quiet">On ${esc(h.name)} · ${esc(h.site)}</p><dl class="ups-facts vm-facts">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`}
       ${cards || '<p>This virtual machine has no network adapter.</p>'}`;
   }
 
   // ------------------------------------------------------------ the page
   async function show(root,current) {
-    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Virtual switches and machines are read from your ESXi hosts.</p></section>'; return }
+    if (preview()) { root.innerHTML = '<section class="op-box"><p role="status">Not in the offline demo. Virtual switches and machines are read from your virtualization hosts.</p></section>'; return }
     const site = $('site').value;
     const data = await api('virtual'+(site ? '?site='+encodeURIComponent(site) : ''));
     if (!current()) return;
@@ -217,16 +229,16 @@ const virtualView = (() => {
       const used = live.flatMap(x => { const set = new Set(x.report.switches.flatMap(s => s.uplinks)); return x.report.nics.filter(n => set.has(n.name)) });
       const down = used.filter(n => !n.up).length;
       const tile = (label,value,tone='') => `<article class="op-box"><small>${label}</small><b class="${tone}">${value}</b></article>`;
-      const add = admin && enrollmentEnabled ? '<button class="primary" id="esxi-add">Add ESXi host</button>' : '';
+      const add = admin && enrollmentEnabled ? '<button class="primary" id="esxi-add">Add host</button>' : '';
       const tabs = [['switches','Virtual switches'],['machines','Virtual machines']].map(([k,v]) => `<button data-tab="${k}" aria-pressed="${state.tab === k}">${v}</button>`).join('');
       const silent = x => x.report ? '' : `<p class="report-note">${esc(x.reason || 'Waiting for the first poll.')}</p>${x.status === 'error' ? `<button data-host="${esc(x.id)}">Open host</button>` : ''}`;
       root.innerHTML = !data.hosts.length
-        ? `<section class="op-box"><p>No ESXi host is monitored at ${site ? 'this site' : 'any site'} yet. Add each host by its own address with a read-only account. Stratum then shows its virtual switches, port groups, virtual machines and the traffic of every vNIC. A vCenter Server is not needed.</p>${add}</section>`
+        ? `<section class="op-box"><p>No virtualization host is monitored at ${site ? 'this site' : 'any site'} yet. Add each host by its own address with a read-only account. Stratum then shows its virtual switches, port groups, virtual machines and the traffic of every vNIC. Supported: ${esc(Object.values(words).map(w => w.name).join(', '))}.</p>${add}</section>`
         : `<div class="vm-tiles">${tile('Hosts',formatCount(data.hosts.length))}${tile('Virtual machines running',`${formatCount(running.length)} <small>of ${formatCount(vms.length)}</small>`)}
             ${tile('Sent by virtual machines',rate(sum(running.flatMap(v => v.nics),'tx_bps')))}${tile('Received',rate(sum(running.flatMap(v => v.nics),'rx_bps')))}${tile('Uplinks down',formatCount(down),down ? 'error' : '')}</div>
           <div class="op-row vm-tabs"><div class="segmented" role="group" aria-label="View">${tabs}</div>${add}</div>
           ${state.tab === 'machines' ? machineTable(data.hosts) : data.hosts.map(x => `<section class="vh">${hostHead(x)}${silent(x)}${x.report ? x.report.switches.map(s => switchCard(x,s)).join('') || '<p>This host has no virtual switch.</p>' : ''}</section>`).join('')}
-          <p class="net-quiet vm-foot">Traffic is each adapter's average over the 20 seconds before the last poll. Stratum only reads from ESXi.</p>`;
+          <p class="net-quiet vm-foot">Traffic is each adapter's average. ${esc([...new Set(data.hosts.map(x => say(x).rate))].filter(Boolean).join(' '))} Stratum only reads from these hosts.</p>`;
     }
     const again = () => { root.key = null; return showOperation() };
     const on = (selector,act) => { for (const el of root.querySelectorAll(selector)) el.onclick = () => act(el) };
@@ -239,7 +251,7 @@ const virtualView = (() => {
       state.open = {host:b.dataset.open,vm:b.dataset.vm};
       again().then(() => root.scrollIntoView({block:'start'}));
     });
-    on('#esxi-add',() => enroll(false,{platform:'esxi',site,note:'Use an ESXi account with the Read-only role. Stratum does not need root.'}));
+    on('#esxi-add',() => enroll(false,{platform:'esxi',site,note:'Choose the vendor of the host. A read-only account is enough: Stratum does not need root or an administrator.'}));
     if (state.open) for (const box of root.querySelectorAll('.vm-chart')) hover(box,past.data.adapters[box.closest('[data-adapter]').dataset.adapter]);
     const search = root.querySelector('#vm-search'), sort = root.querySelector('#vm-sort');
     if (sort) sort.onchange = () => { state.sort = sort.value; again() };
@@ -259,7 +271,7 @@ const virtualView = (() => {
       <p><button data-goto-esxi>Open virtual switches and machines</button></p>` : v.status === 'error' && v.fingerprint ? trustBox(d) : `<p>${esc(v.reason || 'Waiting for the first poll.')}</p>`;
     const nics = (v.ports || []).map(p => {
       const peer = (v.neighbors || []).find(n => n.port === p.port);
-      return [esc(p.port),badge(connected(p) ? 'online' : 'error').replace(/>[^<]*<\/span>$/,`>${connected(p) ? 'Up' : 'Down'}</span>`),esc(p.speed || '—'),esc(p.description || '—'),
+      return [esc(p.port),badge(connected(p) ? 'online' : 'error').replace(/>[^<]*<\/span>$/,`>${esc(connected(p) ? say(d).up || 'Up' : say(d).up ? say(d).lost : 'Down')}</span>`),esc(p.speed || '—'),esc(p.description || '—'),
         peer ? esc([peer.remote_name,peer.remote_port].filter(Boolean).join(' · ')) : '—',rate(p.tx_bps),rate(p.rx_bps)];
     });
     const log = history.length ? table(['Time','Result','Diagnostic'],history.map(h => [date(h.stamp),badge(h.status),esc(h.reason)])) : '<p>Waiting for the first poll.</p>';

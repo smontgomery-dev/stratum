@@ -1,6 +1,6 @@
 # VMware ESXi hosts
 
-**Infrastructure › VMware ESXi** shows what is inside each ESXi host at the chosen site: its virtual switches, the port groups and virtual machines on them, the physical uplinks they leave by, and the traffic of every virtual network adapter (vNIC). A host is added like any other device and polled on the normal schedule by the site connector or the central worker.
+**Infrastructure › Virtual hosts** shows what is inside each ESXi host at the chosen site: its virtual switches, the port groups and virtual machines on them, the physical uplinks they leave by, and the traffic of every virtual network adapter (vNIC). A host is added like any other device and polled on the normal schedule by the site connector or the central worker.
 
 Stratum only reads. The driver (`drivers.EsxiHost`) sends a fixed list of vSphere Web Services calls, all of which the built-in Read-only role allows. It cannot change the host, a virtual switch or a virtual machine.
 
@@ -9,7 +9,7 @@ Stratum only reads. The driver (`drivers.EsxiHost`) sends a fixed list of vSpher
 1. In the ESXi Host Client, open **Host › Manage › Security & users › Users** and add a user for Stratum.
 2. Open **Host › Actions › Permissions**, add that user with the **Read-only** role and leave **Propagate to all children** on. Without it Stratum sees no virtual machines. Do not use root.
 3. Make sure the site connector (or the central worker) reaches the host's management address on TCP 443.
-4. In Stratum: **Add device → VMware host**, or **Add ESXi host** on the page. Enter the host's own address and that user. Run **Test connection**: a self-signed certificate is shown with its fingerprint, and you accept it once.
+4. In Stratum: **Add device → Virtualization host → VMware**, or **Add host** on the page. Enter the host's own address and that user. Run **Test connection**: a self-signed certificate is shown with its fingerprint, and you accept it once.
 
 Add each host by its own address. A vCenter address is refused with that explanation. Hosts managed by vCenter work too. A host in lockdown mode refuses the login unless the user is on its exception list.
 

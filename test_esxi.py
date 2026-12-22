@@ -553,3 +553,50 @@ def test_a_clock_set_back_does_not_hide_traffic():
 def test_poll_worker_reads_a_host(client, esxi):
     assert asyncio.run(poll.once(drivers.EsxiHost(httpx.MockTransport(Host()))))
     assert client.get("/virtual").json()["hosts"][0]["status"] == "online"
+
+
+def test_counters_become_rates(client, esxi, monkeypatch):
+    """A host that only counts bytes: rates come from two polls (virtual.settle)."""
+    clock = Clock(monkeypatch, START)
+    monkeypatch.setattr(virtual, "now", lambda: clock.t)
+    base = read(Host())
+
+    def report(at, web, uplink):
+        result = json.loads(json.dumps(base))
+        held = result["_esxi"]
+        held.pop("series")
+        held["counters"] = {
+            "at": at,
+            "values": {"1/4000": web, "host/vmnic0": uplink},
+        }
+        # The same crosses the connector boundary.
+        assert remote_results.normalize(result, "esxi", routing_enabled=True) == result
+        return result
+
+    def shown():
+        (found,) = client.get("/virtual").json()["hosts"]
+        assert "counters" not in found["report"] and "rates" not in found["report"]
+        nic = found["report"]["vms"][0]["nics"][0]
+        return nic["rx_bps"], nic["tx_bps"], nic["rx_drops"]
+
+    poll_with(esxi, report(1000.0, [1000, 5000, 0, 0], [10**12, 0, None, None]))
+    assert shown() == (None, None, None)
+    clock.t += 100
+    poll_with(
+        esxi, report(1100.5, [21100, 5000, 3, 0], [10**12 + 10050, 0, None, None])
+    )
+    assert shown() == (1600, 0, 3)
+    ports = client.get("/inventory").json()["devices"][0]["latest"]["ports"]
+    assert (ports[0]["rx_bps"], ports[0]["tx_bps"]) == (800, 0)
+    # The machine restarted: its counter began again, so nothing is known for a while.
+    clock.t += 100
+    poll_with(esxi, report(1200.0, [50, 9000, 0, 0], [10**12 + 10050, 0, None, None]))
+    assert shown()[:2] == (None, round(4000 / 99.5 * 8))
+    # A clock set back gives no rate at all.
+    clock.t += 100
+    poll_with(esxi, report(900.0, [99, 9100, 0, 0], [10**12, 0, None, None]))
+    assert shown() == (None, None, None)
+    points = client.get(
+        "/virtual/traffic", params={"device": esxi, "vm": "1", "hours": 1}
+    ).json()["adapters"]["4000"]
+    assert [p["rx"] for p in points] == [1600, None] and points[0]["tx"] == 0

@@ -1,12 +1,17 @@
-"""VMware ESXi hosts: virtual switches, virtual machines and their traffic.
+"""Virtualization hosts: virtual switches, virtual machines and their traffic.
 
-``drivers.EsxiHost`` reads a host at each poll. This module keeps the latest report
-per host and the traffic of every virtual and physical adapter (migration 089),
-which Infrastructure › VMware ESXi reads. Nothing here contacts a host.
+A driver of a platform with the role ``host`` (drivers.EsxiHost and others) reads a
+host at each poll. This module keeps the latest report per host and the traffic of
+every virtual and physical adapter (migration 089), which Infrastructure › Virtual
+hosts reads. Nothing here contacts a host. The names say ``esxi`` because ESXi came
+first: the tables, the ``_esxi`` result and ``latest.esxi`` serve every platform.
 
-A host keeps 20-second averages for an hour. Each poll carries the last five
+An ESXi host keeps 20-second averages for an hour. Each poll carries the last five
 minutes; the samples newer than the previous poll's become one row with their
 average and highest value, so a short burst between two polls still shows.
+
+Other hosts only count bytes. Their report carries ``counters`` instead of ``series``,
+and ``settle`` turns the difference to the previous poll into rates.
 """
 
 from __future__ import annotations
@@ -14,11 +19,15 @@ from __future__ import annotations
 import json
 
 import db
+import platforms
 from db import now, run, vault
 
 SAMPLE = 20  # Seconds one of the host's statistics covers.
 POINTS = 240  # The most points a chart gets.
-KB = 8000  # The host counts kilobytes per second. Stratum shows bits per second.
+KB = 8000  # ESXi counts kilobytes per second. Stratum shows bits per second.
+GAP = 3600  # Counters further apart than this give no rate.
+PLATFORMS = tuple(k for k, p in platforms.REGISTRY.items() if p.role == "host")
+CHOSEN = "(" + ",".join(f"'{p}'" for p in PLATFORMS) + ")"  # Fixed names, for SQL.
 
 
 def summary(host):
@@ -69,6 +78,67 @@ def condense(series, after):
     return found, SAMPLE * len(fresh), times[-1]
 
 
+def differences(before, after):
+    """Two readings of byte counters as ({adapter: [B/s in, B/s out]}, drops, seconds).
+
+    A counter that went down (a restart, a moved machine) or a clock that was set back
+    gives no rate for that time, never a spike.
+    """
+    seconds = after["at"] - before["at"]
+    if not 1 <= seconds <= GAP:
+        return {}, {}, 0
+    rates, drops = {}, {}
+    for name, new in after["values"].items():
+        old = before["values"].get(name)
+        if old is None:
+            continue
+        grown = [
+            None if a is None or b is None or b < a else b - a
+            for a, b in zip(old, new, strict=True)
+        ]
+        if grown[0] is not None or grown[1] is not None:
+            rates[name] = [None if n is None else n / seconds for n in grown[:2]]
+        drops[name] = grown[2:]
+    return rates, drops, seconds
+
+
+def settle(c, device, host, result):
+    """Work out the rates of a host that reports counters, before anything is stored."""
+    after = host.get("counters")
+    if not after:
+        return
+    held = run(c, "SELECT encrypted FROM esxi_hosts WHERE device=:d", d=device).scalar()
+    before = (
+        json.loads(vault().decrypt(held.encode())).get("counters") if held else None
+    )
+    rates, drops, seconds = differences(before, after) if before else ({}, {}, 0)
+
+    def fill(item, key):
+        into, out = rates.get(key) or (None, None)
+        item["rx_bps"] = None if into is None else round(into * 8)
+        item["tx_bps"] = None if out is None else round(out * 8)
+        item["rx_drops"], item["tx_drops"] = drops.get(key) or (None, None)
+
+    for nic in host["nics"]:
+        fill(nic, "host/" + nic["name"])
+    for vm in host["vms"] or []:
+        for nic in vm["nics"]:
+            fill(nic, f"{vm['id']}/{nic['key']}")
+    uplinks = {n["name"]: n for n in host["nics"]}
+    for item in result.get("ports") or []:
+        if item["port"] in uplinks:
+            item["rx_bps"] = uplinks[item["port"]]["rx_bps"]
+            item["tx_bps"] = uplinks[item["port"]]["tx_bps"]
+    # One average covers the whole time between the polls, so it is also the highest.
+    host["rates"] = {
+        "seconds": round(seconds),
+        "values": {
+            k: [None if n is None else round(n / 1000, 3) for n in v] * 2
+            for k, v in rates.items()
+        },
+    }
+
+
 def record(c, device, host, t):
     """Keep one poll of a host, inside the poller's transaction."""
     held = dict(host)
@@ -76,7 +146,11 @@ def record(c, device, host, t):
     sampled = (
         run(c, "SELECT sampled FROM esxi_hosts WHERE device=:d", d=device).scalar() or 0
     )
-    found, seconds, newest = condense(series, sampled)
+    counted = held.pop("rates", None)
+    if counted is not None:
+        found, seconds, newest = counted["values"], counted["seconds"], t
+    else:
+        found, seconds, newest = condense(series, sampled)
     run(
         c,
         """INSERT INTO esxi_hosts(device,stamp,sampled,encrypted) VALUES(:d,:t,:s,:e)
@@ -110,14 +184,14 @@ def _shorten(row):
 
 
 def report(user, site="", device=""):
-    """Every ESXi host the user may see, with its latest report."""
+    """Every virtualization host the user may see, with its latest report."""
     with db.engine.connect() as c:
         rows = (
             run(
                 c,
-                """SELECT d.id,d.name,d.site,d.address,d.due,d.latest,h.stamp,h.encrypted
+                f"""SELECT d.id,d.name,d.site,d.address,d.platform,d.due,d.latest,h.stamp,h.encrypted
                 FROM devices d LEFT JOIN esxi_hosts h ON h.device=d.id
-                WHERE d.platform='esxi' AND d.tenant=:tenant
+                WHERE d.platform IN {CHOSEN} AND d.tenant=:tenant
                 AND (:scope='' OR d.site=:scope) AND (:site='' OR d.site=:site)
                 AND (:device='' OR d.id=:device) ORDER BY d.site,d.name""",
                 tenant=user["tenant"],
@@ -137,6 +211,8 @@ def report(user, site="", device=""):
             if row["encrypted"]
             else None
         )
+        if held:
+            held.pop("counters", None)
         if held and user["role"] != "admin":
             # Viewers see shortened hardware addresses, as for wireless clients.
             for part in ("nics", "kernel"):
@@ -151,6 +227,7 @@ def report(user, site="", device=""):
                 "name": row["name"],
                 "site": row["site"],
                 "address": row["address"],
+                "platform": row["platform"],
                 "status": latest.get("status"),
                 "reason": latest.get("reason"),
                 "model": latest.get("model"),
@@ -177,7 +254,7 @@ def traffic(user, device, vm, hours):
     with db.engine.connect() as c:
         if not run(
             c,
-            """SELECT 1 FROM devices WHERE id=:d AND platform='esxi' AND tenant=:tenant
+            f"""SELECT 1 FROM devices WHERE id=:d AND platform IN {CHOSEN} AND tenant=:tenant
             AND (:scope='' OR site=:scope)""",
             d=device,
             tenant=user["tenant"],
@@ -214,7 +291,7 @@ def traffic(user, device, vm, hours):
 
     def shown(total):
         return (
-            (round(total[0] * KB / total[1]), total[2] * KB)
+            (round(total[0] * KB / total[1]), round(total[2] * KB))
             if total[1]
             else (None, None)
         )

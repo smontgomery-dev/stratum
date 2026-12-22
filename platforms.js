@@ -490,6 +490,18 @@ const platformRegistry = Object.freeze({
   "role": "firewall",
   "vendor": "Netgate"
  },
+ "proxmox": {
+  "acl": null,
+  "api": "Proxmox VE REST API",
+  "capabilities": [
+   "check",
+   "poll"
+  ],
+  "label": "Proxmox VE",
+  "name": "Proxmox VE",
+  "role": "host",
+  "vendor": "Proxmox"
+ },
  "snmp": {
   "acl": null,
   "api": "SNMP (read-only)",

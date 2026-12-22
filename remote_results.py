@@ -189,12 +189,13 @@ class Ups(Record):
 
 
 Mac = Annotated[str, Field(pattern=r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")]
-Nic = Annotated[str, Field(max_length=32)]
+# vmnic0, eno1 or "SLOT 4 Port 1".
+Nic = Annotated[str, Field(max_length=80)]
 Rate = Annotated[int, Field(ge=0, le=10**14)]
 
 
 class EsxiNic(Record):
-    """A physical adapter of an ESXi host."""
+    """A physical adapter of a virtualization host."""
 
     name: Nic
     mac: Mac | None
@@ -218,7 +219,21 @@ class EsxiPolicy(Record):
 
 class EsxiSwitch(EsxiPolicy):
     name: str = Field(max_length=80)
-    kind: Literal["standard", "distributed"]
+    kind: Literal[
+        # VMware ESXi
+        "standard",
+        "distributed",
+        # Proxmox VE: a Linux bridge, Open vSwitch, a zone of the cluster's SDN
+        "bridge",
+        "ovs",
+        "sdn",
+        # Hyper-V
+        "external",
+        "internal",
+        "private",
+    ]
+    # What the kind does not say, such as "VLAN aware" or the type of an SDN zone.
+    detail: str | None = Field(default=None, max_length=80)
     mtu: int | None = Field(ge=0, le=65535)
     ports: int | None = Field(ge=0, le=10**6)
     ports_free: int | None = Field(ge=0, le=10**6)
@@ -242,8 +257,8 @@ class EsxiKernel(Record):
 
 
 class EsxiVnic(Record):
-    key: str = Field(pattern=r"^\d{1,12}$")
-    label: str = Field(max_length=60)
+    key: str = Field(pattern=r"^[\w.-]{1,64}$")
+    label: str = Field(max_length=80)
     type: str | None = Field(max_length=20)
     mac: Mac | None
     portgroup: str | None = Field(max_length=128)
@@ -270,7 +285,7 @@ class EsxiMachine(Record):
     cpu_mhz: int | None = Field(ge=0, le=10**8)
     memory_used_mb: int | None = Field(ge=0, le=10**9)
     uptime_seconds: int | None = Field(ge=0, le=UPTIME_MAX)
-    nics: list[EsxiVnic] = Field(max_length=10)
+    nics: list[EsxiVnic] = Field(max_length=32)
 
 
 # Host time, KB/s in and out of the adapter, packets dropped in and out.
@@ -280,8 +295,25 @@ Traffic = Annotated[
 ]
 
 
+AdapterKey = Annotated[str, Field(pattern=r"^[\w.-]{1,64}/[^\x00-\x1f\x7f]{1,80}$")]
+Count = Annotated[int, Field(ge=0, le=2**64)]
+
+
+class EsxiCounters(Record):
+    """Bytes counted since the adapter appeared, for hosts that keep no statistics.
+
+    Bytes in and out, packets dropped in and out, as the machine sees them. For
+    "host/<adapter>" as the physical adapter sees them. ``at`` is in seconds.
+    """
+
+    at: float = Field(ge=0, le=10**11)
+    values: dict[
+        AdapterKey, Annotated[list[Count | None], Field(min_length=4, max_length=4)]
+    ] = Field(max_length=12000)
+
+
 class Esxi(Record):
-    """What a VMware ESXi host reports (drivers.EsxiHost)."""
+    """What a virtualization host reports (a driver of a ``host`` platform)."""
 
     cpu_model: str | None = Field(max_length=100)
     cores: int | None = Field(ge=1, le=4096)
@@ -289,15 +321,17 @@ class Esxi(Record):
     memory_pct: int | None = Field(ge=0, le=100)
     memory_bytes: int | None = Field(ge=1, le=2**62)
     maintenance: bool | None
+    cluster: str | None = Field(default=None, max_length=64)
     nics: list[EsxiNic] = Field(max_length=64)
     switches: list[EsxiSwitch] = Field(max_length=160)
     portgroups: list[EsxiGroup] = Field(max_length=512)
     kernel: list[EsxiKernel] = Field(max_length=64)
     vms: list[EsxiMachine] | None = Field(max_length=1024)
-    series: dict[
-        Annotated[str, Field(pattern=r"^[\w.-]{1,64}/[\w.-]{1,40}$")],
-        Annotated[list[Traffic], Field(max_length=15)],
-    ] = Field(max_length=12000)
+    # Either the host's own statistics or its counters (virtual.settle).
+    series: dict[AdapterKey, Annotated[list[Traffic], Field(max_length=15)]] = Field(
+        default_factory=dict, max_length=12000
+    )
+    counters: EsxiCounters | None = None
 
 
 class SwitchVlan(Record):

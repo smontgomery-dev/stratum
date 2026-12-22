@@ -336,10 +336,13 @@ PINNABLE = frozenset(
         "c9800",
         "aos8",
         "esxi",
+        "proxmox",
         "cbs",
     )
 )
-PORTS = {"junos": 3443, "aos8": 4343, "ios": 22, "cbs": 22}
+# Virtualization hosts. Keep in step with the role "host" in platforms.py.
+HOSTS = ("esxi", "proxmox")
+PORTS = {"junos": 3443, "aos8": 4343, "ios": 22, "cbs": 22, "proxmox": 8006}
 
 
 def account(username):
@@ -2901,7 +2904,7 @@ class ConnectionMonitor(HttpsMonitor):
         empty = dict.fromkeys(("model", "serial", "release", "hostname"))
 
         def failure(reason):
-            if self.platform == "esxi":
+            if self.platform in HOSTS:
                 reason = reason.replace("The switch", "The host")
             return {**empty, "status": "error", "reason": reason}
 
@@ -2943,6 +2946,7 @@ class ConnectionMonitor(HttpsMonitor):
                     "aoscx": ArubaCX,
                     "aoss": ArubaOS,
                     "esxi": EsxiHost,
+                    "proxmox": ProxmoxHost,
                 }[self.platform](self.transport)
                 async with driver.client(address, username, password) as client:
                     result = await driver.identity(client)
@@ -3012,7 +3016,13 @@ class ConnectionMonitor(HttpsMonitor):
             return failure(
                 "No readable device identity. Check the platform and account permissions."
             )
-        complete = all(fields[k] for k in ("model", "serial", "release"))
+        # Proxmox VE does not tell the server's serial number.
+        told = (
+            ("model", "release")
+            if self.platform == "proxmox"
+            else empty.keys() - {"hostname"}
+        )
+        complete = all(fields[k] for k in told)
         if self.platform == "unifi":
             # A console has no chassis serial. Its site, version and certificate pin identify it.
             pin = pin_normalize(result.get("fingerprint"))
@@ -8737,6 +8747,658 @@ class EsxiHost(HttpsMonitor):
                 fill(nic, f"{vm['id']}/{nic['key']}")
 
 
+class ProxmoxProblem(UniFiProblem):
+    """Why a Proxmox VE node could not be read, in fixed text."""
+
+
+class ProxmoxHost(HttpsMonitor):
+    """A Proxmox VE node over its REST API (HTTPS 8006) with an API token.
+
+    The username is the token's full ID, ``user@realm!name``, and the password its
+    secret. Only the fixed GET requests in this class are sent, and the PVEAuditor role
+    allows all of them, so nothing here can change the node or a guest. A cluster answers
+    for every node: this reads the one that owns the address (``local`` in
+    /cluster/status). Checked against the published API of Proxmox VE 7 to 9.
+
+    Proxmox VE counts the bytes of each guest's tap or veth device. They are returned as
+    counters and virtual.settle makes the rates from two polls. The API reports neither
+    traffic, speed nor carrier of a physical adapter: only whether it is switched on.
+    """
+
+    HOST_LIMIT = 40 * 1024 * 1024  # All replies of one poll together.
+    GUESTS = 1024
+    NICS = 32  # net0 to net31.
+    AT_ONCE = 8
+    TOKEN = re.compile(r"[^\s:/!=;]{1,64}@[A-Za-z][\w.-]{0,31}![A-Za-z][\w.-]{1,127}")
+    MODELS: ClassVar[dict] = {
+        "virtio": "VirtIO",
+        "e1000": "E1000",
+        "e1000e": "E1000E",
+        "vmxnet3": "VMXNET3",
+        "rtl8139": "RTL8139",
+    }
+    SYSTEMS: ClassVar[dict] = {
+        "l24": "Linux",
+        "l26": "Linux",
+        "solaris": "Solaris",
+        "wxp": "Windows XP",
+        "w2k": "Windows 2000",
+        "w2k3": "Windows Server 2003",
+        "w2k8": "Windows Server 2008",
+        "wvista": "Windows Vista",
+        "win7": "Windows 7 or Server 2008 R2",
+        "win8": "Windows 8 or Server 2012",
+        "win10": "Windows 10 or Server 2016/2019",
+        "win11": "Windows 11 or Server 2022/2025",
+    }
+    ZONES: ClassVar[dict] = {
+        "simple": "Simple SDN zone",
+        "vlan": "VLAN SDN zone",
+        "qinq": "QinQ SDN zone",
+        "vxlan": "VXLAN SDN zone, tunnelled",
+        "evpn": "EVPN SDN zone, tunnelled",
+    }
+    DENIED = (
+        "The host refused the API token. Check the token ID (user@realm!name) and its "
+        "secret, and that neither the token nor its user has expired."
+    )
+    BLIND = (
+        "The token signs in but may not read the host. Give the PVEAuditor role on the "
+        "path / to the token, and to its user too when privilege separation is on."
+    )
+
+    def __init__(self, transport=None):
+        super().__init__(transport)
+        self.read_bytes = 0
+
+    @contextlib.asynccontextmanager
+    async def client(self, address, username, password):
+        login = account(username)[0]
+        if not self.TOKEN.fullmatch(login) or not re.fullmatch(
+            r"[\x21-\x7e]{1,128}", password
+        ):
+            raise ProxmoxProblem(
+                "Use an API token: its full ID, such as stratum@pve!monitor, and its secret."
+            )
+        async with super().client(address, username, password) as session:
+            session.auth = None
+            session.base_url = f"https://{address}:{PORTS['proxmox']}"
+            session.headers["Authorization"] = f"PVEAPIToken={login}={password}"
+            yield session
+
+    async def get(self, client, path):
+        """The ``data`` of one read."""
+        data = bytearray()
+        async with client.stream("GET", "/api2/json" + path) as response:
+            if response.status_code == 401:
+                raise ProxmoxProblem(self.DENIED)
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes(chunk_size=65536):
+                self.read_bytes += len(chunk)
+                if self.read_bytes > self.HOST_LIMIT:
+                    raise ValueError("Reply too large")
+                data.extend(chunk)
+        found = json.loads(bytes(data))
+        if not isinstance(found, dict) or "data" not in found:
+            raise ValueError("Unexpected answer")
+        return found["data"]
+
+    async def rows(self, client, path):
+        found = await self.get(client, path)
+        return [r for r in found or [] if isinstance(r, dict)]
+
+    async def optional(self, client, path):
+        """Rows that an older release or a narrower role may not give, or None."""
+        try:
+            return await self.rows(client, path)
+        except ProxmoxProblem:
+            raise
+        except (ValueError, TypeError, httpx.HTTPError):
+            return None
+
+    async def each(self, reads, until):
+        """Many small reads, a few at a time: {key: answer} of those that came in time."""
+        gate = asyncio.Semaphore(self.AT_ONCE)
+
+        async def one(read):
+            async with gate:
+                return await read()
+
+        tasks = {key: asyncio.ensure_future(one(read)) for key, read in reads.items()}
+        if not tasks:
+            return {}
+        try:
+            left = max(0.1, until - asyncio.get_running_loop().time())
+            await asyncio.wait(tasks.values(), timeout=left)
+        finally:
+            for task in tasks.values():
+                task.cancel()
+            done = await asyncio.gather(*tasks.values(), return_exceptions=True)
+        return {
+            key: answer
+            for key, answer in zip(tasks, done, strict=True)
+            if not isinstance(answer, BaseException)
+        }
+
+    # ------------------------------------------------------------ values as sent
+
+    @staticmethod
+    def text(value, limit=128):
+        """Printable text of a string or number, or None."""
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            return None
+        shown = "".join(ch if ch.isprintable() else " " for ch in str(value))
+        return shown.strip()[:limit] or None
+
+    @staticmethod
+    def number(value, high=2**62):
+        """A number the API may also send as a string, or None."""
+        if isinstance(value, bool):
+            return None
+        try:
+            found = float(value) if not isinstance(value, int) else value
+            return found if 0 <= found <= high else None
+        except (TypeError, ValueError):
+            return None
+
+    @classmethod
+    def whole(cls, value, high=2**62):
+        # Counters are above what a float holds exactly: read those as integers.
+        if isinstance(value, str) and value.isdigit() and len(value) < 21:
+            value = int(value)
+        found = cls.number(value, high)
+        return None if found is None else int(found)
+
+    @classmethod
+    def on(cls, value):
+        return cls.text(value) in ("1", "yes", "on", "true") or value is True
+
+    @staticmethod
+    def options(line):
+        """'virtio=BC:24:11:..,bridge=vmbr0,tag=20' as a dictionary."""
+        pairs = (part.partition("=") for part in str(line).split(","))
+        return {k.strip(): v.strip() for k, _, v in pairs if k.strip()}
+
+    # ------------------------------------------------------------ what a node reports
+
+    async def node(self, client):
+        """This node's name, its cluster's name and its status."""
+        try:
+            rows = await self.rows(client, "/cluster/status")
+            name = next((r.get("name") for r in rows if self.on(r.get("local"))), None)
+            if not re.fullmatch(r"[A-Za-z0-9-]{1,63}", str(name or "")):
+                raise ValueError("Node name unavailable")
+            status = await self.get(client, f"/nodes/{name}/status")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 403:
+                raise ProxmoxProblem(self.BLIND) from None
+            raise
+        cluster = next(
+            (r.get("name") for r in rows if r.get("type") == "cluster"), None
+        )
+        return name, self.text(cluster, 64), status
+
+    def describe(self, name, status):
+        # pve-manager/9.3.1/2a4b6c8d
+        release = str(status.get("pveversion") or "").split("/")
+        return {
+            "hostname": name,
+            "model": "Proxmox VE",
+            "serial": None,  # The API does not tell the server's serial number.
+            "release": self.text(release[1], 24) if len(release) > 1 else None,
+            "uptime_seconds": uptime_seconds(status.get("uptime")),
+        }
+
+    async def identity(self, client):
+        name, _, status = await self.node(client)
+        return self.describe(name, status)
+
+    def network(self, rows, zones, vnets, node):
+        """Bridges and SDN zones as switches, with their uplinks and the host's addresses.
+
+        Returns (physical adapters, switches, groups, kernel, place), where place(bridge,
+        options) names the switch, group and VLAN of a guest's adapter.
+        """
+        known = {}
+        for row in rows:
+            name = self.text(row.get("iface"), 40)
+            if name:
+                known[name] = row
+        other = {
+            alt: name
+            for name, row in known.items()
+            for alt in row.get("altnames") or []
+            if isinstance(alt, str)
+        }
+
+        def words(row, key):
+            return re.split(r"[\s;,]+", str(row.get(key) or "").strip())
+
+        def trace(name, depth=0):
+            """The physical adapters behind a bridge port, and the VLAN it adds."""
+            name = other.get(name, name)
+            row = known.get(name)
+            kind = row.get("type") if row else None
+            if not name or name == "none" or depth > 5:
+                return [], None
+            if kind == "eth":
+                return [name], None
+            tagged = re.fullmatch(r"(.+)\.(\d{1,4})", name)
+            if kind == "vlan" or (row is None and tagged):
+                under = (row or {}).get("vlan-raw-device") or (tagged and tagged[1])
+                vlan = self.whole((row or {}).get("vlan-id") or (tagged and tagged[2]))
+                nics = trace(str(under), depth + 1)[0] if under else []
+                return nics, vlan if vlan and vlan < 4095 else None
+            keys = {
+                "bond": "slaves",
+                "OVSBond": "ovs_bonds",
+                "bridge": "bridge_ports",
+                "OVSBridge": "ovs_ports",
+            }
+            if row is None or kind not in keys:
+                return [], None
+            found = [trace(n, depth + 1) for n in words(row, keys[kind])]
+            nics = list(dict.fromkeys(n for part in found for n in part[0]))
+            vlans = {part[1] for part in found if part[0]}
+            return nics, vlans.pop() if len(vlans) == 1 else None
+
+        blank = dict.fromkeys(("promiscuous", "mac_changes", "forged"))
+        switches: dict = {}
+        base: dict = {}
+        for name, row in known.items():
+            if row.get("type") not in ("bridge", "OVSBridge"):
+                continue
+            ovs = row["type"] == "OVSBridge"
+            uplinks, base[name] = trace(name)
+            uplinks = uplinks[:32]
+            bonds = [
+                known[p]
+                for p in words(row, "ovs_ports" if ovs else "bridge_ports")
+                if known.get(p, {}).get("type") in ("bond", "OVSBond")
+            ]
+            mode = self.text(bonds[0].get("bond_mode"), 30) if bonds else None
+            first = self.text(bonds[0].get("bond-primary"), 40) if bonds else None
+            first = other.get(first, first)
+            backup = mode == "active-backup" and first in uplinks
+            switches[name] = blank | {
+                "name": name,
+                "kind": "ovs" if ovs else "bridge",
+                "detail": "VLAN aware"
+                if self.on(row.get("bridge_vlan_aware"))
+                else None,
+                "mtu": self.whole(row.get("mtu"), 65535),
+                "ports": None,
+                "ports_free": None,
+                "uplinks": uplinks,
+                "teaming": f"Bond {mode}" if mode else None,
+                "active": [first] if backup else uplinks,
+                "standby": [n for n in uplinks if n != first] if backup else [],
+            }
+        groups: dict = {}
+
+        def group(switch, name, vlan):
+            groups.setdefault(
+                (switch, name),
+                blank
+                | {
+                    "name": name,
+                    "switch": switch,
+                    "vlan": vlan,
+                    "teaming": None,
+                    "active": [],
+                    "standby": [],
+                },
+            )
+            return switch, name, vlan
+
+        def segment(switch, vlan):
+            vlan = vlan or base.get(switch) or 0
+            return group(switch, f"VLAN {vlan}" if vlan else "Untagged", vlan)
+
+        nets: dict = {}
+        named: dict = {}
+        for zone in zones or []:
+            ident = self.text(zone.get("zone"), 16)
+            members = words(zone, "nodes")
+            if not ident or (members != [""] and node not in members):
+                continue
+            under = switches.get(zone.get("bridge")) or {}
+            named[ident] = f"{ident} (SDN)" if ident in switches else ident
+            kind = str(zone.get("type"))
+            uplinks = under.get("uplinks", []) if kind in ("vlan", "qinq") else []
+            switches[named[ident]] = blank | {
+                "name": named[ident],
+                "kind": "sdn",
+                "detail": self.ZONES.get(kind, "SDN zone"),
+                "mtu": self.whole(zone.get("mtu"), 65535),
+                "ports": None,
+                "ports_free": None,
+                "uplinks": uplinks,
+                "teaming": under.get("teaming") if uplinks else None,
+                "active": under.get("active", []) if uplinks else [],
+                "standby": under.get("standby", []) if uplinks else [],
+            }
+        for net in vnets or []:
+            ident, zone = self.text(net.get("vnet"), 16), named.get(net.get("zone"))
+            if not ident or zone is None:
+                continue
+            tag = self.whole(net.get("tag"), 2**24)
+            tunnel = "tunnelled" in switches[zone]["detail"]
+            label = f"{ident} (VNI {tag})" if tunnel and tag else ident
+            nets[ident] = group(
+                zone, label, tag if tag and not tunnel and tag < 4095 else None
+            )
+
+        def place(bridge, chosen):
+            tag = self.whole(chosen.get("tag"), 4094)
+            if bridge in nets:
+                switch, label, vlan = nets[bridge]
+                return switch, label, tag or vlan
+            if bridge not in switches:
+                return None, bridge, tag
+            trunks = chosen.get("trunks")
+            if trunks and re.fullmatch(r"[\d;-]{1,400}", trunks):
+                told = "Trunk " + trunks.replace(";", ",")
+                if tag:
+                    told = f"VLAN {tag}, trunk " + trunks.replace(";", ",")
+                return group(bridge, told[:120], None)
+            return segment(bridge, tag)
+
+        kernel = []
+        for name, row in known.items():
+            address = str(row.get("cidr") or row.get("address") or "").split("/")[0]
+            if not address:
+                continue
+            switch = label = None
+            tagged = re.fullmatch(r"(.+)\.(\d{1,4})", name)
+            if name in switches:
+                switch, label, _ = segment(name, None)
+            elif row.get("type") == "vlan" and tagged and tagged[1] in switches:
+                switch, label, _ = segment(tagged[1], self.whole(tagged[2], 4094))
+            elif row.get("type") == "vlan" and row.get("vlan-raw-device") in switches:
+                switch, label, _ = segment(
+                    row["vlan-raw-device"], self.whole(row.get("vlan-id"), 4094)
+                )
+            elif row.get("type") == "OVSIntPort" and row.get("ovs_bridge") in switches:
+                switch, label, _ = segment(
+                    row["ovs_bridge"], self.whole(row.get("ovs_tag"), 4094)
+                )
+            kernel.append(
+                {
+                    "name": name,
+                    "portgroup": label,
+                    "switch": switch,
+                    "ip": self.text(address, 45),
+                    "mac": None,
+                    "mtu": self.whole(row.get("mtu"), 65535),
+                }
+            )
+        used = {n for s in switches.values() for n in s["uplinks"]}
+        physical = [
+            {
+                "name": name,
+                "mac": None,
+                "driver": None,
+                "mbps": None,
+                "up": self.on(row.get("active")),
+            }
+            | dict.fromkeys(("rx_bps", "tx_bps", "rx_drops", "tx_drops"))
+            for name, row in known.items()
+            if row.get("type") == "eth" and (self.on(row.get("exists")) or name in used)
+        ]
+        physical.sort(key=lambda n: (n["name"] not in used, n["name"]))
+        return physical[:64], switches, groups, kernel[:64], place
+
+    def guest(self, row, kind, config, mhz):
+        """One virtual machine or container, without its adapters."""
+        running = row.get("status") == "running"
+        cpus = self.number(row.get("cpus"), 4096)
+        load = self.number(row.get("cpu"), 4096)
+        memory, used = self.whole(row.get("maxmem")), self.whole(row.get("mem"))
+        system = self.text((config or {}).get("ostype"), 40)
+        if kind == "lxc":
+            distribution = system if system and system != "unmanaged" else None
+            guest = " · ".join(filter(None, ("Container", distribution)))
+        else:
+            guest = self.SYSTEMS.get(system or "")
+        ident = str(int(row["vmid"]))
+        return {
+            "id": ident,
+            "name": self.text(row.get("name")) or f"Guest {ident}",
+            "power": "on"
+            if running
+            else "suspended"
+            if row.get("lock") == "suspended"
+            else "off",
+            "guest": guest,
+            "hostname": self.text((config or {}).get("hostname")),
+            "ip": None,
+            "tools": None,
+            "cpus": None if cpus is None else max(1, int(-(-cpus // 1))),
+            "memory_mb": None if memory is None else memory // 2**20,
+            "cpu_mhz": None
+            if not running or None in (cpus, load, mhz)
+            else round(cpus * load * mhz),
+            "memory_used_mb": None if not running or used is None else used // 2**20,
+            "uptime_seconds": uptime_seconds(row.get("uptime")) if running else None,
+            "nics": [],
+        }
+
+    def adapters(self, machine, config, kind, place):
+        for at in range(self.NICS):
+            line = config.get(f"net{at}")
+            if not isinstance(line, str):
+                continue
+            chosen = self.options(line)
+            if kind == "lxc":
+                mac, model = chosen.get("hwaddr"), "veth"
+                label = f"net{at} ({chosen['name']})" if chosen.get("name") else None
+            else:
+                model = next((m for m in self.MODELS if m in chosen), None)
+                mac = chosen.get("macaddr") or (chosen.get(model) if model else None)
+                model = model or chosen.get("model")
+                label = None
+            switch, group, vlan = place(self.text(chosen.get("bridge"), 40), chosen)
+            machine["nics"].append(
+                {
+                    "key": str(at),
+                    "label": self.text(label, 60) or f"net{at}",
+                    "type": self.text(self.MODELS.get(model or "", model), 20),
+                    "mac": xe_mac(mac) if mac else None,
+                    "portgroup": group,
+                    "switch": switch,
+                    "vlan": vlan,
+                    "connected": machine["power"] == "on"
+                    and not self.on(chosen.get("link_down")),
+                    "ips": [],
+                }
+                | dict.fromkeys(("rx_bps", "tx_bps", "rx_drops", "tx_drops"))
+            )
+
+    def addresses(self, machine, found):
+        """IP addresses the guest agent or the container reports, by hardware address."""
+        by_mac: dict = {}
+        for row in found:
+            mac = xe_mac(row.get("hardware-address") or row.get("hwaddr") or "")
+            told = [
+                a.get("ip-address")
+                for a in row.get("ip-addresses") or []
+                if isinstance(a, dict)
+            ]
+            # Containers before Proxmox VE 8.4 only have inet and inet6.
+            told = told or [
+                str(row[k]).split("/")[0] for k in ("inet", "inet6") if row.get(k)
+            ]
+            for ip in told:
+                ip = self.text(ip, 45)
+                if mac and ip and not ip.lower().startswith("fe80"):
+                    by_mac.setdefault(mac, []).append(ip)
+        for nic in machine["nics"]:
+            if nic["mac"] in by_mac:
+                nic["ips"] = list(dict.fromkeys(by_mac[nic["mac"]]))[:8]
+        every = [ip for nic in machine["nics"] for ip in nic["ips"]]
+        machine["ip"] = next((i for i in every if ":" not in i), None) or next(
+            iter(every), None
+        )
+
+    async def guests(self, client, node, mhz, place, deadline):
+        """Every guest on the node with its adapters: (machines or None, all read)."""
+        listed = []
+        refused = 0
+        for kind in ("qemu", "lxc"):
+            found = await self.optional(client, f"/nodes/{node}/{kind}")
+            refused += found is None
+            # A template never runs and has no traffic.
+            listed += [
+                (kind, r)
+                for r in found or []
+                if self.whole(r.get("vmid"), 10**9) and not self.on(r.get("template"))
+            ]
+        if not listed:
+            # Lists show only what the token may see: tell "none" from "not allowed".
+            rights = None
+            with contextlib.suppress(ValueError, httpx.HTTPError):
+                rights = await self.get(client, "/access/permissions?path=/vms")
+            granted = (rights or {}).get("/vms") if isinstance(rights, dict) else None
+            blind = rights is not None and "VM.Audit" not in (granted or {})
+            return (None, True) if refused or blind else ([], True)
+        listed = sorted(listed, key=lambda g: int(g[1]["vmid"]))[: self.GUESTS]
+
+        def config(kind, ident):
+            current = "?current=1" if kind == "qemu" else ""
+            return lambda: self.get(
+                client, f"/nodes/{node}/{kind}/{ident}/config{current}"
+            )
+
+        configs = await self.each(
+            {int(r["vmid"]): config(k, int(r["vmid"])) for k, r in listed},
+            deadline - 5,
+        )
+        machines, asks = [], {}
+        for kind, row in listed:
+            ident = int(row["vmid"])
+            told = configs.get(ident)
+            told = told if isinstance(told, dict) else None
+            machine = self.guest(row, kind, told, mhz)
+            machines.append(machine)
+            if told is None:
+                continue
+            self.adapters(machine, told, kind, place)
+            if machine["power"] != "on" or not machine["nics"]:
+                continue
+            if kind == "lxc":
+                asks[ident] = f"/nodes/{node}/lxc/{ident}/interfaces"
+            else:
+                agent = self.options(told.get("agent") or "0")
+                if "1" in agent or self.on(agent.get("enabled")):
+                    machine["tools"] = False
+                    asks[ident] = (
+                        f"/nodes/{node}/qemu/{ident}/agent/network-get-interfaces"
+                    )
+
+        def ask(path):
+            async def one():
+                try:
+                    return await self.get(client, path)
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code == 403:
+                        return "refused"
+                    raise
+
+            return one
+
+        answers = await self.each({i: ask(p) for i, p in asks.items()}, deadline)
+        for (kind, _), machine in zip(listed, machines, strict=True):
+            found = answers.get(int(machine["id"]))
+            if found == "refused":
+                # Before Proxmox VE 9 the role may not ask the agent: nothing is known.
+                machine["tools"] = None
+            if kind == "qemu" and isinstance(found, dict):
+                machine["tools"] = True
+                found = found.get("result")
+            if isinstance(found, list):
+                self.addresses(machine, [r for r in found if isinstance(r, dict)])
+        return machines, len(configs) == len(listed)
+
+    async def collect(self, address: str, username: str, password: str) -> dict:
+        deadline = asyncio.get_running_loop().time() + 20
+        async with self.client(address, username, password) as client:
+            name, cluster, status = await self.node(client)
+            result: dict = self.describe(name, status) | {"status": "online"}
+            # Read first, so that slow guests do not move the moment of the counters.
+            counted = await self.optional(client, f"/nodes/{name}/netstat")
+            at = time.time()
+            rows = await self.optional(client, f"/nodes/{name}/network")
+            zones = await self.optional(client, "/cluster/sdn/zones?running=1")
+            vnets = await self.optional(client, "/cluster/sdn/vnets?running=1")
+            physical, switches, groups, kernel, place = self.network(
+                rows or [], zones, vnets, name
+            )
+            cpu = status.get("cpuinfo") or {}
+            mhz = self.number(cpu.get("mhz"), 10**6)
+            machines, complete = await self.guests(client, name, mhz, place, deadline)
+        missing = [
+            told
+            for told, absent in (
+                ("network", rows is None),
+                ("virtual machines", machines is None),
+                ("network adapters of every machine", not complete),
+                ("traffic", counted is None),
+            )
+            if absent
+        ]
+        adapters = {
+            f"{vm['id']}/{nic['key']}" for vm in machines or [] for nic in vm["nics"]
+        }
+        values = {}
+        for row in counted or []:
+            key = f"{row.get('vmid')}/{str(row.get('dev')).removeprefix('net')}"
+            if key in adapters:
+                into, out = (self.whole(row.get(k), 2**64) for k in ("in", "out"))
+                values[key] = [into, out, None, None]
+        memory = status.get("memory") or {}
+        size = self.whole(memory.get("total")) or None
+        used = self.whole(memory.get("used"))
+        load = self.number(status.get("cpu"), 1)
+        carried = {
+            u: s["name"] for s in reversed(switches.values()) for u in s["uplinks"]
+        }
+        result["ports"] = [
+            port(
+                nic["name"],
+                "connected" if nic["up"] else "down",
+                None,
+                f"Uplink of {carried[nic['name']]}" if nic["name"] in carried else None,
+            )
+            for nic in physical
+        ]
+        result["neighbors"] = []
+        result["_esxi"] = {
+            "cpu_model": self.text(cpu.get("model"), 100),
+            "cores": self.whole(cpu.get("cores"), 4096) or None,
+            "cpu_pct": None if load is None else round(100 * load),
+            "memory_pct": None
+            if None in (size, used)
+            else min(100, round(100 * used / size)),
+            "memory_bytes": size,
+            "maintenance": None,
+            "cluster": cluster,
+            "nics": physical,
+            "switches": list(switches.values())[:160],
+            "portgroups": list(groups.values())[:512],
+            "kernel": kernel,
+            "vms": machines,
+        }
+        if counted is not None:
+            result["_esxi"]["counters"] = {"at": at, "values": values}
+        if missing:
+            result.update(
+                status="partial",
+                reason=f"The host did not report its {' and '.join(missing)}",
+            )
+        return result
+
+
 DRIVERS: dict[str, type[Monitor]] = {
     "snmp": SnmpSwitch,
     "fortigate": SnmpFirewall,
@@ -8757,6 +9419,7 @@ DRIVERS: dict[str, type[Monitor]] = {
     "firewall": SnmpFirewall,
     "ups": SnmpUps,
     "esxi": EsxiHost,
+    "proxmox": ProxmoxHost,
     "ios": ClassicCatalyst,
     "cbs": CiscoBusiness,
     "nxos": Nexus,
@@ -8825,8 +9488,8 @@ async def observe(
         # Keep in step with platforms.CONTROLLERS. Connector modules import no registry:
         # over-the-air connector releases ship the fixed set in connector_runtime.MODULES.
         # Cisco Business has no routing reads.
-        and platform
-        not in ("c9800", "unifi", "aos8", "meraki", "fortiap", "esxi", "cbs")
+        and platform not in ("c9800", "unifi", "aos8", "meraki", "fortiap", "cbs")
+        and platform not in HOSTS
         # Firewalls and switches read over SNMP have no routing reads.
         and not issubclass(DRIVERS.get(platform, Monitor), SnmpFirewall)
         and result["status"] in ("online", "partial")
@@ -8873,7 +9536,7 @@ SAVE_NOT_NEEDED = (
     # A UPS is only read over SNMP: Stratum never changes it.
     "ups",
     # A virtualization host is only read over its API.
-    "esxi",
+    *HOSTS,
     # Meraki is read from the Dashboard API: the cloud keeps the configuration.
     "meraki",
     "meraki-ms",
