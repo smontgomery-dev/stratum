@@ -50,6 +50,7 @@ import connectors
 import console_relay
 import dbfailover
 import device_pages
+import diagrams
 import discovery_scans
 import drivers
 import events
@@ -446,6 +447,11 @@ def site_vlans_script():
 @app.get("/operations.js", include_in_schema=False)
 def operations_script():
     return FileResponse(ASSETS / "operations.js", media_type="application/javascript")
+
+
+@app.get("/diagram.js", include_in_schema=False)
+def diagram_script():
+    return FileResponse(ASSETS / "diagram.js", media_type="application/javascript")
 
 
 @app.get("/workflows.js", include_in_schema=False)
@@ -3937,6 +3943,18 @@ def client_detail(data: ClientQuery, user: ScopedUser):
 def client_nickname(data: client_identity.Nickname, user: ScopedUser):
     """Name a client (an empty name clears it). POST keeps the MAC out of URLs and logs."""
     return client_identity.set_nickname(user, data)
+
+
+# ------------------------------------------- network diagram corrections (diagrams.py)
+@app.get("/diagrams")
+def diagram_layout(site: str, user: ScopedUser):
+    return diagrams.read(user, site)
+
+
+@app.post("/diagrams")
+def diagram_save(data: diagrams.Change, user: ScopedUser):
+    """Positions, added links and hidden links for one site. Nothing reaches a device."""
+    return diagrams.save(user, data)
 
 
 @app.post("/syslog/snmp")

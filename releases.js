@@ -1,5 +1,18 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.4",
+    "date": "2026-12-22",
+    "id": "16e90ae0af93",
+    "features": [
+      "The network diagram has a cleaner layout and shows traffic moving along each link, in both directions, with the rate from the last poll.",
+      "Administrators can correct the network diagram: move devices, reconnect, add or hide links and set ports. The result is saved for everyone at the site.",
+      "Select a link in the diagram to see its ports, speed and use, and who reported it. Check lists links that the neighbor reports do not fully confirm."
+    ],
+    "fixes": [
+      "A cable reported differently by its two ends is drawn once in the network diagram."
+    ]
+  },
+  {
     "version": "2026.12.22.3",
     "date": "2026-12-22",
     "id": "4bb96f6a8bfe",

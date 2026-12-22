@@ -262,6 +262,7 @@ Use Python 3.12 in a virtual environment. Install with python -m pip install -r 
     node --check releases.js
     node --check app.js
     node --check operations.js
+    node --check diagram.js
     node --check monitor.js
     node --check ap.js
     node --check visuals.js

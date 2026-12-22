@@ -141,7 +141,20 @@ Use a dedicated least-privilege device account. Restrict worker egress to the co
 
 See [multivendor discovery](operations.md#multivendor-wired-discovery) for release profiles and SSH host trust on SONiC and OS10. Choose **Wizards → Enable LLDP / CDP** to review a Cisco discovery plan.
 
-**Network diagram** draws one site at a time. Each matched cable is its own curved line, so links between core and access layers can be followed one by one. The bar above the drawing turns layers on and off: **Clients**, **APs**, **Port labels** (shows port names on every link) and **Discovered**. It also holds zoom and **Fit**. Hover a device to highlight its links and see its port names. The legend and the source of the links sit below the drawing, so nothing covers it.
+**Network diagram** draws one site at a time, from the core down. Two cables between the same pair of devices are one line that lists both. The bar above the drawing turns layers on and off: **Traffic**, **Port labels**, **Clients**, **APs**, **Collection** and **Discovered**. It also holds zoom and **Fit**.
+
+**Traffic.** Dashes move along each link in the direction the traffic flows, faster on busier links. A link turns yellow from 60% and red from 85% of its speed. The rates come from each device's last poll, so they change when the device is polled (every 120 seconds by default), and the footer shows their age. Links without rates have no moving dashes. Browsers set to reduce motion show the rates without movement.
+
+**How links are matched.** Reports from both ends of a cable become one link. Select a link to see its ports, speed, the rate each way and who reported it. **Check** lists the links that the reports do not fully confirm: only one end reported it, the other end does not list it, or one port hears several managed devices.
+
+**Correct the diagram.** Administrators select **Edit diagram** to:
+
+- drag a device, or move the focused one with the arrow keys
+- drag the round end of a link to another device, or pull a new link from a device's **+**
+- select a link to set its ports or hide it
+- use **Undo** or **Auto-arrange**, then **Save** or **Cancel**
+
+The saved drawing is shared by everyone who can see the site. It changes only the drawing: nothing is sent to a device, and neighbor reports elsewhere in Stratum stay as reported. If two administrators edit the same site, the second to save is asked to reload first. Saves are in the audit log.
 
 **Clients** (filtered to wired) lists the latest dynamic unicast forwarding entries for the selected organization and site, one row per MAC at its most direct sighting. Search by MAC (plain, dotted, hyphenated or colon-separated), IP, LLDP or CDP name, VLAN, switch or interface. **Network diagram → Clients** highlights matching switches at a site. Select a result to open the switch face at that interface when it is present in the port inventory. Switch detail also supports MAC search and shows up to 50 records for a selected port. Use Clients for the complete list.
 
@@ -172,7 +185,7 @@ Use a read-only monitoring identity with access to the relevant RESTCONF operati
 
 Optional reads run on Catalyst switches reporting 17.12 or a 17.12 patch release with port data. Each has a four-second limit and an 8 MiB decoded limit within a 23-second collection budget. MAC reports above 30,000 normalized entries are unavailable. Missing tables leave the corresponding fields unavailable. Check supported models, permissions, deployment limits and switch load before enabling a large site. An empty MAC table means the switch reported no matching entries. Other switch platforms do not yet collect wired clients.
 
-The diagram uses same-site address matches or unambiguous shortened names. It cannot resolve every alias or prove a cable path. Dashed collection paths show monitoring relationships. Neighbor metadata, rates and counts are part of regular device samples and are visible to scoped viewers. The forwarding entries with full client MACs are kept separately in the encrypted latest snapshot. Administrators can read current reports through `GET /wired` with optional `site` and `device` filters. A completed poll replaces or clears that device's snapshot. A move clears it and an overdue report stops being served 60 seconds after its next scheduled poll, including during a queued refresh. Backups may retain encrypted copies. Upgrade remote collectors and the hub together for the new result fields.
+The diagram uses same-site address matches or unambiguous shortened names. It cannot resolve every alias or prove a cable path, so an administrator can [correct it](#wired-clients-and-site-links). Dashed collection paths show monitoring relationships. Neighbor metadata, rates and counts are part of regular device samples and are visible to scoped viewers. The forwarding entries with full client MACs are kept separately in the encrypted latest snapshot. Administrators can read current reports through `GET /wired` with optional `site` and `device` filters. A completed poll replaces or clears that device's snapshot. A move clears it and an overdue report stops being served 60 seconds after its next scheduled poll, including during a queued refresh. Backups may retain encrypted copies. Upgrade remote collectors and the hub together for the new result fields.
 
 ### NOC dashboard
 
