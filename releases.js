@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.45",
+    "date": "2026-12-22",
+    "id": "5ba1565878f7",
+    "features": [
+      "The DHCP/DNS agent and the site connector can run on the same Windows computer. Needs Windows installer 0.10.0.",
+      "The Windows tray icon shows the status of both, and the agent can be removed without uninstalling the connector."
+    ],
+    "fixes": [
+      "Setting up the DHCP/DNS agent on a computer that runs the site connector no longer stops the connector."
+    ]
+  },
+  {
     "version": "2026.12.22.44",
     "date": "2026-12-22",
     "id": "5559c3d140e2",

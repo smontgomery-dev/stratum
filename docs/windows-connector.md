@@ -70,6 +70,7 @@ Use **Stop service** and **Start service** in the menu for maintenance. To chang
 
 ## Administration
 
+- The computer can also run the [DHCP/DNS agent](dhcp-dns-agent.md#on-the-same-computer-as-the-site-connector), as a second service named `StratumDhcpDnsAgent` (from 0.10.0). Choose **DHCP/DNS agent** in the settings window.
 - The service name is `StratumSiteConnector` and its display name is `Stratum Site Connector`. It runs as `LocalService` with its own service SID. Inspect with `Get-Service -Name StratumSiteConnector`.
 - The configuration tool copies the selected material into the protected `Site` directory beneath the installation folder, normally `C:\Program Files\Stratum Site Connector\Site`. Administrators and SYSTEM manage the files. The service can read its configuration, write the status file and delete the used code. The configuration tool never displays the saved private key or pairing code.
 - **Test hub** failures usually indicate DNS, trust, clock, TCP routing or TLS termination problems. If the service reconnects but pairing is rejected, verify the registration has not been revoked and the code is still valid. A pairing code cannot be reused with another certificate.

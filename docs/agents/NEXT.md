@@ -50,6 +50,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 ## Work queue (in order)
 
+DHCP/DNS agent beside the connector — `claude/agent-same-host` (no migration, Windows 0.10.0): two services in one app, see [dhcp-dns-agent.md](../dhcp-dns-agent.md#on-the-same-computer-as-the-site-connector). Open: a pilot on a real DHCP server that is also the site connector; the Windows workflow (`verify_install.py` now runs both services).
+
 Change approvals — `claude/change-approvals` (migration **105**): Configuration › Approvals, `approvals.py`, see [approvals.md](../approvals.md). Merged to main. Open: notify approvers by email or chat; try a held port change on a real switch.
 
 Internet quality, provider and outages — `claude/site-internet-outages` (migration **085**): see [internet.md](../internet.md). Open: a real site with a connector, a Windows connector (`IcmpSendEcho`), alerts for an outage or a poor connection.

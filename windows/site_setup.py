@@ -7,6 +7,7 @@ Setup, which has no window and is tested on its own.
 """
 
 import asyncio
+import json
 import shutil
 import socket
 import tempfile
@@ -214,6 +215,17 @@ def opens_as_agent(hint, code, roles, connector_paired):
     return bool(hint or code or (roles and not connector_paired))
 
 
+def paired_agent(root=None):
+    """The name of the agent this server is paired as, or ""."""
+    if root is None:
+        from site_service import AGENT_SETTINGS as root
+    try:
+        saved = json.loads((root / "dhcp-agent.json").read_text(encoding="utf-8"))
+        return str(saved.get("name") or "This server")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def agent_problem(error):
     """A failure of the agent pairing as one sentence."""
     import dhcp_role
@@ -243,12 +255,14 @@ def explain(error):
     return "Setup could not finish. Run it again as an administrator."
 
 
-def show(agent_hint=False, connector_paired=False):
+def show(agent_hint=False, connector_paired=False, agent_paired=False):
     """Run the wizard. Returns "menu" to open the advanced settings next.
 
     ``agent_hint`` is set by the DHCP/DNS Agent installer: start on that role.
-    ``connector_paired``: this computer is already a site connector."""
+    ``connector_paired`` and ``agent_paired``: the roles this computer already
+    has. It can have both, and setting one up never changes the other."""
     import tkinter as tk
+    from tkinter import messagebox
 
     import site_status
 
@@ -417,10 +431,19 @@ def show(agent_hint=False, connector_paired=False):
         extra.configure(text="Use my own certificates", command=advanced)
         extra.pack(side="right", padx=8)
         # The other role of this app, for a Windows DHCP or DNS server.
-        label(content, "Is this a Windows DHCP or DNS server?", 10, DIM).pack(
-            anchor="w", pady=(18, 4)
-        )
-        button(content, "Set up the DHCP/DNS agent instead", agent).pack(anchor="w")
+        label(
+            content,
+            "This computer is also the DHCP/DNS agent. Setting up the connector leaves it running."
+            if agent_paired
+            else "Is this a Windows DHCP or DNS server? It can run the DHCP/DNS agent too.",
+            10,
+            DIM,
+        ).pack(anchor="w", pady=(18, 4))
+        button(
+            content,
+            "DHCP/DNS agent settings" if agent_paired else "Set up the DHCP/DNS agent",
+            agent,
+        ).pack(anchor="w")
 
     def agent(text=""):
         clear()
@@ -429,6 +452,7 @@ def show(agent_hint=False, connector_paired=False):
             item.configure(text="    " + item.cget("text").strip(" ✓•"), fg=DIM)
         back.pack_forget()
         roles = server_roles()
+        current = paired_agent()
         heading(
             "Set up the DHCP/DNS agent",
             (
@@ -438,12 +462,34 @@ def show(agent_hint=False, connector_paired=False):
             )
             + "In Stratum, open Sites › Connectors › DHCP/DNS agents and choose Add agent: "
             "the setup code is copied for you. Paste it here. The agent sends leases and "
-            "names to this site's connector, never to the internet.",
+            "names to this site's connector, never to the internet."
+            + (
+                " This computer's site connector keeps running."
+                if connector_paired
+                else ""
+            ),
         )
         box = field(content, text, lines=4)
         box.focus_set()
-        extra.configure(text="This is a site connector", command=lambda: go(0))
+        # The other role. A paired connector has its settings, not a first setup.
+        extra.configure(
+            text="Connector settings"
+            if connector_paired
+            else "Set up a site connector",
+            command=advanced if connector_paired else lambda: go(0),
+        )
         extra.pack(side="right", padx=8)
+        if current:
+            row = tk.Frame(content, bg=BG)
+            row.pack(fill="x", pady=(12, 0))
+            label(
+                row,
+                f"Paired as {current}. A new setup code replaces that pairing.",
+                9,
+                DIM,
+                wrap=300,
+            ).pack(side="left")
+            button(row, "Remove agent", lambda: remove()).pack(side="right")
         if text:
             say("The setup code you copied in Stratum is filled in. Choose Pair.")
 
@@ -458,6 +504,33 @@ def show(agent_hint=False, connector_paired=False):
             say("Pairing through the site connector. This can take a minute…")
             background(lambda: pair_agent(value), done)
 
+        def remove():
+            if not messagebox.askyesno(
+                "Remove the DHCP/DNS agent",
+                "Remove the agent from this computer? It stops sending leases and "
+                "names. Also remove it in Stratum, under DHCP/DNS agents."
+                + (
+                    "\n\nThe site connector on this computer keeps running."
+                    if connector_paired
+                    else ""
+                ),
+                parent=root,
+            ):
+                return
+            from site_menu import remove_agent
+
+            def removed(error, _):
+                nonlocal agent_paired
+                if error:
+                    say("The agent was not removed. Try again.", RED)
+                    return
+                agent_paired = False
+                agent()
+                say("The agent was removed from this computer.", GREEN)
+
+            say("Removing the agent…")
+            background(remove_agent, removed)
+
         forward.configure(text="Pair")
         state["next"] = submit
 
@@ -467,7 +540,12 @@ def show(agent_hint=False, connector_paired=False):
         heading(
             "This server is paired",
             "The first report goes out within two minutes. The Stratum icon in the "
-            "notification area shows the agent's state at any time.",
+            "notification area shows the agent's state at any time."
+            + (
+                " The site connector on this computer kept running."
+                if connector_paired
+                else ""
+            ),
         )
         card = tk.Frame(
             content,

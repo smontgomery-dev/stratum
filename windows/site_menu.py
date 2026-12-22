@@ -1,6 +1,7 @@
 """Interactive Windows configuration menu. The service itself never opens a window."""
 
 import asyncio
+import shutil
 import ssl
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,8 @@ import site_status
 import win32service
 import win32serviceutil as scm
 from site_service import (
+    AGENT_SERVICE,
+    AGENT_SETTINGS,
     DISPLAY,
     PROFILE,
     SERVICE,
@@ -22,7 +25,6 @@ from site_service import (
     save,
     save_agent,
     service_identity,
-    set_account,
 )
 
 import connector
@@ -55,25 +57,25 @@ def settle_ports(root, syslog, traps, console=()):
     )
 
 
-def running():
-    return scm.QueryServiceStatus(SERVICE)[1]
+def running(service=SERVICE):
+    return scm.QueryServiceStatus(service)[1]
 
 
-def stop():
-    if running() != win32service.SERVICE_STOPPED:
-        if running() != win32service.SERVICE_STOP_PENDING:
+def stop(service=SERVICE):
+    if running(service) != win32service.SERVICE_STOPPED:
+        if running(service) != win32service.SERVICE_STOP_PENDING:
             try:
-                scm.StopService(SERVICE)
+                scm.StopService(service)
             except pywintypes.error as exc:
                 # An unpaired service started by the installer may exit first.
                 if exc.winerror != 1062:
                     raise
-        scm.WaitForServiceStatus(SERVICE, win32service.SERVICE_STOPPED, 25)
+        scm.WaitForServiceStatus(service, win32service.SERVICE_STOPPED, 25)
 
 
-def start():
-    scm.StartService(SERVICE)
-    scm.WaitForServiceStatus(SERVICE, win32service.SERVICE_RUNNING, 25)
+def start(service=SERVICE):
+    scm.StartService(service)
+    scm.WaitForServiceStatus(service, win32service.SERVICE_RUNNING, 25)
 
 
 def apply(host, networks, source, code, routing, settings=SETTINGS, transport=None):
@@ -87,25 +89,30 @@ def apply(host, networks, source, code, routing, settings=SETTINGS, transport=No
         if was_running:
             start()
         raise
-    set_account(False)
     # False when Windows Firewall refused: the caller says so, the rest works.
     allowed = site_firewall.allow(networks, settings)
     start()
     return allowed
 
 
-def apply_agent(code, settings=SETTINGS):
-    """Pair this server as a DHCP/DNS agent and run the service in that role."""
-    sid = service_identity()
-    config = save_agent(settings, sid, code)
-    stop()
-    set_account(True)
-    start()
+def apply_agent(code, settings=AGENT_SETTINGS):
+    """Pair this server as a DHCP/DNS agent and start the agent's own service.
+    A site connector on this computer keeps running throughout."""
+    config = save_agent(settings, code)
+    stop(AGENT_SERVICE)
+    start(AGENT_SERVICE)
     return config
 
 
+def remove_agent(settings=AGENT_SETTINGS):
+    """Take only the agent off this computer. The app and a connector stay."""
+    stop(AGENT_SERVICE)
+    if settings.exists():
+        shutil.rmtree(settings)
+
+
 def show():
-    """The advanced settings. Returns "setup" to open the guided setup next."""
+    """The advanced settings. Returns "setup" or "agent" to open that setup next."""
     outcome = None
     root = tk.Tk()
     root.title(DISPLAY)
@@ -390,15 +397,16 @@ def show():
 
         done()
 
-    def guided():
+    def leave(view):
         nonlocal outcome
         if not busy:
-            outcome = "setup"
+            outcome = view
             root.destroy()
 
     toggle = button(actions, "Start service", lambda: submit("start"))
     toggle.pack(side="left")
-    button(actions, "Guided setup", guided).pack(side="left", padx=8)
+    button(actions, "Guided setup", lambda: leave("setup")).pack(side="left", padx=8)
+    button(actions, "DHCP/DNS agent", lambda: leave("agent")).pack(side="left")
     button(actions, "Save & connect", lambda: submit("save"), True).pack(side="right")
     button(actions, "Test hub", lambda: submit("test")).pack(side="right", padx=8)
     root.protocol("WM_DELETE_WINDOW", lambda: None if busy else root.destroy())

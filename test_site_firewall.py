@@ -536,10 +536,31 @@ def test_msi_firewall_on_install_upgrade_repair_and_removal(windows, tmp_path, b
     # A standard user must not reach netsh through this property.
     secure = dict(rows(msi, "Property", "Property", "Value"))["SecureCustomProperties"]
     assert not any(name.strip("[]") in secure for name in values.values())
-    # The DHCP/DNS agent opens nothing, and takes back a replaced connector's rules.
+    # The DHCP/DNS agent installer takes back the rules too, and adds them only on
+    # a computer that is a paired site connector: the installation checks that.
     package = Package(agent)
     try:
-        done = firewall_after(package, agent)
-        assert len(done) == len(old) and all(" delete rule " in c for c in done)
+        done = firewall_after(package, agent, **saved)
+        deleted, added = done[: len(old)], done[len(old) :]
+        assert all(" delete rule " in c and "cmd.exe" not in c for c in deleted)
+        assert len(added) == len(names)
+        for name, command in zip(names, added):
+            assert '\\cmd.exe /c if exist "' in command
+            assert 'Stratum Site Connector\\Site\\connection.json" ' in command
+            assert f'add rule name="{name}" dir=in action=allow' in command
+            assert f" remoteip={saved['STRATUM_SAVED_FROM']} " in command
     finally:
         package.close()
+    # And it keeps the connector's ports and sources for the next upgrade.
+    assert sorted(rows(agent, "Registry", "Root", "Key", "Name", "Value")) == sorted(
+        stored
+    )
+    for path in (msi, agent):
+        steps = [step[0] for step in sequence(path)[1]]
+        assert steps.index("CloseTray") < steps.index("StopServices")
+        close = dict(rows(path, "CustomAction", "Action", "Target"))["CloseTray"]
+        services = {r[0] for r in rows(path, "ServiceInstall", "Name")}
+        assert services == {installer.SERVICE, installer.AGENT_SERVICE}
+        assert all(f'"SERVICES ne {name}"' in close for name in services)
+        # Shortcuts are files: "/" is not allowed in their names.
+        assert not any("/" in r[0] for r in rows(path, "Shortcut", "Name"))

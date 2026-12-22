@@ -310,7 +310,7 @@ const clientDetail = (() => {
           <li><b>${issued.copied ? 'The setup code is copied.' : 'Copy the setup code.'}</b> <button type="button" data-dhcp-copy>${issued.copied ? 'Copy again' : 'Copy setup code'}</button>
             <small>It works once, for 24 hours.</small></li>
           <li><b>Run the installer on the server.</b> <a class="button primary" href="./connectors/download/${msi}" download>${icon('download')}Download ${msi===AGENT_MSI ? 'DHCP/DNS Agent' : 'installer'}</a>
-            <small>${msi===AGENT_MSI ? 'Setup opens on the agent' : 'On a DHCP or DNS server, setup opens on the agent'} and fills in the code from the clipboard (on the server or through Remote Desktop). Otherwise paste it.</small></li>
+            <small>${msi===AGENT_MSI ? 'Setup opens on the agent' : 'On a DHCP or DNS server, setup opens on the agent'} and fills in the code from the clipboard (on the server or through Remote Desktop). Otherwise paste it. A site connector already on this computer keeps running.</small></li>
           <li><b>Done.</b> <small>This list shows ${esc(issued.name)} as Reporting within a few minutes.</small></li>
         </ol>
         <details><summary>Show the setup code</summary><input readonly class="mono" value="${esc(issued.setup)}" data-select aria-label="Setup code"></details>
@@ -319,7 +319,7 @@ const clientDetail = (() => {
         <p>${esc(issued.name)} was added, but this site has no connected site connector with a known LAN address. Install and pair a site connector first, then choose New setup code.</p></div>`) : '';
     area.innerHTML = `${tokenBox}
       ${issued ? '' : `<form id="dhcp-add" class="dhcp-add">
-        <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes and DNS names to this site's connector, so Clients shows every client's IP address, host name and likely device type. It only reads, and updates with the connector.</p>
+        <p>Put a DHCP/DNS agent on each Windows DHCP or DNS server. It sends leases, client vendor classes and DNS names to this site's connector, so Clients shows every client's IP address, host name and likely device type. It only reads, and updates with the connector. The server can be the same computer as the site connector.</p>
         <div class="dhcp-add-row">
           <label>Server name<input name="name" required maxlength="64" placeholder="dc01" autofocus></label>
           ${choices.length>1 ? `<label>Site<select name="site">${choices.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>` : `<input type="hidden" name="site" value="${esc(choices[0] || '')}">`}

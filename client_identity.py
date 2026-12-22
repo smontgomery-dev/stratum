@@ -409,6 +409,7 @@ def _connectors(c, tenant, site) -> list[dict]:
 
 
 def _setup(c, tenant, site, code) -> dict:
+    import connector_release
     import dhcp_role
 
     found = _connectors(c, tenant, site)
@@ -420,7 +421,13 @@ def _setup(c, tenant, site, code) -> dict:
     )
     return {
         "code": code,
-        "setup": dhcp_role.setup_code(code, [x["address"] for x in found], pin, site)
+        "setup": dhcp_role.setup_code(
+            code,
+            [x["address"] for x in found],
+            pin,
+            site,
+            connector_release.public_key(),
+        )
         if found
         else None,
         "connectors": [{k: x[k] for k in ("name", "address")} for x in found],

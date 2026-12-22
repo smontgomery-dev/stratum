@@ -22,9 +22,12 @@ from site_firewall import (
     firewall,
 )
 
-VERSION = "0.9.1"
+VERSION = "0.10.0"
 UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
 SERVICE = "StratumSiteConnector"
+# The DHCP/DNS agent's own service, so a computer can have both roles.
+AGENT_SERVICE = "StratumDhcpDnsAgent"
+AGENT_TITLE = "Stratum DHCP/DNS Agent"
 EXE = "StratumConnector.exe"
 CONNECTOR_MSI = "Stratum-Site-Connector-x64.msi"
 AGENT_MSI = "Stratum-DHCP-DNS-Agent-x64.msi"
@@ -32,22 +35,22 @@ AGENT_MSI = "Stratum-DHCP-DNS-Agent-x64.msi"
 
 # One program, two installers. The DHCP/DNS Agent installer is the same program
 # and upgrade family under its own name: setup opens on the agent role, and it
-# opens no inbound ports (an agent only connects out to its site connector).
-# Either installer replaces the other, so a computer has one role at a time.
+# opens no inbound ports (an agent only connects out to its site connector),
+# except on a computer that is already a site connector, where it keeps that
+# connector's rules. Both install both services, and each stops at once until its
+# role is set up. So either installer upgrades the other and no role is lost.
 class Product:
     def __init__(self, agent=False):
         self.agent = agent
-        self.title = "Stratum DHCP/DNS Agent" if agent else TITLE
+        self.title = AGENT_TITLE if agent else TITLE
         self.code = guid(("agent-product-" if agent else "product-") + VERSION)
         self.launch = "--agent" if agent else ""
-        self.purpose = (
-            "Configure the DHCP/DNS agent" if agent else "Configure the site connector"
-        )
         if agent:
             self.welcome = (
                 "This adds a Windows service that reads this server's DHCP leases and "
                 "DNS names and sends them to the Stratum site connector at this site. "
-                "It never connects to the internet and opens no ports.\r\n\r\n"
+                "It never connects to the internet and opens no ports. A site connector "
+                "already on this computer keeps running.\r\n\r\n"
                 "After installing, paste the setup code from Sites > Connectors > "
                 "DHCP/DNS agents."
             )
@@ -55,7 +58,7 @@ class Product:
             self.complete = (
                 "The agent setup opens next. If you chose Add agent in Stratum, the "
                 "setup code is already copied: it is filled in for you.\r\n\r\n"
-                "You can open it later from the Start menu: Stratum DHCP/DNS Agent."
+                "You can open it later from the Start menu: Stratum DHCP-DNS Agent."
             )
         else:
             self.welcome = (
@@ -109,7 +112,15 @@ def rules():
     return firewall(f"[{PORT}]", f"[{TRAPS}]")
 
 
-def firewall_actions(program):
+# Only the installation's own check knows whether this computer is a paired
+# connector: Site is closed to the person who runs the installer.
+IF_CONNECTOR = '[System64Folder]cmd.exe /c if exist "[SiteRoot]Site\\connection.json" '
+
+
+def firewall_actions(program, agent=False):
+    """Delete and add every rule. The agent installer adds them only where this
+    computer is a paired site connector."""
+    add = (IF_CONNECTOR if agent else "") + NETSH_EXE
     rows = [("FwDelOld", NETSH, "System64Folder", NETSH_EXE + delete_rule(OLD_RULE))]
     for name, protocol, ports, rule in rules():
         rows.append(
@@ -125,7 +136,7 @@ def firewall_actions(program):
                 "FwAdd" + name,
                 NETSH,
                 "System64Folder",
-                NETSH_EXE + add_rule(rule, protocol, ports, program, f"[{SOURCES}]"),
+                add + add_rule(rule, protocol, ports, program, f"[{SOURCES}]"),
             )
         )
     return rows
@@ -135,14 +146,17 @@ def service_actions():
     """Close the tray before files are replaced, and have Windows restart the service."""
     return [
         # Immediate, as the installing user, before the files-in-use check: the
-        # tray and settings windows hold the program open. The service is left to
+        # tray and settings windows hold the program open. The services are left to
         # the standard stop action. An older tray would otherwise keep running
         # the old program after an upgrade.
         (
             "CloseTray",
             34 + 64,
             "System64Folder",
-            f'[System64Folder]taskkill.exe /F /IM {EXE} /FI "SERVICES ne {SERVICE}"',
+            (
+                f'[System64Folder]taskkill.exe /F /IM {EXE} /FI "SERVICES ne {SERVICE}"'
+                f' /FI "SERVICES ne {AGENT_SERVICE}"'
+            ),
         ),
         # Removing the app also removes this site's pairing, keys and downloaded
         # updates, which Windows Installer does not know about. Not on an upgrade.
@@ -150,37 +164,37 @@ def service_actions():
             "ForgetSite",
             NETSH,
             "System64Folder",
-            '[System64Folder]cmd.exe /c rd /s /q "[SiteRoot]Site"',
+            '[System64Folder]cmd.exe /c rd /s /q "[SiteRoot]Site" "[SiteRoot]Agent"',
         ),
         # If the service process ever dies, start it again after 5, 30 and 60
         # seconds. The count resets after a day without a failure.
-        (
-            "SvcRecover",
-            NETSH,
-            "System64Folder",
+        *(
             (
-                f"[System64Folder]sc.exe failure {SERVICE} reset= 86400"
-                " actions= restart/5000/restart/30000/restart/60000"
-            ),
-        ),
-        # A DHCP/DNS agent reads the DHCP and DNS server roles, which LocalService
-        # cannot. An upgrade re-registers the service, so set the account again
-        # where this computer is paired as an agent.
-        (
-            "AgentAccount",
-            NETSH,
-            "System64Folder",
-            (
-                '[System64Folder]cmd.exe /c if exist "[SiteRoot]Site\\dhcp-agent.json" '
-                f"sc.exe config {SERVICE} obj= LocalSystem"
-            ),
+                name,
+                NETSH,
+                "System64Folder",
+                (
+                    f"[System64Folder]sc.exe failure {service} reset= 86400"
+                    " actions= restart/5000/restart/30000/restart/60000"
+                ),
+            )
+            for name, service in (
+                ("SvcRecover", SERVICE),
+                ("AgentRecover", AGENT_SERVICE),
+            )
         ),
         # Also when it exits with an error without crashing.
-        (
-            "SvcRecoverFlag",
-            NETSH,
-            "System64Folder",
-            f"[System64Folder]sc.exe failureflag {SERVICE} 1",
+        *(
+            (
+                name,
+                NETSH,
+                "System64Folder",
+                f"[System64Folder]sc.exe failureflag {service} 1",
+            )
+            for name, service in (
+                ("SvcRecoverFlag", SERVICE),
+                ("AgentRecoverFlag", AGENT_SERVICE),
+            )
         ),
     ]
 
@@ -360,24 +374,21 @@ def package(payload, destination, agent=False):
     # (site_firewall.DEFAULT); setup adds site networks outside those. The
     # connector still drops senders outside the management ranges. Rules are
     # deleted and re-added on install, repair and upgrade, and deleted on removal.
-    # The agent installer only deletes them (left by a connector it replaces).
+    # The agent installer adds them only on a paired site connector (IF_CONNECTOR).
     execute.append(("FwDelOld", "1", 6100))
     for name, *_ in rules():
         execute.append(("FwDel" + name, "1", 6100))
-        if not agent:
-            execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
-    if not agent:
-        # Given on the command line, else kept from before, else the default.
-        for name, prop, saved, value, _ in KEPT:
-            execute.append(("Keep" + name, f"{saved} AND NOT {prop}", 410))
-            execute.append(("Default" + name, f"NOT {prop}", 411))
-            m.add_data(db, "AppSearch", [(saved, "Saved" + name)])
-            # Type 2 is a plain value, 16 the 64-bit registry.
-            m.add_data(db, "RegLocator", [("Saved" + name, 2, KEY, value, 2 + 16)])
-            m.add_data(
-                db, "Registry", [(value, 2, KEY, value, f"[{prop}]", "ServiceHost")]
-            )
-        execute.append(("BadPorts", f"NOT REMOVE AND NOT ({GOOD_PORTS})", 412))
+        execute.append(("FwAdd" + name, 'NOT REMOVE~="ALL"', 6110))
+    # Given on the command line, else kept from before, else the default. In both
+    # installers: one that did not write them would lose them for the connector.
+    for name, prop, saved, value, _ in KEPT:
+        execute.append(("Keep" + name, f"{saved} AND NOT {prop}", 410))
+        execute.append(("Default" + name, f"NOT {prop}", 411))
+        m.add_data(db, "AppSearch", [(saved, "Saved" + name)])
+        # Type 2 is a plain value, 16 the 64-bit registry.
+        m.add_data(db, "RegLocator", [("Saved" + name, 2, KEY, value, 2 + 16)])
+        m.add_data(db, "Registry", [(value, 2, KEY, value, f"[{prop}]", "ServiceHost")])
+    execute.append(("BadPorts", f"NOT REMOVE AND NOT ({GOOD_PORTS})", 412))
     execute.append(("CloseTray", "1", 1390))
     execute.append(("ForgetSite", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2100))
     # After an upgrade or repair with someone at the screen, show the icon again
@@ -387,7 +398,8 @@ def package(payload, destination, agent=False):
     )
     execute.append(("SvcRecover", "NOT REMOVE", 5860))
     execute.append(("SvcRecoverFlag", "NOT REMOVE", 5861))
-    execute.append(("AgentAccount", "NOT REMOVE", 5862))
+    execute.append(("AgentRecover", "NOT REMOVE", 5862))
+    execute.append(("AgentRecoverFlag", "NOT REMOVE", 5863))
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,
@@ -461,11 +473,26 @@ def package(payload, destination, agent=False):
             (
                 "StartMenu",
                 "ProgramMenuFolder",
-                "STRATUM|" + product.title,
+                "STRATUM|" + TITLE,
                 "ServiceHost",
                 "[#F" + key(Path(EXE)) + "]",
-                product.launch or None,
-                product.purpose,
+                None,
+                "Configure the site connector",
+                None,
+                None,
+                None,
+                1,
+                "SiteRoot",
+            ),
+            (
+                "AgentMenu",
+                "ProgramMenuFolder",
+                # A file name: no slash.
+                "STRAGENT|" + AGENT_TITLE.replace("/", "-"),
+                "ServiceHost",
+                "[#F" + key(Path(EXE)) + "]",
+                "--agent",
+                "Configure the DHCP/DNS agent",
                 None,
                 None,
                 None,
@@ -495,7 +522,7 @@ def package(payload, destination, agent=False):
             (
                 "Agent",
                 SERVICE,
-                product.title,
+                TITLE,
                 16,
                 2,
                 0x8000
@@ -507,7 +534,23 @@ def package(payload, destination, agent=False):
                 "--service",
                 "ServiceHost",
                 "Stratum site monitoring over mutual TLS on TCP 443, with syslog and SNMPv3 trap intake.",
-            )
+            ),
+            (
+                "DhcpAgent",
+                AGENT_SERVICE,
+                AGENT_TITLE,
+                16,
+                2,
+                0x8000 | 1,
+                None,
+                None,
+                # LocalSystem: LocalService cannot read the DHCP and DNS server roles.
+                None,
+                None,
+                "--agent-service",
+                "ServiceHost",
+                "Sends this server's DHCP leases and DNS names to the Stratum site connector. Read-only.",
+            ),
         ],
     )
     # Stop before replacing files, and stop and remove on uninstall. Start after
@@ -531,6 +574,8 @@ def package(payload, destination, agent=False):
         [
             ("Agent", SERVICE, 0xA2, None, 1, "ServiceHost"),
             ("AgentStart", SERVICE, 0x1, None, 0, "ServiceHost"),
+            ("DhcpAgent", AGENT_SERVICE, 0xA2, None, 1, "ServiceHost"),
+            ("DhcpAgentStart", AGENT_SERVICE, 0x1, None, 0, "ServiceHost"),
         ],
     )
     # Finish starts the app as the signed-in user, without waiting. It opens
@@ -542,19 +587,11 @@ def package(payload, destination, agent=False):
             ("LaunchSetup", 18 + 192, "F" + key(Path(EXE)), product.launch),
             ("ShowTray", 18 + 192, "F" + key(Path(EXE)), "--tray"),
         ]
-        + [
-            row
-            for row in firewall_actions("[#F" + key(Path(EXE)) + "]")
-            if not (agent and row[0].startswith("FwAdd"))
-        ]
-        + (
-            []
-            if agent
-            else [("Keep" + n, 51, p, f"[{s}]") for n, p, s, _, _ in KEPT]
-            + [("Default" + n, 51, p, d) for n, p, _, _, d in KEPT]
-            # Stops the installation with this message before anything changes.
-            + [("BadPorts", 19, None, BAD_PORTS)]
-        )
+        + firewall_actions("[#F" + key(Path(EXE)) + "]", agent)
+        + [("Keep" + n, 51, p, f"[{s}]") for n, p, s, _, _ in KEPT]
+        + [("Default" + n, 51, p, d) for n, p, _, _, d in KEPT]
+        # Stops the installation with this message before anything changes.
+        + [("BadPorts", 19, None, BAD_PORTS)]
         + service_actions(),
     )
     cab.commit(db)
