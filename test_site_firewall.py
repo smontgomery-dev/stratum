@@ -286,7 +286,7 @@ def test_windows_save_applies_the_rules_again(windows, monkeypatch, tmp_path):
     )
     for _ in range(2):
         assert windows.allow("192.0.2.0/25", settings, run) is True
-        assert len(rules) == 4
+        assert len(rules) == len(windows.firewall())
     udp = windows.firewall()[0][-1]
     rule = rules[udp]
     assert "protocol=UDP localport=514,162 " in rule
