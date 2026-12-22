@@ -27,6 +27,8 @@ Ten-second records are kept for 2 days, five-minute records for 90 days and outa
 
 The public address comes from the firewall, or from the connector, which asks 1.1.1.1 or Google's DNS which address it comes from. From it Stratum shows the provider's name and network number, the address block, how long the address has been in use, the provider's status page and website when it lists them, and how your other sites on the same provider are doing.
 
+**Logo.** Each provider shows its real logo: the one it uploaded to its PeeringDB record or, when there is none, the one its own website offers (home screen icon, stated logo, page header or browser tab icon). The server fetches it once a month and browsers load it from Stratum. Until there is one, the first letters of the name are shown. The marks belong to their owners and only identify the provider. A server that cannot reach the provider's website keeps the letters.
+
 With several lines, the firewall's primary link is the site's provider while it is up.
 
 ## Outages
@@ -50,12 +52,13 @@ Site names, positions and public addresses are never sent. Outage reports and th
 |---|---|---|
 | The ping addresses, ICMP or TCP 443; UDP 53 to 1.1.1.1 or 8.8.8.8 | Site connector, or the server | Measurement and the public address |
 | `iptoasn.com`, `www.peeringdb.com` | Server | Provider |
+| `peeringdb-media-prod.s3.amazonaws.com` and the provider's own website | Server | The provider's logo. Only https to public addresses, pictures up to 256 KB |
 | `ornl.opendatasoft.com`, `api.weather.gov`, `api.ioda.inetintel.cc.gatech.edu` | Server | Outages |
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `STRATUM_SITE_PINGS` | `1` | `0` stops all pings |
-| `STRATUM_ISP_LOOKUP` | `1` | `0` stops the provider lookup |
+| `STRATUM_ISP_LOOKUP` | `1` | `0` stops the provider lookup and its logos |
 | `STRATUM_OUTAGE_FEEDS` | `1` | `0` stops the public outage reports |
 
 PeeringDB allows operational use only, and IODA's data is copyright Georgia Tech. Check both terms before selling Stratum as a service.
@@ -64,7 +67,7 @@ PeeringDB allows operational use only, and IODA's data is copyright Georgia Tech
 
 `GET /internet?site=&minutes=` (5 to 129600), `POST /sites/{site}/internet` (organization administrators), `GET /outages?site=`. All are limited to the caller's organization and sites; monitor-only accounts see figures without addresses.
 
-`site_probe.py` (the pings, in the connector and the worker), `wan_quality.py` (storing and reporting), `isp.py`, `outages.py`, `internet.js`, `outages.js`. County borders are in `counties.json.gz` (US Census Bureau through us-atlas); `county_data.py` rebuilds it.
+`site_probe.py` (the pings, in the connector and the worker), `wan_quality.py` (storing and reporting), `isp.py`, `provider_logo.py`, `outages.py`, `internet.js`, `outages.js`. County borders are in `counties.json.gz` (US Census Bureau through us-atlas); `county_data.py` rebuilds it.
 
 ## Limits
 

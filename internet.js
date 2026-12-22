@@ -176,6 +176,10 @@ const internetView = (() => {
       <p class="net-note">The site's figures follow the target that answered best, so one busy server is not taken for a bad line.</p></section>`;
   }
   const site_ = (url,text) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  // The provider's own logo, or the first letters of its name until there is one.
+  const letters = name => String(name).replace(/[^\p{L}\p{N} ]/gu,' ').trim().split(/\s+/).slice(0,2).map(w => w[0] || '').join('').toUpperCase();
+  const logo = (p,title,small='') => !title ? '' : p.logo ? `<span class="net-logo ${small} ${p.logo_small ? 'tiny' : ''}"><img src="./providers/${Number(p.asn)}/logo?v=${Number(p.logo)}" alt=""></span>`
+    : `<span class="net-logo none ${small}" aria-hidden="true">${esc(letters(title))}</span>`;
   function provider() {
     const isp = data.isp, rows = isp.connections;
     const card = p => {
@@ -191,13 +195,13 @@ const internetView = (() => {
         ['Address since',p.since && esc(new Date(p.since*1000).toLocaleDateString([],{year:'numeric',month:'short',day:'numeric'}))]
       ].filter(([,v]) => v);
       const links = [n.status_page && site_(n.status_page,'Status page'),n.website && site_(n.website,'Website'),n.looking_glass && site_(n.looking_glass,'Looking glass')].filter(Boolean);
-      return `<article class="net-isp"><div class="net-isp-head"><strong>${esc(title || (p.private ? 'Behind another router' : 'Provider not known yet'))}</strong>
+      return `<article class="net-isp"><div class="net-isp-head">${logo(p,title)}<strong>${esc(title || (p.private ? 'Behind another router' : 'Provider not known yet'))}</strong>
         <span class="tag">${p.link ? `${esc(p.link)} · ${p.main ? 'Primary' : 'Backup'}` : 'Seen by the connector'}</span><span class="net-links">${links.join('')}</span></div>
         ${facts.length ? `<dl class="net-facts slim">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
         ${title ? '' : `<p class="net-note">${p.private ? 'The firewall has a private address on this link, so it cannot tell the public one.' : isp.lookup ? 'The provider is looked up from the public address within a few hours.' : 'Provider lookup is turned off on this server.'}</p>`}</article>`;
     };
     const several = new Set(isp.same_provider.map(s => s.asn)).size > 1;
-    const provider = asn => { const p = rows.find(r => r.asn===asn); return esc(p?.network?.name || p?.name || 'AS'+asn); };
+    const provider = asn => { const p = rows.find(r => r.asn===asn); const name = p?.network?.name || p?.name || 'AS'+asn; return `<span class="net-by">${p ? logo(p,name,'small') : ''}${esc(name)}</span>`; };
     const peers = isp.same_provider.length ? `<h3 class="net-sub">Your sites on ${several ? 'these providers' : 'this provider'}, last 24 hours</h3><div class="table-scroll"><table><thead><tr><th>Site</th>${several ? '<th>Provider</th>' : ''}<th>Uptime</th><th>Latency</th><th>Jitter</th><th>Loss</th></tr></thead><tbody>${isp.same_provider.map(s =>
       `<tr><td>${s.site===data.site ? `<b>${esc(s.site)}</b>` : `<button type="button" class="link" data-site="${esc(s.site)}">${esc(s.site)}</button>`}</td>${several ? `<td>${provider(s.asn)}</td>` : ''}<td>${percent(s.availability)}</td><td>${ms(s.latency_ms)}</td><td>${ms(s.jitter_ms)}</td><td>${loss(s.loss_pct)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const before = isp.earlier.length ? `<p class="net-note">Earlier: ${isp.earlier.map(e => `${esc(e.address || e.name || 'another address')} until ${esc(new Date(e.last_seen*1000).toLocaleDateString())}`).join(', ')}.</p>` : '';

@@ -2947,6 +2947,16 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .net-isp-head {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
 .net-isp-head strong {font-size:17px;font-weight:620;letter-spacing:-.2px}
 .net-isp .net-note {padding:8px 0 0}
+/* Logos are drawn for white paper, so the tile stays white in every theme. */
+.net-logo {display:inline-flex;align-items:center;justify-content:center;flex:none;height:44px;min-width:44px;max-width:150px;padding:5px;border-radius:10px;background:#fff;border:1px solid var(--line);overflow:hidden}
+.net-logo img {display:block;height:32px;max-width:138px;min-width:0;object-fit:contain}
+.net-logo.tiny img {height:20px}
+.net-logo.none {background:var(--raised);color:var(--muted);font-size:14px;font-weight:650;letter-spacing:.3px}
+.net-logo.small {height:24px;min-width:24px;max-width:70px;padding:2px;border-radius:6px}
+.net-logo.small img {height:18px;max-width:64px}
+.net-logo.small.tiny img {height:16px}
+.net-logo.small.none {font-size:10px}
+.net-by {display:inline-flex;align-items:center;gap:8px}
 .net-links {display:flex;gap:16px;margin-left:auto;font-size:13px}
 .net-sub {padding:14px 20px 8px;border-top:1px solid var(--line);text-transform:none;letter-spacing:0;font-size:13px;color:var(--secondary)}
 .net-settings summary {display:flex;align-items:center;gap:9px;padding:15px 20px;cursor:pointer;font-weight:600;list-style:none}

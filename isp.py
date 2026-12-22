@@ -13,6 +13,7 @@ shown either way.
 
 from __future__ import annotations
 
+import base64
 import gzip
 import io
 import ipaddress
@@ -24,6 +25,7 @@ from urllib.parse import urlsplit
 import httpx
 
 import db
+import provider_logo
 import threat_intel
 import wan
 from db import now, run
@@ -31,6 +33,7 @@ from db import now, run
 LOG = logging.getLogger(__name__)
 TABLE_URL = "https://iptoasn.com/data/ip2asn-v4.tsv.gz"
 PEERING_URL = "https://www.peeringdb.com/api/net"
+PEERING_ORG = "https://www.peeringdb.com/api/org"
 FRESH = 7 * 86400  # an address is looked up again after a week
 RETRY = 6 * 3600  # between downloads for addresses that are new
 FORGET = 90 * 86400
@@ -173,6 +176,7 @@ def refresh(client):
                     a=address,
                 )
     networks(client, t)
+    logos(client, t)
 
 
 def _bounded(text):
@@ -195,7 +199,13 @@ def networks(client, t, limit=5):
                 cut=t - 86400,
             )
         ]
-        asns = [a for a in asns if t - _stamp(c, f"isp:net:{a}") > FRESH][:limit]
+        # Records from before there were logos are asked for again.
+        asns = [
+            a
+            for a in asns
+            if t - _stamp(c, f"isp:net:{a}") > FRESH
+            or "logos" not in (threat_intel._get(c, f"isp:net:{a}")[0] or {})
+        ][:limit]
     for asn in asns:
         try:
             answer = client.get(
@@ -210,11 +220,67 @@ def networks(client, t, limit=5):
                 else answer.raise_for_status().json()["data"]
             )
             body = about(rows[0]) if rows else {}
+            body["logos"] = _uploaded(client, rows[0]) if rows else []
         except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as exc:
             LOG.info("Provider details unavailable: %s", type(exc).__name__)
             return
         with db.engine.begin() as c:
             threat_intel._put(c, f"isp:net:{asn}", body, t)
+
+
+def _uploaded(client, row):
+    """Logos the provider put on its network and on its organization in PeeringDB."""
+    found = [_link(row.get("logo"))]
+    if not found[0] and isinstance(row.get("org_id"), int):
+        answer = client.get(f"{PEERING_ORG}/{row['org_id']}", headers=AGENT)
+        if answer.is_success:
+            found = [_link(answer.json()["data"][0].get("logo"))]
+    return [f for f in found if f]
+
+
+def logos(client, t, limit=3):
+    """Fetch the logo of up to `limit` providers that have none yet or an old one."""
+    with db.engine.connect() as c:
+        due = []
+        for r in run(
+            c,
+            "SELECT DISTINCT asn FROM site_isp WHERE asn IS NOT NULL AND last_seen>:cut ORDER BY asn",
+            cut=t - 86400,
+        ).all():
+            network, known = threat_intel._get(c, f"isp:net:{r.asn}")
+            stored, at = threat_intel._get(c, f"isp:logo:{r.asn}")
+            stored = stored or {}
+            wait = provider_logo.FRESH if stored.get("data") else provider_logo.RETRY
+            if (
+                known
+                and "logos" in (network or {})
+                and t - max(at, stored.get("tried", 0)) > wait
+            ):
+                due.append((r.asn, network or {}, stored, at))
+    for asn, network, stored, at in due[:limit]:
+        logo = provider_logo.find(
+            client, asn, network.get("logos") or [], network.get("website")
+        )
+        with db.engine.begin() as c:
+            # The last good logo stays when the provider's website does not answer.
+            body = logo or stored | {"tried": t}
+            threat_intel._put(c, f"isp:logo:{asn}", body, t if logo else at)
+
+
+def logo(user, asn):
+    """(media type, picture) for a provider of one of the caller's sites, or None."""
+    with db.engine.connect() as c:
+        mine = run(
+            c,
+            "SELECT 1 FROM site_isp WHERE tenant=:t AND (:s='' OR site=:s) AND asn=:a LIMIT 1",
+            t=user["tenant"],
+            s=user["scope"] or "",
+            a=asn,
+        ).first()
+        stored = threat_intel._get(c, f"isp:logo:{asn}")[0] if mine else None
+    if not stored or not stored.get("data"):
+        return None
+    return stored["type"], base64.b64decode(stored["data"])
 
 
 def about(row):
@@ -388,10 +454,16 @@ def _connection(c, row, hidden):
             "country": None,
             "range": None,
             "network": {},
+            "logo": None,
+            "logo_small": False,
         }
-    network = {}
+    network, logo, small = {}, None, False
     if row["asn"]:
         network = dict(threat_intel._get(c, f"isp:net:{row['asn']}")[0] or {})
+        network.pop("logos", None)
+        stored, at = threat_intel._get(c, f"isp:logo:{row['asn']}")
+        logo = at if stored and stored.get("data") else None
+        small = bool(logo and stored.get("small"))
     if network.get("type"):
         network["type"] = KINDS.get(network["type"], network["type"])
     return {
@@ -402,6 +474,9 @@ def _connection(c, row, hidden):
         "range": None if hidden or not row["range_start"] else block(row),
         "since": row["first_seen"],
         "network": network,
+        # When it was fetched, so a browser keeps it until there is a new one.
+        "logo": logo,
+        "logo_small": small,
     }
 
 

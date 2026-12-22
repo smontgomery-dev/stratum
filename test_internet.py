@@ -1,5 +1,6 @@
 """Once-a-second pings, the outages in them, and the provider behind an address."""
 
+import base64
 import gzip
 import json
 import socket
@@ -13,6 +14,7 @@ import connector
 import connector_hub as hub
 import db
 import isp
+import provider_logo
 import site_probe
 import wan_quality
 from test_app import login
@@ -406,13 +408,16 @@ def test_provider_is_resolved_here_without_sending_the_address(client):
             "website": "https://lake.example",
             "status_dashboard": "javascript:alert(1)",
             "info_type": "Cable/DSL/ISP",
+            "org_id": 7,
         }
         return httpx.Response(200, json={"data": [row]})
 
     with httpx.Client(transport=httpx.MockTransport(answer)) as web:
         isp.refresh(web)
         isp.refresh(web)
-    assert len(asked) == 2 and not any("8.8." in url for url in asked)
+    # The table, the provider's record, its organization's logo and its website.
+    assert "iptoasn" in asked[0] and "/api/net?asn=64500" in asked[1]
+    assert "/api/org/7" in asked[2] and not any("8.8." in url for url in asked)
     page = client.get("/internet?site=HQ").json()["isp"]
     (link,) = page["connections"]
     assert (link["asn"], link["name"], link["range"]) == (
@@ -424,6 +429,130 @@ def test_provider_is_resolved_here_without_sending_the_address(client):
     assert link["network"]["website"] == "https://lake.example"
     assert link["network"]["status_page"] is None  # only web links are offered
     assert [p["site"] for p in page["same_provider"]] == ["HQ", "Lake"]
+
+
+PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + (180).to_bytes(4) * 2 + b"rest"
+PAGE = b"""<html><head><link rel="icon" sizes="16x16" href="/small.png">
+<link rel="apple-touch-icon" href="/touch.png"></head>"""
+
+
+@pytest.fixture
+def names(monkeypatch):
+    known = {"lake.example": "8.8.4.4", "inside.example": "10.0.0.5"}
+
+    def look(host, *_, **__):
+        if host not in known:
+            raise OSError("unknown name")
+        return [(2, 1, 6, "", (known[host], 443))]
+
+    monkeypatch.setattr(provider_logo.socket, "getaddrinfo", look)
+    monkeypatch.setattr(provider_logo, "getproxies", dict)
+    return known
+
+
+def web(pages, asked):
+    def answer(request):
+        asked.append((request.url.host, request.headers["host"], request.url.path))
+        found = pages.get(request.url.path)
+        if isinstance(found, str):
+            return httpx.Response(302, headers={"location": found})
+        return httpx.Response(200 if found else 404, content=found or b"")
+
+    return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_logo_comes_from_the_providers_own_website(names):
+    asked = []
+    with web({"/peering": PAGE, "/touch.png": PNG}, asked) as client:
+        found = provider_logo.find(client, 64500, [], "http://lake.example/peering")
+    assert found["type"] == "image/png"
+    # It connects to the address it checked, not to whatever the name says later.
+    assert asked == [("8.8.4.4", "lake.example", p) for p in ("/peering", "/touch.png")]
+
+
+def test_the_best_picture_of_a_page_comes_first():
+    page = b"""<link rel="icon" sizes="16x16" href="/16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/touch.png">
+    <script type="application/ld+json">{"@graph":[{"@type":"Organization",
+    "logo":{"@type":"ImageObject","url":"https://cdn.lake.example/lake.png"}}]}</script>
+    <img src="/img/aws-logo.svg" alt="AWS"><img src="/img/logo-white.svg" alt="Lake">
+    <img src="/img/logo.svg" alt="Lake Fiber">"""
+    assert provider_logo.candidates(page, "https://www.lake.example/home/") == [
+        "https://www.lake.example/home/icons/touch.png",
+        "https://cdn.lake.example/lake.png",
+        "https://www.lake.example/img/logo.svg",
+        "https://www.lake.example/apple-touch-icon.png",
+        "https://www.lake.example/16.png",
+        "https://www.lake.example/favicon.ico",
+    ]
+
+
+def test_logo_fetch_never_reaches_inside(names):
+    asked = []
+    inside = "https://inside.example/a.png"
+    with web({"/go": inside, "/big": b"x" * 400_000, "/html": PAGE}, asked) as client:
+        for url in (
+            inside,
+            "https://127.0.0.1/a.png",
+            "https://169.254.169.254/latest",
+            "https://[::ffff:10.0.0.1]/a.png",
+            "https://lake.example:8443/a.png",
+            "https://unknown.example/a.png",
+            "file:///etc/passwd",
+        ):
+            assert provider_logo._take(client, url) is None
+        assert not asked
+        for path in ("/go", "/big", "/html"):
+            assert provider_logo._take(client, "https://lake.example" + path) is None
+    assert {host for host, _, _ in asked} == {"8.8.4.4"}
+
+
+def test_only_real_pictures_count():
+    assert provider_logo.picture(PNG) == ("image/png", 180)
+    svg = b"<?xml version='1.0'?><!-- made by hand --><svg xmlns='http://www.w3.org/2000/svg'>%s</svg>"
+    assert provider_logo.picture(svg % b"<path d='M0 0'/>") == ("image/svg+xml", None)
+    for active in (
+        b"<script>alert(1)</script>",
+        b"<path onload='alert(1)'/>",
+        b"<foreignObject/>",
+        b"<image href='https://other.example/a.png'/>",
+        b"<style>@import 'x'</style>",
+    ):
+        assert provider_logo.picture(svg % active) is None
+    assert provider_logo.picture(b"<!doctype html><html><svg></svg></html>") is None
+    tiny = b"\x00\x00\x01\x00\x01\x00\x10\x10" + b"\0" * 40
+    assert provider_logo.picture(tiny) == ("image/x-icon", 16)
+
+
+def test_logo_is_served_for_the_callers_own_providers_only(client, monkeypatch):
+    site(client)
+    send([], address="8.8.4.10")
+    t = db.now()
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_isp SET asn=64500,name='LAKE',resolved=:t", t=t)
+        isp.threat_intel._put(c, "isp:net:64500", {"name": "Lake Fiber", "logos": []}, t)
+    answers = [{"type": "image/png", "data": base64.b64encode(PNG).decode()}, None]
+    monkeypatch.setattr(provider_logo, "find", lambda *_: answers.pop(0))
+    isp.logos(None, t)
+    isp.logos(None, t)  # not due again
+    (line,) = client.get("/internet?site=HQ").json()["isp"]["connections"]
+    assert line["logo"] == t and "logos" not in line["network"]
+    picture = client.get("/providers/64500/logo")
+    assert picture.content == PNG and picture.headers["content-type"] == "image/png"
+    assert "sandbox" in picture.headers["content-security-policy"]
+    assert "max-age" in picture.headers["cache-control"]
+    assert "x-stratum-picture" not in picture.headers
+    assert client.get("/providers/64501/logo").status_code == 404
+    later = t + provider_logo.FRESH + 1
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE site_isp SET last_seen=:t", t=later)
+    isp.logos(None, later)  # nothing found this time
+    assert not answers and client.get("/providers/64500/logo").content == PNG
+    with db.engine.begin() as c:
+        db.run(c, "DELETE FROM site_isp")
+    assert client.get("/providers/64500/logo").status_code == 404
+    client.post("/logout")
+    assert client.get("/providers/64500/logo").status_code == 401
 
 
 def test_registry_names_are_shortened():

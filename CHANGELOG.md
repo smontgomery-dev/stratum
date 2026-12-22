@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.27 · 2026-12-22 · `577a9826c2ca`
+
+### Features and improvements
+
+- Network › Internet shows each internet provider's real logo next to its name.
+
 ## 2026.12.22.26 · 2026-12-22 · `e88ac28e95c2`
 
 ### Features and improvements

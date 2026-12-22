@@ -59,6 +59,7 @@ import firewall_logs
 import firmware
 import gateway
 import hub_traffic
+import isp
 import issues
 import lan_ai
 import log_destinations
@@ -215,7 +216,7 @@ async def protect(request: Request, call_next):
                 )
                 return access_refused(request, exc)
             response = await call_next(request)
-            response.headers.update(security.headers(request))
+            secure(request, response)
             return response
     # Off: the earlier tunnel-wide gate (STRATUM_ACCESS_TEAM and _AUD), if set.
     # Site connectors (/stratum/) authenticate themselves and are exempt.
@@ -229,8 +230,18 @@ async def protect(request: Request, call_next):
             headers=security.headers(request),
         )
     response = await call_next(request)
-    response.headers.update(security.headers(request))
+    secure(request, response)
     return response
+
+
+def secure(request, response):
+    picture = response.headers.get("x-stratum-picture")
+    response.headers.update(security.headers(request))
+    if picture:
+        # Drawn by someone else: opened on its own it may run and load nothing.
+        del response.headers["x-stratum-picture"]
+        response.headers["Content-Security-Policy"] = security.PICTURE_CSP
+        response.headers["Cache-Control"] = "private, max-age=604800"
 
 
 def access_refused(request, exc):
@@ -3784,6 +3795,18 @@ def internet_quality(
 ):
     """The site's internet connection as measured every second, and its provider."""
     return wan_quality.report(user, site, minutes)
+
+
+@app.get("/providers/{asn}/logo", include_in_schema=False)
+def provider_logo_image(asn: int, user: ScopedUser):
+    found = isp.logo(user, asn)
+    if not found:
+        raise HTTPException(404, "Logo unavailable")
+    return Response(
+        found[1],
+        media_type=found[0],
+        headers={"X-Stratum-Picture": "1"},
+    )
 
 
 @app.post("/sites/{site}/internet")

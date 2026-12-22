@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.22.27",
+    "date": "2026-12-22",
+    "id": "577a9826c2ca",
+    "features": [
+      "Network › Internet shows each internet provider's real logo next to its name."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.26",
     "date": "2026-12-22",
     "id": "e88ac28e95c2",

@@ -275,6 +275,11 @@ CSP = (
 )
 
 
+PICTURE_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"
+)
+
+
 def headers(request) -> dict:
     values = {
         "Cache-Control": "no-store",
