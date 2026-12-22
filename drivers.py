@@ -11243,6 +11243,10 @@ PORT_TIMEOUT = 70
 # Waits before each read-back: a port can take half a minute to forward again.
 PORT_RETRY = (0.5, 3, 10, 20)
 EOS_COMMIT_TIMER = "00:03:00"
+# Bouncing a port: how long it stays shut (PoE devices lose power), and the longest the
+# whole job may take, inside connector.LIMITS["port"].
+BOUNCE_WAIT = 5
+BOUNCE_TIMEOUT = 85
 PORT_CODES = (
     "read",
     "applied",
@@ -12700,7 +12704,7 @@ def _port_failure(exc):
 async def port_job(platform, address, account, job, transport=None):
     """Read a port, or apply reviewed settings to it.
 
-    job: {"kind": "read"|"apply", "port", "release", "before", "after"}.
+    job: {"kind": "read"|"apply"|"bounce", "port", "release", "before", "after"}.
     Returns {"code": one of PORT_CODES, "config": normalized settings or None} and never
     raises. "config" is what the port holds at the end, when that could be read.
     A FortiSwitch is reached through its FortiGate: address and account are the
@@ -12714,6 +12718,8 @@ async def port_job(platform, address, account, job, transport=None):
         return {"code": "unsupported", "config": None}
     if not permitted(address):
         return {"code": "outside", "config": None}
+    if job.get("kind") == "bounce":
+        return await _port_bounce(platform, address, account, name, job, transport)
     before, after = job.get("before"), port_settled(platform, job.get("after"))
     sent = False
     config = None
@@ -12772,11 +12778,86 @@ async def port_job(platform, address, account, job, transport=None):
         return {"code": _port_failure(exc), "config": None}
 
 
+async def _port_bounce(platform, address, account, name, job, transport=None):
+    """Shut a port, wait, and turn it back on. Settings are never changed.
+
+    Once the shutdown may have reached the switch, nothing but time stops the attempts
+    to undo it: a lost connection is opened again. On EOS the switch does it by itself
+    when its commit timer ends."""
+
+    def adapter():
+        return _port_adapter(
+            platform,
+            address,
+            account,
+            name,
+            job.get("release"),
+            transport,
+            job.get("member"),
+        )
+
+    shut = False
+    config = None
+    try:
+        async with asyncio.timeout(BOUNCE_TIMEOUT):
+            session = None
+            try:
+                async with adapter() as port:
+                    before = await port.read()
+                    if not before["enabled"]:
+                        return {"code": "unchanged", "config": before}
+                    down = {**before, "enabled": False}
+                    if not port_valid(platform, before, down):
+                        return {"code": "unsupported", "config": before}
+                    shut = True
+                    try:
+                        await port.apply(before, down)
+                    except PortProblem as exc:
+                        # The switch answered and refused. Trust only what it shows.
+                        config = await port.read()
+                        if config["enabled"]:
+                            return {"code": exc.code, "config": config}
+                    session = getattr(port, "session", None)
+                    await asyncio.sleep(BOUNCE_WAIT)
+                    await port.restore(before, down)
+                    config = await port.read()
+                    if config["enabled"]:
+                        return {"code": "applied", "config": config}
+            except Exception:  # tried again below once the port is shut
+                if not shut:
+                    raise
+            for wait in PORT_RETRY:
+                await asyncio.sleep(wait)
+                try:
+                    async with adapter() as port:
+                        config = await port.read()
+                        if not config["enabled"]:
+                            up = {**config, "enabled": True}
+                            if platform == "eos" and session:
+                                port.session = session
+                                await port.restore(up, config)
+                            else:
+                                await port.apply(config, up)
+                                await port.confirm()
+                            config = await port.read()
+                        if config["enabled"]:
+                            return {"code": "applied", "config": config}
+                except Exception:  # noqa: BLE001 - the next attempt may get through
+                    config = None
+            # Known to be shut, or out of reach.
+            return {"code": "partial" if config else "unconfirmed", "config": config}
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        if shut:
+            return {"code": "unconfirmed", "config": None}
+        return {"code": _port_failure(exc), "config": None}
+
+
 async def port_run(platform, address, account, job, transport=None):
     """port_job, then the save to startup the administrator asked for. The save is
     only sent after the change was read back from the switch."""
+    limit = BOUNCE_TIMEOUT if job.get("kind") == "bounce" else PORT_TIMEOUT
     try:
-        async with asyncio.timeout(PORT_TIMEOUT + 5):
+        async with asyncio.timeout(limit + 5):
             result = await port_job(platform, address, account, job, transport)
     except TimeoutError:
         return {"code": "unconfirmed", "config": None}

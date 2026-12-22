@@ -115,6 +115,19 @@ SAVED = {
     "saved": "Saved to the startup configuration.",
     "refused": "The change is running but the switch refused to save it to startup.",
 }
+# Bouncing a port changes no setting: it is shut and turned back on.
+BOUNCE_MESSAGES = {
+    "applied": "The port was shut down and turned back on.",
+    "unchanged": "The port is shut down on the switch, so there was nothing to bounce.",
+    "rejected": "The switch did not accept the shutdown. The port is still on.",
+    "partial": "The port was shut down but Stratum could not turn it back on. Turn it on now, on the switch or with Configure port.",
+    "unconfirmed": "The port was shut down but Stratum could not confirm that it is back on. Check it now.",
+    "unreadable": "Stratum could not read this port from the switch. Nothing was sent.",
+    "expired": "No poll picked this up in 15 minutes. The port was not bounced.",
+    "lost": "The poller did not report back. Check that the port is on.",
+    "busy": "A guided change started on this switch first. The port was not bounced.",
+    "old": "The site connector is too old to bounce ports. It updates itself to this server's version; try again after it has.",
+}
 # A VLAN is created on the FortiGate, so its outcomes read differently.
 VLAN_MESSAGES = {
     "applied": "VLAN created on the FortiGate. Its FortiSwitch ports can use it now.",
@@ -168,6 +181,14 @@ class Change(BaseModel):
     # The digest of the reviewed plan. Without it the plan is returned, nothing is sent.
     approve: str | None = Field(None, max_length=64)
     # For the second administrator, when the organization requires approvals.
+    reason: str = Field("", max_length=300)
+
+
+class Bounce(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    port: str = Field(min_length=1, max_length=40)
+    # Without it the plan is returned and nothing is sent.
+    confirm: bool = False
     reason: str = Field("", max_length=300)
 
 
@@ -305,13 +326,21 @@ def _expire(c, uid):
         )
 
 
+def _bounces(job):
+    return json.loads(job or "{}").get("kind") == "bounce"
+
+
 def _job(platform, row):
     if not row:
         return None
     code = row["code"]
     message = ""
     if code:
-        words = {**MESSAGES, **VLAN_MESSAGES} if row["port"] == VLANS else MESSAGES
+        words = MESSAGES
+        if row["port"] == VLANS:
+            words = {**MESSAGES, **VLAN_MESSAGES}
+        elif _bounces(row["job"]):
+            words = {**MESSAGES, **BOUNCE_MESSAGES}
         message = words.get(code, words["unconfirmed"]).format(
             hint=HINTS.get(platform, "write access")
         )
@@ -606,7 +635,7 @@ def record(c, uid, outcome, *, error=False):
     row = (
         run(
             c,
-            "SELECT id,port,kind FROM port_jobs WHERE device=:i AND state='sending'",
+            "SELECT id,port,kind,job FROM port_jobs WHERE device=:i AND state='sending'",
             i=uid,
         )
         .mappings()
@@ -629,6 +658,10 @@ def record(c, uid, outcome, *, error=False):
                 code = "unreadable" if code == "read" else "unconfirmed"
         except (ValidationError, ValueError, TypeError):
             code = "unreadable" if row["kind"] == "read" else "unconfirmed"
+    bounced = _bounces(row["job"])
+    if bounced and code == "read":
+        # A connector from before bounces only read the port.
+        code = "old"
     good = code in ("read", "applied", "unchanged")
     run(
         c,
@@ -648,7 +681,7 @@ def record(c, uid, outcome, *, error=False):
         log(
             c,
             "stratum",
-            f"{'VLAN' if row['port'] == VLANS else 'Port'} change {code or 'not sent'}",
+            f"{'VLAN change' if row['port'] == VLANS else 'Port bounce' if bounced else 'Port change'} {code or 'not sent'}",
             uid if row["port"] == VLANS else f"{uid} {row['port']}",
             device[0],
             device[1],
@@ -1100,6 +1133,119 @@ def _send(c, user, row, port, job, fields):
     return ref
 
 
+def _send_bounce(c, user, row, port):
+    ref = _queue(c, user, row, port, "apply", {"kind": "bounce"})
+    log(
+        c,
+        user["name"],
+        "Port bounce requested",
+        f"{row['id']} {port}",
+        row["tenant"],
+        row["site"],
+    )
+    return ref
+
+
+def _bounce_plan(port, item, latest):
+    """What bouncing this port interrupts. Raises 409 for a link to another switch or
+    router: shutting it can cut the path that would turn it back on."""
+    if drivers.port_channel(port) or item.get("aggregate"):
+        raise HTTPException(
+            409, "This port belongs to a port-channel. Bounce it at the switch."
+        )
+    warnings = [
+        (
+            "Whatever is plugged in loses its connection for about 10 seconds. A "
+            "device that gets its power from this port restarts."
+        )
+    ]
+    if item.get("uplink"):
+        raise HTTPException(
+            409, "This port is the switch's uplink. Bounce it at the switch."
+        )
+    found = [
+        n
+        for n in latest.get("neighbors") or []
+        if isinstance(n, dict) and n.get("port") == port
+    ]
+    if not found and item.get("neighbor"):
+        found = [{"remote_name": str(item["neighbor"])[:80]}]
+    for n in found:
+        name = n.get("remote_name") or n.get("remote_address") or "a network device"
+        roles = {str(r).lower() for r in n.get("capabilities") or []}
+        edge = roles & {"access-point", "telephone", "station"}
+        if roles & {"router", "bridge"} and not edge:
+            raise HTTPException(
+                409,
+                f"This port links to {name}, another switch or router. Bouncing it could "
+                "cut Stratum off before it turns the port back on.",
+            )
+        warnings.append(f"{name} is connected here and goes offline meanwhile.")
+        if not roles:
+            warnings.append(
+                "The switch does not say what it is. Do not continue if Stratum "
+                "reaches this switch through it."
+            )
+    if item.get("vlan") == "trunk" or item.get("mode") == "trunk":
+        warnings.append(
+            "This is a trunk. Do not continue if Stratum or its site connector is "
+            "behind it."
+        )
+    return warnings
+
+
+def bounce(user, uid, data):
+    """Return what a bounce interrupts, or queue it once that was confirmed."""
+    require_admin(user)
+    with db.engine.begin() as c:
+        row = _device(c, user, uid)
+        item, latest = _port(row, data.port)
+        blocked = _blocked(c, user, row)
+        if blocked:
+            raise HTTPException(409, blocked)
+        if not drivers.port_name(row["platform"], data.port):
+            raise HTTPException(409, "Stratum cannot bounce this port.")
+        warnings = _bounce_plan(data.port, item, latest)
+        approval = approvals.required(c, row["tenant"])
+        if not data.confirm:
+            return {"plan": {"warnings": warnings, "approval": approval}}
+        if approval:
+            asked = approvals.ask(
+                c,
+                user,
+                "port",
+                target=f"{row['id']} {data.port}",
+                device=row,
+                reason=data.reason,
+                payload={
+                    "title": f"Bounce {data.port}",
+                    "bounce": True,
+                    "port": data.port,
+                    "changes": [
+                        {
+                            "label": "Port",
+                            "before": "On",
+                            "after": "Shut down for a few seconds, then on",
+                        }
+                    ],
+                    "devices": [
+                        {
+                            "name": row["name"],
+                            "lines": [
+                                f"interface {data.port}",
+                                " shutdown",
+                                " no shutdown",
+                            ],
+                        }
+                    ],
+                    "warnings": warnings,
+                },
+            )
+            return {"asked": asked}
+        _send_bounce(c, user, row, data.port)
+        return {"job": _job(row["platform"], _latest(c, row["id"], data.port))}
+
+
 def _send_vlan(c, user, row, wanted):
     ref = _queue(c, user, row, VLANS, "apply", {"kind": "vlan", "vlan": wanted})
     log(
@@ -1117,6 +1263,8 @@ def _send_vlan(c, user, row, wanted):
 def send_approved(c, user, row, payload):
     """Queue exactly the change a second administrator approved (approvals.py). The
     driver reads the port again first and stops when it is not as it was reviewed."""
+    if payload.get("bounce"):
+        return _send_bounce(c, user, row, payload["port"])
     if "vlan" in payload:
         return _send_vlan(c, user, row, payload["vlan"])
     return _send(c, user, row, payload["port"], payload["job"], payload["fields"])

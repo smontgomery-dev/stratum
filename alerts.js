@@ -34,7 +34,7 @@
     if (!sites.length) { root.textContent = 'Create a site first.'; return }
     const windows = data.maintenance.filter(w => !site || w.sites.includes(site) || w.devices.some(d => d.site === site));
     const channels = data.channels.filter(c => !site || !c.site || c.site === site);
-    const named = token => token === '' ? 'Muted by maintenance' : token === 'email' ? 'Email'
+    const named = token => token === '' ? 'Muted by maintenance' : token === 'email' ? 'Email' : token === 'push' ? 'Phones'
       : token === 'webhook' ? 'Webhook (server)' : token === 'teams' ? 'Teams (server)'
       : data.channels.find(c => 'ch:' + c.id === token)?.name || 'Removed channel';
     const events = data.events.filter(r => !site || site === r.site);
@@ -46,6 +46,7 @@
       <p>Send alerts to a chat channel, an on-call service or your own system, as well as email.</p>
       ${channels.length ? `<div class="mail-grid">${channels.map(channelCard).join('')}</div>` : ''}
       <div class="channel-add">${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-channel-add="${k}">${v.button}</button>`).join('')}</div>
+      <p>Phones: pick <b>Phones (Stratum app)</b> in a rule. Each person opens <b>/app</b> on their phone and turns alerts on; the QR code is under <button type="button" class="link" data-phone-app>Your account</button>.</p>
       <h2>Notification rules</h2><p>Choose a rule to pick where its alerts go for each site.</p>
       <div class="op-grid">${Object.entries(RULES).map(([kind, name]) => {
         const on = data.rules.filter(r => r.kind === kind && r.channels.length && (!site || r.site === site));
@@ -56,6 +57,7 @@
       ${windows.map(windowRow).join('') || '<p>None planned.</p>'}
       <h2>Delivery history</h2>${events.map(r => `<article class="op-row"><b>${esc(r.site)} · ${esc(r.message)}</b><span>${date(r.stamp)} · ${esc(outcome(r, named))}</span>${r.problem && r.outcome !== 'sent' ? `<small class="removed">${esc(r.problem)}</small>` : ''}</article>`).join('') || '<p>No alerts yet.</p>'}</div>`;
     for (const b of root.querySelectorAll('[data-rule]')) b.onclick = () => rulePanel(b.dataset.rule, data, sites, site);
+    root.querySelector('[data-phone-app]').onclick = () => navigate('account');
     const find = b => data.channels.find(c => c.id === b.closest('[data-channel]').dataset.channel);
     for (const b of root.querySelectorAll('[data-channel-add]')) b.onclick = () => channelPanel(b.dataset.channelAdd, null, sites);
     for (const b of root.querySelectorAll('[data-channel-edit]')) b.onclick = () => { const c = find(b); channelPanel(c.kind, c, sites) };
@@ -131,7 +133,7 @@
     const select = () => {
       const name = f.elements.site.value;
       const on = data.rules.find(r => r.site === name && r.kind === kind)?.channels || [];
-      const list = [['email', 'Email'], ...data.channels.filter(c => !c.site || c.site === name).map(c => ['ch:' + c.id, `${c.name} (${KINDS[c.kind].name})`])];
+      const list = [['push', 'Phones (Stratum app)'], ['email', 'Email'], ...data.channels.filter(c => !c.site || c.site === name).map(c => ['ch:' + c.id, `${c.name} (${KINDS[c.kind].name})`])];
       // Destinations from STRATUM_ALERT_ROUTES stay available where a rule already uses them.
       for (const [token, label] of [['teams', 'Teams, set up on the server'], ['webhook', 'Webhook, set up on the server']]) if (data.rules.some(r => r.channels.includes(token))) list.push([token, label]);
       f.querySelector('[data-choices]').innerHTML = list.map(([token, label]) => `<label class="inline"><input name="channel" type="checkbox" value="${esc(token)}" ${on.includes(token) ? 'checked' : ''}> ${esc(label)}</label>`).join('')

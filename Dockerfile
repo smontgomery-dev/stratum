@@ -14,6 +14,7 @@ COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py wan.py pl
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz internet.js outages.js ./
 COPY wan_speed.py speedtests.py receiver_ports.py troubleshooting.js ./
 COPY reports.py report_layout.py pdf.py reports.js ./
+COPY mobile.py web_push.py mobile.html mobile.js mobile.css mobile.webmanifest mobile_worker.js app-180.png app-192.png app-512.png app-maskable.png app-badge.png ./
 COPY flow_collector.py flow_analysis.py flows.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./

@@ -238,13 +238,33 @@ function renderAccount(info) {
   forms.push(profile.form);
   accountBody.innerHTML = `<div>${pictureSection(info)}${profile.html}
       <section class="account-section"><h3>${icon('palette')}Appearance</h3><p>Choose a color theme for this browser.</p>
-        <div class="actions"><button type="button" id="account-theme" aria-haspopup="dialog">Change theme</button></div></section></div>
+        <div class="actions"><button type="button" id="account-theme" aria-haspopup="dialog">Change theme</button></div></section>
+      <section class="account-section" id="phone-section" hidden></section></div>
     <div>${security}<section class="account-section"><h3>${icon('logout')}Sessions</h3>
       <p><span id="session-count">${others ? `You are also signed in on ${others} other browser${others===1 ? '' : 's'} or device${others===1 ? '' : 's'}.` : 'Only this browser is signed in.'}</span>
         Sessions end after ${info.idle_minutes} minutes without activity, and after 8 hours.</p>${sessions.html}</section></div>`;
+  phoneSection($('phone-section'));
   $('account-theme').onclick = () => document.querySelector('header .appearance-button').click();
   bindAccount(forms);
   bindPicture(info);
+}
+// The phone app (mobile.js): where to open it, and the phones that get this person's alerts.
+async function phoneSection(root) {
+  try {
+    const [link,{phones}] = await Promise.all([api('mobile/link'),api('mobile/phones')]);
+    root.innerHTML = `<h3>${icon('bell')}Phone app</h3>
+      <p>Alerts on your phone, and quick actions such as acknowledging an alert or bouncing a port.</p>
+      ${link.url ? `${link.qr ? `<div class="totp-qr">${link.qr}</div>` : ''}<p>Scan this with your phone, or open <a href="./app" style="display:inline">${escapeText(link.url)}</a> on it. Then choose Settings and turn on alerts.</p>`
+        : `<p>Open <a href="./app" style="display:inline">Stratum at /app</a> on your phone. Alerts need an https:// address, which an operator sets with STRATUM_PUBLIC_URL.</p>`}
+      ${phones.map(p=>`<div class="op-row"><div><b>${escapeText(p.label)}</b> <small>${escapeText(p.organization || 'Every organization')} · ${p.problem ? escapeText(p.problem) : p.delivered ? 'last alert '+date(p.delivered) : 'since '+date(p.created)}</small></div>
+        <button type="button" data-phone="${escapeText(p.id)}">Remove</button></div>`).join('')}`;
+    root.hidden = false;
+    for (const b of root.querySelectorAll('[data-phone]')) b.onclick = async () => {
+      b.disabled = true;
+      try { await api('mobile/phones/remove',{id:b.dataset.phone}); phoneSection(root) }
+      catch (err) { message('account-error',err.message); b.disabled = false }
+    };
+  } catch { root.hidden = true }
 }
 function showEnrolment(setup) {
   const groups = setup.secret.match(/.{1,4}/g).join(' ');

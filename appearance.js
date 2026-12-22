@@ -34,6 +34,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     const dialog = document.getElementById('appearance');
+    if (!dialog) return; // The phone app has no picker of its own.
     const list = document.getElementById('theme-list');
     let trigger;
     const system = document.getElementById('theme-system');
