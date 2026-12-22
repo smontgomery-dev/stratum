@@ -1,0 +1,79 @@
+# Phone app
+
+Stratum has an app for phones at **`/app`** on the same address as the console. It shows
+what is down, sends alerts to the phone, and offers the few actions that are useful away
+from a desk. It is a web app that installs from the browser, so there is no app store and
+nothing extra to run.
+
+## Set it up
+
+1. Open Stratum over `https://` with a certificate the phone trusts. Browsers allow
+   notifications only then. Set `STRATUM_PUBLIC_URL` to that address.
+2. In the console, open **Account › Phone app** and scan the QR code, or open the address
+   on the phone.
+3. Install it. On an iPhone or iPad this is required for alerts (iOS 16.4 or later):
+   Share › **Add to Home Screen**, then open Stratum from the new icon. On Android, use
+   the browser's **Install app** or **Add to Home screen**.
+4. Sign in, open **Settings** in the app and choose **Turn on** under Alerts. **Send a test**
+   shows whether they arrive.
+5. In the console, open **Configuration › Alerts** and tick **Phones (Stratum app)** in the
+   rules that should reach phones. An organization administrator can also add the rules
+   from the app.
+
+Each phone chooses **Every alert** or **Only devices and connectors that go down**, and
+one organization or every organization the account can see. An account can have ten phones.
+
+## What you can do
+
+| Action | Who | Notes |
+|---|---|---|
+| Acknowledge an alert | Accounts that can make changes at the site | From the app or from the notification. Others then see who is on it. It does not stop later alerts |
+| Mute a device for 1 or 4 hours | Administrators who can add maintenance windows | Adds a [maintenance window](alert-channels.md) |
+| Bounce a port | Accounts that can change ports at the site | See below |
+
+## Bounce a port
+
+A bounce turns a port off, waits 5 seconds and turns it on again, for example to restart a
+phone or access point. It follows the same rules as [port changes](port-config.md): port
+changes must be on in Settings › Device writes, the platform must be supported, and it waits
+for a second administrator when [approvals](approvals.md) are required.
+
+- Uplinks, port channels and links to another switch or router are refused, because a
+  bounce there can cut the site off.
+- If the connection drops while the port is off, Stratum connects again and keeps trying
+  to turn the port on. If that fails, the app says that the port may still be off.
+- The running configuration ends as it was, and nothing is saved to startup.
+- A site connector must run this Stratum version. An older one is refused before anything
+  is sent to the switch.
+
+## How alerts reach the phone
+
+The hub sends each alert over HTTPS to the push service of the phone's browser, which
+delivers it. The hub therefore needs outbound port 443 to the ones you use:
+
+| Browser | Host |
+|---|---|
+| Chrome, Edge on Android, Samsung Internet | `fcm.googleapis.com` |
+| iPhone, iPad and Safari | `*.push.apple.com` |
+| Firefox | `*.push.services.mozilla.com` |
+| Edge on Windows | `*.notify.windows.com` |
+
+- The text is encrypted for that phone (RFC 8291), so the push service cannot read it. It
+  does see that a message was sent, when, and its size.
+- The hub signs its requests with its own key (VAPID), made on first use and stored
+  encrypted. It sends to push services only, never to another address a browser may give.
+- Access is checked for every alert. A phone gets nothing for a site its account can no
+  longer see, or once the account is disabled.
+- **Acknowledge** on a notification works without signing in. Its one-time token is good
+  for that alert and account only, and the hub keeps just a digest of it.
+- Signing out in the app turns off alerts on that phone. A session that ends by itself
+  does not. For a lost phone, use **Account › Phone app › Remove**, and also log out other
+  sessions.
+- The app does not store network data on the phone. Without a connection it says so.
+
+## When no alert arrives
+
+1. **Send a test** in the app. An error there names the cause.
+2. Check that a rule on the Alerts page has **Phones (Stratum app)** ticked.
+3. Look at the delivery history on the Alerts page.
+4. Check that the phone allows notifications from Stratum, and its focus or battery mode.

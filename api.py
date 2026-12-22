@@ -73,6 +73,7 @@ import log_destinations
 import mail
 import maintenance
 import meraki
+import mobile
 import offboard
 import onboarding
 import outages
@@ -343,6 +344,37 @@ def home():
 @app.get("/index.html", include_in_schema=False)
 def index():
     return home()
+
+
+# The phone app (mobile.py). It lives at the root so that its service worker, which
+# only shows notifications, covers the console's sign-in page too.
+APP_FILES = {
+    "mobile.js": "application/javascript",
+    "mobile.css": "text/css",
+    "mobile.webmanifest": "application/manifest+json",
+    "mobile_worker.js": "application/javascript",
+    "app-180.png": "image/png",
+    "app-192.png": "image/png",
+    "app-512.png": "image/png",
+    "app-maskable.png": "image/png",
+    "app-badge.png": "image/png",
+}
+
+
+@app.get("/app", include_in_schema=False)
+def phone_app():
+    return FileResponse(ASSETS / "mobile.html", media_type="text/html")
+
+
+def _app_file(name, kind):
+    def serve():
+        return FileResponse(ASSETS / name, media_type=kind)
+
+    return serve
+
+
+for _name, _kind in APP_FILES.items():
+    app.get("/" + _name, include_in_schema=False)(_app_file(_name, _kind))
 
 
 @app.get("/platforms.js", include_in_schema=False)
@@ -3928,6 +3960,11 @@ def save_config(uid: str, user: ScopedUser):
     return config_save.request(user, uid)
 
 
+@app.post("/devices/{uid}/port-bounce")
+def port_bounce(uid: str, data: port_config.Bounce, user: ScopedUser):
+    return port_config.bounce(user, uid, data)
+
+
 @app.get("/devices/{uid}/port-config")
 def port_config_status(uid: str, port: str, user: ScopedUser):
     return port_config.status(user, uid, port)
@@ -4065,6 +4102,58 @@ def end_maintenance(uid: str, user: ScopedUser):
 @app.post("/alerts/maintenance/{uid}/remove")
 def remove_maintenance(uid: str, user: ScopedUser):
     return maintenance.remove(user, uid)
+
+
+# The phone app: push notifications, acknowledging alerts and a device at a glance.
+@app.get("/mobile/home")
+def mobile_home(user: ScopedUser):
+    return mobile.home(user)
+
+
+@app.get("/mobile/devices/{uid}")
+def mobile_device(uid: str, user: ScopedUser):
+    return mobile.device(user, uid)
+
+
+@app.get("/mobile/link")
+def mobile_link(user: CurrentUser):
+    return mobile.link()
+
+
+@app.get("/mobile/phones")
+def mobile_phones(user: ScopedUser):
+    return mobile.phones(user)
+
+
+@app.post("/mobile/phones")
+def mobile_add_phone(data: mobile.Phone, user: ScopedUser, account: CurrentUser):
+    return mobile.add_phone(user, account, data)
+
+
+@app.post("/mobile/phones/test")
+def mobile_test_phone(data: mobile.PhoneId, user: ScopedUser):
+    return mobile.test_phone(user, data.id)
+
+
+@app.post("/mobile/phones/remove")
+def mobile_remove_phone(data: mobile.PhoneId, user: ScopedUser):
+    return mobile.remove_phone(user, data.id)
+
+
+@app.post("/mobile/rules")
+def mobile_rules(data: mobile.Rules, user: ScopedUser):
+    return mobile.turn_on_rules(user, data)
+
+
+@app.post("/mobile/acknowledge")
+def mobile_acknowledge(data: mobile.Acknowledge, user: ScopedUser):
+    return mobile.acknowledge(user, data)
+
+
+@app.post("/mobile/acknowledge/notification")
+def mobile_acknowledge_notification(data: mobile.Token):
+    # No session: the one-time code from the notification is the proof.
+    return mobile.acknowledge_token(data)
 
 
 # Alert email over Google Workspace or Microsoft 365 OAuth (mail.py).

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0c0f14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Stratum">
+  <script src="./appearance.js"></script>
+  <title>Stratum</title>
+  <link rel="icon" type="image/png" href="./app-192.png">
+  <link rel="apple-touch-icon" href="./app-180.png">
+  <!-- With credentials: behind Cloudflare Access the manifest needs the sign-in too. -->
+  <link rel="manifest" href="./mobile.webmanifest" crossorigin="use-credentials">
+  <link rel="stylesheet" href="./appearance.css">
+  <link rel="stylesheet" href="./mobile.css">
+  <script defer src="./platforms.js"></script>
+  <script defer src="./mobile.js"></script>
+</head>
+<body>
+  <header>
+    <button type="button" id="back" aria-label="Back" hidden></button>
+    <div><h1 id="title">Stratum</h1><p id="where"></p></div>
+    <button type="button" id="refresh" aria-label="Refresh"></button>
+  </header>
+  <p id="offline" role="status" hidden></p>
+  <main id="view" tabindex="-1"></main>
+  <nav aria-label="Main">
+    <a href="#/alerts" data-tab="alerts"><span id="count" hidden></span>Alerts</a>
+    <a href="#/devices" data-tab="devices">Devices</a>
+    <a href="#/settings" data-tab="settings">Settings</a>
+  </nav>
+  <dialog id="sheet" aria-labelledby="sheet-title"><div id="sheet-body"></div></dialog>
+  <noscript>Stratum needs JavaScript.</noscript>
+</body>
+</html>

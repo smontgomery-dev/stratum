@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.56 · 2026-12-22 · `60559e579703`
+
+### Features and improvements
+
+- Stratum has a phone app: open /app on your phone, or scan the QR code under Account, and add it to the Home Screen. It shows what is down and finds devices and ports.
+- Alerts can arrive as notifications on phones. Tick "Phones (Stratum app)" in an alert rule; each phone chooses every alert or only devices and connectors that go down.
+- Acknowledge an alert from the notification or the app, so others see who is on it.
+- Bounce a port or mute a device for 1 or 4 hours from the phone. Uplinks, port channels and links to other switches are refused.
+
 ## 2026.12.22.55 · 2026-12-22 · `c8d357690e8b`
 
 ### Features and improvements

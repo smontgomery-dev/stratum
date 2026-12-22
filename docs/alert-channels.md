@@ -17,6 +17,8 @@ message right away and shows why if it fails.
 
 Office 365 connectors in Teams were [retired in May 2026](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/), so use a Workflows webhook.
 
+Rules can also send to phones: tick **Phones (Stratum app)**, see [mobile-app.md](mobile-app.md).
+
 - Organization administrators add channels for all sites or for one site. Site
   administrators add channels for their site, and can use the organization's in rules.
 - Webhook addresses, keys and signing secrets are encrypted and never shown again. The

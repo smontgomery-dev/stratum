@@ -345,6 +345,9 @@ function showSecondFactor(on) {
 }
 $('logout').onclick = async () => {
   try {
+    // Alerts this browser gets as the phone app (mobile.js) belong to the account leaving.
+    const phone = localStorage.getItem('stratum.app.phone');
+    if (phone) { await api('mobile/phones/remove',{id:phone}).catch(()=>{}); localStorage.removeItem('stratum.app.phone') }
     const out = await api('logout',{});
     setHash('');
     // Signed in through Cloudflare Access: end that session too.
@@ -359,6 +362,10 @@ function showIdentity() {
   $('account-open').title = name+' · '+roleName()+' · Your account';
 }
 function showConsole(result) {
+  // The phone app (mobile.js) sends people here to sign in, and gets them back.
+  let back = '';
+  try { back = sessionStorage.getItem('stratum.return') || ''; sessionStorage.removeItem('stratum.return') } catch {}
+  if (/^app(#[\w/?=&%.+~-]*)?$/.test(back)) { location.replace('./'+back); return }
   currentUser = result.user;
   platformAdmin = !!currentUser.platform_admin;
   tenant = currentUser.tenant || '';

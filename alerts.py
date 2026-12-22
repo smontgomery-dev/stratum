@@ -37,7 +37,8 @@ class Rule(BaseModel):
         "scope",
         "address",
     ]
-    # "email", "webhook" and "teams" (set up on the worker), or "ch:<id>" for a channel
+    # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
+    # worker), or "ch:<id>" for a channel
     # added on the Alerts page (alert_channels.py).
     channels: set[Annotated[str, Field(max_length=80)]] = Field(max_length=20)
 
@@ -444,6 +445,10 @@ async def dispatch(transport=None):
             pass
         elif row.channel == "email":
             await asyncio.to_thread(mail, _route(row), message)
+        elif row.channel == "push":
+            import mobile  # it saves rules through this module
+
+            await asyncio.to_thread(mobile.deliver, row)
         elif row.channel.startswith(alert_channels.PREFIX):
             await asyncio.to_thread(alert_channels.deliver, row, transport)
         else:

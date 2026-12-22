@@ -30,8 +30,9 @@ from db import now, run
 from tenancy import audit, require_admin, scope
 
 PREFIX = "ch:"
-# Destinations configured on the worker (STRATUM_ALERT_ROUTES) and organization email.
-BUILT_IN = frozenset({"email", "webhook", "teams"})
+# Destinations configured on the worker (STRATUM_ALERT_ROUTES), organization email and
+# the phone app (mobile.py).
+BUILT_IN = frozenset({"email", "push", "webhook", "teams"})
 LABELS = {
     "teams": "Microsoft Teams",
     "slack": "Slack",
