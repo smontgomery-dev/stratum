@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.19 · 2026-12-22 · `a3dc7923ef05`
+
+### Bug fixes
+
+- The remote console opens about a second sooner for switches at connector sites: the connector logs in to the switch while its connection back to Stratum is still being set up.
+
 ## 2026.12.22.18 · 2026-12-22 · `a1dd659931de`
 
 ### Features and improvements
