@@ -108,7 +108,7 @@ const siteClients = (() => {
         const vlan = virtualView.vlanName(n.vlan);
         rows.push({kind:'virtual',name:vm.name,ip:n.ips.find(i=>!i.includes(':')) || n.ips[0] || (vm.nics.length===1 ? vm.ip : null),mac:n.mac,site:h.site,stamp:h.stamp,
           where:h.name+(n.switch ? ' · '+n.switch : ''),
-          detail:[n.portgroup,vlan,vm.nics.length>1 ? n.label : null].filter(Boolean).join(' · '),
+          detail:[n.portgroup,vlan === n.portgroup ? null : vlan,vm.nics.length>1 ? n.label : null].filter(Boolean).join(' · '),
           host:h.id,hostName:h.name,vm:vm.id,nic:n.key,vlan:n.vlan,vlanLabel:vlan || n.portgroup,guest:vm.guest,down:n.rx_bps ?? null,up:n.tx_bps ?? null,
           search:[vm.name,vm.hostname,vm.ip,...n.ips,n.mac,flat(n.mac),vm.guest,h.name,h.site,n.switch,n.portgroup,vlan,'virtual machine vm'].join(' ').toLowerCase()});
       }
