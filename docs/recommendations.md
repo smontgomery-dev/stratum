@@ -77,6 +77,9 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 | `lifecycle_security_ended` · Release has no security support | High | The running release train is past the vendor's end of security support. |
 | `lifecycle_maintenance_ended` · Release has no bug-fix releases | Medium | The running release train is past the vendor's end of software maintenance. |
 | `lifecycle_ending` · Release support ends soon | Low | Security support for the running train ends within 180 days. |
+| `hardware_ended` · Hardware has no vendor support | High | The model is past its end of support date ([lifecycle.md](lifecycle.md)). |
+| `hardware_security_ended` · Hardware gets no more security fixes | High | The model is past the vendor's last date for security fixes. |
+| `hardware_ending` · Hardware support ends within a year | Medium | Vendor support or security fixes for the model end within 365 days. |
 | `lifecycle_older` · Release older than every tracked train | Medium | The running train is older than the oldest train in Stratum's lifecycle table. |
 | `firmware_target` · Not on the organization's target release | Medium | The running release differs from the firmware target set for the platform. |
 | `firmware_mixed` · Mixed releases on the same model | Low | Devices of the same platform and model run different releases. |

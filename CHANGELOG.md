@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.22.56 · 2026-12-22 · `b18b132e7ca5`
+
+### Features and improvements
+
+- New Administration › Lifecycle page: when the vendor ends support for each model, with a link to the notice, and what loses support or cover in the next 12 months.
+- Enter warranties per device and support contracts that cover many devices, or import them from a CSV file. Stratum says when a device was swapped and its cover needs a check.
+- New alert rule for support, warranties and contracts that are ending. Recommendations and the weekly report list hardware past its end of support.
+
 ## 2026.12.22.55 · 2026-12-22 · `c8d357690e8b`
 
 ### Features and improvements
