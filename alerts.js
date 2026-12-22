@@ -2,7 +2,7 @@
 // (alert_channels.py), notification rules, and maintenance windows (maintenance.py).
 (() => {
   const {esc, panel, field, action, options} = opUI;
-  const RULES = {device:'Device down', port:'Port down', connector:'Connector down', config:'Configuration changed', backup:'Configuration backup failing'};
+  const RULES = {device:'Device down', port:'Port down', connector:'Connector down', config:'Configuration changed', backup:'Configuration backup failing', compliance:'Configuration drifted from its baseline'};
   const KINDS = {
     teams:{name:'Microsoft Teams', button:'Add Teams', label:'Workflow webhook address', hint:'https://…powerplatform.com/…',
       steps:`<ol><li>In Teams, open the channel's <b>⋯</b> menu and choose <b>Workflows</b>.</li>
@@ -169,9 +169,9 @@
     const f = panel(w ? (ended ? 'Plan again' : 'Change window') : 'Add maintenance window', `
       <label>Name<input name="name" maxlength="120" required value="${esc(w?.name || '')}" placeholder="Core switch upgrade"></label>
       <label>Mute<select name="cover">${options([['sites', 'Everything at a site'], ['devices', 'Only some devices']], chosen.size ? 'devices' : 'sites')}</select></label>
-      <div class="pick-list" data-pick="sites">${sites.map(s => `<label class="inline"><input type="checkbox" name="sites" value="${esc(s.name)}" ${picked.has(s.name) ? 'checked' : ''}> ${esc(s.name)}</label>`).join('')}</div>
+      <div class="mute-list" data-pick="sites">${sites.map(s => `<label class="inline"><input type="checkbox" name="sites" value="${esc(s.name)}" ${picked.has(s.name) ? 'checked' : ''}> ${esc(s.name)}</label>`).join('')}</div>
       <div data-pick="devices"><input type="search" placeholder="Search devices" aria-label="Search devices" data-filter>
-        <div class="pick-list">${devices.map(d => `<label class="inline"><input type="checkbox" name="devices" value="${esc(d.id)}" ${chosen.has(d.id) ? 'checked' : ''}> ${esc(d.name)} <small>${esc(d.site)}</small></label>`).join('') || '<p>No devices here yet.</p>'}</div></div>
+        <div class="mute-list">${devices.map(d => `<label class="inline"><input type="checkbox" name="devices" value="${esc(d.id)}" ${chosen.has(d.id) ? 'checked' : ''}> ${esc(d.name)} <small>${esc(d.site)}</small></label>`).join('') || '<p>No devices here yet.</p>'}</div></div>
       <label>When<select name="when">${options([['now', 'Start now'], ['once', 'Once, at a set time'], ['weekly', 'Every week'], ['monthly', 'Every month']], w && !ended ? w.repeats : 'now')}</select></label>
       <div class="pick-days" data-when="weekly">${DAYS.map((d, i) => `<label class="inline"><input type="checkbox" name="days" value="${i}" ${w?.repeats === 'weekly' && w.days.includes(i) ? 'checked' : ''}> ${d.slice(0, 3)}</label>`).join('')}</div>
       <div class="mail-row" data-when="monthly"><label>Week<select name="week">${options(WEEKS, String(w?.week || 1))}</select></label><label>Day<select name="day">${options(DAYS.map((d, i) => [String(i), d]), String(w?.repeats === 'monthly' ? w.days[0] : 1))}</select></label></div>

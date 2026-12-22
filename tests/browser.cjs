@@ -413,7 +413,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.click('[data-page=alerts]');
     await page.waitForSelector('[data-rule=port]');
     await page.click('[data-page=compliance]');
-    await page.waitForSelector('[data-controls]');
+    await page.waitForSelector('#compliance-overview');
     await page.click('[data-page=wizards]');
     for (const mode of ['Two switches','External peer']) {
       // Render a remote delivery on the two-peer preview only. No writes are submitted.

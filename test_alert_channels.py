@@ -356,6 +356,23 @@ def test_config_and_backup_alerts(client):
     assert backups.ALERT_AFTER
 
 
+def test_drift_waits_for_the_end_of_the_window(client):
+    uid = setup(client)
+    rule(client, "compliance", "email")
+    window(client)
+    with db.engine.begin() as c:
+        alerts.drift(c, uid, "drifted", failing=True)
+        (row,) = db.run(c, "SELECT outcome,due FROM alert_events").all()
+        assert row.outcome == "queued" and row.due > db.now() + 3600
+        alerts.drift(c, uid, "meets its baseline again", failing=False)
+    assert {e["outcome"] for e in history(client)} == {"muted"}
+    finish()
+    with db.engine.begin() as c:
+        alerts.drift(c, uid, "drifted", failing=True)
+        alerts.drift(c, uid, "meets its baseline again", failing=False)
+    assert sum(e["outcome"] == "queued" for e in history(client)) == 2
+
+
 def test_settling_time_and_end_now(client):
     uid = setup(client)
     rule(client, "device", "email")

@@ -86,7 +86,7 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 
 | Rule | Severity | Criterion |
 |---|---|---|
-| `compliance_fail` · Configuration check failing | Medium, High when SSH fails | A compliance template selected for the site fails on the latest backup. |
+| `compliance_fail` · Configuration check failing | Medium, High when SSH, Telnet, HTTP or SNMP communities fail | The latest backup does not meet a compliance baseline. |
 | `auth_failures` · Repeated sign-in failures | High | 20 or more authentication-failure messages from a device in 7 days. |
 | `legacy_ssh` · Legacy SSH algorithms allowed | Medium | STRATUM_SSH_LEGACY=1 lets Stratum use SHA-1 key exchange and MACs. |
 | `certificate_expiry` · Certificate expiring | High, Critical under 7 days | A connector or hub certificate expires within 30 days (7 days raises the severity). |

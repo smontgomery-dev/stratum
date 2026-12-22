@@ -122,6 +122,9 @@ CATALOG: dict[str, Event] = {
     "alert.webhook.unavailable": Event(
         1505, "alert", E, "Status webhook evaluation failed"
     ),
+    "alert.compliance.failed": Event(
+        1506, "alert", W, "Configuration not compared with its baseline"
+    ),
     "alert.automation.finished": Event(1510, "alert", I, "Automation run finished"),
     "alert.automation.step.failed": Event(1511, "alert", W, "Automation step failed"),
     "alert.automation.delivery.failed": Event(

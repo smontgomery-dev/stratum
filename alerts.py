@@ -26,7 +26,7 @@ from tenancy import audit, require_admin, scope
 
 class Rule(BaseModel):
     site: str
-    kind: Literal["device", "port", "connector", "config", "backup"]
+    kind: Literal["device", "port", "connector", "config", "backup", "compliance"]
     # "email", "webhook" and "teams" (set up on the worker), or "ch:<id>" for a channel
     # added on the Alerts page (alert_channels.py).
     channels: set[Annotated[str, Field(max_length=80)]] = Field(max_length=20)
@@ -175,12 +175,46 @@ def backup(c, device, words, *, failing):
     return True
 
 
+def drift(c, device, words, *, failing):
+    """A configuration change broke a baseline, or fixed it (compliance.py). In a
+    maintenance window the message waits; drift fixed before the end is never sent."""
+    row, quiet = _device_rule(c, device, "compliance")
+    if not row:
+        return
+    ref = f"compliance/{device}"
+    message = f"{row.name} · {words}"
+    if (
+        not failing
+        and run(
+            c,
+            """UPDATE alert_events SET outcome='muted' WHERE tenant=:t AND kind='compliance'
+            AND ref=:r AND state='down' AND outcome='queued' AND attempts=0 AND due>:n""",
+            t=row.tenant,
+            r=ref,
+            n=now(),
+        ).rowcount
+    ):
+        _muted(c, row.tenant, row.site, "compliance", message, ref, "up")
+        return
+    emit(
+        c,
+        row.tenant,
+        row.site,
+        "compliance",
+        json.loads(row.channels),
+        message,
+        ref=ref,
+        state="down" if failing else "up",
+        due=quiet,
+    )
+
+
 def evaluate():
     with db.engine.begin() as c:
         stamp = now()
         due = run(
             c,
-            """UPDATE alert_rules SET due=:n WHERE due<=:t AND kind NOT IN ('config','backup') AND channels<>'[]'
+            """UPDATE alert_rules SET due=:n WHERE due<=:t AND kind NOT IN ('config','backup','compliance') AND channels<>'[]'
         RETURNING tenant,site,kind,channels,snapshot""",
             t=stamp,
             n=stamp + 15,

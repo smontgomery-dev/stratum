@@ -49,6 +49,7 @@ SEVERITY = {
     "connector": "critical",
     "port": "warning",
     "backup": "warning",
+    "compliance": "warning",
     "config": "info",
     "test": "info",
 }

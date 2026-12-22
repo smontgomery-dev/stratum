@@ -554,6 +554,11 @@ def config_backups_script():
     )
 
 
+@app.get("/compliance.js", include_in_schema=False)
+def compliance_script():
+    return FileResponse(ASSETS / "compliance.js", media_type="application/javascript")
+
+
 @app.get("/workflows.js", include_in_schema=False)
 def workflow_script():
     return FileResponse(ASSETS / "workflows.js", media_type="application/javascript")
@@ -4247,9 +4252,29 @@ def config_compliance(user: ScopedUser):
     return compliance.report(user)
 
 
-@app.post("/compliance")
-def update_compliance(data: compliance.Policy, user: ScopedUser):
+@app.post("/compliance/baselines")
+def save_baseline(data: compliance.Baseline, user: ScopedUser):
     return compliance.save(user, data)
+
+
+@app.post("/compliance/baselines/{bid}/remove")
+def delete_baseline(bid: str, user: ScopedUser):
+    return compliance.remove(user, bid)
+
+
+@app.get("/devices/{uid}/compliance")
+def device_compliance(uid: str, user: ScopedUser):
+    return compliance.detail(user, uid)
+
+
+@app.get("/devices/{uid}/compliance/suggestion")
+def suggest_baseline(uid: str, user: ScopedUser):
+    return compliance.suggestion(user, uid)
+
+
+@app.post("/devices/{uid}/compliance/exceptions")
+def accept_exception(uid: str, data: compliance.Exception_, user: ScopedUser):
+    return compliance.accept(user, uid, data)
 
 
 @app.post("/changeguard")

@@ -302,6 +302,28 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 #backup-overview td .port-sub{display:block;white-space:normal;overflow:visible;margin-top:3px}
 #backup-overview td{vertical-align:top}
 .ops .op-row>h2{margin:0}
+#compliance-overview .backup-tools>.op-row{flex-wrap:nowrap}
+#compliance-search{width:280px;min-width:0}
+#compliance-overview .scroll{margin-top:14px}
+#compliance-overview td{vertical-align:top}
+#compliance-overview td .badge{white-space:normal}
+#compliance-overview td .port-sub{display:block;white-space:normal;overflow:visible;margin-top:3px}
+.ops .check-result{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;gap:8px 18px;padding:12px 16px}
+.ops .check-result p{margin:2px 0 0}
+.ops .check-result small{display:block;margin-top:4px}
+.ops .backup-text{max-height:52vh;overflow:auto;font:12px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+#guide-form [hidden]{display:none}
+#guide-form .pick-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 14px;max-height:180px;overflow:auto}
+#guide-form .pick-list[hidden]{display:none}
+#guide-form h4{margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:500}
+#guide-form .check-pick{padding:8px 0;border-top:1px solid var(--line)}
+#guide-form .check-pick small{display:block;color:var(--muted)}
+#guide-form .check-option{margin:6px 0 4px 28px}
+#guide-form .own-line{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin:0 0 10px;padding:10px;border:1px solid var(--line);border-radius:8px}
+#guide-form .own-line [data-line=under]{grid-column:1/-1}
+@media(max-width:740px){#compliance-overview .backup-tools>.op-row{flex-wrap:wrap}.ops .check-result{grid-template-columns:1fr auto}.ops .check-result>div{grid-column:1/-1}}
+.ops p>button.link{display:inline;min-height:0;padding:0}
+.ops .check-result+.op-box{margin-top:18px;padding-top:4px}
 
 /* Alert channels and maintenance windows */
 .channel-add{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 30px}
@@ -309,7 +331,7 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 .ops .window-row{justify-content:space-between}
 .window-row>div>small{display:block;margin-top:3px}
 .window-row .mail-actions{margin-top:0}
-#guide .pick-list{display:grid;gap:4px;max-height:210px;overflow:auto;padding:10px 12px;margin:6px 0;border:1px solid var(--line);border-radius:8px}
+#guide .mute-list{display:grid;gap:4px;max-height:210px;overflow:auto;padding:10px 12px;margin:6px 0;border:1px solid var(--line);border-radius:8px}
 #guide .pick-days{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0}
 #guide-form [data-when][hidden],#guide-form [data-pick][hidden],#guide-form [data-pick] label[hidden],#guide-form label[hidden]{display:none}
 #guide code.signing{overflow-wrap:anywhere;user-select:all}

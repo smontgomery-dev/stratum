@@ -26,7 +26,7 @@ Office 365 connectors in Teams were [retired in May 2026](https://devblogs.micro
   is on call.
 
 PagerDuty severity is critical for a device or connector that is down and warning for
-ports, backups and expiring connector certificates.
+ports, backups, baselines and expiring connector certificates.
 
 ### Signed webhook
 
@@ -65,6 +65,7 @@ window lasts up to 30 days and a repeating one up to 24 hours.
 | Goes down and is still down afterwards | The alert, once the window is over |
 | Was down before and recovers during the window | The recovery, once the window is over |
 | A configuration changes during the window | Nothing |
+| A configuration drifts from its baseline during the window | An alert afterwards, unless it was fixed by then |
 | Backups fail during the window | An alert if they still fail afterwards |
 
 Alerts resume one poll after the end (`INTERVAL` plus a minute, about 3 minutes by

@@ -80,6 +80,8 @@ HIDDEN = re.compile(
     # The community follows the address: snmp-server host 10.0.0.1 version 2c public
     r"^\s*(?:no )?snmp-server (?:host|user)\b"
     # Stored hashes and FortiOS ciphertext, whatever the setting is called.
+    # AOS-CX: snmpv3 user NAME auth sha auth-pass ciphertext ... priv-pass ciphertext ...
+    r"|\b(?:auth|priv)-pass\b"
     r"|\bENC \S|\$(?:1|5|6|8|9|14|sha512)\$",
     re.IGNORECASE,
 )
@@ -88,7 +90,8 @@ LOGIN_URL = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s\"'@]+@", re.IGNORECASE)
 # What a redacted line may still say: fixed command words, never a value.
 LABEL = re.compile(
     r"^\s*(?:no )?(?:username\b|enable (?:secret|password)\b"
-    r"|snmp-server (?:community|user|host)\b|(?:radius|tacacs)-server\b"
+    r"|snmp-server (?:community|user|host)\b|snmpv3 user\b"
+    r"|config system snmp (?:community|user)\b|(?:radius|tacacs)-server\b"
     r"|neighbor(?= \S+ password)|key chain\b|key-string\b"
     r"|set (?:password|passwd|psksecret|private-key|key|secret)\b)",
     re.IGNORECASE,
@@ -96,6 +99,8 @@ LABEL = re.compile(
 # A setting's path in a flattened JSON document names the schema, not the value.
 SETTING = re.compile(r"^/[^=\s]+ = ")
 REDACTED = "[redacted]"
+# "ntp server 192.0.2.1 key 7" names a key by its number. The key itself is elsewhere.
+KEY_NUMBER = re.compile(r"^(\s*(?:s?ntp) (?:server|peer) .*?) key \d+\b")
 # Lines a device rewrites by itself. They would make every capture a new version.
 VOLATILE = re.compile(
     r"^(?:!|Building configuration|Current configuration|Last configuration change"
@@ -145,7 +150,7 @@ def sanitize(text):
         if not line or body or VOLATILE.match(line):
             continue
         if not line.endswith(REDACTED) and (
-            SENSITIVE.search(line) or HIDDEN.search(line)
+            SENSITIVE.search(KEY_NUMBER.sub(r"\1", line)) or HIDDEN.search(line)
         ):
             line = redact(line)
         lines.append(LOGIN_URL.sub(r"\1" + REDACTED + "@", line))
