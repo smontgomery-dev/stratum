@@ -273,6 +273,7 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "history_progress",
     "report_files",
     "device_captures",
+    "packet_files",
 }
 
 

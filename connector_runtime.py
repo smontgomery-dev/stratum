@@ -69,6 +69,7 @@ EXTRA = (
     "synthetic_probe",
     "connector_keys",
     "device_capture",
+    "packet_probe",
 )
 # Never served from a release: the launcher itself and the pinned packages.
 RESERVED = frozenset(

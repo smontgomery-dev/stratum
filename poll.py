@@ -26,6 +26,7 @@ import ipam
 import issues
 import meraki
 import outages
+import packet_captures
 import platforms
 import port_config
 import read_api
@@ -846,6 +847,7 @@ async def main():
         dbfailover.worker(),
         port_worker(),
         device_tests.worker(os.getenv("COLLECTOR", "local")),
+        packet_captures.worker(os.getenv("COLLECTOR", "local")),
         *(worker() for _ in range(concurrency())),
     )
 

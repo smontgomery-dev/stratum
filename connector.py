@@ -53,6 +53,10 @@ try:
 except ImportError:  # installs from before real device tests
     device_capture = None  # type: ignore[assignment]
 try:
+    import packet_probe
+except ImportError:  # installs from before packet capture
+    packet_probe = None  # type: ignore[assignment]
+try:
     import synthetic_probe
 except ImportError:  # installs from before synthetic monitoring
     synthetic_probe = None  # type: ignore[assignment]
@@ -107,6 +111,7 @@ SCAN_WIDTH = 32
 SCAN_SECONDS = 840
 # "port": a port read or change, run at once (drivers.PORT_TIMEOUT plus a save).
 # "test": a real device test (device_capture.TIMEOUT plus cleaning what was read).
+# "capture": a packet capture (packet_probe.TIMEOUT plus packing the file).
 LIMITS = {
     "poll": 60,
     "check": 22,
@@ -114,6 +119,7 @@ LIMITS = {
     "action": 30,
     "port": 100,
     "test": 200,
+    "capture": 230,
 }
 # A poll that also reads a backup, checks the clock or restarts the device gets the longer lease the
 # hub grants it (connector_hub.LONG_POLL).
@@ -265,6 +271,11 @@ async def perform(kind, job):
             job["platform"], job["address"], account, job
         )
         return {"id": job["id"], "result": result}
+    if kind == "capture":
+        # A packet capture on this host or on a switch port (packet_captures.py on the hub).
+        if packet_probe is None:
+            return {"id": job["id"], "result": {"code": "unsupported"}}
+        return {"id": job["id"], "result": await packet_probe.run_capture(job)}
     if kind == "action":
         # An approved UniFi restart or PoE power-cycle (unifi_actions.py on the hub).
         return {"id": job["id"], "result": await run_unifi_action(job)}
@@ -756,6 +767,8 @@ ROLES = {"active": "connected", "standby": "standby"}
 
 # How often (exchanges) the site reports its syslog/SNMP listener status.
 INTAKE_STATUS_EVERY = 40
+# How often it reports the network cards it can capture packets on.
+CAPTURE_STATUS_EVERY = 40
 
 
 class Rotated(Exception):
@@ -1073,7 +1086,7 @@ async def _channel(
                 "poll_ready": completed is not None
                 or any(k not in pending for k in POLL_SLOTS),
             }
-            for kind in ("check", "scan", "action", "port", "test"):
+            for kind in ("check", "scan", "action", "port", "test", "capture"):
                 task = pending.get(kind)
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"
@@ -1108,6 +1121,10 @@ async def _channel(
                 # Uninstall requested: finish the jobs in hand, then confirm and stop.
                 message["hold"] = True
                 message["uninstall"] = "pending" if pending else "done"
+            if packet_probe is not None and exchanges % CAPTURE_STATUS_EVERY == 0:
+                message["capture_sources"] = await asyncio.to_thread(
+                    packet_probe.sources
+                )
             batch = []
             if intake is not None and not leaving:
                 # Syslog and SNMP traps from this site's devices, inside the channel.
