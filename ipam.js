@@ -58,12 +58,26 @@ const ipamView = (() => {
 
   // ------------------------------------------------------------ every subnet
 
-  function agentNote(data) {
-    if (!data.servers.length) return `<p class="wclient-meta">No DHCP/DNS agent reports ${$('site').value ? 'here' : 'yet'}, so scope use is unknown and leases are missing. Subnets come from routing tables.
-      ${admin ? '<button type="button" class="link" data-agents>Add a DHCP/DNS agent</button>' : ''}</p>`;
-    const old = data.servers.filter(s => !s.scopes && s.current), quiet = data.servers.filter(s => !s.current);
-    return (old.length ? `<p class="wclient-meta">${esc(old.map(s => s.name).join(', '))} ${old.length === 1 ? 'reports' : 'report'} no scopes. A DNS server has none. An older agent sends them after it updates itself through the site connector.</p>` : '')
-      + (quiet.length ? `<p class="wclient-meta">${icon('warning')} ${esc(quiet.map(s => s.name).join(', '))} ${quiet.length === 1 ? 'has' : 'have'} stopped reporting, so the scope figures may be old.</p>` : '');
+  // The DHCP/DNS agents are where leases, reservations, scope use and DNS names come from.
+  const agentStates = {reporting:['online', 'Reporting'], quiet:['error', 'Not reporting'], waiting:['pending', 'Waiting for setup']};
+  const listed = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  const agentButton = (site, words) => admin ? ` <button type="button" class="link" data-agents="${esc(site)}">${words}</button>` : '';
+  function agentNote(servers, site) {
+    const paired = servers.filter(s => s.state !== 'waiting'), quiet = paired.filter(s => !s.current), old = paired.filter(s => s.old && s.current);
+    if (!paired.length) return servers.length
+      ? `<p class="wclient-meta">${icon('warning')} The DHCP/DNS agent ${esc(listed(servers.map(s => s.name)))} is not set up yet, so leases, scope use and DNS names are missing.${agentButton(site, 'Finish setup')}</p>`
+      : `<p class="wclient-meta">${icon('warning')} No DHCP/DNS agent reports ${site ? `at ${esc(site)}` : 'yet'}, so leases, reservations, scope use and DNS names are missing.${agentButton(site, 'Add a DHCP/DNS agent')}</p>`;
+    return `<p class="wclient-meta">${quiet.length ? `${icon('warning')} ${esc(listed(quiet.map(s => s.name)))} ${quiet.length === 1 ? 'has' : 'have'} stopped reporting, so its figures may be old. ` : ''}Leases, reservations, scope use and DNS names come from the DHCP/DNS ${paired.length === 1 ? 'agent' : 'agents'} ${esc(listed(paired.map(s => s.name)))}.${old.length ? ` ${esc(listed(old.map(s => s.name)))} must update before scope use shows. It does so by itself through the site connector.` : ''}${agentButton(site, 'Manage agents')}</p>`;
+  }
+  function agentPanel(data, every) {
+    const without = [...new Set(data.subnets.map(s => s.site))].filter(site => !data.servers.some(s => s.site === site));
+    if (!data.servers.length) return '';
+    const cells = data.servers.map(s => [`<b>${esc(s.name)}</b>${s.hostname && s.hostname.toLowerCase() !== s.name.toLowerCase() ? `<small class="port-sub">${esc(s.hostname)}</small>` : ''}`, ...(every ? [esc(s.site)] : []),
+      `<span class="badge ${agentStates[s.state][0]}">${agentStates[s.state][1]}</span>${s.problem ? `<small class="port-sub">${esc(s.problem)}</small>` : ''}`,
+      s.old ? 'After its update' : formatCount(s.scopes), formatCount(s.leases), formatCount(s.names), seen(s.last_seen)]);
+    return `<section class="panel"><div class="panel-title"><h2>DHCP and DNS servers</h2>${admin ? `<button type="button" data-agents="${esc($('site').value)}">DHCP/DNS agents</button>` : ''}</div>
+      <div class="ip-table">${table(['Agent', ...(every ? ['Site'] : []), 'State', 'Scopes', 'Leases', 'DNS names', 'Last report'], cells)}</div>
+      ${every && without.length ? `<p class="wclient-meta">No agent at ${esc(listed(without.slice(0, 8)))}${without.length > 8 ? ` and ${formatCount(without.length - 8)} more sites` : ''}, so leases and DNS names are missing there.</p>` : ''}</section>`;
   }
   function drawAll(root, data) {
     const every = !$('site').value, q = state.q.trim().toLowerCase();
@@ -84,25 +98,26 @@ const ipamView = (() => {
     root.innerHTML = `<div class="ipam">${conflictPanel(data.conflicts, every)}
       <section class="panel"><div class="panel-title"><h2>Subnets</h2>${admin ? `<button type="button" class="primary" data-add>${icon('plus')}Add subnet</button>` : ''}</div>
       <div class="wclient-stats">${tile('Subnets', data.subnets.length)}${tile('DHCP scopes', scopes.length)}${tile('Scopes almost full', scopes.filter(s => s.full).length, scopes.some(s => s.full))}${tile('Address conflicts', hard.length, hard.length)}</div>
-      ${agentNote(data)}
+      ${agentNote(data.servers, $('site').value)}
       ${data.subnets.length ? `<div class="wclient-tools"><div class="field filter">${icon('search')}<input id="ip-search" type="search" maxlength="120" autocomplete="off" value="${esc(state.q)}" aria-label="Search subnets" placeholder="Subnet, name, VLAN or an IP address"></div>
         <div class="segmented" role="group" aria-label="Show">${[['all', 'All'], ['dhcp', 'With DHCP'], ['full', 'Almost full'], ['conflict', 'With conflicts']].map(([k, t]) => `<button type="button" data-show="${k}" aria-pressed="${state.show === k}">${t}</button>`).join('')}</div></div>
         <p class="wclient-meta" role="status">${esc(state.note || (list.length > 500 ? `The first 500 of ${formatCount(list.length)}. Search to narrow the list.` : `${plural(list.length, 'subnet')}. Addresses count as in use when they are leased, reserved, noted or were seen in the last 24 hours.`))}</p>
         ${cells.length ? `<div class="ip-table">${table(heads, cells)}</div>` : empty('search', 'No subnet matches', 'Try another search or filter.')}`
-        : empty('routing', 'No subnets yet', 'Stratum finds them in the routing tables of your switches and firewalls and in the scopes of a DHCP server within a few minutes. You can also add one yourself.')}</section></div>`;
+        : empty('routing', 'No subnets yet', 'Stratum finds them in the routing tables of your switches and firewalls and in the scopes of a DHCP server within a few minutes. You can also add one yourself.')}</section>${agentPanel(data, every)}</div>`;
     on(root, '[data-subnet]', b => openSubnet(b.dataset.subnet));
     on(root, '[data-show]', b => { state.show = b.dataset.show; drawAll(root, data) });
     on(root, '[data-add]', () => editSubnet());
-    on(root, '[data-agents]', () => clientDetail.manage($('site').value));
+    on(root, '[data-agents]', b => clientDetail.manage(b.dataset.agents));
     typing(root, '#ip-search', 'q', () => drawAll(root, data));
     conflicts(root);
   }
 
   // ------------------------------------------------------------ one subnet
 
-  const label = {conflict:'Conflict', risk:'Static in DHCP range', gateway:'Gateway', device:'Managed device', leased:'DHCP lease', reserved:'DHCP reservation', noted:'Noted', seen:'In use, no lease', pool:'Free, handed out by DHCP', free:'Free'};
+  const label = {conflict:'Conflict', risk:'Static in DHCP range', gateway:'Gateway', device:'Managed device', leased:'DHCP lease', reserved:'DHCP reservation', noted:'Noted', seen:'In use, no lease', pool:'Free, handed out by DHCP', dns:'Not in use, has a DNS name', free:'Free'};
   const kindOf = a => a.conflicts?.some(k => k !== 'static') ? 'conflict' : a.conflicts ? 'risk' : ['gateway', 'device', 'leased', 'reserved', 'noted', 'seen'].find(k => a.states.includes(k)) || '';
-  const tone = {conflict:'conflict', risk:'risk', gateway:'used', device:'used', leased:'used', seen:'used', reserved:'held', noted:'held', pool:'pool', free:''};
+  const idle = (data, a, n) => inPool(data, n) ? 'pool' : a?.dns ? 'dns' : 'free';
+  const tone = {conflict:'conflict', risk:'risk', gateway:'used', device:'used', leased:'used', seen:'used', reserved:'held', noted:'held', pool:'pool', dns:'', free:''};
   const nameOf = a => a.label || a.name || a.dns || '';
   function inPool(data, n) {
     return data.scopes.some(s => s.active && n >= number(s.first_ip) && n <= number(s.last_ip) && !s.excluded.some(([a, b]) => n >= number(a) && n <= number(b)));
@@ -111,7 +126,7 @@ const ipamView = (() => {
     const known = new Map(data.addresses.map(a => [number(a.ip), a])), out = [];
     for (let n = number(data.first); n <= number(data.last); n++) {
       const a = known.get(n);
-      const kind = a && kindOf(a) || (inPool(data, n) ? 'pool' : 'free');
+      const kind = a && kindOf(a) || idle(data, a, n);
       out.push({...(a || {ip:dotted(n), states:[]}), n, kind});
     }
     return out;
@@ -161,14 +176,14 @@ const ipamView = (() => {
     const facts = [['Range', `<span class="mono">${esc(s.first_ip)} – ${esc(s.last_ip)}</span>`],
       ['Excluded', s.excluded.length ? `<span class="mono">${s.excluded.slice(0, 6).map(([a, b]) => esc(a === b ? a : `${a} – ${b}`)).join('<br>')}</span>${s.excluded.length > 6 ? `<br>and ${s.excluded.length - 6} more` : ''}` : 'None'],
       ['Lease time', span(s.lease_seconds)], ['Reservations', formatCount(s.reservations)],
-      ...(s.superscope ? [['Superscope', esc(s.superscope)]] : []), ...(s.partner ? [['Failover partner', esc(s.partner)]] : []), ['Last read', seen(s.updated)]];
+      ...(s.superscope ? [['Superscope', esc(s.superscope)]] : []), ...(s.partner ? [['Failover partner', esc(s.partner)]] : []), ['Read by the DHCP/DNS agent', `${esc(s.server_name)}, ${seen(s.updated)}`]];
     return `<section class="panel ip-scope"><div class="panel-title"><h2>DHCP scope ${esc(s.name || s.scope)}</h2><div class="segmented" role="group" aria-label="Period">${[[7, '7 days'], [30, '30 days'], [365, '1 year']].map(([d, t]) => `<button type="button" data-days="${d}" aria-pressed="${d === state.days}">${t}</button>`).join('')}</div></div>
       <div class="ip-scope-now">${scopeMeter(s)}</div>${s.percent == null ? '' : chart(s, charts[`${s.server}/${s.scope}/${state.days}`])}
       <dl class="net-facts slim">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`;
   }
   function drawOne(root, data) {
     const small = data.size <= mapLimit;
-    const list = small ? everyAddress(data) : data.addresses.map(a => ({...a, n:number(a.ip), kind:kindOf(a) || (inPool(data, number(a.ip)) ? 'pool' : 'free')}));
+    const list = small ? everyAddress(data) : data.addresses.map(a => ({...a, n:number(a.ip), kind:kindOf(a) || idle(data, a, number(a.ip))}));
     const q = state.find.trim().toLowerCase();
     const picks = {used:a => a.states.length || a.conflicts, free:a => !a.states.length && !a.conflicts, all:() => true};
     const found = list.filter(a => picks[small ? state.only : 'all'](a) && (!q || [a.ip, a.label, a.name, a.dns, a.note, a.mac, label[a.kind]].join(' ').toLowerCase().includes(q)));
@@ -184,6 +199,7 @@ const ipamView = (() => {
     root.innerHTML = `<div class="ipam"><section class="panel"><div class="ip-head"><button type="button" data-back>${icon('left')}All subnets</button><h2><span class="mono">${esc(data.prefix)}</span> ${esc(data.name || '')}</h2>
         ${admin ? '<span class="op-row"><button type="button" data-edit>Edit</button><button type="button" data-remove>Remove</button></span>' : ''}</div>
       <p class="wclient-meta">${esc([data.site, data.within && `Part of ${data.within}`, data.routers.length && `Routed by ${data.routers.join(', ')}`, data.note].filter(Boolean).join(' · '))}</p>
+      ${agentNote(data.servers, data.site)}
       <dl class="net-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>
       ${conflictPanel(data.conflicts, false)}${data.scopes.map(scopeCard).join('')}
       <section class="panel"><div class="panel-title"><h2>Addresses</h2><button type="button" data-csv>${icon('download')}CSV</button></div>
@@ -199,6 +215,7 @@ const ipamView = (() => {
     on(root, '[data-back]', () => { state.open = ''; state.note = ''; again() });
     on(root, '[data-edit]', () => editSubnet(data));
     on(root, '[data-remove]', () => removeSubnet(data));
+    on(root, '[data-agents]', b => clientDetail.manage(b.dataset.agents));
     on(root, '[data-only]', b => { state.only = b.dataset.only; state.start = 0; redraw() });
     on(root, '[data-step]', b => { state.start += Number(b.dataset.step) * rows; redraw() });
     on(root, '[data-days]', b => { state.days = Number(b.dataset.days); redraw(); readCharts(root, data) });
@@ -222,7 +239,7 @@ const ipamView = (() => {
   function csv(data, list) {
     // A leading =, +, - or @ would run as a formula in a spreadsheet.
     const cell = v => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replaceAll('"', '""')}"` };
-    const lines = [['Address', 'State', 'Name', 'Note', 'MAC address', 'DNS name', 'Last seen'], ...list.map(a => [a.ip, label[a.kind], nameOf(a), a.note, a.mac, a.dns, a.seen ? new Date(a.seen * 1000).toISOString() : ''])];
+    const lines = [['Address', 'State', 'Name', 'Note', 'MAC address', 'DNS name', 'DHCP server', 'Last seen'], ...list.map(a => [a.ip, label[a.kind], nameOf(a), a.note, a.mac, a.dns, a.dhcp, a.seen ? new Date(a.seen * 1000).toISOString() : ''])];
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\r\n')], {type:'text/csv'}));
     link.download = `addresses-${data.prefix.replace('/', '-')}.csv`;
@@ -252,7 +269,7 @@ const ipamView = (() => {
     again();
   }
   function address(data, a) {
-    const lines = a ? [['State', label[a.kind]], ['Name', a.name], ['DNS name', a.dns], ['MAC address', a.mac], ['Last seen', a.seen && date(a.seen)], ['Lease ends', a.expires && date(a.expires)], ['Last used by', !a.mac && [a.last_name, a.last_mac].filter(Boolean).join(' · ')]].filter(([, v]) => v) : [];
+    const lines = a ? [['State', label[a.kind]], ['Name', a.name], ['DNS name', a.dns && a.dns + (a.dns_from ? ` (from ${a.dns_from})` : '')], ['DHCP server', a.dhcp], ['MAC address', a.mac], ['Last seen', a.seen && date(a.seen)], ['Lease ends', a.expires && date(a.expires)], ['Last used by', !a.mac && [a.last_name, a.last_mac].filter(Boolean).join(' · ')]].filter(([, v]) => v) : [];
     const change = admin ? (a ? '' : field('ip', 'IP address')) + field('name', 'What is it for?', null, a?.label || '', true) + field('note', 'Note', null, a?.note || '', true)
       + '<p>Only a note in Stratum. It counts as in use and is not offered as free. Clear both fields to remove it.</p>' + action('Save', true) : '';
     const form = panel(a?.ip || 'Note an address', `<dl class="net-facts slim">${lines.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${(a?.conflicts || []).map(k => data.conflicts.find(c => c.ip === a.ip && c.kind === k)).filter(Boolean).map(c => `<p><b>${esc(c.title)}</b><br>${esc(why(c))}</p>`).join('')}

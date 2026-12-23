@@ -10,12 +10,19 @@ the page changes a device or a DHCP server.
 |---|---|
 | Subnets, VLAN, gateway | Connected routes in the routing tables Stratum reads, DHCP scopes, and subnets an administrator adds. Links with room for two routers (/30, /31) and host routes are left out. |
 | Scope range, use, exclusions, reservations, leases | The [DHCP/DNS agent](dhcp-dns-agent.md) on a Windows DHCP server. |
+| DNS names | The same agent, from the zones of a Windows DNS server. |
 | Addresses in use without a lease | ARP and client reports of switches, controllers and firewalls, and the management addresses of devices in Stratum. |
 | Duplicate address messages | [Syslog](syslog.md) from devices in Stratum. |
 
 An address counts as in use when it is leased, reserved, noted or the gateway, or was seen
-in the last 24 hours. Without a DHCP/DNS agent the page still works, but it has no scope
+in the last 24 hours. An address with only a DNS name does not count, but is not offered as
+the next free one. Without a DHCP/DNS agent the page still works, but it has no scope
 use and finds only duplicates.
+
+The page names the agents it reads from, warns when one stops reporting, still waits for
+setup or must update, and opens the DHCP/DNS agents window for administrators. **DHCP and DNS
+servers** at the bottom lists each agent with its scopes, leases, DNS names and last report,
+and the sites without one. An address shows which server leased it and which holds its DNS name.
 
 A subnet Stratum found and has not seen for 30 days goes away. One you added or edited stays.
 

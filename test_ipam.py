@@ -428,3 +428,42 @@ def test_changes_and_access(hq):
         ("/ipam/conflicts", {"site": SITE, "ip": "198.51.100.50", "kind": "static"}),
     ):
         assert c.post(path, json=body).status_code == 403
+
+
+def test_the_agent_is_named_as_the_source(hq):
+    c = hq.client
+
+    def servers():
+        return {s["name"]: s for s in c.get("/ipam").json()["servers"]}
+
+    # Paired and one that still has to be set up.
+    assert c.post("/dhcp-servers", json={"site": SITE, "name": "dc02"}).is_success
+    assert servers()["dc01"]["state"] == "quiet"
+    assert servers()["dc02"]["state"] == "waiting"
+    hq.report()
+    hq.rounds(0)
+    with db.engine.begin() as x:
+        db.run(
+            x,
+            """INSERT INTO client_dns_names(tenant,site,ip,name,server,last_seen)
+            VALUES('default',:s,'198.51.100.2','old-server.example.test',:v,:t)""",
+            s=SITE,
+            v=hq.server,
+            t=hq.start,
+        )
+    agent = servers()["dc01"]
+    assert (agent["state"], agent["scopes"], agent["leases"]) == ("reporting", 1, 1)
+    assert not agent["old"]
+    uid = c.get("/ipam").json()["subnets"][0]["id"]
+    one = c.get(f"/ipam/subnets/{uid}").json()
+    assert [s["name"] for s in one["servers"]] == ["dc01", "dc02"]
+    rows = {a["ip"]: a for a in one["addresses"]}
+    assert rows["198.51.100.30"]["dhcp"] == rows["198.51.100.20"]["dhcp"] == "dc01"
+    # A DNS name alone is no use of the address, but it is not offered as free.
+    dns = rows["198.51.100.2"]
+    assert (dns["states"], dns["dns_from"]) == ([], "dc01")
+    assert one["next_free"] == "198.51.100.3"
+    # An agent that names its scopes without details is an old one.
+    with db.engine.begin() as x:
+        db.run(x, "DELETE FROM dhcp_scopes")
+    assert servers()["dc01"]["old"]

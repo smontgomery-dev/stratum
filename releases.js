@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.10",
+    "date": "2026-12-23",
+    "id": "7a85f6802074",
+    "features": [
+      "IP addresses says which DHCP/DNS agents its leases, reservations, scope use and DNS names come from, and warns when one stops reporting, still waits for setup or must update.",
+      "IP addresses lists each agent with its scopes, leases, DNS names and last report. Where a site has no agent, administrators can add one from there.",
+      "An address shows which DHCP server leased it and where its DNS name comes from. Unused addresses that still have a DNS name are marked."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.9",
     "date": "2026-12-23",
     "id": "28a22a3c9e46",

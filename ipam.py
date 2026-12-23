@@ -31,7 +31,7 @@ import logging
 import re
 import secrets
 from bisect import bisect_left, bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Literal
 
 from cryptography.fernet import InvalidToken
@@ -282,7 +282,7 @@ def _leases(c, t, tenant="", site="", scope="", *, current=False):
         dict(r)
         for r in run(
             c,
-            """SELECT tenant,site,mac,ip,hostname,state,expires,last_seen FROM client_identities
+            """SELECT tenant,site,mac,ip,hostname,state,expires,last_seen,source FROM client_identities
             WHERE ip IS NOT NULL AND source<>'packet' AND (:t='' OR tenant=:t)
             AND (:s='' OR site=:s) AND (:scope='' OR site=:scope)
             AND (:cut=0 OR source IN (SELECT id FROM dhcp_servers WHERE last_seen>=:cut))
@@ -939,6 +939,29 @@ def _occupied(c, params, t):
     return out
 
 
+def _servers(c, params, scopes, t):
+    """The DHCP/DNS agents of the sites and what each one gives this page."""
+    counts = Counter(s["server"] for s in scopes)
+    out = []
+    for r in run(
+        c,
+        f"""SELECT id,site,name,hostname,agent,last_seen,problem,leases,names,scopes,paired
+        FROM dhcp_servers WHERE {WHERE} ORDER BY site,name""",
+        **params,
+    ).mappings():
+        s = dict(r)
+        listed = json.loads(s["scopes"] or "[]")
+        s["scopes"] = counts[s["id"]]
+        # An agent before 2.1.0 names its scopes but not how full they are.
+        s["old"] = bool(listed and not s["scopes"])
+        s["current"] = bool(s["last_seen"] and s["last_seen"] > t - 900)
+        s["state"] = (
+            ("reporting" if s["current"] else "quiet") if s.pop("paired") else "waiting"
+        )
+        out.append(s)
+    return out
+
+
 def overview(user, site=""):
     """Subnets with their use, scopes and open conflicts of the chosen site or all sites."""
     params = _user(user, site)
@@ -966,15 +989,7 @@ def overview(user, site=""):
             ).mappings()
             if settled(r)
         ]
-        servers = [
-            dict(r)
-            for r in run(
-                c,
-                f"""SELECT id,site,name,agent,last_seen,problem FROM dhcp_servers
-                WHERE {WHERE} AND paired IS NOT NULL ORDER BY site,name""",
-                **params,
-            ).mappings()
-        ]
+        servers = _servers(c, params, scopes, t)
     ordered = {name: sorted(values) for name, values in occupied.items()}
     blocks = {(r["site"], r["prefix"]) for r in rows}
     by_prefix = _by_prefix(scopes)
@@ -1001,10 +1016,6 @@ def overview(user, site=""):
         item["also_at"] = sorted(elsewhere[r["prefix"]] - {r["site"]})
         subnets.append(item)
     subnets.sort(key=lambda s: (s["site"], ipaddress.IPv4Network(s["prefix"])))
-    with_details = {s["server"] for s in scopes}
-    for s in servers:
-        s["current"] = bool(s["last_seen"] and s["last_seen"] > t - 900)
-        s["scopes"] = s.pop("id") in with_details
     return {
         "generated": t,
         "subnets": subnets,
@@ -1031,6 +1042,8 @@ def subnet(user, uid):
             raise HTTPException(404, "Subnet unavailable")
         params["site"] = row["site"]
         scopes = _scopes(c, params["tenant"], row["site"])
+        servers = _servers(c, params, scopes, t)
+        agents = {s["id"]: s["name"] for s in servers}
         item = _subnet(
             row, _by_prefix(scopes), {(r["site"], r["prefix"]) for r in rows}
         )
@@ -1070,12 +1083,19 @@ def subnet(user, uid):
                 name=x["hostname"],
                 mac=x["mac"],
                 expires=x["expires"],
+                dhcp=agents.get(x["source"]),
             )
         for s in scopes:
             for x in s["reservations"]:
-                add(x["ip"], "reserved", name=x["name"], mac=x["mac"])
+                add(
+                    x["ip"],
+                    "reserved",
+                    name=x["name"],
+                    mac=x["mac"],
+                    dhcp=s["server_name"],
+                )
             for ip in s["others"]:
-                add(ip, "leased")
+                add(ip, "leased", dhcp=s["server_name"])
         for r in run(
             c,
             f"""SELECT ip,mac,hostname,last_seen FROM firewall_leases WHERE {WHERE}
@@ -1091,10 +1111,10 @@ def subnet(user, uid):
                 add(r.ip, None, last_mac=r.mac, last_name=r.name, seen=r.last_seen)
         for r in run(
             c,
-            f"SELECT ip,name FROM client_dns_names WHERE {WHERE} ORDER BY LENGTH(name),name",
+            f"SELECT ip,name,server FROM client_dns_names WHERE {WHERE} ORDER BY LENGTH(name),name",
             **params,
         ):
-            add(r.ip, None, dns=r.name)
+            add(r.ip, None, dns=r.name, dns_from=agents.get(r.server))
         conflicts = [
             r
             for r in run(
@@ -1131,6 +1151,7 @@ def subnet(user, uid):
         percent=percent(len(occupied), item["size"]),
         conflicts=[_public_conflict(r, admin) for r in conflicts],
         addresses=addresses[:ADDRESSES],
+        servers=servers,
         total=len(addresses),
         next_free=free,
         first=dotted(first),
