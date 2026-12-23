@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.36 · 2026-12-23 · `a5442a63f919`
+
+### Features and improvements
+
+- The Linux install checks for everything it uses and installs what is missing: curl, tar, the tools that find busy ports and keep updates apart, Docker and Docker Compose. It works with apt, dnf, yum and zypper.
+
 ## 2026.12.23.35 · 2026-12-23 · `b4a1c69872cb`
 
 ### Features and improvements

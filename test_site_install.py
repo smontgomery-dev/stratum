@@ -439,6 +439,77 @@ def test_served_script_knows_its_hub(client, monkeypatch):
     assert short["app"].startswith("https://hub.example.net " + "x" * 43 + ".")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs a POSIX tool folder")
+@pytest.mark.parametrize(
+    "manager,packages",
+    [
+        ("apt-get", "curl tar iproute2 util-linux ca-certificates"),
+        ("dnf", "curl tar iproute util-linux ca-certificates"),
+        ("zypper", "curl tar iproute2 util-linux ca-certificates"),
+    ],
+)
+def test_site_script_installs_what_is_missing(tmp_path, manager, packages):
+    """A small install without curl, tar, ss or flock: the script adds them with
+    the computer's own package manager before it does anything else."""
+    run, _ = site_script(tmp_path)
+    stubs, pool, bare = tmp_path / "bin", tmp_path / "pool", tmp_path / "bare"
+    pool.mkdir()
+    bare.mkdir()
+    absent = {"curl", "tar", "ss", "flock", "apt-get", "dnf", "yum", "zypper"}
+    for folder in ("/bin", "/usr/bin"):
+        for tool in Path(folder).iterdir():
+            skip = tool.name in absent | {"docker", "docker-compose"}
+            if not skip and not (bare / tool.name).exists():
+                (bare / tool.name).symlink_to(tool)
+    # What the package manager brings: the stand-ins, and the real tar and flock.
+    for name in ("curl", "ss"):
+        (stubs / name).rename(pool / name)
+    for name in ("tar", "flock"):
+        (pool / name).symlink_to(shutil.which(name))
+    log = tmp_path / "calls"
+    (stubs / manager).write_text(
+        f'#!/bin/sh\necho "{manager} $*" >> "{log.as_posix()}"\n'
+        'case " $* " in *" install "*) ;; *) exit 0 ;; esac\n'
+        'for word in "$@"; do case $word in\n'
+        "  iproute|iproute2) word=ss ;; util-linux) word=flock ;; esac\n"
+        f'  [ ! -e "{pool.as_posix()}/$word" ] || '
+        f'cp -P "{pool.as_posix()}/$word" "{stubs.as_posix()}/$word"; done\n',
+        newline="\n",
+    )
+    (stubs / manager).chmod(0o755)
+    path = os.pathsep.join((stubs.as_posix(), bare.as_posix()))
+    result, values, calls = run(PATH=path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Installing: {packages}" in result.stdout
+    installed = [
+        i for i in calls.splitlines() if i.startswith(manager) and " install " in i
+    ]
+    assert installed and installed[0].endswith(packages)
+    # Asked for before the first download, and nothing is asked for twice.
+    assert calls.index(installed[0]) < calls.index("curl ")
+    assert values["CONNECTOR_HOST"] == "hub.example.net"
+    result, _, calls = run(PATH=path)
+    assert result.returncode == 0 and "Installing:" not in result.stdout
+
+
+def test_site_script_says_what_it_could_not_install(tmp_path):
+    """No package manager it knows: it names the missing tool and changes nothing."""
+    run, target = site_script(tmp_path)
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    absent = {"curl", "apt-get", "dnf", "yum", "zypper", "docker", "docker-compose"}
+    for folder in ("/bin", "/usr/bin"):
+        for tool in Path(folder).iterdir():
+            if tool.name not in absent and not (bare / tool.name).exists():
+                (bare / tool.name).symlink_to(tool)
+    (tmp_path / "bin" / "curl").unlink()
+    path = os.pathsep.join(((tmp_path / "bin").as_posix(), bare.as_posix()))
+    result, _, _ = run(PATH=path)
+    assert result.returncode == 1
+    assert "has no curl and it could not be installed" in result.stderr
+    assert not target.exists()
+
+
 def test_open_downloads_through_the_tunnel(client, monkeypatch):
     """What a site computer may fetch with no code and no sign-in: the script that
     asks for the code, and the Windows app. Never the connector bundle."""

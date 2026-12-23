@@ -17,7 +17,7 @@
 #   sudo sh /opt/stratum-site/site-update.sh off    no automatic updates of the image
 #   sudo sh /opt/stratum-site/site-firewall.sh remove    take back the syslog firewall rules
 #
-# Installs Docker and Compose if they are missing, pairs with a key made on this
+# Installs what is missing (curl, tar, iproute2, Docker and Compose), pairs with a key made on this
 # host, starts the connector and waits for it to connect. It dials out to the hub on TCP 443. If ufw or firewalld is
 # active, it allows syslog (UDP 514) from this site's management networks only
 # (site-firewall.sh). STRATUM_SYSLOG_FROM=10.1.0.0/16,... chooses other networks.
@@ -125,33 +125,71 @@ apt_update() {
 apt_install() {
     DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q "$@" </dev/null
 }
-# The package is docker-compose-plugin from Docker, docker-compose-v2 on Ubuntu and
-# docker-compose on Debian. Take the first that this computer offers.
-apt_compose() {
-    for package in docker-compose-plugin docker-compose-v2 docker-compose; do
-        if apt_install "$package" >/dev/null 2>&1; then return 0; fi
-    done
-    return 1
+# Everything this script and the updater call that a small install can lack, and
+# the package each comes in. apt (Ubuntu, Debian, Raspberry Pi OS), dnf, yum, zypper.
+PKG=
+for manager in apt-get dnf yum zypper; do
+    if have "$manager"; then PKG=$manager; break; fi
+done
+pkg_install() {
+    case $PKG in
+        apt-get) apt_install "$@" ;;
+        dnf|yum) "$PKG" install -y -q "$@" </dev/null ;;
+        zypper) zypper --non-interactive --quiet install "$@" </dev/null ;;
+        *) return 1 ;;
+    esac
 }
+package_of() {
+    case $1 in
+        sha256sum) echo coreutils ;;
+        flock) echo util-linux ;;
+        ss) case $PKG in apt-get|zypper) echo iproute2 ;; *) echo iproute ;; esac ;;
+        *) echo "$1" ;;
+    esac
+}
+compose_ready() { docker compose version >/dev/null 2>&1 || have docker-compose; }
 
-step "Checking Docker"
-if ! have docker || ! have curl || { ! docker compose version >/dev/null 2>&1 && ! have docker-compose; }; then
-    ! have apt-get || apt_update || say "Continuing with the package lists this computer already has"
+step "Checking what this computer needs"
+# curl downloads, tar and gzip unpack, sha256sum checks the download, ss finds ports
+# other programs hold, flock keeps this script and the updater apart.
+missing=
+for tool in curl tar gzip sha256sum ss flock; do
+    have "$tool" || missing="$missing $tool"
+done
+if [ -n "$missing" ] || ! have docker || ! compose_ready; then
+    [ "$PKG" != apt-get ] || apt_update || say "Continuing with the package lists this computer already has"
 fi
-if ! have curl; then
-    { have apt-get && apt_install curl ca-certificates; } || fail "Install curl, then run this again"
+if [ -n "$missing" ]; then
+    packages=
+    for tool in $missing; do packages="$packages $(package_of "$tool")"; done
+    have curl || packages="$packages ca-certificates"
+    say "Installing:$packages"
+    # shellcheck disable=SC2086 # a list of package names
+    if ! pkg_install $packages >/dev/null 2>&1; then
+        # One of them has another name here: take the others.
+        for package in $packages; do pkg_install "$package" >/dev/null 2>&1 || true; done
+    fi
 fi
+for tool in curl tar gzip sha256sum; do
+    have "$tool" || fail "This computer has no $tool and it could not be installed. Install $tool, then run this again"
+done
+have ss || say "Without ss (package iproute2) ports that other programs hold are not noticed."
 if ! have docker; then
     say "Installing Docker Engine (get.docker.com)"
     if ! { curl -fsSL https://get.docker.com -o "$scratch/docker.sh" && sh "$scratch/docker.sh" </dev/null; }; then
         # 32-bit Raspberry Pi OS may be past Docker's own packages. Use the distribution's.
         say "Using this computer's own Docker packages instead"
-        { have apt-get && apt_install docker.io; } || fail "Could not install Docker. Install it, then run this again"
+        case $PKG in apt-get) package=docker.io ;; *) package=docker ;; esac
+        { pkg_install "$package" && have docker; } || fail "Could not install Docker. Install it, then run this again"
     fi
 fi
-if ! docker compose version >/dev/null 2>&1 && ! have docker-compose && have apt-get; then
+if ! compose_ready; then
     say "Installing Docker Compose"
-    apt_compose || true
+    # docker-compose-plugin from Docker, docker-compose-v2 on Ubuntu, docker-compose
+    # elsewhere. Take the first that this computer offers.
+    for package in docker-compose-plugin docker-compose-v2 docker-compose; do
+        if pkg_install "$package" >/dev/null 2>&1 && compose_ready; then break; fi
+    done
 fi
 have systemctl && systemctl enable --now docker >/dev/null 2>&1 || true
 # A TPM 2.0 on this host: the connector keeps its private key inside it, where
