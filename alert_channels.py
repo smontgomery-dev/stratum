@@ -376,7 +376,7 @@ def _pagerduty(event, secret):
     }
     stamp = datetime.fromtimestamp(event["stamp"], UTC).isoformat()
     summary = f"{event['site']} · {event['message']}"[:1024]
-    if event["kind"] == "config":
+    if event["kind"] in ("config", "lifecycle"):
         return base + "/v2/change/enqueue", {
             "routing_key": secret["key"],
             "payload": {

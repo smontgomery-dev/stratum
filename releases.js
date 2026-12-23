@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.2",
+    "date": "2026-12-23",
+    "id": "3985002477a9",
+    "features": [
+      "New Administration › Lifecycle page: when the vendor ends support for each model, with a link to the notice, and what loses support or cover in the next 12 months.",
+      "Enter warranties per device and support contracts that cover many devices, or import them from a CSV file. Stratum says when a device was swapped and its cover needs a check.",
+      "New alert rule for support, warranties and contracts that are ending. Recommendations and the weekly report list hardware past its end of support."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.1",
     "date": "2026-12-23",
     "id": "bd955087f8aa",

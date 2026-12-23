@@ -65,6 +65,7 @@
   <script defer src="./history.js"></script>
   <script defer src="./reports.js"></script>
   <script defer src="./ipam.js"></script>
+  <script defer src="./assets.js"></script>
   <script defer src="./flows.js"></script>
   <script defer src="./setup_guide.js"></script>
   <script defer src="./account.js"></script>
@@ -225,6 +226,7 @@
           <button data-page="health" title="Health"><i data-nav-icon="health"></i><span>Health</span><small id="health-state" class="nav-health" hidden></small></button>
           <button data-page="connector-traffic" title="Connector traffic"><i data-nav-icon="connector-traffic"></i><span>Connector traffic</span></button>
           <button data-page="inventory" title="Inventory"><i data-nav-icon="inventory"></i><span>Inventory</span></button>
+          <button data-page="lifecycle" title="Lifecycle: end of support, warranties and contracts"><i data-nav-icon="lifecycle"></i><span>Lifecycle</span></button>
           <button data-page="firmware" title="Firmware"><i data-nav-icon="firmware"></i><span>Firmware</span></button>
           <button class="admin" data-page="device-tests" title="Device testing"><i data-nav-icon="device-tests"></i><span>Device testing</span></button>
           <button data-page="site" title="Site settings"><i data-nav-icon="site"></i><span>Site settings</span></button>
@@ -707,6 +709,7 @@
     <div class="alert" id="detail-error" role="alert" hidden></div>
     <p id="save-state" role="status" hidden></p>
     <div id="task-state" role="status" hidden></div>
+    <div id="asset-state" hidden></div>
     <div id="inspection">
       <div id="device-report"></div>
       <div id="terminal-dock" hidden>

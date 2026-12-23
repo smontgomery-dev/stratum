@@ -45,6 +45,7 @@ TITLES = {
     "compliance": ("Configuration drift", "Configuration back to baseline"),
     "scope": ("DHCP scope almost full", "DHCP scope has room again"),
     "address": ("IP address conflict", "IP address conflict over"),
+    "lifecycle": ("Support or cover ending", "Support or cover ending"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works
