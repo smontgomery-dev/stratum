@@ -44,6 +44,8 @@ DOCKER = (
     "site-update.sh",
     "site-update.ps1",
 )
+# A build in an environment that also holds the server's packages is twice the size.
+CLEAN_BYTES = 32 * 1024 * 1024
 BASE = re.compile(r"^FROM (python:[\w.-]+)@(sha256:[0-9a-f]{64})$", re.MULTILINE)
 
 
@@ -155,6 +157,11 @@ def take_windows():
     for name in outer_update.FILES["windows"]:
         source = ROOT / "dist" / outer_update.SOURCES[name]
         if source.is_file():
+            if source.stat().st_size > CLEAN_BYTES:
+                raise SystemExit(
+                    f"{source.name} is too large: other packages came along. Build it in "
+                    "a new environment with only windows/requirements-build.txt."
+                )
             shutil.copyfile(source, ROOT / outer_update.SOURCES[name])
     write("windows", "")
 
