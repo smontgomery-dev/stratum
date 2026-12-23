@@ -378,6 +378,23 @@ def test_loopback(client, monkeypatch, tmp_path):
                 await wait_for(lambda: not flows.queue)
                 assert client.post("/flows/settings", json=on | {"enabled": False}).is_success  # fmt: skip
                 await wait_for(lambda: not flows.open)
+                # A synthetic check: added on the hub, run at the site, shown on the hub.
+                # An address outside the management networks is refused right there.
+                check = {"name": "Metadata", "kind": "http"}
+                check["spec"] = {"url": "http://169.254.169.254/latest"}
+                added = client.post("/synthetics", json=check)
+                assert added.status_code == 201
+
+                def judged():
+                    [found] = client.get("/synthetics?site=" + SITE).json()["checks"]
+                    return found["places"][0]["last"]
+
+                await wait_for(judged)
+                assert "management networks" in judged()["problem"]
+                await wait_for(lambda: not connector.SYNTHETICS.results)
+                uid = added.json()["id"]
+                assert client.post(f"/synthetics/{uid}/remove", json={}).is_success
+                await wait_for(lambda: not connector.SYNTHETICS.checks)
                 # A speed test runs at the site and reports through the same channel.
                 started = await asyncio.to_thread(
                     client.post, "/speedtests", json={"site": SITE}

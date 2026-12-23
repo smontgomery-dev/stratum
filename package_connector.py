@@ -18,6 +18,7 @@ FILES = (
     "site_receiver.py",
     "flow_collector.py",
     "device_capture.py",
+    "synthetic_probe.py",
     "snmp_trap.py",
     "dhcp_role.py",
     "site_probe.py",

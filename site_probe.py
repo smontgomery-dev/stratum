@@ -86,8 +86,9 @@ def checksum(data):
 class Icmp:
     """Echo requests over a Linux ping socket, or a raw one where only that is allowed."""
 
-    def __init__(self, address):
+    def __init__(self, address, size=8, tos=0):
         self.address = address
+        self.filler = bytes(max(0, size - 8))
         self.sequence = 0
         self.id = secrets.randbelow(65536)
         try:
@@ -100,21 +101,24 @@ class Icmp:
                 socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP
             )
             self.raw = True
+        if tos:
+            self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, tos)
         self.sock.setblocking(False)
 
     def echo(self, timeout):
         self.sequence = (self.sequence + 1) % 65536
         token = secrets.token_bytes(8)
+        data = token + self.filler
         head = struct.pack("!BBHHH", 8, 0, 0, self.id, self.sequence)
         head = struct.pack(
-            "!BBHHH", 8, 0, checksum(head + token), self.id, self.sequence
+            "!BBHHH", 8, 0, checksum(head + data), self.id, self.sequence
         )
         started = time.perf_counter()
-        self.sock.sendto(head + token, (self.address, 0))
+        self.sock.sendto(head + data, (self.address, 0))
         while (left := started + timeout - time.perf_counter()) > 0:
             if not select.select([self.sock], [], [], left)[0]:
                 break
-            data, peer = self.sock.recvfrom(256)
+            data, peer = self.sock.recvfrom(2048)
             arrived = time.perf_counter()
             if self.raw:
                 data = data[(data[0] & 15) * 4 :]
@@ -130,7 +134,8 @@ class Icmp:
 class WindowsIcmp:
     """Echo requests through the Windows ICMP service, which needs no administrator."""
 
-    def __init__(self, address):
+    def __init__(self, address, size=8):
+        self.size = size
         self.api = ctypes.WinDLL("iphlpapi")  # type: ignore[attr-defined]
         self.api.IcmpCreateFile.restype = ctypes.c_void_p
         self.api.IcmpCloseHandle.argtypes = [ctypes.c_void_p]
@@ -151,13 +156,13 @@ class WindowsIcmp:
             raise OSError("ICMP is unavailable")
 
     def echo(self, timeout):
-        reply = ctypes.create_string_buffer(256)
+        reply = ctypes.create_string_buffer(256 + self.size)
         started = time.perf_counter()
         count = self.api.IcmpSendEcho(
             self.handle,
             self.address,
-            b"\0" * 8,
-            8,
+            b"\0" * self.size,
+            self.size,
             None,
             reply,
             len(reply),

@@ -53,6 +53,10 @@ try:
 except ImportError:  # installs from before real device tests
     device_capture = None  # type: ignore[assignment]
 try:
+    import synthetic_probe
+except ImportError:  # installs from before synthetic monitoring
+    synthetic_probe = None  # type: ignore[assignment]
+try:
     import wan_speed
 except ImportError:  # installs from before speed tests
     wan_speed = None  # type: ignore[assignment]
@@ -768,6 +772,8 @@ CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None}
 PROBER = site_probe.Prober() if site_probe else None
 # NetFlow and sFlow from this site's devices, when the hub turned it on.
 FLOWS = flow_collector.Collector() if flow_collector else None
+# DNS, web, application and call quality checks the hub asks for.
+SYNTHETICS = synthetic_probe.Runner(permitted) if synthetic_probe else None
 CONFIG_FILE = "site-config.json"
 # Firewalls log every connection: they get a far larger share of the intake.
 FIREWALL_RATE = 2000
@@ -822,6 +828,14 @@ def apply_config(data, intake=None, save=True):
         except ValueError:
             flows = None
             FLOWS.configure(None)
+    checks = data.get("synthetics")
+    if SYNTHETICS is not None:
+        # Also after the networks: private addresses are checked against them.
+        try:
+            SYNTHETICS.configure(synthetic_probe.settings(checks))
+        except (ValueError, TypeError):
+            checks = None
+            SYNTHETICS.configure(None)
     # Syslog and trap ports set in the console. None: this computer's own setting.
     ports = data.get("ports")
     if not isinstance(ports, dict):
@@ -844,6 +858,7 @@ def apply_config(data, intake=None, save=True):
                         "probe": pings,
                         "ports": ports,
                         "flows": flows,
+                        "synthetics": checks,
                     }
                 ),
                 encoding="utf-8",
@@ -858,7 +873,8 @@ def load_config():
         return
     with suppress(OSError, ValueError):
         saved = json.loads((Path(STATE["path"]) / CONFIG_FILE).read_text("utf-8"))
-        if apply_config(saved, save=False) and not ({"ports", "flows"} <= saved.keys()):
+        kept = {"ports", "flows", "synthetics"} <= saved.keys()
+        if apply_config(saved, save=False) and not kept:
             # Saved by a version that dropped one of these: ask the hub again.
             CONFIG["digest"] = None
 
@@ -1131,6 +1147,9 @@ async def _channel(
             flows = FLOWS.message() if FLOWS and not leaving else None
             if flows:
                 message["flows"] = flows
+            checked = SYNTHETICS.message() if SYNTHETICS and not leaving else None
+            if checked:
+                message["synthetics"] = checked
             await ws.send(json.dumps(message))
             jobs = json.loads(await asyncio.wait_for(ws.recv(), 10))
             if not isinstance(jobs, dict):
@@ -1179,6 +1198,8 @@ async def _channel(
                 PROBER.delivered(measured)
             if flows:
                 FLOWS.delivered(flows)
+            if checked:
+                SYNTHETICS.delivered(checked)
             if relayed:
                 agents.delivered(relayed)
                 agents.apply(jobs.pop("dhcp", None))
@@ -1505,6 +1526,8 @@ async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=Non
             PROBER.close()
         if FLOWS is not None:
             FLOWS.close()
+        if SYNTHETICS is not None:
+            SYNTHETICS.close()
         if intake is not None:
             intake.close()
         if agents is not None:

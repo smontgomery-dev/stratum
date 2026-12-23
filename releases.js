@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.2",
+    "date": "2026-12-23",
+    "id": "c01f51f80d7c",
+    "features": [
+      "New Overview › Synthetic monitoring page: site connectors check DNS lookups, websites and APIs, SaaS apps such as Microsoft 365 and Zoom, and call quality from inside each site.",
+      "See for each check and site whether it works, how fast it is and what went wrong, from a day to a year. Website checks show where the time goes and when the certificate ends.",
+      "New alert rule for checks that fail twice in a row, stay slow, or have a certificate about to expire."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.1",
     "date": "2026-12-23",
     "id": "bd955087f8aa",

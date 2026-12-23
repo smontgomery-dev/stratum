@@ -170,6 +170,15 @@ KINDS = {
         low=8,
         high=1830,
     ),
+    "synthetics": Kind(
+        title="Synthetic monitoring",
+        text="Every check at every site per hour, and each slow or failed run. All runs are kept for three days.",
+        tables=(("synthetic_hours", "bucket", 0), ("synthetic_results", "at", 0)),
+        compact=180,
+        roomy=400,
+        low=7,
+        high=1830,
+    ),
     "scopes": Kind(
         title="DHCP scope use",
         text="How many addresses of each DHCP scope were in use, per hour.",

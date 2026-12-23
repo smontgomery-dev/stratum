@@ -66,6 +66,7 @@ EXTRA = (
     "site_probe",
     "wan_speed",
     "flow_collector",
+    "synthetic_probe",
     "connector_keys",
     "device_capture",
 )
