@@ -128,7 +128,20 @@ def facts(user, data: Facts) -> dict:
                 )
         except Exception:  # noqa: BLE001 - before migration 115
             users = []
-    return {"vendors": vendors, "users": users}
+    held = []
+    with db.engine.connect() as c:
+        try:
+            import quarantine
+
+            held = [
+                {"site": s, "mac": m if admin else _mask(m)}
+                for s, m in quarantine.marks(
+                    c, user["tenant"], user["scope"], data.site
+                )
+            ]
+        except Exception:  # noqa: BLE001 - before migration 120
+            held = []
+    return {"vendors": vendors, "users": users, "quarantined": held}
 
 
 # ------------------------------------------------------------------ one client
@@ -647,6 +660,18 @@ def profile(user, site, mac=None, ip=None) -> dict:
                     }
                 )
 
+        # ---- held in quarantine now, and when it was (quarantine.py)
+        held_now: list[dict] = []
+        if real:
+            try:
+                import quarantine
+
+                held_now, story = quarantine.story(c, user, site, real)
+                events.extend(story)
+            except Exception:  # noqa: BLE001 - before migration 120
+                if c.in_transaction():
+                    c.rollback()
+
         # ---- related devices: the same user elsewhere, the same name behind another MAC
         related: dict[str, dict] = {}
 
@@ -847,6 +872,7 @@ def profile(user, site, mac=None, ip=None) -> dict:
         auth=auth,
         vpn=vpn[:10],
         flows=flows,
+        quarantine=held_now,
         findings=sorted(findings, key=lambda f: -f["at"])[:10],
         related=[
             {

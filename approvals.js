@@ -9,7 +9,7 @@ const approvalsView = (() => {
   let timer = 0;
   const badge = r => {
     const [tone, text] = states[r.state];
-    return `<span class="badge ${tone}">${r.state === 'done' && r.kind === 'port' ? 'Applied' : text}</span>`;
+    return `<span class="badge ${tone}">${r.state === 'done' && ['port','client'].includes(r.kind) ? 'Applied' : text}</span>`;
   };
   const again = () => { const root = $('operations-view'); root.key = null; return showOperation() };
   const heading = r => [r.device_name, r.title].filter(Boolean).map(esc).join(' · ') || esc(r.label);
@@ -44,11 +44,11 @@ const approvalsView = (() => {
   }
 
   function ask(r, what) {
-    const sends = ['port','vlan'].includes(r.kind);
+    const sends = ['port','vlan','client'].includes(r.kind);
     const text = what === 'reject' ? 'Nothing is sent to the device.'
       : r.kind === 'console' ? `${r.actor} can open a configure-mode console on ${r.device_name || 'this switch'}. ${r.title}, starting now.`
       : r.kind === 'policy' ? 'Administrators can push changes on their own again. Changes already waiting still need approval.'
-      : sends ? 'The change is sent to the switch as soon as you approve it.'
+      : sends ? 'The change is sent to the device as soon as you approve it.'
       : `${r.actor} can start this change for the next 24 hours.`;
     const form = panel(what === 'approve' ? 'Approve change' : 'Reject change',
       `<h3>${heading(r)}</h3><p>${esc(text)}</p>${what === 'approve' ? `<div class="approval-review">${content(r)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(what === 'approve' ? 'Approve' : 'Reject', true)}</footer>`,
@@ -86,7 +86,7 @@ const approvalsView = (() => {
   function policy(on) {
     panel(on ? 'Require approvals' : 'Turn off approvals',
       (on ? `<p>Every administrator, including you, needs another administrator to approve:</p>
-        <ul><li>Port changes and new VLANs</li><li>Changes applied by ChangeGuard, including vPC</li><li>Opening a console in configure mode</li></ul>
+        <ul><li>Port changes and new VLANs</li><li>Putting a client in quarantine, and releasing it before its timer</li><li>Changes applied by ChangeGuard, including vPC</li><li>Opening a console in configure mode</li></ul>
         <p>This covers every site in the organization. Turning it off again needs a second administrator too.</p>`
         : `<p>Another administrator has to approve this.</p>${field('reason', 'Reason · optional', null, '', true)}`)
       + `<footer>${action(on ? 'Require approvals' : 'Send for approval', true)}</footer>`,

@@ -353,7 +353,7 @@ const clientDetail = (() => {
     },
     history(row,data) {
       const events = data.events || [];
-      const tone = {place:'tl-place',signin:'tl-signin',failed:'tl-failed',finding:'tl-failed'};
+      const tone = {place:'tl-place',signin:'tl-signin',failed:'tl-failed',finding:'tl-failed',held:'tl-failed',released:'tl-signin'};
       return [section('What happened, newest first',events.length ? `<ol class="drill-timeline">${events.map(e=>`<li class="${tone[e.kind] || ''}">
         <time title="${esc(date(e.at))}">${esc(new Date(e.at*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</time>
         <div><b>${esc(e.title)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div></li>`).join('')}</ol>` :
@@ -376,6 +376,9 @@ const clientDetail = (() => {
     const parts = [];
     parts.push(`<p class="drill-sub">${sub || (data ? 'Device type not known yet' : '')}</p>`);
     if (message) parts.push(`<p class="drill-message" role="status">${esc(message)}</p>`);
+    // Held clients say so first. The button opens the same dialog either way (quarantine.js).
+    if (data?.quarantine?.length) parts.push(quarantineView.banner(data.quarantine));
+    if (data?.site && quarantineView.can(target(row,data)) && !data.quarantine?.length) parts.push('<div class="drill-actions drill-hold"><button type="button" data-drill-quarantine>'+icon('lock')+'Quarantine</button></div>');
     if (data?.site) {
       const n = counts(data);
       parts.push(`<div class="segmented drill-tabs" role="tablist" aria-label="Parts of this client’s profile">${TABS.map(([k,label])=>
@@ -387,6 +390,20 @@ const clientDetail = (() => {
       parts.push(connection(row,data),identitySection(row,data));
     }
     body.innerHTML = parts.join('');
+    if (data?.quarantine?.length) quarantineView.wire(body,data.quarantine,reloadHeld);
+  }
+
+  // Who the quarantine dialog is about: the row can lack the MAC address the server knows.
+  function target(row,data) {
+    return {site:data?.site || row.site,mac:fullMac(row),name:row.nickname || row.name || data?.identity?.hostname || data?.dns?.[0]};
+  }
+  // After a change, and again while it is on its way.
+  async function reloadHeld() {
+    if (!current || !panel.open) return;
+    const request = ++generation;
+    await load(request);
+    if (request===generation && shown?.quarantine?.some(quarantineView.moving)) setTimeout(()=>{ if (request===generation) reloadHeld() },1500);
+    else siteClients.refreshFacts?.();
   }
 
   panel.addEventListener('submit',e=>{
@@ -400,6 +417,7 @@ const clientDetail = (() => {
     if (!row) return;
     if (e.target.closest('[data-goto-vm]')) { panel.close(); return }  // virtual.js opens the machine
     if (e.target.closest('[data-drill-unname]')) { saveNickname(''); return }
+    if (e.target.closest('[data-drill-quarantine]')) { quarantineView.open(target(row,shown),reloadHeld); return }
     const next = e.target.closest('[data-drill-tab]')?.dataset.drillTab;
     if (next) { tab = next; draw(shown,''); body.querySelector(`[data-drill-tab="${next}"]`)?.focus(); return }
     const related = e.target.closest('[data-drill-related]')?.dataset.drillRelated;

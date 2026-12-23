@@ -104,8 +104,10 @@ const siteClients = (() => {
       users.set(aliasKey(u.site,u.mac),u);
       if (u.ip && u.active) byIp.set(u.site+'|'+u.ip,u);
     }
+    const held = new Set((known.quarantined || []).map(q=>aliasKey(q.site,q.mac)));
     for (const r of result.rows) {
       const site = r.site || $('site').value;
+      r.held = !!r.mac && held.has(aliasKey(site,r.mac));
       // The maker of the device when something names it, else of its network adapter.
       const v = (r.mac && known.vendors?.[r.mac]) || {};
       r.vendor = v.name || (v.adapter ? v.adapter+' adapter' : null);
@@ -248,7 +250,7 @@ const siteClients = (() => {
 
   function filtered() {
     const q = state.q.trim().toLowerCase();
-    const rows = (data?.rows || []).filter(r=>(!state.kind || (state.kind==='noip' ? !r.ip : r.kind===state.kind)) &&
+    const rows = (data?.rows || []).filter(r=>(!state.kind || (state.kind==='noip' ? !r.ip : state.kind==='held' ? r.held : r.kind===state.kind)) &&
       (!state.ssid || r.ssid===state.ssid) && (!q || monitor.matches(searchText(r),q)));
     const label = r => r.nickname || r.name || r.ip || r.mac || '';
     const by = {
@@ -307,7 +309,7 @@ const siteClients = (() => {
     const count = k => all.filter(r=>r.kind===k).length;
     const stats = [['','Clients',all.length],['wired','Wired',count('wired')],['wireless','Wireless',count('wireless')],
       ...(count('virtual') ? [['virtual','Virtual machines',count('virtual')]] : []),
-      ...(count('dhcp') ? [['dhcp','DHCP only',count('dhcp')]] : []),['noip','No IP reported',all.filter(r=>!r.ip).length]];
+      ...(count('dhcp') ? [['dhcp','DHCP only',count('dhcp')]] : []),['noip','No IP reported',all.filter(r=>!r.ip).length],...(all.some(r=>r.held) ? [['held','In quarantine',all.filter(r=>r.held).length]] : [])];
     const ssids = [...new Set(all.map(r=>r.ssid).filter(Boolean))].sort(collator.compare);
     if (state.ssid && data && !ssids.includes(state.ssid)) state.ssid = '';
     const site = $('site').value;
@@ -318,7 +320,7 @@ const siteClients = (() => {
       <div class="wclient-tools">
         <div class="field filter">${icon('search')}<input id="sclient-search" type="search" maxlength="120" autocomplete="off"
           aria-label="Search clients" placeholder="Nickname, name, user, IP${admin||preview()?', MAC, vendor':''}, device type, switch, port, AP or SSID"></div>
-        <select id="sclient-kind" aria-label="Kind of client">${[['','All clients'],['wired','Wired only'],['wireless','Wireless only'],['virtual','Virtual machines only'],['dhcp','DHCP only'],['noip','No IP reported']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
+        <select id="sclient-kind" aria-label="Kind of client">${[['','All clients'],['wired','Wired only'],['wireless','Wireless only'],['virtual','Virtual machines only'],['dhcp','DHCP only'],['noip','No IP reported'],['held','In quarantine']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
         ${ssids.length ? `<select id="sclient-ssid" aria-label="Filter by SSID">${option('','All SSIDs',state.ssid)}${ssids.map(s=>option(s,s,state.ssid)).join('')}</select>` : ''}
         <select id="sclient-sort" aria-label="Sort clients">${[['name','Sort by name'],['ip','Sort by IP address'],['mac','Sort by MAC address'],...(admin||preview() ? [['vendor','Sort by vendor']] : []),...(data?.users ? [['user','Sort by user']] : []),['where','Sort by connection'],['signal','Weakest signal first']].map(([k,v])=>option(k,v,state.sort)).join('')}</select>
       </div>
@@ -348,10 +350,11 @@ const siteClients = (() => {
     // The client opens its drill-down; "Connected to" still opens the switch port or AP.
     const kind = r => r.guest ? `<small class="client-kind" title="Guest system reported by the virtual host">${esc(r.guest)}</small>` : r.os ? `<small class="client-kind" title="${esc('Likely '+r.os+(r.confidence ? ' ('+r.confidence+'% sure)' : ''))}">${esc(r.os)}</small>` : '';
     // A nickname leads; the name the network reports stays underneath it.
-    const name = r => r.nickname
+    const label = r => r.nickname
       ? `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span class="client-nickname" title="Nickname">${esc(r.nickname)}</span>${icon('right')}</button>`+
         `<small class="client-reported" title="Name the network reports">${esc(r.name || 'No name reported')}</small>${kind(r)}`
       : `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${icon('right')}</button>${kind(r)}`;
+    const name = r => label(r)+(r.held ? '<span class="badge error client-held">In quarantine</span>' : '');
     // The vendor sits under the MAC address it comes from. A private address has none.
     const mac = r => r.mac ? `<button class="ap-link mono" data-drill="${start+batch.indexOf(r)}">${esc(r.mac)}</button>`+
       (r.vendor ? `<small class="client-vendor" title="${esc(r.vendorNote)}">${esc(r.vendor)}${r.vendorUnsure ? ' (possibly)' : ''}${r.privateMac ? ' · private address' : ''}</small>`
@@ -406,5 +409,5 @@ const siteClients = (() => {
     key = '';
     if (page==='site-clients') load();
   }
-  return {page:show,preset,refresh,setNickname,snapshot,find};
+  return {page:show,preset,refresh,setNickname,snapshot,find,refreshFacts:()=>{ if (data) facts(data) }};
 })();

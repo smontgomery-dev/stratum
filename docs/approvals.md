@@ -19,6 +19,7 @@ sudo ./stratumctl approvals-off "Organization name"
 |---|---|
 | **Configure port**, one port or several | Sent at once. Several ports on one switch go out one after another. |
 | A new VLAN on a FortiSwitch's FortiGate | Sent at once. |
+| A [client quarantine](client-quarantine.md), and releasing it before its timer | Sent at once. The timer is approved with the quarantine. |
 | **Apply with ChangeGuard**, and a vPC deployment | The requester selects **Start change** within 24 hours, because somebody has to confirm it before the 60 second rollback timer ends. |
 | A console in configure mode, including **Apply to switch** in Wizards | The requester can open it on that switch for 1, 2, 4 or 8 hours, counted from the approval. |
 

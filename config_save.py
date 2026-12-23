@@ -120,9 +120,15 @@ PENDING = ("queued", "sending")
 class Setting(BaseModel):
     enabled: bool
     # Each device write has its own switch in Settings › Device writes.
-    name: Literal["save_startup", "restart", "firmware", "console", "ports", "capture"] = (
-        "save_startup"
-    )
+    name: Literal[
+        "save_startup",
+        "restart",
+        "firmware",
+        "console",
+        "ports",
+        "capture",
+        "quarantine",
+    ] = "save_startup"
 
 
 WRITE_NAMES = {
@@ -132,6 +138,7 @@ WRITE_NAMES = {
     "console": "Configure-mode console",
     "ports": "Port changes",
     "capture": "Packet capture on switches",
+    "quarantine": "Block clients on controllers",
 }
 # On until a platform administrator turns them off: port changes (port_config.py),
 # and the remote console, which is how administrators work on their switches.

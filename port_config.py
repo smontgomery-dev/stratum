@@ -109,6 +109,8 @@ MESSAGES = {
     "vlan_exists": "This VLAN already exists on the FortiGate. Nothing was sent.",
     "vlan_name": "The FortiGate already has an interface with this name. Nothing was sent.",
     "busy": "A guided change started on this switch first. Nothing was sent.",
+    "already_blocked": "The client was already blocked on the controller, outside Stratum. Nothing was sent.",
+    "quarantine_off": "Quarantine is off on the FortiGate. Turn it on there (config user quarantine, set quarantine enable) and try again. Nothing was sent.",
 }
 assert set(drivers.PORT_CODES) <= set(MESSAGES)
 SAVED = {
@@ -139,6 +141,21 @@ VLAN_MESSAGES = {
     "unsupported": "Stratum could not find this switch's FortiLink on the FortiGate. Nothing was sent.",
     "lost": "The poller did not report back. Check the FortiGate before trying again.",
 }
+# Blocking one client happens on its wireless controller, console or FortiGate.
+BLOCK_MESSAGES = {
+    "applied": "Done and confirmed on the controller.",
+    "unchanged": "Stratum's block was no longer on the controller, so there was nothing to lift.",
+    "rejected": "The controller did not take the change. Nothing changed.",
+    "unconfirmed": "The request was sent but Stratum could not confirm it. Check the client on the controller.",
+    "refused": "The controller refused. The login or API key stored for it needs write access.",
+    "unreachable": "The controller could not be reached. Nothing was sent.",
+    "outside": "The controller is outside the permitted management networks.",
+    "unreadable": "Stratum could not look up this client on the controller. Its release, or the login stored for it, may not allow that. Nothing was sent.",
+    "unsupported": "Clients cannot be blocked here yet. If the site has a connector, it may still be updating itself to this server's version.",
+    "lost": "The poller did not report back. Check the client on the controller.",
+    "off": "Blocking clients on controllers is turned off in Settings › Device writes. Nothing was sent.",
+    "busy": "A guided change started on this controller first. Nothing was sent.",
+}
 NOT_SAVED = "The change is running but saving to startup was not confirmed."
 
 Vlan = Annotated[int, Field(ge=1, le=4094, strict=True)]
@@ -146,6 +163,8 @@ Vlan = Annotated[int, Field(ge=1, le=4094, strict=True)]
 THROUGH_PARENT = ("fortiswitch",)
 # The port_jobs.port of a VLAN creation. No port has this name.
 VLANS = "(VLANs)"
+# The port_jobs.port of blocking a client, or lifting the block (quarantine.py).
+CLIENTS = "(Client)"
 
 
 class Settings(BaseModel):
@@ -339,6 +358,8 @@ def _job(platform, row):
         words = MESSAGES
         if row["port"] == VLANS:
             words = {**MESSAGES, **VLAN_MESSAGES}
+        elif row["port"] == CLIENTS:
+            words = {**MESSAGES, **BLOCK_MESSAGES}
         elif _bounces(row["job"]):
             words = {**MESSAGES, **BOUNCE_MESSAGES}
         message = words.get(code, words["unconfirmed"]).format(
@@ -439,12 +460,13 @@ def claim(c, uid, platform, *, ride=True):
     if not row:
         return None
     stop = None
+    block = row["port"] == CLIENTS
     if row["kind"] == "apply":
-        if not enabled(c):
+        if not (config_save.enabled(c, "quarantine") if block else enabled(c)):
             stop = "off"
         elif run(c, "SELECT 1 FROM reserved_devices WHERE device=:i", i=uid).first():
             stop = "busy"
-    if stop or platform not in FEATURES:
+    if stop or platform not in (drivers.BLOCKERS if block else FEATURES):
         run(
             c,
             "UPDATE port_jobs SET state='failed',code=:code,finished=:t WHERE id=:id",
@@ -652,7 +674,7 @@ def record(c, uid, outcome, *, error=False):
             code = parsed.code
             saved = parsed.saved if parsed.saved in drivers.SAVE_CODES else None
             config = parsed.config.model_dump() if parsed.config else None
-            if row["port"] == VLANS:
+            if row["port"] in (VLANS, CLIENTS):
                 config = None
             elif code in ("read", "applied") and config is None:
                 code = "unreadable" if code == "read" else "unconfirmed"
@@ -681,11 +703,14 @@ def record(c, uid, outcome, *, error=False):
         log(
             c,
             "stratum",
-            f"{'VLAN change' if row['port'] == VLANS else 'Port bounce' if bounced else 'Port change'} {code or 'not sent'}",
-            uid if row["port"] == VLANS else f"{uid} {row['port']}",
+            f"{'VLAN change' if row['port'] == VLANS else 'Client block' if row['port'] == CLIENTS else 'Port bounce' if bounced else 'Port change'} {code or 'not sent'}",
+            uid if row["port"] in (VLANS, CLIENTS) else f"{uid} {row['port']}",
             device[0],
             device[1],
         )
+    import quarantine
+
+    quarantine.job_done(c, row["id"])
 
 
 MESSAGES["old"] = OLD_CONNECTOR

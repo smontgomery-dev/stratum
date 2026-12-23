@@ -23,6 +23,7 @@
 !vlans.js
 !ipam.js
 !lan_threats.js
+!quarantine.js
 !netsearch.js
 !assets.js
 !schedules.js

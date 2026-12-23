@@ -89,6 +89,7 @@ import places
 import platforms
 import port_config
 import profile_pictures
+import quarantine
 import radius_auth
 import read_api
 import reboots
@@ -589,6 +590,11 @@ def lan_threats_script():
 @app.get("/assets.js", include_in_schema=False)
 def lifecycle_script():
     return FileResponse(ASSETS / "assets.js", media_type="application/javascript")
+
+
+@app.get("/quarantine.js", include_in_schema=False)
+def quarantine_script():
+    return FileResponse(ASSETS / "quarantine.js", media_type="application/javascript")
 
 
 @app.get("/clientdetail.js", include_in_schema=False)
@@ -5137,6 +5143,43 @@ def client_profile_read(data: ClientQuery, user: ScopedUser):
 def client_facts(data: client_profile.Facts, user: ScopedUser):
     """Vendor names and signed-in users for the Clients list. POST keeps MACs out of URLs."""
     return client_profile.facts(user, data)
+
+
+@app.post("/clients/quarantine/about")
+def client_quarantine_about(data: quarantine.Client, user: ScopedUser):
+    """Where a client is, how it can be held there, and its quarantines so far."""
+    return quarantine.client(user, data)
+
+
+@app.post("/clients/quarantine")
+def client_quarantine(data: quarantine.Start, user: ScopedUser):
+    """The plan for a quarantine, or the quarantine once its plan is approved."""
+    return quarantine.start(user, data)
+
+
+@app.get("/quarantine")
+def quarantine_list(user: ScopedUser, site: str = ""):
+    return quarantine.listing(user, site)
+
+
+@app.post("/quarantine/settings")
+def quarantine_settings(data: quarantine.Settings, user: ScopedUser):
+    return quarantine.save_settings(user, data)
+
+
+@app.post("/quarantine/{qid}/release")
+def quarantine_release(qid: str, data: quarantine.Release, user: ScopedUser):
+    return quarantine.release(user, qid, data)
+
+
+@app.post("/quarantine/{qid}/timer")
+def quarantine_timer(qid: str, data: quarantine.Extend, user: ScopedUser):
+    return quarantine.extend(user, qid, data)
+
+
+@app.post("/quarantine/{qid}/close")
+def quarantine_close(qid: str, user: ScopedUser):
+    return quarantine.close(user, qid)
 
 
 @app.post("/clients/nickname")
