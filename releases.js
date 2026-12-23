@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.37",
+    "date": "2026-12-23",
+    "id": "97c021f729bb",
+    "features": [
+      "The Linux install checks for everything it uses and installs what is missing: curl, tar, the tools that find busy ports and keep updates apart, Docker and Docker Compose. It works with apt, dnf, yum and zypper."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.36",
     "date": "2026-12-23",
     "id": "d0699e0dc1e2",

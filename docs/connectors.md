@@ -40,6 +40,7 @@ The connector name and **Create setup code** appear only when both are done, so 
 2. **Install on the site computer.**
    - Windows: choose **Download the installer** (or **Copy link** and open the link on the site computer) and run it.
    - Linux (Ubuntu, Debian, Raspberry Pi OS): `wget -O install.sh https://HUB/stratum/site/install.sh && sudo sh install.sh`. No `wget`? `curl -fsSo install.sh https://HUB/stratum/site/install.sh` does the same.
+   The script installs what the computer lacks before anything else: `curl`, `tar`, `iproute2`, Docker Engine and Docker Compose, with `apt`, `dnf`, `yum` or `zypper`. If it cannot install something it names it and changes nothing.
 3. **Paste the code when it asks.** The connector pairs, connects out to the hub on TCP 443 and shows as **Connected** in the dialog.
 
 The Linux script and the Windows installer are the same for every site and hold no code or key, so the hub serves them without a sign-in. The script reads the code from the terminal: it is not in the command, the shell history or the process list. For an unattended install set `STRATUM_SETUP_CODE` instead. The Linux command is offered when the hub has a public certificate ([Cloudflare Tunnel](cloudflare-tunnel.md)). A hub with only its own certificates shows the [one-line install](#one-line-site-install) for Linux, which pins the hub's key.
