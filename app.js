@@ -2223,7 +2223,7 @@ function manageConnectors(site) {
   // DHCP/DNS agents pair through this site's connector: their dialog lives in clientdetail.js.
   $('add-dhcp-agent').onclick = () => { modal.close(); clientDetail.manage(site.name) };
   const code = $('pairing-code'), restore = $('restore-worker'), submit = $('issue-code');
-  let timer, pairing, generation = 0, connectorState = [];
+  let timer, pairing, generation = 0, connectorState = [], heard = {};
   function clearCode() {
     pairing = null;
     code.value = '';
@@ -2348,6 +2348,8 @@ function manageConnectors(site) {
         ? `<button data-rotate="${escapeText(c.id)}" aria-label="Rotate certificate for ${escapeText(c.name)}" title="Swap this connector's key and certificate now">Rotate certificate</button>` : '';
       const ports = c.fingerprint && !c.uninstall
         ? `<button data-intake="${escapeText(c.id)}" data-name="${escapeText(c.name)}" aria-label="Syslog and trap ports of ${escapeText(c.name)}">Ports</button>` : '';
+      const hears = c.fingerprint && !c.uninstall
+        ? `<button data-heard="${escapeText(c.id)}" data-name="${escapeText(c.name)}" aria-label="What ${escapeText(c.name)} receives" title="Syslog, SNMP traps, flow records and RADIUS that reach this connector">What it receives</button>` : '';
       const prefer = c.fingerprint && !c.preferred && failover==='standby'
         ? `<button data-prefer="${escapeText(c.id)}" aria-label="Prefer ${escapeText(c.name)}">Make preferred</button>` : '';
       const [utone,ulabel] = updateStates[c.update] || [];
@@ -2362,8 +2364,8 @@ function manageConnectors(site) {
       const forget = `<button data-forget="${escapeText(c.id)}" aria-label="${c.fingerprint ? 'Forget' : 'Cancel'} ${escapeText(c.name)}"
         title="${c.fingerprint ? 'Revoke its certificate and remove it from this site now, without waiting for it' : 'Cancel this pairing code'}">${c.fingerprint ? 'Forget' : 'Cancel code'}</button>`;
       return `<article data-connector="${escapeText(c.id)}"><div><strong>${escapeText(c.name)}</strong><span class="badge ${tone}">${label}</span>${certBadge}${tag}${role}
-        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${version}${rotation}${keyLine}${cert}${retired}${leaving}</div>
-        <div class="actions-row">${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
+        <small>${escapeText(when+work)}${c.address ? ' · '+escapeText(c.address) : ''}</small>${connectorTraffic.line(heard[c.id])}${version}${rotation}${keyLine}${cert}${retired}${leaving}</div>
+        <div class="actions-row">${hears}${update}${rotate}${ports}${prefer}${uninstall}${forget}</div></article>`;
     }).join('') + uninstalled.map(u=>`<article class="uninstalled"><div><strong>${escapeText(u.name)}</strong><span class="badge stale">Uninstalled</span>
         <small>${escapeText('Removed from Stratum '+date(u.at)+'. Its certificate is revoked.')}</small>${hostCleanup(u.runtime)}</div></article>`).join('');
     if (list.innerHTML !== rows) list.innerHTML = rows;
@@ -2403,7 +2405,8 @@ function manageConnectors(site) {
   async function refresh() {
     const ticket=++generation;
     try {
-      const data=await api('connectors?site='+encodeURIComponent(site.name));
+      const [data,traffic]=await Promise.all([api('connectors?site='+encodeURIComponent(site.name)), connectorTraffic.load(site.name).catch(()=>null)]);
+      if (traffic) heard=Object.fromEntries(traffic.connectors.map(c=>[c.id,c]));
       if (modal.open && ticket===generation && data) render(data);
     } catch(err) {
       if (ticket===generation) message('connector-error',err.message);
@@ -2491,6 +2494,8 @@ function manageConnectors(site) {
   list.onclick=e=>{
     const upgrade=e.target.closest('[data-update]');
     if (upgrade) return change('connectors/'+upgrade.dataset.update+'/update',{});
+    const receives=e.target.closest('[data-heard]');
+    if (receives) return connectorTraffic.open(site.name,receives.dataset.heard,receives.dataset.name);
     const intake=e.target.closest('[data-intake]');
     if (intake) return intakePorts.open(site.name,intake.dataset.intake,intake.dataset.name);
     const rotateNow=e.target.closest('[data-rotate]');

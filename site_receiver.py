@@ -367,8 +367,144 @@ class Bucket:
         return False
 
 
+class Activity:
+    """What reached each listener, for the console (listeners.py on the hub).
+
+    One count per kind of traffic: how much came in, who sent it, and what was
+    refused and why. Only counts, addresses and times: never a message, a user name
+    or a secret. Everything is in memory and bounded, because anyone who can reach
+    a UDP port can make up sender addresses.
+
+    A listener calls saw() for a packet it took, refuse() for one it did not, and
+    port() when it opens or fails. Syslog, traps and DHCP report from here, flow
+    records from flow_collector.py."""
+
+    SENDERS = 256  # remembered per kind
+    SHOWN = 12  # sent to the hub per kind and per list
+    MINUTES = 60
+    CHANGED_EVERY = 15  # seconds between reports while something arrives
+    QUIET_EVERY = 60
+
+    def __init__(self):
+        self.since = int(time.time())
+        self.kinds: dict[str, dict] = {}
+        self.ports: dict[str, dict] = {}
+        self.dirty = True
+        self.told: float | None = None
+
+    def _kind(self, kind):
+        return self.kinds.setdefault(
+            kind,
+            {
+                "received": 0,
+                "refused": 0,
+                "bytes": 0,
+                "last": None,
+                "last_refused": None,
+                "reasons": collections.Counter(),
+                "minutes": {},
+                "senders": {},
+            },
+        )
+
+    def _sender(self, held, source):
+        senders = held["senders"]
+        x = senders.pop(source, None)
+        if x is None:
+            if len(senders) >= self.SENDERS:
+                # The longest silent one, but rather an address that was refused
+                # than a device: made-up senders must not push real ones out.
+                gone = next((a for a, s in senders.items() if not s["received"]), None)
+                senders.pop(gone if gone is not None else next(iter(senders)))
+            x = {"received": 0, "refused": 0, "last": None, "last_refused": None, "reason": None}  # fmt: skip
+        senders[source] = x  # newest at the end
+        return x
+
+    def _minute(self, held, moment, at):
+        minute = int(moment) // 60
+        counts = held["minutes"].get(minute)
+        if counts is None:
+            for old in [m for m in held["minutes"] if m <= minute - self.MINUTES]:
+                del held["minutes"][old]
+            counts = held["minutes"][minute] = [0, 0]
+        counts[at] += 1
+
+    def saw(self, kind: str, source: str, size: int = 0, moment=None):
+        moment = time.time() if moment is None else moment
+        held = self._kind(kind)
+        held["received"] += 1
+        held["bytes"] += size
+        held["last"] = int(moment)
+        self._minute(held, moment, 0)
+        x = self._sender(held, source)
+        x["received"] += 1
+        x["last"] = int(moment)
+        self.dirty = True
+
+    def refuse(self, kind: str, source: str | None, reason: str, size=0, moment=None):
+        """A packet that arrived but was not taken. Without a source: a message
+        that was taken and then lost, such as when the buffer is full."""
+        moment = time.time() if moment is None else moment
+        held = self._kind(kind)
+        held["refused"] += 1
+        held["bytes"] += size
+        held["last_refused"] = int(moment)
+        held["reasons"][reason[:60]] += 1
+        self._minute(held, moment, 1)
+        if source is not None:
+            x = self._sender(held, source)
+            x["refused"] += 1
+            x["last_refused"] = int(moment)
+            x["reason"] = reason[:60]
+        self.dirty = True
+
+    def port(self, kind: str, port: int | None, problem: str | None = None):
+        """For listeners whose ports the hub does not learn another way."""
+        self.ports[kind] = {"port": port, "problem": (problem or "")[:160] or None}
+        self.dirty = True
+
+    def message(self, moment=None):
+        """What the next exchange carries, or None while nothing is due."""
+        tick = time.monotonic()
+        wait = self.CHANGED_EVERY if self.dirty else self.QUIET_EVERY
+        if self.told is not None and tick - self.told < wait:
+            return None
+        clock = int(time.time() if moment is None else moment)
+        minute = clock // 60
+        kinds = {}
+        for kind, held in self.kinds.items():
+            newest = [{"address": a, **x} for a, x in reversed(held["senders"].items())]
+            taken = [x for x in newest if x["received"]][: self.SHOWN]
+            missed = [x for x in newest if not x["received"]][: self.SHOWN]
+            span = range(minute - self.MINUTES + 1, minute + 1)
+            kinds[kind] = {
+                **{k: held[k] for k in ("received", "refused", "bytes", "last", "last_refused")},
+                "reasons": dict(held["reasons"].most_common(8)),
+                # Oldest minute first; the last one is still running.
+                "minutes": [held["minutes"].get(m, (0, 0))[0] for m in span],
+                "missed": [held["minutes"].get(m, (0, 0))[1] for m in span],
+                "senders": taken + missed,
+                "sender_count": len(held["senders"]),
+            }  # fmt: skip
+        return {
+            "since": self.since,
+            "clock": clock,
+            "kinds": kinds,
+            "ports": {k: dict(v) for k, v in self.ports.items()},
+        }
+
+    def delivered(self):
+        self.told = time.monotonic()
+        self.dirty = False
+
+
+# Shared by every listener of this connector.
+ACTIVITY = Activity()
+
+
 class Intake:
-    def __init__(self, state: Path | None = None, accept=inside):
+    def __init__(self, state: Path | None = None, accept=inside, activity=None):
+        self.activity = ACTIVITY if activity is None else activity
         self.buffer: collections.deque = collections.deque()
         self.accept = accept
         self.buckets: dict[str, Bucket] = {}
@@ -401,9 +537,13 @@ class Intake:
 
     # ---------------------------------------------------------- intake
 
-    def admit(self, source: str) -> bool:
+    def refuse(self, kind: str, source: str | None, reason: str, size=0):
+        self.refused[reason] += 1
+        self.activity.refuse(kind, source, reason, size)
+
+    def admit(self, source: str, kind: str = "udp", size=0) -> bool:
         if not self.accept(source):
-            self.refused["outside management ranges"] += 1
+            self.refuse(kind, source, "outside management ranges", size)
             return False
         bucket = self.buckets.get(source)
         if bucket is None:
@@ -411,23 +551,29 @@ class Intake:
                 self.buckets.clear()
             bucket = self.buckets[source] = Bucket()
         if not bucket.take():
-            self.refused["rate limited"] += 1
+            self.refuse(kind, source, "rate limited", size)
             if time.monotonic() - self.limited_at.get(source, 0) > 300:
                 self.limited_at[source] = time.monotonic()
                 note("syslog.rate_limited", source=source, limit=RATE)
             return False
         return True
 
-    def add(self, record: dict):
+    def make_room(self):
         if len(self.buffer) >= BUFFER:
-            self.buffer.popleft()
-            self.refused["buffer full"] += 1
+            lost = self.buffer.popleft()
+            dhcp = (lost.get("raw") or "").startswith(DHCP_TAG)
+            self.refuse("dhcp" if dhcp else lost["transport"], None, "buffer full")
+
+    def add(self, record: dict, size=0):
+        self.make_room()
         self.buffer.append(record)
         self.counts[record["transport"]] += 1
+        self.activity.saw(record["transport"], record["source"], size)
 
     def syslog(self, raw: bytes, source: str, transport: str):
+        size = len(raw)
         raw = raw.strip(b"\r\n\x00")
-        if not raw or not self.admit(source):
+        if not raw or not self.admit(source, transport, size):
             return
         self.add(
             {
@@ -435,7 +581,8 @@ class Intake:
                 "raw": raw[:MAX_MESSAGE].decode("utf-8", "replace"),
                 "transport": transport,
                 "received": int(time.time()),
-            }
+            },
+            size,
         )
 
     def dhcp(self, data: bytes, source: str):
@@ -448,16 +595,14 @@ class Intake:
             or data[2] != 6
             or data[236:240] != b"\x63\x82\x53\x63"
         ):
-            self.refused["DHCP malformed"] += 1
+            self.refuse("dhcp", source, "DHCP malformed", len(data))
             return
-        if not self.admit(source):
+        if not self.admit(source, "dhcp", len(data)):
             return
         self.buffer_dhcp(data, source)
 
     def buffer_dhcp(self, data: bytes, source: str):
-        if len(self.buffer) >= BUFFER:
-            self.buffer.popleft()
-            self.refused["buffer full"] += 1
+        self.make_room()
         self.buffer.append(
             {
                 "source": source,
@@ -467,20 +612,21 @@ class Intake:
             }
         )
         self.counts["dhcp"] += 1
+        self.activity.saw("dhcp", source, len(data))
 
     def trap(self, data: bytes, source: str):
-        if not self.admit(source):
+        if not self.admit(source, "snmp", len(data)):
             return
         if self.snmp is None or self.snmp.credentials is None:
-            self.refused["SNMP credentials not set"] += 1
+            self.refuse("snmp", source, "SNMP credentials not set", len(data))
             return
         try:
             trap = self.snmp.decode(data)
         except snmp_trap.Refused as reason:
-            self.refused["SNMP " + str(reason)] += 1
+            self.refuse("snmp", source, "SNMP " + str(reason), len(data))
             return
         except Exception:  # noqa: BLE001 - malformed input must not stop the listener
-            self.refused["SNMP malformed"] += 1
+            self.refuse("snmp", source, "SNMP malformed", len(data))
             return
         self.add(
             {
@@ -488,7 +634,8 @@ class Intake:
                 "trap": trap,
                 "transport": "snmp",
                 "received": int(time.time()),
-            }
+            },
+            len(data),
         )
 
     # ---------------------------------------------------------- hub exchange
@@ -813,11 +960,11 @@ class Intake:
         peer = writer.get_extra_info("peername") or ("", 0)
         source = str(peer[0])
         if not self.accept(source):
-            self.refused["outside management ranges"] += 1
+            self.refuse(kind, source, "outside management ranges")
             writer.close()
             return
         if gate.locked():
-            self.refused["too many connections"] += 1
+            self.refuse(kind, source, "too many connections")
             writer.close()
             return
         async with gate:

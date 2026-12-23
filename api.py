@@ -71,6 +71,7 @@ import ipam
 import isp
 import issues
 import lan_ai
+import listeners
 import log_destinations
 import mail
 import maintenance
@@ -3405,6 +3406,12 @@ def prefer_connector(uid: str, user: ScopedUser):
 def connector_ports(user: ScopedUser, site: str = ""):
     """The syslog and trap ports of each connector, requested and in use."""
     return receiver_ports.view(user, site)
+
+
+@app.get("/connectors/listeners")
+def connector_listeners(user: ScopedUser, site: str = "", connector: str = ""):
+    """What each connector receives per kind of traffic, from whom, and what it refused."""
+    return listeners.view(user, site, connector)
 
 
 @app.post("/connectors/{uid}/ports")

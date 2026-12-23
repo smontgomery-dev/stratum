@@ -34,6 +34,7 @@ import events
 import firewall_logs
 import flow_analysis
 import guard_remote
+import listeners
 import packet_captures
 import poll
 import port_config
@@ -445,6 +446,8 @@ def exchange(identity, message):
         jobs.update(syslog_intake.accept_from_site(c, remote, message, intake_allowed))
         # NetFlow and sFlow, added up at the site (flow_collector.py).
         flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
+        # What each listener at the site received and refused (site_receiver.Activity).
+        listeners.accept_from_site(c, remote, message.get("listeners"))
         return jobs
 
 

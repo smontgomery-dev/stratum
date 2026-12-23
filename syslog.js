@@ -156,6 +156,99 @@ const intakePorts = (() => {
   return {load, editor, open, target, states, warning};
 })();
 
+// What a site connector receives on each of its listeners (listeners.py): how much,
+// from whom, and what it refused and why. Opened from the Connectors dialog and
+// from Receivers, by someone finding out why a device does not show up.
+const connectorTraffic = (() => {
+  const esc = escapeText;
+  const verdicts = {receiving:['online','Receiving'], refused:['error','Refusing'], failed:['error','Port problem'], pending:['partial','Starting'],
+    quiet:['stale','Quiet'], silent:['muted','Nothing yet'], offline:['stale','Connector offline']};
+  const load = (site, connector='') => api('connectors/listeners?'+new URLSearchParams({site:site || '', connector}));
+  const names = list => list.map(l => l.label).join(', ');
+
+  // The line on a connector's card.
+  function line(c) {
+    if (!c || !c.online || !c.counted) return '';
+    const by = v => c.listeners.filter(l => l.verdict === v);
+    const on = by('receiving'), bad = by('refused');
+    return `<span class="version">${on.length ? '<span class="badge online">Receiving</span> '+esc(names(on)) : 'Nothing received in the last 10 minutes'}${
+      bad.length ? ` <span class="badge error">Refusing</span> ${esc(names(bad))}` : ''}</span>`;
+  }
+
+  function bars(l, updated) {
+    const all = l.minutes.map((n, i) => n + (l.missed[i] || 0)), peak = Math.max(...all, 0);
+    if (!peak) return '';
+    const end = Math.floor(updated / 60);
+    return `<div class="heard-bars" role="img" aria-label="${esc(`${l.label}: ${formatCount(l.hour)} received and ${formatCount(l.hour_refused)} refused in the last hour, per minute`)}">${all.map((n, i) => {
+      const refused = l.missed[i] || 0, at = new Date((end - all.length + 1 + i) * 60000).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+      return `<span title="${esc(`${at}: ${formatCount(n - refused)} received${refused ? `, ${formatCount(refused)} refused` : ''}`)}"><i class="no" style="height:${refused / peak * 100}%"></i><i style="height:${(n - refused) / peak * 100}%"></i></span>`;
+    }).join('')}</div><p class="heard-axis"><span>1 hour ago</span><span>Most in a minute: ${formatCount(peak)}</span><span>Now</span></p>`;
+  }
+
+  function sender(l, s) {
+    const who = s.name ? `<b>${esc(s.name)}</b><small>${esc(s.address)}</small>`
+      : `<b>${esc(s.address)}</b>${s.unknown && s.received ? '<small>Not a device in Stratum, so its messages are not kept</small>' : ''}`;
+    return `<tr><td>${who}</td><td>${formatCount(s.received)}</td><td>${s.refused ? `${formatCount(s.refused)}<small>${esc(s.reason)}</small>` : '0'}</td>
+      <td>${esc(date(Math.max(s.last || 0, s.last_refused || 0)))}</td></tr>`;
+  }
+
+  function listener(c, l) {
+    const [tone, word] = verdicts[l.verdict];
+    const facts = [];
+    if (c.counted) {
+      if (c.online) facts.push(`${formatCount(l.hour)} in the last hour`);
+      facts.push(`${formatCount(l.received)} since the connector started`);
+      if (l.refused) facts.push(`${formatCount(l.refused)} refused`);
+    }
+    if (l.last) facts.push('last received '+date(l.last));
+    const silent = l.verdict === 'silent' && l.state === 'ready' ? `<p class="heard-note">No packet has reached this port. Check that devices send to ${esc(c.address || 'the connector')} on ${esc(l.protocol)} ${esc(l.port || '')}, and that no firewall on the way blocks it.${
+      l.kind === 'tls' ? ' A device that does not trust the connector’s certificate stops before it sends anything, and shows as nothing here.' : ''}</p>` : '';
+    return `<article class="heard"><div class="op-row"><b>${esc(l.label)}</b><span>${esc(l.protocol)}${l.port ? ' '+esc(l.port) : ''}</span><span class="badge ${tone}">${esc(word)}</span></div>
+      ${l.state === 'ready' ? '' : `<p class="error">${esc(l.text)}</p>`}
+      ${facts.length ? `<p class="heard-facts">${esc(facts.join(' · '))}</p>` : ''}
+      ${c.online ? bars(l, c.updated) : ''}${c.counted ? silent : ''}
+      ${l.reasons.length ? `<ul class="heard-reasons">${l.reasons.map(r => `<li><b>${esc(r.reason[0].toUpperCase()+r.reason.slice(1))}: ${formatCount(r.count)}</b>${r.help ? `<small>${esc(r.help)}</small>` : ''}</li>`).join('')}</ul>` : ''}
+      ${l.senders.length ? `<details data-kind="${esc(l.kind)}"><summary>${formatCount(l.sender_count)} ${l.sender_count === 1 ? 'sender' : 'senders'}</summary><div class="table-scroll"><table><thead><tr><th>Sender</th><th>Received</th><th>Refused</th><th>Last heard</th></tr></thead>
+        <tbody>${l.senders.map(s => sender(l, s)).join('')}</tbody></table></div>${l.sender_count > l.senders.length ? `<p class="heard-note">The latest ${l.senders.length} are shown.</p>` : ''}</details>` : ''}</article>`;
+  }
+
+  function draw(box, c) {
+    if (!c) { box.innerHTML = '<p role="status">This connector is no longer paired.</p>'; return }
+    const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.kind));
+    const order = ['refused','failed','receiving','pending','quiet','silent','offline'];
+    const sorted = [...c.listeners].sort((a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict));
+    const html = `${c.online ? '' : `<p class="error">The connector is offline${c.last_seen ? ', last seen '+esc(date(c.last_seen)) : ''}. This is what it reported before.</p>`}
+      ${c.counted ? `<p class="heard-note">Updated ${esc(date(c.updated))}${c.since ? ' · counting since the connector started, '+esc(date(c.since)) : ''}</p>`
+        : `<p role="status">${c.online ? 'This connector has not reported counts yet. That takes up to a minute after it connects. If nothing appears, update the connector: older versions do not count per sender.' : 'This connector has not reported counts.'}</p>`}
+      ${sorted.map(l => listener(c, l)).join('') || '<p>This connector does not listen for anything.</p>'}
+      ${c.off.length ? `<details data-kind="off"><summary>Not listening for: ${esc(names(c.off))}</summary><ul class="heard-reasons">${c.off.map(o => `<li><b>${esc(o.label)}</b><small>${esc(o.text)}</small></li>`).join('')}</ul></details>` : ''}
+      <p class="heard-note">SNMP polling is not listed: there the connector asks the devices, so nothing arrives on a port.</p>`;
+    if (box.shown === html) return;
+    box.shown = html;
+    box.innerHTML = html;
+    box.querySelectorAll('details').forEach(d => { d.open = open.has(d.dataset.kind) });
+  }
+
+  function open(site, id, name) {
+    let timer = 0, stopped = false;
+    const form = opUI.panel('What it receives · ' + name,
+      '<p>Everything that reaches this connector’s ports, also what it refuses. Updates by itself.</p><div data-heard><p role="status">Loading…</p></div><footer><button type="submit">Close</button></footer>',
+      () => { stopped = true; clearTimeout(timer); $('guide').close() });
+    const box = form.querySelector('[data-heard]');
+    async function refresh() {
+      try {
+        const data = await load(site, id);
+        if (!stopped && box.isConnected) draw(box, data.connectors[0]);
+      } catch (error) {
+        if (!stopped && box.isConnected && !box.shown) box.innerHTML = `<p class="error">${esc(error.message)}</p>`;
+      }
+      if (!stopped && box.isConnected && $('guide').open) timer = setTimeout(refresh, 5000);
+    }
+    refresh();
+  }
+  return {load, line, open};
+})();
+
 const syslogView = (() => {
   const esc = escapeText;
   const kindNames = {
@@ -231,7 +324,7 @@ const syslogView = (() => {
         ${s.snmp ? ' · SNMPv3 user loaded' : ''}${s.mutual_tls ? ' · device certificates required' : ''}</small></p>
         ${notes.map(n => `<p><b>${esc(n)}</b></p>`).join('')}
         ${byId[r.name] ? portLine(byId[r.name], ports.can_change) : ''}
-        ${refused.length ? `<p><small>Refused: ${esc(refused.join(', '))}</small></p>` : ''}${cert}</article>`;
+        ${refused.length ? `<p><small>Refused: ${esc(refused.join(', '))}</small></p>` : ''}<button data-heard="${esc(r.name)}" data-site="${esc(r.site)}" data-name="${esc(r.connector || r.name)}">What it receives</button> ${cert}</article>`;
     }).join('') || '<p>No connector has reported yet. Syslog and traps are received by the site connector, so each site that sends logs needs one.</p>';
     const unknown = status.unknown.length ? `<h2>Unknown senders</h2><p>These addresses sent syslog but are not enrolled devices at the connector's site. Their messages were not kept. Enroll the device, or set the device's logging source interface to its management address.</p>
       <div class="table-scroll"><table><thead><tr><th>Address</th><th>Host name</th><th>Site</th><th>Messages</th><th>Last seen</th></tr></thead><tbody>
@@ -336,6 +429,7 @@ const syslogView = (() => {
       const c = ports.connectors.find(x => x.id === b.dataset.ports);
       intakePorts.open(c.site, c.id, c.name);
     };
+    for (const b of root.querySelectorAll('[data-heard]')) b.onclick = () => connectorTraffic.open(b.dataset.site, b.dataset.heard, b.dataset.name);
     for (const b of root.querySelectorAll('[data-cert]')) b.onclick = () => {
       const r = status.receivers.find(x => x.name === b.dataset.cert);
       download('stratum-syslog-' + (r.site || 'site').replace(/[^\w.-]+/g,'-') + '.pem', r.status.certificate);

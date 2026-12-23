@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.7 · 2026-12-23 · `248ab3c0c16b`
+
+### Features and improvements
+
+- Sites › Connectors shows what each connector is receiving: syslog, SNMP traps, NetFlow and sFlow, with the amount per minute, who sends it and when it last arrived.
+- See what a connector refuses and why, such as a device outside the management networks or SNMP v2c traps, with what to do about it. Also on Syslog › Receivers.
+
 ## 2026.12.23.6 · 2026-12-23 · `004d17a2acf3`
 
 ### Features and improvements

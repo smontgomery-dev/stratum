@@ -633,7 +633,8 @@ def published() -> dict[str, int | None] | None:
 
 
 class Collector:
-    def __init__(self, accept=None):
+    def __init__(self, accept=None, activity=None):
+        self.activity = activity or getattr(site_receiver, "ACTIVITY", None)
         self.accept = accept or (
             site_receiver.inside if site_receiver else lambda address: False
         )
@@ -697,7 +698,7 @@ class Collector:
             with contextlib.suppress(OSError):
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
             transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
-                lambda: Datagram(self), sock=sock
+                lambda: Datagram(self, kind), sock=sock
             )
         except OSError as exc:
             owner = None
@@ -726,23 +727,29 @@ class Collector:
 
     # ---------------------------------------------------------- intake
 
-    def receive(self, data: bytes, source: str, moment=None):
+    def refuse(self, kind, source, reason, size):
+        self.refused[reason] += 1
+        if self.activity is not None:
+            self.activity.refuse(kind, source, reason, size)
+
+    def receive(self, data: bytes, source: str, moment=None, kind="netflow"):
+        """One packet. `kind` is the port it came in on (site_receiver.Activity)."""
         if self.wanted is None:
             return
         moment = time.time() if moment is None else moment
         x = self.exporters.get(source)
         if x is None:
             if not self.accept(source):
-                self.refused["outside management ranges"] += 1
+                self.refuse(kind, source, "outside management ranges", len(data))
                 return
             if len(self.exporters) >= EXPORTERS:
-                self.refused["too many devices"] += 1
+                self.refuse(kind, source, "too many devices", len(data))
                 return
         tick = time.monotonic()
         self.tokens = min(BURST, self.tokens + (tick - self.at) * RATE)
         self.at = tick
         if self.tokens < 1:
-            self.refused["rate limited"] += 1
+            self.refuse(kind, source, "rate limited", len(data))
             return
         self.tokens -= 1
         fresh = x or Exporter(source, moment)
@@ -750,11 +757,13 @@ class Collector:
         try:
             self.decoder.packet(fresh, data, moment)
         except (ValueError, IndexError, struct.error, OSError):
-            self.refused["malformed"] += 1
+            self.refuse(kind, source, "malformed", len(data))
             return
         fresh.packets += 1
         fresh.seen = moment
         self.exporters[source] = fresh
+        if self.activity is not None:
+            self.activity.saw(kind, source, len(data))
 
     def roll(self, x, moment):
         """Close the exporter's window when its five minutes are over."""
@@ -863,8 +872,9 @@ class Collector:
 
 
 class Datagram(asyncio.DatagramProtocol):
-    def __init__(self, collector: Collector):
+    def __init__(self, collector: Collector, kind: str = "netflow"):
         self.collector = collector
+        self.kind = kind
 
     def datagram_received(self, data, addr):
-        self.collector.receive(data, str(addr[0]))
+        self.collector.receive(data, str(addr[0]), kind=self.kind)
