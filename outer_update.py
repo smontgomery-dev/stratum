@@ -39,7 +39,10 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 # Public keys (base64 of the DER) that may sign an outer install: the owner's key
 # and the offline spare. Empty: no outer install is offered or accepted.
-PUBLISHERS: tuple[str, ...] = ()
+PUBLISHERS: tuple[str, ...] = (
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEITMHChGKHBFDZ3xBbZcl+785klEKFVYFBDFfFceyi/kw47OyVmiGVD8/URrTiXTvNVjWCgW81e0HRjAUmY1dGg==",
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYttJnh9nghNEfFkePLVXj2N7jkKoh7MP5lg6U6+tqK5ahbkqjm91xjVpCc7wtN0oVzxuPzXSaFO4e53BN4yDsw==",
+)
 
 FORMAT = 1
 # The files of each kind. The manifest must name exactly these.
