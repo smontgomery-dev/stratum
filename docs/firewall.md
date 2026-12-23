@@ -87,6 +87,8 @@ With a token, each poll sends four GET requests (`/api/v2/monitor/router/ipv4`, 
 
 A table the firewall does not publish shows as **Unavailable**; a MIB that answers with nothing configured (bgpLocalAs set with no peers, or ospfAdminStat answered) shows as **None seen**. Palo Alto routing needs the PAN-OS XML API, which Stratum does not use yet.
 
+People connected to the client VPN are on **Network › Client VPN**, see [client-vpn.md](client-vpn.md).
+
 **Network → VPN tunnels** lists every tunnel across the chosen site (or all sites) with its firewall, peer, state, how long it has been up or down, traffic and phase 2 count. ASA, Threat Defense and WatchGuard list only tunnels that are up, so a tunnel Stratum saw before and that is missing from a poll shows as **Down** from that poll on, with the time it was last up. A tunnel down for 14 days is forgotten. When the firewall stops answering, its tunnels stay at their last state and are marked as at last poll. Monitor-only accounts see tunnel state without peer addresses.
 
 Vendor marks on firewall cards, lists and the Add device vendor tiles come from the bundled Simple Icons set (CC0) where it has the vendor (Fortinet, Cisco, Palo Alto Networks, SonicWall, Juniper, Ubiquiti, MikroTik, pfSense, OPNsense, Dell, Linux). WatchGuard, Sophos, Check Point, Barracuda, Arista, HPE Aruba and SONiC are not in a freely licensed set and show a monogram in the brand colour; Cisco Meraki shows the Cisco logo on Meraki green. Logos are trademarks of their owners and identify the product only.

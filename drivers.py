@@ -6144,6 +6144,215 @@ class FortiFabric:
         return len(seen)
 
 
+# Who is connected to a firewall's client VPN (vpn_clients.py keeps them on the hub).
+CLIENT_ROWS = 2000
+
+
+def vpn_client(username=None, ip=None, **more):
+    """One connected user in the shape remote_results.VpnClient expects."""
+    row = dict.fromkeys(
+        (
+            "username",
+            "ip",
+            "public_ip",
+            "computer",
+            "os",
+            "client",
+            "group",
+            "kind",
+            "seconds",
+            "in_bytes",
+            "out_bytes",
+        )
+    )
+    row.update(username=username, ip=ip, **more)
+    return row
+
+
+def client_address(value):
+    """An address as text, or None for nothing, 0.0.0.0 and ::."""
+    found = SnmpFirewall.address(value)
+    return None if found in (None, "0.0.0.0", "::") else found
+
+
+class PanosClients:
+    """GlobalProtect users from the PAN-OS XML API, read-only.
+
+    One fixed operational command, "show global-protect-gateway current-user", which
+    lists the users of every gateway. SNMP only gives their number. The API key goes
+    in the X-PAN-KEY header, never in the URL.
+    """
+
+    COMMAND = (
+        "<show><global-protect-gateway><current-user/></global-protect-gateway></show>"
+    )
+    BODY_LIMIT = 8 * 1024 * 1024
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address, key, port, pin):
+        """(clients, api status). Clients is None when they could not be read."""
+        if not permitted(address):
+            raise PermissionError()
+        transport, verify = device_trust(self.transport, pin)
+        host = address if port == 443 else f"{address}:{port}"
+        try:
+            async with recorded(
+                httpx.AsyncClient(
+                    base_url=f"https://{host}",
+                    verify=verify,
+                    headers={"X-PAN-KEY": key},
+                    trust_env=False,
+                    timeout=8,
+                    transport=transport,
+                )
+            ) as client:
+                reply = await client.post(
+                    "/api/", data={"type": "op", "cmd": self.COMMAND}
+                )
+        except (httpx.RequestError, PinMismatch) as e:
+            return None, await api_problem(e, address, port)
+        if reply.status_code in (401, 403):
+            return None, {"state": "denied", "fingerprint": None}
+        if reply.status_code != 200 or len(reply.content) > self.BODY_LIMIT:
+            return None, {"state": "unavailable", "fingerprint": None}
+        try:
+            answer = Xml.read(reply.content).one("response")
+        except ValueError:
+            answer = None
+        result = answer.one("result") if answer else None
+        if result is None:
+            # PAN-OS answers some refusals with HTTP 200 and a message.
+            return None, {"state": "unavailable", "fingerprint": None}
+        rows = [self.row(e) for e in result.all("entry")]
+        return [r for r in rows if r], {"state": "ok", "fingerprint": None}
+
+    @staticmethod
+    def row(entry):
+        user = entry.get("username") or entry.get("primary-username")
+        domain = entry.get("domain", limit=60)
+        if user and domain and domain[0] not in "(<" and not re.search(r"[\\@]", user):
+            user = f"{domain}\\{user}"
+        ip = client_address(entry.get("virtual-ip")) or client_address(
+            entry.get("virtual-ipv6")
+        )
+        if not user and not ip:
+            return None
+        began = entry.whole("login-time-utc", low=1, high=2**40)
+        tunnel = (entry.get("tunnel-type") or "").upper()
+        return vpn_client(
+            user,
+            ip,
+            public_ip=client_address(entry.get("public-ip"))
+            or client_address(entry.get("public-ipv6")),
+            computer=entry.get("computer", limit=80),
+            os=entry.get("client", limit=80),
+            client=entry.get("app-version", limit=80),
+            group=entry.get("gateway", limit=80),
+            kind="GlobalProtect"
+            + (f" ({'IPsec' if tunnel == 'IPSEC' else tunnel[:12]})" if tunnel else ""),
+            seconds=uptime_seconds(max(0, int(time.time()) - began)) if began else None,
+        )
+
+
+class FortiClients:
+    """SSL VPN users and dial-up IPsec users from the FortiOS REST API, read-only.
+
+    The token's profile needs Read on VPN. FortiOS 7.6 dropped SSL VPN tunnel mode on
+    most models, so there the dial-up IPsec tunnels (FortiClient) are what is left.
+    """
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def collect(self, address, token, port, pin):
+        """(clients, state). Clients is None when neither list could be read."""
+        if not permitted(address):
+            raise PermissionError()
+        try:
+            async with FortiApi(address, token, port, pin, self.transport) as api:
+                ssl_rows = await api.rows("monitor/vpn/ssl")
+                ipsec = await api.rows("monitor/vpn/ipsec")
+        except Denied:
+            return None, "denied"
+        except (httpx.RequestError, PinMismatch) as e:
+            return None, (await api_problem(e, address, port))["state"]
+        if ssl_rows is None and ipsec is None:
+            return None, "denied" if api.denied else "unavailable"
+        found = [c for r in ssl_rows or [] for c in self.ssl(r)]
+        found += [c for c in map(self.dialup, ipsec or []) if c]
+        return found, "ok"
+
+    text = staticmethod(lambda v, n=80: FortiFabric.text(v, n))
+    whole = staticmethod(lambda v: FortiFabric.whole(v, 0, 2**62))
+
+    def ssl(self, row):
+        user = self.text(row.get("user_name"), 128)
+        began = self.whole(row.get("last_login_timestamp"))
+        base = {
+            "public_ip": client_address(row.get("remote_host")),
+            "seconds": uptime_seconds(max(0, int(time.time()) - began))
+            if began
+            else None,
+        }
+        tunnels = [
+            s
+            for s in row.get("subsessions") or []
+            if isinstance(s, dict) and client_address(s.get("aip"))
+        ]
+        if not tunnels:
+            return (
+                [vpn_client(user, None, kind="SSL VPN (web)", **base)] if user else []
+            )
+        return [
+            vpn_client(
+                user,
+                client_address(s.get("aip")),
+                kind="SSL VPN",
+                in_bytes=self.whole(s.get("in_bytes")),
+                out_bytes=self.whole(s.get("out_bytes")),
+                **base,
+            )
+            for s in tunnels
+        ]
+
+    def dialup(self, row):
+        """A dial-up tunnel of a person, or None for a site-to-site one."""
+        if row.get("type") != "dialup":
+            return None
+        user = next(
+            (
+                self.text(row[k], 128)
+                for k in ("username", "xauth_user", "user", "eap_user")
+                if isinstance(row.get(k), str) and row[k] not in ("", "N/A")
+            ),
+            None,
+        )
+        ip = None
+        for proxy in row.get("proxyid") or []:
+            for target in (isinstance(proxy, dict) and proxy.get("proxy_dst")) or []:
+                net = str(target.get("subnet") if isinstance(target, dict) else "")
+                address, _, mask = net.partition("/")
+                if "-" in address:  # "10.9.0.5-10.9.0.5"
+                    first, last = address.split("-", 1)
+                    address, mask = first, "32" if first == last else ""
+                if mask in ("32", "255.255.255.255", "128"):
+                    ip = ip or client_address(address)
+        if not user and not ip:
+            return None  # A branch that dials in with whole networks behind it.
+        return vpn_client(
+            user,
+            ip,
+            public_ip=client_address(row.get("rgwy")),
+            group=self.text(row.get("parent") or row.get("name")),
+            kind="IPsec",
+            seconds=uptime_seconds(self.whole(row.get("creation_time"))),
+            in_bytes=self.whole(row.get("incoming_bytes")),
+            out_bytes=self.whole(row.get("outgoing_bytes")),
+        )
+
+
 class SnmpFirewall:
     """A firewall read over SNMP: identity, health and interfaces. GET and GETBULK only."""
 
@@ -6254,6 +6463,22 @@ class SnmpFirewall:
     }
     WG_VPN = "1.3.6.1.4.1.3097.6.5.1.2.1"
     TUNNEL_LIMIT = 500
+    # Client VPN users: CISCO-REMOTE-ACCESS-MONITOR-MIB crasSessionTable (ASA, FTD),
+    # FORTINET-FORTIGATE-MIB fgVpnSslTunnelTable and CHECKPOINT-MIB raUsersTable.
+    ASA_CLIENTS = "1.3.6.1.4.1.9.9.392.1.3.21.1"
+    FORTI_CLIENTS = "1.3.6.1.4.1.12356.101.12.2.4.1"
+    CHECKPOINT_CLIENTS = "1.3.6.1.4.1.2620.500.9000.1"
+    # RasProtocol
+    ASA_PROTOCOLS: ClassVar[dict] = {
+        2: "IPsec",
+        3: "L2TP",
+        4: "L2TP over IPsec",
+        5: "PPTP",
+        6: "L2F",
+        7: "SSL",
+    }
+    POLL_BUDGET = 22  # seconds of the 25 a poll may take (observe)
+    CLIENT_BUDGET = 8
     ADDR = "1.3.6.1.2.1.4.20.1"  # IP-MIB ipAddrTable
     # Routing over SNMP: IP-FORWARD-MIB inetCidrRouteTable (IPv4 and IPv6), else
     # ipCidrRouteTable, else RFC 1213 ipRouteTable; BGP4-MIB bgpPeerTable;
@@ -6363,6 +6588,7 @@ class SnmpFirewall:
             session.close()
 
     async def read(self, session):
+        self.began = time.monotonic()
         system = await session.get(
             self.SYSTEM + n for n in ("1.0", "2.0", "3.0", "5.0")
         )
@@ -6529,7 +6755,146 @@ class SnmpFirewall:
             result["_forti"] = found
             result.setdefault("api_read", state)
             result["api_read"]["devices"] = state["state"]
+        if result["status"] != "error":
+            await self.remote_clients(session, vendor, result)
         return result
+
+    async def remote_clients(self, session, vendor, result):
+        """Add who is connected to the client VPN ("_vpn_clients") to a poll.
+
+        Sessions is None when the list was not read this time: the hub then keeps
+        what it knows. State says why.
+        """
+        reader = {
+            "paloalto": self.panos_clients,
+            "fortinet": self.forti_clients,
+            "cisco": self.asa_clients,
+            "checkpoint": self.checkpoint_clients,
+        }.get(vendor)
+        if not reader:
+            return
+        left = self.POLL_BUDGET - (time.monotonic() - self.began)
+        try:
+            if left < 1:
+                raise TimeoutError
+            found, state, source = await asyncio.wait_for(
+                reader(session, result), min(self.CLIENT_BUDGET, left)
+            )
+        except (TimeoutError, QueryError):
+            found, state, source = None, "unreachable", "snmp"
+        except Exception:  # noqa: BLE001 - an odd table must not cost the poll
+            found, state, source = None, "unavailable", "snmp"
+        # FortiOS lists only SSL VPN over SNMP: that is not the number of users.
+        whole = found is not None and (vendor, source) != ("fortinet", "snmp")
+        if whole and result["health"].get("remote_users") is None:
+            result["health"]["remote_users"] = len(found)
+        result["_vpn_clients"] = {
+            "source": source,
+            "state": state,
+            "complete": found is not None and len(found) < CLIENT_ROWS,
+            "sessions": None if found is None else found[:CLIENT_ROWS],
+        }
+
+    async def panos_clients(self, _session, result):
+        token, port, pin = getattr(self, "rest", None) or (None, 443, None)
+        if not token:
+            return None, "no_key", "api"
+        found, status = await PanosClients(self.api_transport).collect(
+            self.host, token, port, pin
+        )
+        result["api_read"] = status
+        return found, status["state"], "api"
+
+    async def forti_clients(self, session, _result):
+        token, port, pin = getattr(self, "rest", None) or (None, 443, None)
+        state = "no_key"
+        if token:
+            found, state = await FortiClients(self.api_transport).collect(
+                self.host, token, port, pin
+            )
+            if found is not None:
+                return found, "ok", "api"
+        # SNMP lists SSL VPN tunnels only: user (3), public (4) and VPN address (5),
+        # uptime (6), bytes in (7) and out (8).
+        col = await self.columns(session, self.FORTI_CLIENTS, range(3, 9))
+        return (
+            [
+                vpn_client(
+                    self.text(user, 128),
+                    client_address(col[5].get(i)),
+                    public_ip=client_address(col[4].get(i)),
+                    kind="SSL VPN",
+                    seconds=uptime_seconds(self.whole(col[6].get(i))),
+                    in_bytes=self.whole(col[7].get(i), 0, 2**62),
+                    out_bytes=self.whole(col[8].get(i), 0, 2**62),
+                )
+                for i, user in col[3].items()
+            ],
+            state,
+            "snmp",
+        )
+
+    async def asa_clients(self, session, result):
+        # The user name is the first part of the index: its length, then its characters.
+        col = await self.columns(
+            session, self.ASA_CLIENTS, (2, 6, 8, 10, 11, 18, 20, 35, 36)
+        )
+        found = []
+        for index in {**col[2], **col[8], **col[6]}:
+            parts = [int(p) for p in index.split(".")]
+            size = parts[0]
+            if len(parts) < size + 2 or any(p > 255 for p in parts[1 : 1 + size]):
+                continue
+            user = self.text(bytes(parts[1 : 1 + size]), 128)
+            ip = client_address(col[8].get(index))
+            if not ip and (not user or client_address(user)):
+                continue  # A site-to-site session, named by its peer's address.
+            protocol = self.ASA_PROTOCOLS.get(self.whole(col[11].get(index)))
+            found.append(
+                vpn_client(
+                    user,
+                    ip,
+                    public_ip=client_address(col[10].get(index)),
+                    os=self.text(col[20].get(index), 80),
+                    client=self.text(col[18].get(index), 80),
+                    group=self.text(col[2].get(index), 80),
+                    kind="Cisco Secure Client"
+                    if protocol in (None, "SSL")
+                    else protocol,
+                    seconds=uptime_seconds(self.whole(col[6].get(index))),
+                    in_bytes=self.whole(col[35].get(index), 0, 2**62),
+                    out_bytes=self.whole(col[36].get(index), 0, 2**62),
+                )
+            )
+        if not found and result["health"].get("remote_users"):
+            return None, "unavailable", "snmp"  # Counted, but this release lists none.
+        return found, "ok", "snmp"
+
+    async def checkpoint_clients(self, session, _result):
+        # raUsersTable is indexed by the office mode address: public address (19),
+        # tunnel state (20; 4 and 131 are being destroyed and down), community (26),
+        # logon time (29). It has no user name: that comes from the log (Log Exporter).
+        col = await self.columns(session, self.CHECKPOINT_CLIENTS, (19, 20, 26, 29))
+        found = []
+        for index in {**col[20], **col[19]}:
+            # Some releases add more parts after the address.
+            ip = client_address(".".join(index.split(".")[:4]))
+            if not ip or self.whole(col[20].get(index)) in (4, 131):
+                continue
+            began = self.whole(col[29].get(index), 10**9, 2**32)
+            found.append(
+                vpn_client(
+                    None,
+                    ip,
+                    public_ip=client_address(col[19].get(index)),
+                    group=self.text(col[26].get(index), 80),
+                    kind="Remote Access",
+                    seconds=uptime_seconds(max(0, int(time.time()) - began))
+                    if began
+                    else None,
+                )
+            )
+        return found, "ok", "snmp"
 
     # FORTINET-FORTIGATE-MIB fgLinkMonitorTable and fgVWLHealthCheckLinkTable
     # (SD-WAN performance SLA per member): state alive(0) or dead(1), then latency,

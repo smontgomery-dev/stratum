@@ -59,6 +59,8 @@ Notes — `claude/notes` (migration **117**): notes on sites, devices, ports, ac
 
 Bulk port changes — `claude/bulk-port-changes` (migration **119**): one approval for many ports, trunk VLAN add and remove, undo, see [port-config.md](../port-config.md#several-ports-at-once). Waits for sam's approval to merge. Open: a bulk VLAN and PoE change on spare ports of a real switch.
 
+Client VPN — `claude/client-vpn` (migration **122**): Network › Client VPN, `vpn_clients.py`, `drivers.PanosClients`, `drivers.FortiClients`, see [client-vpn.md](../client-vpn.md). Waits for sam's approval to merge. Open: compare with a real GlobalProtect, FortiGate, ASA, Check Point and Firebox; client profiles read it through `vpn_clients.lookup`.
+
 Rogue DHCP and ARP spoofing — `claude/rogue-dhcp-arp` (migration **114**): Security › DHCP and ARP, `lan_threats.py`, see [dhcp-arp.md](../dhcp-arp.md). Waits for sam's approval to merge. Open: a real snooping message of each switch vendor (AOS-CX and EOS wording is not verified); a home router on a lab port; the DHCP request copy on a Docker connector and an installer option for it.
 
 Lifecycle — `claude/device-lifecycle` (migration **108**, merged to main 2026-12-23): Administration › Lifecycle, `assets.py`, `lifecycle.HARDWARE`, see [lifecycle.md](../lifecycle.md). Open: compare the model names of real devices with the patterns; access points of Cisco and FortiGate controllers (they are not devices here); serial numbers of stack members; Juniper and Fortinet dates (no readable public page).

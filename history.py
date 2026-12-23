@@ -173,6 +173,15 @@ KINDS = {
         low=3,
         high=400,
     ),
+    "vpn": Kind(
+        title="Client VPN",
+        text="Who was connected to a firewall's client VPN, from where and for how long. Connected users always stay.",
+        tables=(("vpn_sessions", "seen", 0),),
+        compact=90,
+        roomy=400,
+        low=7,
+        high=1830,
+    ),
     "connectors": Kind(
         title="Connector traffic",
         text="What each site connector sent the hub, per 10 minutes.",
@@ -758,6 +767,7 @@ def prune(t=None):
     """What is past its time. Poll results, issues, syslog, firewall logs and the
     system log are pruned by the modules that write them."""
     import reports
+    import vpn_clients  # imports this module; resolve at call time
 
     t = t or now()
     removed = 0
@@ -787,6 +797,7 @@ def prune(t=None):
         )
         removed += backups.prune(c, t - seconds("configs"))
         removed += reports.prune(c, t - seconds("reports"))
+        removed += vpn_clients.prune(c, t)
     removed += _prune("audit", "stamp", t - seconds("audit"), batch=30 * DAY)
     with db.engine.begin() as c:
         for table, column, _ in KINDS["internet"].tables:

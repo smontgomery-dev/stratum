@@ -10,7 +10,7 @@ COPY client_identity.py client_profile.py mac_vendors.py mac_vendors.tsv.gz ipam
 COPY api.py serve.py db.py dbfailover.py fleet_init.py ha.py security.py sso.py cf_access.py administrators.py profile_pictures.py onboarding.py access_setup.js administrators.js onboarding.js sso.js poll.py drivers.py wireless.py tenancy.py issues.py talkers.py syslog_events.py issues.js *.sql index.html style.css appearance.css appearance.js releases.js platforms.js app.js stratum.png navigation.png wizards.png security.png fabric.svg ./
 COPY recommendations.py lifecycle.py assets.py assets.js ai_review.py recommendations.js suspicious.py suspicious.js wireless_view.js app_icons.js app_logos.js firewall_vendors.js vpn.js ups.js virtual.js virtual.py history.js history.py setup_guide.js account.js setup_guide.py threat_intel.py threat_feeds.py cves.js cves.png device_pages.py cluster.py ./
 COPY automations.py automation_catalog.py automations.js automations.css mail.py ./
-COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
+COPY lan_ai.py lan_provider.py local_ai.js local_ai.css vpn_tunnels.py vpn_clients.py vpnclients.js wan.py places.py places.tsv.gz sitemap.js wan.js map_data.js ./
 COPY site_probe.py wan_quality.py isp.py provider_logo.py outages.py counties.json.gz internet.js outages.js ./
 COPY wan_speed.py speedtests.py receiver_ports.py listeners.py troubleshooting.js ./
 COPY reports.py report_layout.py pdf.py reports.js ./

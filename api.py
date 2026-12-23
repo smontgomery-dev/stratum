@@ -115,6 +115,7 @@ import unifi_actions
 import updates
 import virtual
 import vpc
+import vpn_clients
 import vpn_tunnels
 import wan
 import wan_quality
@@ -685,6 +686,11 @@ def device_tests_js():
 @app.get("/flows.js", include_in_schema=False)
 def flows_script():
     return FileResponse(ASSETS / "flows.js", media_type="application/javascript")
+
+
+@app.get("/vpnclients.js", include_in_schema=False)
+def vpn_clients_script():
+    return FileResponse(ASSETS / "vpnclients.js", media_type="application/javascript")
 
 
 @app.get("/radius.js", include_in_schema=False)
@@ -2363,7 +2369,7 @@ def trust_certificate(uid: str, data: CertificateTrust, user: ScopedUser):
             raise HTTPException(404, "Device not found")
         latest = json.loads(row["latest"] or "{}")
         # A firewall read over SNMP pins the certificate of its REST API (routing).
-        rest = row["platform"] == "fortigate"
+        rest = row["platform"] in REST_FIREWALLS
         if row["platform"] not in drivers.PINNABLE and not rest:
             raise HTTPException(422, "This platform does not use certificate pins")
         offered = (
@@ -3598,8 +3604,17 @@ def relocate(uid: str, data: Site, user: ScopedUser):
         run(c, "DELETE FROM wlan_reports WHERE device=:id", id=uid)
         run(c, "DELETE FROM wireless_insights WHERE device=:id", id=uid)
         run(c, "DELETE FROM firewall_tunnels WHERE device=:id", id=uid)
+        vpn_clients.forget(c, uid)
         audit(c, user, "move device", uid, data.name)
         return True
+
+
+# Firewalls polled over SNMP that also take a REST or XML API key, and what a key looks
+# like. PAN-OS keys are Base64 and grow with an API key certificate.
+REST_FIREWALLS = {
+    "fortigate": r"[A-Za-z0-9]{16,200}",
+    "panos": r"[A-Za-z0-9+/=_-]{16,2000}",
+}
 
 
 class DeviceEdit(BaseModel):
@@ -3611,9 +3626,9 @@ class DeviceEdit(BaseModel):
     # the new value brings its own.
     username: str | None = Field(default=None, max_length=180)
     password: SecretStr | None = Field(default=None, max_length=512)
-    # FortiGate only: a read-only FortiOS REST API token for routing, kept as the
+    # FortiGate and Palo Alto: a FortiOS REST API token or PAN-OS API key, kept as the
     # third line of the stored password, and its HTTPS port. Empty keeps it.
-    api_token: SecretStr | None = Field(default=None, max_length=200)
+    api_token: SecretStr | None = Field(default=None, max_length=2000)
     api_token_clear: bool = False
     api_port: int | None = Field(default=None, ge=1, le=65535)
 
@@ -3666,12 +3681,17 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
             token = ""
         elif data.api_token and data.api_token.get_secret_value().strip():
             token = data.api_token.get_secret_value().strip()
-        rest = d["platform"] == "fortigate"
+        rest = d["platform"] in REST_FIREWALLS
         if (token is not None or data.api_port) and not rest:
-            raise HTTPException(422, "Only FortiGate firewalls take a REST API token")
-        if token and not re.fullmatch(r"[A-Za-z0-9]{16,200}", token):
             raise HTTPException(
-                422, "Paste the API key the FortiGate showed, letters and digits only"
+                422, "Only FortiGate and Palo Alto firewalls take an API key"
+            )
+        if token and not re.fullmatch(REST_FIREWALLS[d["platform"]], token):
+            raise HTTPException(
+                422,
+                "Paste the API key the FortiGate showed, letters and digits only"
+                if d["platform"] == "fortigate"
+                else "Paste only the text between <key> and </key>",
             )
         changed = [
             label
@@ -5022,6 +5042,23 @@ def authentication_server_remove(uid: str, user: ScopedUser):
 @app.get("/vpn/tunnels")
 def vpn_tunnel_list(user: ScopedUser, site: str = ""):
     return vpn_tunnels.listing(user, site)
+
+
+@app.get("/vpn/clients")
+def vpn_client_list(
+    user: ScopedUser,
+    site: str = "",
+    state: str = "active",
+    q: str = "",
+    firewall: str = "",
+    limit: int = 100,
+):
+    return vpn_clients.listing(user, site, state, q, firewall, limit)
+
+
+@app.get("/vpn/clients/overview")
+def vpn_client_overview(user: ScopedUser, site: str = "", hours: int = 24):
+    return vpn_clients.overview(user, site, hours)
 
 
 @app.get("/firewalls/leases")

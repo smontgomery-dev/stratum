@@ -42,6 +42,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [troubleshooting.md](troubleshooting.md) — Troubleshooting › Speed test: download, upload and latency of a site's internet connection, run by its connector.
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
 - [authentication.md](authentication.md) — Authentication: who is signed in where (802.1X, MAC sign-ins, RADIUS accounting), why sign-ins fail, the RADIUS log, user timelines, RADIUS server health and certificate expiry, with setup per RADIUS server.
+- [client-vpn.md](client-vpn.md) — Client VPN: who is connected to Palo Alto, FortiGate, Cisco, Check Point and WatchGuard remote access VPN, the history, and the setup per vendor.
 - [flow-analysis.md](flow-analysis.md) — Overview › Flow analysis: top talkers, applications and conversations per interface from NetFlow, IPFIX and sFlow, with setup per vendor.
 - [synthetic-monitoring.md](synthetic-monitoring.md) — Overview › Synthetic monitoring: DNS, web, SaaS and call quality checks run from each site by its connector.
 - [connector-traffic.md](connector-traffic.md) — which site and connector send the hub the most.

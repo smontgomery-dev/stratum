@@ -31,7 +31,9 @@ Raw lines are never stored. Formats (auto-detected per line):
 
 from __future__ import annotations
 
+import csv
 import ipaddress
+import logging
 import re
 import secrets
 from collections import Counter, defaultdict
@@ -41,6 +43,7 @@ from pydantic import BaseModel, Field
 
 import db
 import history
+import vpn_clients
 from db import now, run
 
 BUCKET = 600
@@ -729,9 +732,22 @@ def parse(raw) -> dict | None:
     """One syslog line from a firewall as a record, or None when it says nothing
     useful. Never raises: a line no parser expected is skipped, not fatal."""
     try:
-        return _parse(raw)
+        record = _parse(raw)
     except (ValueError, IndexError, KeyError, TypeError, AttributeError):
-        return None
+        record = None
+    if record is not None and record["kind"] != "event":
+        return record
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
+    body = _PRI.sub("", text[:8192], count=1)
+    try:
+        session = vpn_clients.from_log(body)
+    except (ValueError, IndexError, KeyError, TypeError, AttributeError, csv.Error):
+        session = None
+    if session:
+        # A user connected to the client VPN or left it (Network > Client VPN).
+        record = record or {"kind": "event", "category": "vpn", "text": body}
+        record["session"] = session
+    return record
 
 
 def _parse(raw) -> dict | None:
@@ -889,6 +905,7 @@ def remove(user, uid):
             "firewall_events",
         ):
             run(c, f"DELETE FROM {table} WHERE firewall=:i", i=uid)
+        vpn_clients.forget(c, uid)
         run(c, "DELETE FROM firewalls WHERE id=:i", i=uid)
         audit(c, user, "remove firewall", f"{row.name} {row.address}", row.site)
     return True
@@ -946,6 +963,7 @@ def ingest(c, tenant, site, firewall, records):
     names: dict[str, str] = {}
     leases: dict[str, dict] = {}
     found: list[dict] = []
+    sessions: list[dict] = []
     counts: Counter = Counter()
     for record in records:
         parsed = parse(record.get("raw"))
@@ -956,6 +974,8 @@ def ingest(c, tenant, site, firewall, records):
         bucket = stamp - stamp % BUCKET
         kind = parsed["kind"]
         counts[kind] += 1
+        if parsed.get("session"):
+            sessions.append(dict(parsed["session"], stamp=stamp))
         if kind == "traffic":
             key = (
                 bucket,
@@ -1090,6 +1110,12 @@ def ingest(c, tenant, site, firewall, records):
                 e=lease["event"],
                 f=firewall,
             )
+    if sessions:
+        try:
+            with c.begin_nested():
+                vpn_clients.log(c, tenant, site, firewall, sessions, t)
+        except Exception:  # noqa: BLE001 - client VPN must not cost the other lines
+            logging.getLogger(__name__).warning("Client VPN sessions skipped")
     for event in found:
         run(
             c,
