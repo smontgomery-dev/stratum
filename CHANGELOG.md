@@ -2,6 +2,15 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.10 · 2026-12-23 · `004c7db4cc80`
+
+### Features and improvements
+
+- Click a client under Network › Clients to open its full profile: who made it, every IP address and user it had, where it has been plugged in or connected, its sign-ins, traffic and security findings, and a history of what happened, in six tabs.
+- Clients now shows the vendor of each device, from its MAC address, and the user signed in on it. The search finds clients by vendor or user name.
+- Private (randomized) MAC addresses of phones and laptops are marked as private instead of being given a wrong vendor.
+- A profile lists related devices: other devices the same user signed in on, and the same phone or laptop seen under another private address.
+
 ## 2026.12.23.9 · 2026-12-23 · `28a22a3c9e46`
 
 ### Features and improvements

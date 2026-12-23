@@ -11,6 +11,8 @@
 // or AP reports. Clicking a client opens its drill-down (clientdetail.js), where site
 // administrators can give it a nickname. Nicknames (client_aliases, keyed by site and MAC)
 // come with the identities; they show above the reported name and match in the search.
+// POST /clients/facts (client_profile.py) adds who made each client, from its MAC address,
+// and the user signed in on it, from the Authentication section.
 // Running virtual machines come from the virtualization hosts (virtualView.hosts), one row per
 // connected network adapter. The host knows the machine, so its row replaces the wired
 // sighting of the same MAC on the physical switch.
@@ -85,6 +87,41 @@ const siteClients = (() => {
     if (wireless.status==='rejected' || wired.status==='rejected' || !hosts.value) key = '';
     if (page==='site-clients') draw();
     if (page==='diagram') diagramPage();
+    facts(data);
+  }
+  // Who made each client and who is signed in on it (client_profile.py). The list is
+  // already on screen: these fill in when they arrive. Vendors come from full MAC
+  // addresses, so viewers (shortened addresses) get users only.
+  async function facts(result) {
+    const macs = [...new Set(result.rows.map(r=>r.mac).filter(m=>m && !String(m).startsWith('••')))].slice(0,5000);
+    let known;
+    try {
+      known = preview() ? window.previewData('clients/facts?q='+encodeURIComponent(JSON.stringify(macs)),tenant) : await api('clients/facts',{site:$('site').value,macs});
+    } catch { return }
+    if (data!==result || !known) return;
+    const users = new Map(), byIp = new Map();
+    for (const u of known.users || []) {
+      users.set(aliasKey(u.site,u.mac),u);
+      if (u.ip && u.active) byIp.set(u.site+'|'+u.ip,u);
+    }
+    for (const r of result.rows) {
+      const site = r.site || $('site').value;
+      const vendor = r.mac ? known.vendors?.[r.mac] : undefined;
+      r.vendor = vendor || null;
+      r.privateMac = vendor==='';
+      const u = (r.mac && users.get(aliasKey(site,r.mac))) || (r.ip && byIp.get(site+'|'+r.ip)) || null;
+      r.user = u?.user || null;
+      r.userActive = !!u?.active;
+      r.search += ' '+[r.vendor,r.privateMac ? 'private randomized' : null,r.user].filter(Boolean).join(' ').toLowerCase();
+    }
+    result.users = result.rows.some(r=>r.user);
+    if (page==='site-clients') draw();
+  }
+  // The row of a client that is in the list, for a profile opened from somewhere else.
+  function find(site,mac,ip) {
+    if (!data || held!==place()) return null;
+    const full = mac && !String(mac).startsWith('••');
+    return data.rows.find(r=>(!site || !r.site || r.site===site) && (full ? flat(r.mac)===flat(mac) : ip && r.ip===ip)) || null;
   }
 
   function combine(wireless,wired,readWired,hosts) {
@@ -212,6 +249,8 @@ const siteClients = (() => {
       name:(a,b)=>(!(a.nickname || a.name)-!(b.nickname || b.name)) || collator.compare(label(a),label(b)),
       ip:(a,b)=>collator.compare(ipKey(a.ip),ipKey(b.ip)) || by.name(a,b),
       mac:(a,b)=>collator.compare(flat(a.mac),flat(b.mac)),
+      vendor:(a,b)=>(!a.vendor-!b.vendor) || collator.compare(a.vendor || '',b.vendor || '') || by.name(a,b),
+      user:(a,b)=>(!a.user-!b.user) || collator.compare(a.user || '',b.user || '') || by.name(a,b),
       where:(a,b)=>collator.compare(a.where,b.where) || by.name(a,b),
       signal:(a,b)=>(a.kind==='wireless' ? a.rssi ?? -999 : 1)-(b.kind==='wireless' ? b.rssi ?? -999 : 1) || by.name(a,b)
     };
@@ -272,10 +311,10 @@ const siteClients = (() => {
       <div class="wclient-stats">${stats.map(([k,label,n])=>`<button class="metric" data-skind="${k}" aria-pressed="${!!k && state.kind===k}"><span>${esc(label)}</span><strong>${formatCount(data ? n : null)}</strong></button>`).join('')}</div>
       <div class="wclient-tools">
         <div class="field filter">${icon('search')}<input id="sclient-search" type="search" maxlength="120" autocomplete="off"
-          aria-label="Search clients" placeholder="Nickname, name, IP${admin||preview()?', MAC':''}, device type, switch, port, AP or SSID"></div>
+          aria-label="Search clients" placeholder="Nickname, name, user, IP${admin||preview()?', MAC, vendor':''}, device type, switch, port, AP or SSID"></div>
         <select id="sclient-kind" aria-label="Kind of client">${[['','All clients'],['wired','Wired only'],['wireless','Wireless only'],['virtual','Virtual machines only'],['dhcp','DHCP only'],['noip','No IP reported']].map(([k,v])=>option(k,v,state.kind)).join('')}</select>
         ${ssids.length ? `<select id="sclient-ssid" aria-label="Filter by SSID">${option('','All SSIDs',state.ssid)}${ssids.map(s=>option(s,s,state.ssid)).join('')}</select>` : ''}
-        <select id="sclient-sort" aria-label="Sort clients">${[['name','Sort by name'],['ip','Sort by IP address'],['mac','Sort by MAC address'],['where','Sort by connection'],['signal','Weakest signal first']].map(([k,v])=>option(k,v,state.sort)).join('')}</select>
+        <select id="sclient-sort" aria-label="Sort clients">${[['name','Sort by name'],['ip','Sort by IP address'],['mac','Sort by MAC address'],...(admin||preview() ? [['vendor','Sort by vendor']] : []),...(data?.users ? [['user','Sort by user']] : []),['where','Sort by connection'],['signal','Weakest signal first']].map(([k,v])=>option(k,v,state.sort)).join('')}</select>
       </div>
       <p class="wclient-meta" role="status">${esc(notes())}</p>
       <div class="wclient-list"></div>
@@ -307,9 +346,15 @@ const siteClients = (() => {
       ? `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span class="client-nickname" title="Nickname">${esc(r.nickname)}</span>${icon('right')}</button>`+
         `<small class="client-reported" title="Name the network reports">${esc(r.name || 'No name reported')}</small>${kind(r)}`
       : `<button class="ap-link client-open" data-drill="${start+batch.indexOf(r)}"><span>${esc(r.name || 'No name reported')}</span>${icon('right')}</button>${kind(r)}`;
-    const mac = r => r.mac ? `<button class="ap-link mono" data-drill="${start+batch.indexOf(r)}">${esc(r.mac)}</button>` : `<span class="mono">${esc(null)}</span>`;
-    const body = !data ? '' : batch.length ? table(['Connection','Client','IP address','MAC address','Connected to',...(showSite?['Site']:[]),'Last poll'],batch.map(r=>[
-      badge(r),name(r),`<span class="mono" ${r.ipFrom ? 'title="From the DHCP server"' : ''}>${esc(r.ip || null)}</span>`,mac(r),
+    // The vendor sits under the MAC address it comes from. A private address has none.
+    const mac = r => r.mac ? `<button class="ap-link mono" data-drill="${start+batch.indexOf(r)}">${esc(r.mac)}</button>`+
+      (r.vendor ? `<small class="client-vendor" title="Who made the network adapter, from the IEEE registry">${esc(r.vendor)}</small>`
+        : r.privateMac ? '<small class="client-vendor" title="The device made this address up for this network, so it does not name a manufacturer">Private address</small>' : '')
+      : `<span class="mono">${esc(null)}</span>`;
+    const user = r => r.user ? `<span class="client-user">${esc(r.user)}</span><small class="client-vendor">${r.userActive ? 'Signed in' : 'Last to sign in'}</small>` : '<span class="mono">—</span>';
+    const withUsers = !!data?.users;
+    const body = !data ? '' : batch.length ? table(['Connection','Client',...(withUsers?['User']:[]),'IP address','MAC address','Connected to',...(showSite?['Site']:[]),'Last poll'],batch.map(r=>[
+      badge(r),name(r),...(withUsers?[user(r)]:[]),`<span class="mono" ${r.ipFrom ? 'title="From the DHCP server"' : ''}>${esc(r.ip || null)}</span>`,mac(r),
       `<span class="client-where">${where(r)}</span>`,...(showSite?[esc(r.site)]:[]),`<time title="${date(r.stamp)}">${date(r.stamp)}</time>`
     ])) : empty('search',all.length ? 'No matching clients' : 'No clients reported',
       all.length ? 'Try a different search or filter.' : 'Clients appear once a switch reports its MAC table or a controller reports its stations. The note above says which devices have not reported yet.');
@@ -355,5 +400,5 @@ const siteClients = (() => {
     key = '';
     if (page==='site-clients') load();
   }
-  return {page:show,preset,refresh,setNickname,snapshot};
+  return {page:show,preset,refresh,setNickname,snapshot,find};
 })();

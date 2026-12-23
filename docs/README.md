@@ -49,6 +49,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [lifecycle.md](lifecycle.md) — Administration → Lifecycle: vendor end of support, warranties, support contracts, CSV import and alerts.
 - [search.md](search.md) — Network → Search and Ctrl+K: where a MAC, IP address, host name or VLAN is and was, at every site.
 - [ipam.md](ipam.md) — Network → IP addresses: subnets, DHCP scope use, address conflicts and their alerts.
+- [client-profiles.md](client-profiles.md) — Network › Clients, click a client: vendor from the MAC address, every IP address and user of a device, where it has been, its sign-ins, traffic and findings.
 - [dhcp-dns-agent.md](dhcp-dns-agent.md) — DHCP/DNS agent (connector MSI role, pushes to the on-site connector), client IPs, names and device types, and the client drill-down.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).

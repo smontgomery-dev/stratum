@@ -1493,7 +1493,7 @@ with tempfile.TemporaryDirectory() as folder:
     await page.waitForSelector('#site-clients-view .wclient-list tbody tr');
     assert.equal(await page.innerText('#title'),'Clients');
     assert.match(await page.innerText('#site-clients-view .wclient-meta'),/switches reporting a MAC table[\s\S]*1 of 1 controller reporting/);
-    assert.deepEqual(await page.locator('#site-clients-view thead th').allInnerTexts(),['Connection','Client','IP address','MAC address','Connected to','Last poll']);
+    assert.deepEqual(await page.locator('#site-clients-view thead th').allInnerTexts(),['Connection','Client','User','IP address','MAC address','Connected to','Last poll']);
     assert(await page.locator('#site-clients-view .conn.wired svg').count()>0);
     await page.selectOption('#sclient-kind','wireless');
     assert(await page.locator('#site-clients-view .conn.wireless svg').count()>0);

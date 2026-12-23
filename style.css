@@ -2792,7 +2792,7 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .vpn-sources li {display:flex;gap:10px;align-items:flex-start}
 .fw-firewalls-logo {display:inline-flex;vertical-align:middle;margin-right:6px}
 /* Client drill-down and DHCP/DNS servers (clientdetail.js) */
-#client-drill {--inset:26px;width:min(760px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base)}
+#client-drill {--inset:26px;width:min(920px,100%);margin:0 0 0 auto;max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;padding:0 var(--inset) var(--inset);background:var(--base)}
 #client-drill .dialog-head,#dhcp-servers .dialog-head {display:flex;align-items:center;gap:12px}
 #client-drill .dialog-head {position:sticky;top:0;z-index:1;background:var(--base);padding:16px var(--inset);margin:0 calc(-1 * var(--inset)) 6px;border-bottom:1px solid var(--line)}
 #client-drill .dialog-head h2,#dhcp-servers .dialog-head h2 {flex:auto;min-width:0;overflow-wrap:anywhere;margin:0}
@@ -2827,6 +2827,33 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .drill-nickname-status {flex-basis:100%;color:var(--muted);font-size:12.5px}
 .drill-nickname-status:empty {display:none}
 .wclient-list tbody tr {cursor:pointer}
+/* Client profile (clientdetail.js, client_profile.py) */
+.client-vendor {display:block;color:var(--muted);font-size:11.5px;margin-top:2px;font-family:inherit}
+.client-user {overflow-wrap:anywhere}
+#client-drill dl.drill-card {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:10px 0 4px;padding:0;background:var(--line);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.drill-card > div {background:var(--panel);padding:11px 14px;display:grid;gap:4px;align-content:start;min-width:0}
+.drill-card dt {font-size:11.5px;color:var(--muted);letter-spacing:.3px}
+.drill-card dd {margin:0;font-size:14px;font-weight:560;overflow-wrap:anywhere}
+.drill-card dd small,.drill-sources span {display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
+.drill-quiet {color:var(--muted);font-weight:400}
+.drill-tabs {display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 0;position:sticky;top:63px;z-index:1;background:var(--base);padding:6px 0}
+.drill-count {display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--hover);color:var(--secondary);font-size:11px;font-variant-numeric:tabular-nums;text-align:center}
+.drill-count.warn {background:color-mix(in srgb,var(--yellow) 22%,transparent);color:var(--text)}
+#client-drill td button.ap-link {text-align:left}
+.drill-sources {list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:13px}
+.drill-sources li {padding-left:18px;position:relative}
+.drill-sources li::before {content:"";position:absolute;left:0;top:6px;width:8px;height:8px;border-radius:50%;background:var(--muted);opacity:.5}
+.drill-sources li.on::before {background:var(--green);opacity:1}
+.drill-sources li.quiet::before {background:var(--yellow);opacity:1}
+.drill-timeline {list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line);display:grid;gap:14px;font-size:13px}
+.drill-timeline li {display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;position:relative}
+.drill-timeline li::before {content:"";position:absolute;left:-20px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--muted);border:2px solid var(--base)}
+.drill-timeline li.tl-place::before {background:var(--accent)}
+.drill-timeline li.tl-signin::before {background:var(--green)}
+.drill-timeline li.tl-failed::before {background:var(--red)}
+.drill-timeline time {color:var(--muted);font-variant-numeric:tabular-nums}
+.drill-timeline small {display:block;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.drill-flags li .ap-link {font-size:12.5px}
 .conn.dhcp svg {color:var(--secondary);background:var(--hover)}
 #dhcp-servers {width:min(860px,96vw)}
 #dhcp-servers td small {display:block;color:var(--muted)}
@@ -2844,6 +2871,9 @@ button.danger.primary {background:var(--red);color:var(--text)}
 @media(max-width:600px) {
   #client-drill {--inset:16px}
   #client-drill dl.drill-facts {grid-template-columns:1fr}
+  #client-drill dl.drill-card {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .drill-tabs {top:55px}
+  .drill-timeline li {grid-template-columns:1fr;gap:2px}
   .drill-metrics strong {font-size:15px}
 }
 .port-rate {display:block;font-variant-numeric:tabular-nums;white-space:nowrap}
