@@ -123,8 +123,11 @@ def create():
         api.free(key)
     finally:
         api.free(provider)
-    if _apart("asks").stdout.strip() != b"asks":
+    said = _apart("asks").stdout.strip()
+    if said != b"asks":
         remove()
+        if said != b"signs":
+            raise SystemExit("The new key could not be checked, so it was removed.")
         raise SystemExit(
             "Windows would sign without asking for a password, so the key was removed. "
             "Run this again and set a password in the Windows window."
