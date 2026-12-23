@@ -64,6 +64,31 @@ STATES = {
         "Cannot reach the site connector",
         "The agent tries again every two minutes. Check that the site connector is running and that TCP 6516 is open to it.",
     ),
+    "agent-problem": (
+        "waiting",
+        "Reporting, with a problem",
+        "The agent reaches the site connector but could not read the DHCP or DNS server in full. Stratum shows what is wrong under Sites › DHCP/DNS agents.",
+    ),
+    "agent-certificate": (
+        "attention",
+        "Connector certificate changed",
+        "The site connector was reinstalled or another computer answers at its address. In Stratum choose New setup code for this agent, then run setup again.",
+    ),
+    "agent-rejected": (
+        "attention",
+        "Removed from Stratum",
+        "Stratum removed this agent or gave it a new setup code. Open setup and paste the new code.",
+    ),
+    "agent-refused": (
+        "attention",
+        "Refused by the site connector",
+        "This server's address is not in the site's management networks. Add its network to the site in Stratum. The agent tries again by itself.",
+    ),
+    "agent-retrying": (
+        "waiting",
+        "Restarting",
+        "The agent stopped unexpectedly and starts again by itself.",
+    ),
     "agent-unpaired": (
         "attention",
         "Not paired",

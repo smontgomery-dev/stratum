@@ -519,7 +519,7 @@ const clientDetail = (() => {
       return [
         `<b>${esc(s.name)}</b><small>${esc(where || 'Not paired yet')}</small>`,
         esc(s.site),
-        `<span class="badge ${tone}">${esc(label)}</span>${s.last_seen ? ` <small>${ago(s.last_seen)}${s.agent ? ' · agent '+esc(s.agent) : ''}</small>` : ''}`,
+        `<span class="badge ${tone}">${esc(label)}</span>${s.last_seen ? ` <small>${ago(s.last_seen)}${s.version ? ' · version '+esc(s.version) : s.agent ? ' · agent '+esc(s.agent) : ''}${s.update==='updating' ? ` <span title="This agent updates itself through its site connector, usually within minutes of the connector's own update. Nothing to do on the server.">(updating to ${esc(servers.release || 'the new version')})</span>` : s.update==='current' ? ' (up to date)' : ''}</small>` : ''}`,
         `${formatCount(s.leases)} ${s.leases===1?'lease':'leases'} · ${formatCount(s.names)} ${s.names===1?'name':'names'}${s.problem ? `<small class="warn-text">${esc(s.problem)}</small>` : ''}`,
         `<div class="drill-row-actions"><button data-dhcp-code="${esc(s.id)}">New setup code</button><button class="danger" data-dhcp-remove="${esc(s.id)}">Remove</button></div>`
       ];

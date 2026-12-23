@@ -93,6 +93,15 @@ def connector(host):
     return {p.name: p.read_bytes() for p in host.site.iterdir()}
 
 
+def quick(init):
+    """Link without the wait for an address nothing answers at."""
+
+    def make(self, address, pin=None, port=None, timeout=0.3):
+        init(self, address, pin, port, 0.3)
+
+    return make
+
+
 def pairing(seen=None):
     def pair(code, state, beside_connector):
         if seen is not None:
@@ -288,12 +297,18 @@ def test_agent_reports_to_the_connector_on_its_own_computer(
             done.set()
             await loop
             listener.close()
+        # Stratum said where the site's connector is: the agent follows it, with
+        # the address that works first and loopback kept.
+        assert saved["addresses"] == ["127.0.0.1", "192.0.2.30"]
+        assert dhcp_role.load_config(host.agent)["addresses"] == saved["addresses"]
         # Out of reach: the message names the LAN address, not loopback.
+        monkeypatch.setattr(dhcp_role.Link, "__init__", quick(dhcp_role.Link.__init__))
         status.append(await asyncio.to_thread(dhcp_role.run_once, saved, collector))
 
     asyncio.run(scenario())
     assert status[0]["ok"] and status[0]["address"] == "127.0.0.1"
-    assert not status[1]["ok"] and "127.0.0.9" in status[1]["problem"]
+    assert not status[1]["ok"] and "192.0.2.30" in status[1]["problem"]
+    assert status[1]["state"] == "unreachable"
     assert client.get("/dhcp-servers").json()["servers"][0]["state"] == "reporting"
     # Updates are checked against the key in the setup code from the first one on.
     pinned = (host.agent / "release.pub").read_text()

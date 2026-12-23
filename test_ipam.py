@@ -191,11 +191,15 @@ def test_powershell_gets_an_empty_line_at_the_end(monkeypatch):
     # Without it PowerShell never runs a block it reads from standard input.
     sent = []
 
-    def fake(*_, input, **__):
+    def communicate(input=None, timeout=None):
         sent.append(input)
-        return SimpleNamespace(returncode=0, stdout=b'{"dhcp":false}\n', stderr=b"")
+        return b'{"dhcp":false}\n', b""
 
-    monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda *_, **__: SimpleNamespace(returncode=0, communicate=communicate),
+    )
     assert dhcp_role.powershell(dhcp_role.LEASES_PS) == {"dhcp": False}
     assert sent[0].endswith(b"\n\n\n")
 

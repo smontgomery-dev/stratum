@@ -1418,16 +1418,41 @@ async def agent_listener(intake, runtime):
             ssl_context=context,
             accept=site_receiver.inside,
             release=lambda: agent_release(runtime),
+            state=STATE.get("path"),
         )
         port = int(os.getenv("CONNECTOR_AGENT_PORT", "") or dhcp_role.PORT)
-        return await listener.start("0.0.0.0", port)
     except (OSError, ssl.SSLError, ValueError) as exc:
         note(
             "connector.agents.unavailable",
-            "DHCP/DNS agents cannot reach this connector: TCP 6516 could not be opened.",
+            "DHCP/DNS agents cannot reach this connector: its certificate could not be read.",
             reason=type(exc).__name__,
         )
         return None
+    try:
+        return await listener.start("0.0.0.0", port)
+    except OSError as exc:
+        note(
+            "connector.agents.unavailable",
+            f"DHCP/DNS agents cannot reach this connector: TCP {port} could not be "
+            "opened. Another program may hold it. Trying again every minute.",
+            reason=type(exc).__name__,
+        )
+        # Whatever held the port may let go: the agents then find the connector
+        # without anyone restarting it.
+        listener.retry = asyncio.create_task(agent_port(listener, port))
+        return listener
+
+
+async def agent_port(listener, port, every=60):
+    while listener.server is None:
+        await asyncio.sleep(every)
+        with suppress(OSError):
+            await listener.start("0.0.0.0", port)
+            note(
+                "connector.agents.listening",
+                f"TCP {port} is free again. DHCP/DNS agents can reach this connector.",
+                level=logging.INFO,
+            )
 
 
 async def run(host, folder, *, port=PORT, notify=lambda state: None, runtime=None):
