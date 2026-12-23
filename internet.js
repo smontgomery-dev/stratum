@@ -178,8 +178,9 @@ const internetView = (() => {
   const site_ = (url,text) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   // The provider's own logo, or the first letters of its name until there is one.
   const letters = name => String(name).replace(/[^\p{L}\p{N} ]/gu,' ').trim().split(/\s+/).slice(0,2).map(w => w[0] || '').join('').toUpperCase();
-  const logo = (p,title,small='') => !title ? '' : p.logo ? `<span class="net-logo ${small} ${p.logo_small ? 'tiny' : ''}"><img src="./providers/${Number(p.asn)}/logo?v=${Number(p.logo)}" alt=""></span>`
+  const logo = (p,title,small='') => !title ? '' : p.logo && !broken.has(`${p.asn}.${p.logo}`) ? `<span class="net-logo ${small} ${p.logo_small ? 'tiny' : ''}"><img src="./providers/${Number(p.asn)}/logo?v=${Number(p.logo)}" alt="" data-logo="${Number(p.asn)}.${Number(p.logo)}" data-letters="${esc(letters(title))}"></span>`
     : `<span class="net-logo none ${small}" aria-hidden="true">${esc(letters(title))}</span>`;
+  const broken = new Set();
   function provider() {
     const isp = data.isp, rows = isp.connections;
     const card = p => {
@@ -198,7 +199,7 @@ const internetView = (() => {
       return `<article class="net-isp"><div class="net-isp-head">${logo(p,title)}<strong>${esc(title || (p.private ? 'Behind another router' : 'Provider not known yet'))}</strong>
         <span class="tag">${p.link ? `${esc(p.link)} · ${p.main ? 'Primary' : 'Backup'}` : 'Seen by the connector'}</span><span class="net-links">${links.join('')}</span></div>
         ${facts.length ? `<dl class="net-facts slim">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
-        ${title ? '' : `<p class="net-note">${p.private ? 'The firewall has a private address on this link, so it cannot tell the public one.' : isp.lookup ? 'The provider is looked up from the public address within a few hours.' : 'Provider lookup is turned off on this server.'}</p>`}</article>`;
+        ${title ? '' : `<p class="net-note">${p.private ? 'The firewall has a private address on this link, so it cannot tell the public one.' : isp.lookup ? 'The provider is looked up from the public address within about 15 minutes.' : 'Provider lookup is turned off on this server.'}</p>`}</article>`;
     };
     const several = new Set(isp.same_provider.map(s => s.asn)).size > 1;
     const provider = asn => { const p = rows.find(r => r.asn===asn); const name = p?.network?.name || p?.name || 'AS'+asn; return `<span class="net-by">${p ? logo(p,name,'small') : ''}${esc(name)}</span>`; };
@@ -232,6 +233,15 @@ const internetView = (() => {
     const held = document.activeElement?.matches?.('.net-charts') ? '.net-charts' : document.activeElement?.dataset?.span && root.contains(document.activeElement) ? `[data-span="${document.activeElement.dataset.span}"]` : '';
     root.innerHTML = now_()+outages()+provider()+targets()+settings();
     if (held) root.querySelector(held)?.focus({preventScroll:true});
+    // A picture that does not load gives way to the letters.
+    root.querySelectorAll('.net-logo img').forEach(img => { img.onerror = () => {
+      const mark = img.parentElement;
+      broken.add(img.dataset.logo);
+      mark.classList.remove('tiny');
+      mark.classList.add('none');
+      mark.setAttribute('aria-hidden','true');
+      mark.textContent = img.dataset.letters;
+    } });
     const box = root.querySelector('.net-charts');
     if (box) hover(box);
     root.querySelectorAll('[data-span]').forEach(b => { b.onclick = () => { minutes = Number(b.dataset.span); spot = null; load(true) } });

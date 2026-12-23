@@ -28,7 +28,7 @@ from urllib.request import getproxies
 import httpx
 
 FRESH = 30 * 86400
-RETRY = 86400  # after nothing was found
+RETRY = 6 * 3600  # after nothing was found
 TIMEOUT = 10  # for one connection or read
 PATIENCE = 40  # for one provider, so that a slow website holds nothing up
 MAX_IMAGE = 256 * 1024
@@ -48,6 +48,21 @@ SITES = {
     19108: "https://www.optimum.com/",
     22394: "https://www.verizon.com/",
 }
+# The large providers run dozens of regional networks, and many of those have no website
+# in PeeringDB or no record at all. The registered name tells whose they are.
+BRANDS = (
+    (r"\bcomcast\b", "https://corporate.comcast.com/"),
+    (r"\bcharter communications\b", "https://www.spectrum.com/"),
+    (r"\bat&t\b", "https://www.att.com/"),
+    (r"\bverizon\b", "https://www.verizon.com/"),
+    (r"\bt-mobile\b", "https://www.t-mobile.com/"),
+    (r"\bcox communications\b", "https://www.cox.com/"),
+    (r"\b(centurylink|lumen|level 3 parent)\b", "https://www.lumen.com/"),
+    (r"\bfrontier communications\b", "https://www.frontier.com/"),
+    (r"\b(cablevision systems|suddenlink|optimum)\b", "https://www.optimum.com/"),
+    (r"\bmediacom communications\b", "https://mediacomcc.com/"),
+    (r"\bspace exploration technologies\b", "https://www.starlink.com/"),
+)
 # Script, handlers, embedded pages, entities, and anything loaded from elsewhere.
 ACTIVE = re.compile(
     rb"<\s*(?:\w+:)?(?:script|foreignObject|iframe|object|embed|handler)|<!ENTITY|\son\w+\s*="
@@ -268,12 +283,24 @@ def _offers(client, website):
     yield urljoin(website, "/favicon.ico")
 
 
-def find(client, asn, uploaded, website):
+def websites(asn, website, registered=""):
+    """Websites that carry the provider's logo, the best first."""
+    brand = next(
+        (
+            site
+            for name, site in BRANDS
+            if re.search(name, registered or "", re.IGNORECASE)
+        ),
+        None,
+    )
+    return [w for w in dict.fromkeys((SITES.get(asn) or website, brand)) if w]
+
+
+def find(client, uploaded, sites):
     """{type, data, small} of the provider's logo, or None."""
-    website = SITES.get(asn) or website
     small, seen = None, set()
     until = time.monotonic() + PATIENCE
-    for source in (uploaded, _offers(client, website) if website else ()):
+    for source in (uploaded, *(_offers(client, s) for s in sites)):
         for url in source:
             if url in seen:
                 continue

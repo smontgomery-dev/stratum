@@ -32,10 +32,12 @@ from db import now, run
 
 LOG = logging.getLogger(__name__)
 TABLE_URL = "https://iptoasn.com/data/ip2asn-v4.tsv.gz"
+TABLE_V6_URL = "https://iptoasn.com/data/ip2asn-v6.tsv.gz"
 PEERING_URL = "https://www.peeringdb.com/api/net"
 PEERING_ORG = "https://www.peeringdb.com/api/org"
 FRESH = 7 * 86400  # an address is looked up again after a week
-RETRY = 6 * 3600  # between downloads for addresses that are new
+RETRY = 6 * 3600  # between downloads for addresses that are known already
+SOON = 900  # and for new ones, which show no provider until then
 FORGET = 90 * 86400
 TOUCH = 300
 MAX_TABLE = 200 * 1024 * 1024
@@ -102,8 +104,11 @@ def gather(c, t):
 
 
 def lookup(lines, addresses):
-    """{address: (asn, name, country, first, last)} from the table's lines."""
-    wanted = sorted((int(ipaddress.IPv4Address(a)), a) for a in addresses)
+    """{address: (asn, name, country, first, last)} from the table's lines.
+
+    The addresses and the table are of one IP version.
+    """
+    wanted = sorted((int(ipaddress.ip_address(a)), a) for a in addresses)
     numbers = [n for n, _ in wanted]
     found = {}
     for line in lines:
@@ -113,8 +118,8 @@ def lookup(lines, addresses):
         first, last, asn, country, name = parts
         try:
             low, high = (
-                int(ipaddress.IPv4Address(first)),
-                int(ipaddress.IPv4Address(last)),
+                int(ipaddress.ip_address(first)),
+                int(ipaddress.ip_address(last)),
             )
             asn = int(asn)
         except ValueError:
@@ -130,6 +135,54 @@ def lookup(lines, addresses):
     return found
 
 
+def adopt(c, t):
+    """Give new addresses the provider of a known block they lie in.
+
+    A line without a fixed address gets another one now and then, mostly from the same
+    block. Its provider is then known without another download.
+    """
+    fresh = run(
+        c,
+        "SELECT DISTINCT address FROM site_isp WHERE resolved=0 AND last_seen>:cut",
+        cut=t - 86400,
+    ).all()
+    if not fresh:
+        return
+    blocks = [
+        (ipaddress.ip_address(r.range_start), ipaddress.ip_address(r.range_end), r)
+        for r in run(
+            c,
+            """SELECT DISTINCT asn,name,country,range_start,range_end,resolved
+            FROM site_isp WHERE asn IS NOT NULL AND range_start IS NOT NULL
+            AND resolved>:old ORDER BY resolved DESC""",
+            old=t - FRESH,
+        )
+    ]
+    for r in fresh:
+        ip = ipaddress.ip_address(r.address)
+        for first, last, known in blocks:
+            if first.version == ip.version and first <= ip <= last:
+                # Due again when the block it came from is.
+                _resolve(
+                    c,
+                    r.address,
+                    known.resolved,
+                    (known.asn, known.name, known.country, *known[3:5]),
+                )
+                break
+
+
+def _resolve(c, address, t, found):
+    run(
+        c,
+        """UPDATE site_isp SET resolved=:t,asn=:asn,name=:name,country=:country,
+        range_start=:first,range_end=:last WHERE address=:a""",
+        t=t,
+        a=address,
+        **dict(zip(("asn", "name", "country", "first", "last"), found, strict=True)),
+    )
+
+
 def due(c, t):
     """Addresses to look up now, or nothing while a download is not worth it."""
     rows = run(
@@ -140,7 +193,29 @@ def due(c, t):
     ).all()
     if not rows:
         return []
-    return [] if t - _stamp(c, STATE) < RETRY else sorted({r.address for r in rows})
+    wait = RETRY if all(r.resolved for r in rows) else SOON
+    return [] if t - _stamp(c, STATE) < wait else sorted({r.address for r in rows})
+
+
+def table(client, wanted):
+    """The provider of each address, from the downloaded table of its IP version."""
+    found = {}
+    for version, setting, url in (
+        (4, "STRATUM_IPTOASN_URL", TABLE_URL),
+        (6, "STRATUM_IPTOASN_V6_URL", TABLE_V6_URL),
+    ):
+        some = [a for a in wanted if ipaddress.ip_address(a).version == version]
+        if not some:
+            continue
+        answer = client.get(
+            os.getenv(setting, url), headers=AGENT, follow_redirects=True
+        )
+        answer.raise_for_status()
+        with gzip.GzipFile(fileobj=io.BytesIO(answer.content)) as packed:
+            text = io.TextIOWrapper(packed, "utf-8", errors="replace")
+            result = lookup(_bounded(text), some)
+        found |= {a: result.get(a) for a in some}
+    return found
 
 
 def refresh(client):
@@ -150,31 +225,24 @@ def refresh(client):
         gather(c, t)
         if not enabled():
             return
+        adopt(c, t)
         wanted = due(c, t)
         if wanted:
             threat_intel._put(c, STATE, {"tried": t}, t)
     if wanted:
-        url = os.getenv("STRATUM_IPTOASN_URL", TABLE_URL)
-        answer = client.get(url, headers=AGENT, follow_redirects=True)
-        answer.raise_for_status()
-        with gzip.GzipFile(fileobj=io.BytesIO(answer.content)) as packed:
-            text = io.TextIOWrapper(packed, "utf-8", errors="replace")
-            found = lookup(_bounded(text), wanted)
+        found = table(client, wanted)
         with db.engine.begin() as c:
             for address in wanted:
-                asn, name, country, first, last = found.get(address, (None,) * 5)
-                run(
-                    c,
-                    """UPDATE site_isp SET resolved=:t,asn=:asn,name=:name,country=:country,
-                    range_start=:first,range_end=:last WHERE address=:a""",
-                    t=t,
-                    asn=asn,
-                    name=name,
-                    country=country,
-                    first=first,
-                    last=last,
-                    a=address,
-                )
+                if found[address]:
+                    _resolve(c, address, t, found[address])
+                else:
+                    # What was known stays when the table has no such address.
+                    run(
+                        c,
+                        "UPDATE site_isp SET resolved=:t WHERE address=:a",
+                        t=t,
+                        a=address,
+                    )
     networks(client, t)
     logos(client, t)
 
@@ -238,6 +306,15 @@ def _uploaded(client, row):
     return [f for f in found if f]
 
 
+def _registered(c, asn):
+    """The network's name in the address table."""
+    return run(
+        c,
+        "SELECT name FROM site_isp WHERE asn=:a ORDER BY resolved DESC LIMIT 1",
+        a=asn,
+    ).scalar()
+
+
 def logos(client, t, limit=3):
     """Fetch the logo of up to `limit` providers that have none yet or an old one."""
     with db.engine.connect() as c:
@@ -250,20 +327,24 @@ def logos(client, t, limit=3):
             network, known = threat_intel._get(c, f"isp:net:{r.asn}")
             stored, at = threat_intel._get(c, f"isp:logo:{r.asn}")
             stored = stored or {}
-            wait = provider_logo.FRESH if stored.get("data") else provider_logo.RETRY
-            if (
-                known
-                and "logos" in (network or {})
-                and t - max(at, stored.get("tried", 0)) > wait
-            ):
-                due.append((r.asn, network or {}, stored, at))
-    for asn, network, stored, at in due[:limit]:
-        logo = provider_logo.find(
-            client, asn, network.get("logos") or [], network.get("website")
-        )
+            network = network or {}
+            sites = provider_logo.websites(
+                r.asn, network.get("website"), _registered(c, r.asn)
+            )
+            if stored.get("data"):
+                wait = provider_logo.FRESH
+            else:
+                # A website learned since the last try is tried at once.
+                wait = provider_logo.RETRY if stored.get("sites") == sites else 0
+            # Without PeeringDB's answer a known brand still has its website.
+            ready = known and "logos" in network or sites
+            if ready and t - max(at, stored.get("tried", 0)) > wait:
+                due.append((r.asn, network, stored, at, sites))
+    for asn, network, stored, at, sites in due[:limit]:
+        logo = provider_logo.find(client, network.get("logos") or [], sites)
         with db.engine.begin() as c:
             # The last good logo stays when the provider's website does not answer.
-            body = logo or stored | {"tried": t}
+            body = logo or stored | {"tried": t, "sites": sites}
             threat_intel._put(c, f"isp:logo:{asn}", body, t if logo else at)
 
 
@@ -380,8 +461,16 @@ def of_site(c, user, site, hidden=False):
     by_address = {r["address"]: r for r in rows}
     t = now()
     connections, used = [], set()
+    # The one line of a site is also the one its connector goes out with. A firewall
+    # behind the provider's own router cannot tell that address itself.
+    outside = next(
+        (r for r in rows if r["source"] == "connector" and t - r["last_seen"] <= 3600),
+        None,
+    )
     for link in links:
         row = by_address.get(link["public_ip"])
+        if not link["public_ip"] and len(links) == 1:
+            row = outside
         if row:
             used.add(row["address"])
         connections.append(
@@ -392,7 +481,9 @@ def of_site(c, user, site, hidden=False):
                 "main": bool(link["main"]),
                 "status": link["status"],
                 "reported": link["isp"],
-                "address": None if hidden else link["public_ip"],
+                "address": None
+                if hidden
+                else link["public_ip"] or (row and row["address"]),
                 "gateway": None if hidden else link["gateway"],
                 "private": bool(link["ip"] and not link["public_ip"]),
             }
@@ -482,7 +573,7 @@ def _connection(c, row, hidden):
 
 def block(row):
     """The provider's address block as a prefix when it is one, else first – last."""
-    first = ipaddress.IPv4Address(row["range_start"])
-    last = ipaddress.IPv4Address(row["range_end"])
+    first = ipaddress.ip_address(row["range_start"])
+    last = ipaddress.ip_address(row["range_end"])
     nets = list(ipaddress.summarize_address_range(first, last))
     return str(nets[0]) if len(nets) == 1 else f"{first} – {last}"
