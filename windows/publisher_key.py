@@ -18,7 +18,7 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import connector_keys
-from connector_keys import CNG_SOFTWARE, NCRYPT_SILENT
+from connector_keys import CNG_SOFTWARE, NCRYPT_SILENT, Unavailable
 
 NAME = "StratumPublisher"
 PROTECT_KEY, FORCE_HIGH_PROTECTION = 0x1, 0x2
@@ -125,6 +125,31 @@ def _new(api):
     return key
 
 
+def _public(api, key):
+    try:
+        return api.public(key)
+    except Unavailable:
+        # Windows wants to ask here too. api.export never lets it.
+        quiet = api.export
+        api.export = lambda key, kind: _export_asking(api, key, kind)
+        try:
+            return api.public(key)
+        finally:
+            api.export = quiet
+
+
+def _export_asking(api, key, kind):
+    size, blob = api.c.c_ulong(0), api.c.create_string_buffer(256)
+    status = api.lib.NCryptExportKey(
+        key, None, kind, None, blob, 256, api.c.byref(size), 0
+    )
+    if status:
+        raise SystemExit(
+            f"The public half was not read (Windows code {status & 0xFFFFFFFF:#010x})."
+        )
+    return blob.raw[: size.value]
+
+
 def create():
     """Make the key, or go on with the one an earlier try left. Returns its public
     half as base64 DER. A key that fails a check stays, and is never put to use."""
@@ -143,7 +168,7 @@ def create():
         # Believe what it does, not what was asked for.
         if api.export(key, "ECCPRIVATEBLOB") is not None:
             raise SystemExit("Windows would export the key. It is not used.")
-        public = api.public(key)
+        public = _public(api, key)
     finally:
         api.free(key)
     said = _apart("state").stdout.decode().strip()
