@@ -236,23 +236,37 @@ def set_publishers(keys):
 def make_keys(spare):
     from getpass import getpass
 
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
     if outer_update.PUBLISHERS:
         raise SystemExit("The publisher keys exist already.")
     sys.path.insert(0, str(ROOT / "windows"))
     import publisher_key
 
-    print("Choose a passphrase for the spare key and keep it apart from the file.")
-    passphrase = getpass("Passphrase: ")
-    if passphrase != getpass("Again: "):
-        raise SystemExit("The two do not match.")
+    if Path(spare).exists():
+        raise SystemExit(f"{spare} exists already. Nothing was changed.")
+    # Your own key first: when a later step stops, the next run goes on with it.
+    print("Windows opens a window of its own, perhaps behind this one: your own key.")
+    first = publisher_key.create()
+    # Shows that the password works, and that this key belongs to the public half.
+    print("Your key is made. Enter its password once more for a test signature.")
+    probe = b"stratum publisher key test"
+    signature = publisher_key.sign(probe)
+    serialization.load_der_public_key(base64.b64decode(first)).verify(
+        signature, probe, ec.ECDSA(hashes.SHA256())
+    )
+    print("Now the spare key. Choose a different passphrase, of 14 characters or more.")
+    print("Nothing shows while you type.")
+    while True:
+        passphrase = getpass("Passphrase: ")
+        if len(passphrase) < 14:
+            print("That is shorter than 14 characters.")
+        elif passphrase != getpass("Again: "):
+            print("The two do not match.")
+        else:
+            break
     second = make_spare(spare, passphrase)
-    print("Windows now opens a window of its own, perhaps behind this one.")
-    print("Turn on 'Require a password with this key' if it is there, and set one.")
-    try:
-        first = publisher_key.create()
-    except BaseException:
-        Path(spare).unlink()  # made a moment ago, and good for nothing alone
-        raise
     set_publishers([first, second])
     print("Done. Move the spare key file off this computer:", spare)
 
