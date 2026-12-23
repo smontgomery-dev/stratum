@@ -23,6 +23,9 @@ Rules that hold for every kind:
   and compared again before it goes out. A port is also re-read by the driver, which
   stops when it changed on the switch in the meantime.
 - The requester's access is checked again at that moment.
+- A change to many ports (port_config.bulk) is stored as one request for each port,
+  tied together by batch. The approver answers them together, naming the ones they
+  were shown, and each port is still sent, read back and logged on its own.
 
 Any new code that writes configuration to a device must pass through here.
 """
@@ -44,6 +47,7 @@ WAIT = 7 * 86400  # A request nobody answered.
 START = 24 * 3600  # An approved change that was not started or could not be sent.
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
+BULK = 200  # Ports in one bulk change.
 SENT_ON_APPROVAL = ("port", "vlan")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
@@ -72,6 +76,14 @@ class Policy(BaseModel):
 
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    note: str = Field("", max_length=300)
+
+
+class Batch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    what: Literal["approve", "reject", "cancel"]
+    # The requests that were on the screen: only what was seen is answered.
+    ids: list[str] = Field(min_length=1, max_length=BULK)
     note: str = Field("", max_length=300)
 
 
@@ -204,7 +216,19 @@ def expire(c, tenant=None):
     )
 
 
-def ask(c, user, kind, *, target, payload, device=None, core=None, reason=""):
+def ask(
+    c,
+    user,
+    kind,
+    *,
+    target,
+    payload,
+    device=None,
+    core=None,
+    reason="",
+    batch=None,
+    position=0,
+):
     """Store a change for a second administrator. Returns what the browser shows.
 
     target names what the change touches: one open request for each. core is what must
@@ -232,8 +256,8 @@ def ask(c, user, kind, *, target, payload, device=None, core=None, reason=""):
         run(
             c,
             """INSERT INTO change_requests(id,tenant,site,device,kind,state,actor,reason,
-            created,expires,target,fingerprint,payload)
-            VALUES(:id,:t,:s,:d,:k,'pending',:a,:r,:now,:e,:g,:f,:p)""",
+            created,expires,target,fingerprint,payload,batch,position)
+            VALUES(:id,:t,:s,:d,:k,'pending',:a,:r,:now,:e,:g,:f,:p,:b,:o)""",
             id=rid,
             t=user["tenant"],
             s=site,
@@ -246,6 +270,8 @@ def ask(c, user, kind, *, target, payload, device=None, core=None, reason=""):
             g=target,
             f=_digest(core if core is not None else payload),
             p=_seal(payload),
+            b=batch,
+            o=position,
         )
     except IntegrityError:
         raise HTTPException(
@@ -333,84 +359,109 @@ def decide(user, rid, approve, data):
     require_admin(user)
     with db.engine.begin() as c:
         expire(c, user["tenant"])
-        row = _lookup(c, user, rid)
-        if approve and row["actor"] == user["name"]:
-            raise HTTPException(
-                403, "You cannot approve your own change. Ask another administrator."
-            )
-        t = now()
-        state = "approved" if approve else "rejected"
-        kind = row["kind"]
-        requester = _requester(c, row) if approve else None
-        if approve and not requester:
-            raise HTTPException(
-                409,
-                f"{row['actor']} no longer has administrator access here. Reject this request.",
-            )
-        span = START
-        if kind == "console":
-            span = _open(row)["hours"] * 3600
-        if not _move(
-            c,
-            row,
-            "pending",
-            state,
-            decided_by=user["name"],
-            decided=t,
-            note=data.note,
-            expires=t + span,
-            finished=None if approve else t,
-        ):
-            raise HTTPException(409, GONE)
-        _log(
+        _decide(c, user, rid, approve, data.note)
+    return listing(user)
+
+
+def decide_batch(user, data):
+    """Answer the ports of one bulk change together: all of them, or none when one
+    was already answered."""
+    require_admin(user)
+    with db.engine.begin() as c:
+        expire(c, user["tenant"])
+        rows = [_lookup(c, user, rid) for rid in dict.fromkeys(data.ids)]
+        if not rows[0]["batch"] or len({r["batch"] for r in rows}) != 1:
+            raise HTTPException(409, "These requests do not belong to one change.")
+        for row in sorted(rows, key=lambda r: r["position"]):
+            if data.what == "cancel":
+                _cancel(c, user, row["id"])
+            else:
+                _decide(c, user, row["id"], data.what == "approve", data.note)
+    return listing(user)
+
+
+def _decide(c, user, rid, approve, note):
+    row = _lookup(c, user, rid)
+    if approve and row["actor"] == user["name"]:
+        raise HTTPException(
+            403, "You cannot approve your own change. Ask another administrator."
+        )
+    t = now()
+    state = "approved" if approve else "rejected"
+    kind = row["kind"]
+    requester = _requester(c, row) if approve else None
+    if approve and not requester:
+        raise HTTPException(
+            409,
+            f"{row['actor']} no longer has administrator access here. Reject this request.",
+        )
+    span = START
+    if kind == "console":
+        span = _open(row)["hours"] * 3600
+    if not _move(
+        c,
+        row,
+        "pending",
+        state,
+        decided_by=user["name"],
+        decided=t,
+        note=note,
+        expires=t + span,
+        finished=None if approve else t,
+    ):
+        raise HTTPException(409, GONE)
+    _log(
+        c,
+        user["name"],
+        "Change approved" if approve else "Change rejected",
+        row["tenant"],
+        row["site"],
+        kind,
+        rid,
+        requested_by=row["actor"],
+    )
+    if approve and kind == "policy":
+        _set(c, row["tenant"], False, user["name"])
+        _move(c, row, "approved", "done", finished=t)
+        log(
             c,
             user["name"],
-            "Change approved" if approve else "Change rejected",
+            "Change approvals turned off",
+            f"requested by {row['actor']}",
             row["tenant"],
-            row["site"],
-            kind,
-            rid,
-            requested_by=row["actor"],
         )
-        if approve and kind == "policy":
-            _set(c, row["tenant"], False, user["name"])
-            _move(c, row, "approved", "done", finished=t)
-            log(
-                c,
-                user["name"],
-                "Change approvals turned off",
-                f"requested by {row['actor']}",
-                row["tenant"],
-            )
-        elif approve and kind in SENT_ON_APPROVAL:
-            _push(c, _lookup(c, user, rid))
-        elif approve and kind in SCHEDULED:
-            _schedule(c, _lookup(c, user, rid))
-    return listing(user)
+    elif approve and kind in SENT_ON_APPROVAL:
+        _push(c, _lookup(c, user, rid))
+    elif approve and kind in SCHEDULED:
+        _schedule(c, _lookup(c, user, rid))
 
 
 def cancel(user, rid):
     """Withdraw a request, or take an approval back before it is used."""
     require_admin(user)
     with db.engine.begin() as c:
-        row = _lookup(c, user, rid)
-        if row["state"] == "pending" and row["actor"] != user["name"]:
-            raise HTTPException(403, "Reject this request instead.")
-        if row["state"] not in ("pending", "approved") or not _move(
-            c, row, row["state"], "cancelled", finished=now()
-        ):
-            raise HTTPException(409, GONE)
-        _log(
-            c,
-            user["name"],
-            "Approval request withdrawn",
-            row["tenant"],
-            row["site"],
-            row["kind"],
-            rid,
-            requested_by=row["actor"],
-        )
+        _cancel(c, user, rid)
     return listing(user)
+
+
+def _cancel(c, user, rid):
+    row = _lookup(c, user, rid)
+    if row["state"] == "pending" and row["actor"] != user["name"]:
+        raise HTTPException(403, "Reject this request instead.")
+    if row["state"] not in ("pending", "approved") or not _move(
+        c, row, row["state"], "cancelled", finished=now()
+    ):
+        raise HTTPException(409, GONE)
+    _log(
+        c,
+        user["name"],
+        "Approval request withdrawn",
+        row["tenant"],
+        row["site"],
+        row["kind"],
+        rid,
+        requested_by=row["actor"],
+    )
 
 
 # ---------------------------------------------------------------- sending
@@ -491,7 +542,7 @@ def advance(c, device=None):
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))
             AND NOT EXISTS (SELECT 1 FROM reserved_devices g WHERE g.device=r.device)
-            ORDER BY decided,created,id LIMIT 5""",
+            ORDER BY decided,created,batch,position,id LIMIT 5""",
             t=now(),
             d=device or "",
         )
@@ -665,16 +716,12 @@ def ask_console(user, uid, data):
 # ---------------------------------------------------------------- the page
 
 
-def _outcome(c, row):
+def _outcome(c, row, jobs):
     """What became of a change that was sent: (state, sentence, still running)."""
     if row["kind"] in SENT_ON_APPROVAL:
         import port_config
 
-        job = (
-            run(c, "SELECT * FROM port_jobs WHERE id=:i", i=row["ref"])
-            .mappings()
-            .first()
-        )
+        job = jobs.get(row["ref"])
         if not job:
             return "sent", "", False
         view = port_config._job("", job)
@@ -693,11 +740,11 @@ def _outcome(c, row):
     return "sent", "Started. Confirm it before its timer ends.", state is not None
 
 
-def _public(c, user, row):
+def _public(c, user, row, jobs):
     payload = _open(row)
     state, result, active = row["state"], row["result"], False
     if state == "sent":
-        state, result, active = _outcome(c, row)
+        state, result, active = _outcome(c, row, jobs)
     elif state == "approved" and row["kind"] in SENT_ON_APPROVAL:
         result, active = "Waiting for an earlier change on this switch.", True
     mine = row["actor"] == user["name"]
@@ -719,6 +766,8 @@ def _public(c, user, row):
                 "decided",
                 "note",
                 "ref",
+                "batch",
+                "position",
             )
         },
         "label": KINDS[row["kind"]],
@@ -729,6 +778,8 @@ def _public(c, user, row):
         "state": state,
         "result": result,
         "active": active,
+        # The port after which the switch saves its configuration to startup.
+        "saves": bool((payload.get("job") or {}).get("save")),
         "mine": mine,
         "can_approve": pending and not mine,
         "can_cancel": (pending and mine)
@@ -748,16 +799,25 @@ def listing(user):
                 LEFT JOIN devices d ON d.id=r.device WHERE r.tenant=:tenant
                 AND (:scope='' OR r.site=:scope) ORDER BY
                 CASE r.state WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
-                r.created DESC,r.id LIMIT 200""",
+                r.created DESC,r.batch,r.position,r.id LIMIT 600""",
                 **scope(user),
             )
             .mappings()
             .all()
         )
+        jobs = {
+            j["id"]: j
+            for j in run(
+                c,
+                """SELECT j.* FROM port_jobs j JOIN change_requests r ON r.ref=j.id
+                WHERE r.tenant=:t""",
+                t=user["tenant"],
+            ).mappings()
+        }
         return {
             "now": now(),
             "policy": _policy(c, user),
-            "requests": [_public(c, user, r) for r in rows],
+            "requests": [_public(c, user, r, jobs) for r in rows],
         }
 
 
@@ -768,7 +828,8 @@ def summary(user):
         counts = dict(
             run(
                 c,
-                """SELECT CASE WHEN actor=:me THEN 'mine' ELSE 'others' END,COUNT(*)
+                """SELECT CASE WHEN actor=:me THEN 'mine' ELSE 'others' END,
+                COUNT(DISTINCT COALESCE(batch,id))
                 FROM change_requests WHERE tenant=:tenant AND (:scope='' OR site=:scope)
                 AND expires>:t AND ((state='pending' AND actor<>:me) OR
                 (state='approved' AND actor=:me AND kind IN ('guard','vpc')))

@@ -16,11 +16,15 @@ const portConfig = (() => {
     cbs:['description','enabled','mode','access_vlan','native_vlan','allowed_vlans','edge','poe','storm'],
   };
   const WAIT = 180000;
+  const BULK = 200; // Matches approvals.BULK.
+  const SPEEDS = ['10','100','1000','2500','5000','10000','25000','40000','100000']; // drivers.PORT_SPEEDS
   let ctx = null, run = 0, timer = 0;
 
   const body = () => $('port-config-body');
   // A FortiSwitch is configured through the FortiGate that manages it.
   const capable = d => !!d && (!d.parent || d.platform === 'fortiswitch') && (platformRegistry[d.platform]?.capabilities || []).includes('port_config');
+  // Ports with settings of their own: not VLAN interfaces, loopbacks and the like.
+  const physical = p => !/^(vlan|vl|loopback|lo|tunnel|tu|nve|null|mgmt|bdi|vxlan|bluetooth|appgigabit)[-\s]?\d/i.test(p.port);
   const pending = job => ['queued','sending'].includes(job?.state);
   const speedName = v => v==='auto' ? 'Automatic' : +v>=1000 ? (+v/1000)+' Gb/s' : v+' Mb/s';
   const url = () => 'devices/'+ctx.d.id+'/port-config';
@@ -331,7 +335,7 @@ const portConfig = (() => {
     const vlans = [...new Set(d.latest.ports.flatMap(x => [x.vlan, x.native_vlan, ...(x.tagged || [])]).map(Number).filter(n => n > 0 && n < 4095))].sort((a,b)=>a-b);
     const editable = mode === 'routed' ? features.filter(f => !['mode','access_vlan','voice_vlan','native_vlan','allowed_vlans','edge','bpdu_guard'].includes(f)) : features;
     return {supported:features.length > 0, detail:'Stratum does not change ports on this platform yet. Use the command guide or the Remote console.',
-      blocked:'', features, editable, speeds:['10','100','1000','2500','5000','10000','25000','40000','100000'], vlans, can_save:false,
+      blocked:'', features, editable, speeds:SPEEDS, vlans, can_save:false,
       job:{id:'demo', code:'read', state:'done', config:{...config, channel:null}}};
   }
   function demoPlan(settings, d = ctx.d, port = ctx.port, before = ctx.config) {
@@ -371,18 +375,23 @@ const portConfig = (() => {
   // plan and read-back on the server, one after another per switch.
   const picked = new Map();
   let lastPick = null;
+  // Every port the current filters match, on all pages of the list.
+  let shown = [];
   const pickKey = (id, port) => id+'\n'+port;
   function pickBox(d, p) {
-    if (!(admin || preview()) || !capable(d)) return '';
+    if (!(admin || preview()) || !capable(d) || !physical(p)) return '';
     return `<input type="checkbox" class="port-pick" data-pick="${escapeText(d.id)}" data-port="${escapeText(p.port)}" aria-label="Select ${escapeText(d.name+' '+p.port)}"${picked.has(pickKey(d.id, p.port)) ? ' checked' : ''}>`;
   }
-  function drawBar() {
+  function drawBar(rows) {
     const bar = $('port-selection');
+    if (rows) shown = page === 'interfaces' && (admin || preview()) ? rows.filter(({d, p}) => capable(d) && physical(p)) : [];
     // Ports that left the inventory (a removed switch) leave the selection too.
     for (const [key, item] of picked) if (!devices.some(d => d.id === item.id && d.latest.ports?.some(p => p.port === item.port))) picked.delete(key);
-    bar.hidden = page !== 'interfaces' || !picked.size;
-    $('port-selected-count').textContent = picked.size === 1 ? '1 port selected' : picked.size+' ports selected';
-    $('port-bulk').disabled = !picked.size;
+    bar.hidden = page !== 'interfaces' || !(picked.size || shown.length);
+    $('port-selected-count').textContent = !picked.size ? 'Tick ports to change several at once' : picked.size === 1 ? '1 port selected' : picked.size+' ports selected';
+    $('port-bulk').hidden = $('port-clear').hidden = !picked.size;
+    $('port-select-shown').hidden = !shown.length;
+    $('port-select-shown').textContent = shown.length === 1 ? 'Select the port shown' : 'Select all '+shown.length.toLocaleString();
   }
   function setPick(box, on) {
     box.checked = on;
@@ -401,7 +410,11 @@ const portConfig = (() => {
     lastPick = pickKey(box.dataset.pick, box.dataset.port);
     drawBar();
   });
-  $('port-select-shown').onclick = () => { for (const b of $('list').querySelectorAll('.port-pick')) setPick(b, true); drawBar() };
+  $('port-select-shown').onclick = () => {
+    for (const {d, p} of shown) picked.set(pickKey(d.id, p.port), {id:d.id, port:p.port});
+    for (const b of $('list').querySelectorAll('.port-pick')) b.checked = true;
+    drawBar();
+  };
   $('port-clear').onclick = () => { picked.clear(); lastPick = null; for (const b of $('list').querySelectorAll('.port-pick')) b.checked = false; drawBar() };
   $('port-bulk').onclick = () => openMany();
 
@@ -425,7 +438,62 @@ const portConfig = (() => {
     if (!$('port-config').open) $('port-config').showModal();
     manyForm(list);
   }
+  // "10,20,30-40" as a set and back. The server checks and shortens the list again.
+  const VLAN_LIST = /^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/;
+  function vlanSet(text) {
+    const all = new Set();
+    if (text === 'none') return all;
+    for (const part of (text === 'all' ? '1-4094' : text).split(',')) {
+      const [a, b = a] = part.split('-').map(Number);
+      if (a < 1 || b > 4094 || a > b) throw Error('VLANs are numbers from 1 to 4094, such as 10,20,30-40.');
+      for (let v = a; v <= b; v++) all.add(v);
+    }
+    return all;
+  }
+  function vlanText(set) {
+    if (!set.size) return 'none';
+    if (set.size === 4094) return 'all';
+    const spans = [];
+    for (const v of [...set].sort((a, b) => a-b)) {
+      if (spans.length && spans.at(-1)[1] === v-1) spans.at(-1)[1] = v; else spans.push([v, v]);
+    }
+    return spans.map(([a, b]) => a === b ? a : a+'-'+b).join(',');
+  }
+  // What one port gets, from its own settings now: VLANs added to a trunk depend on
+  // the list that trunk has.
+  function wishes(settings, add, remove) {
+    return config => {
+      const want = {...settings}, left = [];
+      if (add || remove) {
+        const trunk = settings.mode ? settings.mode === 'trunk' : config.mode === 'trunk';
+        const base = settings.allowed_vlans ?? config.allowed_vlans;
+        if (!trunk || base == null) left.push('trunk VLANs');
+        else {
+          const set = vlanSet(base);
+          for (const v of vlanSet(add || 'none')) set.add(v);
+          for (const v of vlanSet(remove || 'none')) set.delete(v);
+          want.allowed_vlans = vlanText(set);
+        }
+      }
+      return {want, left};
+    };
+  }
+  // Undo: back to what each port had, unless somebody changed that setting since.
+  function restores(changed) {
+    return (config, t) => {
+      const {before, now} = changed.get(t.key), want = {}, left = [];
+      for (const k of Object.keys(FIELDS)) {
+        if (before[k] === now[k]) continue;
+        const old = k === 'description' ? before[k] || '' : before[k];
+        if (old == null) continue;
+        if (config[k] !== now[k] || ['custom','dynamic','routed','other'].includes(old)) left.push(FIELDS[k]);
+        else want[k] = old;
+      }
+      return {want, left};
+    };
+  }
   function manyForm(list) {
+    const approval = !preview() && approvalsView.required();
     const seg = (name, choices) => `<div class="segmented pc-seg" role="group" data-name="${name}">${choices.map(([k,label], i) =>
       `<button type="button" data-value="${k}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>`;
     const keep = [['','Leave as is']];
@@ -439,15 +507,21 @@ const portConfig = (() => {
         <label data-for="access">VLAN<input name="access_vlan" inputmode="numeric" autocomplete="off" placeholder="1 to 4094"></label>
         <label data-for="trunk">Native VLAN<input name="native_vlan" inputmode="numeric" autocomplete="off" placeholder="Leave as is"></label>
         <label data-for="trunk">Allowed VLANs<input name="allowed_vlans" autocomplete="off" placeholder="Leave as is, or 10,20,30-40 or all"></label>
+        <label data-for="any trunk">Add VLANs to trunks<input name="add_vlans" autocomplete="off" placeholder="30 or 30,40-45"></label>
+        <label data-for="any trunk">Remove VLANs from trunks<input name="remove_vlans" autocomplete="off" placeholder="30 or 30,40-45"></label>
       </div>
+      <div class="pc-row"><span class="pc-label">PoE</span>${seg('poe', [...keep, ['auto','On'], ['off','Off']])}</div>
       <details class="pc-more"><summary>More settings</summary><div class="pc-grid">
-        <label>Voice VLAN<input name="voice_vlan" inputmode="numeric" autocomplete="off" placeholder="Leave as is"></label>
-        <label>PoE${select('poe', [['auto','On'], ['off','Off']])}</label>
+        <label>Voice VLAN<input name="voice_vlan" autocomplete="off" placeholder="Leave as is, or a VLAN or off"></label>
         <label>Edge port (PortFast)${select('edge', [['true','On'], ['false','Off']])}</label>
         <label>BPDU guard${select('bpdu_guard', [['on','On'], ['off','Off'], ['default','Switch default']])}</label>
+        <label>Speed${select('speed', [['auto','Automatic'], ...SPEEDS.map(s => [s, speedName(s)])])}</label>
+        <label>Duplex${select('duplex', [['auto','Automatic'], ['full','Full'], ['half','Half']])}</label>
+        <label>Storm control %<input name="storm" autocomplete="off" placeholder="Leave as is, or 5 or off"></label>
       </div></details>
+      ${approval ? '<label>Reason for the approver<input name="reason" maxlength="300" autocomplete="off" placeholder="Optional"></label>' : ''}
       <div id="pc-error" class="alert" role="alert" hidden></div>
-      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>Apply to ${list.length} ports</button></div>
+      <div class="actions"><button type="button" data-pc-close>Close</button><button class="primary" id="pc-apply" disabled>${approval ? 'Send '+list.length+' ports for approval' : 'Apply to '+list.length+' ports'}</button></div>
     </form>`);
     const f = $('pc-form');
     const value = name => f.querySelector(`.pc-seg[data-name=${name}] [aria-pressed=true]`)?.dataset.value;
@@ -466,22 +540,35 @@ const portConfig = (() => {
       if (mode === 'trunk') {
         s.native_vlan = vlan('native_vlan', 'Native VLAN');
         const allowed = f.allowed_vlans.value.replace(/\s+/g, '').toLowerCase();
-        if (allowed && !['all','none'].includes(allowed) && !/^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(allowed)) throw Error('Allowed VLANs is a list such as 10,20,30-40, or all.');
+        if (allowed && !['all','none'].includes(allowed) && !VLAN_LIST.test(allowed)) throw Error('Allowed VLANs is a list such as 10,20,30-40, or all.');
         if (allowed) s.allowed_vlans = allowed;
       }
-      s.voice_vlan = vlan('voice_vlan', 'Voice VLAN');
-      if (f.poe.value) s.poe = f.poe.value;
+      s.voice_vlan = f.voice_vlan.value.trim().toLowerCase() === 'off' ? 'off' : vlan('voice_vlan', 'Voice VLAN');
+      if (value('poe')) s.poe = value('poe');
       if (f.edge.value) s.edge = f.edge.value === 'true';
-      if (f.bpdu_guard.value) s.bpdu_guard = f.bpdu_guard.value;
+      for (const k of ['bpdu_guard','speed','duplex']) if (f[k].value) s[k] = f[k].value;
+      const storm = f.storm.value.trim().toLowerCase().replace(/%$/, '');
+      if (storm && storm !== 'off' && !(+storm > 0 && +storm < 100)) throw Error('Storm control is a percentage between 0.01 and 99.99, or off.');
+      if (storm) s.storm = storm === 'off' ? 'off' : String(+storm);
       for (const k of Object.keys(s)) if (s[k] === undefined) delete s[k];
       return s;
     }
+    // VLANs to add or remove on the ports that are trunks, whatever else they allow.
+    function edits() {
+      if (value('mode') === 'access') return ['', ''];
+      const lists = ['add_vlans','remove_vlans'].map(name => f[name].value.replace(/\s+/g, ''));
+      for (const text of lists) {
+        if (text && !VLAN_LIST.test(text)) throw Error('VLANs to add or remove are a list such as 10,20,30-40.');
+        if (text) vlanSet(text);
+      }
+      return lists;
+    }
     const refresh = () => {
       const mode = value('mode');
-      for (const el of f.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== mode;
+      for (const el of f.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode || 'any');
       $('pc-error').hidden = true;
       let any = true;
-      try { any = Object.keys(collect()).length > 0 } catch { /* said on Apply */ }
+      try { any = edits().some(Boolean) || Object.keys(collect()).length > 0 } catch { /* said on Apply */ }
       $('pc-apply').disabled = !any;
     };
     for (const group of f.querySelectorAll('.pc-seg')) group.onclick = e => {
@@ -494,12 +581,12 @@ const portConfig = (() => {
     refresh();
     f.onsubmit = e => {
       e.preventDefault();
-      let settings;
-      try { settings = collect() } catch (err) { $('pc-error').textContent = err.message; $('pc-error').hidden = false; return }
-      manyRun(list, settings);
+      let wants;
+      try { wants = wishes(collect(), ...edits()) } catch (err) { $('pc-error').textContent = err.message; $('pc-error').hidden = false; return }
+      manyRun(list, wants, f.reason?.value.trim() || '');
     };
   }
-  async function manyRun(list, settings) {
+  async function manyRun(list, wants, reason) {
     const mine = ++run;
     const live = () => mine === run && $('port-config').open;
     const several = new Set(list.map(t => t.d.id)).size > 1;
@@ -531,12 +618,13 @@ const portConfig = (() => {
         }
         if (!(view.job?.config && view.job.code === 'read')) return say(i, view.job?.message || 'The switch did not answer.', 'failed');
         // A switch only gets the settings it has (no PoE on a fibre uplink, for example).
-        const mine_ = Object.fromEntries(Object.entries(settings).filter(([k]) => view.editable.includes(k)));
-        const left = Object.keys(settings).filter(k => !(k in mine_)).map(k => FIELDS[k]);
+        const {want, left} = wants(view.job.config, t);
+        const mine_ = Object.fromEntries(Object.entries(want).filter(([k]) => view.editable.includes(k)));
+        left.push(...Object.keys(want).filter(k => !(k in mine_)).map(k => FIELDS[k]));
         if (!Object.keys(mine_).length) return say(i, 'Skipped: '+left.join(', ')+' cannot be set on this port.', 'skip');
         const request = {port:t.port, revision:view.job.id, settings:mine_};
         const plan = preview() ? demoPlan(mine_, t.d, t.port, view.job.config) : (await api(base(t), request)).plan;
-        plans.set(i, {request, plan, save:view.can_save, left});
+        plans.set(i, {request, plan, save:view.can_save, left, approval:view.approval, before:view.job.config});
         say(i, plan.changes.map(c => c.label+' → '+c.after).join(', ')+(left.length ? ' (no '+left.join(', ')+' on this port)' : ''), 'ready');
       } catch (err) {
         say(i, /Nothing to change/.test(err.message) ? 'Already set' : err.message, /Nothing to change/.test(err.message) ? 'same' : 'skip');
@@ -546,21 +634,60 @@ const portConfig = (() => {
     const note = $('pc-many-note'), button = $('pc-apply');
     if (!plans.size) { note.textContent = 'Nothing to change on these ports.'; return }
     const risky = [...plans].filter(([, x]) => x.plan.needs_confirm).map(([i]) => list[i].port);
-    if (risky.length) {
+    // A VLAN nobody uses on the switch is worth one question before 48 ports move to it.
+    const unseen = [...new Set([...plans.values()].flatMap(x => x.plan.warnings).filter(w => /was not seen on any port/.test(w)))];
+    if (risky.length || unseen.length) {
       // One extra click, only when some of the ports are trunks or uplinks.
-      $('pc-warning').textContent = (risky.length === 1 ? risky[0]+' is a trunk or an uplink.' : risky.length+' of these are trunks or uplinks ('+risky.slice(0, 5).join(', ')+(risky.length > 5 ? '…' : '')+').')
-        +' Changing '+(risky.length === 1 ? 'it' : 'them')+' can cut off everything behind '+(risky.length === 1 ? 'it' : 'them')+', including Stratum\'s own path to the switch.';
+      $('pc-warning').textContent = [...unseen, !risky.length ? '' : (risky.length === 1 ? risky[0]+' is a trunk or an uplink.' : risky.length+' of these are trunks or uplinks ('+risky.slice(0, 5).join(', ')+(risky.length > 5 ? '…' : '')+').')
+        +' Changing '+(risky.length === 1 ? 'it' : 'them')+' can cut off everything behind '+(risky.length === 1 ? 'it' : 'them')+', including Stratum\'s own path to the switch.'].filter(Boolean).join(' ');
       $('pc-warning').hidden = false;
       note.textContent = '';
-      button.textContent = 'Apply anyway';
+      button.textContent = [...plans.values()].some(x => x.approval) ? 'Send anyway' : 'Apply anyway';
       button.hidden = false;
       await new Promise(done => { button.onclick = done });
       if (!live()) return;
       button.hidden = $('pc-warning').hidden = true;
     }
-    note.textContent = 'Applying…';
     let done = 0, failed = 0, asked = 0;
     const last = new Map([...plans.keys()].map(i => [list[i].d.id, i]));
+    // Save to startup once per switch, after its last port.
+    const saving = async (t, i, item) => item.save && last.get(t.d.id) === i
+      ? {save:true, approve:(await api(base(t), {...item.request, save:true})).plan.digest} : {save:false, approve:item.plan.digest};
+    if (!preview() && [...plans.values()].some(x => x.approval)) {
+      // One request for the second administrator, with every port in it.
+      note.textContent = 'Sending for approval…';
+      const changes = [], rows = [];
+      for (const [i, item] of [...plans].sort((a, b) => a[0]-b[0])) {
+        const t = list[i];
+        try {
+          changes.push({...item.request, device:t.d.id, confirm:true, ...await saving(t, i, item)});
+          rows.push(i);
+        } catch (err) { failed++; say(i, err.message, 'failed') }
+      }
+      // The server takes this many ports in one request.
+      for (let at = 0; at < changes.length; at += BULK) {
+        try {
+          const sent = await api('port-changes', {changes:changes.slice(at, at+BULK), reason});
+          sent.results.forEach((r, k) => {
+            const i = rows[at+k];
+            if (r.error) { failed++; return say(i, r.error, 'failed') }
+            asked++;
+            picked.delete(list[i].key);
+            say(i, 'Sent for approval', 'ok');
+          });
+        } catch (err) {
+          for (const i of rows.slice(at, at+BULK)) { failed++; say(i, err.message, 'failed') }
+        }
+      }
+      approvalsView.refresh();
+      drawBar();
+      if (!live()) return;
+      note.textContent = (asked ? (asked === 1 ? '1 port waits' : asked+' ports wait')+' for a second administrator under Configuration › Approvals. Nothing was sent to the switches yet.' : 'Nothing was sent.')
+        +(failed && asked ? ' '+failed+' could not be sent for approval.' : '');
+      return;
+    }
+    note.textContent = 'Applying…';
+    const unsaved = [], changed = new Map();
     await perSwitch(async (t, i) => {
       const item = plans.get(i);
       if (!item) return;
@@ -568,28 +695,47 @@ const portConfig = (() => {
       try {
         if (preview()) {
           window.previewPortConfig(t.d.id, t.port, item.plan.after);
+          changed.set(t.key, {before:item.before, now:item.plan.after});
         } else {
-          // Save to startup once per switch, after its last port.
-          const save = item.save && last.get(t.d.id) === i;
-          let plan = item.plan;
-          if (save) plan = (await api(base(t), {...item.request, save:true})).plan;
-          let view = await api(base(t), {...item.request, save, approve:plan.digest, confirm:true});
+          let view = await api(base(t), {...item.request, confirm:true, ...await saving(t, i, item)});
+          // Approvals were turned on while this ran.
           if (view.asked) { asked++; picked.delete(t.key); return say(i, 'Sent for approval', 'ok') }
           view = await follow(view, mine, base(t), t.port);
           if (!view) return;
-          if (view.job.state !== 'done') { failed++; return say(i, view.job.message, 'failed') }
+          if (view.job.state !== 'done') throw Error(view.job.message);
+          if (view.job.config) changed.set(t.key, {before:item.before, now:view.job.config});
         }
         done++;
         picked.delete(t.key);
         say(i, 'Done'+(item.left.length ? ' (no '+item.left.join(', ')+' on this port)' : ''), 'ok');
-      } catch (err) { failed++; say(i, err.message, 'failed') }
+      } catch (err) {
+        failed++;
+        say(i, err.message, 'failed');
+        // The switch saves after its last port. Without it, the others only run.
+        if (item.save && last.get(t.d.id) === i && list.some((x, k) => k !== i && x.d.id === t.d.id && plans.has(k))) unsaved.push(t.d.name);
+      }
     });
     if (!live()) return;
     if (asked) approvalsView.refresh();
     note.textContent = asked ? (asked === 1 ? '1 change waits' : asked+' changes wait')+' for a second administrator. Nothing was sent to the switches yet.'+(failed ? ' '+failed+' could not be sent for approval.' : '')
       : (done === 1 ? '1 port changed' : done+' ports changed')+(failed ? ', '+failed+' not changed. Those keep their previous settings unless the line says otherwise.' : '.')
+      +(unsaved.length ? ' Not saved to startup on '+unsaved.join(', ')+': use Save to startup on the switch page.' : '')
       +(preview() ? ' The demo was updated; nothing was sent.' : '');
-    sync().catch(() => {}).finally(drawBar);
+    if (changed.size) {
+      button.className = '';
+      button.textContent = changed.size === 1 ? 'Undo' : 'Undo '+changed.size+' ports';
+      button.hidden = false;
+      button.onclick = () => {
+        // The inventory was read again since: take the ports as they are now.
+        const back = list.filter(t => changed.has(t.key)).map(t => {
+          const d = devices.find(x => x.id === t.d.id);
+          return d && {...t, d, p:d.latest.ports?.find(p => p.port === t.port)};
+        }).filter(t => t?.p);
+        $('port-config-title').textContent = 'Undo on '+(back.length === 1 ? '1 port' : back.length+' ports');
+        manyRun(back, restores(changed), 'Undo of a bulk change');
+      };
+    }
+    sync().catch(() => {}).finally(() => drawBar());
   }
 
   function open(d, port) {
@@ -602,6 +748,13 @@ const portConfig = (() => {
     if (!$('port-config').open) $('port-config').showModal();
     read();
   }
+  // From a switch's page to its ports, ready to tick.
+  function several(d) {
+    $('detail').close();
+    navigate('interfaces');
+    $('port-switch').value = d.id;
+    drawTable();
+  }
   $('port-config').addEventListener('close', () => { run++; clearTimeout(timer) });
-  return {open, vlans, capable, pickBox, drawBar};
+  return {open, several, vlans, capable, pickBox, drawBar};
 })();

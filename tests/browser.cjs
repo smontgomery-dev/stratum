@@ -813,9 +813,21 @@ with tempfile.TemporaryDirectory() as folder:
     await page.fill('#pc-form [name=description]','Range check');
     await page.click('#pc-apply');
     await page.waitForFunction(() => /3 ports changed/.test(document.querySelector('#pc-many-note')?.textContent));
+    // Undo puts back what each port had, and the same change can be made again.
+    assert.equal(await page.innerText('#pc-apply'),'Undo 3 ports');
+    await page.click('#pc-apply');
+    await page.waitForFunction(() => /Undo/.test(document.querySelector('#port-config-title').textContent) && /3 ports changed/.test(document.querySelector('#pc-many-note')?.textContent));
+    assert.doesNotMatch(await page.innerText('#list'),/Range check/);
+    await page.click('#pc-apply');
+    await page.waitForFunction(() => [...document.querySelectorAll('.pc-progress em')].length===3 && /Range check/.test(document.querySelector('#list').textContent));
     await page.click('#port-config .actions [data-pc-close]');
     assert.equal((await page.innerText('#list')).match(/Range check/g).length,3);
-    assert.equal(await page.isHidden('#port-selection'),true);
+    assert.match(await page.innerText('#port-selection'),/Tick ports to change several at once/);
+    assert.equal(await page.isHidden('#port-bulk'),true);
+    // Select all takes every page of the filtered list, not only the rows on screen.
+    await page.click('#port-select-shown');
+    assert.ok(parseInt(await page.innerText('#port-selected-count'),10) > await page.locator('#list tbody tr').count());
+    await page.click('#port-clear');
     await page.click('#port-scopes [data-state=trunk]');
     // The plan editor for routed ports, SVIs and VXLAN stays reachable under More settings.
     await page.click('#list [data-configure]');

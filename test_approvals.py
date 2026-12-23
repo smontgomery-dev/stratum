@@ -412,3 +412,133 @@ def test_vlan_on_a_fortiswitch_waits(team, monkeypatch):
     assert answer(client, "second", rid).is_success
     job = client.get(url).json()["job"]
     assert job["state"] == "queued" and job["actor"] == "admin"
+
+
+def bulk_changes(client, uid, ports, **settings):
+    """Every port read and planned on its own, as the Interfaces page does."""
+    url, changes = f"/devices/{uid}/port-config", []
+    for port, name in ports.items():
+        base = read_port(client, uid, Cli("nxos", name, NX_ALL), port)
+        change = {"port": port, "revision": base["id"], "settings": settings}
+        plan = client.post(url, json=change).json()["plan"]
+        changes.append(
+            {**change, "device": uid, "approve": plan["digest"], "confirm": True}
+        )
+    return changes
+
+
+MANY = {f"Eth1/{n}": f"Ethernet1/{n}" for n in (7, 5, 6)}
+
+
+def many_ready(client):
+    return ready(client, ports=[{"port": p, "vlan": "10"} for p in MANY])
+
+
+def test_bulk_change_is_one_request_sent_in_order(team):
+    client = team
+    uid = many_ready(client)
+    changes = bulk_changes(client, uid, MANY, access_vlan=30)
+    late = {**changes[1], "port": "Eth1/9"}
+    r = client.post(
+        "/port-changes", json={"changes": [*changes, late], "reason": "Floor 2"}
+    )
+    assert r.is_success, r.text
+    assert r.json()["asked"] == 3
+    # One port that cannot be asked for does not hold the others back.
+    assert [bool(x["error"]) for x in r.json()["results"]] == [False] * 3 + [True]
+    rows = requests(client)
+    assert [x["title"] for x in rows] == list(MANY)
+    assert len({x["batch"] for x in rows}) == 1 and rows[0]["batch"]
+    assert {x["reason"] for x in rows} == {"Floor 2"}
+    ids = [x["id"] for x in rows]
+    with db.engine.connect() as c:
+        assert not db.run(c, "SELECT 1 FROM port_jobs WHERE kind='apply'").first()
+
+    body = {"what": "approve", "ids": ids[::-1], "note": "ok"}
+    r = client.post("/approvals/batch", json=body)
+    assert r.status_code == 403 and "your own" in r.json()["detail"]
+    login(client, "viewer")
+    assert client.post("/approvals/batch", json=body).status_code == 403
+    login(client, "second")
+    # One decision, so one in the sidebar count.
+    assert client.get("/approvals/summary").json()["waiting"] == 1
+    assert client.post("/approvals/batch", json=body).is_success
+    assert client.post("/approvals/batch", json=body).status_code == 409
+    sent = []
+    for _ in ids:
+        with db.engine.begin() as c:
+            sent.append(port_config.next_job(c, "local")["port"]["port"])
+            port_config.finish(c, uid, {"code": "unreachable", "config": None})
+    assert sent == list(MANY)
+    assert {x["state"] for x in requests(client)} == {"failed"}
+
+
+def test_bulk_answer_covers_only_what_was_shown(team):
+    client = team
+    uid = many_ready(client)
+    changes = bulk_changes(client, uid, MANY, access_vlan=30)
+    assert client.post("/port-changes", json={"changes": changes}).is_success
+    rows = requests(client)
+    ids = [x["id"] for x in rows]
+    login(client, "second")
+    # Only the requester withdraws.
+    r = client.post("/approvals/batch", json={"what": "cancel", "ids": ids})
+    assert r.status_code == 403
+    r = client.post("/approvals/batch", json={"what": "reject", "ids": ids[:1]})
+    assert r.is_success
+    # All or nothing: one already answered, so none of the others is approved.
+    r = client.post("/approvals/batch", json={"what": "approve", "ids": ids})
+    assert r.status_code == 409
+    states = {x["id"]: x["state"] for x in requests(client)}
+    assert [states[i] for i in ids] == ["rejected", "pending", "pending"]
+    login(client)
+    r = client.post("/approvals/batch", json={"what": "cancel", "ids": ids[1:]})
+    assert r.is_success
+    assert {x["state"] for x in requests(client)} == {"rejected", "cancelled"}
+
+
+def test_bulk_requests_do_not_mix(team):
+    client = team
+    uid = many_ready(client)
+    changes = bulk_changes(client, uid, MANY, access_vlan=30)
+    for part in (changes[:2], changes[2:]):
+        assert client.post("/port-changes", json={"changes": part}).is_success
+    # A second request for the same ports is refused, port by port.
+    again = client.post("/port-changes", json={"changes": changes}).json()
+    assert again["asked"] == 0
+    assert all("already waiting" in x["error"] for x in again["results"])
+    ids = [x["id"] for x in requests(client)]
+    login(client, "second")
+    r = client.post("/approvals/batch", json={"what": "approve", "ids": ids})
+    assert r.status_code == 409 and "one change" in r.json()["detail"]
+    r = client.post("/approvals/batch", json={"what": "approve", "ids": ["x"]})
+    assert r.status_code == 404
+
+
+def test_bulk_needs_the_rule_to_be_on(client):
+    login(client)
+    uid = many_ready(client)
+    changes = bulk_changes(client, uid, MANY, access_vlan=30)
+    r = client.post("/port-changes", json={"changes": changes})
+    assert r.status_code == 409 and "does not require" in r.json()["detail"]
+    assert requests(client) == []
+    login(client, "viewer")
+    assert client.post("/port-changes", json={"changes": changes}).status_code == 403
+
+
+def test_bulk_request_is_stored_whole_or_not_at_all(team, monkeypatch):
+    client = team
+    uid = many_ready(client)
+    changes = bulk_changes(client, uid, MANY, access_vlan=30)
+    real, calls = approvals.ask, []
+
+    def breaks(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 3:
+            raise RuntimeError("lost the database")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(approvals, "ask", breaks)
+    r = client.post("/port-changes", json={"changes": changes})
+    assert r.status_code == 500
+    assert len(calls) == 3 and requests(client) == []

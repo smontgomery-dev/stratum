@@ -24,13 +24,26 @@ Physical ports and port-channels are supported. A port that belongs to a port-ch
 
 ## Several ports at once
 
-On **Network › Interfaces**, tick the ports you want. Shift-click a second tick box to take every port between the two, the way `interface range` does; **Select all shown** takes the whole page, so filter by switch or search first to narrow it. The selection survives sorting, filtering and paging and can span switches.
+On **Network › Interfaces**, tick the ports you want, or open a switch and choose **Change ports** to start with its ports. Shift-click a second tick box to take every port between the two, the way `interface range` does. **Select all** takes every port that matches the current switch, search and filter, on all pages of the list. The selection survives sorting, filtering and paging and can span switches. VLAN interfaces, loopbacks and tunnels have no tick box.
 
 ![Ports selected on the Interfaces page](port-config-select.png)
 
-**Configure selected** opens one form where every field starts as *Leave as is*. Only what you set is changed; each port keeps the rest of its settings. **Apply** then reads every selected port from its switch, shows what will change on each, and applies the ports one after another per switch (several switches run side by side). If some of the ports are trunks or uplinks, Stratum lists them and asks once before sending anything.
+**Configure selected** opens one form where every field starts as *Leave as is*. Only what you set is changed; each port keeps the rest of its settings.
 
-Each port gets its own line with the result: *Done*, *Already set*, a setting the port does not have (PoE on a fibre uplink, for example), or the reason it was not changed. A port that fails keeps its previous settings and stays selected so you can try it again; the others are not held back. Every port is still its own audited change with its own read-back, exactly as when you configure it alone. Speed, duplex and storm control are set per port, from the single-port form. With save to startup turned on, the configuration is saved once per switch, after its last port.
+- **On or off, access or trunk, VLAN and PoE** are on the form itself. Voice VLAN (a number or `off`), edge port, BPDU guard, speed, duplex and storm control are under **More settings**.
+- **Add VLANs to trunks** and **Remove VLANs from trunks** change the allowed list each trunk has now, so trunks with different lists keep their differences. Access ports in the selection are skipped.
+
+**Apply** then reads every selected port from its switch, shows what will change on each, and applies the ports one after another per switch (several switches run side by side). Stratum asks once more before it sends anything when some of the ports are trunks or uplinks, or when a VLAN was not seen on a switch.
+
+Each port gets its own line with the result: *Done*, *Already set*, a setting the port does not have (PoE on a fibre uplink, for example), or the reason it was not changed. A port that fails keeps its previous settings and stays selected so you can try it again; the others are not held back. Every port is still its own audited change with its own read-back, exactly as when you configure it alone. Keep the window open until it is finished: closing it stops before the next port.
+
+**Undo** puts back what each port had before. It is offered until you close the window. A setting that somebody changed again in the meantime is left alone, and settings Stratum cannot write (a custom PoE limit, for example) are named.
+
+With save to startup turned on, the configuration is saved once per switch, after its last port. If that last port fails, Stratum says that the switch was not saved.
+
+### With change approvals
+
+When the organization [requires approvals](approvals.md), the ports are read and checked the same way and then sent as **one request** with one reason. The approver sees what changes, on how many ports and switches, each port with its value before and after, and the configuration lines, and approves or rejects all of them at once. After the approval Stratum sends the ports by itself, in order, one at a time per switch; the window can be closed. One request holds up to 200 ports; a larger selection becomes several requests.
 
 ## How a change is applied
 
@@ -76,4 +89,4 @@ Only fixed commands built from validated values are sent. A description may use 
 - NX-OS, classic IOS and Cisco Business apply lines one at a time. If the path to the switch is lost in the middle, Stratum reports that the change was not confirmed and cannot undo it; EOS undoes it by itself.
 - Not covered yet: creating VLANs (except on FortiSwitches, see [fortinet.md](fortinet.md)), port-channel membership, port security (see the port panel), QoS, private VLANs and 802.1X.
 
-API: `GET /devices/{id}/port-config?port=`, `POST /devices/{id}/port-config/read`, `POST /devices/{id}/port-config` (without `approve` it returns the plan; with the plan's digest it queues the change). Code: `port_config.py`, the port section of `drivers.py`, `portconfig.js`, migration 081.
+API: `GET /devices/{id}/port-config?port=`, `POST /devices/{id}/port-config/read`, `POST /devices/{id}/port-config` (without `approve` it returns the plan; with the plan's digest it queues the change). `POST /port-changes` asks for approval for many reviewed ports at once. Code: `port_config.py`, the port section of `drivers.py`, `portconfig.js`, migration 081.
