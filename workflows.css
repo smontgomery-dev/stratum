@@ -277,3 +277,13 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 .ops .mail-card button.link{align-self:flex-start;justify-content:flex-start;width:auto}
 .ops .mail-card form.mail-add{display:flex;grid-template-columns:none}
 .ops .mail-card form.mail-add button{width:auto;flex:none}
+.mail-auto{display:grid;gap:8px;margin:4px 0 10px;justify-items:start}
+.mail-auto p{margin:0}
+#guide-form details.mail-manual{margin-top:6px}
+#guide-form details.mail-manual summary{cursor:pointer;color:var(--muted)}
+#guide-form .mail-setup a{display:inline}
+.mail-code{display:flex;align-items:center;gap:12px;margin:8px 0}
+.mail-code b{font:600 22px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;padding:6px 12px;border:1px solid var(--line);border-radius:8px}
+.mail-wait::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border:2px solid var(--line);border-top-color:currentColor;border-radius:50%;animation:mail-spin 1s linear infinite;vertical-align:-1px}
+@keyframes mail-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.mail-wait::before{animation:none}}

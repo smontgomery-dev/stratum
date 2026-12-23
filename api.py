@@ -3716,6 +3716,16 @@ def save_mail_apps(data: mail.Apps, request: Request, user: ScopedUser):
     return mail.save_apps(user, data, request)
 
 
+@app.post("/mail/apps/microsoft/setup")
+def mail_app_setup(request: Request, user: ScopedUser):
+    return mail.setup_start(user, request)
+
+
+@app.post("/mail/apps/microsoft/setup/check")
+def mail_app_setup_check(data: mail.Setup, request: Request, user: ScopedUser):
+    return mail.setup_poll(user, data, request)
+
+
 @app.get("/mail/oauth/callback", include_in_schema=False)
 def mail_callback(request: Request):
     # The sign-in is bound to the one-time state the administrator's session

@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.1",
+    "date": "2026-12-23",
+    "id": "c65a96f269af",
+    "features": [
+      "Sign in with Microsoft now sets itself up: sign in once as a Microsoft 365 administrator and Stratum registers its app, permissions and secret for you.",
+      "Alerts warns 30 days before the Microsoft sign-in app's secret expires, and Renew with Microsoft replaces it."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.15",
     "date": "2026-12-22",
     "id": "2cb9ac4cec82",
