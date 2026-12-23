@@ -2,6 +2,17 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.23 · 2026-12-23 · `67be0c06ac53`
+
+### Features and improvements
+
+- The Windows app, the Docker image and the Linux install of a site update themselves with Stratum, and go back by themselves when the new version does not connect. Each site connector needs its installer run once more; pairings stay.
+- Every agent shows the Stratum version it runs, also in the Windows tray icon, its settings and Installed apps.
+
+### Bug fixes
+
+- DHCP/DNS agents at a site set to manual updates wait for Update, like its connectors.
+
 ## 2026.12.23.22 · 2026-12-23 · `0155ae01bac6`
 
 ### Features and improvements

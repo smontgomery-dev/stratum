@@ -5,7 +5,11 @@ from pathlib import Path
 
 import pywintypes
 import win32service
-from site_service import AGENT_SERVICE, AGENT_SETTINGS, SERVICE, SETTINGS
+from installer_names import STATUS_FOLDER
+from site_service import AGENT_SERVICE, AGENT_SETTINGS, HOME, SERVICE, SETTINGS
+
+import outer_update
+import outer_version
 
 ICONS = (
     Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1] / ".ui_cache"))
@@ -212,6 +216,14 @@ def roles():
             detail = AGENT_STOPPED
         found.append(("DHCP/DNS agent", code, title, detail))
     return found
+
+
+def version():
+    """The Stratum version this computer runs, as Stratum itself and Windows'
+    Installed apps show it. The app's own until its updater has written it."""
+    said = outer_update.read_small(HOME / STATUS_FOLDER / "status.json")
+    running = said.get("running") if isinstance(said, dict) else None
+    return running if outer_update.order(running) else outer_version.WINDOWS
 
 
 # Which status the one icon shows when the roles differ: the one to look at first.

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import connector_release
 import connectors
 import db
+import outer_release
 import tenancy
 from db import now, run
 
@@ -322,6 +323,7 @@ def patch_site(user, data):
             s=data.site,
             **targets(),
         ).rowcount
+        outer_release.request(c, user["tenant"], data.site)
         tenancy.audit(c, user, "patch connectors", f"{count} behind", data.site)
     return {"requested": count}
 
@@ -331,13 +333,18 @@ def request(user, uid):
     with db.engine.begin() as c:
         row = run(
             c,
-            """UPDATE site_connectors SET update_requested=:t WHERE id=:i AND tenant=:tenant
+            # Code that is current is not asked for again: the request would stay
+            # and let the next release in at a site set to manual updates.
+            f"""UPDATE site_connectors SET update_requested=
+            CASE WHEN {BEHIND} THEN :t ELSE NULL END WHERE id=:i AND tenant=:tenant
             AND revoked IS NULL AND certificate IS NOT NULL RETURNING name,site""",
             t=now(),
             i=uid,
             tenant=user["tenant"],
+            **targets(),
         ).first()
         if not row:
             raise HTTPException(404, "Connector unavailable.")
+        outer_release.request(c, user["tenant"], row.site, uid)
         tenancy.audit(c, user, "request connector update", row.name, row.site)
     return True

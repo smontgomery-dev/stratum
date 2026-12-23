@@ -3,6 +3,7 @@
 !*.sql
 !requirements.txt
 !requirements-connector.txt
+!requirements-connector.lock
 !index.html
 !style.css
 !app.js
@@ -73,6 +74,11 @@
 !compose.connector.yaml
 !install-site.sh
 !site-firewall.sh
+!site-update.sh
+!site-update.ps1
+!outer-windows.json
+!outer-docker.json
+!stratum-outer-docker.tar.gz
 !install-site.ps1
 !workflows.js
 !flows.js

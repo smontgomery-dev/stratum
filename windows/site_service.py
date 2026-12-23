@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+import installer_names
 import servicemanager
 import site_firewall
 import win32security
@@ -101,6 +102,12 @@ def agent_folder(root):
     secure(root, SYSTEM)
 
 
+def forget_server(root):
+    """A new pairing may be with another Stratum server: the updater takes that
+    server's public key again. Only an administrator gets here."""
+    (root.parent / installer_names.WORK_FOLDER / "server.pub").unlink(missing_ok=True)
+
+
 def save_agent(root, code, pair=None, connector=SETTINGS):
     """Pair this server as a DHCP/DNS agent. Returns the pairing (name, site).
 
@@ -112,6 +119,7 @@ def save_agent(root, code, pair=None, connector=SETTINGS):
     config = (pair or dhcp_role.pair)(
         code, state=root, beside_connector=connector_paired(connector)
     )
+    forget_server(root)
     # Stratum starts a new pairing empty: send every lease again, not only changes.
     (root / AGENT_STATE).unlink(missing_ok=True)
     (root / "status").write_text("agent-starting", encoding="ascii")
@@ -238,6 +246,8 @@ def save(root, sid, host, networks, source, code, routing, transport=None):
                 if (previous / name).is_file():
                     (previous / name).replace(root / name)
             raise
+    if code:
+        forget_server(root)
 
 
 def state(root, value):
@@ -528,12 +538,44 @@ class AgentService(Host):
         state(self.root, "stopped")
 
 
+class UpdaterService(Host):
+    """Installs signed new versions of this app (site_updater.py)."""
+
+    _svc_name_ = installer_names.UPDATER
+    _svc_display_name_ = installer_names.UPDATER_TITLE
+
+    def SvcDoRun(self):
+        import site_updater
+
+        delay = 15
+        while not self.stop.is_set():
+            try:
+                site_updater.serve(HOME, self.stop)
+            except Exception as problem:  # noqa: BLE001 - never leave a computer without it
+                self.report(problem, "It will start again by itself.")
+            self.stop.wait(delay)
+            delay = min(300, delay * 2)
+
+    kind = "Stratum updater"
+
+
+SERVICES = {
+    "--service": SiteService,
+    "--agent-service": AgentService,
+    "--updater-service": UpdaterService,
+}
+
+
 def main():
-    if sys.argv[1:] in (["--service"], ["--agent-service"]):
-        agent = sys.argv[1] == "--agent-service"
+    if len(sys.argv) == 2 and sys.argv[1] in SERVICES:
         servicemanager.Initialize()
-        servicemanager.PrepareToHostSingle(AgentService if agent else SiteService)
+        servicemanager.PrepareToHostSingle(SERVICES[sys.argv[1]])
         servicemanager.StartServiceCtrlDispatcher()
+    elif len(sys.argv) == 3 and sys.argv[1] == "--apply-update":
+        # The copy of this program that installs an update (site_updater.launch).
+        from site_updater import run as apply_update
+
+        apply_update(sys.argv[2])
     elif sys.argv[1:] == ["--foreground"]:
         # Diagnostic run of exactly the installed profile, without SCM.
         asyncio.run(work(SETTINGS))

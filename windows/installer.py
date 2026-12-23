@@ -7,6 +7,19 @@ import uuid
 from msilib import schema, sequence
 from pathlib import Path
 
+from installer_names import (
+    APP,
+    EDITION,
+    OUTER,
+    PLACE,
+    STATUS_FOLDER,
+    UPDATE_TASK,
+    UPDATER,
+    UPDATER_TITLE,
+    UPGRADE,
+    WORK_FOLDER,
+    msi_version,
+)
 from site_firewall import (
     DEFAULT,
     KEY,
@@ -22,8 +35,10 @@ from site_firewall import (
     firewall,
 )
 
-VERSION = "0.10.1"
-UPGRADE = "{18F1E15D-1AC3-418E-936B-C4061C00AB50}"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import outer_version
+
+VERSION = msi_version(outer_version.WINDOWS)
 SERVICE = "StratumSiteConnector"
 # The DHCP/DNS agent's own service, so a computer can have both roles.
 AGENT_SERVICE = "StratumDhcpDnsAgent"
@@ -155,7 +170,7 @@ def service_actions():
             "System64Folder",
             (
                 f'[System64Folder]taskkill.exe /F /IM {EXE} /FI "SERVICES ne {SERVICE}"'
-                f' /FI "SERVICES ne {AGENT_SERVICE}"'
+                f' /FI "SERVICES ne {AGENT_SERVICE}" /FI "SERVICES ne {UPDATER}"'
             ),
         ),
         # Removing the app also removes this site's pairing, keys and downloaded
@@ -164,7 +179,17 @@ def service_actions():
             "ForgetSite",
             NETSH,
             "System64Folder",
-            '[System64Folder]cmd.exe /c rd /s /q "[SiteRoot]Site" "[SiteRoot]Agent"',
+            (
+                '[System64Folder]cmd.exe /c rd /s /q "[SiteRoot]Site" "[SiteRoot]Agent"'
+                f' "[SiteRoot]{WORK_FOLDER}" "[SiteRoot]{STATUS_FOLDER}"'
+            ),
+        ),
+        # An update that was under way when the app was removed.
+        (
+            "ForgetTask",
+            NETSH,
+            "System64Folder",
+            f'[System64Folder]schtasks.exe /Delete /TN "{UPDATE_TASK}" /F',
         ),
         # If the service process ever dies, start it again after 5, 30 and 60
         # seconds. The count resets after a day without a failure.
@@ -181,6 +206,7 @@ def service_actions():
             for name, service in (
                 ("SvcRecover", SERVICE),
                 ("AgentRecover", AGENT_SERVICE),
+                ("UpdaterRecover", UPDATER),
             )
         ),
         # Also when it exits with an error without crashing.
@@ -194,6 +220,7 @@ def service_actions():
             for name, service in (
                 ("SvcRecoverFlag", SERVICE),
                 ("AgentRecoverFlag", AGENT_SERVICE),
+                ("UpdaterRecoverFlag", UPDATER),
             )
         ),
     ]
@@ -322,6 +349,9 @@ def package(payload, destination, agent=False):
             # then deleted with it. Always copy this release's private files.
             ("REINSTALLMODE", "amus"),
             ("LAUNCHSETUP", "1"),
+            # Hides Windows Installer's own line in Installed apps. APP below is the
+            # one people see: it carries the Stratum version.
+            ("ARPSYSTEMCOMPONENT", "1"),
         ],
     )
     m.add_data(db, "CheckBox", [("LAUNCHSETUP", "1")])
@@ -333,7 +363,8 @@ def package(payload, destination, agent=False):
             # release is replaced too. FindRelatedProducts runs only on a first
             # install, so a repair never finds itself.
             (UPGRADE, None, VERSION, None, 512, None, "STRATUM_OLD"),
-            (UPGRADE, VERSION, None, None, 2, None, "STRATUM_NEW"),
+            # A newer version is replaced only when the updater says so.
+            (UPGRADE, VERSION, None, None, 0, None, "STRATUM_NEW"),
         ],
     )
     m.add_data(
@@ -341,7 +372,7 @@ def package(payload, destination, agent=False):
         "LaunchCondition",
         [
             (
-                "VersionNT64 AND NOT STRATUM_NEW",
+                "VersionNT64 AND (NOT STRATUM_NEW OR STRATUM_ROLLBACK)",
                 "This installer requires x64 Windows and cannot downgrade the installed connector.",
             )
         ],
@@ -391,6 +422,7 @@ def package(payload, destination, agent=False):
     execute.append(("BadPorts", f"NOT REMOVE AND NOT ({GOOD_PORTS})", 412))
     execute.append(("CloseTray", "1", 1390))
     execute.append(("ForgetSite", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2100))
+    execute.append(("ForgetTask", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2099))
     # After an upgrade or repair with someone at the screen, show the icon again
     # at once instead of at the next sign-in. A first install opens it from Finish.
     execute.append(
@@ -400,6 +432,37 @@ def package(payload, destination, agent=False):
     execute.append(("SvcRecoverFlag", "NOT REMOVE", 5861))
     execute.append(("AgentRecover", "NOT REMOVE", 5862))
     execute.append(("AgentRecoverFlag", "NOT REMOVE", 5863))
+    execute.append(("UpdaterRecover", "NOT REMOVE", 5864))
+    execute.append(("UpdaterRecoverFlag", "NOT REMOVE", 5865))
+    remove = "[System64Folder]msiexec.exe /x [ProductCode]"
+    m.add_data(
+        db,
+        "Registry",
+        [
+            ("OuterVersion", 2, PLACE, OUTER, outer_version.WINDOWS, "ServiceHost"),
+            (
+                "Edition",
+                2,
+                PLACE,
+                EDITION,
+                "agent" if agent else "connector",
+                "ServiceHost",
+            ),
+            *(
+                ("App" + name, 2, APP, name, value, "ServiceHost")
+                for name, value in (
+                    ("DisplayName", product.title),
+                    ("DisplayVersion", outer_version.WINDOWS),
+                    ("DisplayIcon", f"[#F{key(Path(EXE))}]"),
+                    ("Publisher", "Stratum"),
+                    ("InstallLocation", "[SiteRoot]"),
+                    ("UninstallString", remove),
+                    ("NoModify", "#1"),
+                    ("NoRepair", "#1"),
+                )
+            ),
+        ],
+    )
     m.add_data(db, "InstallExecuteSequence", execute)
     m.add_data(
         db,
@@ -551,6 +614,22 @@ def package(payload, destination, agent=False):
                 "ServiceHost",
                 "Sends this server's DHCP leases and DNS names to the Stratum site connector. Read-only.",
             ),
+            (
+                "Updater",
+                UPDATER,
+                UPDATER_TITLE,
+                16,
+                2,
+                0x8000 | 1,
+                None,
+                None,
+                # LocalSystem: only it may install programs.
+                None,
+                None,
+                "--updater-service",
+                "ServiceHost",
+                "Installs new versions of the Stratum app that carry both the publisher's and your Stratum server's signature.",
+            ),
         ],
     )
     # Stop before replacing files, and stop and remove on uninstall. Start after
@@ -576,6 +655,8 @@ def package(payload, destination, agent=False):
             ("AgentStart", SERVICE, 0x1, None, 0, "ServiceHost"),
             ("DhcpAgent", AGENT_SERVICE, 0xA2, None, 1, "ServiceHost"),
             ("DhcpAgentStart", AGENT_SERVICE, 0x1, None, 0, "ServiceHost"),
+            ("Updater", UPDATER, 0xA2, None, 1, "ServiceHost"),
+            ("UpdaterStart", UPDATER, 0x1, None, 0, "ServiceHost"),
         ],
     )
     # Finish starts the app as the signed-in user, without waiting. It opens

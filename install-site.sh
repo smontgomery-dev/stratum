@@ -7,6 +7,7 @@
 #
 #   sudo sh stratum-site.sh HUB TOKEN       install and pair
 #   sudo sh /opt/stratum-site/install.sh    rebuild with the hub's current version
+#   sudo sh /opt/stratum-site/site-update.sh off    no automatic updates of the image
 #   sudo sh /opt/stratum-site/site-firewall.sh remove    take back the syslog firewall rules
 #
 # Installs Docker and Compose if they are missing, pairs with a key made on this
@@ -27,6 +28,8 @@ umask 022
 
 BUNDLE_SHA256=@BUNDLE_SHA256@
 HUB_PIN='@HUB_PIN@'
+# The public key this Stratum server signs updates with.
+RELEASE_KEY='@RELEASE_KEY@'
 # tls: the hub answers on TCP 443 itself. tunnel: through Cloudflare Tunnel.
 TRANSPORT=@TRANSPORT@
 DIR=${STRATUM_SITE_DIR:-/opt/stratum-site}
@@ -145,6 +148,23 @@ if paired && [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ]; then
     cp "$scratch/bundle.tar.gz" "$DIR/.bundle.tar.gz"
     STRATUM_SITE_FRESH=1 exec sh "$DIR/install.sh" "$HUB"
 fi
+
+# The updater and this script must not work at the same time. This run also clears
+# what the updater remembers of an update that went back.
+UPDATER=${STRATUM_UPDATER_STATE:-/var/lib/stratum-site-updater}
+mkdir -p "$UPDATER" "$DIR/updater"
+chmod 700 "$UPDATER"
+if have flock; then
+    exec 9>>"$UPDATER/lock"
+    flock -n 9 || { say "Waiting for an update that is being installed"; flock -w 3600 9; } ||
+        fail "An update is still being installed. Try again later"
+fi
+rm -f "$UPDATER/journal" "$UPDATER/runner.sh"
+if [ -f "$UPDATER/state" ]; then
+    grep '^issued=' "$UPDATER/state" > "$UPDATER/state.new" || true
+    mv "$UPDATER/state.new" "$UPDATER/state"
+fi
+[ -z "$RELEASE_KEY" ] || printf '%s\n' "$RELEASE_KEY" > "$UPDATER/server.pub"
 
 step "Downloading the connector"
 if [ -f "$DIR/.bundle.tar.gz" ] && [ -n "${STRATUM_SITE_FRESH:-}" ]; then
@@ -379,8 +399,11 @@ if compose ps --status running --services 2>/dev/null | grep -qx connector; then
     [ -z "$traps_at" ] || say "Point SNMPv3 traps at this host on UDP $traps_at."
     [ -z "$busy" ] || say "Not open because the port is taken: ${busy#,}"
     say "In Stratum, Sites > Connectors shows it as Connected within a minute."
+    if sh "$DIR/site-update.sh" install; then
+        say "Its image updates itself with Stratum. To turn that off: sudo sh $DIR/site-update.sh off"
+    fi
     say "Folder: $DIR    Logs: cd $DIR && docker compose -f compose.connector.yaml logs connector"
-    say "To remove it later, uninstall it in Stratum, then: cd $DIR && sudo sh site-firewall.sh remove && docker compose -f compose.connector.yaml down -v"
+    say "To remove it later, uninstall it in Stratum, then: cd $DIR && sudo sh site-firewall.sh remove && sudo sh site-update.sh remove && docker compose -f compose.connector.yaml down -v"
 else
     fail "The connector did not start. See: cd $DIR && docker compose -f compose.connector.yaml logs connector"
 fi

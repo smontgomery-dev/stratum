@@ -191,6 +191,7 @@ def show():
     title.pack(side="left")
     label(title, "S T R A T U M", 9, ORANGE, True).pack(anchor="w")
     label(title, "Site connector", 16, bold=True).pack(anchor="w")
+    label(title, "Version " + site_status.version(), 9, DIM).pack(anchor="w")
     label(head, "Outbound  ·  TCP 443", 9, DIM, True).pack(side="right")
     status = label(body, "Checking Windows service…", 10, DIM, True, wraplength=505)
     status.pack(fill="x", pady=(10, 13))

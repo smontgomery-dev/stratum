@@ -72,6 +72,7 @@ EXTRA = (
     "connector_keys",
     "device_capture",
     "packet_probe",
+    "outer_update",
 )
 # Never served from a release: the launcher itself and the pinned packages.
 RESERVED = frozenset(
@@ -85,6 +86,7 @@ RESERVED = frozenset(
         "site_setup",
         "site_tray",
         "events",
+        "outer_version",
     }
 )
 NAME = re.compile(r"^[a-z_]{1,40}\.py$")

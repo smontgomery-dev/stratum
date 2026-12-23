@@ -17,6 +17,7 @@ import tarfile
 from pathlib import Path
 
 import connector_pki
+import connector_release
 
 ROOT = Path(__file__).resolve().parent
 PREFIX = "/stratum/site/"
@@ -27,6 +28,8 @@ BUNDLE = (
     "connector_keys.py",
     "connector_runtime.py",
     "connector_enroll.py",
+    "outer_update.py",
+    "outer_version.py",
     "drivers.py",
     "config_reader.py",
     "wireless.py",
@@ -47,9 +50,12 @@ BUNDLE = (
     "site_probe.py",
     "wan_speed.py",
     "requirements-connector.txt",
+    "requirements-connector.lock",
     "Dockerfile.connector",
     "compose.connector.yaml",
     "site-firewall.sh",
+    "site-update.sh",
+    "site-update.ps1",
 )
 SCRIPTS = {"install.sh": "install-site.sh", "install.ps1": "install-site.ps1"}
 KINDS = {
@@ -57,7 +63,7 @@ KINDS = {
     "install.ps1": "text/plain; charset=utf-8",
     "bundle.tar.gz": "application/gzip",
 }
-DOCKERIGNORE = b"**\n!*.py\n!requirements-connector.txt\n"
+DOCKERIGNORE = b"**\n!*.py\n!requirements-connector.lock\n"
 _cache: dict[tuple, bytes] = {}
 
 
@@ -113,6 +119,9 @@ def script(name) -> bytes:
     text = text.replace(b"@TRANSPORT@", b"tunnel" if tunnel() else b"tls")
     pin = "" if tunnel() else (connector_pki.hub_pin() or "")
     text = text.replace(b"@HUB_PIN@", pin.encode())
+    # Whose updates this computer takes besides the publisher's (outer_update.py).
+    key = connector_release.public_key() if connector_release.enabled() else None
+    text = text.replace(b"@RELEASE_KEY@", (key or "").encode())
     return text.replace(b"@BUNDLE_SHA256@", sha256(bundle()).encode())
 
 

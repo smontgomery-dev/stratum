@@ -106,7 +106,9 @@ def status(user, site):
             last_result,results,code_version,code_mode,runtime_kind,runtime_api,can_update,
             update_problem,rejected,offered,offered_at,update_requested,certificate_expires,
             uninstall_requested,lan_address,certificate_issued,next_issued,rotate_requested,
-            can_rotate,rotation_problem,key_store,key_best,retired_used FROM site_connectors
+            can_rotate,rotation_problem,key_store,key_best,retired_used,outer_version,
+            outer_updater,outer_state,outer_problem,outer_rejected,outer_offered,
+            outer_offered_at,outer_requested FROM site_connectors
             WHERE tenant=:tenant AND site=:site AND revoked IS NULL
             ORDER BY priority,expires,id""",
             **params,
@@ -217,6 +219,11 @@ def versions(item, release, policy, t, named=None):
         else release["version"]
     )
     state, note = connector_updates.describe(item, target, policy, t)
+    if state in ("current", "incompatible") and item.runtime_kind:
+        # The code matches: say what the install around it still needs. Code that
+        # needs a newer install gets one the same way.
+        around = outer_release.describe(item, item.runtime_kind, policy, t)
+        state, note = around or (state, note)
     code = item.code_version
     # Name the code by the Stratum release it shipped with, where known.
     label = (named or {}).get(code) or (
@@ -229,6 +236,7 @@ def versions(item, release, policy, t, named=None):
         "update_note": note,
         "runtime": item.runtime_kind,
         "launcher": item.runtime_api,
+        "outer": item.outer_version,
     }
 
 
@@ -925,3 +933,4 @@ def disconnect(identity):
 
 
 import connector_updates  # imports connectors itself, so it comes last
+import outer_release

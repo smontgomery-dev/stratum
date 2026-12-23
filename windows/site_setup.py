@@ -350,6 +350,9 @@ def show(agent_hint=False, connector_paired=False, agent_paired=False):
         item = label(rail, name, 10, DIM)
         item.pack(anchor="w", pady=4)
         marks.append(item)
+    label(rail, "Version " + site_status.version(), 9, DIM).pack(
+        side="bottom", anchor="w"
+    )
     side = tk.Frame(root, bg=BG, padx=30, pady=24)
     side.pack(side="left", fill="both", expand=True)
     content = tk.Frame(side, bg=BG)

@@ -960,7 +960,58 @@ def follow(config: dict, hello: dict, address: str, state: Path | None) -> bool:
     return True
 
 
-def greet(link: Link, config: dict, release: str | None) -> dict:
+OUTER_BLOCK = 2 * 1024 * 1024
+
+
+def read_at(path, start: int) -> bytes:
+    with Path(path).open("rb") as source:
+        source.seek(start)
+        return source.read(OUTER_BLOCK)
+
+
+def outer_state(state: Path | None) -> dict | None:
+    """What this server says about the Windows app around the agent."""
+    try:
+        import outer_update
+
+        return outer_update.agent_report(state)
+    except Exception:  # noqa: BLE001 - never a reason not to report leases
+        return None
+
+
+def fetch_outer(link: Link, state: Path) -> None:
+    """Bring the outer install the connector holds for this agent, and hand it to the
+    updater, which checks both signatures itself."""
+    import outer_update
+
+    link.send({"t": "outer"})
+    answer = link.receive(60)
+    courier = outer_update.Courier(Path(state) / "updates", "windows")
+    if not courier.apply(answer.get("offer"), answer.get("name")):
+        return
+    try:
+        partial, offset = courier.prepare()
+        if partial is not None:
+            with partial.open("ab") as out:
+                while offset < courier.entry["size"]:
+                    link.send({"t": "outer-file", "offset": offset})
+                    block = base64.b64decode(link.receive(60).get("data") or "")
+                    if not block:
+                        raise OSError("The update did not arrive.")
+                    out.write(block)
+                    offset += len(block)
+        courier.finish(partial)
+        courier.hand_over()
+    except (OSError, ValueError) as problem:
+        note(f"The Windows app update was not taken: {problem}", logging.WARNING)
+        return
+    try:
+        outer_update.bootstrap(state)
+    except (outer_update.Refused, OSError, subprocess.SubprocessError) as problem:
+        note(f"The Windows app update was not installed: {problem}", logging.WARNING)
+
+
+def greet(link: Link, config: dict, release: str | None, outer=None) -> dict:
     link.send(
         {
             "t": "hello",
@@ -968,6 +1019,7 @@ def greet(link: Link, config: dict, release: str | None) -> dict:
             "secret": config["secret"],
             "agent": VERSION,
             "release": release,
+            **({"outer": outer} if outer else {}),
         }
     )
     return link.receive()
@@ -1005,7 +1057,8 @@ def run_once(
         address = reach(config, release)
         reports = collector.reports()
         with Link(address, pins(config)) as link:
-            hello = greet(link, config, release)
+            around = outer_state(collector.state)
+            hello = greet(link, config, release, around)
             for item in reports:
                 link.send({"t": "report", **item})
                 link.receive()
@@ -1018,6 +1071,17 @@ def run_once(
                 bundle = link.receive(60).get("bundle")
                 if bundle:
                     install(bundle)
+            elif (
+                around
+                and around["updater"]
+                and hello.get("outer")
+                and hello["outer"] != around["version"]
+                and (
+                    hello.get("outer_retry") or hello["outer"] not in around["rejected"]
+                )
+                and not around["handed"]
+            ):
+                fetch_outer(link, collector.state)
         problem = reports[0].get("problem")
         return {
             "ok": True,
@@ -1111,6 +1175,15 @@ class Listener:
         self.port: int | None = None
         self.counts: collections.Counter[str] = collections.Counter()
         self.seen: dict[str, dict] = {}
+        # The outer install (Windows app) for one agent at a time, chosen by the hub:
+        # {"agent", "name", "offer"}, and what downloads it (outer_update.Courier).
+        self.outer: dict = {}
+        self.courier = None
+
+    def outer_for(self, agent):
+        """The courier when its download is complete and meant for this agent."""
+        ready = self.courier is not None and self.courier.ready
+        return self.courier if ready and self.outer.get("agent") == agent else None
 
     async def start(self, host: str = "0.0.0.0", port: int = PORT):
         self.server = await asyncio.start_server(
@@ -1245,13 +1318,42 @@ class Listener:
                         "release": str(message.get("release") or "")[:64],
                         "at": int(time.time()),
                     }
+                    said = message.get("outer")
+                    if isinstance(said, dict) and len(json.dumps(said)) < 2000:
+                        self.seen[agent]["outer"] = said
                     offer = self.offer()
+                    outer = self.outer_for(agent)
                     await say(
                         {
                             "t": "ok",
                             "release": offer[0] if offer else None,
                             "connectors": self.link,
+                            "outer": outer.offer["manifest"].get("version")
+                            if outer
+                            else None,
+                            "outer_retry": bool(outer and outer.offer.get("retry")),
                         }
+                    )
+                elif kind == "outer" and agent:
+                    outer = self.outer_for(agent)
+                    await say(
+                        {
+                            "t": "outer",
+                            "offer": outer.offer if outer else None,
+                            "name": outer.name if outer else None,
+                        }
+                    )
+                elif kind == "outer-file" and agent:
+                    outer = self.outer_for(agent)
+                    start = message.get("offset")
+                    if outer is None or type(start) is not int or start < 0:
+                        await say({"t": "error", "message": "No such update."})
+                        return
+                    block = await asyncio.to_thread(
+                        read_at, outer.folder / outer.entry["sha256"], start
+                    )
+                    await say(
+                        {"t": "outer-file", "data": base64.b64encode(block).decode()}
                     )
                 elif kind == "report" and agent:
                     if len(self.reports) >= QUEUE:
@@ -1381,6 +1483,14 @@ class Listener:
         if isinstance(bundle, dict) and isinstance(bundle.get("manifest"), dict):
             # Only handed on: each agent checks the hub's signature itself.
             self.held = (str(bundle["manifest"].get("version")), bundle)
+        outer = reply.get("outer")
+        if isinstance(outer, dict) and outer.get("agent"):
+            self.outer = {
+                "agent": str(outer["agent"]),
+                "name": str(outer.get("name") or "agent.msi"),
+                "offer": outer.get("offer"),
+                "fresh": True,  # connector.py starts the download
+            }
         for answer in reply.get("paired") or []:
             if not isinstance(answer, dict):
                 continue

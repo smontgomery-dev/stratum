@@ -2334,7 +2334,7 @@ function manageConnectors(site) {
   }
   function render({remote,connectors,failover='shared',redundancy,updates='auto',release,uninstalled=[],setup}) {
     const updateStates = {current:['online','Up to date'],updating:['pending','Updating'],requested:['pending','Patch requested'],queued:['pending','Update queued'],
-      available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],
+      available:['partial','Update available'],rolled_back:['error','Update rolled back'],incompatible:['error','Needs reinstall'],installer:['partial','Installer needed once'],
       blocked:['error','Cannot update'],unknown:['stale','Version unknown']};
     const states = {connected:['online','Connected'], offline:['stale','Offline'], pending:['pending','Pending'], expired:['error','Expired']};
     const roles = {active:'Active · polling',standby:'Standby · ready to take over',sharing:'Sharing the polling'};

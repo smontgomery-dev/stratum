@@ -14,6 +14,8 @@ param([string]$Hub = '', [string]$Token = '')
 $ErrorActionPreference = 'Stop'
 $BundleSha256 = '@BUNDLE_SHA256@'
 $HubPin = '@HUB_PIN@'
+# The public key this Stratum server signs updates with.
+$ReleaseKey = '@RELEASE_KEY@'
 # tls: the hub answers on TCP 443 itself. tunnel: through Cloudflare Tunnel.
 $Transport = '@TRANSPORT@'
 $Image = 'stratum-site-connector'
@@ -72,6 +74,20 @@ try {
         & powershell -ExecutionPolicy Bypass -File (Join-Path $Dir 'install.ps1') $Hub
         exit $LASTEXITCODE
     }
+
+    # The updater and this script must not work at the same time. This run also clears
+    # what the updater remembers of an update that went back.
+    $updater = if ($env:STRATUM_UPDATER_STATE) { $env:STRATUM_UPDATER_STATE } else { Join-Path $env:LOCALAPPDATA 'StratumSiteUpdater' }
+    New-Item -ItemType Directory -Force $updater, (Join-Path $Dir 'updater') | Out-Null
+    foreach ($i in 1..720) {
+        try { $lock = [IO.File]::Open((Join-Path $updater 'lock'), 'OpenOrCreate', 'ReadWrite', 'None'); break } catch {
+            if ($i -eq 1) { Write-Host 'Waiting for an update that is being installed' }
+            Start-Sleep 5
+        }
+    }
+    if (-not $lock) { Fail 'An update is still being installed. Try again later.' }
+    Remove-Item (Join-Path $updater 'journal.json'), (Join-Path $updater 'state.json'), (Join-Path $updater 'runner.ps1') -ErrorAction SilentlyContinue
+    if ($ReleaseKey) { [IO.File]::WriteAllText((Join-Path $updater 'server.pub'), $ReleaseKey) }
 
     Step 'Downloading the connector'
     $bundle = Join-Path $scratch 'bundle.tar.gz'
@@ -146,7 +162,12 @@ try {
     Write-Host "The site connector is running and dials $Hub on TCP 443."
     Write-Host 'In Stratum, Sites > Connectors shows it as Connected within a minute.'
     Write-Host 'Turn on "Start Docker Desktop when you sign in" so it comes back after a restart.'
+    try {
+        & (Join-Path $Dir 'site-update.ps1') install
+        Write-Host 'Its image updates itself with Stratum while you are signed in.'
+    } catch { Write-Host 'The scheduled task for automatic updates could not be made. Run this script again to update the image.' }
     Write-Host "Folder: $Dir"
 } finally {
+    if ($lock) { $lock.Dispose() }
     Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }

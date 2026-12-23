@@ -1,14 +1,18 @@
-FROM python:3.12-slim
+# Pinned: a site that updates itself builds exactly what the signed bundle names.
+# To move on: a newer digest here, and for the packages
+#   uv pip compile requirements-connector.txt --universal --python-version 3.12 \
+#     --generate-hashes --no-header --no-annotate -o requirements-connector.lock
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 WORKDIR /srv
-COPY requirements-connector.txt ./
-RUN pip install --no-cache-dir -r requirements-connector.txt && useradd -u 10001 -m stratum && mkdir /state && chown stratum /state
+COPY requirements-connector.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements-connector.lock && useradd -u 10001 -m stratum && mkdir /state && chown stratum /state
 # tpm2-tools: the connector keeps its key in the host's TPM when the host has one and
 # compose.connector.yaml passes /dev/tpmrm0 in (connector_keys.py). Without a TPM they
 # are never run. A site that cannot reach the Debian mirrors still builds: its key
 # then stays in a file.
 RUN (apt-get update && apt-get install -y --no-install-recommends tpm2-tools) \
  || echo "tpm2-tools were not installed: the connector key stays in the state volume"; rm -rf /var/lib/apt/lists/*
-COPY connector_enroll.py connector.py connector_link.py connector_keys.py drivers.py config_reader.py wireless.py routing.py connector_runtime.py guard_device.py site_guard.py wizard_commands.py ./
+COPY connector_enroll.py connector.py connector_link.py connector_keys.py drivers.py config_reader.py wireless.py routing.py connector_runtime.py outer_update.py outer_version.py guard_device.py site_guard.py wizard_commands.py ./
 COPY events.py site_receiver.py snmp_trap.py dhcp_role.py site_probe.py wan_speed.py flow_collector.py synthetic_probe.py ping_probe.py device_capture.py packet_probe.py radius_collector.py ./
 # Signed code updates from the hub are kept in /state, outside the read-only image.
 ENV PYTHONDONTWRITEBYTECODE=1 CONNECTOR_STATE=/state CONNECTOR_KIND=docker
