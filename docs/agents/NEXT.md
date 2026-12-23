@@ -78,7 +78,7 @@ Synthetic monitoring — `claude/synthetic-monitoring` (migration **110**): see 
 
 Internet quality, provider and outages — `claude/site-internet-outages` (migration **085**): see [internet.md](../internet.md). Open: a real site with a connector, a Windows connector (`IcmpSendEcho`), alerts for an outage or a poor connection.
 
-Speed test — `claude/speed-test` (migration **086**; 085 belongs to the site ping, ISP and outages work): **Troubleshooting → Speed test**, see [troubleshooting.md](../troubleshooting.md). Open: run it through a real site connector on a fast line, and schedule tests or alert on a slow line if sam wants it.
+Speed test — `claude/speed-test` (migration **086**; 085 belongs to the site ping, ISP and outages work): **Troubleshooting → Speed test**, see [troubleshooting.md](../troubleshooting.md). Cloudflare's pauses are handled on `claude/speed-test-polish` (waits for sam). Open: run it through a real site connector on a fast line, consider a speed test server of our own, and schedule tests or alert on a slow line if sam wants it.
 
 Site map and internet connection — `claude/site-map` (migrations **083**, **084**): see [site-map.md](../site-map.md). Merged to main 2026-12-22. Open: read a real FortiGate with a performance SLA or link monitor, a real MX and an ASA or PAN-OS; an issue and alert for an unstable or down WAN link.
 

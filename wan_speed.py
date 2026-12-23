@@ -9,7 +9,9 @@ GET /cdn-cgi/trace for the public address. Cloudflare's speed test has them, and
 so does Cloudflare's worker-speedtest-template for a server of your own.
 
 Several connections run at once from plain threads, so a fast line does not hold
-up the connector's exchanges. Only the standard library and packages every connector
+up the connector's exchanges. A server sometimes sits on a request for seconds
+(Cloudflare's does, and says so in Server-Timing). That is not the line: another
+connection takes over meanwhile, and the slowest moments are left out of the rate. Only the standard library and packages every connector
 already has are used: signed updates cannot add packages.
 """
 
@@ -18,7 +20,9 @@ import ipaddress
 import itertools
 import os
 import re
+import socket
 import ssl
+import sys
 import threading
 import time
 from contextlib import suppress
@@ -27,7 +31,8 @@ from urllib.parse import urlsplit
 from connector_link import web_context
 
 DEFAULT = "https://speed.cloudflare.com"
-STREAMS = 6
+STREAMS = 6  # connections that move data at any moment
+MOST = 12  # including the ones the server keeps waiting
 SECONDS = 8  # longest time per direction
 GRACE = 6  # for uploads still on their way when the time is up
 SHARE = 0.25  # of a direction left out while the connections speed up
@@ -36,10 +41,16 @@ SOLID = 1.0  # seconds of measuring from which a cut short direction still count
 # Cloudflare refuses some larger requests (403) and limits heavy use (429), so
 # requests stay at 8 MiB and a test stops at a total per direction.
 REQUEST = 8 * 1024 * 1024
+UPLOAD = 4 * 1024 * 1024  # smaller: one that is never answered is not counted
 FIRST = 64 * 1024
 TOTAL = {"down": 500_000_000, "up": 250_000_000}
 LIGHT = {"down": 60_000_000, "up": 30_000_000}
 IDLE_PINGS = 14
+ENOUGH_PINGS = 6  # when the server is slow to answer them
+PING_TIMEOUT = 3
+SLOW = 500  # ms of the server's own time from which an answer counts as a wait
+STEP = 0.25  # seconds per reading of the rate
+LOW, HIGH = 0.25, 0.1  # share of the slowest and fastest readings left out
 BLOCK = os.urandom(64 * 1024)
 AGENT = {"User-Agent": "Stratum", "Accept-Encoding": "identity"}
 
@@ -112,6 +123,38 @@ class Meter:
         )
         return moved * 8 / (end - start) / 1e6
 
+    def steady(self, start, end):
+        """The rate without its slowest and fastest moments: a pause of the server
+        or a short burst says little about what the line carries."""
+        count = int((end - start) / STEP)
+        if count < 4:
+            return self.mbps(start, end)
+        step = (end - start) / count
+        rates = sorted(
+            self.mbps(start + i * step, start + (i + 1) * step) for i in range(count)
+        )
+        kept = rates[int(count * LOW) : count - int(count * HIGH)]
+        return sum(kept) / len(kept)
+
+
+class Stream:
+    """One connection of a direction."""
+
+    def __init__(self):
+        self.thread = None
+        self.conn = None
+        self.size = FIRST  # of its next upload
+        self.waiting = None  # since when only the server's answer is missing
+        self.done = False
+
+    def drop(self):
+        """End a wait that no longer matters. The plain socket call leaves the TLS
+        state alone, which the stream's own thread is still using."""
+        sock = self.conn and self.conn.sock
+        if sock:
+            with suppress(OSError):
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
 
 class Test:
     def __init__(self, base=DEFAULT, light=False, proxy=None, progress=None):
@@ -127,6 +170,7 @@ class Test:
         self.context = web_context() if self.secure else None
         self.progress = progress or (lambda phase, mbps: None)
         self.failures = []
+        self.waits = 0  # answers the server took long for, or never gave
 
     def issuer(self):
         """Who issued the certificate that was refused: a firewall that inspects TLS
@@ -186,21 +230,78 @@ class Test:
         took -= served(answer.getheader("Server-Timing") or "")
         return max(took, 0.1)
 
+    def talk(self):
+        """A connection for small requests, which are never worth a long wait."""
+        conn = self.connect()
+        conn.timeout = PING_TIMEOUT
+        conn.sock.settimeout(PING_TIMEOUT)
+        return conn
+
+    def quiet(self):
+        """(public address, server location, latencies) before the line is busy.
+
+        A request the server does not answer is asked again on a new connection."""
+        found, place, conn = [], (None, None), None
+        began, missed = time.perf_counter(), 0
+        try:
+            while len(found) < IDLE_PINGS:
+                spent = time.perf_counter() - began
+                if spent > 2 * PING_TIMEOUT and len(found) >= ENOUGH_PINGS:
+                    break
+                try:
+                    if conn is None:
+                        conn = self.talk()
+                    if place == (None, None) and not found:
+                        place = self.where(conn)
+                    found.append(self.ping(conn))
+                except ssl.SSLCertVerificationError:
+                    raise
+                except (OSError, http.client.HTTPException):
+                    missed += 1
+                    if conn is None and missed > 1 or missed > 4:
+                        raise
+                    if conn is not None:
+                        self.waits += 1
+                        conn.close()
+                        conn = None
+        finally:
+            if conn is not None:
+                conn.close()
+        return *place, found
+
     def pings(self, stop, found, gap):
         """Latency while a direction runs, on a connection of its own."""
-        with suppress(Exception):
-            conn = self.connect()
+        while not stop.is_set():
+            conn = None
             try:
+                conn = self.talk()
                 self.ping(conn)
                 while not stop.wait(gap):
                     found.append(self.ping(conn))
+            except (Refused, Problem):
+                return
+            except (OSError, http.client.HTTPException):
+                stop.wait(gap)
             finally:
-                conn.close()
+                if conn is not None:
+                    conn.close()
 
     # ----------------------------------------------------------- directions
 
-    def pull(self, conn, meter, state):
+    def answered(self, stream, state):
+        """The server answered: remember how long that usually takes."""
+        with state["lock"]:
+            state["usual"].append(time.perf_counter() - stream.waiting)
+        stream.waiting = None
+
+    def pull(self, stream, meter, state):
+        conn = stream.conn
+        stream.waiting = time.perf_counter()
         answer = self.get(conn, f"/__down?bytes={REQUEST}")
+        self.answered(stream, state)
+        if served(answer.getheader("Server-Timing") or "") > SLOW:
+            with state["lock"]:
+                self.waits += 1
         mark, held = time.perf_counter(), 0
         while not state["stop"].is_set():
             block = answer.read1(256 * 1024)
@@ -217,10 +318,10 @@ class Test:
                 return True
         return False  # the rest of the answer is dropped with the connection
 
-    def push(self, conn, meter, state):
+    def push(self, stream, meter, state):
         """One upload, counted when the server has all of it: bytes handed to the
         system may still wait in its buffers, which would flatter a slow line."""
-        size = state["size"].get(threading.get_ident(), FIRST)
+        conn, size = stream.conn, stream.size
         with state["lock"]:
             size = min(size, state["limit"] - state["promised"])
             state["promised"] += max(size, 0)
@@ -240,8 +341,10 @@ class Test:
             left -= min(left, len(BLOCK))
             if time.perf_counter() > state["until"] + GRACE:
                 return False
+        stream.waiting = time.perf_counter()
         answer = conn.getresponse()
         answer.read()
+        self.answered(stream, state)
         if answer.status in (403, 429):
             raise Refused()
         if answer.status not in (200, 201, 204):
@@ -250,27 +353,73 @@ class Test:
         meter.add(began, began + took, size)
         # Aim for about half a second per request.
         if took < 0.4:
-            state["size"][threading.get_ident()] = min(REQUEST, size * 2)
+            stream.size = min(UPLOAD, size * 2)
         return True
 
-    def stream(self, step, meter, state):
+    def stuck(self, stream, state):
+        """Whether the server keeps this connection waiting far longer than usual."""
+        since = stream.waiting
+        if since is None:
+            return False
+        with state["lock"]:
+            usual = list(state["usual"])
+        patience = max(0.5, 4 * median(usual)) if usual else 2.0
+        return time.perf_counter() - since > patience
+
+    def moving(self, state):
+        return [
+            s
+            for s in state["streams"]
+            if not s.done and s.thread.is_alive() and not self.stuck(s, state)
+        ]
+
+    def spare(self, stream, state):
+        """Whether others took this connection's place while it had to wait."""
+        with state["turn"]:
+            others = [s for s in self.moving(state) if s is not stream]
+            stream.done = len(others) >= STREAMS
+            return stream.done
+
+    def stream(self, stream, step, meter, state):
         tries = 0
         while not state["stop"].is_set() and tries < 3:
-            conn = None
             try:
-                conn = self.connect()
+                stream.conn = self.connect()
                 while not state["stop"].is_set():
-                    if not step(conn, meter, state):
+                    if self.spare(stream, state):
+                        return
+                    if not step(stream, meter, state):
                         break
             except Refused:
                 state["refused"] = True
                 state["stop"].set()
             except Exception as error:  # noqa: BLE001 - counted, and named by run()
+                if state["stop"].is_set():
+                    return
+                if stream.waiting is not None and isinstance(error, TimeoutError):
+                    with state["lock"]:
+                        self.waits += 1
                 self.failures.append(error)
                 tries += 1
             finally:
-                if conn is not None:
-                    conn.close()
+                stream.waiting = None
+                if stream.conn is not None:
+                    stream.conn.close()
+
+    def staff(self, step, meter, state):
+        """Keep STREAMS connections moving data while the server holds others up."""
+        with state["turn"]:
+            alive = [s for s in state["streams"] if s.thread.is_alive()]
+            moving = self.moving(state)
+            if state["streams"] and not any(self.stuck(s, state) for s in alive):
+                return
+            for _ in range(min(STREAMS - len(moving), MOST - len(alive))):
+                stream = Stream()
+                stream.thread = threading.Thread(
+                    target=self.stream, args=(stream, step, meter, state), daemon=True
+                )
+                state["streams"].append(stream)
+                stream.thread.start()
 
     def direction(self, name):
         meter, loaded = Meter(), []
@@ -280,35 +429,44 @@ class Test:
             "stop": stop,
             "until": began + SECONDS,
             "limit": self.limits[name],
-            "size": {},
             "lock": threading.Lock(),
+            "turn": threading.Lock(),  # taken before "lock", for who runs
+            "streams": [],
+            "usual": [],
             "promised": 0,
             "refused": False,
         }
         step = self.pull if name == "down" else self.push
-        workers = [
-            threading.Thread(target=self.stream, args=(step, meter, state), daemon=True)
-            for _ in range(STREAMS)
-        ]
-        watcher = threading.Thread(
+        self.staff(step, meter, state)
+        threading.Thread(
             target=self.pings, args=(quiet, loaded, 0.4), daemon=True
-        )
-        for t in (*workers, watcher):
-            t.start()
-        while not stop.wait(0.5):
+        ).start()
+        told = began
+        while not stop.wait(0.1):
             moment = time.perf_counter()
-            self.progress(name, meter.mbps(max(began, moment - 2), moment))
-            if moment >= state["until"] or not any(t.is_alive() for t in workers):
+            if moment - told >= 0.5:
+                told = moment
+                self.progress(name, meter.mbps(max(began, moment - 2), moment))
+            if moment >= state["until"] or not any(
+                s.thread.is_alive() for s in state["streams"]
+            ):
                 break
+            self.staff(step, meter, state)
         ended = min(time.perf_counter(), state["until"])
         stop.set()
         quiet.set()
-        last = time.perf_counter() + GRACE + 1
-        for t in workers:
-            t.join(max(0.0, last - time.perf_counter()))
+        # Uploads on their way still count. One the server never answers does not
+        # hold up the test, and neither does the rest of a download.
+        last = time.perf_counter() + (GRACE + 1 if name == "up" else 0.3)
+        while self.moving(state) and time.perf_counter() < last:
+            time.sleep(0.02)
+        for s in state["streams"]:
+            if s.thread.is_alive():
+                self.waits += self.stuck(s, state)
+                s.drop()
         spent = ended - began
         window = min(WARMUP, spent * SHARE)
-        rate = meter.mbps(began + window, ended)
+        rate = meter.steady(began + window, ended)
         if not meter.total or (state["refused"] and spent - window < SOLID):
             rate = None
         return {
@@ -322,14 +480,11 @@ class Test:
 
     def where(self, conn):
         """(public address, server location) as the speed test server sees them."""
-        try:
-            conn.request("GET", self.path + "/cdn-cgi/trace", headers=AGENT)
-            answer = conn.getresponse()
-            text = answer.read(4096).decode("ascii", "replace")
-            if answer.status != 200:
-                return None, None
-        except (OSError, http.client.HTTPException):
-            conn.close()
+        conn.request("GET", self.path + "/cdn-cgi/trace", headers=AGENT)
+        answer = conn.getresponse()
+        text = answer.read(4096).decode("ascii", "replace")
+        answer.read()
+        if answer.status != 200:
             return None, None
         found = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
         address = None
@@ -339,16 +494,19 @@ class Test:
         return address, colo if re.fullmatch(r"[A-Z]{3}", colo) else None
 
     def run(self):
-        self.progress("latency", None)
-        idle = []
+        """Other work of the connector, such as reading logs and flow records, must
+        not hold up these threads: Python then hands over ten times as often."""
+        usual = sys.getswitchinterval()
+        sys.setswitchinterval(min(usual, 0.0005))
         try:
-            conn = self.connect()
-            try:
-                address, colo = self.where(conn)
-                for _ in range(IDLE_PINGS):
-                    idle.append(self.ping(conn))
-            finally:
-                conn.close()
+            return self.measure()
+        finally:
+            sys.setswitchinterval(usual)
+
+    def measure(self):
+        self.progress("latency", None)
+        try:
+            address, colo, idle = self.quiet()
         except Refused:
             raise Problem("limited") from None
         except ssl.SSLCertVerificationError as error:
@@ -378,6 +536,7 @@ class Test:
             "down_latency_ms": down["latency"],
             "up_latency_ms": up["latency"],
             "limited": down["refused"] or up["refused"],
+            "waits": self.waits,
             "bytes": down["bytes"] + up["bytes"],
             "server": self.host[:120],
             "colo": colo,

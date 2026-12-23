@@ -9,7 +9,7 @@ const speedTest = (() => {
   const failures = {
     waiting:'Nothing picked up the test. An older site connector takes it after it has updated itself to this version. See Site settings, Connectors.',
     lost:'The connector stopped reporting before the test finished. Its link to Stratum may have dropped.',
-    unreachable:'The speed test server could not be reached. Check that this host may open HTTPS to it.',
+    unreachable:'The speed test server could not be reached or did not answer. Try again. If it repeats, check that this host may open HTTPS to it.',
     tls:'No secure connection to the speed test server could be set up. A firewall or an old TLS setting on this host can cause this.',
     untrusted:'The certificate shown for the speed test server is not trusted on this host. A firewall that inspects TLS can cause this.',
     clock:'The speed test server\'s certificate looks expired or not valid yet. Check the date and time on this host.',
@@ -39,10 +39,21 @@ const speedTest = (() => {
   }
   const where = r => r.server==='speed.cloudflare.com' ? 'Cloudflare'+(r.colo ? ' '+r.colo : '') : r.server;
 
+  // What earlier tests from the same place usually showed, to tell a bad day from a normal one.
+  function usual(tests,t,key) {
+    const earlier = tests.filter(o => o!==t && o.result && !o.result.limited && !o.light && o.runner===t.runner
+      && o.finished < t.finished && o.result.link?.name===t.result.link?.name && o.result[key]!=null)
+      .slice(0,10).map(o => o.result[key]).sort((a,b) => a-b);
+    const now = t.result[key];
+    if (earlier.length < 3 || now==null) return '';
+    const half = earlier.length >> 1, normal = (earlier[half]+earlier[earlier.length-half-1])/2;
+    return `${now < normal*.7 ? '<span class="badge partial">Below usual</span> ' : ''}Usually ${written(normal)}`;
+  }
+
   function tile(label,value,unit,note='') {
     return `<div class="speed-tile"><span>${label}</span><b>${esc(value)}${unit ? ` <small>${unit}</small>` : ''}</b>${note ? `<em>${note}</em>` : ''}</div>`;
   }
-  function latest(t,runner) {
+  function latest(t,runner,tests) {
     const r = t.result, l = load(r);
     const facts = [
       ['Measured by',t.runner==='connector' ? `Site connector ${esc(t.connector)}` : 'Stratum server'],
@@ -53,12 +64,14 @@ const speedTest = (() => {
       ['Run',`${esc(date(t.finished))} by ${esc(t.actor)}`]
     ];
     return `<div class="speed-tiles">
-        ${tile('Download',...speed(r.down_mbps))}${tile('Upload',...speed(r.up_mbps))}
+        ${tile('Download',...speed(r.down_mbps),usual(tests,t,'down_mbps'))}${tile('Upload',...speed(r.up_mbps),usual(tests,t,'up_mbps'))}
         ${tile('Latency',r.latency_ms ?? '—','ms',r.jitter_ms==null ? '' : `Jitter ${r.jitter_ms} ms`)}
         ${tile('Latency while busy',Math.max(r.down_latency_ms ?? 0,r.up_latency_ms ?? 0) || '—','ms',l ? `<span class="badge ${l.tone}">${l.word}</span>` : '')}
       </div>
       <dl class="speed-facts">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       ${r.limited ? '<p class="speed-note">The test server cut this test short, so the figures cover a shorter time than usual. Wait about an hour before testing again.</p>' : ''}
+      ${r.waits >= 3 ? `<p class="speed-note">The test server was slow to answer ${r.waits} times. That is not this line, and those waits are left out of the figures.</p>` : ''}
+      ${t.light && Math.max(r.down_mbps ?? 0,r.up_mbps ?? 0) > 200 ? '<p class="speed-note">A light test is over too soon to fill a line this fast. Run a full test for its real speed.</p>' : ''}
       ${t.runner==='server' && runner==='connector' ? '<p class="speed-note">This result is from before the site had a connector.</p>' : ''}`;
   }
   function progress(t) {
@@ -115,7 +128,7 @@ const speedTest = (() => {
       ${problem ? `<p class="speed-error" role="alert">${esc(problem)}</p>` : ''}
       ${!data.connected ? '<p class="speed-error">The site connector is not connected, so a test cannot run now.</p>' : ''}
       ${!running && last?.error ? `<p class="speed-error">Last test failed. ${esc(reason(last))}</p>` : ''}
-      ${running ? progress(running) : shown ? latest(shown,data.runner) : '<p class="speed-empty">No result yet for this site.</p>'}
+      ${running ? progress(running) : shown ? latest(shown,data.runner,closed) : '<p class="speed-empty">No result yet for this site.</p>'}
       ${mayRun ? '<p class="speed-note">A test takes about 20 seconds and fills the line, so people at the site may notice. It uses up to about 750 MB, a light test up to about 100 MB. Other traffic at the same time lowers the result.</p>' : ''}
     </section>${history(closed.filter(t => t!==shown || running))}`;
     const button = root.querySelector('#speed-start'), box = root.querySelector('#speed-light');

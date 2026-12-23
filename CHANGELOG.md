@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.10 · 2026-12-23 · `925a9344fb95`
+
+### Features and improvements
+
+- Speed test results show what the line usually reaches and point out a result well below it.
+
+### Bug fixes
+
+- Speed test results no longer drop when the test server is slow to answer. Another connection takes over and those waits are left out of the figures.
+- A single unanswered latency check no longer fails the whole speed test, and tests finish sooner.
+- A busy site connector no longer makes a fast line look slow.
+
 ## 2026.12.23.9 · 2026-12-23 · `28a22a3c9e46`
 
 ### Features and improvements
