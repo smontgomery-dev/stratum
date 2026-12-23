@@ -443,6 +443,7 @@ def purge(c, uid):
         "compliance_exceptions",
         "device_assets",
         "contract_devices",
+        "notes",
         "issue_changes",
         "issues",
         "talker_usage",

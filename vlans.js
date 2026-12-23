@@ -209,7 +209,7 @@ const siteVlans = (() => {
     return `<section class="vlan-detail" aria-label="${esc(vlanLabel(r.id))} clients">
       <div class="panel-title"><h2>${esc(vlanLabel(r.id))} · ${formatCount(r.clients.length)} ${r.clients.length===1?'client':'clients'}</h2>
         <button data-vclose aria-label="Close">${icon('close')}</button></div>
-      ${r.id===UNKNOWN ? '<p class="wclient-meta">These clients have no VLAN in any switch MAC table, and their IP address is outside every gateway subnet Stratum has read.</p>' : ''}
+      ${r.id===UNKNOWN ? '<p class="wclient-meta">These clients have no VLAN in any switch MAC table, and their IP address is outside every gateway subnet Stratum has read.</p>' : '<section data-notes aria-label="Notes on this VLAN" hidden></section>'}
       ${sorted.length ? table(['Client','IP address','MAC address','Type','Connected to'],sorted.map(c=>[
         esc(c.name || 'No name reported'),`<span class="mono">${esc(c.ip || null)}</span>`,`<span class="mono">${esc(c.mac || null)}</span>`,
         c.kind==='wired' ? `<span class="client-kind wired">${icon('ports')}Wired</span>` : `<span class="client-kind wireless">${icon('wifi')}Wireless</span>`,
@@ -252,7 +252,7 @@ const siteVlans = (() => {
       if (focus==='vlan-search') { input.focus(); input.setSelectionRange(input.value.length,input.value.length) }
     }
     const body = !data ? '' : rows.length ? table(['VLAN','Subnets','Clients','Wired','Wireless','SSIDs','Switches'],rows.map(r=>[
-      `<button class="ap-link" data-vlan="${esc(r.id)}" aria-expanded="false"><span>${esc(vlanLabel(r.id))}</span>${icon('right')}</button>`,
+      `<button class="ap-link" data-vlan="${esc(r.id)}" aria-expanded="false"><span>${esc(vlanLabel(r.id))}</span>${r.id===UNKNOWN ? '' : notesView.mark('vlan',site,r.id)}${icon('right')}</button>`,
       `<span class="vlan-subnets">${subnets(r)}</span>`,formatCount(r.clients.length),formatCount(r.wired),formatCount(r.wireless),
       esc([...r.ssids].sort(collator.compare).join(', ') || null),esc([...r.switches].sort(collator.compare).join(', ') || null)
     ])) : empty('search',all.length ? 'No matching VLANs' : 'No VLANs reported',
@@ -296,7 +296,9 @@ const siteVlans = (() => {
     // A wide VLAN table scrolls sideways. The dropdown stays as wide as what is visible.
     row.querySelector('.vlan-drop-wrap').style.width = (area.querySelector('.scroll')?.clientWidth || area.clientWidth)+'px';
     const more = detail(r);
-    if (inner.dataset.html!==more) { inner.dataset.html = more; inner.innerHTML = more }
+    if (inner.dataset.html!==more) { inner.dataset.html = more; inner.innerHTML = more;
+      const at = $('site').value;
+      notesView.mount(inner.querySelector('[data-notes]'),at ? {kind:'vlan',site:at,ref:open} : null) }
   }
   function show() {
     draw();

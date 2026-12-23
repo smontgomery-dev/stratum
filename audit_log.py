@@ -76,7 +76,7 @@ CATEGORIES: tuple[tuple[str, str, re.Pattern], ...] = tuple(
                 r"^enroll|^adopt|device|^port |^vlan |^vpc |^changeguard|^unifi |^restart"
                 r"|^scheduled restart|^software |^save to startup|backup|^config version"
                 r"|^request poll|^approval|^change (approv|reject)|^trust |^test connection|discovery scan|firewall$|^firmware"
-                r"|^rotate site snmp"
+                r"|^rotate site snmp| note$"
             ),
         ),
         ("automations", "Automations", r"^automation"),

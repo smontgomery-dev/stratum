@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.10 · 2026-12-23 · `aad8665740b8`
+
+### Features and improvements
+
+- Write notes on a site, device, port, access point, VLAN or client. Each note shows who wrote and changed it, and important ones can be pinned to the top.
+- New Operations › Notes page with every note in one place, with a search and filters by site and kind. Search shows matching notes too.
+- A small sign in the lists of sites, devices, interfaces, access points, VLANs and clients shows what has notes.
+
 ## 2026.12.23.9 · 2026-12-23 · `28a22a3c9e46`
 
 ### Features and improvements

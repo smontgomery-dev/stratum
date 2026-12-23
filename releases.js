@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.10",
+    "date": "2026-12-23",
+    "id": "aad8665740b8",
+    "features": [
+      "Write notes on a site, device, port, access point, VLAN or client. Each note shows who wrote and changed it, and important ones can be pinned to the top.",
+      "New Operations › Notes page with every note in one place, with a search and filters by site and kind. Search shows matching notes too.",
+      "A small sign in the lists of sites, devices, interfaces, access points, VLANs and clients shows what has notes."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.9",
     "date": "2026-12-23",
     "id": "28a22a3c9e46",

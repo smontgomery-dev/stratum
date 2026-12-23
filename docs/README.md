@@ -48,6 +48,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [application-logos.md](application-logos.md) — the bundled application logo set, its sources and licences.
 - [lifecycle.md](lifecycle.md) — Administration → Lifecycle: vendor end of support, warranties, support contracts, CSV import and alerts.
 - [search.md](search.md) — Network → Search and Ctrl+K: where a MAC, IP address, host name or VLAN is and was, at every site.
+- [notes.md](notes.md) — notes on sites, devices, ports, access points, VLANs and clients, and Operations → Notes.
 - [ipam.md](ipam.md) — Network → IP addresses: subnets, DHCP scope use, address conflicts and their alerts.
 - [dhcp-dns-agent.md](dhcp-dns-agent.md) — DHCP/DNS agent (connector MSI role, pushes to the on-site connector), client IPs, names and device types, and the client drill-down.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).

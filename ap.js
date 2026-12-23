@@ -116,6 +116,7 @@ const refreshAccessPoint = (() => {
     report = null;
     panel.showModal();
     panel.scrollTop = 0;
+    notesView.mount($('ap-notes'),{kind:'ap',device:target.controller,ref:target.ap});
     refresh();
   });
   panel.onclose = () => {
