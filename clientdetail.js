@@ -152,7 +152,7 @@ const clientDetail = (() => {
     conn.push(fact('Last poll',row.stamp ? ago(row.stamp) : null));
     const actions = [];
     if (row.kind==='wireless' && row.station) actions.push(`<button data-drill-signal>Signal and roaming history</button>`);
-    if (row.kind==='virtual') actions.push(`<button data-goto-vm="${esc(row.vm)}" data-vm-host="${esc(row.host)}">Traffic history of every vNIC</button>`);
+    if (row.kind==='virtual' && row.vm) actions.push(`<button data-goto-vm="${esc(row.vm)}" data-vm-host="${esc(row.host)}">Traffic history of every vNIC</button>`);
     if (row.kind==='wired' && row.device) actions.push(`<button data-drill-port>Open switch port</button>`);
     parts.push(section('Connection',`<dl class="drill-facts">${conn.join('')}</dl>${actions.length?`<div class="drill-actions">${actions.join('')}</div>`:''}`));
 

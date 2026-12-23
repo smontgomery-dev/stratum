@@ -3456,3 +3456,58 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .cap-bars b {font-weight:600;font-variant-numeric:tabular-nums}
 .cap-bars i {grid-column:1/-1;grid-row:2;height:4px;border-radius:2px;background:linear-gradient(var(--accent),var(--accent)) no-repeat 0/var(--part) 100%,var(--line)}
 .cap-packets td {white-space:nowrap;font-size:12.5px;font-variant-numeric:tabular-nums}
+
+/* Network › Search (netsearch.js) */
+.netsearch {display:grid;gap:16px;min-width:0}
+.netsearch .panel {margin:0;min-width:0}
+.netsearch #ns-answer {display:grid;gap:16px;min-width:0;transition:opacity .2s}
+.netsearch #ns-answer.busy {opacity:.55}
+.ops .ns-box {display:flex;gap:10px;align-items:stretch}
+.ops .ns-box .field {flex:1;display:flex;align-items:center;min-width:0;position:relative}
+.ops .ns-box .field>svg {position:absolute;left:15px;width:19px;height:19px;color:var(--muted);pointer-events:none}
+.ops .ns-box .field input[type=search] {width:100%;height:50px;margin:0;padding:0 14px 0 46px;font-size:16px}
+.ns-box button {min-width:100px;min-height:50px}
+.ns-hint,.ns-reach {margin:-6px 0 0;color:var(--muted);font-size:12.5px}
+.ns-reach {margin:0}
+.ns-note {margin:0;padding:14px 18px;color:var(--muted)}
+.netsearch .panel-title h2 {margin:0 auto 0 0}
+.ns-count {color:var(--muted);font-size:12.5px}
+.ops .ns-client {margin:0;padding:0;border:0;border-radius:0;background:none}
+.ops .ns-client+.ns-client {border-top:1px solid var(--line)}
+.ns-client>summary {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.4fr) minmax(0,1fr) 104px;align-items:center;gap:6px 18px;padding:13px 18px;cursor:pointer;list-style:none}
+.ns-client>summary::-webkit-details-marker {display:none}
+.ns-client>summary:hover,.ns-client[open]>summary {background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.ns-client>summary>span {min-width:0;overflow-wrap:anywhere}
+.ns-client summary strong,.ns-client summary b {font-weight:600;color:var(--text)}
+.ns-client summary small,.ns-stays small,.ns-around small {display:block;margin-top:3px;color:var(--muted);font-size:12px}
+.ns-client summary>.badge,.ns-ago {justify-self:end;color:var(--muted);font-size:12px;white-space:nowrap}
+.ns-client summary>.badge {color:var(--tone)}
+.ns-body {padding:6px 18px 16px}
+.ns-stays {list-style:none;margin:0 0 12px;padding:0}
+.ns-stays li {position:relative;display:grid;grid-template-columns:minmax(150px,230px) minmax(0,1fr);gap:4px 18px;padding:9px 0 9px 24px}
+.ns-stays li::before {content:"";position:absolute;left:4px;top:15px;width:9px;height:9px;border-radius:50%;background:var(--panel);border:2px solid var(--muted)}
+.ns-stays li::after {content:"";position:absolute;left:9px;top:28px;bottom:-14px;width:1px;background:var(--border)}
+.ns-stays li:last-child::after {display:none}
+.ns-stays li.now::before {background:var(--green);border-color:var(--green)}
+.ns-stays li.match .ns-where small {color:var(--text)}
+.ns-when b {font-weight:600;color:var(--text)}
+.ns-where {min-width:0;overflow-wrap:anywhere}
+.ns-where .ap-link,.netsearch .ns-around .ap-link {display:inline-flex;min-height:0;padding:0;border:0;background:none;box-shadow:none;font-size:13.5px;font-weight:600;color:var(--text)}
+.ns-where .ap-link:hover,.netsearch .ns-around .ap-link:hover {color:var(--accent);transform:none}
+.ns-where .ap-link {margin-right:8px}
+.ns-around {list-style:none;margin:0;padding:4px 18px 12px}
+.ns-around li {display:flex;gap:12px;padding:9px 0}
+.ns-around li+li {border-top:1px solid var(--line)}
+.ns-around li>svg {flex:none;width:17px;height:17px;margin-top:2px;color:var(--muted)}
+.ns-around li>span {min-width:0;overflow-wrap:anywhere}
+.ns-around b {font-weight:600;color:var(--text);font-size:13px}
+#matches button>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#matches button>small {flex:0 1 auto;margin-block:0;align-self:center;min-width:0;padding-left:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:740px) {
+  .ns-client>summary {grid-template-columns:minmax(0,1fr) auto}
+  .ns-client summary>.ns-who {grid-column:1}
+  .ns-client summary>.badge,.ns-client summary>.ns-ago {grid-column:2;grid-row:1}
+  .ns-client summary>.ns-place,.ns-client summary>.ns-ip {grid-column:1/-1}
+  .ns-stays li {grid-template-columns:minmax(0,1fr)}
+  .ns-box button {min-width:0}
+}

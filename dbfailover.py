@@ -228,6 +228,13 @@ HISTORY: tuple[History, ...] = (
         key=("server", "scope", "bucket"),
     ),
     History(
+        "client_places",
+        ("last_seen", "tenant", "site", "mac", "since"),
+        column="last_seen",
+        counters=("last_seen",),
+        key=("tenant", "site", "mac", "since"),
+    ),
+    History(
         "synthetic_results",
         ("at", "check_id", "site"),
         column="at",

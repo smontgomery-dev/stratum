@@ -65,6 +65,7 @@
   <script defer src="./history.js"></script>
   <script defer src="./reports.js"></script>
   <script defer src="./ipam.js"></script>
+  <script defer src="./netsearch.js"></script>
   <script defer src="./assets.js"></script>
   <script defer src="./flows.js"></script>
   <script defer src="./synthetics.js"></script>
@@ -170,6 +171,7 @@
         </details>
         <details class="nav-group nav-more" data-more="network" open>
           <summary title="Network"><span>Network</span><i data-icon="down"></i></summary>
+          <button data-page="search" title="Search: find any MAC, IP address, host name or VLAN"><i data-nav-icon="search"></i><span>Search</span></button>
           <button data-page="devices" title="Devices"><i data-nav-icon="devices"></i><span>Devices</span><small id="count"></small></button>
           <button data-page="interfaces" title="Interfaces"><i data-nav-icon="interfaces"></i><span>Interfaces</span></button>
           <button data-page="site-clients" title="Clients"><i data-nav-icon="clients"></i><span>Clients</span></button>
@@ -250,7 +252,7 @@
         <button id="menu" class="icon" aria-label="Toggle navigation" aria-controls="sidebar"><i data-icon="menu"></i></button>
         <label class="site tenant-select"><i data-nav-icon="organizations"></i><select id="tenant" aria-label="Organization"></select><i data-icon="down"></i></label>
         <label class="site"><i data-nav-icon="locations"></i><select id="site" aria-label="Filter by site"></select><i data-icon="down"></i></label>
-        <button id="find" title="Search console (Ctrl+K)" aria-label="Search console"><i data-icon="search"></i><span>Search console</span><kbd>Ctrl K</kbd></button>
+        <button id="find" title="Search the network and console (Ctrl+K)" aria-label="Search the network and console"><i data-icon="search"></i><span>Search</span><kbd>Ctrl K</kbd></button>
         <div id="simulation" title="Simulated devices and polls" hidden>
           <span><i data-icon="flask"></i>Simulation</span>
           <button id="exit-demo" aria-label="Exit demo" title="Exit demo"><span>Exit</span><i data-icon="logout"></i></button>
@@ -888,8 +890,8 @@
     </form>
     <div id="vpc-recent"></div>
   </dialog>
-  <dialog id="palette" aria-label="Search console">
-    <div class="field"><i data-icon="search"></i><input type="search" id="query" autocomplete="off" aria-label="Search devices or commands" placeholder="Search devices or commands" autofocus><kbd>Esc</kbd></div>
+  <dialog id="palette" aria-label="Search the network and console">
+    <div class="field"><i data-icon="search"></i><input type="search" id="query" autocomplete="off" aria-label="Search a MAC, IP address, name, VLAN, device or page" placeholder="MAC, IP address, name, VLAN, device or page" autofocus><kbd>Esc</kbd></div>
     <div id="matches"></div>
   </dialog>
   <dialog id="release-notes" aria-labelledby="release-title">

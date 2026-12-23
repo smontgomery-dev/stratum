@@ -179,6 +179,15 @@ KINDS = {
         low=7,
         high=1830,
     ),
+    "places": Kind(
+        title="Where clients were",
+        text="Each stay of a client on a port, access point or host, with its IP address. Search looks here.",
+        tables=(("client_places", "last_seen", 0),),
+        compact=90,
+        roomy=400,
+        low=7,
+        high=1830,
+    ),
     "scopes": Kind(
         title="DHCP scope use",
         text="How many addresses of each DHCP scope were in use, per hour.",
