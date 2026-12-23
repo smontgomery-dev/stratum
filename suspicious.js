@@ -56,6 +56,7 @@ const suspiciousView = (() => {
     const actions = [
       f.device && f.port && devices.some(d=>d.id===f.device) ? `<button data-inspect="${esc(f.device)}" data-port="${esc(f.port)}">${icon('arrow')}Open port</button>` : '',
       f.device && !f.port && devices.some(d=>d.id===f.device) ? `<button data-inspect="${esc(f.device)}" data-port="">${icon('arrow')}Open device</button>` : '',
+      !f.expected && f.macs.length===1 && quarantineView.can({mac:f.macs[0],site:f.site}) ? `<button data-hold="${esc(f.macs[0])}" data-hold-site="${esc(f.site)}">${icon('lock')}Quarantine</button>` : '',
       admin && !f.expected && !marking ? `<button data-mark="${esc(f.id)}">Mark as expected</button>` : '',
       admin && f.expected ? `<button data-reset="${esc(f.id)}">Watch again</button>` : '',
     ].join('');
@@ -214,6 +215,7 @@ const suspiciousView = (() => {
   function bindRows(root, d, ai) {
     root.querySelectorAll('details[data-finding]').forEach(x=>x.ontoggle=()=>{ if (x.open) state.open = x.dataset.finding });
     root.querySelectorAll('[data-inspect]').forEach(b=>b.onclick=()=>inspect(b.dataset.inspect,b.dataset.port));
+    root.querySelectorAll('[data-hold]').forEach(b=>b.onclick=()=>quarantineView.open({site:b.dataset.holdSite,mac:b.dataset.hold}));
     root.querySelectorAll('[data-mark]').forEach(b=>b.onclick=()=>{ state.marking = b.dataset.mark; state.open = b.dataset.mark; render(root, d, ai, state.feeds) });
     root.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{ state.marking = ''; render(root, d, ai, state.feeds) });
     root.querySelectorAll('[data-mark-form]').forEach(form=>form.onsubmit=async e=>{

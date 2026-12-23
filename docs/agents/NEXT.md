@@ -71,6 +71,8 @@ Real device testing — `claude/device-testing` (migration **111**): Administrat
 
 DHCP/DNS agent beside the connector — `claude/agent-beside-connector` (no migration, Windows 0.10.0): two services in one app, see [dhcp-dns-agent.md](../dhcp-dns-agent.md#on-the-same-computer-as-the-site-connector). Open: a pilot on a real DHCP server that is also the site connector; the Windows workflow (`verify_install.py` now runs both services).
 
+Client quarantine — `claude/client-quarantine` (migration **120**, on top of `claude/client-profiles`, waits for sam to merge): `quarantine.py`, `quarantine.js`, `drivers.client_block`, approvals kind `client`, see [client-quarantine.md](../client-quarantine.md). Open: one real switch port each way; a real Catalyst 9800 (does it drop a connected client at once?), FortiGate and UniFi console (does the API key work on `cmd/stamgr`?); ArubaOS 8 and Meraki.
+
 Client profiles — `claude/client-profiles` (no migration; waits for sam to merge): Network › Clients, click a client, `client_profile.py`, `mac_vendors.py`, see [client-profiles.md](../client-profiles.md). Open: a real site with Authentication and a DHCP/DNS agent; refresh `mac_vendors.tsv.gz` now and then; link MAC addresses on the Authentication pages to the profile (`clientDetail.openFor({site, mac, ip})`) and show the vendor there (`mac_vendors.name`); traffic of earlier addresses.
 
 RADIUS log — `claude/radius-logs` (no migration, merge waits for sam): Authentication › RADIUS log, `radius_journal.py`, and one way to show names and IP addresses on every Authentication page. Open: drop the guard around `import mac_vendors` once `claude/client-profiles` is on main; keep the earlier IP addresses of a session that changes address.

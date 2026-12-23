@@ -4031,7 +4031,8 @@ class UniFi:
     published Network API 9.0.120 through 11.1.61. Two read-only legacy reads,
     stat/health and stat/sta, add WAN health and client ports, SSIDs and signal
     where the console accepts the API key for them. Writes are limited to the
-    documented RESTART and POWER_CYCLE actions (see ``action``).
+    documented RESTART and POWER_CYCLE actions (see ``action``), and to blocking a
+    client an administrator quarantined (see ``client_block``).
     """
 
     ROLES = (("gateway", "gateway"), ("switching", "switch"), ("accessPoint", "ap"))
@@ -11697,6 +11698,8 @@ PORT_CODES = (
     "unsupported",
     "vlan_exists",
     "vlan_name",
+    "already_blocked",
+    "quarantine_off",
 )
 PORT_BASE = (
     "description",
@@ -13134,6 +13137,205 @@ def _port_failure(exc):
     return "unreachable"
 
 
+# ---------------------------------------------------------------- blocking one client
+# A controller refuses one MAC address, wherever it connects (quarantine.py). Each call
+# writes one entry, reads it back, and removes only an entry like the one it wrote.
+#
+# References (checked 2026-12-23):
+# - Catalyst 9800: Cisco-IOS-XE-wireless-general-cfg, general-cfg-data /
+#   exclusion-list-file-records / exclusion-list-file-record {mac-addr, description}
+#   (YangModels vendor/cisco/xe 1731 to 17181), the model of
+#   "wireless exclusionlist <mac> description <text>".
+# - FortiGate: user/quarantine targets {entry, macs {mac, drop}} (FortiOS CLI reference
+#   "config user quarantine"; FortiLink guide "Quarantines"). FortiSwitch ports, and
+#   tunnel-mode SSIDs that have quarantine on.
+# - UniFi: cmd/stamgr block-sta and unblock-sta, what the console's own Block button
+#   sends. Ubiquiti's published Network API has no call for it, so a console may refuse
+#   it, and "blocked" is read back before the block counts.
+BLOCKERS = ("c9800", "fortigate", "unifi")
+XE_EXCLUDED = (
+    "/restconf/data/Cisco-IOS-XE-wireless-general-cfg:general-cfg-data"
+    "/exclusion-list-file-records/exclusion-list-file-record="
+)
+BLOCK_NOTE = "Quarantined by Stratum"
+CLIENT_MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
+
+
+class _Block9800:
+    def __init__(self, client, mac):
+        self.client, self.mac = client, mac
+        self.path = XE_EXCLUDED + quote(mac, safe="")
+
+    async def read(self):
+        """(blocked, by Stratum)."""
+        r = await self.client.get(self.path, headers=YANG_JSON, timeout=15)
+        if r.status_code in (204, 404):
+            return False, False
+        r.raise_for_status()
+        rows = next(iter(r.json().values()))
+        row = rows[0] if isinstance(rows, list) else rows
+        return True, row.get("description") == BLOCK_NOTE
+
+    async def write(self, blocked):
+        if blocked:
+            row = {"mac-addr": self.mac, "description": BLOCK_NOTE}
+            key = "Cisco-IOS-XE-wireless-general-cfg:exclusion-list-file-record"
+            r = await self.client.put(
+                self.path, headers=YANG_JSON, json={key: row}, timeout=30
+            )
+        else:
+            r = await self.client.delete(self.path, headers=YANG_JSON, timeout=30)
+        _http_port_problem(r)
+
+
+class _BlockForti:
+    PATH = "cmdb/user/quarantine"
+
+    def __init__(self, api, mac, member):
+        self.api, self.mac, self.member = api, mac, member
+        self.entry = "stratum-" + mac.replace(":", "")
+        self.vdom = None
+
+    async def _vdom(self):
+        """The VDOM that manages the client's FortiSwitch or FortiAP."""
+        for path in (
+            "cmdb/switch-controller/managed-switch",
+            "cmdb/wireless-controller/wtp",
+        ):
+            for row in await self.api.rows(path) or []:
+                if self.member in (FortiFabric.serial(row), row.get("wtp-id")):
+                    return row.get("_vdom") or "root"
+        raise PortProblem("refused" if self.api.denied else "unreadable")
+
+    async def read(self):
+        self.vdom = self.vdom or await self._vdom()
+        r = await self.api.client.get(
+            "/api/v2/" + self.PATH, params={"vdom": self.vdom}
+        )
+        if r.status_code in (401, 403):
+            raise PortProblem("refused")
+        r.raise_for_status()
+        found = r.json()["results"]
+        found = found[0] if isinstance(found, list) else found
+        if found.get("quarantine") == "disable":
+            raise PortProblem("quarantine_off")
+        for target in found.get("targets") or []:
+            for item in target.get("macs") or []:
+                if str(item.get("mac")).lower() == self.mac:
+                    return True, target.get("entry") == self.entry
+        return False, False
+
+    async def write(self, blocked):
+        path = self.PATH + "/targets"
+        if blocked:
+            body = {
+                "entry": self.entry,
+                "description": BLOCK_NOTE,
+                "macs": [{"mac": self.mac, "drop": "enable"}],
+            }
+            r = await self.api.send("POST", path, self.vdom, body)
+        else:
+            path += "/" + quote(self.entry, safe="")
+            r = await self.api.send("DELETE", path, self.vdom, None)
+        _http_port_problem(r)
+
+
+class _BlockUniFi:
+    def __init__(self, unifi, client, username, mac):
+        self.unifi, self.client, self.mac = unifi, client, mac
+        self.username = username
+        self.reference = None
+
+    async def read(self):
+        if self.reference is None:
+            sites = await self.unifi.page(self.client, "/v1/sites") or []
+            for site in self.unifi.pick(sites, self.username):
+                # Network 9.0 lists no internalReference. Its only site is "default".
+                reference = site.get("internalReference") or (
+                    "default" if len(sites) == 1 else None
+                )
+                rows = await self.unifi.legacy(
+                    self.client, reference, "user/" + self.mac
+                )
+                if rows:
+                    self.reference = reference
+                    break
+            else:
+                raise PortProblem("unreadable")
+        else:
+            rows = await self.unifi.legacy(
+                self.client, self.reference, "user/" + self.mac
+            )
+            if not rows:
+                raise PortProblem("unconfirmed")
+        # UniFi keeps no note of who blocked a client, so the caller decides.
+        return rows[0].get("blocked") is True, True
+
+    async def write(self, blocked):
+        r = await self.client.post(
+            f"{self.unifi.origin(self.client)}/proxy/network/api/s/{self.reference}/cmd/stamgr",
+            json={"cmd": "block-sta" if blocked else "unblock-sta", "mac": self.mac},
+        )
+        _http_port_problem(r)
+
+
+@contextlib.asynccontextmanager
+async def _block_adapter(platform, address, account, mac, member, transport):
+    username, password = account
+    if platform == "fortigate":
+        async with forti_login(address, account, transport) as api:
+            yield _BlockForti(api, mac, member)
+    elif platform == "unifi":
+        unifi = UniFi(transport)
+        async with unifi.client(address, password, UniFiTarget(username)) as client:
+            yield _BlockUniFi(unifi, client, username, mac)
+    else:
+        async with HttpsMonitor(transport).client(
+            address, username, password
+        ) as client:
+            yield _Block9800(client, mac)
+
+
+async def client_block(platform, address, account, job, transport=None):
+    """Block one client on its controller, or lift the block Stratum set.
+
+    job: {"kind": "block", "mac", "blocked", "member"}. Returns the shape of port_job,
+    without a config, and never raises."""
+    mac, wanted = str(job.get("mac") or ""), job.get("blocked")
+    result = lambda code: {"code": code, "config": None}
+    if (
+        platform not in BLOCKERS
+        or not CLIENT_MAC.fullmatch(mac)
+        or type(wanted) is not bool
+    ):
+        return result("unsupported")
+    if not permitted(address):
+        return result("outside")
+    sent = False
+    try:
+        async with (
+            asyncio.timeout(PORT_TIMEOUT),
+            _block_adapter(
+                platform, address, account, mac, job.get("member"), transport
+            ) as at,
+        ):
+            blocked, ours = await at.read()
+            if wanted and blocked:
+                # Somebody blocked it on the controller. Releasing that is not ours.
+                return result("already_blocked")
+            if not wanted and not (blocked and ours):
+                return result("unchanged")
+            sent = True
+            try:
+                await at.write(wanted)
+            except PortProblem as exc:
+                return result(exc.code)
+            blocked, _ = await at.read()
+            return result("applied" if blocked == wanted else "rejected")
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return result("unconfirmed" if sent else _port_failure(exc))
+
+
 async def port_job(platform, address, account, job, transport=None):
     """Read a port, or apply reviewed settings to it.
 
@@ -13142,6 +13344,8 @@ async def port_job(platform, address, account, job, transport=None):
     raises. "config" is what the port holds at the end, when that could be read.
     A FortiSwitch is reached through its FortiGate: address and account are the
     FortiGate's and job["member"] is the switch's serial number."""
+    if job.get("kind") == "block":
+        return await client_block(platform, address, account, job, transport)
     if platform not in PORT_FEATURES:
         return {"code": "unsupported", "config": None}
     if job.get("kind") == "vlan":

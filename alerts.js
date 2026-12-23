@@ -2,7 +2,7 @@
 // (alert_channels.py), notification rules, and maintenance windows (maintenance.py).
 (() => {
   const {esc, panel, field, action, options} = opUI;
-  const RULES = {device:'Device down', port:'Port down', connector:'Connector down', config:'Configuration changed', backup:'Configuration backup failing', compliance:'Configuration drifted from its baseline', scope:'DHCP scope almost full', address:'IP address conflict', lan:'Rogue DHCP server or ARP spoofing', synthetic:'Synthetic check failing or slow', lifecycle:'Support, warranty or contract ending', authentication:'Sign-in failures, password guessing, RADIUS servers and certificates'};
+  const RULES = {device:'Device down', port:'Port down', connector:'Connector down', config:'Configuration changed', backup:'Configuration backup failing', compliance:'Configuration drifted from its baseline', scope:'DHCP scope almost full', address:'IP address conflict', lan:'Rogue DHCP server or ARP spoofing', synthetic:'Synthetic check failing or slow', lifecycle:'Support, warranty or contract ending', quarantine:'Client got out of quarantine or could not be released', authentication:'Sign-in failures, password guessing, RADIUS servers and certificates'};
   const KINDS = {
     teams:{name:'Microsoft Teams', button:'Add Teams', label:'Workflow webhook address', hint:'https://…powerplatform.com/…',
       steps:`<ol><li>In Teams, open the channel's <b>⋯</b> menu and choose <b>Workflows</b>.</li>

@@ -15,6 +15,8 @@ that send configuration to a device call required() and, instead of sending, ask
 - console: a configure-mode console (gateway.issue). Stratum cannot limit what is
            typed there, so the approval opens it for one person, one switch and a
            few hours.
+- client:  a client quarantine, or its early release (quarantine.py). Sent as soon as
+           it is approved.
 - policy:  turning approvals off again. One person cannot switch the rule off.
 
 Rules that hold for every kind:
@@ -48,13 +50,14 @@ START = 24 * 3600  # An approved change that was not started or could not be sen
 KEEP = 365 * 86400
 HOURS = (1, 2, 4, 8)
 BULK = 200  # Ports in one bulk change.
-SENT_ON_APPROVAL = ("port", "vlan")
+SENT_ON_APPROVAL = ("port", "vlan", "client")
 STARTED = ("guard", "vpc")
 # Put on the schedule as the requester the moment they are approved.
 SCHEDULED = ("rollout", "firmware")
 KINDS = {
     "port": "Port change",
     "vlan": "New VLAN",
+    "client": "Client quarantine",
     "guard": "Configuration change",
     "vpc": "vPC setup",
     "rollout": "Firmware rollout",
@@ -492,13 +495,21 @@ def _push(c, row):
         return fail("The device moved to another site after the request.")
     if port_config.busy(c, device["id"]) or _reserved(c, device["id"]):
         return None
-    why = port_config._blocked(c, user, device)
+    payload = _open(row)
+    if row["kind"] == "client":
+        import quarantine
+
+        why = quarantine.refused(c, user, device, payload)
+    else:
+        why = port_config._blocked(c, user, device)
     if why:
         return fail(why)
-    payload = _open(row)
     if not _move(c, row, "approved", "sent", finished=t):
         return None
-    ref = port_config.send_approved(c, user, device, payload)
+    if row["kind"] == "client":
+        ref = quarantine.send_approved(c, user, device, payload)
+    else:
+        ref = port_config.send_approved(c, user, device, payload)
     run(c, "UPDATE change_requests SET ref=:r WHERE id=:i", r=ref, i=row["id"])
     return None
 
@@ -538,7 +549,7 @@ def advance(c, device=None):
         run(
             c,
             """SELECT * FROM change_requests r WHERE state='approved'
-            AND kind IN ('port','vlan') AND expires>:t AND (:d='' OR device=:d)
+            AND kind IN ('port','vlan','client') AND expires>:t AND (:d='' OR device=:d)
             AND NOT EXISTS (SELECT 1 FROM port_jobs j WHERE j.device=r.device
              AND j.state IN ('queued','sending'))
             AND NOT EXISTS (SELECT 1 FROM reserved_devices g WHERE g.device=r.device)

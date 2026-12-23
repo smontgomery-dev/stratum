@@ -24,6 +24,7 @@ const lanThreatsView = (() => {
     return `<article class="ip-conflict ${soft ? 'soft' : ''}"><div>${icon('warning')}<span>${lead ? `<b class="mono">${esc(lead)}</b> ` : ''}<strong>${esc(title)}</strong>${site && !$('site').value ? ` <small>${esc(site)}</small>` : ''}
       <p>${body}</p><p><b>What to do:</b> ${esc(check)}</p></span></div><span class="lan-actions">${buttons}</span></article>`;
   }
+  const hold = x => quarantineView.can(x) ? `<button type="button" data-hold="${esc(x.mac)}" data-hold-site="${esc(x.site)}">Quarantine</button>` : '';
   const open = p => p?.port ? `<button type="button" data-open="${esc(p.device)}" data-port="${esc(p.port)}">Open port</button>` : '';
 
   function serverCard(s) {
@@ -38,7 +39,7 @@ const lanThreatsView = (() => {
     ].filter(Boolean).join(' ');
     return card({title:'Unknown DHCP server', lead:s.ip || '', site:s.site, soft:only, body,
       check:'If this is your own server, trust it. If not, unplug it or shut the port. It is often a home router somebody plugged in.',
-      buttons:open(s.place) + (admin ? `<button type="button" data-trust="${esc(s.id)}">Trust</button>` : '')});
+      buttons:open(s.place) + hold(s) + (admin ? `<button type="button" data-trust="${esc(s.id)}">Trust</button>` : '')});
   }
   function threatCard(x) {
     const at = x.place ? ` It is on ${esc(spot(x.place))}.` : '';
@@ -60,7 +61,7 @@ const lanThreatsView = (() => {
       body = `${esc(x.logged_by || 'A switch')} dropped ${plural(x.times, 'ARP packet')} from ${mono(x.mac)}, which claimed ${x.count === 1 ? mono(x.addresses[0]) : `${formatCount(x.count)} addresses`}.${at}`;
       check = many ? 'Find the device. Claiming several addresses is what an attack tool does.' : 'This is usually a client with a typed-in address. Give it a DHCP reservation, or allow it on the switch.';
     }
-    const buttons = open(x.place) + (!admin ? '' : (x.kind === 'claim' && !x.ignored ? `<button type="button" data-arp="${esc(x.id)}" data-do="accept">It was replaced</button>` : '')
+    const buttons = open(x.place) + (x.ignored ? '' : hold(x)) + (!admin ? '' : (x.kind === 'claim' && !x.ignored ? `<button type="button" data-arp="${esc(x.id)}" data-do="accept">It was replaced</button>` : '')
       + `<button type="button" data-arp="${esc(x.id)}" data-do="${x.ignored ? 'watch' : 'ignore'}">${x.ignored ? 'Watch again' : 'Ignore'}</button>`);
     return card({title, lead, site:x.site, soft:x.severity !== 'high', body, check, buttons});
   }
@@ -113,6 +114,7 @@ const lanThreatsView = (() => {
           ${data.protected.length > list.length ? `<p class="wclient-meta"><button type="button" class="link" data-all>Show all ${formatCount(data.protected.length)}</button></p>` : ''}` : ''}</section></div>`;
     const on = (query, run) => root.querySelectorAll(query).forEach(b => b.onclick = () => run(b));
     on('[data-open]', b => inspect(b.dataset.open, b.dataset.port));
+    on('[data-hold]', b => quarantineView.open({site:b.dataset.holdSite, mac:b.dataset.hold}));
     on('[data-all]', () => { state.all = true; draw(root, data) });
     on('[data-trust]', b => trust(data.servers.find(s => s.id === b.dataset.trust)));
     on('[data-untrust]', b => send(b, `lan-threats/servers/${encodeURIComponent(b.dataset.untrust)}`, {trusted:false}));

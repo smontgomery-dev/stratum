@@ -3446,6 +3446,57 @@ button.danger.primary {background:var(--red);color:var(--text)}
 .lan-sources .on i {color:var(--green);border-color:currentColor}
 .lan-sources small {display:block;margin-top:2px;color:var(--muted)}
 
+/* Quarantine (quarantine.js): the dialog, the banner in a client's profile and the page */
+#quarantine {width:min(620px,96vw)}
+#quarantine .dialog-head>svg {color:var(--accent);width:21px;height:21px}
+#quarantine #quarantine-context {margin:4px 0 16px;color:var(--muted);overflow-wrap:anywhere}
+#quarantine p {margin:0}
+#quarantine label {display:block;font-size:13px;font-weight:550;margin-top:14px}
+#quarantine label>input:not([type]),#quarantine select {display:block;width:100%;margin-top:7px;padding:10px 13px;font-size:14px}
+#quarantine .q-hint {margin-top:8px;color:var(--muted);font-size:12.5px;line-height:1.5}
+#quarantine .q-check {display:flex;gap:11px;align-items:flex-start;font-weight:400;line-height:1.5;cursor:pointer}
+#quarantine .q-check[hidden] {display:none}
+.q-check input,.q-methods input {width:16px;height:16px;margin:3px 0 0;padding:0;flex:none;accent-color:var(--accent)}
+.q-where {font-size:14px;color:var(--secondary)}
+.q-where b {color:var(--text)}
+.q-methods {border:0;margin:16px 0 0;padding:0;min-width:0;display:grid;gap:8px}
+.q-methods legend {padding:0;margin-bottom:7px;font-size:13px;font-weight:550}
+#quarantine .q-methods label {display:flex;gap:11px;margin:0;padding:11px 13px;border:1px solid var(--border);border-radius:9px;background:var(--base);cursor:pointer}
+#quarantine .q-methods label:has(input:checked) {border-color:var(--accent);background:var(--tint)}
+#quarantine .q-methods label.off {cursor:default;opacity:.72}
+.q-methods b {display:block;font-size:14px;font-weight:600}
+#quarantine .q-methods small {display:block;margin:2px 0 0;color:var(--muted);font-size:12.5px;font-weight:400;line-height:1.45}
+#quarantine .q-note {display:grid;gap:6px;margin:14px 0 0;padding:10px 13px;border:1px solid var(--border);border-radius:9px;background:var(--base);font-size:13px;line-height:1.5}
+#quarantine #quarantine-body>.q-note:first-child {margin:0 0 14px}
+#quarantine .q-note b {font-size:14px}
+#quarantine .q-note.warn {border-color:var(--yellow)}
+#quarantine .q-note p {color:var(--text)}
+#quarantine .q-note.failed {border-color:var(--red)}
+#quarantine .q-note.ok {border-color:var(--green)}
+.q-changes {list-style:none;margin:12px 0 0;padding:10px 13px;border:1px solid var(--border);border-radius:9px;background:var(--tint);font-size:13px;display:grid;gap:5px}
+.q-changes li {overflow-wrap:anywhere}
+.q-changes span {display:inline-block;min-width:110px;color:var(--secondary)}
+.q-lines {margin-top:12px;font-size:13px}
+.q-lines summary {cursor:pointer;color:var(--secondary);font-weight:600}
+.q-lines pre {margin:8px 0 0;padding:12px 15px;border:1px solid var(--border);border-radius:8px;background:var(--base);font:13px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.q-held:not(footer) {display:grid;gap:6px;margin:12px 0 0;padding:12px 14px;border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:9px;background:var(--panel);font-size:13px}
+.q-held.alarm:not(footer),.ops .quarantine-page .q-card.alarm {border-left-color:var(--red)}
+.q-held small,.q-card small {color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.q-held p,.q-card p {margin:0;color:var(--secondary)}
+.q-line {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;min-width:0}
+.q-held footer,.ops .q-card footer {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 0;padding:0;border:0}
+.q-held footer:empty,.q-card footer:empty {display:none}
+.q-alarm {display:flex;gap:8px;align-items:flex-start}
+.q-alarm svg {flex:none;width:16px;height:16px;margin-top:2px;color:var(--red)}
+.q-error {color:var(--red)!important;font-size:13px;margin-top:10px!important}
+.q-moving {display:inline-flex;align-items:center;gap:8px;color:var(--secondary)}
+.q-moving .pc-spinner {width:15px;height:15px;margin:0}
+.q-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:12px;padding:14px 18px 18px}
+.ops .quarantine-page .q-card {display:grid;gap:6px;align-content:start;min-width:0;padding:13px 15px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;background:var(--base);font-size:13px}
+.q-card .link {font-size:15px;font-weight:600;overflow-wrap:anywhere;text-align:left}
+.drill-hold {margin-top:12px}
+.client-held {display:inline-flex;margin-top:3px}
+
 /* Administration › Lifecycle (assets.js) */
 .assets .panel-title {flex-wrap:wrap;gap:10px}
 .asset-files {display:flex;gap:8px;margin-left:auto}

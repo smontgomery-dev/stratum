@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.18 · 2026-12-23 · `2c957a72801e`
+
+### Features and improvements
+
+- Quarantine a client from its profile: move its switch port to an isolated VLAN, shut the port, or block it on the wireless controller. You review the exact change first, and one click puts everything back.
+- New page Security › Quarantine: who is held and why, what ended, and the quarantine VLAN of each site. Clients in quarantine are marked in the Clients list.
+- A quarantine can end by itself after 1 hour to 1 week, and Stratum keeps trying if the switch does not answer.
+- New alert rule for a client that got out of quarantine: on another port or site, still connected, on a port somebody changed, or probably back under another MAC address.
+- Suspicious clients and DHCP and ARP findings have a Quarantine button.
+
 ## 2026.12.23.17 · 2026-12-23 · `5c82458770cc`
 
 ### Features and improvements

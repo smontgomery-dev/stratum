@@ -31,6 +31,7 @@ import outages
 import packet_captures
 import platforms
 import port_config
+import quarantine
 import read_api
 import reboots
 import reports
@@ -865,6 +866,7 @@ async def main():
         wan_quality.worker(),
         ipam.worker(),
         lan_threats.worker(),
+        quarantine.worker(),
         netsearch.worker(),
         dbfailover.worker(),
         port_worker(),
