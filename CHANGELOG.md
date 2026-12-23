@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.40 · 2026-12-23 · `0337d27fad8b`
+
+### Features and improvements
+
+- Before a switch restarts or a port is shut, Stratum lists what loses its connection: switches, access points, phones, virtual machines, clients and whole sites. It says which devices keep their connection over a second path.
+- A warning when a port is Stratum's own way to that switch, when a site loses its internet connection or VPN tunnel, and when the site connector is cut off.
+- The list is part of Configure port, changes to several ports, scheduled restarts and updates, firmware rollouts (per wave), UniFi wizards, approvals and the port bounce in the phone app.
+
 ## 2026.12.23.39 · 2026-12-23 · `d30997e4f9b5`
 
 ### Features and improvements
