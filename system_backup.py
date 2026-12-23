@@ -12,6 +12,9 @@ backup, checksum and restore code, so both produce the same backups.
     restore NAME                     replace the database, key and identity
     kept NAME                        no durable rows were lost since the backup
     prune [--keep N] [--kind KIND]
+    offsite push [NAME] | list | check [NAME] | fetch [NAME] | test | ...
+                                     encrypted copies outside this server
+                                     (backup_offsite.py)
     probe                            database reachable, and its version
     serve                            scheduled backups with retention
 
@@ -21,6 +24,7 @@ Output names backups, tables and counts only: never rows, keys or URLs.
 """
 
 import argparse
+import base64
 import contextlib
 import fcntl
 import json
@@ -32,6 +36,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import backup_offsite as offsite
 import updater
 from updater import StepFailed, fingerprint, pg_env
 
@@ -433,6 +438,7 @@ def serve(up, hours, keep):
                     verify(up, target)
                 result["pruned"] = prune(up, keep, ("scheduled",))
                 status.write_text(json.dumps(result))
+            offsite_turn(up)
         except (StepFailed, Refused, OSError, ValueError) as exc:
             say(f"Scheduled backup failed: {updater.redact(exc)}")
             status.write_text(
@@ -444,7 +450,253 @@ def serve(up, hours, keep):
                     }
                 )
             )
+        publish(up)
         time.sleep(60)
+
+
+# ---------------------------------------------------------------- off-box copies
+
+CHECK_DAYS = 7
+
+
+def newest_scheduled(up):
+    for item in up.list_backups():
+        if manifest_of(up.backups / item["name"]).get("kind") == "scheduled":
+            return up.backups / item["name"]
+    return None
+
+
+def offsite_push(up, target, dest=None):
+    """Copy one backup out, and record how it went."""
+    try:
+        dest = dest or offsite.destination()
+        if dest is None:
+            raise StepFailed(
+                "Off-box copies are not set up. Run: ./stratumctl backup offsite"
+            )
+        with locked(up.backups):
+            up.verify(target)
+            done = offsite.push(
+                up.backups, target, dest, offsite.passphrase(), offsite.keep()
+            )
+    except (StepFailed, OSError, ValueError) as exc:
+        offsite.note(
+            up.backups,
+            "pushed",
+            ok=False,
+            backup=target.name,
+            error=updater.redact(exc),
+        )
+        raise
+    offsite.note(up.backups, "pushed", ok=True, where=dest.label, **done)
+    say(
+        f"Copied {target.name} to {dest.label}, encrypted "
+        f"({done['size'] // 2**20} MiB)"
+        + (f"; removed {len(done['removed'])} older" if done["removed"] else "")
+    )
+    return done
+
+
+def offsite_check(up, name="", database=None, dest=None):
+    """Download the newest copy, decrypt it and restore it into a throwaway database.
+
+    This is the proof that what is off the server can bring Stratum back. Without a
+    throwaway PostgreSQL (the scheduler has none), the copy is still downloaded,
+    decrypted and compared with its checksums, and the result says so."""
+    backup = name
+    try:
+        dest = dest or offsite.destination()
+        if dest is None:
+            raise StepFailed(
+                "Off-box copies are not set up. Run: ./stratumctl backup offsite"
+            )
+        with offsite._scratch(up.backups) as scratch:
+            target = offsite.fetch(
+                up.backups, dest, offsite.passphrase(), name, into=scratch
+            )
+            backup = target.name
+            manifest = up.verify(target)
+            if manifest["database"] == "sqlite" or database:
+                checks = verify(up, target, database)["checks"]
+                full = True
+            else:
+                checks, full = ["checksums"], False
+    except (StepFailed, OSError, ValueError) as exc:
+        offsite.note(
+            up.backups, "checked", ok=False, backup=backup, error=updater.redact(exc)
+        )
+        raise
+    offsite.note(
+        up.backups, "checked", ok=True, backup=backup, full=full, checks=checks
+    )
+    say(
+        f"Off-box copy of {backup} downloaded and decrypted: "
+        + ("restored and checked" if full else "checksums match (no test restore)")
+    )
+    return {"backup": backup, "full": full, "checks": checks}
+
+
+def offsite_turn(up):
+    """What the scheduler does for off-box copies, each time round."""
+    try:
+        dest = offsite.destination()
+    except StepFailed as exc:
+        offsite.note(up.backups, "pushed", ok=False, error=updater.redact(exc))
+        return
+    if dest is None:
+        return
+    status = offsite.read_status(up.backups)
+    target = newest_scheduled(up)
+    sent = (status.get("pushed_ok") or {}).get("backup")
+    last = status.get("pushed") or {}
+    # A failed try is repeated after a while, not every minute.
+    wait = 0 if last.get("ok") else offsite.RETRY
+    if target and target.name != sent and time.time() - last.get("stamp", 0) >= wait:
+        try:
+            offsite_push(up, target, dest)
+        except (StepFailed, OSError, ValueError) as exc:
+            say(f"Off-box copy failed: {updater.redact(exc)}")
+            return
+    status = offsite.read_status(up.backups)
+    days = float(os.getenv("STRATUM_OFFSITE_CHECK_DAYS", "") or CHECK_DAYS)
+    if status.get("pushed_ok") and offsite.due(
+        status, "checked", days * 86400, 6 * 3600
+    ):
+        try:
+            offsite_check(up, dest=dest)
+        except (StepFailed, OSError, ValueError) as exc:
+            say(f"Off-box restore check failed: {updater.redact(exc)}")
+
+
+def publish(up):
+    """Tell the console how backups are doing: times and outcomes only, in the state
+    volume where the API reads them for the Health page (GET /system/posture)."""
+    try:
+        schedule = json.loads((up.backups / "schedule.json").read_text())
+    except (OSError, ValueError):
+        schedule = {}
+    newest = 0
+    for item in up.list_backups():
+        newest = max(newest, int(item.get("stamp") or 0))
+    status = offsite.read_status(up.backups)
+    try:
+        on = offsite.destination() is not None
+    except StepFailed:
+        on = True
+
+    def brief(part):
+        found = status.get(part) or {}
+        return {k: found[k] for k in ("stamp", "ok", "full") if k in found}
+
+    summary = {
+        "stamp": int(time.time()),
+        "hours": float(os.getenv("STRATUM_BACKUP_HOURS", "24") or 24),
+        "newest": newest,
+        "failed": schedule.get("ok") is False,
+        "offsite": on,
+        "pushed": brief("pushed"),
+        "pushed_ok": brief("pushed_ok"),
+        "checked": brief("checked"),
+        "checked_ok": brief("checked_ok"),
+    }
+    path = up.s.state / "backup-status.json"
+    try:
+        scratch = path.with_suffix(".tmp")
+        scratch.write_text(json.dumps(summary))
+        scratch.chmod(0o644)
+        os.replace(scratch, path)
+    except OSError:
+        pass
+
+
+def offsite_status(up):
+    try:
+        dest = offsite.destination()
+    except StepFailed as exc:
+        print(f"Destination: not usable ({updater.redact(exc)})")
+        return
+    if dest is None:
+        print("Off-box copies are off.")
+        return
+    status = offsite.read_status(up.backups)
+
+    def when(part):
+        stamp = (status.get(part) or {}).get("stamp")
+        if not stamp:
+            return "never"
+        return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(stamp))
+
+    print(f"Destination: {dest.label}, keeping {offsite.keep()} copies")
+    sent = status.get("pushed_ok") or {}
+    print(
+        f"Last copy sent: {when('pushed_ok')}"
+        + (f" ({sent['backup']})" if sent else "")
+    )
+    last = status.get("pushed") or {}
+    if last and not last.get("ok"):
+        print(f"Last try failed {when('pushed')}: {last.get('error', '')}")
+    checked = status.get("checked_ok") or {}
+    kind = (
+        "restored into a throwaway database"
+        if checked.get("full")
+        else "checksums only"
+    )
+    print(
+        f"Last restore check: {when('checked_ok')}" + (f" ({kind})" if checked else "")
+    )
+    last = status.get("checked") or {}
+    if last and not last.get("ok"):
+        print(f"Last check failed {when('checked')}: {last.get('error', '')}")
+
+
+def offsite_command(up, args):
+    action = args.action
+    if action == "passphrase":
+        print(offsite.new_passphrase())
+        return
+    if action == "keygen":
+        # Two lines for ./stratumctl: the private key for .env, then the public line.
+        private, public = offsite.new_ssh_key()
+        print(base64.b64encode(private.encode()).decode())
+        print(public)
+        return
+    if action == "hostkey":
+        line, fingerprint = offsite.host_key(args.name, args.port)
+        print(line)
+        say(f"Host key of {args.name}: {fingerprint}")
+        return
+    if action == "status":
+        offsite_status(up)
+        return
+    dest = offsite.destination()
+    if dest is None:
+        raise StepFailed(
+            "Off-box copies are not set up. Run: ./stratumctl backup offsite"
+        )
+    if action == "test":
+        offsite.probe(dest, offsite.passphrase())
+        say(
+            f"A test file went to {dest.label}, came back and opened with the passphrase"
+        )
+    elif action == "list":
+        for name, size in offsite.copies(dest):
+            print(f"{name}  {max(1, size // 2**20)} MiB  encrypted")
+    elif action == "push":
+        offsite_push(up, resolve(up, args.name), dest)
+    elif action == "check":
+        offsite_check(
+            up, "" if args.name == "latest" else args.name, args.database or None, dest
+        )
+    elif action == "fetch":
+        with locked(up.backups):
+            target = offsite.fetch(up.backups, dest, offsite.passphrase(), args.name)
+            up.verify(target)
+            up.own(target)
+        say(
+            f"Fetched and decrypted {target.name}. Restore it with: ./stratumctl restore {target.name}"
+        )
+        print(target.name)
+    publish(up)
 
 
 def main(argv=None):
@@ -470,6 +722,24 @@ def main(argv=None):
     trim.add_argument("--kind", action="append", choices=KINDS)
     commands.add_parser("probe")
     commands.add_parser("serve")
+    away = commands.add_parser("offsite")
+    away.add_argument(
+        "action",
+        choices=(
+            "push",
+            "list",
+            "check",
+            "fetch",
+            "test",
+            "status",
+            "passphrase",
+            "keygen",
+            "hostkey",
+        ),
+    )
+    away.add_argument("name", nargs="?", default="latest")
+    away.add_argument("--port", default="22")
+    away.add_argument("--database", default=os.getenv("STRATUM_VERIFY_URL", ""))
     args = parser.parse_args(argv)
     up = service()
     try:
@@ -506,6 +776,8 @@ def main(argv=None):
                 say(f"Removed {name}")
         elif args.command == "probe":
             print(json.dumps(probe(up)))
+        elif args.command == "offsite":
+            offsite_command(up, args)
         elif args.command == "serve":
             hours = float(os.getenv("STRATUM_BACKUP_HOURS", "24"))
             keep = int(os.getenv("STRATUM_BACKUP_KEEP", "14"))

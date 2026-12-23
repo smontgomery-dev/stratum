@@ -174,6 +174,7 @@ Run these from the install folder. Each command checks prerequisites first with 
     ./stratumctl backup                       # database, key and connector identity, now
     ./stratumctl backup schedule on --keep 14 # every 24 hours (--every HOURS)
     ./stratumctl backup verify [NAME]         # restore into a throwaway database and check it
+    ./stratumctl backup offsite s3|sftp|folder # encrypted copies outside this server, with a restore check
     ./stratumctl restore NAME                 # stop, restore, verify, restart
     ./stratumctl restore latest               # confirm the newest snapshot by name
 
@@ -185,7 +186,7 @@ Restore checks the selected files, installation key and migration compatibility 
 
 `./stratumctl install` refuses to write new settings next to `stratum_data` or `stratum_pgdata` volumes left by an earlier installation, because a new password and key cannot open them. Put that installation's `.env` back, or remove the volumes to start over.
 
-Backups go to `./backups` (`STRATUM_BACKUP_DIR`), one folder each, readable only by the folder's owner. Each holds the database (a SQLite copy or `pg_dump`), the vault key, the connector CA, hub certificate and update signing key, the hub and SSH trust folders, the fleet database password and a copy of `.env`, with SHA-256 checksums and a manifest of the release, migrations and row counts. `backup verify` restores into a temporary SQLite file or a throwaway PostgreSQL container on an internal network, then compares migrations and row counts with the manifest and decrypts a stored credential with the backup's key. Copy backups off the host; they hold every secret of the installation.
+Backups go to `./backups` (`STRATUM_BACKUP_DIR`), one folder each, readable only by the folder's owner. Each holds the database (a SQLite copy or `pg_dump`), the vault key, the connector CA, hub certificate and update signing key, the hub and SSH trust folders, the fleet database password and a copy of `.env`, with SHA-256 checksums and a manifest of the release, migrations and row counts. `backup verify` restores into a temporary SQLite file or a throwaway PostgreSQL container on an internal network, then compares migrations and row counts with the manifest and decrypts a stored credential with the backup's key. They hold every secret of the installation, so they leave the host only encrypted: `./stratumctl backup offsite` copies each scheduled backup to a bucket, an SFTP server or a mounted folder and test-restores the newest copy every week ([system-backups.md](docs/system-backups.md)).
 
 **Restores and migrations.** A backup can only be restored onto the release whose migrations match it exactly. A backup taken before migration N is refused on a release that ships N, because the new code would run on an old schema, unless `--with-code` also moves the checkout back to the backup's release and rebuilds it. A backup with migrations the release does not have is refused until the code is upgraded. A restore is also refused when `STRATUM_KEY` in `.env` differs from the backup's key; `.env` is never changed for you. Host folders that already exist are left alone. Every restore first takes a `pre-restore` safety backup.
 

@@ -334,6 +334,12 @@ const rollouts = (() => {
       try {
         const made = await api('software/rollouts', {site:d.site, image:d.image, waves:grouped(d).map(w => w.map(x => x.id)), date:d.date, time:d.time,
           window_minutes:d.window, soak_minutes:d.soak, abort_minutes:d.abort, backup:d.backup});
+        if (made.asked) {
+          // Change approvals are on: nothing is scheduled until somebody else approves.
+          $('rollout-dialog').close();
+          window.refreshApprovals?.();
+          return navigate('approvals');
+        }
         state.open.add(made.id);
         $('rollout-dialog').close();
         if (readRoute().page === 'firmware') load(); else navigate('firmware');

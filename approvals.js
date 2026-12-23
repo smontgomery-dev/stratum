@@ -49,6 +49,7 @@ const approvalsView = (() => {
       : r.kind === 'console' ? `${r.actor} can open a configure-mode console on ${r.device_name || 'this switch'}. ${r.title}, starting now.`
       : r.kind === 'policy' ? 'Administrators can push changes on their own again. Changes already waiting still need approval.'
       : sends ? 'The change is sent to the switch as soon as you approve it.'
+      : ['rollout','firmware'].includes(r.kind) ? 'It is scheduled as soon as you approve it, and the image is copied to the switches right away. The switches reload at the start time.'
       : `${r.actor} can start this change for the next 24 hours.`;
     const form = panel(what === 'approve' ? 'Approve change' : 'Reject change',
       `<h3>${heading(r)}</h3><p>${esc(text)}</p>${what === 'approve' ? `<div class="approval-review">${content(r)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(what === 'approve' ? 'Approve' : 'Reject', true)}</footer>`,

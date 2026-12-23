@@ -42,6 +42,16 @@ Usage: ./stratumctl COMMAND
                          Scheduled backups with retention (default every 24h, keep 14)
   backup prune [--keep N]
                          Remove older scheduled, pre-upgrade and pre-restore backups
+  backup offsite s3 BUCKET[/FOLDER] [--endpoint URL] [--region NAME]
+  backup offsite sftp USER@HOST[:PORT]/FOLDER [--password]
+  backup offsite folder /PATH/MOUNTED/FROM/ELSEWHERE
+                         (add --connect-only on a rebuilt server, to fetch without sending)
+                         Keep encrypted copies of every scheduled backup outside this
+                         server. Makes the passphrase, tests the destination, turns the
+                         schedule on and sends the first copy (docs/system-backups.md)
+  backup offsite status|now|list|verify|fetch [NAME]|passphrase|off
+                         verify downloads the newest copy, decrypts it and restores it
+                         into a throwaway database. fetch brings a copy back for restore
   restore NAME|latest [--with-code] [--yes]
                          Stop, restore a backup, verify and restart. Refused when the
                          backup's migrations differ from this release, unless
@@ -1003,7 +1013,7 @@ exposure_checks() {
             pass "The newest backup is $age day(s) old"
         fi
         if ! ls "$backups"/*/verified.json >/dev/null 2>&1; then
-            warn "No backup has been restored as a test. Run ./stratumctl backup verify, and copy backups off this server (encrypted)"
+            warn "No backup has been restored as a test. Run ./stratumctl backup verify"
         fi
     fi
     if has_profile backup; then
@@ -1013,6 +1023,15 @@ exposure_checks() {
         fi
     elif [ -n "$newest" ]; then
         warn "Backups are not scheduled. Run ./stratumctl backup schedule on"
+    fi
+    if [ -n "$(setting STRATUM_OFFSITE)" ]; then
+        if [ -f "$backups/offsite.json" ] && grep -Eq '"(pushed|checked)": \{[^}]*"ok": false' "$backups/offsite.json"; then
+            warn "The last off-box copy or its restore check failed. Run ./stratumctl backup offsite status"
+        else
+            pass "Encrypted copies of the backups go off this server"
+        fi
+    elif [ -n "$newest" ]; then
+        warn "Backups stay on this server only. Run ./stratumctl backup offsite to keep encrypted copies elsewhere"
     fi
     if [ -f /var/run/reboot-required ]; then
         warn "Ubuntu needs a restart to finish updates (/var/run/reboot-required). Restart in a maintenance window after a backup"
@@ -1116,7 +1135,8 @@ backup_cmd() {
             case $keep in ''|*[!0-9]*) keep=14 ;; esac
             sysbackup prune --keep "$keep" ;;
         schedule) shift; backup_schedule "$@" ;;
-        *) fail "Use: ./stratumctl backup [list|verify [NAME]|schedule on|off|prune]" ;;
+        offsite) shift; backup_offsite "$@" ;;
+        *) fail "Use: ./stratumctl backup [list|verify [NAME]|schedule on|off|prune|offsite]" ;;
     esac
 }
 
@@ -1140,6 +1160,205 @@ backup_schedule() {
         say "Scheduled backups every ${every:-24}h into $(backup_dir), keeping ${keep:-14}."
         say "Copy them off this host regularly. Last result: $(backup_dir)/schedule.json"
     fi
+}
+
+# Encrypted copies outside this server (backup_offsite.py). Settings live in .env
+# like every other secret of the installation; values never travel in arguments.
+ask_hidden() { # ask_hidden "question": prints the answer
+    tty_ok || fail "Run this in a terminal"
+    printf '%s (hidden): ' "$1" >/dev/tty
+    stty -echo </dev/tty 2>/dev/null || true
+    IFS= read -r hidden </dev/tty || true
+    stty echo </dev/tty 2>/dev/null || true
+    printf '\n' >/dev/tty
+    printf '%s' "$hidden"
+}
+# Secrets are quoted in .env so Compose reads them literally.
+env_secret() {
+    case $2 in *"'"*|*'
+'*) fail "That value has a quote or line break, which .env cannot hold" ;; esac
+    env_set "$1" "'$2'"
+}
+offsite_clear() {
+    for name in STRATUM_OFFSITE STRATUM_OFFSITE_DIR STRATUM_OFFSITE_S3_ENDPOINT STRATUM_OFFSITE_S3_REGION \
+        STRATUM_OFFSITE_S3_KEY STRATUM_OFFSITE_S3_SECRET STRATUM_OFFSITE_SFTP_KEY \
+        STRATUM_OFFSITE_SFTP_PASSWORD STRATUM_OFFSITE_SFTP_HOSTKEY; do
+        [ -z "$(env_get "$name")" ] || env_set "$name" ""
+    done
+}
+offsite_on() { [ -n "$(setting STRATUM_OFFSITE)" ]; }
+offsite_passphrase() {
+    [ -z "$(setting STRATUM_OFFSITE_PASSPHRASE)" ] || return 0
+    made=$(sysbackup offsite passphrase) || fail "Could not make a passphrase"
+    env_set STRATUM_OFFSITE_PASSPHRASE "$made"
+    cat <<EOF
+
+  The passphrase for the off-box copies:
+
+      $made
+
+  WRITE IT DOWN NOW, somewhere that is not this server (a password manager).
+  It is the only thing that opens the copies. If this server is lost and the
+  passphrase with it, the copies cannot be read by anyone.
+  Show it again later with: ./stratumctl backup offsite passphrase
+
+EOF
+}
+# Test the destination, schedule backups and send the first copy.
+offsite_finish() {
+    say "Testing the destination with a small encrypted file"
+    if ! sysbackup offsite test; then
+        offsite_clear
+        fail "The destination did not pass the test, so off-box copies stay off. Nothing else was changed"
+    fi
+    if [ -n "$CONNECT_ONLY" ]; then
+        say "The destination works. Nothing was sent and the schedule was not changed."
+        say "Next: ./stratumctl backup offsite list, then ./stratumctl backup offsite fetch [NAME]"
+        return 0
+    fi
+    has_profile backup || backup_schedule on
+    docker compose up -d --no-deps --build backup >/dev/null 2>&1 || true
+    say "Taking a backup and sending the first copy"
+    name=$(backup_create manual) || fail "The backup failed. See above"
+    sysbackup offsite push "$name" || fail "The first copy could not be sent. See above"
+    say "Off-box copies are on: every scheduled backup is encrypted and copied out, and the"
+    days=$(setting STRATUM_OFFSITE_CHECK_DAYS)
+    say "newest copy is downloaded, decrypted and checked every ${days:-7} days."
+    say "Check now with: ./stratumctl backup offsite verify"
+}
+backup_offsite() {
+    action=${1:-status}; [ $# -gt 0 ] && shift
+    # On a rebuilt server: set the destination to fetch from, without sending this
+    # server's (still empty) backup there as the newest copy.
+    CONNECT_ONLY=
+    for word in "$@"; do [ "$word" != --connect-only ] || CONNECT_ONLY=1; done
+    case $action in
+        s3|sftp|folder|now|list|verify|fetch|test) backup_image || fail "Could not prepare the backup tools" ;;
+    esac
+    case $action in
+        s3)
+            where=${1:-}; [ $# -gt 0 ] && shift
+            case $where in ''|-*|*[!A-Za-z0-9._/-]*) fail "Use: ./stratumctl backup offsite s3 BUCKET[/FOLDER] [--endpoint URL] [--region NAME]" ;; esac
+            endpoint=; region=
+            while [ $# -gt 0 ]; do
+                case $1 in
+                    --endpoint) endpoint=${2:-}; shift ;;
+                    --region) region=${2:-}; shift ;;
+                    --connect-only) ;;
+                    *) fail "Unknown option $1" ;;
+                esac
+                shift
+            done
+            case $endpoint in ''|https://*|http://*) ;; *) fail "--endpoint must start with https://" ;; esac
+            case $endpoint$region in *[!A-Za-z0-9._:/-]*) fail "The endpoint or region has an unexpected character" ;; esac
+            key=$(ask_hidden "Access key ID for the bucket")
+            secret=$(ask_hidden "Secret access key")
+            [ -n "$key" ] && [ -n "$secret" ] || fail "Both keys are needed. Nothing was changed"
+            offsite_passphrase
+            offsite_clear
+            env_secret STRATUM_OFFSITE_S3_KEY "$key"
+            env_secret STRATUM_OFFSITE_S3_SECRET "$secret"
+            env_set STRATUM_OFFSITE_S3_ENDPOINT "$endpoint"
+            env_set STRATUM_OFFSITE_S3_REGION "$region"
+            env_set STRATUM_OFFSITE "s3://$where"
+            offsite_finish ;;
+        sftp)
+            where=${1:-}; [ $# -gt 0 ] && shift
+            case $where in *@*/*) ;; *) fail "Use: ./stratumctl backup offsite sftp USER@HOST[:PORT]/FOLDER [--password]" ;; esac
+            case $where in -*|*[!A-Za-z0-9._@:/-]*) fail "The destination has an unexpected character" ;; esac
+            server=${where%%/*}; folder=/${where#*/}; host=${server#*@}; port=22
+            case $host in *:*) port=${host##*:}; host=${host%:*} ;; esac
+            case $port in ''|*[!0-9]*) fail "The port must be a number" ;; esac
+            say "Asking $host for its host key"
+            line=$(sysbackup offsite hostkey "$host" --port "$port") || fail "Could not reach $host on port $port"
+            confirm yes "Compare the SHA256 fingerprint above with the server's own (on it: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub). Is it the same?"
+            offsite_passphrase
+            offsite_clear
+            password=
+            for word in "$@"; do
+                case $word in --password) password=1 ;; --connect-only) ;; *) fail "Unknown option $word" ;; esac
+            done
+            if [ -n "$password" ]; then
+                secret=$(ask_hidden "Password of ${server%@*} on $host")
+                [ -n "$secret" ] || fail "A password is needed. Nothing was changed"
+                env_secret STRATUM_OFFSITE_SFTP_PASSWORD "$secret"
+            else
+                made=$(sysbackup offsite keygen) || fail "Could not make a key"
+                env_set STRATUM_OFFSITE_SFTP_KEY "$(printf '%s\n' "$made" | sed -n 1p)"
+                say "Add this line to ~/.ssh/authorized_keys of ${server%@*} on $host, then press Enter:"
+                say
+                printf '%s\n' "$made" | sed -n 2p
+                say
+                tty_ok && { IFS= read -r _ </dev/tty || true; }
+            fi
+            env_secret STRATUM_OFFSITE_SFTP_HOSTKEY "$line"
+            env_set STRATUM_OFFSITE "sftp://${server%@*}@$host:$port$folder"
+            offsite_finish ;;
+        folder)
+            where=${1:-}
+            case $where in /*) ;; *) fail "Use: ./stratumctl backup offsite folder /PATH/MOUNTED/FROM/ELSEWHERE" ;; esac
+            case $where in *[!A-Za-z0-9._/-]*) fail "The path has an unexpected character" ;; esac
+            [ -d "$where" ] || fail "$where is not a folder on this server. Mount the share first"
+            mine=$(df -P . | awk 'NR == 2 { print $1 }'); theirs=$(df -P "$where" | awk 'NR == 2 { print $1 }')
+            [ "$mine" != "$theirs" ] || say "Warning: $where is on the same disk as Stratum. A copy there does not survive losing this server."
+            offsite_passphrase
+            offsite_clear
+            env_set STRATUM_OFFSITE_DIR "$where"
+            env_set STRATUM_OFFSITE "file:///offsite"
+            offsite_finish ;;
+        off)
+            offsite_clear
+            docker compose up -d --no-deps backup >/dev/null 2>&1 || true
+            say "Off-box copies are off. Copies already at the destination stay there, and the passphrase stays in .env to read them." ;;
+        passphrase)
+            made=$(setting STRATUM_OFFSITE_PASSPHRASE)
+            [ -n "$made" ] || fail "No passphrase yet. Set a destination first: ./stratumctl backup offsite"
+            say "$made" ;;
+        status)
+            if ! offsite_on; then
+                say "Off-box copies are off. Backups stay in $(backup_dir) on this server."
+                say "Turn them on with one of:"
+                say "  ./stratumctl backup offsite s3 BUCKET[/FOLDER] [--endpoint URL] [--region NAME]"
+                say "  ./stratumctl backup offsite sftp USER@HOST[:PORT]/FOLDER"
+                say "  ./stratumctl backup offsite folder /PATH/MOUNTED/FROM/ELSEWHERE"
+                return 0
+            fi
+            backup_image || fail "Could not prepare the backup tools"
+            sysbackup offsite status ;;
+        now)
+            offsite_on || fail "Off-box copies are off. Run: ./stratumctl backup offsite"
+            name=$(backup_create manual) || fail "The backup failed. See above"
+            sysbackup offsite push "$name" || fail "The copy could not be sent. See above" ;;
+        list|test)
+            offsite_on || fail "Off-box copies are off. Run: ./stratumctl backup offsite"
+            sysbackup offsite "$action" ;;
+        fetch)
+            # After a rebuild: put STRATUM_OFFSITE settings and the passphrase back first.
+            offsite_on || fail "Set the destination first: ./stratumctl backup offsite s3|sftp|folder"
+            name=$(backup_name "${1:-latest}")
+            sysbackup offsite fetch "$name" >/dev/null || fail "The copy could not be fetched. See above" ;;
+        verify)
+            offsite_on || fail "Off-box copies are off. Run: ./stratumctl backup offsite"
+            name=$(backup_name "${1:-latest}")
+            ensure_db
+            if uses_postgres; then
+                STRATUM_VERIFY_PASSWORD=$(random_hex 24)
+                STRATUM_VERIFY_URL="postgresql://verify:$STRATUM_VERIFY_PASSWORD@verifydb:5432/verify"
+                export STRATUM_VERIFY_PASSWORD STRATUM_VERIFY_URL
+                say "Starting a throwaway PostgreSQL to restore into"
+                if ! docker compose up -d --wait --wait-timeout 120 verifydb >/dev/null; then
+                    docker compose rm -sfv verifydb >/dev/null 2>&1 || true
+                    fail "Could not start the throwaway database"
+                fi
+                set +e; sysbackup offsite check "$name"; rc=$?; set -e
+                docker compose rm -sfv verifydb >/dev/null 2>&1 || true
+                unset STRATUM_VERIFY_URL STRATUM_VERIFY_PASSWORD
+                [ "$rc" -eq 0 ] || fail "The off-box copy did not pass the restore check"
+            else
+                sysbackup offsite check "$name" || fail "The off-box copy did not pass the restore check"
+            fi ;;
+        *) fail "Use: ./stratumctl backup offsite [s3|sftp|folder|status|now|list|verify|fetch|passphrase|off]" ;;
+    esac
 }
 
 # Every service that runs, except the databases.

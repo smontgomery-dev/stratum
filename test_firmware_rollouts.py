@@ -660,3 +660,55 @@ def test_xe_abort():
     assert asyncio.run(drivers.firmware_step(job, transport=refused)) == {
         "code": "refused"
     }
+
+
+def test_firmware_waits_for_a_second_administrator(lab, monkeypatch):
+    """With change approvals on, a rollout and a single update are held: nothing is
+    scheduled or copied until somebody else approves, and the checks run again then."""
+    from test_approvals import answer, people, requests, require
+
+    client, ids, image, _ = lab
+    people("second")
+    require(client)
+    asked = start(client, [[ids[0]], [ids[1]]], image)["asked"]
+    assert asked["kind"] == "rollout" and "Nothing is scheduled" in asked["message"]
+    assert client.get("/software/rollouts").json() == []
+    with db.engine.connect() as c:
+        assert not db.run(c, "SELECT COUNT(*) FROM firmware_jobs").scalar()
+    # One open request for a site, and nobody approves their own.
+    again = client.post(
+        "/software/rollouts",
+        json={
+            "site": "sandbox",
+            "image": image["id"],
+            "waves": [[ids[2]]],
+            "date": day(),
+            "time": "02:00",
+        },
+    )
+    assert again.status_code == 409
+    seen = requests(client)[0]
+    assert seen["label"] == "Firmware rollout" and "2 switches" in seen["title"]
+    assert [d["name"] for d in seen["devices"]] == ["sw1", "sw2"]
+    assert "Wave 2: 17.12.4 to 17.15.03" in seen["devices"][1]["lines"]
+    assert client.post(f"/approvals/{asked['id']}/approve", json={}).status_code == 403
+    # A single update of the third switch waits as well.
+    body = {"image": image["id"], "date": day(), "time": "03:00"}
+    single = client.post(f"/devices/{ids[2]}/software", json=body).json()
+    assert single["asked"]["kind"] == "firmware" and single["pending"] is None
+    assert answer(client, "second", asked["id"]).is_success
+    login(client)
+    done = {r["id"]: r for r in requests(client)}[asked["id"]]
+    assert done["state"] == "done" and "Scheduled" in done["result"]
+    rollout = client.get("/software/rollouts").json()[0]
+    assert rollout["id"] == done["ref"] and rollout["actor"] == "admin"
+    assert [j["wave"] for j in rollout["jobs"]] == [1, 2]
+    # The start time passed before the approval: nothing is scheduled, with the reason.
+    later(monkeypatch, 3 * 86400)
+    assert answer(client, "second", single["asked"]["id"]).is_success
+    login(client)
+    late = {r["id"]: r for r in requests(client)}[single["asked"]["id"]]
+    assert late["state"] == "failed" and late["result"].startswith("Not scheduled:")
+    assert client.get(f"/devices/{ids[2]}/software").json()["pending"] is None
+    # Going back never waits: pausing, cancelling and rolling back stay immediate.
+    assert client.post(f"/software/rollouts/{rollout['id']}/cancel").is_success

@@ -177,3 +177,76 @@ def queue(user, action, commit=None, restore=False):
             + (" with backup restore" if action == "rollback" and restore else ""),
         )
     return {"id": request["id"]}
+
+
+# How the scheduled backups of Stratum itself are doing. system_backup.py writes
+# backup-status.json into the state volume once a minute while the schedule is on.
+BACKUP_GRACE = 2 * 3600
+OFFSITE_LATE = 26 * 3600
+
+
+def backup_findings():
+    """Findings for the Health page (GET /system/posture). Fixed text only."""
+    try:
+        seen = json.loads((db.root / "backup-status.json").read_text())
+        stamp = int(seen["stamp"])
+        hours = float(seen.get("hours") or 24)
+    except (OSError, ValueError, KeyError, TypeError):
+        # No schedule ever ran here, or backups are taken another way.
+        return []
+    t = db.now()
+
+    def at(part):
+        found = seen.get(part)
+        return int(found.get("stamp") or 0) if isinstance(found, dict) else 0
+
+    def finding(name, text, tone="stale"):
+        return {"id": name, "tone": tone, "text": text}
+
+    if t - stamp > BACKUP_GRACE:
+        return [
+            finding(
+                "backup-stopped",
+                "Scheduled backups of Stratum stopped reporting. On the server, run "
+                "./stratumctl backup schedule on and check docker compose logs backup.",
+            )
+        ]
+    found = []
+    newest = int(seen.get("newest") or 0)
+    if seen.get("failed") or t - newest > hours * 3600 + BACKUP_GRACE:
+        found.append(
+            finding(
+                "backup-failed",
+                "The last scheduled backup of Stratum failed, or the newest backup is "
+                "older than the schedule. On the server, see docker compose logs backup.",
+            )
+        )
+    if not seen.get("offsite"):
+        found.append(
+            finding(
+                "backup-local",
+                "Backups of Stratum stay on this server, so losing the server loses "
+                "them too. On the server, run ./stratumctl backup offsite to keep "
+                "encrypted copies somewhere else.",
+                "info",
+            )
+        )
+        return found
+    if t - at("pushed_ok") > hours * 3600 + OFFSITE_LATE:
+        found.append(
+            finding(
+                "backup-offsite",
+                "No backup of Stratum reached the off-box destination lately. The "
+                "copies there are getting old. On the server, run "
+                "./stratumctl backup offsite status.",
+            )
+        )
+    elif at("checked") > at("checked_ok"):
+        found.append(
+            finding(
+                "backup-restore-check",
+                "The last restore check of the off-box backup failed. On the server, "
+                "run ./stratumctl backup offsite verify.",
+            )
+        )
+    return found

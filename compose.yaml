@@ -233,10 +233,25 @@ services:
       STRATUM_BACKUP_DIR: /backups
       STRATUM_BACKUP_HOURS: ${STRATUM_BACKUP_HOURS:-24}
       STRATUM_BACKUP_KEEP: ${STRATUM_BACKUP_KEEP:-14}
+      # Encrypted copies outside this server (./stratumctl backup offsite).
+      STRATUM_OFFSITE: ${STRATUM_OFFSITE:-}
+      STRATUM_OFFSITE_PASSPHRASE: ${STRATUM_OFFSITE_PASSPHRASE:-}
+      STRATUM_OFFSITE_KEEP: ${STRATUM_OFFSITE_KEEP:-30}
+      STRATUM_OFFSITE_CHECK_DAYS: ${STRATUM_OFFSITE_CHECK_DAYS:-7}
+      STRATUM_OFFSITE_S3_ENDPOINT: ${STRATUM_OFFSITE_S3_ENDPOINT:-}
+      STRATUM_OFFSITE_S3_REGION: ${STRATUM_OFFSITE_S3_REGION:-}
+      STRATUM_OFFSITE_S3_KEY: ${STRATUM_OFFSITE_S3_KEY:-}
+      STRATUM_OFFSITE_S3_SECRET: ${STRATUM_OFFSITE_S3_SECRET:-}
+      STRATUM_OFFSITE_SFTP_KEY: ${STRATUM_OFFSITE_SFTP_KEY:-}
+      STRATUM_OFFSITE_SFTP_PASSWORD: ${STRATUM_OFFSITE_SFTP_PASSWORD:-}
+      STRATUM_OFFSITE_SFTP_HOSTKEY: ${STRATUM_OFFSITE_SFTP_HOSTKEY:-}
     volumes:
       - data:/state
       - .:/repo:ro
       - ${STRATUM_BACKUP_DIR:-./backups}:/backups
+      # A folder mounted from another machine, for file:///offsite. The backups
+      # folder itself stands in while that destination is not used.
+      - ${STRATUM_OFFSITE_DIR:-${STRATUM_BACKUP_DIR:-./backups}}:/offsite
     networks: [default, verify]
   # Throwaway PostgreSQL for "./stratumctl backup verify". Internal network only,
   # removed with its volume after each check.

@@ -66,6 +66,11 @@ const deviceTests = (() => {
     save:['Save the configuration', 'Use Save on the device page, then check that the startup configuration on the device has the change.'],
     restart:['Restart', 'Restart the device from Stratum and check that it returns, and that Stratum shows the new uptime.'],
     firmware:['Update firmware', 'Update a lab switch to another release from Stratum and check the release afterwards.'],
+    rollout:['Roll out firmware in waves', 'Plan a rollout for two or more lab switches under Firmware. Check that the pilot goes first, that the next wave waits, and that Roll back returns them to the old release.'],
+    capture:['Capture packets', 'Under Troubleshooting, capture 30 seconds on a port with traffic. Open the download in Wireshark, then check on the switch that no capture point is left (show monitor capture).'],
+    approval:['Change a port with approvals on', 'Turn on Configuration › Approvals, change an unused port, and check on the device that nothing changes until a second administrator approves.'],
+    phone:['Bounce a port from the phone', 'In the phone app, open the device and bounce an unused port. Check on the device that it went down and came back.'],
+    restore:['Go back to an earlier backup', 'Change an unused port on the device, open Config backups and choose Go back to this on the earlier version. Paste the lines it gives and compare a new backup with the earlier one.'],
     battery:['Run on battery', 'Pull the mains plug for a minute. Check that Stratum reports battery power, then mains again.'],
   };
 

@@ -3864,6 +3864,7 @@ def system_posture(user: ScopedUser):
                 "./stratumctl updates off and upgrade with sudo ./stratumctl upgrade.",
             }
         )
+    found += updates.backup_findings()
     with engine.connect() as c:
         logging_state = log_destinations.public(c)
     # TLS syslog forwarding (STRATUM_LOG_FORWARD) or the PostgreSQL event table.

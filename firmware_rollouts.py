@@ -27,6 +27,7 @@ import uuid
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+import approvals
 import config_save
 import db
 import reboots
@@ -318,71 +319,139 @@ def _ask_clocks(c, devices):
 # ---------------------------------------------------------------- create
 
 
+def _checked(c, user, data):
+    """Everything create() needs, with every pre-check passed, or an HTTPException.
+    Nothing is written here."""
+    site = _site(c, user, data.site)
+    if not config_save.enabled(c, su.SETTING):
+        raise HTTPException(
+            409,
+            "Scheduled software updates are off. A platform administrator can turn them on in Settings › Device writes.",
+        )
+    zone = reboots.site_zone(c, user["tenant"], site)
+    if not zone:
+        raise HTTPException(409, "Set the site's time zone first.")
+    at = reboots.to_utc(data.date, data.time, zone)
+    t = now()
+    if at < t + su.LEAD or at > t + su.HORIZON:
+        raise HTTPException(
+            422,
+            "Choose a start at least 15 minutes and at most 60 days from now (site time). The images are copied before it.",
+        )
+    image = su._image_row(c, user, data.image)
+    rows = _devices(c, user, site)
+    waves = [w for w in data.waves if w]
+    ids = [d for w in waves for d in w]
+    if not ids or len(ids) > DEVICES_MAX or len(set(ids)) != len(ids):
+        raise HTTPException(422, "Choose each switch once, up to 200 switches.")
+    if any(len(w) > WAVE_MAX for w in waves):
+        raise HTTPException(422, f"A wave holds up to {WAVE_MAX} switches.")
+    if any(d not in rows for d in ids):
+        raise HTTPException(404, "Switch not found at this site")
+    stored = _stored(c, user["tenant"])
+    for uid in ids:
+        problems, _, _ = _review(c, user, rows[uid], image, stored)
+        if problems:
+            raise HTTPException(409, f"{rows[uid]['name']}: {problems[0]}")
+    return site, zone, at, image, rows, waves, ids
+
+
+def _create(c, user, data):
+    site, zone, at, image, rows, waves, ids = _checked(c, user, data)
+    rid = _insert(
+        c,
+        user,
+        site,
+        [[(rows[d], image) for d in w] for w in waves],
+        kind="upgrade",
+        at=at,
+        zone=zone,
+        local=f"{data.date}T{data.time}",
+        window=data.window_minutes,
+        soak=data.soak_minutes,
+        abort=data.abort_minutes,
+    )
+    if data.backup:
+        t = now()
+        for uid in ids:
+            run(
+                c,
+                """INSERT INTO backup_jobs(device,hours,due) VALUES(:i,0,:t)
+                ON CONFLICT(device) DO UPDATE SET due=:t""",
+                i=uid,
+                t=t,
+            )
+            run(c, "UPDATE devices SET due=0 WHERE id=:i", i=uid)
+    audit(
+        c,
+        user,
+        f"Firmware rollout of {image['version']} scheduled for {data.date} {data.time}: {len(ids)} switches in {len(waves)} waves",
+        site,
+        site,
+    )
+    return rid
+
+
+def _request(c, user, data):
+    """Hold a rollout for a second administrator (approvals.py). The pre-checks pass
+    now, so nobody is asked to approve what cannot be scheduled, and run again when it
+    is approved."""
+    site, zone, _, image, rows, waves, ids = _checked(c, user, data)
+    abbr = reboots.describe(reboots.to_utc(data.date, data.time, zone), zone)["abbr"]
+    return approvals.ask(
+        c,
+        user,
+        "rollout",
+        target=f"rollout {site}",
+        device={"id": None, "site": site},
+        payload={
+            "title": f"{image['version']} on {len(ids)} switch{'es' * (len(ids) != 1)} at {site}",
+            "request": data.model_dump(),
+            "changes": [
+                {"label": label, "before": "", "after": value}
+                for label, value in (
+                    ("Image", image["filename"]),
+                    ("Start", f"{data.date} {data.time} {abbr}"),
+                    ("Maintenance window", f"{data.window_minutes} minutes"),
+                    ("Wait after each wave", f"{data.soak_minutes} minutes"),
+                    ("Automatic rollback timer", f"{data.abort_minutes} minutes"),
+                )
+            ],
+            "devices": [
+                {
+                    "name": rows[uid]["name"],
+                    "lines": [
+                        f"Wave {number}: "
+                        + str(
+                            json.loads(rows[uid]["latest"] or "{}").get("release")
+                            or "unknown release"
+                        )
+                        + f" to {image['version']}"
+                    ],
+                }
+                for number, wave in enumerate(waves, 1)
+                for uid in wave
+            ],
+            "warnings": [
+                "Every switch reloads once in its wave. Expect an outage on each."
+            ],
+        },
+    )
+
+
 def create(user, data):
     require_admin(user)
     with db.engine.begin() as c:
-        site = _site(c, user, data.site)
-        if not config_save.enabled(c, su.SETTING):
-            raise HTTPException(
-                409,
-                "Scheduled software updates are off. A platform administrator can turn them on in Settings › Device writes.",
-            )
-        zone = reboots.site_zone(c, user["tenant"], site)
-        if not zone:
-            raise HTTPException(409, "Set the site's time zone first.")
-        at = reboots.to_utc(data.date, data.time, zone)
-        t = now()
-        if at < t + su.LEAD or at > t + su.HORIZON:
-            raise HTTPException(
-                422,
-                "Choose a start at least 15 minutes and at most 60 days from now (site time). The images are copied before it.",
-            )
-        image = su._image_row(c, user, data.image)
-        rows = _devices(c, user, site)
-        waves = [w for w in data.waves if w]
-        ids = [d for w in waves for d in w]
-        if not ids or len(ids) > DEVICES_MAX or len(set(ids)) != len(ids):
-            raise HTTPException(422, "Choose each switch once, up to 200 switches.")
-        if any(len(w) > WAVE_MAX for w in waves):
-            raise HTTPException(422, f"A wave holds up to {WAVE_MAX} switches.")
-        if any(d not in rows for d in ids):
-            raise HTTPException(404, "Switch not found at this site")
-        stored = _stored(c, user["tenant"])
-        for uid in ids:
-            problems, _, _ = _review(c, user, rows[uid], image, stored)
-            if problems:
-                raise HTTPException(409, f"{rows[uid]['name']}: {problems[0]}")
-        rid = _insert(
-            c,
-            user,
-            site,
-            [[(rows[d], image) for d in w] for w in waves],
-            kind="upgrade",
-            at=at,
-            zone=zone,
-            local=f"{data.date}T{data.time}",
-            window=data.window_minutes,
-            soak=data.soak_minutes,
-            abort=data.abort_minutes,
-        )
-        if data.backup:
-            for uid in ids:
-                run(
-                    c,
-                    """INSERT INTO backup_jobs(device,hours,due) VALUES(:i,0,:t)
-                    ON CONFLICT(device) DO UPDATE SET due=:t""",
-                    i=uid,
-                    t=t,
-                )
-                run(c, "UPDATE devices SET due=0 WHERE id=:i", i=uid)
-        audit(
-            c,
-            user,
-            f"Firmware rollout of {image['version']} scheduled for {data.date} {data.time}: {len(ids)} switches in {len(waves)} waves",
-            site,
-            site,
-        )
+        if approvals.required(c, user["tenant"]):
+            return {"asked": _request(c, user, data)}
+        rid = _create(c, user, data)
     return view(user, rid)
+
+
+def create_approved(c, user, request):
+    """Schedule the rollout a second administrator approved, as its requester."""
+    require_admin(user)
+    return _create(c, user, Create(**request))
 
 
 def _insert(
