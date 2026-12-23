@@ -282,16 +282,17 @@ if [ -n "$syslog_at" ] && [ "$syslog_at" = "$traps_at" ]; then
     fail "Syslog and SNMP traps need different ports. Set STRATUM_SYSLOG_PORT and STRATUM_TRAP_PORT"
 fi
 
-# NetFlow and sFlow. The connector ignores them until Flow analysis is on in Stratum.
-for item in "FLOW_NETFLOW 2055 NetFlow" "FLOW_SFLOW 6343 sFlow"; do
-    # shellcheck disable=SC2086 # three words by design
+# NetFlow, sFlow and RADIUS accounting. The connector ignores them until Flow analysis
+# or Authentication is on in Stratum.
+for item in "FLOW_NETFLOW 2055 NetFlow" "FLOW_SFLOW 6343 sFlow" "RADIUS_ACCT 1813 RADIUS accounting"; do
+    # shellcheck disable=SC2086 # words by design
     set -- $item
     current=$(setting "$1_PUBLISH")
     case $current in ''|127.0.0.1:) ;; *) continue ;; esac
     by=$(holder "$2" u)
     if [ -n "$by" ]; then
         store "$1_PUBLISH" 127.0.0.1:
-        say "UDP $2 is in use by $by on this host, so $3 cannot arrive."
+        say "UDP $2 is in use by $by on this host, so $3${4:+ $4} cannot arrive."
         say "Free it and run: sudo sh $DIR/install.sh   or set $1_PUBLISH=0.0.0.0:PORT in $DIR/.env"
     else
         store "$1_PUBLISH" "0.0.0.0:$2"

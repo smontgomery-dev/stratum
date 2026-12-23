@@ -69,6 +69,7 @@
   <script defer src="./netsearch.js"></script>
   <script defer src="./assets.js"></script>
   <script defer src="./flows.js"></script>
+  <script defer src="./radius.js"></script>
   <script defer src="./synthetics.js"></script>
   <script defer src="./setup_guide.js"></script>
   <script defer src="./account.js"></script>
@@ -201,6 +202,14 @@
           <button data-page="suspicious" title="Suspicious clients"><i data-nav-icon="suspicious"></i><span>Suspicious clients</span><small id="suspect-count" hidden></small></button>
           <button data-page="lan-threats" title="Rogue DHCP servers and ARP spoofing"><i data-nav-icon="lan-threats"></i><span>DHCP and ARP</span><small id="lan-count" hidden></small></button>
           <button data-page="firewall" title="Firewall logs"><i data-nav-icon="firewall"></i><span>Firewall logs</span></button>
+        </details>
+        <details class="nav-group nav-more" data-more="authentication" open>
+          <summary title="Authentication"><span>Authentication</span><i data-icon="down"></i></summary>
+          <button data-page="auth-overview" title="Authentication overview: who is signed in and what needs attention"><i data-nav-icon="auth-overview"></i><span>Overview</span></button>
+          <button data-page="auth-sessions" title="Sessions: who is on which port or wireless network"><i data-nav-icon="auth-sessions"></i><span>Sessions</span></button>
+          <button data-page="auth-signins" title="Sign-ins and failures, each with its reason"><i data-nav-icon="auth-signins"></i><span>Sign-ins and failures</span></button>
+          <button data-page="auth-identities" title="Users and devices: look up a user, a MAC address or an IP address"><i data-nav-icon="auth-identities"></i><span>Users and devices</span></button>
+          <button data-page="auth-servers" title="RADIUS servers and certificates: health, failover and expiry"><i data-nav-icon="auth-servers"></i><span>RADIUS and certificates</span></button>
         </details>
         <details class="nav-group nav-more" data-more="infrastructure" open>
           <summary title="Infrastructure"><span>Infrastructure</span><i data-icon="down"></i></summary>

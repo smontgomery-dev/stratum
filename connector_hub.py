@@ -38,6 +38,7 @@ import listeners
 import packet_captures
 import poll
 import port_config
+import radius_auth
 import reboots
 import receiver_ports
 import remote_results
@@ -448,6 +449,13 @@ def exchange(identity, message):
         flow_analysis.accept_from_site(c, remote, message.get("flows"), intake_allowed)
         # What each listener at the site received and refused (site_receiver.Activity).
         listeners.accept_from_site(c, remote, message.get("listeners"))
+        # RADIUS accounting and server checks (radius_collector.py). The reply holds
+        # the site's settings when the connector runs with others.
+        radius = radius_auth.accept_from_site(
+            c, remote, message.get("radius"), intake_allowed
+        )
+        if radius is not None:
+            jobs["radius"] = radius
         return jobs
 
 

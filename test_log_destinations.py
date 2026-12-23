@@ -37,6 +37,7 @@ def test_event_ids():
         "cluster": (1900, 1999),
         "console": (1600, 1699),
         "database": (2000, 2099),
+        "radius": (2100, 2199),
         "app": (9000, 9099),
     }
     for name, event in events.CATALOG.items():

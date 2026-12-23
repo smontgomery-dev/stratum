@@ -46,7 +46,7 @@ KINDS = {
     "radius-acct": (
         "RADIUS accounting",
         "UDP",
-        "This connector is not set up to receive RADIUS.",
+        "Turn it on for this site in Authentication, under RADIUS servers and certificates.",
     ),
     "dhcp": (
         "DHCP requests",
@@ -83,6 +83,8 @@ HELP = {
     "SNMP informs not supported": "The device sends informs. Set it to send traps.",
     "DHCP malformed": "This is not a client DHCP request.",
     "wrong shared secret": "The shared secret differs between the device and Stratum.",
+    "too many senders": "More devices send RADIUS accounting than one connector keeps track of.",
+    "not accounting": "This is RADIUS, but not accounting. Send only accounting to this port. Sign-ins stay with the RADIUS server.",
 }
 
 

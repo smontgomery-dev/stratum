@@ -91,9 +91,9 @@ apply() {
     port=${publish##*:}
     case $publish in ''|127.*) port= ;; esac
     case $port in *[!0-9]*) port= ;; esac
-    # NetFlow and sFlow, where install.sh published them.
+    # NetFlow, sFlow and RADIUS accounting, where install.sh published them.
     ports=$port
-    for name in FLOW_NETFLOW_PUBLISH FLOW_SFLOW_PUBLISH; do
+    for name in FLOW_NETFLOW_PUBLISH FLOW_SFLOW_PUBLISH RADIUS_ACCT_PUBLISH; do
         publish=$(setting "$name")
         case $publish in ''|127.*) continue ;; esac
         case ${publish##*:} in ''|*[!0-9]*) ;; *) ports="$ports ${publish##*:}" ;; esac

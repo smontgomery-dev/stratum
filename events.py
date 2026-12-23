@@ -218,6 +218,13 @@ CATALOG: dict[str, Event] = {
     "flows.listener.failed": Event(
         1751, "connector", E, "Flow record listener could not start"
     ),
+    # RADIUS accounting at a site connector (radius_collector.py)
+    "radius.listener.started": Event(
+        2100, "connector", I, "RADIUS accounting listener started"
+    ),
+    "radius.listener.failed": Event(
+        2101, "connector", E, "RADIUS accounting listener could not start"
+    ),
     # Delivery of Stratum's own logs
     "log.forward.failed": Event(1800, "logging", W, "Log forwarding unavailable"),
     "log.destination.changed": Event(1801, "logging", I, "Log destinations changed"),

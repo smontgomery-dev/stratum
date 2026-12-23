@@ -35,7 +35,16 @@ CHANNEL = "push"
 HEALTH = ("device", "port", "connector")
 OUTAGES = ("device", "connector")
 # Rules whose snapshot (alerts.evaluate) says what is still down.
-WATCHED = ("device", "port", "connector", "scope", "address", "lan", "synthetic")
+WATCHED = (
+    "device",
+    "port",
+    "connector",
+    "scope",
+    "address",
+    "lan",
+    "synthetic",
+    "authentication",
+)
 TITLES = {
     "device": ("Device down", "Device recovered"),
     "port": ("Port down", "Port recovered"),
@@ -48,6 +57,7 @@ TITLES = {
     "lan": ("Rogue DHCP or ARP spoofing", "Rogue DHCP or ARP spoofing over"),
     "synthetic": ("Synthetic check problem", "Synthetic check recovered"),
     "lifecycle": ("Support or cover ending", "Support or cover ending"),
+    "authentication": ("Sign-in problem", "Sign-in problem over"),
 }
 PHONES = 10  # per account
 TOKEN = 24 * 3600  # how long Acknowledge on a notification works

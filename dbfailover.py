@@ -264,6 +264,38 @@ HISTORY: tuple[History, ...] = (
         counters=("ended",),
         key=("tenant", "site", "started"),
     ),
+    History(
+        "radius_events",
+        ("bucket", "site", "who", "mac"),
+        column="bucket",
+        counters=("hits", "seen_last"),
+        key=(
+            "tenant",
+            "site",
+            "bucket",
+            "outcome",
+            "who",
+            "mac",
+            "nas",
+            "port",
+            "reason",
+            "server",
+        ),
+    ),
+    History(
+        "radius_checks",
+        ("bucket", "server"),
+        column="bucket",
+        counters=("sent", "answered", "ms_sum", "ms_max"),
+        key=("server", "bucket"),
+    ),
+    History(
+        "radius_sessions",
+        ("updated", "id"),
+        column="updated",
+        counters=("updated", "ended", "seconds", "rx", "tx"),
+        key=("tenant", "site", "nas", "session"),
+    ),
 )
 HISTORY_TABLES = {h.table for h in HISTORY}
 # Never copied into the fallback: history (above), the HA lease that belongs to

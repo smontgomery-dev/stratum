@@ -59,6 +59,7 @@ Every event type has a permanent numeric **event ID** (like Windows event IDs) a
 | 1800–1899 | Delivery of Stratum's own logs |
 | 1900–1999 | Cluster health: failover, replication and degraded service |
 | 2000–2099 | External database, failover and the onboard fallback ([database.md](database.md)) |
+| 2100–2199 | RADIUS accounting at the connector ([authentication.md](authentication.md)) |
 | 9000 | Uncatalogued log lines |
 
 Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` calls use `app.log`. Rows marked "not stored" go to the container output only.
@@ -165,6 +166,8 @@ Names are `<category>.<subject>[.<outcome>]`. Records from ordinary `logging` ca
 | 2008 | `database.staging.failed` | database | error | Preparing the external database failed |
 | 2009 | `database.test` | database | info | Database connection test |
 | 2010 | `database.mirror.failed` | database | warning | Onboard fallback copy failed |
+| 2100 | `radius.listener.started` | connector | info | RADIUS accounting listener started |
+| 2101 | `radius.listener.failed` | connector | error | RADIUS accounting listener could not start |
 | 9000 | `app.log` | system | info | Application message |
 
 Sign-in and account events are produced from the audit trail, so every audited action also appears as `auth.*` or `audit.change` with the actor, site and subject. To add an event type, add it to `events.CATALOG` and call `events.emit("name", key=value)`; the catalog test checks names and categories.

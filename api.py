@@ -88,6 +88,7 @@ import places
 import platforms
 import port_config
 import profile_pictures
+import radius_auth
 import read_api
 import reboots
 import receiver_ports
@@ -676,6 +677,11 @@ def device_tests_js():
 @app.get("/flows.js", include_in_schema=False)
 def flows_script():
     return FileResponse(ASSETS / "flows.js", media_type="application/javascript")
+
+
+@app.get("/radius.js", include_in_schema=False)
+def radius_script():
+    return FileResponse(ASSETS / "radius.js", media_type="application/javascript")
 
 
 @app.get("/synthetics.js", include_in_schema=False)
@@ -4897,6 +4903,76 @@ def synthetic_run(uid: str, user: ScopedUser):
 @app.post("/synthetics/{uid}/remove")
 def synthetic_remove(uid: str, user: ScopedUser):
     return synthetics.remove(user, uid)
+
+
+# --------------------------------------- Authentication (radius_auth.py)
+
+
+@app.get("/authentication/overview")
+def authentication_overview(user: ScopedUser, site: str = "", hours: int = 24):
+    """Sessions now, sign-ins that passed and failed, why they failed, what needs attention."""
+    return radius_auth.overview(user, site, hours)
+
+
+@app.get("/authentication/sessions")
+def authentication_sessions(
+    user: ScopedUser,
+    site: str = "",
+    state: str = "active",
+    q: str = "",
+    limit: int = 200,
+):
+    """Who is on which switch port or wireless network, with address, VLAN, time and data."""
+    return radius_auth.sessions(user, site, state, q, limit)
+
+
+@app.get("/authentication/signins")
+def authentication_signins(
+    user: ScopedUser,
+    site: str = "",
+    hours: int = 24,
+    outcome: str = "",
+    reason: str = "",
+    q: str = "",
+    limit: int = 200,
+):
+    """Sign-ins that passed and failed, each failure with its reason in plain words."""
+    return radius_auth.signins(user, site, hours, outcome, reason, q, limit)
+
+
+@app.get("/authentication/identities")
+def authentication_identities(
+    user: ScopedUser, site: str = "", q: str = "", at: int = 0
+):
+    """Users and devices, or the timeline of one user, device or address."""
+    return radius_auth.identities(user, site, q, at)
+
+
+@app.get("/authentication/servers")
+def authentication_servers(user: ScopedUser, site: str = ""):
+    """RADIUS servers, their checks and certificates, and each site's settings."""
+    return radius_auth.servers(user, site)
+
+
+@app.post("/authentication/settings")
+def authentication_settings(data: radius_auth.SiteSettings, user: ScopedUser):
+    return radius_auth.save_site(user, data)
+
+
+@app.post("/authentication/secret")
+def authentication_secret(data: radius_auth.SiteName, user: ScopedUser):
+    """The site's shared secret, for administrators. Every look is in the audit log."""
+    return radius_auth.reveal(user, data)
+
+
+@app.post("/authentication/servers", status_code=201)
+def authentication_server_save(data: radius_auth.Server, user: ScopedUser):
+    return radius_auth.save_server(user, data)
+
+
+@app.post("/authentication/servers/{uid}/remove")
+def authentication_server_remove(uid: str, user: ScopedUser):
+    return radius_auth.remove_server(user, uid)
 
 
 @app.get("/vpn/tunnels")

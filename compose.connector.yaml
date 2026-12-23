@@ -30,6 +30,8 @@ services:
       CONNECTOR_PUBLISHED: "udp=${INTAKE_UDP_PUBLISH:-127.0.0.1:},tls=${INTAKE_TLS_PUBLISH:-127.0.0.1:},snmp=${INTAKE_SNMP_PUBLISH:-127.0.0.1:}"
       # NetFlow and sFlow (flow_collector.py), when Flow analysis is on in Stratum.
       CONNECTOR_FLOW_PUBLISHED: "netflow=${FLOW_NETFLOW_PUBLISH:-127.0.0.1:},sflow=${FLOW_SFLOW_PUBLISH:-127.0.0.1:}"
+      # RADIUS accounting (radius_collector.py), when Authentication is on in Stratum.
+      CONNECTOR_RADIUS_PUBLISHED: "accounting=${RADIUS_ACCT_PUBLISH:-127.0.0.1:}"
       CONNECTOR_BUSY: ${INTAKE_BUSY:-}
       CONNECTOR_SYSLOG_NAME: ${CONNECTOR_SYSLOG_NAME:-}
       CONNECTOR_SYSLOG_ADDRESSES: ${CONNECTOR_SYSLOG_ADDRESSES:-}
@@ -47,6 +49,7 @@ services:
       - "${INTAKE_DHCP_PUBLISH:-127.0.0.1:}:6767/udp"
       - "${FLOW_NETFLOW_PUBLISH:-127.0.0.1:}:2055/udp"
       - "${FLOW_SFLOW_PUBLISH:-127.0.0.1:}:6343/udp"
+      - "${RADIUS_ACCT_PUBLISH:-127.0.0.1:}:1813/udp"
       # DHCP/DNS agents on this site's Windows servers push here (dhcp_role.py).
       - "${AGENT_PUBLISH:-127.0.0.1:}:6516/tcp"
     # A TPM 2.0 on the host: the connector keeps its private key inside it, where
