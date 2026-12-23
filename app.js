@@ -775,11 +775,12 @@ function drawTable() {
   $('total').textContent = `${offset+1}–${Math.min(offset+pageSize,rows.length)} of ${rows.length}`;
   $('prev').disabled = !offset;
   $('next').disabled = offset + pageSize >= rows.length;
+  if (!rows.length) portConfig.drawBar([]);
   if (rows.length) {
     const scroll = $('list').querySelector('.scroll')?.scrollLeft || 0;
     $('list').innerHTML = table(headers,rows.slice(offset,offset+pageSize).map(cells),true);
     $('list').firstChild.scrollLeft = scroll;
-    portConfig.drawBar();
+    portConfig.drawBar(page==='interfaces' ? rows : []);
   } else if (page==='ssids' && wlanLoading) {
     $('list').textContent='Loading SSIDs…';
   } else if (state || q) {
@@ -1571,6 +1572,8 @@ async function inspect(id,requested) {
   $('switch-routes').hidden=fortiManaged;
   $('switch-vlans').hidden=!fortiManaged;
   $('switch-vlans').onclick=()=>portConfig.vlans(d);
+  $('switch-ports').hidden=!(admin||preview())||!portConfig.capable(d)||!d.latest.ports?.length;
+  $('switch-ports').onclick=()=>portConfig.several(d);
   $('switch-config').hidden=$('switch-console').hidden=fortiManaged||!(admin || location.protocol==='file:');
   $('switch-backups').hidden=!admin||!can(d.platform,'backup')||preview();
   $('switch-backups').onclick=()=>{ $('detail').close(); backupsView.open(d.id) };

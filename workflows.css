@@ -396,3 +396,8 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 #device-tests p{margin:6px 0}
 #device-tests .op-box>.op-row{margin-top:10px}
 .device-past{display:flex;flex-wrap:wrap;gap:4px 18px}
+.approval-ports{list-style:none;margin:8px 0 0;padding:0;max-height:46vh;overflow:auto;font-size:13px}
+.approval-ports li{display:flex;gap:12px;padding:7px 0;border-top:1px solid var(--border)}.approval-ports li:first-child{border-top:0}
+.approval-ports b{min-width:130px;font-weight:550}.approval-ports span:not(.badge){color:var(--muted);overflow-wrap:anywhere}
+.approval-ports em{margin-left:auto;font-style:normal;text-align:right}.approval-ports em small{display:block;color:var(--muted);max-width:300px}
+@media(max-width:600px){.approval-ports li{flex-wrap:wrap;gap:3px 12px}.approval-ports span:not(.badge){order:3;flex-basis:100%}}

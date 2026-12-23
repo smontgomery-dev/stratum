@@ -17,7 +17,8 @@ sudo ./stratumctl approvals-off "Organization name"
 
 | Change | After the approval |
 |---|---|
-| **Configure port**, one port or several | Sent at once. Several ports on one switch go out one after another. |
+| **Configure port** | Sent at once. |
+| Several ports at once ([bulk change](port-config.md#several-ports-at-once)) | One request for all of them, approved or rejected together. Sent at once, one port after another on each switch. |
 | A new VLAN on a FortiSwitch's FortiGate | Sent at once. |
 | **Apply with ChangeGuard**, and a vPC deployment | The requester selects **Start change** within 24 hours, because somebody has to confirm it before the 60 second rollback timer ends. |
 | A console in configure mode, including **Apply to switch** in Wizards | The requester can open it on that switch for 1, 2, 4 or 8 hours, counted from the approval. |
@@ -28,6 +29,7 @@ These do not wait: reading a port, a console in Observe mode, **Save to startup*
 
 - Nobody can approve their own request. An organization administrator, a Global administrator, or a Full administrator of that site can.
 - What was approved is what is sent. A port is read again first, and nothing is sent when it changed on the switch in the meantime. A ChangeGuard plan is built again and refused when its lines, switches or serial numbers differ.
+- An approval of a bulk change covers the ports that were on the approver's screen, all or none. Each port is still checked, sent and read back on its own, so one that changed in the meantime is not sent and the others are. The request shows the result of each port.
 - The requester must still be an administrator when the change is approved and sent.
 - A request expires after 7 days. An approval that was not used expires after 24 hours.
 - The requester can withdraw a request. Any administrator of the site can end an approved console early, which closes an open session at its next check.

@@ -4031,6 +4031,11 @@ def port_config_change(uid: str, data: port_config.Change, user: ScopedUser):
     return port_config.change(user, uid, data)
 
 
+@app.post("/port-changes")
+def port_changes_ask(data: port_config.Bulk, user: ScopedUser):
+    return port_config.bulk(user, data)
+
+
 # ---------------------------------------------------------------- change approvals
 
 
@@ -4047,6 +4052,11 @@ def approval_summary(user: ScopedUser):
 @app.post("/approvals/policy")
 def approval_policy(data: approvals.Policy, user: ScopedUser):
     return approvals.save_policy(user, data)
+
+
+@app.post("/approvals/batch")
+def approval_batch(data: approvals.Batch, user: ScopedUser):
+    return approvals.decide_batch(user, data)
 
 
 @app.post("/approvals/{rid}/approve")

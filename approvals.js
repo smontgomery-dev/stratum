@@ -6,7 +6,7 @@ const approvalsView = (() => {
   const {esc, field, panel, action} = opUI;
   const states = {pending:['partial','Waiting for approval'], approved:['pending','Approved'], sent:['pending','Sending'], done:['online','Done'],
     failed:['error','Not applied'], rejected:['error','Rejected'], cancelled:['muted','Withdrawn'], expired:['stale','Expired']};
-  let timer = 0;
+  let timer = 0, needed = false;
   const badge = r => {
     const [tone, text] = states[r.state];
     return `<span class="badge ${tone}">${r.state === 'done' && r.kind === 'port' ? 'Applied' : text}</span>`;
@@ -43,6 +43,84 @@ const approvalsView = (() => {
       ${content(r)}${[answer(r), esc(r.result)].filter(Boolean).map(t => `<p>${t}</p>`).join('')}</details>`;
   }
 
+  // ---------------------------------------------------------------- bulk port changes
+  // The ports of one bulk change (port_config.bulk) are one card with one answer.
+  function group(list) {
+    const held = new Map();
+    for (const r of list) {
+      const key = r.batch || r.id;
+      held.has(key) ? held.get(key).push(r) : held.set(key, [r]);
+    }
+    return [...held.values()].map(rows => rows.sort((a, b) => a.position-b.position));
+  }
+  const plural = (n, word) => n+' '+word+(n === 1 ? '' : word.endsWith('ch') ? 'es' : 's');
+  const names = rows => [...new Set(rows.map(r => r.device_name || 'a removed switch'))];
+  function bulkTitle(rows) {
+    const on = names(rows);
+    return esc(plural(rows.length, 'port')+' on '+(on.length === 1 ? on[0] : plural(on.length, 'switch')));
+  }
+  function bulkBadge(rows) {
+    const count = state => rows.filter(r => r.state === state).length;
+    const one = Object.keys(states).find(s => count(s) === rows.length);
+    if (one && !(one === 'approved')) return badge(rows[0]);
+    if (count('pending')) return `<span class="badge partial">${count('pending')} waiting for approval</span>`;
+    if (count('approved') || count('sent')) return `<span class="badge pending">Sending, ${count('done')} of ${rows.length} applied</span>`;
+    return `<span class="badge ${count('done') ? 'partial' : 'error'}">${count('done')} of ${rows.length} applied</span>`;
+  }
+  function bulkContent(rows, open=false) {
+    const first = rows[0], wanted = new Map(), warned = new Map(), several = names(rows).length > 1;
+    for (const r of rows) {
+      for (const c of r.changes) wanted.set(c.label+'\n'+c.after, (wanted.get(c.label+'\n'+c.after) || 0)+1);
+      for (const w of r.warnings) warned.set(w, [...(warned.get(w) || []), r.title]);
+    }
+    const some = n => n === rows.length ? '' : ` <small>on ${plural(n, 'port')}</small>`;
+    const answered = !['pending'].includes(first.state);
+    const lost = rows.filter(r => r.saves && r.state === 'failed' && rows.some(x => x.device === r.device && x.state === 'done'));
+    return (first.reason ? `<p class="approval-reason">“${esc(first.reason)}”</p>` : '')
+      + `<ul class="approval-changes">${[...wanted].map(([k, n]) => { const [label, after] = k.split('\n'); return `<li><span>${esc(label)}</span><b>${esc(after)}</b>${some(n)}</li>` }).join('')}</ul>`
+      + [...warned].map(([w, on]) => `<p class="approval-warning">${on.length === rows.length ? '' : esc(on.slice(0, 5).join(', ')+(on.length > 5 ? ` and ${on.length-5} more` : ''))+': '}${esc(w)}</p>`).join('')
+      + `<details data-lines="${esc(first.batch)}"${open ? ' open' : ''}><summary>Each port</summary><ul class="approval-ports">${rows.map(r =>
+        `<li><b>${esc((several ? (r.device_name || '')+' · ' : '')+r.title)}</b><span>${r.changes.map(c => `${esc(c.label)}: ${c.before ? esc(c.before)+' → ' : ''}${esc(c.after)}`).join('<br>')}</span>${answered ? `<em>${badge(r)}${r.result && r.state !== 'done' ? `<small>${esc(r.result)}</small>` : ''}</em>` : ''}</li>`).join('')}</ul></details>`
+      + `<details data-lines="${esc(first.batch)}-cli"><summary>Configuration lines</summary>${rows.flatMap(r => r.devices).map(d => `<small>${esc(d.name)}</small><pre>${esc(d.lines.join('\n'))}</pre>`).join('')}</details>`
+      + (lost.length ? `<p class="approval-warning">Not saved to startup on ${esc(names(lost).join(', '))}. Use Save to startup on the switch page.</p>` : '');
+  }
+  function bulkCard(rows) {
+    const r = rows[0], waiting = rows.filter(x => x.state === 'pending');
+    return `<article class="approval" data-batch="${esc(r.batch)}"><div class="op-row"><b>${bulkTitle(rows)}</b>${bulkBadge(rows)}</div>
+      <small>Bulk port change${[...new Set(rows.map(x => x.site))].map(s => ' · '+esc(s)).join('')} · asked by ${r.mine ? 'you' : esc(r.actor)} on ${esc(date(r.created))}</small>
+      ${bulkContent(rows)}${answer(r) ? `<p>${answer(r)}</p>` : ''}
+      <footer>${waiting.some(x => x.can_approve) ? `<button type="button" class="primary" data-bulk="approve">Approve ${plural(waiting.length, 'port')}</button><button type="button" data-bulk="reject">Reject</button>` : ''}
+        ${waiting.some(x => x.can_cancel) ? '<button type="button" data-bulk="cancel">Withdraw</button><span>Another administrator has to approve this.</span>' : ''}</footer></article>`;
+  }
+  function bulkRow(rows) {
+    const r = rows[0];
+    return `<details class="approval-past" data-past="${esc(r.batch)}"><summary class="op-row"><b>${bulkTitle(rows)}</b>${bulkBadge(rows)}<small>Bulk port change · ${esc(r.actor)} · ${esc(date(r.created))}</small></summary>
+      ${bulkContent(rows)}${answer(r) ? `<p>${answer(r)}</p>` : ''}</details>`;
+  }
+  async function bulkAct(rows, what, button) {
+    // Only the ports on the screen are answered.
+    const ids = rows.filter(r => r.state === 'pending').map(r => r.id);
+    const send = async note => { await api('approvals/batch', {what, ids, note}); await again(); refresh() };
+    if (what === 'cancel') {
+      button.disabled = true;
+      return send('').catch(err => failed(button, err));
+    }
+    const shown = rows.filter(r => r.state === 'pending'), yes = what === 'approve';
+    panel(yes ? 'Approve change' : 'Reject change',
+      `<h3>${bulkTitle(shown)}</h3><p>${yes ? 'The ports are changed as soon as you approve, one after another on each switch.' : 'Nothing is sent to the switches.'}</p>${yes ? `<div class="approval-review">${bulkContent(shown, true)}</div>` : ''}${field('note', 'Note · optional', null, '', true)}<footer>${action(yes ? 'Approve '+plural(shown.length, 'port') : 'Reject', true)}</footer>`,
+      async values => { await send(values.note); $('guide').close() });
+  }
+  function failed(button, err) {
+    button.disabled = false;
+    const box = document.createElement('p');
+    box.className = 'approval-error';
+    box.setAttribute('role', 'alert');
+    box.textContent = err.message;
+    const holder = button.closest('.approval');
+    holder.querySelector('.approval-error')?.remove();
+    holder.append(box);
+  }
+
   function ask(r, what) {
     const sends = ['port','vlan'].includes(r.kind);
     const text = what === 'reject' ? 'Nothing is sent to the device.'
@@ -72,16 +150,7 @@ const approvalsView = (() => {
       }
       await again();
       refresh();
-    } catch (err) {
-      button.disabled = false;
-      const box = document.createElement('p');
-      box.className = 'approval-error';
-      box.setAttribute('role', 'alert');
-      box.textContent = err.message;
-      const holder = button.closest('.approval');
-      holder.querySelector('.approval-error')?.remove();
-      holder.append(box);
-    }
+    } catch (err) { failed(button, err) }
   }
   function policy(on) {
     panel(on ? 'Require approvals' : 'Turn off approvals',
@@ -106,8 +175,11 @@ const approvalsView = (() => {
     const p = data.policy, site = $('site').value;
     const here = data.requests.filter(r => !site || !r.site || r.site === site);
     const elsewhere = data.requests.filter(r => r.can_approve && !here.includes(r)).length;
-    const open = here.filter(r => ['pending','approved'].includes(r.state) || (r.active && r.state === 'sent'));
-    const past = here.filter(r => !open.includes(r));
+    // A bulk change stays open until its last port is answered and sent.
+    const groups = group(here);
+    const open = groups.filter(rows => rows.some(r => ['pending','approved'].includes(r.state) || (r.active && r.state === 'sent')));
+    const past = groups.filter(rows => !open.includes(rows));
+    const draw = (one, many) => rows => rows.length > 1 ? many(rows) : one(rows[0]);
     if (here.some(r => r.active)) timer = setTimeout(() => { if (readRoute().page === 'approvals' && !$('guide').open) showOperation() }, 2000);
     const key = JSON.stringify([data.policy, data.requests, site]);
     if (root.children.length && root.key === key) return;
@@ -121,12 +193,13 @@ const approvalsView = (() => {
       ${p.can_change && !p.others ? '<button type="button" id="approval-people">Administrators</button>' : ''}
       ${p.updated ? `<small>Last changed by ${esc(p.actor)} on ${esc(date(p.updated))}</small>` : ''}</footer></article>
       ${elsewhere ? `<p>${elsewhere} more ${elsewhere === 1 ? 'request waits' : 'requests wait'} at other sites. Choose All sites to see ${elsewhere === 1 ? 'it' : 'them'}.</p>` : ''}
-      ${open.length ? `<h2>Open</h2>${open.map(card).join('')}` : p.required ? '<p>No changes are waiting.</p>' : ''}
-      ${past.length ? `<h2>History</h2>${past.map(row).join('')}` : ''}</div>`;
+      ${open.length ? `<h2>Open</h2>${open.map(draw(card, bulkCard)).join('')}` : p.required ? '<p>No changes are waiting.</p>' : ''}
+      ${past.length ? `<h2>History</h2>${past.map(draw(row, bulkRow)).join('')}` : ''}</div>`;
     for (const d of root.querySelectorAll('details')) if (opened.has(d.dataset.lines || d.dataset.past)) d.open = true;
     if ($('approval-policy')) $('approval-policy').onclick = () => policy(!p.required);
     if ($('approval-people')) $('approval-people').onclick = () => navigate('members');
     for (const b of root.querySelectorAll('[data-do]')) b.onclick = () => act(here.find(r => r.id === b.closest('.approval').dataset.id), b.dataset.do, b);
+    for (const b of root.querySelectorAll('[data-bulk]')) b.onclick = () => bulkAct(open.find(rows => rows[0].batch === b.closest('.approval').dataset.batch), b.dataset.bulk, b);
   }
 
   // The sidebar count: requests this person can approve, and approved ones to start.
@@ -136,6 +209,7 @@ const approvalsView = (() => {
     try {
       const data = await api('approvals/summary');
       if (!data || tenant !== scope) return;
+      needed = data.required;
       const n = data.waiting + data.ready;
       $('approval-count').hidden = !n;
       $('approval-count').textContent = n;
@@ -166,7 +240,7 @@ const approvalsView = (() => {
     if (info.waiting) form.querySelector('[data-check]').onclick = done;
     return form;
   }
-  return {page, refresh, consoleForm};
+  return {page, refresh, consoleForm, required: () => needed};
 })();
 operationsPages.approvals = approvalsView.page;
 window.refreshApprovals = approvalsView.refresh;

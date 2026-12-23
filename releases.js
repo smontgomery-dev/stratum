@@ -1,5 +1,19 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.10",
+    "date": "2026-12-23",
+    "id": "2c07952c6861",
+    "features": [
+      "Change many switch ports at once with a single approval: the second administrator sees every port with its value before and after, and approves or rejects them together.",
+      "Add or remove VLANs on many trunks at once. Each trunk keeps the rest of its own list.",
+      "Undo a bulk port change with one click, right after it was applied.",
+      "Select all now takes every port that matches your filter, and each switch page has a Change ports button. PoE is on the main form, and speed, duplex and storm control can be set in bulk too."
+    ],
+    "fixes": [
+      "A bulk port change now warns when a VLAN was not seen on a switch, and says when a switch was not saved to startup."
+    ]
+  },
+  {
     "version": "2026.12.23.9",
     "date": "2026-12-23",
     "id": "28a22a3c9e46",

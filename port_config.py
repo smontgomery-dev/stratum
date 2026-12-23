@@ -184,6 +184,18 @@ class Change(BaseModel):
     reason: str = Field("", max_length=300)
 
 
+class BulkItem(Change):
+    device: str = Field(min_length=1, max_length=64)
+    # A port in a bulk change was always reviewed first.
+    approve: str = Field(min_length=1, max_length=64)
+
+
+class Bulk(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changes: list[BulkItem] = Field(min_length=1, max_length=approvals.BULK)
+    reason: str = Field("", max_length=300)
+
+
 class Bounce(BaseModel):
     model_config = ConfigDict(extra="forbid")
     port: str = Field(min_length=1, max_length=40)
@@ -1030,92 +1042,121 @@ def change(user, uid, data):
     """Return the plan for a change, or queue it once the plan is approved."""
     require_admin(user)
     with db.engine.begin() as c:
-        row = _device(c, user, uid)
-        item, latest = _port(row, data.port, bool(_latest(c, row["id"], data.port)))
-        blocked = _blocked(c, user, row)
-        if blocked:
-            raise HTTPException(409, blocked)
-        if not drivers.port_name(row["platform"], data.port):
-            raise HTTPException(409, "Stratum cannot configure this port.")
-        _expire(c, row["id"])
-        base = (
-            run(
-                c,
-                """SELECT * FROM port_jobs WHERE id=:id AND device=:d AND port=:p
+        return _change(c, user, uid, data)
+
+
+def bulk(user, data):
+    """Ask a second administrator for a change to many ports at once. Every port was
+    read and planned on its own first; this stores them as one request. Ports that
+    can no longer be asked for are named and do not hold the others back."""
+    require_admin(user)
+    batch, results = secrets.token_hex(12), []
+    with db.engine.begin() as c:
+        # Writes first: SQLite opens the transaction here, so the ports are stored
+        # together and no other writer can come between them.
+        approvals.expire(c, user["tenant"])
+        if not approvals.required(c, user["tenant"]):
+            raise HTTPException(
+                409, "This organization does not require approvals. Apply the ports."
+            )
+        for position, item in enumerate(data.changes):
+            error = ""
+            try:
+                with c.begin_nested():
+                    _change(c, user, item.device, item, data.reason, batch, position)
+            except HTTPException as err:
+                error = str(err.detail)
+            results.append({"device": item.device, "port": item.port, "error": error})
+    return {"results": results, "asked": sum(not r["error"] for r in results)}
+
+
+def _change(c, user, uid, data, reason=None, batch=None, position=0):
+    row = _device(c, user, uid)
+    item, latest = _port(row, data.port, bool(_latest(c, row["id"], data.port)))
+    blocked = _blocked(c, user, row)
+    if blocked:
+        raise HTTPException(409, blocked)
+    if not drivers.port_name(row["platform"], data.port):
+        raise HTTPException(409, "Stratum cannot configure this port.")
+    _expire(c, row["id"])
+    base = (
+        run(
+            c,
+            """SELECT * FROM port_jobs WHERE id=:id AND device=:d AND port=:p
                 AND state IN ('done','failed') AND result IS NOT NULL""",
-                id=data.revision,
-                d=row["id"],
-                p=data.port,
-            )
-            .mappings()
-            .first()
+            id=data.revision,
+            d=row["id"],
+            p=data.port,
         )
-        newest = _latest(c, row["id"], data.port)
-        if (
-            not base
-            or not newest
-            or newest["id"] != base["id"]
-            or (base["finished"] or 0) < now() - FRESH
-        ):
-            raise HTTPException(
-                409,
-                "These settings are out of date. Read the port again before changing it.",
-            )
-        before = json.loads(base["result"])
-        save = bool(
-            data.save
-            and config_save.support(row["platform"])[0] == "send"
-            and config_save.enabled(c)
+        .mappings()
+        .first()
+    )
+    newest = _latest(c, row["id"], data.port)
+    if (
+        not base
+        or not newest
+        or newest["id"] != base["id"]
+        or (base["finished"] or 0) < now() - FRESH
+    ):
+        raise HTTPException(
+            409,
+            "These settings are out of date. Read the port again before changing it.",
         )
-        result = plan(
-            row["platform"],
-            data.port,
-            item,
-            before,
-            data.settings,
-            vlans=_vlans(latest),
-            save=save,
-            revision=base["id"],
+    before = json.loads(base["result"])
+    save = bool(
+        data.save
+        and config_save.support(row["platform"])[0] == "send"
+        and config_save.enabled(c)
+    )
+    result = plan(
+        row["platform"],
+        data.port,
+        item,
+        before,
+        data.settings,
+        vlans=_vlans(latest),
+        save=save,
+        revision=base["id"],
+    )
+    result["save"] = save
+    after = result.pop("after")
+    if not result["changes"]:
+        raise HTTPException(
+            409, "Nothing to change: the port already has these settings."
         )
-        result["save"] = save
-        after = result.pop("after")
-        if not result["changes"]:
-            raise HTTPException(
-                409, "Nothing to change: the port already has these settings."
-            )
-        if data.approve is None:
-            return {"plan": result}
-        if not secrets.compare_digest(data.approve, result["digest"]):
-            raise HTTPException(
-                409, "The change differs from the one you reviewed. Review it again."
-            )
-        if result["needs_confirm"] and not data.confirm:
-            raise HTTPException(
-                409, "Confirm that you understand the risk to this link."
-            )
-        job = {"before": before, "after": after, "save": save}
-        fields = [x["field"] for x in result["changes"]]
-        if approvals.required(c, row["tenant"]):
-            asked = approvals.ask(
-                c,
-                user,
-                "port",
-                target=f"{row['id']} {data.port}",
-                device=row,
-                reason=data.reason,
-                payload={
-                    "title": data.port,
-                    "port": data.port,
-                    "job": job,
-                    "fields": fields,
-                    "changes": result["changes"],
-                    "devices": [{"name": row["name"], "lines": result["lines"]}],
-                    "warnings": result["warnings"],
-                },
-            )
-            return {**_view(c, user, row, data.port), "asked": asked}
-        _send(c, user, row, data.port, job, fields)
-        return _view(c, user, row, data.port)
+    if data.approve is None:
+        return {"plan": result}
+    if not secrets.compare_digest(data.approve, result["digest"]):
+        raise HTTPException(
+            409, "The change differs from the one you reviewed. Review it again."
+        )
+    if result["needs_confirm"] and not data.confirm:
+        raise HTTPException(409, "Confirm that you understand the risk to this link.")
+    job = {"before": before, "after": after, "save": save}
+    fields = [x["field"] for x in result["changes"]]
+    if approvals.required(c, row["tenant"]):
+        asked = approvals.ask(
+            c,
+            user,
+            "port",
+            target=f"{row['id']} {data.port}",
+            device=row,
+            reason=data.reason if reason is None else reason,
+            batch=batch,
+            position=position,
+            payload={
+                "title": data.port,
+                "port": data.port,
+                "job": job,
+                "fields": fields,
+                "changes": result["changes"],
+                "devices": [{"name": row["name"], "lines": result["lines"]}],
+                "warnings": result["warnings"],
+            },
+        )
+        return {**_view(c, user, row, data.port), "asked": asked}
+    _send(c, user, row, data.port, job, fields)
+    return _view(c, user, row, data.port)
 
 
 def _send(c, user, row, port, job, fields):
