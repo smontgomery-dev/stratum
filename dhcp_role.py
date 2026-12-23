@@ -20,7 +20,8 @@ first use) and authenticates with the secret it received when it paired.
     agent -> {"t": "pair", "code": "...", "host": "DC01", "agent": VERSION}
           <- {"t": "paired", "id": "...", "secret": "...", "name": "..."} | {"t": "error", "message": "..."}
     agent -> {"t": "hello", "id": "...", "secret": "...", "agent": VERSION, "release": "<code>"}
-          <- {"t": "ok", "release": "<connector release code or null>"} | {"t": "error", ...}
+          <- {"t": "ok", "release": "<connector release code or null>",
+              "connectors": {"a": [addresses], "p": [certificate fingerprints]}} | {"t": "error", ...}
     agent -> {"t": "report", "scopes": [...], "details": [...], "leases": [...], "names": [...],
               "problem": ...}
           <- {"t": "ack"}
@@ -29,7 +30,13 @@ first use) and authenticates with the secret it received when it paired.
 
 The connector checks agent secrets against SHA-256 hashes the hub sends
 (``agents``), never stores a secret, and forwards reports in its next exchange.
-Errors are plain sentences an operator can act on.
+It keeps that list of hashes on disk, so agents keep reporting when the connector
+restarts while Stratum is out of reach. ``connectors`` is where the hub says the
+site's connectors are now: the agent follows it, so a connector that moved to
+another address or a second connector needs no new setup code.
+Errors are plain sentences an operator can act on, with a ``code`` for the tray:
+``unknown`` (removed or given a new code), ``outside`` (the agent's address is not
+in the site's networks), ``starting`` (no agent list from Stratum yet), ``busy``.
 """
 
 from __future__ import annotations
@@ -53,7 +60,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 PORT = 6516
 LOOPBACK = "127.0.0.1"
 MAX_LINE = 4_500_000
@@ -66,6 +73,12 @@ FULL_EVERY = 3600  # all leases, not only changed ones
 NAMES_EVERY = 3600
 PAIR_WAIT = 90  # seconds the agent waits for the hub to answer a pairing
 QUEUE = 400  # reports a connector holds for the hub, at most
+REPORTS_PER_EXCHANGE = 200  # what the hub takes from one exchange
+CONNECTIONS = 64  # agent links a connector serves at once
+PAIRINGS = 20  # pairings a connector holds for the hub at once
+NAMES_RETRY = 600  # after DNS could not be read
+CLASSES = 100_000  # clients whose DHCP classes an agent remembers
+AGENTS_FILE = "dhcp-agents.json"  # the connector's copy of the hub's agent list
 LOG = logging.getLogger("connector.dhcp")
 
 
@@ -82,6 +95,7 @@ def setup_code(
     fingerprint: str | None,
     site: str,
     release_key: str | None = None,
+    fingerprints: list[str] | None = None,
 ) -> str:
     """What an administrator pastes into the agent's setup: where the site's
     connector is, its certificate fingerprint, the one-time pairing code and the
@@ -90,6 +104,10 @@ def setup_code(
     data = {"v": 1, "c": code, "a": addresses[:4], "f": fingerprint, "s": site}
     if release_key:
         data["k"] = release_key
+    if fingerprints and not fingerprint:
+        # Connectors with different certificates: the agent accepts each of them
+        # (agents before 2.2.0 pin the one they reach first).
+        data["p"] = sorted(set(fingerprints))[:8]
     raw = json.dumps(data, separators=(",", ":")).encode()
     return "stratum-dhcp:" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
@@ -119,13 +137,23 @@ def read_setup_code(text: str) -> dict:
 LEASES_PS = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$out = @{ scopes = @(); details = @(); leases = @(); problem = $null; audit = $null; dhcp = $false }
-if (Get-Module -ListAvailable -Name DhcpServer) {
+$out = @{ scopes = @(); details = @(); leases = @(); problem = $null; audit = $null; dhcp = $false; role = $false; stopped = $false }
+# The role is the Windows service. The module alone is only the remote
+# administration tools, which many servers have without being a DHCP server.
+$service = Get-Service -Name DHCPServer -ErrorAction SilentlyContinue
+if ($service) { $out.role = $true }
+if ($service -and -not (Get-Module -ListAvailable -Name DhcpServer)) {
+  $out.stopped = $true
+  $out.problem = 'The DHCP Server role has no PowerShell module. Run: Install-WindowsFeature RSAT-DHCP'
+} elseif ($service -and $service.Status -ne 'Running') {
+  $out.stopped = $true
+  $out.problem = 'The DHCP Server service is not running on this computer.'
+} elseif ($service) {
   Import-Module DhcpServer
   $out.dhcp = $true
   try { $out.audit = (Get-DhcpServerAuditLog).Path } catch { }
   $list = New-Object System.Collections.ArrayList
-  try { $scopes = @(Get-DhcpServerv4Scope) } catch { $scopes = @(); $out.problem = "Could not read DHCP scopes: $($_.Exception.Message)" }
+  try { $scopes = @(Get-DhcpServerv4Scope) } catch { $scopes = @(); $out.stopped = $true; $out.problem = "Could not read DHCP scopes: $($_.Exception.Message)" }
   $stats = @{}; $closed = @{}; $partners = @{}; $bad = @{}; $details = New-Object System.Collections.ArrayList
   try { foreach ($t in @(Get-DhcpServerv4ScopeStatistics)) { $stats["$($t.ScopeId)"] = $t } } catch { }
   try { foreach ($x in @(Get-DhcpServerv4ExclusionRange)) { $closed["$($x.ScopeId)"] += @(,@("$($x.StartRange)", "$($x.EndRange)")) } } catch { }
@@ -169,13 +197,21 @@ ConvertTo-Json $out -Compress -Depth 6
 NAMES_PS = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$out = @{ names = @(); dns = $false; problem = $null }
-if (Get-Module -ListAvailable -Name DnsServer) {
+$out = @{ names = @(); dns = $false; role = $false; problem = $null }
+$service = Get-Service -Name DNS -ErrorAction SilentlyContinue
+if ($service) { $out.role = $true }
+if ($service -and -not (Get-Module -ListAvailable -Name DnsServer)) {
+  $out.problem = 'The DNS Server role has no PowerShell module. Run: Install-WindowsFeature RSAT-DNS-Server'
+} elseif ($service -and $service.Status -ne 'Running') {
+  $out.problem = 'The DNS Server service is not running on this computer.'
+} elseif ($service) {
   Import-Module DnsServer
-  $out.dns = $true
   $list = New-Object System.Collections.ArrayList
-  $zones = @(Get-DnsServerZone | Where-Object { -not $_.IsReverseLookupZone -and -not $_.IsAutoCreated -and
-    $_.ZoneType -eq 'Primary' -and $_.ZoneName -notmatch '^(_msdcs\.|TrustAnchors$)' })
+  try {
+    $zones = @(Get-DnsServerZone | Where-Object { -not $_.IsReverseLookupZone -and -not $_.IsAutoCreated -and
+      $_.ZoneType -eq 'Primary' -and $_.ZoneName -notmatch '^(_msdcs\.|TrustAnchors$)' })
+    $out.dns = $true
+  } catch { $zones = @(); $out.problem = "Could not read DNS zones: $($_.Exception.Message)" }
   foreach ($z in $zones) {
     try {
       foreach ($r in @(Get-DnsServerResourceRecord -ZoneName $z.ZoneName -RRType A)) {
@@ -191,15 +227,22 @@ ConvertTo-Json $out -Compress -Depth 4
 """
 
 
-def powershell(script: str, timeout: int = 300) -> dict:
-    """Run a fixed, read-only script in Windows PowerShell and parse its JSON."""
+class Stopped(Exception):
+    """The service is stopping: give up the read at once."""
+
+
+def powershell(script: str, timeout: int = 300, stop=None) -> dict:
+    """Run a fixed, read-only script in Windows PowerShell and parse its JSON.
+
+    ``stop`` is a threading.Event: once it is set the script is ended, so stopping
+    the service (an upgrade, a shutdown) never waits for a long read."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     exe = os.path.join(
         os.environ.get("SystemRoot", r"C:\Windows"),
         r"System32\WindowsPowerShell\v1.0\powershell.exe",
     )
     try:
-        done = subprocess.run(
+        process = subprocess.Popen(
             [
                 exe,
                 "-NoProfile",
@@ -209,29 +252,51 @@ def powershell(script: str, timeout: int = 300) -> dict:
                 "-Command",
                 "-",
             ],
-            # Reading from standard input, PowerShell runs a block only after an
-            # empty line follows it. Without one it answers nothing at all.
-            input=(script.rstrip() + "\n\n\n").encode("utf-8"),
-            capture_output=True,
-            timeout=timeout,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             creationflags=flags,
-            check=False,
         )
-    except FileNotFoundError:
+    except OSError:
         raise RuntimeError(
             "Windows PowerShell is not available on this computer."
         ) from None
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(
-            f"Reading DHCP or DNS took longer than {timeout} seconds."
-        ) from None
-    text = done.stdout.decode("utf-8", "replace").strip()
-    if done.returncode != 0 or not text:
-        reason = done.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [
+    # Reading from standard input, PowerShell runs a block only after an
+    # empty line follows it. Without one it answers nothing at all.
+    feed = (script.rstrip() + "\n\n\n").encode("utf-8")
+    until = time.monotonic() + timeout
+    while True:
+        try:
+            out, err = process.communicate(feed, timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            feed = None  # already on its way; communicate() keeps what it read
+            late = time.monotonic() >= until
+            if not late and not (stop is not None and stop.is_set()):
+                continue
+            process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                process.communicate(timeout=10)
+            if not late:
+                raise Stopped() from None
+            raise RuntimeError(
+                f"Reading DHCP or DNS took longer than {timeout} seconds."
+            ) from None
+    text = out.decode("utf-8", "replace").strip()
+    if process.returncode != 0 or not text:
+        reason = err.decode("utf-8", "replace").strip().splitlines()[-1:] or [
             "no output"
         ]
         raise RuntimeError("PowerShell could not read DHCP or DNS: " + reason[0][:200])
-    return json.loads(text.splitlines()[-1])
+    try:
+        answer = json.loads(text.splitlines()[-1])
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        raise RuntimeError(  # noqa: TRY004 - callers take RuntimeError
+            "PowerShell gave an answer that could not be read."
+        )
+    return answer
 
 
 _MAC = re.compile(r"[^0-9a-f]")
@@ -308,54 +373,81 @@ def scope_details(raw, others: dict[str, list[str]], deep: dict) -> dict | None:
     }
 
 
-def audit_classes(folder: str | None, now: float | None = None) -> dict[str, dict]:
+class AuditLog:
     """Vendor and user class (options 60 and 77) by MAC from today's and yesterday's
     DHCP audit log (event 10 new lease, 11 renewal). Columns since Server 2012:
     ID,Date,Time,Description,IP,Host,MAC,User,TransactionID,QResult,Probationtime,
-    CorrelationID,Dhcid,VendorClass(Hex),VendorClass(ASCII),UserClass(Hex),UserClass(ASCII),..."""
-    if not folder:
-        folder = os.path.join(
-            os.environ.get("SystemRoot", r"C:\Windows"), "System32", "dhcp"
-        )
-    moment = now or time.time()
-    days = [
-        time.strftime("%a", time.localtime(moment - 86400)),
-        time.strftime("%a", time.localtime(moment)),
-    ]
-    found: dict[str, dict] = {}
-    for day in days:
-        path = Path(folder) / f"DhcpSrvLog-{day}.log"
-        try:
-            # The DHCP service keeps the file open; Python opens with shared read/write.
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            f = line.split(",")
-            if len(f) < 17 or f[0] not in ("10", "11"):
+    CorrelationID,Dhcid,VendorClass(Hex),VendorClass(ASCII),UserClass(Hex),UserClass(ASCII),...
+
+    A busy server writes tens of megabytes a day. Each call reads only the lines
+    added since the last one, never a whole file into memory."""
+
+    def __init__(self, limit: int = CLASSES):
+        self.limit = limit
+        self.found: dict[str, dict] = {}
+        self.read: dict[str, tuple[str, int]] = {}  # file -> (its date, bytes read)
+
+    def __call__(self, folder: str | None, now: float | None = None) -> dict[str, dict]:
+        if not folder:
+            folder = os.path.join(
+                os.environ.get("SystemRoot", r"C:\Windows"), "System32", "dhcp"
+            )
+        moment = now or time.time()
+        for at in (moment - 86400, moment):
+            day = time.localtime(at)
+            path = Path(folder) / f"DhcpSrvLog-{time.strftime('%a', day)}.log"
+            date, offset = self.read.get(str(path), ("", 0))
+            try:
+                # The name comes back every week: another date or a shorter file
+                # is a new log. The DHCP service keeps the file open; Python
+                # opens it with shared read and write.
+                if (
+                    date != time.strftime("%Y-%m-%d", day)
+                    or path.stat().st_size < offset
+                ):
+                    offset = 0
+                with path.open("rb") as stream:
+                    stream.seek(offset)
+                    for raw in stream:
+                        if not raw.endswith(b"\n"):
+                            break  # still being written: next time
+                        offset += len(raw)
+                        self.line(raw.decode("utf-8", "replace"))
+            except OSError:
                 continue
-            mac = flat_mac(f[6])
-            vendor, user = f[14].strip()[:120], f[16].strip()[:120]
-            if mac and (vendor or user):
-                found[mac] = {
-                    "vendor_class": vendor or None,
-                    "user_class": user or None,
-                }
-    return found
+            self.read[str(path)] = (time.strftime("%Y-%m-%d", day), offset)
+        return self.found
+
+    def line(self, line: str):
+        f = line.split(",")
+        if len(f) < 17 or f[0] not in ("10", "11"):
+            return
+        mac = flat_mac(f[6])
+        vendor, user = f[14].strip()[:120], f[16].strip()[:120]
+        if not mac or not (vendor or user):
+            return
+        if mac not in self.found and len(self.found) >= self.limit:
+            for old in list(self.found)[: self.limit // 4]:  # the oldest first
+                del self.found[old]
+        self.found[mac] = {"vendor_class": vendor or None, "user_class": user or None}
+
+
+def audit_classes(folder: str | None, now: float | None = None) -> dict[str, dict]:
+    """One read of today's and yesterday's audit log (see AuditLog)."""
+    return AuditLog()(folder, now)
 
 
 class Collector:
     """Reads this server and decides what to send. Leases that changed go every run,
     all leases every hour, DNS names every hour. Progress survives a restart."""
 
-    def __init__(
-        self, state: Path, run=powershell, clock=time.time, classes=audit_classes
-    ):
+    def __init__(self, state: Path, run=None, clock=time.time, classes=None, stop=None):
         self.state = Path(state)
         self.file = self.state / "dhcp-agent-state.json"
-        self.run = run
+        self.stop = stop
+        self.run = run or (lambda script: powershell(script, stop=stop))
         self.clock = clock
-        self.classes = classes
+        self.classes = classes or AuditLog()
         self.saved = self._load()
         self.staged: dict | None = None
 
@@ -373,18 +465,31 @@ class Collector:
         t = self.clock()
         problems = []
         full = t - float(self.saved.get("full") or 0) >= FULL_EVERY
+        # A read that failed says nothing about the server: what was sent before
+        # stays as it is, and nothing is reported as gone.
+        failed = False
         try:
             got = self.run(f"$deep = ${str(full).lower()}\n" + LEASES_PS)
+            if not isinstance(got, dict):
+                raise ValueError(  # noqa: TRY004
+                    "PowerShell gave an answer that could not be read."
+                )
+            failed = bool(got.get("stopped"))
         except (RuntimeError, ValueError) as exc:
             got = {"scopes": [], "leases": [], "dhcp": False}
+            failed = True
             problems.append(str(exc))
         if got.get("problem"):
             problems.append(str(got["problem"]))
+        if not isinstance(got.get("leases") or [], list):
+            got["leases"] = []
         classes = self.classes(got.get("audit"), t) if got.get("dhcp") else {}
         old = self.saved.get("hashes") or {}
         hashes, leases = {}, []
         others: dict[str, list[str]] = {}
         for lease in got.get("leases") or []:
+            if not isinstance(lease, dict):
+                continue
             mac = flat_mac(lease.get("mac"))
             if not mac and _address(lease.get("ip")):
                 # A client that sends another identifier than its MAC (RFC 4361).
@@ -438,22 +543,45 @@ class Collector:
             details = []
         names_due = t - float(self.saved.get("names") or 0) >= NAMES_EVERY
         names = []
+        # DNS is read once an hour. What was wrong with it stays in every report
+        # until the next read, or it would show for two minutes of each hour.
+        trouble = list(self.saved.get("dns_problems") or [])
+        names_at = self.saved.get("names", 0)
         if names_due:
+            trouble = []
             try:
                 dns = self.run(NAMES_PS)
+                if not isinstance(dns, dict):
+                    raise ValueError(  # noqa: TRY004
+                        "PowerShell gave an answer that could not be read."
+                    )
                 names = [
                     {"name": str(n["name"])[:255], "ip": str(n["ip"])[:45]}
                     for n in dns.get("names") or []
-                    if n.get("name") and n.get("ip")
+                    if isinstance(n, dict) and n.get("name") and n.get("ip")
                 ]
                 if dns.get("problem"):
-                    problems.append(str(dns["problem"]))
-                if not got.get("dhcp") and not dns.get("dns"):
-                    problems.append(
+                    trouble.append(str(dns["problem"]))
+                if not (
+                    got.get("role", got.get("dhcp")) or dns.get("role", dns.get("dns"))
+                ):
+                    trouble.append(
                         "Neither the DHCP Server nor the DNS Server role is installed on this computer."
                     )
+                # A computer without the DNS role is asked again in an hour too.
+                names_at = (
+                    t if not dns.get("problem") else t - NAMES_EVERY + NAMES_RETRY
+                )
             except (RuntimeError, ValueError) as exc:
-                problems.append(str(exc))
+                trouble.append(str(exc))
+                names_at = t - NAMES_EVERY + NAMES_RETRY
+        problems.extend(trouble)
+        if self.stop is not None and self.stop.is_set():
+            raise Stopped()
+        if failed:
+            hashes, leases = dict(old), []
+            deep = {k: dict(v) for k, v in (self.saved.get("deep") or {}).items()}
+            details, digest = [], self.saved.get("details")
         head: dict = {
             "agent": VERSION,
             "scopes": [str(s)[:45] for s in got.get("scopes") or []][:4096],
@@ -461,7 +589,7 @@ class Collector:
             "leases": [],
             "names": [],
         }
-        if got.get("dhcp") and not got.get("problem"):
+        if got.get("dhcp") and not got.get("problem") and not failed:
             head["complete"] = True  # every scope of this server is in "scopes"
         out: list[dict] = [head]
         for i in range(0, len(details), SCOPES_PER_REPORT):
@@ -473,8 +601,9 @@ class Collector:
         for i in range(0, len(names), NAMES_PER_REPORT):
             out.append({"agent": VERSION, "names": names[i : i + NAMES_PER_REPORT]})
         self.staged = {
-            "full": t if full else self.saved.get("full", 0),
-            "names": t if names_due and names else self.saved.get("names", 0),
+            "full": t if full and not failed else self.saved.get("full", 0),
+            "names": names_at,
+            "dns_problems": trouble,
             "hashes": hashes,
             "details": digest,
             "deep": deep,
@@ -486,10 +615,13 @@ class Collector:
             return
         self.saved = self.staged
         self.staged = None
-        self.state.mkdir(parents=True, exist_ok=True)
-        temp = self.file.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.saved))
-        os.replace(temp, self.file)
+        # Kept in memory when the disk refuses: after a restart everything is
+        # sent once more, which is only more work.
+        with contextlib.suppress(OSError):
+            self.state.mkdir(parents=True, exist_ok=True)
+            temp = self.file.with_suffix(".tmp")
+            temp.write_text(json.dumps(self.saved))
+            os.replace(temp, self.file)
 
 
 # ------------------------------------------------------------------ secrets at rest (agent)
@@ -561,8 +693,10 @@ def load_config(state: Path) -> dict | None:
     try:
         data = json.loads((Path(state) / "dhcp-agent.json").read_text())
         data["secret"] = unprotect(base64.b64decode(data["secret"])).decode()
+        if not (isinstance(data.get("addresses"), list) and data.get("id")):
+            return None
         return data
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -570,11 +704,38 @@ def load_config(state: Path) -> dict | None:
 
 
 class AgentError(Exception):
-    """A failure with a sentence an operator can act on."""
+    """A failure with a sentence an operator can act on.
+
+    ``kind`` is what the tray shows: "unreachable", "certificate", "rejected"
+    (Stratum removed the agent or gave it a new code), "refused" (this server's
+    address is not in the site's networks) or "starting" (the connector has no
+    agent list from Stratum yet)."""
+
+    def __init__(self, message, kind="unreachable"):
+        super().__init__(message)
+        self.kind = kind
+
+
+# What a connector's error code means for the agent. Connectors before 2.2.0
+# send only the sentence.
+KINDS = {
+    "unknown": "rejected",
+    "code": "rejected",
+    "outside": "refused",
+    "starting": "starting",
+    "busy": "unreachable",
+}
+_PIN = re.compile(r"^[0-9a-f]{64}$")
 
 
 def fingerprint(der: bytes) -> str:
     return hashlib.sha256(der).hexdigest()
+
+
+def pins(config: dict) -> list[str]:
+    """The connector certificates this agent accepts."""
+    found = config.get("fingerprints") or [config.get("fingerprint")]
+    return [p.lower() for p in found if isinstance(p, str) and _PIN.match(p.lower())]
 
 
 class Link:
@@ -583,13 +744,15 @@ class Link:
     def __init__(
         self,
         address: str,
-        pin: str | None,
+        pin=None,
         port: int | None = None,
         timeout: float = 15,
     ):
-        self.address, self.pin, self.port, self.timeout = (
+        if isinstance(pin, str):
+            pin = [pin]
+        self.address, self.pins, self.port, self.timeout = (
             address,
-            (pin or "").lower() or None,
+            {p.lower() for p in pin or [] if p},
             port or PORT,
             timeout,
         )
@@ -607,9 +770,10 @@ class Link:
             raw = socket.create_connection(
                 (self.address, self.port), timeout=self.timeout
             )
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise AgentError(
-                f"Could not reach the site connector at {self.address}:{self.port} ({exc.strerror or exc}). "
+                f"Could not reach the site connector at {self.address}:{self.port} "
+                f"({getattr(exc, 'strerror', None) or exc}). "
                 "Check that the connector is running and that TCP 6516 is open between this server and it."
             ) from None
         try:
@@ -620,12 +784,15 @@ class Link:
                 f"The TLS handshake with the site connector failed ({exc})."
             ) from None
         self.seen = fingerprint(self.sock.getpeercert(binary_form=True) or b"")
-        if self.pin and not hmac.compare_digest(self.seen, self.pin):
+        if self.pins and not any(
+            hmac.compare_digest(self.seen, pin) for pin in self.pins
+        ):
             self.close()
             raise AgentError(
                 "The site connector's certificate is not the one Stratum expects "
                 f"(got {self.seen[:16]}…). If the connector was reinstalled, create a new "
-                "setup code in Stratum and run the agent setup again."
+                "setup code in Stratum and run the agent setup again.",
+                "certificate",
             )
         self.file = self.sock.makefile("rwb")
         return self
@@ -637,26 +804,46 @@ class Link:
         with contextlib.suppress(OSError):
             if self.file:
                 self.file.close()
+        with contextlib.suppress(OSError):
             if self.sock:
                 self.sock.close()
 
     def send(self, message: dict):
-        self.file.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
-        self.file.flush()
+        try:
+            self.file.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
+            self.file.flush()
+        except (OSError, ValueError):
+            raise AgentError(
+                "The connection to the site connector was lost while sending."
+            ) from None
 
     def receive(self, timeout: float | None = None) -> dict:
-        self.sock.settimeout(timeout or self.timeout)
         try:
+            self.sock.settimeout(timeout or self.timeout)
             line = self.file.readline(MAX_LINE + 1)
-        except (TimeoutError, OSError):
+        except (TimeoutError, OSError, ValueError):
             raise AgentError("The site connector did not answer in time.") from None
         if not line or len(line) > MAX_LINE:
             raise AgentError("The site connector closed the connection.")
-        answer = json.loads(line)
-        if answer.get("t") == "error":
+        try:
+            answer = json.loads(line)
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
             raise AgentError(
-                str(answer.get("message") or "The site connector refused the request.")
+                "The site connector gave an answer that could not be read. "
+                "Another program may be listening on TCP 6516 there."
             )
+        if answer.get("t") == "error":
+            text = str(
+                answer.get("message") or "The site connector refused the request."
+            )[:400]
+            kind = KINDS.get(str(answer.get("code")))
+            if kind is None:  # a connector before 2.2.0
+                kind = (
+                    "rejected" if "does not know this agent" in text else "unreachable"
+                )
+            raise AgentError(text, kind)
         return answer
 
 
@@ -682,95 +869,193 @@ def pair(
     also tries it on loopback, so a changed LAN address does not cut them apart."""
     setup = read_setup_code(code_text)
     host = (host or socket.gethostname())[:64]
-    addresses = list(setup["a"])
+    addresses = [str(a) for a in setup["a"] if isinstance(a, str)][:8]
     if beside_connector and LOOPBACK not in addresses:
         addresses.append(LOOPBACK)
+    accepted = pins({"fingerprints": [setup.get("f"), *(setup.get("p") or [])]})
     last = None
     for address in addresses:
         try:
-            with Link(address, setup.get("f")) as link:
+            with Link(address, accepted) as link:
                 link.send(
                     {"t": "pair", "code": setup["c"], "host": host, "agent": VERSION}
                 )
                 answer = link.receive(PAIR_WAIT)
-                if answer.get("t") != "paired":
+                if (
+                    answer.get("t") != "paired"
+                    or not isinstance(answer.get("id"), str)
+                    or not isinstance(answer.get("secret"), str)
+                ):
                     raise AgentError(
                         "The site connector gave an unexpected answer. Update the connector."
                     )
                 config = {
                     "addresses": addresses,
                     "fingerprint": link.seen,
+                    "fingerprints": sorted({*accepted, link.seen}),
                     "id": answer["id"],
                     "secret": answer["secret"],
                     "name": answer.get("name"),
                     "site": setup.get("s"),
                 }
                 if state is not None:
-                    save_config(state, config)
-                    save_release_key(state, setup.get("k"))
+                    try:
+                        save_config(state, config)
+                    except OSError:
+                        raise AgentError(
+                            "Paired, but Windows did not let the agent save its pairing. "
+                            "Run setup as an administrator, with a new setup code.",
+                            "rejected",
+                        ) from None
+                    with contextlib.suppress(OSError):
+                        save_release_key(state, setup.get("k"))
                 note("Paired with Stratum through the site connector.", address=address)
                 return config
         except AgentError as exc:
             if address != LOOPBACK or last is None:
                 last = exc  # the connector's own address says more than loopback
+            if exc.kind in ("rejected", "refused"):
+                break  # the answer is the same at every address
     raise last or AgentError("No site connector address in the setup code.")
+
+
+def follow(config: dict, hello: dict, address: str, state: Path | None) -> bool:
+    """Take over where the hub says the site's connectors are now (``connectors`` in
+    the hello answer), so a connector on a new address, or a second one, needs no
+    new setup code. Only a connector whose certificate was already accepted is
+    listened to. Returns whether the pairing changed."""
+    told = hello.get("connectors")
+    if not isinstance(told, dict):
+        return False
+    places = []
+    for value in (told.get("a") or [])[:8] if isinstance(told.get("a"), list) else []:
+        ip = _address(value)
+        if ip and ip not in places and not ipaddress.IPv4Address(ip).is_loopback:
+            places.append(ip)
+    if not places:
+        return False
+    # The address that works now stays first; loopback stays where it was used.
+    addresses = [address, *(p for p in places if p != address)]
+    if LOOPBACK in config["addresses"] and LOOPBACK not in addresses:
+        addresses.append(LOOPBACK)
+    accepted = sorted(
+        {
+            *pins(config),
+            *pins(
+                {
+                    "fingerprints": told.get("p")
+                    if isinstance(told.get("p"), list)
+                    else []
+                }
+            ),
+        }
+    )[:16]
+    if addresses == config["addresses"] and accepted == sorted(pins(config)):
+        return False
+    config["addresses"], config["fingerprints"] = addresses, accepted
+    if state is not None:
+        with contextlib.suppress(OSError):
+            save_config(state, config)
+    note("The site's connectors changed. Following them.", addresses=len(addresses))
+    return True
+
+
+def greet(link: Link, config: dict, release: str | None) -> dict:
+    link.send(
+        {
+            "t": "hello",
+            "id": config["id"],
+            "secret": config["secret"],
+            "agent": VERSION,
+            "release": release,
+        }
+    )
+    return link.receive()
+
+
+def reach(config: dict, release: str | None) -> str:
+    """The first connector address that takes this agent's hello."""
+    last = None
+    for address in list(config["addresses"]):
+        try:
+            with Link(address, pins(config)) as link:
+                greet(link, config, release)
+                return address
+        except AgentError as exc:
+            if address != LOOPBACK or last is None:
+                last = exc
+            if exc.kind == "rejected":
+                break
+    raise last or AgentError(
+        "The pairing names no site connector. Run the agent setup again."
+    )
 
 
 def run_once(
     config: dict, collector: Collector, release: str | None = None, install=None
 ) -> dict:
-    """Send what changed. Returns a status dict for the tray and the log."""
-    reports = collector.reports()
-    last = None
-    for address in config["addresses"]:
-        try:
-            with Link(address, config["fingerprint"]) as link:
-                link.send(
-                    {
-                        "t": "hello",
-                        "id": config["id"],
-                        "secret": config["secret"],
-                        "agent": VERSION,
-                        "release": release,
-                    }
-                )
-                hello = link.receive()
-                for item in reports:
-                    link.send({"t": "report", **item})
-                    link.receive()
-                collector.commit()
-                offered = hello.get("release")
-                if install and offered and release and offered != release:
-                    # The connector runs a newer release: take it from there (signed by the hub).
-                    link.send({"t": "release"})
-                    bundle = link.receive(60).get("bundle")
-                    if bundle:
-                        install(bundle)
-                return {
-                    "ok": True,
-                    "address": address,
-                    "leases": sum(len(r.get("leases") or []) for r in reports),
-                    "names": sum(len(r.get("names") or []) for r in reports),
-                    "problem": reports[0].get("problem"),
-                    "at": int(time.time()),
-                }
-        except AgentError as exc:
-            if address != LOOPBACK or last is None:
-                last = exc
-    return {"ok": False, "problem": str(last), "at": int(time.time())}
+    """Send what changed. Returns a status dict for the tray and the log.
+
+    ``state`` in it is "ok", "problem" (delivered, but this server could not be
+    read in full) or the kind of an AgentError. Never raises for something that
+    passes by itself: the next run tries again."""
+    try:
+        # The connector first: reading a large server takes minutes, and is of
+        # no use while nobody takes the report.
+        address = reach(config, release)
+        reports = collector.reports()
+        with Link(address, pins(config)) as link:
+            hello = greet(link, config, release)
+            for item in reports:
+                link.send({"t": "report", **item})
+                link.receive()
+            collector.commit()
+            follow(config, hello, address, collector.state)
+            offered = hello.get("release")
+            if install and offered and release and offered != release:
+                # The connector runs a newer release: take it from there (signed by the hub).
+                link.send({"t": "release"})
+                bundle = link.receive(60).get("bundle")
+                if bundle:
+                    install(bundle)
+        problem = reports[0].get("problem")
+        return {
+            "ok": True,
+            "state": "problem" if problem else "ok",
+            "address": address,
+            "leases": sum(len(r.get("leases") or []) for r in reports),
+            "names": sum(len(r.get("names") or []) for r in reports),
+            "problem": problem,
+            "at": int(time.time()),
+        }
+    except AgentError as exc:
+        return {
+            "ok": False,
+            "state": exc.kind,
+            "problem": str(exc),
+            "at": int(time.time()),
+        }
+    except Stopped:
+        return {
+            "ok": False,
+            "state": "stopped",
+            "problem": "The agent is stopping.",
+            "at": int(time.time()),
+        }
 
 
 def run_agent(
     state: Path, stop=None, release=None, install=None, every: int = EVERY
 ):  # pragma: no cover - service loop
     """The agent's service loop (role "dhcp"). ``stop`` is a threading.Event."""
-    collector = Collector(state)
+    collector = Collector(state, stop=stop)
     status_file = Path(state) / "dhcp-agent-status.json"
     while stop is None or not stop.is_set():
         config = load_config(state)
         if config is None:
             status = {
                 "ok": False,
+                "state": "unpaired",
                 "problem": "Not paired. Run the agent setup with a setup code from Stratum.",
                 "at": int(time.time()),
             }
@@ -796,13 +1081,25 @@ class Listener:
     an exchange, delivered() after the hub answered, and apply() with jobs["dhcp"]."""
 
     def __init__(
-        self, ssl_context: ssl.SSLContext, accept=lambda address: True, release=None
+        self,
+        ssl_context: ssl.SSLContext,
+        accept=lambda address: True,
+        release=None,
+        state: Path | None = None,
     ):
         self.context = ssl_context
         self.accept = accept
         self.release = release  # () -> (code, bundle) | None, from connector_runtime
         self.agents: dict[str, str] = {}  # id -> sha256(secret)
         self.digest: str | None = None
+        self.link: dict | None = None  # where the site's connectors are, from the hub
+        # The hub's agent list, kept on disk (hashes, never a secret): a connector
+        # that restarts while the hub is out of reach still knows its agents.
+        self.file = Path(state) / AGENTS_FILE if state else None
+        self.known = self.load()
+        self.open = 0
+        self.flight: list = []
+        self.retry = None
         self.reports: collections.deque = collections.deque()
         self.pairs: dict[str, dict] = {}
         self.waiting: dict[str, asyncio.Future] = {}
@@ -826,25 +1123,81 @@ class Listener:
         return self
 
     def close(self):
+        if self.retry:
+            self.retry.cancel()
         if self.server:
             self.server.close()
 
+    def load(self) -> bool:
+        try:
+            saved = json.loads(self.file.read_text(encoding="utf-8"))
+            agents = {
+                str(k): str(v) for k, v in saved["agents"].items() if _PIN.match(str(v))
+            }
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
+        self.agents = agents
+        self.digest = (
+            saved.get("digest") if isinstance(saved.get("digest"), str) else None
+        )
+        self.link = saved.get("link") if isinstance(saved.get("link"), dict) else None
+        return True
+
+    def save(self):
+        if self.file is None:
+            return
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.file.with_suffix(".tmp")
+            temporary.write_text(
+                json.dumps(
+                    {"digest": self.digest, "agents": self.agents, "link": self.link}
+                ),
+                encoding="utf-8",
+            )
+            os.replace(temporary, self.file)
+        except OSError:
+            pass  # the hub sends the list again after the next start
+
     async def handle(self, reader, writer):
+        self.open += 1
+        try:
+            await self.serve(reader, writer)
+        finally:
+            self.open -= 1
+
+    async def serve(self, reader, writer):
         peer = (writer.get_extra_info("peername") or ("", 0))[0]
         # An agent on the connector's own computer reaches it from the address it
         # connects to (loopback or the LAN address), which need not be one of the
         # site's management networks.
         own = (writer.get_extra_info("sockname") or ("", 0))[0]
-        if peer != own and not self.accept(peer):
-            self.counts["refused"] += 1
-            writer.close()
-            return
         agent = None
 
         async def say(message):
             writer.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
-            await writer.drain()
+            await asyncio.wait_for(writer.drain(), 30)
 
+        async def refuse(count, code, message):
+            # One sentence, then the end: an agent that is only cut off cannot
+            # tell its administrator what to change.
+            self.counts[count] += 1
+            with contextlib.suppress(Exception):
+                await say({"t": "error", "code": code, "message": message})
+            writer.close()
+
+        if peer != own and not self.accept(peer):
+            return await refuse(
+                "refused",
+                "outside",
+                f"This server's address ({peer}) is not in the site's management "
+                "networks. Add its network to the site in Stratum (Sites › the site › "
+                "Networks), wait a minute and try again.",
+            )
+        if self.open > CONNECTIONS:
+            return await refuse(
+                "busy", "busy", "The site connector is busy. The agent tries again."
+            )
         try:
             while True:
                 line = await asyncio.wait_for(reader.readline(), 120)
@@ -857,10 +1210,23 @@ class Listener:
                     return
                 if kind == "hello":
                     agent = self.check(message)
-                    if agent is None:
+                    if agent is None and not self.known:
+                        # Just started, and the hub has not sent the agent list
+                        # yet: nobody can be told apart from a removed agent.
                         await say(
                             {
                                 "t": "error",
+                                "code": "starting",
+                                "message": "The site connector has not reached Stratum since it started, so it cannot check this agent yet. The agent tries again by itself.",
+                            }
+                        )
+                        return
+                    if agent is None:
+                        self.counts["unknown"] += 1
+                        await say(
+                            {
+                                "t": "error",
+                                "code": "unknown",
                                 "message": "Stratum does not know this agent any more. Create a new setup code under Sites › Connectors and run the agent setup again.",
                             }
                         )
@@ -871,7 +1237,13 @@ class Listener:
                         "at": int(time.time()),
                     }
                     offer = self.release() if self.release else None
-                    await say({"t": "ok", "release": offer[0] if offer else None})
+                    await say(
+                        {
+                            "t": "ok",
+                            "release": offer[0] if offer else None,
+                            "connectors": self.link,
+                        }
+                    )
                 elif kind == "report" and agent:
                     if len(self.reports) >= QUEUE:
                         self.reports.popleft()
@@ -893,6 +1265,9 @@ class Listener:
             ValueError,
             asyncio.IncompleteReadError,
             asyncio.LimitOverrunError,
+            OSError,
+            AttributeError,
+            TypeError,
         ):
             self.counts["broken"] += 1
         finally:
@@ -910,6 +1285,12 @@ class Listener:
         code = str(message.get("code") or "")[:64]
         if not code:
             return {"t": "error", "message": "The setup code has no pairing code."}
+        if len(self.pairs) >= PAIRINGS:
+            return {
+                "t": "error",
+                "code": "busy",
+                "message": "The site connector is busy with other pairings. Try again in a minute.",
+            }
         nonce = secrets.token_hex(8)
         future = asyncio.get_running_loop().create_future()
         self.waiting[nonce] = future
@@ -940,23 +1321,32 @@ class Listener:
         batch, size = [], 0
         for item in self.reports:
             cost = len(json.dumps(item))
-            if batch and size + cost > budget:
+            # The hub takes so many from one exchange; the rest goes in the next.
+            if batch and (size + cost > budget or len(batch) >= REPORTS_PER_EXCHANGE):
                 break
             batch.append(item)
             size += cost
         if batch:
             out["reports"] = batch
-        fresh = [p for n, p in self.pairs.items() if n not in self.sent_pairs]
+        self.flight = batch
+        # A pairing goes again when its exchange was lost (see delivered()).
+        fresh = [p for n, p in self.pairs.items() if n not in self.sent_pairs][:10]
         if fresh:
             out["pair"] = fresh
-            self.sent_pairs.update(p["nonce"] for p in fresh)
         out["agents_seen"] = self.seen
         return out
 
     def delivered(self, sent: dict):
-        for _ in range(len(sent.get("reports") or [])):
-            if self.reports:
+        """The hub has what outgoing() returned. Only those reports leave the queue:
+        while the exchange ran, a full queue may have dropped its oldest ones."""
+        for item in sent.get("reports") or []:
+            if self.reports and self.reports[0] is item:
                 self.reports.popleft()
+            else:
+                with contextlib.suppress(ValueError):
+                    self.reports.remove(item)
+        self.flight = []
+        self.sent_pairs.update(p["nonce"] for p in sent.get("pair") or [])
 
     def apply(self, reply):
         """jobs["dhcp"] from the hub: the agent list, and answers to pairings."""
@@ -970,12 +1360,28 @@ class Listener:
                 if isinstance(a, dict) and a.get("id") and a.get("hash")
             }
             self.digest = agents.get("digest")
+            link = agents.get("link")
+            self.link = link if isinstance(link, dict) else None
+            self.known = True
+            self.save()
         for answer in reply.get("paired") or []:
+            if not isinstance(answer, dict):
+                continue
             future = self.waiting.get(str(answer.get("nonce")))
             if future and not future.done():
-                if answer.get("error"):
+                if answer.get("error") or not (
+                    isinstance(answer.get("id"), str)
+                    and isinstance(answer.get("secret"), str)
+                ):
                     future.set_result(
-                        {"t": "error", "message": str(answer["error"])[:300]}
+                        {
+                            "t": "error",
+                            "code": "code",
+                            "message": str(
+                                answer.get("error")
+                                or "Stratum gave an unexpected answer. Update Stratum."
+                            )[:300],
+                        }
                     )
                 else:
                     self.agents[answer["id"]] = hashlib.sha256(
@@ -993,6 +1399,7 @@ class Listener:
     def status(self) -> dict:
         return {
             "port": self.port,
+            "listening": self.server is not None,
             "agents": len(self.agents),
             "queued": len(self.reports),
             "counts": dict(self.counts),

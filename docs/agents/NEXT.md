@@ -69,6 +69,8 @@ What a connector receives — `claude/connector-listeners` (migration **116**): 
 
 Real device testing — `claude/device-testing` (migration **111**): Administration › Device testing, see [device-testing.md](../device-testing.md). Merged to main 2026-12-22. Open: the first test of each real platform, captures into `tests/compat/captures/`, replay for FortiGate, SNMP and the virtual hosts.
 
+DHCP/DNS agent hardening — `claude/agent-hardening` (no migration, agent 2.2.0, Windows 0.10.1, waits for sam's approval to merge): see [dhcp-dns-agent.md](../dhcp-dns-agent.md#when-something-goes-wrong) and `test_agent_hardening.py`. Open: the two PowerShell scripts on a real DHCP and DNS server (the role check by Windows service is new), a pilot of the 30-minute alert.
+
 DHCP/DNS agent beside the connector — `claude/agent-beside-connector` (no migration, Windows 0.10.0): two services in one app, see [dhcp-dns-agent.md](../dhcp-dns-agent.md#on-the-same-computer-as-the-site-connector). Open: a pilot on a real DHCP server that is also the site connector; the Windows workflow (`verify_install.py` now runs both services).
 
 Client quarantine — `claude/client-quarantine` (migration **120**, on top of `claude/client-profiles`; merged to main 2026-12-23): `quarantine.py`, `quarantine.js`, `drivers.client_block`, approvals kind `client`, see [client-quarantine.md](../client-quarantine.md). Open: one real switch port each way; a real Catalyst 9800 (does it drop a connected client at once?), FortiGate and UniFi console (does the API key work on `cmd/stamgr`?); ArubaOS 8 and Meraki.

@@ -18,7 +18,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · Speed test: steady results when the test server pauses
 
-- Branch `claude/speed-test-polish` · base `5daa2fa` (main) · tip is the commit adding this entry. Not merged: waits for sam.
+- Branch `claude/speed-test-polish` · base `33ed686` (main) · tip is the commit adding this entry. Not merged: waits for sam.
 - Fix — Speed test results no longer drop when the test server is slow to answer. Another connection takes over and those waits are left out of the figures.
 - Fix — A single unanswered latency check no longer fails the whole speed test, and tests finish sooner.
 - Fix — A busy site connector no longer makes a fast line look slow.
@@ -31,7 +31,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · Ping test from site connectors
 
-- Branch `claude/ping-test` · base `5daa2fa` (main) · tip is the commit adding this entry. Not merged: waits for sam.
+- Branch `claude/ping-test` · base `33ed686` (main) · tip is the commit adding this entry. Not merged: waits for sam.
 - Feature — New Troubleshooting › Ping test: ping a device or any address of a site from that site's connector and watch loss, latency and jitter come in, one ping a second.
 - Feature — When no ping is answered, the test also tries the device's management ports, so a device that ignores pings is told from one that is off.
 - How — `ping_probe.py` in the connector, on the ICMP sockets of `site_probe.py`. `pings.py` queues, checks and stores; its worker pings for sites without a connector, and only their devices. `pings.js` is the page. Guide: docs/ping-test.md.
@@ -58,7 +58,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · Client VPN: who is connected
 
-- Branch `claude/client-vpn` · base `5daa2fa` (main) · tip is the commit adding this entry. Not merged: waits for sam.
+- Branch `claude/client-vpn` · base `33ed686` (main) · tip is the commit adding this entry. Not merged: waits for sam.
 - Feature — New Network › Client VPN page: see who is connected to the remote access VPN of your Palo Alto, FortiGate, Cisco, Check Point and WatchGuard firewalls, with their VPN address, public address, computer, time connected and traffic.
 - Feature — Client VPN history: who was connected, from where and for how long, with a chart of connected users, search, and a notice when one user is connected from two places.
 - Feature — Palo Alto firewalls take an optional read-only API key to list GlobalProtect users.
@@ -71,7 +71,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · Bulk port changes: one approval, trunk VLANs, undo
 
-- Branch `claude/bulk-port-changes` · base `5daa2fa` (main) · tip is the commit adding this entry. Not merged: waits for sam.
+- Branch `claude/bulk-port-changes` · base `33ed686` (main) · tip is the commit adding this entry. Not merged: waits for sam.
 - Feature — Change many switch ports at once with a single approval: the second administrator sees every port with its value before and after, and approves or rejects them together.
 - Feature — Add or remove VLANs on many trunks at once. Each trunk keeps the rest of its own list.
 - Feature — Undo a bulk port change with one click, right after it was applied.
@@ -86,7 +86,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · RADIUS log in plain sentences
 
-- Branch `claude/radius-logs` · base `5daa2fa` (main) · tip is the commit adding this entry. Not merged: waits for sam.
+- Branch `claude/radius-logs` · base `33ed686` (main) · tip is the commit adding this entry. Not merged: waits for sam.
 - Feature — New RADIUS log under Authentication: failed and passed sign-ins, devices that connected or disconnected, and RADIUS server trouble, each as one plain sentence with everything known about it one click away. Filter, search and download it as CSV.
 - Feature — Authentication pages tie users, MAC addresses and IP addresses together: when RADIUS does not send an IP address, Stratum shows the one it saw the device with at that time.
 - Fix — User names read the same on every Authentication page, with the domain beside the name.
@@ -101,7 +101,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · Device vendor from several clues
 
-- Branch `claude/client-profiles` · base `5daa2fa` (main) · on top of 485b2d2 · tip is the commit adding this entry. PR 53, not merged: waits for sam.
+- Branch `claude/client-profiles` · base `33ed686` (main) · on top of 485b2d2 · tip is the commit adding this entry. PR 53, not merged: waits for sam.
 - Feature — The vendor of a client is now worked out from more than its MAC address: what it tells the DHCP server and the switch, its host name and the operating system it behaves like. An iPhone with a private address shows as Apple.
 - Feature — A client's profile explains how its vendor was worked out, clue by clue, with how sure Stratum is.
 - Feature — A computer with an Intel or Realtek network adapter is no longer listed as made by Intel or Realtek: it shows the adapter's maker as an adapter.
@@ -115,7 +115,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · Client profiles and MAC vendor names
 
-- Branch `claude/client-profiles` · base `5daa2fa` (main) · tip is the commit adding this entry. Not merged: waits for sam.
+- Branch `claude/client-profiles` · base `33ed686` (main) · tip is the commit adding this entry. Not merged: waits for sam.
 - Feature — Click a client under Network › Clients to open its full profile: who made it, every IP address and user it had, where it has been plugged in or connected, its sign-ins, traffic and security findings, and a history of what happened, in six tabs.
 - Feature — Clients now shows the vendor of each device, from its MAC address, and the user signed in on it. The search finds clients by vendor or user name.
 - Feature — Private (randomized) MAC addresses of phones and laptops are marked as private instead of being given a wrong vendor.
@@ -129,7 +129,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · Notes on sites, devices, ports, access points, VLANs and clients
 
-- Branch `claude/notes` · base `5daa2fa` (main) · tip is the commit adding this entry. Not merged: sam merges later.
+- Branch `claude/notes` · base `33ed686` (main) · tip is the commit adding this entry. Not merged: sam merges later.
 - Feature — Write notes on a site, device, port, access point, VLAN or client. Each note shows who wrote and changed it, and important ones can be pinned to the top.
 - Feature — New Operations › Notes page with every note in one place, with a search and filters by site and kind. Search shows matching notes too.
 - Feature — A small sign in the lists of sites, devices, interfaces, access points, VLANs and clients shows what has notes.
@@ -158,7 +158,7 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 
 ## 2026-12-23 · Claude · IP addresses names the DHCP/DNS agent as its source
 
-- Branch `claude/ipam-agent` · base `5daa2fa` (main) · tip is the commit adding this entry. Merge to main waits for sam's approval.
+- Branch `claude/ipam-agent` · base `33ed686` (main) · tip is the commit adding this entry. Merge to main waits for sam's approval.
 - Feature — IP addresses says which DHCP/DNS agents its leases, reservations, scope use and DNS names come from, and warns when one stops reporting, still waits for setup or must update.
 - Feature — IP addresses lists each agent with its scopes, leases, DNS names and last report. Where a site has no agent, administrators can add one from there.
 - Feature — An address shows which DHCP server leased it and where its DNS name comes from. Unused addresses that still have a DNS name are marked.
@@ -166,6 +166,24 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - API and data — `servers` in `GET /ipam` gains `id`, `hostname`, `leases`, `names`, `state`, `old`, and `scopes` is now a count. `GET /ipam/subnets/{id}` gains `servers`, and `dhcp` and `dns_from` on addresses.
 - Migrations: none.
 - Checks — Full suite on SQLite (2,015 passed); IP addresses and DHCP/DNS agent on PostgreSQL; ruff, `node --check`; the page in Chromium with simulated data, wide and at 390 px. Not run: image build, a real DHCP server.
+
+## 2026-12-23 · Claude · DHCP/DNS agent hardening
+
+- Branch `claude/agent-hardening` · base `33ed686` (main) · tip is the commit adding this entry. Waits for sam's approval to merge.
+- Feature — The DHCP/DNS agent keeps reporting when its site connector restarts while Stratum is out of reach, and follows a connector that moves to another address.
+- Feature — New alert rule: a DHCP/DNS agent stopped reporting or cannot read its server.
+- Feature — The agent's tray icon and the Windows Application log say what is wrong: connector out of reach, certificate changed, removed from Stratum, or the server's address not in the site's networks.
+- Fix — A DHCP or DNS read that fails no longer makes reservations disappear from IP addresses for up to an hour.
+- Fix — A server with the DHCP or DNS administration tools but without the role no longer reports a problem.
+- Fix — A DNS problem stays visible until it is over, instead of two minutes in each hour.
+- Fix — A problem an agent reported clears on a server without DHCP scopes.
+- Fix — Upgrading or stopping the agent no longer waits for a long read of the server.
+- How — `dhcp_role.py` 2.2.0: `run_once` greets the connector before it reads (`reach`), never raises for a passing failure and returns `state`; `AgentError.kind`; error `code` on the link (`unknown`, `outside`, `starting`, `busy`, `code`); `follow` takes `connectors` from the hello answer; `powershell(stop=)` on `Popen`; `AuditLog` reads appended lines; `Collector` keeps hashes, reservations and the full-read time when a read failed and keeps DNS problems in `dns_problems`; roles are the Windows services `DHCPServer` and `DNS`. `Listener(state=)` keeps `dhcp-agents.json`, limits connections and pairings, sends 200 reports per exchange, removes only what was delivered and sends a pairing again after a lost exchange. `connector.agent_port` retries a held port. `site_service.AGENT_STATES`, `agent_event`, `Host.failed`.
+- API and data — `jobs["dhcp"]["agents"]` gains `link` (`a` addresses, `p` certificate fingerprints) and its digest covers it. Setup codes gain `p` when a site's connectors have different certificates. A report with a `problem` key is a head report (`Report.head`). Alert kind `agent` (`client_identity.agent_alerts`). What an agent reports about scopes, leases and names is unchanged.
+- Migrations: none.
+- Checks — Full suite on SQLite in four parts: 2,034 passed, 39 skipped, 2 failed. `test_connectors.py::test_assignment` fails on main too; `test_connector_downloads` fails until the 0.10.1 installers are built (next commit). `test_agent_hardening.py` (22), `ruff check` and `ruff format` on every changed Python file, `node --check alerts.js`. Not run: PostgreSQL, the two PowerShell scripts on a real DHCP or DNS server.
+- Watch — `test_ipam.py::test_powershell_gets_an_empty_line_at_the_end` now stands in for `subprocess.Popen`. A connector must run this release before it tells agents where connectors are; older agents ignore it. An only connector that is reinstalled still needs a new setup code.
+- Next — Run both PowerShell scripts on a real Windows DHCP and DNS server.
 
 ## 2026-12-23 · Claude · Authentication: RADIUS sessions, sign-ins and server health
 
