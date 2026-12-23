@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.7",
+    "date": "2026-12-23",
+    "id": "248ab3c0c16b",
+    "features": [
+      "Sites › Connectors shows what each connector is receiving: syslog, SNMP traps, NetFlow and sFlow, with the amount per minute, who sends it and when it last arrived.",
+      "See what a connector refuses and why, such as a device outside the management networks or SNMP v2c traps, with what to do about it. Also on Syslog › Receivers."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.6",
     "date": "2026-12-23",
     "id": "004d17a2acf3",

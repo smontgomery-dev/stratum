@@ -607,7 +607,7 @@ def _receivers(c, user, site):
     out: dict[str, list] = {}
     for r in run(
         c,
-        f"""SELECT k.site,k.name,k.lan_address,k.session_id,k.last_seen,k.connected_at,k.runtime_kind,
+        f"""SELECT k.id,k.site,k.name,k.lan_address,k.session_id,k.last_seen,k.connected_at,k.runtime_kind,
         f.enabled,f.netflow_port,f.sflow_port,f.changed,r.status,r.updated
         FROM site_connectors k LEFT JOIN flow_sites f ON f.tenant=k.tenant AND f.site=k.site
         LEFT JOIN flow_receivers r ON r.connector=k.id
@@ -632,6 +632,7 @@ def _receivers(c, user, site):
             state, text, ports = _receiver(r, status, online, fresh, wanted)
         out.setdefault(r["site"], []).append(
             {
+                "id": r["id"],
                 "name": r["name"],
                 "address": r["lan_address"],
                 "online": online,

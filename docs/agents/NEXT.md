@@ -54,6 +54,8 @@ python handoff.py --since 29c6d93     # everything since the Codex release candi
 
 Lifecycle — `claude/device-lifecycle` (migration **108**, merged to main 2026-12-23): Administration › Lifecycle, `assets.py`, `lifecycle.HARDWARE`, see [lifecycle.md](../lifecycle.md). Open: compare the model names of real devices with the patterns; access points of Cisco and FortiGate controllers (they are not devices here); serial numbers of stack members; Juniper and Fortinet dates (no readable public page).
 
+What a connector receives — `claude/connector-listeners` (migration **116**): Sites › Connectors › What it receives, `listeners.py`, see [connectors.md](../connectors.md#what-a-connector-receives). Open: a real Windows and Docker connector; RADIUS accounting arrives with `claude/authentication` (migration 115).
+
 Real device testing — `claude/device-testing` (migration **111**): Administration › Device testing, see [device-testing.md](../device-testing.md). Merged to main 2026-12-22. Open: the first test of each real platform, captures into `tests/compat/captures/`, replay for FortiGate, SNMP and the virtual hosts.
 
 DHCP/DNS agent beside the connector — `claude/agent-beside-connector` (no migration, Windows 0.10.0): two services in one app, see [dhcp-dns-agent.md](../dhcp-dns-agent.md#on-the-same-computer-as-the-site-connector). Open: a pilot on a real DHCP server that is also the site connector; the Windows workflow (`verify_install.py` now runs both services).

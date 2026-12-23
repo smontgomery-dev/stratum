@@ -198,6 +198,22 @@ With the built-in CA (the one-line install, the Windows setup code and every tun
 - **Event log:** `connector.certificate.rotated`, `connector.certificate.reverted`, `connector.certificate.retired_used`, `connector.key.protected`, `connector.hub.renewed` and `connector.hub.renewal_failed`.
 - **Limits:** connectors with operator-managed certificates, and connectors whose code predates this release, show **Certificate does not rotate**. They update their code automatically and then rotate. Sessions are capped at 12 hours so every connection proves a current certificate.
 
+## What a connector receives
+
+**Sites → Connectors** shows on each connector what it receives right now and what it refuses. **What it receives** opens the details, also from **Syslog → Receivers**. Use it when a device's logs, traps, flow records or RADIUS do not show up.
+
+- One block per port: syslog (UDP, TLS, TCP), SNMP traps, NetFlow and IPFIX, sFlow, DHCP requests, and RADIUS accounting on connectors that receive it. Each says how much arrived in the last hour and since the connector started, with a bar per minute and when something last arrived.
+- **Receiving**: something was taken in the last ten minutes. **Quiet**: it was heard before, not lately. **Nothing yet**: no packet ever reached the port, so look at the device's settings and the firewalls on the way.
+- **Refusing**: packets arrive and the connector does not take them. The reason and what to do about it are listed, such as a sender outside the management networks, or SNMP v2c instead of v3.
+- **Senders** names who sent, how much was taken and refused, and when. A syslog or trap sender that is not a device in Stratum is marked: its messages are not kept.
+- **Not listening for** lists what is off, and where to turn it on.
+
+The connector counts in memory and reports every 15 seconds while something arrives, else every minute. Its counts start again when it restarts; the time something was last heard is kept on the server (`connector_listeners`, migration 116). It sends counts, sender addresses, times and reasons, never a message. A connector remembers 256 senders per kind and reports the latest 12 it took from and 12 it only refused. Older connectors show their ports without counts until they update.
+
+SNMP polling is not listed, because there the connector asks the devices. API: `GET /connectors/listeners?site=&connector=` (administrators, their own organization and site).
+
+A new listener calls `site_receiver.ACTIVITY.saw`, `.refuse` and `.port`, and has a line in `listeners.KINDS`.
+
 ## Client DHCP requests (optional)
 
 A connector can listen for client DHCP requests so Stratum learns hostnames and device fingerprints (DHCP option 55) even without access to the DHCP server. It only listens and never answers, so the real DHCP server is unaffected.

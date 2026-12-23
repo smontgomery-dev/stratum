@@ -785,6 +785,8 @@ CONFIG: dict = {"digest": None, "firewalls": set(), "ports": None}
 PROBER = site_probe.Prober() if site_probe else None
 # NetFlow and sFlow from this site's devices, when the hub turned it on.
 FLOWS = flow_collector.Collector() if flow_collector else None
+# What arrives on each listener of this connector.
+ACTIVITY = getattr(site_receiver, "ACTIVITY", None)
 # DNS, web, application and call quality checks the hub asks for.
 SYNTHETICS = synthetic_probe.Runner(permitted) if synthetic_probe else None
 CONFIG_FILE = "site-config.json"
@@ -1164,6 +1166,10 @@ async def _channel(
             flows = FLOWS.message() if FLOWS and not leaving else None
             if flows:
                 message["flows"] = flows
+            # What each listener receives, for the console (listeners.py).
+            heard = ACTIVITY.message() if ACTIVITY and not leaving else None
+            if heard:
+                message["listeners"] = heard
             checked = SYNTHETICS.message() if SYNTHETICS and not leaving else None
             if checked:
                 message["synthetics"] = checked
@@ -1215,6 +1221,8 @@ async def _channel(
                 PROBER.delivered(measured)
             if flows:
                 FLOWS.delivered(flows)
+            if heard:
+                ACTIVITY.delivered()
             if checked:
                 SYNTHETICS.delivered(checked)
             if relayed:

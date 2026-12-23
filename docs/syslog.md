@@ -120,7 +120,7 @@ Each finding has a short hint on what to check and a button that opens the match
 
 ## Troubleshooting
 
-- Nothing arrives: open **Receivers** and read the connector's line.
+- Nothing arrives: open **Receivers** and choose **What it receives** on the connector: it shows per port who sends, what is refused and why ([connectors.md](connectors.md#what-a-connector-receives)). Then read the connector's line.
   - **No listeners**: the connector predates intake. Reinstall it.
   - **UDP 514 is in use by ...**, or **Could not start: udp** from an older connector: another program holds the port on that host. Free it or use [another port](#another-port-when-514-or-162-is-taken).
   - **Refused: outside management ranges**: packets arrive, but the sender is not in the site's management networks. Add its network in **Site settings**.
