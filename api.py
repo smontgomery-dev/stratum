@@ -38,6 +38,7 @@ import ai_review
 import alert_channels
 import alerts
 import approvals
+import assets
 import audit_log
 import automation_catalog
 import automations
@@ -565,6 +566,11 @@ def site_clients_script():
 @app.get("/ipam.js", include_in_schema=False)
 def ip_addresses_script():
     return FileResponse(ASSETS / "ipam.js", media_type="application/javascript")
+
+
+@app.get("/assets.js", include_in_schema=False)
+def lifecycle_script():
+    return FileResponse(ASSETS / "assets.js", media_type="application/javascript")
 
 
 @app.get("/clientdetail.js", include_in_schema=False)
@@ -4758,6 +4764,42 @@ def dhcp_server_code(uid: str, user: ScopedUser):
 @app.post("/dhcp-servers/{uid}/remove")
 def dhcp_server_remove(uid: str, user: ScopedUser):
     return client_identity.remove(user, uid)
+
+
+# ------------------------------------- Administration › Lifecycle (assets.py)
+@app.get("/lifecycle")
+def lifecycle_overview(user: ScopedUser, site: str = ""):
+    return assets.overview(user, site)
+
+
+@app.get("/lifecycle/devices/{uid}")
+def lifecycle_device(uid: str, user: ScopedUser):
+    return assets.one(user, uid)
+
+
+@app.post("/lifecycle/devices/{uid}")
+def lifecycle_device_save(uid: str, data: assets.Asset, user: ScopedUser):
+    return assets.save_device(user, uid, data)
+
+
+@app.post("/lifecycle/models")
+def lifecycle_model_save(data: assets.ModelDates, user: ScopedUser):
+    return assets.save_model(user, data)
+
+
+@app.post("/lifecycle/contracts")
+def lifecycle_contract_save(data: assets.Contract, user: ScopedUser):
+    return assets.save_contract(user, data)
+
+
+@app.post("/lifecycle/contracts/{uid}/remove")
+def lifecycle_contract_remove(uid: str, user: ScopedUser):
+    return assets.remove_contract(user, uid)
+
+
+@app.post("/lifecycle/import")
+def lifecycle_import(data: assets.Import, user: ScopedUser):
+    return assets.load(user, data)
 
 
 # ------------------------------------- Network › IP addresses (ipam.py)

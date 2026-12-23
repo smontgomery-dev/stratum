@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 import alert_channels
+import assets
 import db
 import events
 import ipam
@@ -36,6 +37,7 @@ class Rule(BaseModel):
         "compliance",
         "scope",
         "address",
+        "lifecycle",
     ]
     # "email", "push" (the phone app, mobile.py), "webhook" and "teams" (set up on the
     # worker), or "ch:<id>" for a channel
@@ -247,6 +249,24 @@ def evaluate():
             if t not in covered:
                 covered[t] = maintenance.coverage(c, t, stamp)
             sites, devices = covered[t]
+            if k == "lifecycle":
+                # Dates, not outages: nothing recovers, and on-call is not paged. In a
+                # maintenance window they wait for the next look after it.
+                if s not in sites:
+                    messages, state = assets.alerts(c, t, s, old)
+                    for message in messages:
+                        emit(c, t, s, k, json.loads(channels), message)
+                    run(
+                        c,
+                        """UPDATE alert_rules SET snapshot=:v,due=:n
+                        WHERE tenant=:t AND site=:s AND kind=:k""",
+                        v=json.dumps(state),
+                        n=stamp + assets.EVERY,
+                        t=t,
+                        s=s,
+                        k=k,
+                    )
+                continue
 
             def visit(
                 key,
