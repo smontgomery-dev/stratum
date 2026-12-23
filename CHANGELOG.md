@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.41 · 2026-12-23 · `012c253ea8b0`
+
+### Features and improvements
+
+- Sign in with Microsoft now sets itself up: sign in once as a Microsoft 365 administrator and Stratum registers its app, permissions and secret for you.
+- Alerts warns 30 days before the Microsoft sign-in app's secret expires, and Renew with Microsoft replaces it.
+
 ## 2026.12.23.40 · 2026-12-23 · `0337d27fad8b`
 
 ### Features and improvements

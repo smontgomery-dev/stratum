@@ -39,7 +39,38 @@ then an OAuth client ID of type Web application with the redirect URI
 verification before the "unverified app" notice goes away; an app left in Testing loses
 its sign-ins after seven days.
 
-**Microsoft:** Entra › App registrations › New registration, multitenant (any
+**Microsoft, automatic (recommended):** press **Sign in with Microsoft** on a mailbox
+card (or **Set up automatically with Microsoft** under Sign-in apps). Stratum shows a
+code and opens `https://microsoft.com/devicelogin`; enter the code and sign in as a
+Global Administrator, Application Administrator or Cloud Application Administrator.
+Stratum then:
+
+1. registers the app **Stratum email**: multitenant (any organizational directory),
+   Web redirect URI `https://<your Stratum address>/mail/oauth/callback`, Microsoft
+   Graph delegated permissions Mail.Send, User.Read, offline_access, openid and email;
+2. adds a client secret (two years, or the longest your directory's app management
+   policy allows: one year, 180 or 90 days);
+3. approves those permissions for everyone in your own directory (other directories
+   approve the app at their first sign-in);
+4. saves the client ID and secret encrypted, like any other Stratum secret.
+
+The administrator signs in through Microsoft's own public client **Microsoft Graph
+Command Line Tools** (the one Microsoft Graph PowerShell uses), because Stratum has no
+app of its own yet. It asks only for `Application.ReadWrite.All` and
+`DelegatedPermissionGrant.ReadWrite.All`, gets no refresh token, and the access token
+is used once and never saved. Stratum needs an `https://` address for this (or
+`localhost`), because Microsoft accepts no other Web redirect URI.
+
+Thirty days before the secret expires, the Alerts page tells platform administrators;
+**Renew with Microsoft** under Sign-in apps adds a new secret to the same app and
+removes the old one. Mailboxes stay signed in.
+
+When it cannot finish, Stratum says why and offers the manual steps. Common causes: a
+Conditional Access policy that blocks the device code flow (Microsoft's managed
+policies can), a directory that does not allow Microsoft Graph Command Line Tools, or
+an account without one of the roles above.
+
+**Microsoft, by hand:** Entra › App registrations › New registration, multitenant (any
 organizational directory), Web redirect URI as above; Microsoft Graph delegated
 permissions Mail.Send, User.Read and offline_access; a client secret. Customers whose
 tenant blocks user consent need their administrator to approve the app once.
@@ -137,5 +168,6 @@ The API and worker reach `oauth2.googleapis.com`, `gmail.googleapis.com`,
 
 Migrations 080 and 087 (087 allows the `smtp` provider): `mail_settings` (tenant, site; site `''` is the organization) and
 `mail_oauth_flows` (one-time sign-in state, hashed, ten minutes). API:
-`GET /mail`, `POST /mail/sender`, `/mail/recipients`, `/mail/test`, `/mail/connect`, `/mail/signin`, `GET`/`POST /mail/apps` (platform administrators),
+`GET /mail`, `POST /mail/sender`, `/mail/recipients`, `/mail/test`, `/mail/connect`, `/mail/signin`, `GET`/`POST /mail/apps`,
+`POST /mail/apps/microsoft/setup` and `/mail/apps/microsoft/setup/check {id}` (platform administrators),
 and `GET /mail/oauth/callback`.

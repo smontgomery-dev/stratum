@@ -401,3 +401,13 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 .approval-ports b{min-width:130px;font-weight:550}.approval-ports span:not(.badge){color:var(--muted);overflow-wrap:anywhere}
 .approval-ports em{margin-left:auto;font-style:normal;text-align:right}.approval-ports em small{display:block;color:var(--muted);max-width:300px}
 @media(max-width:600px){.approval-ports li{flex-wrap:wrap;gap:3px 12px}.approval-ports span:not(.badge){order:3;flex-basis:100%}}
+.mail-auto{display:grid;gap:8px;margin:4px 0 10px;justify-items:start}
+.mail-auto p{margin:0}
+#guide-form details.mail-manual{margin-top:6px}
+#guide-form details.mail-manual summary{cursor:pointer;color:var(--muted)}
+#guide-form .mail-setup a{display:inline}
+.mail-code{display:flex;align-items:center;gap:12px;margin:8px 0}
+.mail-code b{font:600 22px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;padding:6px 12px;border:1px solid var(--line);border-radius:8px}
+.mail-wait::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border:2px solid var(--line);border-top-color:currentColor;border-radius:50%;animation:mail-spin 1s linear infinite;vertical-align:-1px}
+@keyframes mail-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.mail-wait::before{animation:none}}

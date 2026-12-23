@@ -810,6 +810,7 @@ function mailSection(mail,site){
     <button class="link" data-mail-own="${esc(s.site)}" data-own="${own?'0':'1'}">${own?"Use the organization's recipients":'Use different recipients for this site'}</button></div></article>`}).join('');
   return `<div class="op-row mail-head"><h2>Email delivery</h2>${mail.can_platform?'<button class="link" data-mail-apps>Sign-in apps</button>':''}</div>
     <p>Alerts and automation email are sent from your organization's own mailbox. A site can use its own mailbox or recipients.</p>
+    ${mail.notice?`<p class="alert">${esc(mail.notice)} <button class="link" data-mail-apps>Renew now</button></p>`:''}
     <div class="mail-grid">${orgCard}${siteCards}</div>`;
 }
 function bindMail(root,mail){
@@ -837,7 +838,11 @@ function bindMail(root,mail){
   };
   const signIn=b=>{
     const p=b.dataset.mailSignin;
-    if(!mail.signin[p]&&mail.can_platform)return mailAppsPanel(p,refresh);
+    if(!mail.signin[p]&&mail.can_platform){
+      // No Microsoft app yet: Stratum registers one, then signs in to the mailbox.
+      if(p==='microsoft')return mailMicrosoftSetup(refresh,()=>{$('guide').close();openSignIn('mail/signin',{site:b.dataset.site||'',provider:p})});
+      return mailAppsPanel(p,refresh)
+    }
     openSignIn('mail/signin',{site:b.dataset.site||'',provider:p})
   };
   for(const b of root.querySelectorAll('[data-mail-signin]'))b.onclick=()=>signIn(b);
@@ -886,20 +891,28 @@ function bindMail(root,mail){
     link.download=`stratum-mail-${(b.dataset.mailCert||'organization').replace(/[^\w.-]+/g,'-')}.cer`;
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   };
-  const apps=root.querySelector('[data-mail-apps]');
-  if(apps)apps.onclick=()=>mailAppsPanel('',refresh);
+  for(const b of root.querySelectorAll('[data-mail-apps]'))b.onclick=()=>mailAppsPanel('',refresh);
 }
 // Platform administrators register one Google and one Microsoft app for the
 // whole installation, once. Every organization then signs in with one click.
-async function mailAppsPanel(focus,done){
+async function mailAppsPanel(focus,done,problem=''){
   const {esc,panel,action}=opUI;
   const a=await api('mail/apps');
+  const day=t=>new Date(t*1000).toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'});
+  const ms=a.microsoft;
+  // Microsoft: Stratum can register the app itself; the steps are the fallback.
+  const auto=ms.from_environment?'':`<div class="mail-auto">
+    ${ms.automatic?`<p>Registered by Stratum as <b>Stratum email</b>${ms.secret_expires?`. Its secret is valid until <b>${esc(day(ms.secret_expires))}</b>`:''}.${ms.consented===false?' Each directory approves it at its first sign-in.':''}</p>`:
+      '<p>Stratum can register the app for you: sign in once as a Microsoft 365 administrator and it creates the app, its permissions and secret.</p>'}
+    <button type="button" class="mail-provider" data-ms-auto>${MAIL_LOGOS.microsoft}${ms.automatic?'Renew with Microsoft':'Set up automatically with Microsoft'}</button>
+    ${problem?`<p class="alert">${esc(problem)}</p>`:''}</div>`;
   const block=(p,title,steps,extra='')=>{
     const x=a[p];
-    return `<fieldset class="mail-app" ${focus&&focus!==p?'hidden':''}><legend>${title}</legend>${steps}
-      ${x.from_environment?'<p class="alert">Set by STRATUM_'+p.toUpperCase()+'_CLIENT_ID on the server; change it there.</p>':`
+    const fields=x.from_environment?'<p class="alert">Set by STRATUM_'+p.toUpperCase()+'_CLIENT_ID on the server; change it there.</p>':`
       <label>Client ID<input name="${p}_client_id" maxlength="200" value="${esc(x.client_id)}"></label>
-      <label>Client secret<input name="${p}_client_secret" type="password" autocomplete="off" maxlength="2000" placeholder="${x.secret_set?'Saved · leave blank to keep':''}"></label>${extra}`}</fieldset>`
+      <label>Client secret<input name="${p}_client_secret" type="password" autocomplete="off" maxlength="2000" placeholder="${x.secret_set?'Saved · leave blank to keep':''}"></label>${extra}`;
+    const manual=p==='microsoft'&&!x.from_environment;
+    return `<fieldset class="mail-app" ${focus&&focus!==p?'hidden':''}><legend>${title}</legend>${manual?auto+`<details class="mail-manual" ${problem||(x.client_id&&!x.automatic)?'open':''}><summary>Set it up by hand</summary>${steps}${fields}</details>`:steps+fields}</fieldset>`
   };
   const uri=`<code>${esc(a.redirect_uri)}</code>`;
   const f=panel('Sign-in apps',`<p>Set these up once for this Stratum. After that, every organization connects its mailbox with one click.</p>
@@ -910,7 +923,56 @@ async function mailAppsPanel(focus,done){
       const keys=p=>a[p].from_environment?null:{client_id:values[p+'_client_id']||'',client_secret:values[p+'_client_secret']||'',directory:values[p+'_directory']||''};
       await api('mail/apps',{google:keys('google'),microsoft:keys('microsoft')});done()
     });
+  const go=f.querySelector('[data-ms-auto]');
+  if(go)go.onclick=()=>mailMicrosoftSetup(done);
   return f
+}
+// Stratum registers its own Microsoft app. The administrator signs in once at
+// microsoft.com/devicelogin with a code; the server creates the app registration,
+// permissions and secret and saves them (mail.setup_start / setup_poll).
+async function mailMicrosoftSetup(done,next){
+  const {esc,panel}=opUI;
+  const tab=window.open('about:blank','_blank');
+  let s;
+  try{s=await api('mail/apps/microsoft/setup',{})}
+  catch(error){tab?.close();return mailAppsPanel('microsoft',done,error.message)}
+  if(tab){tab.opener=null;tab.location=s.verification_uri}
+  const copy=()=>navigator.clipboard?.writeText(s.user_code).then(()=>true,()=>false);
+  const copied=await copy();
+  const f=panel('Set up Sign in with Microsoft',`<ol class="mail-steps mail-setup">
+      <li>${tab?'On the Microsoft page that just opened':`Open <a href="${esc(s.verification_uri)}" target="_blank" rel="noopener">${esc(s.verification_uri)}</a>`}, enter this code${copied?' (it is copied, just paste it)':''}:
+        <div class="mail-code"><b>${esc(s.user_code)}</b><button type="button" class="link" data-copy>Copy</button></div></li>
+      <li>Sign in as a Microsoft 365 administrator and accept the permissions Microsoft shows for <b>Microsoft Graph Command Line Tools</b>.</li>
+      <li>That's it. Stratum creates the app registration <b>Stratum email</b> with its permissions and secret, and saves them.</li></ol>
+    <p class="mail-wait" data-state>Waiting for you to sign in…</p><div data-done></div>`);
+  f.dataset.setup=s.id;
+  f.querySelector('[data-copy]').onclick=copy;
+  const state=f.querySelector('[data-state]'), after=f.querySelector('[data-done]');
+  const open=()=>$('guide').open&&f.dataset.setup===s.id;
+  const finish=(html,bind)=>{after.innerHTML=html;bind?.()};
+  let wait=s.interval, until=Date.now()+s.expires_in*1000;
+  while(Date.now()<until){
+    await new Promise(r=>setTimeout(r,wait*1000));
+    if(!open())return;
+    const r=await api('mail/apps/microsoft/setup/check',{id:s.id}).catch(()=>({status:'waiting'}));
+    if(!open())return;
+    if(r.status==='waiting'){if(r.slow)wait+=5;continue}
+    if(r.status==='done'){
+      state.textContent='Done. Stratum registered its Microsoft app'+(r.apps.microsoft.secret_expires?` (secret valid until ${new Date(r.apps.microsoft.secret_expires*1000).toLocaleDateString()})`:'')+'.';
+      state.classList.remove('mail-wait');
+      return finish(next?`<button type="button" class="mail-provider" data-next>${MAIL_LOGOS.microsoft}Now sign in to the mailbox</button>`:'<button type="button" class="primary" data-close>Close</button>',()=>{
+        f.querySelector('[data-next]')?.addEventListener('click',next);
+        f.querySelector('[data-close]')?.addEventListener('click',done)
+      })
+    }
+    state.classList.remove('mail-wait');
+    state.textContent='';
+    return finish(`<p class="alert">${esc(r.problem||'The setup did not finish.')}</p><div class="mail-row"><button type="button" class="primary" data-again>Try again</button><button type="button" class="link" data-manual>Set it up by hand instead</button></div>`,()=>{
+      f.querySelector('[data-again]').onclick=()=>mailMicrosoftSetup(done,next);
+      f.querySelector('[data-manual]').onclick=()=>mailAppsPanel('microsoft',done,r.problem||'')
+    })
+  }
+  if(open()){state.classList.remove('mail-wait');state.textContent='The code expired. Start again.';finish('<button type="button" class="primary" data-again>Start again</button>',()=>{f.querySelector('[data-again]').onclick=()=>mailMicrosoftSetup(done,next)})}
 }
 function mailSenderPanel(key,s,redirect,done){
   const {esc,action,panel}=opUI;
