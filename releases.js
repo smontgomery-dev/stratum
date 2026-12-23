@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.4",
+    "date": "2026-12-23",
+    "id": "c399e1a8e916",
+    "features": [
+      "Administration › Connector traffic is now visible to Global administrators only."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.3",
     "date": "2026-12-23",
     "id": "2fec1d9c7299",

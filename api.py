@@ -4702,7 +4702,10 @@ def firewall_remove(uid: str, user: ScopedUser):
 
 @app.get("/traffic/connectors")
 def connector_traffic(user: ScopedUser, site: str = "", hours: int = 24):
-    """Sites and site connectors ranked by what they send the hub (hub_traffic.py)."""
+    """Sites and site connectors ranked by what they send the hub (hub_traffic.py).
+
+    Global administrators only, like the page."""
+    access.require_admin(user, platform=True)
     return hub_traffic.summary(user, site=site, hours=hours)
 
 

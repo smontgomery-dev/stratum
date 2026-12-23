@@ -36,6 +36,7 @@ Organizations and sites are identified internally by immutable ids (`organizatio
 | Create, suspend, archive organizations | yes | no | no | no | no |
 | Authentication (Cloudflare Access, SSO) | yes | no | no | no | no |
 | Platform settings, updates, cluster, logging | yes | no | no | no | no |
+| Connector traffic (what each connector sends the server) | yes | no | no | no | no |
 | Assign Global administrator | yes | no | no | no | no |
 | Audit log | all | own org | own sites | no | no |
 

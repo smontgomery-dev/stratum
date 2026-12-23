@@ -102,6 +102,27 @@ def test_scoped_user_cannot_read_another_site():
     assert getattr(refused.value, "status_code", None) == 403
 
 
+def test_only_global_administrators_see_connector_traffic(client):
+    from test_tenant_isolation import TEST_PASS, login, provision
+
+    provision(client)
+    for body in (
+        {"access": "read", "username": "alpha-viewer"},
+        {
+            "access": "none",
+            "username": "site-admin",
+            "sites": [{"site": "alphasite", "privilege": "full"}],
+        },
+    ):
+        added = client.post("/members", json=dict(body, password=TEST_PASS))
+        assert added.is_success, added.text
+    assert client.get("/traffic/connectors").status_code == 200
+    for name in ("alpha-admin", "site-admin", "alpha-viewer", "bravo-admin"):
+        login(client, name)
+        assert client.get("/inventory").status_code == 200
+        assert client.get("/traffic/connectors").status_code == 403, name
+
+
 # Application icons -----------------------------------------------------------
 
 ROOT = Path(__file__).parent

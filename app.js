@@ -1821,7 +1821,8 @@ function accessible(next) {
   if (next==='compliance') return admin;
   if (next==='device-tests') return admin;
   if (next==='audit') return admin;
-  if (next==='events') return platformAdmin;
+  // What connectors send the server concerns whoever runs it, not one organization.
+  if (['events','connector-traffic'].includes(next)) return platformAdmin;
   // Settings replace code for every organization. The demo shows a simulated status.
   if (next==='settings') return (platformAdmin && currentUser.tenant==='default') || location.protocol==='file:';
   // Administrators manage the people inside their own scope. Organizations stay with platform administrators.
