@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.23",
+    "date": "2026-12-23",
+    "id": "d30997e4f9b5",
+    "features": [
+      "VRFs on a switch and on Network › Routing: see a switch's VRFs with their interfaces, and add one on Cisco IOS XE, IOS and NX-OS, Arista EOS and HPE Aruba AOS-CX. Stratum shows the configuration first, checks the result and removes the VRF again if the switch did not take all of it.",
+      "For Juniper Junos, Dell OS10 and SONiC, Stratum writes the VRF commands to paste."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.22",
     "date": "2026-12-23",
     "id": "0155ae01bac6",

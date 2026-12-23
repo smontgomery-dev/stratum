@@ -38,7 +38,8 @@ const platformRegistry = Object.freeze({
    "port_config",
    "reference",
    "save_config",
-   "scan"
+   "scan",
+   "vrfs"
   ],
   "label": "HPE Aruba AOS-CX",
   "name": "AOS-CX",
@@ -166,7 +167,8 @@ const platformRegistry = Object.freeze({
    "reference",
    "routing",
    "save_config",
-   "scan"
+   "scan",
+   "vrfs"
   ],
   "label": "Arista EOS",
   "name": "EOS",
@@ -282,7 +284,8 @@ const platformRegistry = Object.freeze({
    "reference",
    "routing",
    "save_config",
-   "scan"
+   "scan",
+   "vrfs"
   ],
   "label": "Catalyst IOS",
   "name": "Catalyst IOS",
@@ -318,7 +321,8 @@ const platformRegistry = Object.freeze({
    "reference",
    "routing",
    "save_config",
-   "scan"
+   "scan",
+   "vrfs"
   ],
   "label": "Catalyst IOS XE",
   "name": "IOS XE",
@@ -432,7 +436,8 @@ const platformRegistry = Object.freeze({
    "reference",
    "routing",
    "save_config",
-   "scan"
+   "scan",
+   "vrfs"
   ],
   "label": "Cisco NX-OS",
   "name": "NX-OS",
