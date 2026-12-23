@@ -24,6 +24,7 @@ import fortinet
 import history
 import ipam
 import issues
+import lan_threats
 import meraki
 import netsearch
 import outages
@@ -845,6 +846,7 @@ async def main():
         outages.worker(),
         wan_quality.worker(),
         ipam.worker(),
+        lan_threats.worker(),
         netsearch.worker(),
         dbfailover.worker(),
         port_worker(),

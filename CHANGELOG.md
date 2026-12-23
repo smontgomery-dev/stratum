@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.8 · 2026-12-23 · `147299a9bf85`
+
+### Features and improvements
+
+- New Security › DHCP and ARP page: unknown DHCP servers, with the switch port they are on, how many clients use them, and a button to trust your own.
+- Stratum remembers the MAC address of every gateway, managed device and DHCP server, and warns when another device answers for it or for other clients.
+- New alert rule for rogue DHCP servers and ARP spoofing, also on phones.
+
 ## 2026.12.23.7 · 2026-12-23 · `248ab3c0c16b`
 
 ### Features and improvements

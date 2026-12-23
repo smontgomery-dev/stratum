@@ -335,10 +335,16 @@ def packet(data: bytes) -> dict | None:
         "user_class": _printable(options.get(77, b"").decode("latin-1")),
         "prl": _prl(list(options.get(55, b""))),
         "message": {b"\x01": "discover", b"\x03": "request", b"\x08": "inform"}[kind],
+        # The DHCP server whose offer the client accepts (option 54, lan_threats.py).
+        "server": ip_text(".".join(str(b) for b in chosen))
+        if kind == b"\x03" and len(chosen := options.get(54, b"")) == 4
+        else None,
     }
 
 
-def make_packet(mac, *, kind=1, hostname=None, prl=(), vendor=None, requested=None):
+def make_packet(
+    mac, *, kind=1, hostname=None, prl=(), vendor=None, requested=None, server=None
+):
     """A minimal client DHCP packet, for tests and the lab."""
     head = struct.pack("!BBBBIHH", 1, 1, 6, 0, 0x1234, 0, 0x8000)
     head += b"\x00" * 16 + bytes.fromhex(mac.replace(":", "")) + b"\x00" * 10
@@ -352,6 +358,8 @@ def make_packet(mac, *, kind=1, hostname=None, prl=(), vendor=None, requested=No
         opts += bytes([60, len(vendor)]) + vendor.encode()
     if requested:
         opts += bytes([50, 4, *map(int, requested.split("."))])
+    if server:
+        opts += bytes([54, 4, *map(int, server.split("."))])
     return head + opts + b"\xff"
 
 
@@ -943,7 +951,10 @@ def split(c, remote, records):
     if len(rest) == len(records):
         return records
     if packets:
+        import lan_threats  # it reads the identities kept here
+
         store(c, remote["tenant"], remote["site"], "packet", packets, now())
+        lan_threats.heard(c, remote["tenant"], remote["site"], packets)
     return rest
 
 

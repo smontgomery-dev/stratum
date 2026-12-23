@@ -19,6 +19,8 @@ No new device reads. Every signal uses data Stratum already keeps (`suspicious.p
 
 **Only access ports count.** Trunks, port channels, uplinks and ports whose neighbor is a switch, router or access point are skipped, the same test the Monitoring page uses for link-down alarms. A port with an IP phone on it stays an access port, and the phone's own MAC is allowed for.
 
+Unknown DHCP servers and devices that answer for a gateway have their own page, see [dhcp-arp.md](dhcp-arp.md).
+
 ## Signals
 
 | Signal | Severity | Rule |
@@ -71,5 +73,4 @@ Reports are read with `GET /recommendations/ai/reviews/{id}`.
 ## Not yet covered
 
 - Wireless clients (rogue APs, deauthentication, roaming storms): controllers do not report these to Stratum yet.
-- Rogue DHCP servers by address from firewall DHCP logs.
 - 802.1X identities: with them a finding could name the user, not only the MAC.

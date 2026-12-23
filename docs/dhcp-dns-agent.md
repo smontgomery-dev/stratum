@@ -178,8 +178,8 @@ fingerprint. A site connector that receives a copy of client DHCP requests (an e
 `ip helper-address` pointing at the connector) can forward them as `stratum-dhcp-packet`
 records. The hub already reads them (`client_identity.packet`: DISCOVER, REQUEST and
 INFORM only; option 55, 60, 12, 81, requested address) and they add detail to what the
-agent reported without taking over its source. The connector listener for UDP 67 is not
-built yet.
+agent reported without taking over its source. How to turn the listener on is in
+[dhcp-arp.md](dhcp-arp.md#client-requests).
 
 ## Data and retention
 

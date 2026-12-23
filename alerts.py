@@ -19,6 +19,7 @@ import assets
 import db
 import events
 import ipam
+import lan_threats
 import mail as organization_mail
 import maintenance
 import synthetics
@@ -38,6 +39,7 @@ class Rule(BaseModel):
         "compliance",
         "scope",
         "address",
+        "lan",
         "synthetic",
         "lifecycle",
     ]
@@ -350,11 +352,13 @@ def evaluate():
                                 " · valid",
                             ),
                         )
-            elif k in ("scope", "address", "synthetic"):
+            elif k in ("scope", "address", "lan", "synthetic"):
                 if k == "synthetic":
                     found = synthetics.alerts(c, t, s, old)
                 elif k == "scope":
                     found = ipam.scope_alerts(c, t, s, old)
+                elif k == "lan":
+                    found = lan_threats.alerts(c, t, s)
                 else:
                     found = ipam.conflict_alerts(c, t, s)
                 for key, label, down, words in found:

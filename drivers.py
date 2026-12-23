@@ -768,6 +768,15 @@ def xe_rate(value):
     return int(value) * 1000 if re.fullmatch(r"[0-9]{1,10}", str(value)) else None
 
 
+def arp_addresses(ips):
+    """The address of a learned client. One MAC with several addresses in a VLAN is
+    ambiguous for a client list, but it is what ARP spoofing looks like, so all of them
+    are reported beside it (lan_threats.py)."""
+    if len(ips) == 1:
+        return {"ip": next(iter(ips))}
+    return {"ip": None, "ips": sorted(ips)[:32]} if ips else {"ip": None}
+
+
 def xe_label(value):
     return (
         value.strip()
@@ -1086,7 +1095,7 @@ class Catalyst(StructuredMonitor):
                         "port": interface,
                         "mac": mac,
                         "vlan": vlan,
-                        "ip": next(iter(ips)) if len(ips) == 1 else None,
+                        **arp_addresses(ips),
                         "name": next(iter(advertised))
                         if len(advertised) == 1
                         else None,
@@ -1977,7 +1986,7 @@ def aruba_tables(ports, lldp, macs, arps):
                 "mac": mac,
                 "vlan": vid,
                 "name": next(iter(labels)) if len(labels) == 1 else None,
-                "ip": next(iter(ips)) if len(ips) == 1 else None,
+                **arp_addresses(ips),
             }
     return {
         "neighbors": list(neighbors.values()) if lldp is not None else None,
@@ -3733,7 +3742,7 @@ class DiscoveryMonitor(HttpsMonitor):
         for (port, addr, vid), entry in learned.items():
             ips = addresses.get((addr, vid), set())
             labels = names.get((port, addr), set())
-            entry["ip"] = next(iter(ips)) if len(ips) == 1 else None
+            entry.update(arp_addresses(ips))
             entry["name"] = next(iter(labels)) if len(labels) == 1 else None
         return {
             "neighbors": list(peers.values())
@@ -5656,10 +5665,13 @@ class FortiFabric:
                 self.vlans[name] = vlan
                 self.parents[name] = row.get("interface")
         self.hosts: dict = {}
+        self.claimed: dict = {}  # MAC address -> every address it answers for
         for row in self.tables.get("arp") or []:
             address = wireless.mac(row.get("mac"))
             if address:
                 self.hosts[address] = [self.ip(row.get("ip")), None]
+                if self.hosts[address][0]:
+                    self.claimed.setdefault(address, set()).add(self.hosts[address][0])
         for row in self.tables.get("seen") or []:
             address = wireless.mac(row.get("mac"))
             if address:
@@ -5882,6 +5894,8 @@ class FortiFabric:
                     "name": host,
                 }
             )
+            if len(several := self.claimed.get(address, ())) > 1:
+                out[-1]["ips"] = sorted(several)[:32]
             if address in self.ap_macs and not any(
                 p["port"] == port_name and p["remote_name"] == self.ap_macs[address]
                 for p in points

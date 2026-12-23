@@ -42,6 +42,9 @@ services:
       - "${INTAKE_UDP_PUBLISH:-127.0.0.1:}:5514/udp"
       - "${INTAKE_TLS_PUBLISH:-127.0.0.1:}:6514/tcp"
       - "${INTAKE_SNMP_PUBLISH:-127.0.0.1:}:5162/udp"
+      # Copies of client DHCP requests, to see which DHCP server clients use
+      # (docs/dhcp-arp.md). Needs "dhcp" in CONNECTOR_INTAKE.
+      - "${INTAKE_DHCP_PUBLISH:-127.0.0.1:}:6767/udp"
       - "${FLOW_NETFLOW_PUBLISH:-127.0.0.1:}:2055/udp"
       - "${FLOW_SFLOW_PUBLISH:-127.0.0.1:}:6343/udp"
       # DHCP/DNS agents on this site's Windows servers push here (dhcp_role.py).
