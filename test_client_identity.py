@@ -95,6 +95,7 @@ def test_packets():
         prl=WINDOWS_11,
         vendor="MSFT 5.0",
         requested="192.0.2.50",
+        server="192.0.2.5",
     )
     assert ci.packet(data) == {
         "mac": "aa:bb:cc:dd:ee:10",
@@ -104,6 +105,7 @@ def test_packets():
         "user_class": None,
         "prl": ",".join(map(str, WINDOWS_11)),
         "message": "request",
+        "server": "192.0.2.5",
     }
     # Server replies (OFFER/ACK), truncated or malformed packets are ignored.
     assert ci.packet(ci.make_packet("aa:bb:cc:dd:ee:10", kind=2)) is None

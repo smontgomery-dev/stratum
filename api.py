@@ -71,6 +71,7 @@ import ipam
 import isp
 import issues
 import lan_ai
+import lan_threats
 import listeners
 import log_destinations
 import mail
@@ -576,6 +577,11 @@ def netsearch_script():
 @app.get("/ipam.js", include_in_schema=False)
 def ip_addresses_script():
     return FileResponse(ASSETS / "ipam.js", media_type="application/javascript")
+
+
+@app.get("/lan_threats.js", include_in_schema=False)
+def lan_threats_script():
+    return FileResponse(ASSETS / "lan_threats.js", media_type="application/javascript")
 
 
 @app.get("/assets.js", include_in_schema=False)
@@ -5004,6 +5010,27 @@ def ip_address_save(data: ipam.Address, user: ScopedUser):
 @app.post("/ipam/conflicts")
 def ip_conflict_ignore(data: ipam.Ignore, user: ScopedUser):
     return ipam.ignore(user, data)
+
+
+# ------------------------------------- Security › DHCP and ARP (lan_threats.py)
+@app.get("/lan-threats")
+def lan_threat_overview(user: ScopedUser, site: str = ""):
+    return lan_threats.overview(user, site)
+
+
+@app.post("/lan-threats/servers")
+def dhcp_server_trust_new(data: lan_threats.Trusted, user: ScopedUser):
+    return lan_threats.trust_new(user, data)
+
+
+@app.post("/lan-threats/servers/{uid}")
+def dhcp_server_trust(uid: str, data: lan_threats.Decision, user: ScopedUser):
+    return lan_threats.trust(user, uid, data)
+
+
+@app.post("/lan-threats/arp/{uid}")
+def arp_finding_decide(uid: str, data: lan_threats.ArpDecision, user: ScopedUser):
+    return lan_threats.decide(user, uid, data)
 
 
 @app.get("/clients/identities")

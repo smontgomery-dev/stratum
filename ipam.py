@@ -296,9 +296,10 @@ def _leases(c, t, tenant="", site="", scope="", *, current=False):
     ]
 
 
-def _seen(c, t):
+def _seen(c, t, table=None):
     """(tenant, site, IP) -> {MAC: (name, source)} from every current report, and the
-    sites that have one."""
+    sites that have one. ``table`` also gets every row with its place, router
+    redundancy addresses included (lan_threats.Table)."""
     from suspicious import VIRTUAL_MAC  # suspicious imports alerts, which imports this
 
     found: dict[tuple, dict] = defaultdict(dict)
@@ -316,16 +317,25 @@ def _seen(c, t):
         for item in items or ():
             if not isinstance(item, dict):
                 continue
-            ip, mac = ip_text(item.get("ip")), mac_text(item.get("mac"))
-            if ip and mac and not VIRTUAL_MAC.match(mac):
-                found[row.tenant, row.site, ip].setdefault(
-                    mac, (host_text(item.get(name)), source)
-                )
+            mac = mac_text(item.get("mac"))
+            if not mac:
+                continue
+            if table is not None:
+                table.place(row, item, mac)
+            for ip in map(ip_text, item.get("ips") or [item.get("ip")]):
+                if not ip:
+                    continue
+                if table is not None:
+                    table.add(row, ip, mac, source)
+                if not VIRTUAL_MAC.match(mac):
+                    found[row.tenant, row.site, ip].setdefault(
+                        mac, (host_text(item.get(name)), source)
+                    )
 
     # One row at a time: a large fleet's reports together would fill the memory.
     for r in run(
         c,
-        """SELECT d.tenant,d.site,w.encrypted FROM wired_reports w JOIN devices d ON d.id=w.device
+        """SELECT d.tenant,d.site,d.id AS device,w.encrypted FROM wired_reports w JOIN devices d ON d.id=w.device
         WHERE w.expires>=:t AND (d.due=0 OR d.due+60>=:t)""",
         t=t,
     ):
@@ -335,7 +345,7 @@ def _seen(c, t):
             take(r, report.get("entries"), "wired", "name")
     for r in run(
         c,
-        """SELECT d.tenant,d.site,a.encrypted FROM ap_reports a JOIN devices d ON d.id=a.device
+        """SELECT d.tenant,d.site,d.id AS device,a.encrypted FROM ap_reports a JOIN devices d ON d.id=a.device
         WHERE (d.due>0 AND d.due+60>=:t) OR (d.due=0 AND a.stamp>=:t-600)""",
         t=t,
     ):
@@ -345,7 +355,7 @@ def _seen(c, t):
             take(r, report.get("clients"), "wireless", "hostname")
     for r in run(
         c,
-        """SELECT tenant,site,mac,ip,hostname FROM firewall_leases
+        """SELECT tenant,site,mac,ip,hostname,NULL AS device FROM firewall_leases
         WHERE state<>'release' AND last_seen>=:cut ORDER BY last_seen DESC""",
         cut=t - HOUR,
     ):
@@ -365,9 +375,12 @@ def work(t=None):
 
     if dbfailover.mode() != "primary":
         return
+    import lan_threats  # it reads the leases and sightings kept here
+
     t = t or now()
+    table = lan_threats.Table()
     with db.engine.connect() as c:
-        found, reporting = _seen(c, t)
+        found, reporting = _seen(c, t, table)
         sites = {(r.tenant, r.name) for r in run(c, "SELECT tenant,name FROM sites")}
         subnets = _discover(c, t)
     found = {k: v for k, v in found.items() if k[:2] in sites}
@@ -387,6 +400,12 @@ def work(t=None):
             "DELETE FROM dhcp_usage WHERE bucket<:cut",
             cut=t - history.seconds("scopes"),
         )
+    # Security › DHCP and ARP reads the same tables. Its problems stay its own.
+    try:
+        with db.engine.begin() as c:
+            lan_threats.compare(c, table, sites, reporting, t)
+    except Exception:
+        LOG.exception("Checking for ARP spoofing failed.")
 
 
 async def worker():

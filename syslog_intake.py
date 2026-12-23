@@ -296,7 +296,8 @@ RULES: list[tuple[str, re.Pattern]] = [
             "client_security",
             (
                 r"PSECURE_VIOLATION|PORT_SECURITY|port.?security violation|Security violation occurred|"
-                r"DHCP_SNOOPING|DHCP.?snoop|SW_DAI|ARP.?INSPECTION|Invalid ARPs?|IP_SOURCE_GUARD|\bIPSG\b|"
+                r"DHCP_SNOOPING|DHCP(?:v4)?.?snoop|untrusted DHCP|blocked DHCP server|"
+                r"DHCP_UNTRUSTED|DAI_FAILED|SW_DAI|ARP.?INSPECTION|Invalid ARPs?|IP_SOURCE_GUARD|\bIPSG\b|"
                 r"STORM_CONTROL|storm.?control|packet storm|"
                 r"DOT1X-\d-FAIL|MAB-\d-FAIL|AUTHMGR-\d-(?:FAIL|SECURITY_VIOLATION)|SESSION_MGR-\d-FAIL"
             ),
@@ -351,7 +352,7 @@ RULES: list[tuple[str, re.Pattern]] = [
         ),
         (
             "duplicate_address",
-            r"DUPADDR|duplicate (?:ip )?address|IP conflict|ADDRESS_CONFLICT",
+            r"DUPADDR|DUP_(?:VADDR_)?SRC_?IP|duplicate (?:ip )?address|IP conflict|ADDRESS_CONFLICT",
         ),
         (
             "redundancy",

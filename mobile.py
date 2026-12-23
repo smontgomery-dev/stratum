@@ -35,7 +35,7 @@ CHANNEL = "push"
 HEALTH = ("device", "port", "connector")
 OUTAGES = ("device", "connector")
 # Rules whose snapshot (alerts.evaluate) says what is still down.
-WATCHED = ("device", "port", "connector", "scope", "address", "synthetic")
+WATCHED = ("device", "port", "connector", "scope", "address", "lan", "synthetic")
 TITLES = {
     "device": ("Device down", "Device recovered"),
     "port": ("Port down", "Port recovered"),
@@ -45,6 +45,7 @@ TITLES = {
     "compliance": ("Configuration drift", "Configuration back to baseline"),
     "scope": ("DHCP scope almost full", "DHCP scope has room again"),
     "address": ("IP address conflict", "IP address conflict over"),
+    "lan": ("Rogue DHCP or ARP spoofing", "Rogue DHCP or ARP spoofing over"),
     "synthetic": ("Synthetic check problem", "Synthetic check recovered"),
     "lifecycle": ("Support or cover ending", "Support or cover ending"),
 }

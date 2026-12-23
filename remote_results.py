@@ -72,6 +72,8 @@ class Learned(Record):
     vlan: int = Field(ge=1, le=4094)
     ip: str | None
     name: str | None
+    # Every address, when the MAC answers for more than one (drivers.arp_addresses).
+    ips: list[str] | None = Field(default=None, max_length=32)
 
 
 class Neighbor(Record):

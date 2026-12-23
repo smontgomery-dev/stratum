@@ -3407,6 +3407,15 @@ button.danger.primary {background:var(--red);color:var(--text)}
   .ip-map {padding-inline:12px}
 }
 
+/* Security › DHCP and ARP (lan_threats.py) */
+.lan-actions {display:flex;flex:none;flex-wrap:wrap;gap:8px}
+.lan-threats .wclient-meta svg {width:15px;height:15px;vertical-align:-3px;color:var(--yellow)}
+.lan-sources {display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 24px;margin:0;padding:16px 18px;list-style:none}
+.lan-sources li {display:flex;gap:10px;min-width:0}
+.lan-sources i {display:grid;place-items:center;flex:none;width:20px;height:20px;border-radius:50%;font:700 11px/1 sans-serif;color:var(--muted);border:1px solid var(--border)}
+.lan-sources .on i {color:var(--green);border-color:currentColor}
+.lan-sources small {display:block;margin-top:2px;color:var(--muted)}
+
 /* Administration › Lifecycle (assets.js) */
 .assets .panel-title {flex-wrap:wrap;gap:10px}
 .asset-files {display:flex;gap:8px;margin-left:auto}

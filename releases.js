@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.8",
+    "date": "2026-12-23",
+    "id": "147299a9bf85",
+    "features": [
+      "New Security › DHCP and ARP page: unknown DHCP servers, with the switch port they are on, how many clients use them, and a button to trust your own.",
+      "Stratum remembers the MAC address of every gateway, managed device and DHCP server, and warns when another device answers for it or for other clients.",
+      "New alert rule for rogue DHCP servers and ARP spoofing, also on phones."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.7",
     "date": "2026-12-23",
     "id": "248ab3c0c16b",

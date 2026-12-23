@@ -22,6 +22,7 @@
 !clientdetail.js
 !vlans.js
 !ipam.js
+!lan_threats.js
 !netsearch.js
 !assets.js
 !schedules.js
