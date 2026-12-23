@@ -19,7 +19,7 @@ COPY flow_collector.py flow_analysis.py flows.js ./
 COPY device_capture.py device_tests.py device_tests.js ./
 COPY packet_probe.py packet_captures.py packet_captures.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
-COPY radius_collector.py radius_logs.py radius_auth.py radius.js ./
+COPY radius_collector.py radius_logs.py radius_auth.py radius_journal.py radius.js ./
 COPY vendor/ ./vendor/
 COPY connector_hub.py connector_link.py connector_keys.py connectors.py remote_results.py updates.py update_check.py migrate_database.py ./
 COPY connector.py connector_runtime.py connector_release.py connector_updates.py ./

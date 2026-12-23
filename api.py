@@ -89,6 +89,7 @@ import platforms
 import port_config
 import profile_pictures
 import radius_auth
+import radius_journal
 import read_api
 import reboots
 import receiver_ports
@@ -4938,6 +4939,31 @@ def authentication_signins(
 ):
     """Sign-ins that passed and failed, each failure with its reason in plain words."""
     return radius_auth.signins(user, site, hours, outcome, reason, q, limit)
+
+
+@app.get("/authentication/log")
+def authentication_log(
+    user: ScopedUser,
+    site: str = "",
+    hours: int = 24,
+    kind: str = "",
+    q: str = "",
+    limit: int = 200,
+):
+    """Sign-ins, sessions and server trouble as one list of plain sentences."""
+    return radius_journal.log(user, site, hours, kind, q, limit)
+
+
+# A POST, as /audit/export: it is recorded and hands out every line that fits.
+@app.post("/authentication/log/export")
+def authentication_log_export(
+    user: ScopedUser, site: str = "", hours: int = 24, kind: str = "", q: str = ""
+):
+    return Response(
+        radius_journal.export(user, site, hours, kind, q),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="stratum-radius.csv"'},
+    )
 
 
 @app.get("/authentication/identities")

@@ -226,7 +226,9 @@ def test_accounting_becomes_sessions(site):
     assert got(client, "sessions", state="ended")["sessions"][0]["rx"] == 4000
     account(identity, record(at=t - 30, user="pat"))
     assert got(client, "sessions")["sessions"][0]["user"] == "pat"
-    assert got(client, "sessions", state="all")["total"] == 1
+    # The earlier session keeps its place in the history.
+    both = got(client, "sessions", state="all")["sessions"]
+    assert {(s["user"], bool(s["ended"])) for s in both} == {("pat", False), ("CORP\\Dana", True)}  # fmt: skip
     with radius_auth.db.engine.connect() as c:
         assert not radius_auth.run(c, "SELECT COUNT(*) FROM radius_events WHERE outcome='failed'").scalar()  # fmt: skip
 
@@ -484,7 +486,7 @@ def test_users_and_devices(site):
     assert desk["user"] == "pat" and desk["users"] == 2 and desk["where"] == "lab · Gi1/0/3"  # fmt: skip
     # A user: every device they signed in from, where and when.
     answer = got(client, "identities", q="corp\\DANA")
-    assert answer["kind"] == "user" and answer["subject"] == {"name": "CORP\\Dana", "who": "dana"}  # fmt: skip
+    assert answer["kind"] == "user" and answer["subject"] == {"name": "Dana", "user": "CORP\\Dana", "who": "dana"}  # fmt: skip
     summary = answer["summary"]
     assert [i["mac"] for i in summary["items"]] == [PHONE, MAC]
     assert summary["items"][0]["active"] and summary["items"][0]["where"] == "Staff WiFi · lab"  # fmt: skip
@@ -654,7 +656,7 @@ def test_alerts(site):
     elsewhere(record(session="b1", nas="192.0.2.160", source="192.0.2.160"))
     assert told() == []  # the same device: it moved
     elsewhere(record(session="b2", nas="192.0.2.160", source="192.0.2.160", mac=PHONE))  # fmt: skip
-    assert told() == [(f"CORP\\Dana at two sites · signed in at {SITE} and local at the same time", "down")]  # fmt: skip
+    assert told() == [(f"Dana at two sites · signed in at {SITE} and local at the same time", "down")]  # fmt: skip
     elsewhere(record("stop", session="b2", nas="192.0.2.160", source="192.0.2.160", mac=PHONE))  # fmt: skip
     assert told() == [("dana at two sites · no longer at two sites", "up")]
     forget()

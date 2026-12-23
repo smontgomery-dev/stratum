@@ -1,8 +1,8 @@
 'use strict';
 
 // Authentication: who is on the network, as whom, on which device, port and address,
-// and why sign-ins fail. Five pages share this file and radius_auth.py on the hub:
-// Overview, Sessions, Sign-ins and failures, Users and devices, and RADIUS servers and
+// and why sign-ins fail. Six pages share this file, and radius_auth.py and
+// radius_journal.py on the hub: Overview, RADIUS log, Sessions, Sign-ins and failures, Users and devices, and RADIUS servers and
 // certificates. Everything arrives through the site connector: RADIUS accounting, the
 // sign-in log of the site's RADIUS servers, and what switches log about 802.1X.
 // Nothing here contacts a device or a server: setup steps are for an administrator.
@@ -11,6 +11,7 @@ const radiusView = (() => {
   const windows = [[1,'1 hour'],[6,'6 hours'],[24,'24 hours'],[72,'3 days'],[168,'7 days'],[720,'30 days']];
   const state = {
     overview:{hours:24},
+    log:{hours:24,kind:'',q:'',limit:200},
     sessions:{state:'active',q:'',limit:100},
     signins:{hours:24,outcome:'',reason:'',q:'',limit:100},
     identities:{q:'',at:''},
@@ -36,13 +37,17 @@ const radiusView = (() => {
 
   const more = (shown,total,limit) => total > shown && limit < 1000 ? `<p class="auth-more"><button type="button" data-more="${Math.min(1000,limit*5)}">Show more</button> <small>The newest ${count(shown)} are shown.</small></p>` : '';
 
-  // A device that signs in with its MAC address has that address for a user name.
-  const flat = text => String(text || '').toLowerCase().replace(/[^0-9a-f]/g,'');
-  const macName = (user,mac) => Boolean(user) && flat(user).length===12 && /^[0-9a-f.:-]+$/i.test(user) && (!mac || flat(user)===flat(mac));
   const lookup = (value,text,mono=false) => `<button type="button" class="link${mono ? ' mono' : ''}" data-lookup="${esc(value)}" title="Everything known about ${esc(value)}">${text}</button>`;
-  const userCell = r => !r.user ? '<span class="auth-none">No user name</span>'
-    : macName(r.user,r.mac) ? '<span class="auth-none" title="The device signed in with its MAC address, not with a user">MAC sign-in</span>' : lookup(r.user,esc(r.user));
-  const deviceCell = r => r.mac ? `${lookup(r.mac,esc(r.client || r.mac),!r.client)}${r.client ? `<small class="mono">${esc(r.mac)}</small>` : ''}` : '—';
+  // name, realm and account come from the hub: CORP\dana is dana, of CORP.
+  const nameless = {mac:['MAC sign-in','The device signed in with its MAC address, not with a user'],hidden:['Hidden name','The device keeps its user name private until the secure part of the sign-in'],none:['No user name','RADIUS sent no user name']};
+  const userName = r => r.name ? lookup(r.user,esc(r.name))
+    : `<span class="auth-none" title="${esc((nameless[r.account] || nameless.none)[1])}">${esc((nameless[r.account] || nameless.none)[0])}</span>`;
+  const userCell = r => userName(r)+(r.account==='computer' ? '<small>Computer</small>' : r.realm ? `<small>${esc(r.realm)}</small>` : '');
+  const seenBy = {session:'From the device\'s RADIUS session',network:'RADIUS did not send an address. Stratum saw the device with this one on the network'};
+  const address = r => r.ip ? `<span${seenBy[r.ip_from] ? ` title="${esc(seenBy[r.ip_from])}"` : ''}>${lookup(r.ip,esc(r.ip),true)}</span>${r.ip_from==='network' ? '<small>seen on the network</small>' : ''}` : '—';
+  const deviceCell = r => r.mac ? `${lookup(r.mac,esc(r.client || r.mac),!r.client)}${r.client ? `<small class="mono">${esc(r.mac)}</small>` : ''}${r.vendor ? `<small>${esc(r.vendor)}</small>` : ''}` : '—';
+  // The whole client profile (clientdetail.js) beside these pages. It needs an administrator.
+  const profile = r => admin && r.mac && typeof clientDetail !== 'undefined' && clientDetail.openFor ? `<button type="button" data-profile="${esc(JSON.stringify({site:r.site,mac:r.mac,ip:r.ip || '',name:r.client || ''}))}">Client profile</button>` : '';
   const place = r => r.ssid ? `${r.ssid} · ${r.ap || r.nas_name}` : r.port ? `${r.nas_name} · ${shortPort(r.port)}` : r.nas_name || r.nas || '—';
   // Opens the switch at the port when Stratum knows both.
   function where(r) {
@@ -99,6 +104,8 @@ const radiusView = (() => {
       on('[data-go]','onclick',e => open(e.dataset.go,{}));
       on('[data-lookup]','onclick',e => open('identities',{q:e.dataset.lookup,at:''}));
       on('[data-device]','onclick',e => inspect(e.dataset.device,e.dataset.interface || undefined));
+      on('[data-profile]','onclick',e => clientDetail.openFor(JSON.parse(e.dataset.profile)));
+      on('[data-log]','onclick',e => open('log',{q:e.dataset.log,kind:'',hours:720,limit:200}));
       on('[data-hours]','onclick',e => show({hours:Number(e.dataset.hours)}));
       on('[data-more]','onclick',e => show({limit:Number(e.dataset.more)}));
       on('[data-seek]','onsubmit',(e,ev) => { ev.preventDefault(); show(Object.fromEntries(new FormData(e))) });
@@ -128,7 +135,7 @@ const radiusView = (() => {
     sub:r => `${percent(r.hits,all)} of failures${r.users != null ? ` · ${plural(r.users,'user')} · ${plural(r.devices,'device')}` : ''}`});
   const failing = (d,kind) => d.clients_hidden ? '<p><small>Monitor-only access does not include client details.</small></p>'
     : ranking(kind==='users' ? d.failing_users : d.failing_devices,{value:r => r.hits,
-      label:r => esc(kind==='users' ? r.user : r.client || r.mac),pick:(r,text) => lookup(kind==='users' ? r.user : r.mac,text),
+      label:r => esc(kind==='users' ? r.name || r.user : r.client || r.mac),pick:(r,text) => lookup(kind==='users' ? r.user : r.mac,text),
       sub:r => `${esc(r.title)} · last ${esc(ago(r.last))}${r.others > 1 ? ` · ${kind==='users' ? plural(r.others,'device') : plural(r.others,'user name')}` : ''}`});
 
   function overview(d) {
@@ -167,12 +174,77 @@ const radiusView = (() => {
     on('[data-failed]','onclick',() => open('signins',{hours:1,outcome:'failed',reason:'',q:''}));
   });
 
+  // ------------------------------------------------------------ the RADIUS log
+  const lineKinds = {failed:['error','Failed'],passed:['online','Passed'],started:['online','Connected'],ended:['muted','Disconnected'],server:['error','Server']};
+  const dayName = at => { const d = new Date(at*1000), today = new Date(), back = new Date(today.getFullYear(),today.getMonth(),today.getDate()-1);
+    const long = d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'}); return d.toDateString()===today.toDateString() ? 'Today, '+long : d.toDateString()===back.toDateString() ? 'Yesterday, '+long : long };
+  const clock = at => new Date(at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+  function logLine(r,many) {
+    let [tone,word] = lineKinds[r.kind] || lineKinds.server;
+    if (r.kind==='server') { tone = r.bad ? 'error' : 'online'; word = r.bad ? 'Server' : 'Server back' }
+    const known = [r.mac ? (r.client ? `${r.client} (${r.mac})` : r.mac) : '',r.vendor,r.ip,r.vlan ? 'VLAN '+r.vlan : '',r.realm,many ? r.site : ''].filter(Boolean).map(esc).join(' · ');
+    const rows = [
+      ['When',r.hits > 1 ? `${esc(date(r.first))} to ${esc(date(r.at))}, ${plural(r.hits,'time')}` : esc(date(r.at))],
+      r.kind==='server' ? null : ['User',userName(r)+(r.user && r.name && r.user !== r.name ? ` <small>as ${esc(r.user)}</small>` : '')],
+      r.mac ? ['Device',(r.client ? esc(r.client)+' · ' : '')+lookup(r.mac,esc(r.mac),true)] : null,r.vendor ? ['Made by',esc(r.vendor)] : null,
+      r.ip ? ['IP address',address(r)] : null,
+      r.nas_name || r.nas ? [r.ssid ? 'Controller' : 'Switch',(r.ssid ? esc(r.nas_name || r.nas) : where(r))+(r.nas && r.nas !== r.nas_name ? ` <small class="mono">${esc(r.nas)}</small>` : '')] : null,
+      r.ssid ? ['Wi-Fi',esc(r.ssid)+(r.ap ? ' · '+esc(r.ap) : '')] : null,r.vlan ? ['VLAN',esc(r.vlan)] : null,r.role ? ['Role',esc(r.role)] : null,
+      r.method || r.protocol ? ['Signed in with',esc([methods[r.method] || r.method,r.protocol].filter(Boolean).join(' · '))] : null,
+      r.kind==='ended' || r.kind==='started' ? ['Session',`${esc(moment(r.started))}${r.ended ? ' to '+esc(moment(r.ended)) : ', still signed in'} · ${lasted(r.seconds)}`] : null,
+      r.rx || r.tx ? ['Data',`${bytes(r.tx)} down, ${bytes(r.rx)} up`] : null,
+      r.policy ? ['Policy',esc(r.policy)] : null,r.server ? ['RADIUS server',esc(r.server)] : null,
+      r.detail ? ['Server\'s own words',esc(r.detail)] : null,r.source ? ['Known from',esc(r.source)] : null,many ? ['Site',esc(r.site)] : null
+    ].filter(Boolean);
+    return `<li><details class="auth-line auth-${esc(r.kind)}" data-keep="line-${esc(r.id)}"><summary><time title="${esc(date(r.at))}">${esc(clock(r.at))}</time>${badge(tone,word)}<span><b>${esc(r.text)}</b>${known ? `<small>${known}</small>` : ''}</span>${icon('down')}</summary>
+      <div>${r.about ? `<p>${esc(r.about)}</p><p><b>What to look at.</b> ${esc(r.fix)}</p>` : ''}<dl>${rows.map(([k,v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      ${r.mac ? `<p class="op-row"><button type="button" data-log="${esc(r.mac)}">Only this device</button>${r.name ? `<button type="button" data-log="${esc(r.name)}">Only this user</button>` : ''}${profile(r)}</p>` : ''}</div></details></li>`;
+  }
+  function log(d) {
+    const s = state.log, all = Object.values(d.counts).reduce((a,b) => a+b,0);
+    if (!d.enabled && !all && !s.q) return intro('Authentication is not turned on here yet.');
+    const many = new Set(d.lines.map(r => r.site)).size > 1;
+    const kinds = [['','All',all],['failed','Failed',d.counts.failed],['passed','Passed',d.counts.passed],['session','Connected and disconnected',d.counts.session],['server','RADIUS servers',d.counts.server]];
+    const days = [];
+    for (const r of d.lines) { const name = dayName(r.at); if (days.at(-1)?.name !== name) days.push({name,lines:[]}); days.at(-1).lines.push(r) }
+    return `<section class="panel hist auth-panel"><div class="hist-head"><div class="hist-title"><h2>RADIUS log</h2><span>${plural(d.total,'line')}</span></div>${spans(windows,d.hours,'hours')}</div>
+      <div class="hist-tools">${seek(s.q,'User, device, MAC or IP address, switch, port or reason')}<button type="button" data-csv ${d.total ? '' : 'disabled'}>${icon('download')}Download CSV</button></div>
+      <div class="auth-kinds" role="group" aria-label="What to show">${kinds.map(([k,t,n]) => `<button type="button" data-kind="${k}" aria-pressed="${k===s.kind}">${t} <small>${count(n)}</small></button>`).join('')}</div>
+      <p class="auth-problem" role="alert"></p>
+      ${s.q ? `<div class="op-row flow-filters"><span>Showing only</span><button type="button" data-clear="q">${esc(s.q)} ${icon('close')}</button></div>` : ''}
+      ${days.map(g => `<h3 class="auth-day">${esc(g.name)}</h3><ol class="auth-log-list">${g.lines.map(r => logLine(r,many)).join('')}</ol>`).join('') || '<p class="net-quiet net-note">Nothing in this period fits.</p>'}
+      ${more(d.lines.length,d.total,s.limit)}
+      <p class="net-note">Newest first. Open a line for everything known about it. The same sign-in repeated within ten minutes is one line with a count. An IP address comes from RADIUS or, when RADIUS did not send one, from what Stratum saw on the network at that time.</p></section>`;
+  }
+  async function download(button,problem) {
+    button.disabled = true; problem.textContent = '';
+    try {
+      const {hours,kind,q} = state.log, headers = {'X-Stratum':'1'};
+      if (tenant) headers['X-Stratum-Organization'] = tenant;
+      if (siteChoice) headers['X-Stratum-Site'] = encodeURIComponent(siteChoice);
+      const r = await fetch('./authentication/log/export?'+new URLSearchParams({site:$('site').value,hours,kind,q}),{method:'POST',headers,signal:AbortSignal.timeout(120000)});
+      if (!r.ok) throw Error((await r.json().catch(() => null))?.detail || 'The download failed. Try again.');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await r.blob());
+      link.download = `radius-log-${new Date().toISOString().slice(0,10)}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href),1000);
+    } catch (error) { problem.textContent = error.message }
+    finally { button.disabled = false }
+  }
+  const logPage = paged('log',() => read('log',state.log),log,(root,d,{on,show}) => {
+    on('[data-kind]','onclick',e => show({kind:e.dataset.kind,limit:200}));
+    on('[data-clear]','onclick',e => show({[e.dataset.clear]:''}));
+    on('[data-csv]','onclick',e => download(e,root.querySelector('.auth-problem')));
+  });
+
   // ------------------------------------------------------------ sessions
   function sessions(d) {
     const s = state.sessions, live = s.state==='active';
     if (!d.enabled && !d.total && !s.q && live) return intro('Authentication is not turned on here yet.');
     const rows = d.sessions.map(r => [
-      userCell(r)+(r.role ? `<small>${esc(r.role)}</small>` : ''),deviceCell(r),r.ip ? lookup(r.ip,esc(r.ip),true) : '—',
+      userCell(r)+(r.role ? `<small>${esc(r.role)}</small>` : ''),deviceCell(r),address(r),
       where(r)+(r.medium ? `<small>${esc(media[r.medium] || r.medium)}</small>` : ''),r.vlan ? esc(r.vlan) : '—',esc(methods[r.method] || r.method || '—'),
       `${esc(moment(r.started))}<small>${r.ended ? 'ended '+esc(moment(r.ended)) : 'still signed in'}</small>`,
       lasted(r.seconds)+(r.ended && r.cause ? `<small>${esc(r.cause)}</small>` : ''),
@@ -198,7 +270,7 @@ const radiusView = (() => {
       <p>${esc(r.text)}</p><p><b>What to look at.</b> ${esc(r.fix)}</p><button type="button" class="link" data-reason="${esc(r.reason)}">Show these sign-ins</button></details>`).join('');
     const rows = d.signins.map(r => [
       `${esc(moment(r.at))}${r.hits > 1 ? `<small>${count(r.hits)} times since ${esc(moment(r.first))}</small>` : ''}`,
-      r.outcome==='failed' ? badge('error','Failed') : badge('online','Passed'),userCell(r),deviceCell(r),where(r),method(r),
+      r.outcome==='failed' ? badge('error','Failed') : badge('online','Passed'),userCell(r),deviceCell(r),address(r),where(r),method(r),
       r.outcome==='failed' ? `<b>${esc(r.title)}</b>${r.detail ? `<small>${esc(r.detail)}</small>` : ''}` : r.policy ? `<small>${esc(r.policy)}</small>` : '—',
       `${esc(r.server || '—')}<small>${esc(origins[r.origin] || r.origin || '')}</small>`
     ]);
@@ -210,7 +282,7 @@ const radiusView = (() => {
       <section class="panel hist auth-panel"><div class="hist-head"><div class="hist-title"><h2>Every sign-in</h2></div>${spans([['','All'],['failed','Failed'],['passed','Passed']],s.outcome,'outcome')}</div>
       <div class="hist-tools">${seek(s.q,'User, MAC address, switch, port or policy')}</div>
       ${filters.length ? `<div class="op-row flow-filters"><span>Showing only</span>${filters.map(([k,t]) => `<button type="button" data-clear="${k}">${esc(t)} ${icon('close')}</button>`).join('')}</div>` : ''}
-      ${table(['When','Result','User','Device','Where','Signed in with','Reason or policy','Answered by'],rows,'<p class="net-quiet net-note">No sign-in fits.</p>')}
+      ${table(['When','Result','User','Device','IP address','Where','Signed in with','Reason or policy','Answered by'],rows,'<p class="net-quiet net-note">No sign-in fits.</p>')}
       ${more(d.signins.length,d.signins.length===s.limit ? s.limit+1 : d.signins.length,s.limit)}
       <p class="net-note">The same sign-in repeated within ten minutes is one line with a count. The reason is Stratum's reading of what the RADIUS server or switch wrote, shown under it.</p></section>`;
   }
@@ -222,19 +294,19 @@ const radiusView = (() => {
 
   // ------------------------------------------------------------ users and devices
   const certificates = (list,owner=true) => table(['Certificate',...(owner ? ['Used by'] : []),'Issued by','Expires','Last used'],list.map(c => [
-    `<b>${esc(c.subject)}</b>`,...(owner ? [(c.user && !macName(c.user,c.mac) ? lookup(c.user,esc(c.user)) : '')+(c.mac ? `<small>${lookup(c.mac,esc(c.mac),true)}</small>` : '') || '—'] : []),esc(c.issuer || '—'),
+    `<b>${esc(c.subject)}</b>`,...(owner ? [(c.name ? lookup(c.user,esc(c.name)) : '')+(c.mac ? `<small>${lookup(c.mac,esc(c.mac),true)}</small>` : '') || '—'] : []),esc(c.issuer || '—'),
     `${esc(day(c.expires))} ${c.state==='expired' ? badge('error','Expired') : c.state==='soon' ? badge('partial',c.days < 1 ? 'Today' : `${c.days} days left`) : `<small>in ${count(c.days)} days</small>`}`,when(c.seen)]));
 
   // kind: whose timeline it is, so that each line leaves that name out.
   function timeline(items,kind) {
     return `<ol class="ns-stays auth-timeline">${items.map(e => {
       if (e.type==='session') return `<li class="${e.ended ? '' : 'now'}"><div class="ns-when"><b>${esc(moment(e.started))}</b><small>${e.ended ? 'until '+esc(moment(e.ended))+' · '+lasted(e.seconds) : 'still signed in · '+lasted(e.seconds)+' so far'}</small></div>
-        <div class="ns-where"><b>Signed in</b> ${where(e)}<small>${[kind !== 'user' && e.user && !macName(e.user,e.mac) ? esc(e.user) : '',kind !== 'device' && e.mac ? esc(e.client ? `${e.client} (${e.mac})` : e.mac) : '',e.ip ? esc(e.ip) : '',e.vlan ? 'VLAN '+esc(e.vlan) : '',esc(methods[e.method] || e.method || ''),
+        <div class="ns-where"><b>Signed in</b> ${where(e)}<small>${[kind !== 'user' && e.name ? esc(e.name) : '',kind !== 'device' && e.mac ? esc(e.client ? `${e.client} (${e.mac})` : e.mac) : '',e.ip ? esc(e.ip) : '',e.vlan ? 'VLAN '+esc(e.vlan) : '',esc(methods[e.method] || e.method || ''),
           e.rx || e.tx ? bytes(e.rx+e.tx) : '',e.ended && e.cause ? esc(e.cause) : ''].filter(Boolean).join(' · ')}</small></div></li>`;
       const failed = e.outcome==='failed';
       return `<li class="${failed ? 'auth-bad' : ''}"><div class="ns-when"><b>${esc(moment(e.at))}</b>${e.hits > 1 ? `<small>${count(e.hits)} times since ${esc(moment(e.first))}</small>` : ''}</div>
-        <div class="ns-where"><b>${failed ? 'Sign-in failed: '+esc(e.title) : 'Sign-in passed'}</b> ${where(e)}<small>${[kind !== 'user' && e.user && !macName(e.user,e.mac) ? esc(e.user) : '',kind !== 'device' && e.mac ? esc(e.client ? `${e.client} (${e.mac})` : e.mac) : '',
-          esc(e.detail || ''),esc(e.policy || ''),e.server ? 'answered by '+esc(e.server) : ''].filter(Boolean).join(' · ')}</small></div></li>`;
+        <div class="ns-where"><b>${failed ? 'Sign-in failed: '+esc(e.title) : 'Sign-in passed'}</b> ${where(e)}<small>${[kind !== 'user' && e.name ? esc(e.name) : '',kind !== 'device' && e.mac ? esc(e.client ? `${e.client} (${e.mac})` : e.mac) : '',
+          e.ip ? esc(e.ip) : '',esc(e.detail || ''),esc(e.policy || ''),e.server ? 'answered by '+esc(e.server) : ''].filter(Boolean).join(' · ')}</small></div></li>`;
     }).join('')}</ol>`;
   }
   const back = '<button type="button" data-all>'+icon('left')+'All users and devices</button>';
@@ -242,9 +314,9 @@ const radiusView = (() => {
 
   function directory(d) {
     if (!d.enabled && !d.users.length && !d.devices.length) return intro('Authentication is not turned on here yet.');
-    const users = d.users.map(u => [lookup(u.user,esc(u.user)),u.active ? badge('online','Signed in') : '<small>Not signed in</small>',count(u.devices),count(u.sessions),
+    const users = d.users.map(u => [userCell(u),u.active ? badge('online','Signed in') : '<small>Not signed in</small>',count(u.devices),count(u.sessions),
       u.failed ? `<b class="auth-warn">${count(u.failed)}</b>` : '0',u.last ? when(u.last) : '<small>never signed in</small>']);
-    const clients = d.devices.map(r => [deviceCell(r),userCell(r)+(r.users > 1 ? `<small>${count(r.users)} users have used it</small>` : ''),r.ip ? lookup(r.ip,esc(r.ip),true) : '—',
+    const clients = d.devices.map(r => [deviceCell(r),userCell(r)+(r.users > 1 ? `<small>${count(r.users)} users have used it</small>` : ''),address(r),
       where(r),r.ended ? when(r.ended || r.updated) : badge('online','Signed in')]);
     return `<section class="panel hist auth-panel"><div class="hist-head"><div class="hist-title"><h2>Look up a user, a device or an address</h2></div></div>${finder()}
       <p class="net-note">A user name shows every device that person signed in from, where and when. A MAC address shows who used the device. An IP address shows who has it, and who had it at a time you choose.</p></section>
@@ -257,7 +329,7 @@ const radiusView = (() => {
   function identity(d) {
     if (d.kind==='directory') return directory(d);
     if (d.kind==='matches') return `<section class="panel hist auth-panel"><div class="hist-head"><div class="hist-title">${back}<h2>Names like “${esc(d.query)}”</h2></div></div>${finder()}
-      ${table(['User','Devices','Last seen'],d.matches.map(m => [lookup(m.user,esc(m.user)),count(m.devices),when(m.last)]),
+      ${table(['User','Devices','Last seen'],d.matches.map(m => [userCell(m),count(m.devices),when(m.last)]),
         '<p class="net-quiet net-note">Nobody by that name has signed in. Search for a full user name, a MAC address or an IP address.</p>')}</section>`;
     const s = d.summary, live = s.active > 0;
     const title = d.kind==='user' ? d.subject.name : d.kind==='device' ? d.subject.name : d.subject.ip;
@@ -273,12 +345,12 @@ const radiusView = (() => {
     const items = s.items.map(i => [d.kind==='user' ? deviceCell(i) : userCell(i),...(address ? [deviceCell(i)] : []),i.active ? badge('online','Signed in') : '<small>Not signed in</small>',
       esc(i.where || '—')+(s.sites.length > 1 ? `<small>${esc(i.site)}</small>` : ''),...(address ? [] : [i.ip ? lookup(i.ip,esc(i.ip),true) : '—']),count(i.sessions),esc(moment(i.first)),i.active ? 'Now' : esc(moment(i.last))]);
     const at = address ? `<label class="auth-at">At <input type="datetime-local" name="at" value="${esc(state.identities.at)}" aria-label="At this time"></label>` : '';
-    return `<section class="panel hist auth-panel"><div class="hist-head"><div class="hist-title">${back}<h2>${esc(title)}</h2>${sub}${live ? badge('online','Signed in now') : ''}</div></div>${finder(at)}
+    return `<section class="panel hist auth-panel"><div class="hist-head"><div class="hist-title">${back}<h2>${esc(title)}</h2>${sub}${live ? badge('online','Signed in now') : ''}</div>${d.kind==='device' && s.items.length ? profile({...s.items[0],mac:d.subject.mac}) : ''}</div>${finder(at)}
       ${facts}<div class="flow-tables"><h3>${heads[d.kind]}</h3>
       ${table([d.kind==='user' ? 'Device' : 'User',...(address ? ['Device'] : []),'Now','Last seen at',...(address ? [] : ['IP address']),'Sessions','First seen','Last seen'],items,
         `<p class="net-quiet net-note">${address && state.identities.at ? 'No session had this address at that time.' : 'No session is stored. Only failed sign-ins are known.'}</p>`)}
       ${d.certificates.length ? `<h3>Certificates</h3>${certificates(d.certificates,false)}` : ''}
-      <h3>Timeline</h3>${d.timeline.length ? timeline(d.timeline,d.kind) : '<p class="net-quiet net-note">Nothing in this period.</p>'}</div></section>`;
+      <div class="auth-line-head"><h3>Timeline</h3><button type="button" class="link" data-log="${esc(d.kind==='user' ? d.subject.name : d.subject.mac || d.subject.ip)}">Show in the RADIUS log</button></div>${d.timeline.length ? timeline(d.timeline,d.kind) : '<p class="net-quiet net-note">Nothing in this period.</p>'}</div></section>`;
   }
   const stamp = text => { const t = text ? Math.round(new Date(text).getTime()/1000) : 0; return Number.isFinite(t) && t > 0 ? t : '' };
   const identitiesPage = paged('identities',() => read('identities',{site:state.identities.q ? '' : $('site').value,q:state.identities.q,at:stamp(state.identities.at)}),identity,
@@ -454,9 +526,12 @@ const radiusView = (() => {
     });
   });
 
-  return {overview:overviewPage,sessions:sessionsPage,signins:signinsPage,identities:identitiesPage,servers:serversPage};
+  // For other pages: everything known about a user, a MAC address or an IP address.
+  const lookUp = q => open('identities',{q:String(q || ''),at:''});
+  return {lookup:lookUp,overview:overviewPage,log:logPage,sessions:sessionsPage,signins:signinsPage,identities:identitiesPage,servers:serversPage};
 })();
 operationsPages['auth-overview'] = radiusView.overview;
+operationsPages['auth-log'] = radiusView.log;
 operationsPages['auth-sessions'] = radiusView.sessions;
 operationsPages['auth-signins'] = radiusView.signins;
 operationsPages['auth-identities'] = radiusView.identities;

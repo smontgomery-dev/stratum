@@ -2,6 +2,18 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.10 · 2026-12-23 · `beb3400ee390`
+
+### Features and improvements
+
+- New RADIUS log under Authentication: failed and passed sign-ins, devices that connected or disconnected, and RADIUS server trouble, each as one plain sentence with everything known about it one click away. Filter, search and download it as CSV.
+- Authentication pages tie users, MAC addresses and IP addresses together: when RADIUS does not send an IP address, Stratum shows the one it saw the device with at that time.
+
+### Bug fixes
+
+- User names read the same on every Authentication page, with the domain beside the name.
+- One sign-in reported by both a switch and RADIUS accounting is counted once, and a session keeps its place in the history when a restarted switch uses its number again.
+
 ## 2026.12.23.9 · 2026-12-23 · `28a22a3c9e46`
 
 ### Features and improvements
