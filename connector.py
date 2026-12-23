@@ -49,6 +49,10 @@ try:
 except ImportError:  # installs from before flow analysis
     flow_collector = None  # type: ignore[assignment]
 try:
+    import device_capture
+except ImportError:  # installs from before real device tests
+    device_capture = None  # type: ignore[assignment]
+try:
     import wan_speed
 except ImportError:  # installs from before speed tests
     wan_speed = None  # type: ignore[assignment]
@@ -98,7 +102,15 @@ SCAN_PORTS = {
 SCAN_WIDTH = 32
 SCAN_SECONDS = 840
 # "port": a port read or change, run at once (drivers.PORT_TIMEOUT plus a save).
-LIMITS = {"poll": 60, "check": 22, "scan": 900, "action": 30, "port": 100}
+# "test": a real device test (device_capture.TIMEOUT plus cleaning what was read).
+LIMITS = {
+    "poll": 60,
+    "check": 22,
+    "scan": 900,
+    "action": 30,
+    "port": 100,
+    "test": 200,
+}
 # A poll that also reads a backup, checks the clock or restarts the device gets the longer lease the
 # hub grants it (connector_hub.LONG_POLL).
 LONG_POLL = 150
@@ -238,6 +250,16 @@ async def perform(kind, job):
         # address against the permitted networks and returns outcome codes only.
         account = [job["username"], job["password"]]
         result = await port_run(job["platform"], job["address"], account, job["port"])
+        return {"id": job["id"], "result": result}
+    if kind == "test":
+        # A real device test (device_tests.py on the hub). Private data is replaced
+        # here, before the report leaves the site.
+        account = [job["username"], job["password"]]
+        if device_capture is None:
+            return {"id": job["id"], "result": {"code": "unsupported"}}
+        result = await device_capture.run_test(
+            job["platform"], job["address"], account, job
+        )
         return {"id": job["id"], "result": result}
     if kind == "action":
         # An approved UniFi restart or PoE power-cycle (unifi_actions.py on the hub).
@@ -1035,7 +1057,7 @@ async def _channel(
                 "poll_ready": completed is not None
                 or any(k not in pending for k in POLL_SLOTS),
             }
-            for kind in ("check", "scan", "action", "port"):
+            for kind in ("check", "scan", "action", "port", "test"):
                 task = pending.get(kind)
                 message[kind] = (
                     None if task is None else task.result() if task.done() else "busy"

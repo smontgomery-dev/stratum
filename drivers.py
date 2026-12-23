@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import contextlib
+import contextvars
 import hashlib
 import hmac
 import ipaddress
@@ -25,6 +26,30 @@ import wireless
 
 class Monitor(Protocol):
     async def collect(self, address: str, username: str, password: str) -> dict: ...
+
+
+# Set only while a real device test runs (device_capture.Recorder). Polls never set it,
+# so nothing a device sends is kept outside a test an administrator started.
+RECORDER: contextvars.ContextVar = contextvars.ContextVar("recorder", default=None)
+
+
+def recorded(client):
+    """The HTTP client, reporting its exchanges to a running device test."""
+    recorder = RECORDER.get()
+    if recorder is not None:
+        client.event_hooks = {
+            "request": [recorder.request],
+            "response": [recorder.response],
+        }
+    return client
+
+
+def noted(command, text, failed=False):
+    """Command output, passed through, reported to a running device test."""
+    recorder = RECORDER.get()
+    if recorder is not None:
+        recorder.command(command, text, failed)
+    return text
 
 
 def networks_file() -> Path:
@@ -386,13 +411,15 @@ class HttpsMonitor:
             raise PermissionError()
         login, pin = account(username)
         transport, verify = device_trust(self.transport, pin)
-        return httpx.AsyncClient(
-            base_url=f"https://{address}",
-            verify=verify,
-            auth=(login, password),
-            trust_env=False,
-            timeout=8,
-            transport=transport,
+        return recorded(
+            httpx.AsyncClient(
+                base_url=f"https://{address}",
+                verify=verify,
+                auth=(login, password),
+                trust_env=False,
+                timeout=8,
+                transport=transport,
+            )
         )
 
 
@@ -1210,12 +1237,14 @@ class ArubaMobility(HttpsMonitor):
             raise PermissionError()
         username, pin = account(username)
         transport, verify = device_trust(self.transport, pin)
-        async with httpx.AsyncClient(
-            base_url=f"https://{address}:4343/v1/",
-            verify=verify,
-            trust_env=False,
-            timeout=6,
-            transport=transport,
+        async with recorded(
+            httpx.AsyncClient(
+                base_url=f"https://{address}:4343/v1/",
+                verify=verify,
+                trust_env=False,
+                timeout=6,
+                transport=transport,
+            )
         ) as client:
             login = await client.post(
                 "api/login", data={"username": username, "password": password}
@@ -2487,6 +2516,7 @@ class ClassicCatalyst:
                 version = await session.run(
                     "show version", check=True, timeout=8, encoding="utf-8"
                 )
+                noted("show version", version.stdout)
                 result = self.identity(str(version.stdout))
                 if identity_only:
                     return result
@@ -2497,6 +2527,7 @@ class ClassicCatalyst:
                         timeout=8,
                         encoding="utf-8",
                     )
+                    noted("show interfaces status", report.stdout)
                     result.update(
                         status="online", ports=self.interfaces(str(report.stdout))
                     )
@@ -2601,7 +2632,7 @@ class BusinessShell:
         body = text.split("\n")
         if command in body[0]:
             body = body[1:]
-        return "\n".join(body[:-1])
+        return noted(command, "\n".join(body[:-1]))
 
     async def show(self, command, seconds=8):
         """run(), or ValueError when the switch does not accept the command."""
@@ -3197,6 +3228,11 @@ class RoutingMonitor(HttpsMonitor):
                                         blocks.append(block)
                                     else:
                                         await proc.wait_closed()
+                                        noted(
+                                            command,
+                                            "".join(blocks),
+                                            proc.exit_status != 0,
+                                        )
                                         if proc.exit_status == 0:
                                             report[key] = routing.normalize(
                                                 key, "".join(blocks)
@@ -3354,6 +3390,7 @@ class DiscoveryMonitor(HttpsMonitor):
                                     parts.append(block)
                                 else:
                                     await proc.wait_closed()
+                                    noted(cmd, "".join(parts), proc.exit_status != 0)
                                     if proc.exit_status == 0:
                                         tables[key] = "".join(parts)
                 else:
@@ -4028,14 +4065,16 @@ class UniFi:
                 cafile=os.getenv("DEVICE_CA") or os.getenv("NX_CA")
             )
         port = "" if settings.port == 443 else f":{settings.port}"
-        return httpx.AsyncClient(
-            base_url=f"https://{target}{port}{self.BASE}",
-            headers={"X-API-KEY": key, "Accept": "application/json"},
-            verify=verify,
-            trust_env=False,
-            timeout=8,
-            transport=transport,
-            follow_redirects=False,
+        return recorded(
+            httpx.AsyncClient(
+                base_url=f"https://{target}{port}{self.BASE}",
+                headers={"X-API-KEY": key, "Accept": "application/json"},
+                verify=verify,
+                trust_env=False,
+                timeout=8,
+                transport=transport,
+                follow_redirects=False,
+            )
         )
 
     @staticmethod
@@ -5058,7 +5097,14 @@ class Query:
             for oid, kind, value in await self._ask(0xA0, 0, 0, oids[i : i + 20]):
                 if kind != "missing":
                     out[oid] = value
+        self._note("get", " ".join(oids), out)
         return out
+
+    @staticmethod
+    def _note(operation, oid, values):
+        recorder = RECORDER.get()
+        if recorder is not None:
+            recorder.snmp(operation, oid, values)
 
     async def walk(self, prefix: str, limit=2048) -> dict:
         """{index: value} for one table column, by GETBULK."""
@@ -5070,11 +5116,13 @@ class Query:
                 break
             for oid, kind, value in binds:
                 if not oid.startswith(prefix + ".") or kind == "missing":
+                    self._note("walk", prefix, out)
                     return out
                 out[oid[len(prefix) + 1 :]] = value
             if binds[-1][0] == cursor:
                 break
             cursor = binds[-1][0]
+        self._note("walk", prefix, out)
         return out
 
 
@@ -5194,16 +5242,18 @@ class FortiOSRouting:
         transport, verify = device_trust(self.transport, pin)
         host = address if port == 443 else f"{address}:{port}"
         try:
-            async with httpx.AsyncClient(
-                base_url=f"https://{host}",
-                verify=verify,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/json",
-                },
-                trust_env=False,
-                timeout=8,
-                transport=transport,
+            async with recorded(
+                httpx.AsyncClient(
+                    base_url=f"https://{host}",
+                    verify=verify,
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Accept": "application/json",
+                    },
+                    trust_env=False,
+                    timeout=8,
+                    transport=transport,
+                )
             ) as client:
                 tables = {}
                 for key, path in self.PATHS.items():
@@ -5314,16 +5364,18 @@ class FortiApi:
         host = address if port == 443 else f"{address}:{port}"
         self.every = True
         self.denied = False
-        self.client = httpx.AsyncClient(
-            base_url=f"https://{host}",
-            verify=verify,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/json",
-            },
-            trust_env=False,
-            timeout=timeout,
-            transport=transport,
+        self.client = recorded(
+            httpx.AsyncClient(
+                base_url=f"https://{host}",
+                verify=verify,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json",
+                },
+                trust_env=False,
+                timeout=timeout,
+                transport=transport,
+            )
         )
 
     async def __aenter__(self):
@@ -9695,14 +9747,16 @@ class HypervHost(HttpsMonitor):
             raise PermissionError()
         login, pin = account(username)
         transport, verify = device_trust(self.transport, pin)
-        return httpx.AsyncClient(
-            base_url=f"https://{address}:{self.PORT}",
-            verify=verify,
-            auth=NtlmAuth(login, password),
-            trust_env=False,
-            timeout=10,
-            transport=transport,
-            headers={"Content-Type": "application/soap+xml;charset=UTF-8"},
+        return recorded(
+            httpx.AsyncClient(
+                base_url=f"https://{address}:{self.PORT}",
+                verify=verify,
+                auth=NtlmAuth(login, password),
+                trust_env=False,
+                timeout=10,
+                transport=transport,
+                headers={"Content-Type": "application/soap+xml;charset=UTF-8"},
+            )
         )
 
     async def call(self, client, space, action, body):

@@ -1,5 +1,16 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.1",
+    "date": "2026-12-23",
+    "id": "bd955087f8aa",
+    "features": [
+      "New Administration › Device testing page: test Stratum against one of your real devices and see which parts it could read. It only reads.",
+      "See and download what the device sent. Addresses, names, serial numbers and passwords are replaced or removed at the site first.",
+      "A lab checklist per platform for what a read can't prove, such as a port change, a restart or an alert, with who tried it on which release."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.22.56",
     "date": "2026-12-22",
     "id": "60559e579703",

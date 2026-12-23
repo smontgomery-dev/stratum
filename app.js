@@ -71,6 +71,7 @@ const navigationIcons = {
   backups: '<path class="gold" d="M1 2h5l2 2h7v10H1z"/><path class="wire cut" d="M8 12V6L5.5 8.5M8 6l2.5 2.5"/>',
   alerts: '<path class="gold" d="M1 12c4-4 0-9 6-10V0h2v2c6 1 2 6 6 10z"/><path class="steel" d="M6 13h4a2 2 0 0 1-4 0"/>',
   approvals: '<path class="steel" d="M1 1h11v14H1z"/><path class="cut" d="M2 2h9v12H2z"/><path class="wire" d="M4 5h5M4 8h3"/><circle class="leaf" cx="11.5" cy="11" r="4"/><path class="wire cut" d="m9.5 11 1.500 1.500 2.500-3"/>',
+  'device-tests':'<path class="steel" d="M5 1h6v2h-1v4l4 6.500c.5 1-.2 2-1.300 2H3.300c-1.100 0-1.800-1-1.300-2L6 7V3H5z"/><path class="gold" d="M5.300 10h5.400l2 3.500H3.300z"/>',
   compliance: '<path class="leaf" d="M1 3 8 0l7 3c0 7-2 10-7 13C3 13 1 10 1 3"/><path class="wire cut" d="m5 8 2 2 4-5"/>',
   offboarded: '<path class="steel" d="M1 2h14v3H1zm1 4h12v8H2z"/><path class="cut" d="M5 8h6v2H5z"/>',
   members: '<path class="leaf" d="M8 13a4 4 0 1 1 8 0v1H8z"/><circle class="leaf" cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="4" r="3.5"/><path d="M0 15v-1a5.5 5.5 0 0 1 11 0v1z"/>',
@@ -126,7 +127,7 @@ function uptimeText(v){
 const day = stamp => stamp ? new Date(stamp*1000).toLocaleDateString() : '—';
 const form = id => Object.fromEntries(new FormData($(id)));
 const now = () => Date.now()/1000;
-const titles = {account:'Your account',reports:'Weekly reports',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',flows:'Flow analysis',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
+const titles = {account:'Your account',reports:'Weekly reports',setup:'Getting started',security:'Port security',acls:'Access control lists',cves:'CVEs and patching',suspicious:'Suspicious clients',monitoring:'Monitoring',recommendations:'Recommendations',automations:'Automations',syslog:'Syslog and traps','connector-traffic':'Connector traffic',firewall:'Firewall logs',flows:'Flow analysis',vpn:'VPN tunnels',esxi:'Virtual hosts',ups:'UPS power',speedtest:'Speed test',events:'System log',commands:'Command helper',compliance:'Compliance','device-tests':'Device testing',firmware:'Firmware',alerts:'Alerts',backups:'Config backups',approvals:'Approvals',offboarded:'Offboarded switches',wizards:'Wizards',dashboard:'Network-wide',noc:'NOC dashboard','site-clients':'Clients',vlans:'VLANs',ipam:'IP addresses',internet:'Internet connection',outages:'Outages in the area',history:'History',tasks:'Scheduled tasks',discovered:'Discovered devices',routing:'Routing',health:'Health',diagram:'Network diagram',settings:'Settings',locations:'Organization overview',inventory:'Inventory',site:'Site settings',devices:'Devices', wireless:'Wireless', 'wl-overview':'Wireless overview', 'wl-rf':'RF and channels', 'wl-air':'Nearby networks', 'wl-events':'Wireless events and sign-ins', aps:'Access points', ssids:'Configured SSIDs', interfaces:'Interfaces', audit:'Audit log',organizations:'Organizations',members:'Administrators'};
 // Platform names, roles and capabilities come from the registry in platforms.py (platforms.js).
 const platforms = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.label]));
 const apiNames = Object.fromEntries(Object.entries(platformRegistry).map(([id,p])=>[id,p.api]));
@@ -1601,7 +1602,7 @@ async function inspect(id,requested) {
     const summary = Object.entries(facts).map(([k,val])=>`<div><dt>${k}</dt><dd>${k==='Status' ? badge(status(d)) : escapeText(val)}</dd></div>`);
     const [report,tables]=isController(d)?[controllerReport(d,history,networks?.[id]?.networks),'']:isUps(d)?upsView.report(d,history):isHost(d)?virtualView.report(d,history):switchReport(d,history);
     const stale=!isController(d)&&status(d)==='stale'?'<p class="report-note">Last reported values. The next poll is overdue.</p>':'';
-    const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button></p>`;
+    const past=preview()?'':`<p class="device-past"><button type="button" class="link" data-device-history="${escapeText(d.id)}">Long-term history</button>${admin && deviceTests.supported(d) ? `<button type="button" class="link" data-device-test="${escapeText(d.id)}">Test what Stratum reads</button>` : ''}</p>`;
     const summaryBlock='<dl>'+summary.join('')+'</dl>'+past+stale+(isFirewall(d)?firewallView.health(d):'')+merakiMember(v)+fortiMember(d)+report;
     const markup=summaryBlock+tables+String(wired?.state);
     if (lastInspection !== markup || requested) {
@@ -1815,6 +1816,7 @@ function accessible(next) {
   if (next==='offboarded') return admin;
   if (next==='alerts') return admin;
   if (next==='compliance') return admin;
+  if (next==='device-tests') return admin;
   if (next==='audit') return admin;
   if (next==='events') return platformAdmin;
   // Settings replace code for every organization. The demo shows a simulated status.

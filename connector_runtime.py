@@ -67,6 +67,7 @@ EXTRA = (
     "wan_speed",
     "flow_collector",
     "connector_keys",
+    "device_capture",
 )
 # Never served from a release: the launcher itself and the pinned packages.
 RESERVED = frozenset(

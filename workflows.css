@@ -381,3 +381,18 @@ button.mail-provider:disabled{opacity:.55;cursor:not-allowed}
 #guide .pick-days{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0}
 #guide-form [data-when][hidden],#guide-form [data-pick][hidden],#guide-form [data-pick] label[hidden],#guide-form label[hidden]{display:none}
 #guide code.signing{overflow-wrap:anywhere;user-select:all}
+#device-tests h2{margin:22px 0 6px}
+#device-tests td{vertical-align:top}
+#device-tests td .badge{white-space:normal}
+#device-tests td .port-sub{display:block;white-space:normal;overflow:visible;margin-top:3px}
+#device-tests td code{white-space:normal;overflow-wrap:anywhere}
+#device-tests details.op-box{padding:12px 16px}
+#device-tests details.op-box>summary{cursor:pointer}
+#device-tests .check-result{border-top:1px solid var(--line)}
+#device-tests .lab-note{display:inline;margin-left:6px;color:var(--muted)}
+#device-tests .check-result small .link{display:inline;min-height:0;padding:0}
+#device-tests h3{margin:18px 0 6px}
+#device-tests .op-box>h3{margin-top:0}
+#device-tests p{margin:6px 0}
+#device-tests .op-box>.op-row{margin-top:10px}
+.device-past{display:flex;flex-wrap:wrap;gap:4px 18px}

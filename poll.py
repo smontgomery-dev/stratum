@@ -17,6 +17,7 @@ import config_reader
 import config_save
 import connection_checks
 import dbfailover
+import device_tests
 import events
 import firmware_rollouts
 import fortinet
@@ -844,6 +845,7 @@ async def main():
         ipam.worker(),
         dbfailover.worker(),
         port_worker(),
+        device_tests.worker(os.getenv("COLLECTOR", "local")),
         *(worker() for _ in range(concurrency())),
     )
 

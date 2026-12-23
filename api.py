@@ -54,6 +54,7 @@ import connectors
 import console_relay
 import dbfailover
 import device_pages
+import device_tests
 import diagrams
 import discovery_scans
 import drivers
@@ -637,6 +638,11 @@ def syslog_script():
 @app.get("/traffic.js", include_in_schema=False)
 def traffic_script():
     return FileResponse(ASSETS / "traffic.js", media_type="application/javascript")
+
+
+@app.get("/device_tests.js", include_in_schema=False)
+def device_tests_js():
+    return FileResponse(ASSETS / "device_tests.js", media_type="application/javascript")
 
 
 @app.get("/flows.js", include_in_schema=False)
@@ -4693,6 +4699,64 @@ def firewall_summary(
     user: ScopedUser, site: str = "", hours: int = 24, firewall: str = ""
 ):
     return firewall_logs.summary(user, site=site, hours=hours, firewall=firewall)
+
+
+# ------------------------------------------- real device tests (device_tests.py)
+
+
+@app.get("/device-tests")
+def device_test_list(user: ScopedUser):
+    """Real device tests, lab checklist results and what applies to each platform."""
+    return device_tests.listing(user)
+
+
+@app.post("/devices/{uid}/test")
+def device_test_start(uid: str, user: ScopedUser):
+    """Read a device as a poll does and keep what it sent, without private data."""
+    return device_tests.start(user, uid)
+
+
+@app.get("/device-tests/{uid}")
+def device_test_details(uid: str, user: ScopedUser):
+    return device_tests.details(user, uid)
+
+
+@app.get("/device-tests/{uid}/exchanges/{number}")
+def device_test_exchange(uid: str, number: int, user: ScopedUser):
+    return device_tests.exchange(user, uid, number)
+
+
+@app.get("/device-tests/{uid}/capture")
+def device_test_capture(uid: str, user: ScopedUser):
+    name, content = device_tests.capture(user, uid)
+    return Response(
+        content,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/device-tests/{uid}/verdict")
+def device_test_verdict(uid: str, data: device_tests.Verdict, user: ScopedUser):
+    return device_tests.judge(user, uid, data)
+
+
+@app.post("/device-tests/{uid}/remove")
+def device_test_remove(uid: str, user: ScopedUser):
+    return device_tests.remove(user, uid)
+
+
+@app.post("/lab-results")
+def lab_result_add(data: device_tests.LabResult, user: ScopedUser):
+    return device_tests.record(user, data)
+
+
+@app.post("/lab-results/{uid}/remove")
+def lab_result_remove(uid: str, user: ScopedUser):
+    return device_tests.forget(user, uid)
 
 
 # ------------------------------------------- NetFlow and sFlow (flow_analysis.py)

@@ -27,6 +27,7 @@ import connector_updates
 import connectors
 import console_relay
 import db
+import device_tests
 import discovery_scans
 import drivers
 import events
@@ -208,7 +209,22 @@ def accept_port(c, remote, report):
         port_config.finish(c, uid, outcome if isinstance(outcome, dict) else {})
 
 
+def claim_test(c, remote):
+    """A real device test for this site (device_tests.py)."""
+    job = device_tests.next_job(c, remote["collector"], remote)
+    if job and not allowed(remote, job["address"]):
+        device_tests.finish(c, job["id"], {"code": "outside"}, owner=remote["id"])
+        return None
+    return job
+
+
 def accept(c, remote, kind, report):
+    if kind == "test":
+        if not isinstance(report["id"], str) or len(report["id"]) > 64:
+            raise ValueError()
+        # Only the connector that was given the test, and only a report in its shape.
+        device_tests.finish(c, report["id"], report.get("result"), owner=remote["id"])
+        return
     if kind == "port":
         accept_port(c, remote, report)
         return
@@ -335,9 +351,10 @@ def exchange(identity, message):
             ("scan", claim_scan),
             ("action", unifi_actions.claim_remote),
             ("port", claim_port),
+            ("test", claim_test),
         ):
-            # Site services older than discovery scans (or UniFi actions, or port
-            # jobs) send no slot.
+            # Site services older than discovery scans (or UniFi actions, port
+            # jobs or device tests) send no slot.
             slot = (
                 message[kind]
                 if kind in ("check", "poll")

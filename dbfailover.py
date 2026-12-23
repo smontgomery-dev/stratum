@@ -249,6 +249,7 @@ NOT_MIRRORED = HISTORY_TABLES | {
     "fallback_replays",
     "history_progress",
     "report_files",
+    "device_captures",
 }
 
 
