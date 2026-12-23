@@ -187,7 +187,9 @@ else
 fi
 echo "$BUNDLE_SHA256  $scratch/bundle.tar.gz" | sha256sum -c - >/dev/null 2>&1 ||
     fail "The download did not match. Nothing was changed"
-tar -xzf "$scratch/bundle.tar.gz" -C "$DIR"
+# -m: today's time on every file. The archive has none, and Docker does not read a
+# file again when its size and time are the ones it saw in the build before.
+tar -xmzf "$scratch/bundle.tar.gz" -C "$DIR"
 case $SELF in "$DIR/install.sh") ;; *) cp "$SELF" "$DIR/install.sh" ;; esac
 
 step "Building the connector image (a few minutes on a Raspberry Pi)"

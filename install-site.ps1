@@ -107,7 +107,9 @@ try {
         if ($LASTEXITCODE -ne 0) { Fail "Could not download from $Hub on TCP 443. Check the address and the firewall." }
     }
     if ((Get-FileHash $bundle -Algorithm SHA256).Hash -ne $BundleSha256) { Fail 'The download did not match. Nothing was changed.' }
-    tar.exe -xzf $bundle -C $Dir
+    # -m: today's time on every file. The archive has none, and Docker does not read a
+    # file again when its size and time are the ones it saw in the build before.
+    tar.exe -xmzf $bundle -C $Dir
     if ($LASTEXITCODE -ne 0) { Fail 'Could not unpack the connector.' }
     if ($PSCommandPath -and ($PSCommandPath -ne (Join-Path $Dir 'install.ps1'))) {
         Copy-Item $PSCommandPath (Join-Path $Dir 'install.ps1') -Force

@@ -16,7 +16,7 @@ $State = if ($env:STRATUM_UPDATER_STATE) { $env:STRATUM_UPDATER_STATE } else { J
 $Image = 'stratum-site-connector'
 $Volume = 'stratum-site_updates'
 $Task = 'Stratum site connector update'
-$Confirm = 600   # seconds the new version has to reach Stratum
+$Confirm = if ($env:STRATUM_UPDATER_CONFIRM) { [int]$env:STRATUM_UPDATER_CONFIRM } else { 600 }  # seconds the new version has to reach Stratum
 $Every = if ($env:STRATUM_UPDATER_EVERY) { [int]$env:STRATUM_UPDATER_EVERY } else { 20 }
 $Looks = 3
 $Again = 21600
@@ -190,7 +190,9 @@ function Find-Update {
     $previous = Join-Path $State 'previous'
     Remove-Item $next, "$previous.new" -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $next, "$previous.new" | Out-Null
-    tar -xzf $archive -C $next
+    # -m: today's time on every file. The archive has none, and Docker does not read a
+    # file again when its size and time are the ones it saw in the build before.
+    tar -xmzf $archive -C $next
     if ($LASTEXITCODE -ne 0) { Set-Refused 'The update could not be unpacked.' ((Now) + $Again); return }
     docker build -q -t "${Image}:next" -f (Join-Path $next 'Dockerfile.connector') $next *> (Join-Path $State 'build.log')
     if ($LASTEXITCODE -ne 0) {

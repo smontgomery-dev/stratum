@@ -181,6 +181,25 @@ Connectors keep themselves on the central version. Each one reports the version 
 - **API 2 safety:** an API 2 launcher refuses any release that would replace the launcher, Python packages, the Windows service or the setup tools, or a standard-library module name, and still checks every signature and hash. A release that needs a newer launcher is refused with **Needs reinstall**.
 - **Helm:** set `connectorSigningSecret` to a Secret holding `signing.key`. Without it the hub has no persistent key, so the chart turns connector updates off.
 
+## Automatic updates of the install itself
+
+The section above replaces the connector's own code. The rest of an install (the Windows app, or the Docker image, Compose file and scripts) changes rarely, and updates itself too, with a second signature that no Stratum server can make. How it is protected is in [connector-security.md](connector-security.md#updates-of-the-install-itself).
+
+| Install | What updates it | First time |
+|---|---|---|
+| Windows site connector | The service **Stratum Updater** (`StratumUpdater`) | Run the new installer once |
+| Windows DHCP/DNS agent | The same service | Arrives by itself with a normal release |
+| Linux, Raspberry Pi | A systemd timer (or cron), every minute as root | `sudo sh /opt/stratum-site/install.sh` once |
+| Docker Desktop | A scheduled task of the person who installed it, while signed in | `C:\ProgramData\StratumSite\install.ps1` once |
+| ZIP package, plain Python | Nothing: update by hand | |
+
+- **Order:** a connector's code goes first. Then one computer in the whole installation takes the new install, and the others wait until it runs it. After that one computer at a time at each site, the standby before the active connector.
+- **Going back:** the new version has ten minutes to reach Stratum. Otherwise the old one is put back and the new one waits for **Retry update**. If the old one cannot reach Stratum either, it was an outage, and the update is tried again after six hours. A power cut continues where it stopped. The very first self-updating Windows app of a DHCP/DNS agent has only Windows Installer's own undo.
+- **Policy:** the site's setting applies. At a manual site **Update** covers the code and the install. `CONNECTOR_UPDATES=0` stops both everywhere.
+- **Off on one computer:** Linux `sudo sh /opt/stratum-site/site-update.sh off`; Docker Desktop `site-update.ps1 off`; Windows, as administrator: `reg add "HKLM\SOFTWARE\Stratum\Site Connector" /v UpdaterOff /d 1`. Delete the value, or use `on`, to turn it on again.
+- **Logs:** Linux `journalctl -u stratum-site-update` and `/var/lib/stratum-site-updater/*.log`; Windows `C:\Program Files\Stratum Site Connector\Updater\install.log`.
+- **Needs:** a Docker site builds its image, so it must reach Docker Hub and PyPI. The old connector keeps working during the build. `.env`, certificates and pairing are never touched.
+
 ## Certificate rotation
 
 With the built-in CA (the one-line install, the Windows setup code and every tunnel hub), each connector swaps its key and certificate on its own, so a leaked key stops working within days and nobody has to re-pair a site. Migration 054 adds the tracking.

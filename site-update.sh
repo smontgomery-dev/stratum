@@ -22,8 +22,8 @@ STATE=${STRATUM_UPDATER_STATE:-/var/lib/stratum-site-updater}
 IMAGE=stratum-site-connector
 VOLUME=stratum-site_updates
 UNIT=stratum-site-update
-CONFIRM=600    # seconds the new version has to reach Stratum
-EVERY=20       # seconds between looks
+CONFIRM=${STRATUM_UPDATER_CONFIRM:-600} # seconds the new version has to reach Stratum
+EVERY=${STRATUM_UPDATER_EVERY:-20} # seconds between looks
 LOOKS=3        # looks in a row that must be good
 AGAIN=21600    # seconds before another try after a passing failure
 
@@ -52,7 +52,7 @@ status() {
     words=$(get state problem | tr -d '"\\' | tr -cd '[:print:]' | cut -c1-200)
     [ "$1" != off ] || words="Automatic updates are turned off on this computer."
     list=
-    for version in $(get state rejected); do list="$list${list:+,}\"$version\""; done
+    for old in $(get state rejected); do list="$list${list:+,}\"$old\""; done
     printf '{"at":%s,"state":"%s","problem":"%s","rejected":[%s]}\n' \
         "$(date +%s)" "$1" "$words" "$list" > "$DIR/updater/.status.tmp"
     chmod 644 "$DIR/updater/.status.tmp"
@@ -249,7 +249,9 @@ look() {
     later=$(($(date +%s) + AGAIN))
     rm -rf "$STATE/next" "$STATE/previous.new"
     mkdir -p "$STATE/next" "$STATE/previous.new"
-    tar -xzf "$STATE/work/outer.tar.gz" -C "$STATE/next" --no-same-owner --no-same-permissions
+    # -m: today's time on every file. The archive has none, and Docker does not read a
+    # file again when its size and time are the ones it saw in the build before.
+    tar -xmzf "$STATE/work/outer.tar.gz" -C "$STATE/next" --no-same-owner --no-same-permissions
     if ! docker build -q -t "$IMAGE:next" -f "$STATE/next/Dockerfile.connector" "$STATE/next" >"$STATE/build.log" 2>&1; then
         refuse "The new image could not be built. Check that this host reaches Docker Hub and PyPI, and its free space." "$later"
         return 0

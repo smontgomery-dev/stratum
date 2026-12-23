@@ -196,7 +196,7 @@ def server(client, signer, monkeypatch, tmp_path):
         ("agent.msi", SECOND),
         ("outer.tar.gz", FIRST),
     ):
-        (root / outer_release.SOURCES[name]).write_bytes(data)
+        (root / outer_update.SOURCES[name]).write_bytes(data)
 
     def ship(version=NEW, key=None):
         for kind in ("windows", "docker"):
@@ -263,7 +263,7 @@ def test_only_a_signed_install_is_offered(client, server):
     assert outer_release.target("windows") is None
     assert "outer" not in hub.exchange(a, says(outer()))
     server.ship()
-    path = server.root / outer_release.SOURCES["agent.msi"]
+    path = server.root / outer_update.SOURCES["agent.msi"]
     path.write_bytes(SECOND + b"!")  # not the signed file
     assert outer_release.target("windows") is None
     path.write_bytes(SECOND)
