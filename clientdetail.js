@@ -78,8 +78,13 @@ const clientDetail = (() => {
 
   // Who made the network adapter. A private (randomized) address has no maker, and
   // the profile says so instead of naming one.
+  const levels = {sure:'Sure',likely:'Likely',possible:'Possibly'};
+  const makerHow = {mac:'from its MAC address',dhcp:'from what it tells the DHCP server',system:'from how it behaves',hostname:'from its host name',advertised:'from what it tells the switch',host:'from its virtual host'};
   function vendorText(data,row) {
-    const v = data?.vendor;
+    const v = data?.vendor, m = data?.maker;
+    // The maker of the device when something names it, with how sure and from what.
+    if (m?.name) return `${esc(m.name)}<small>${esc(levels[m.level] || '')}${makerHow[m.source] ? ' · '+esc(makerHow[m.source]) : ''}</small>`;
+    if (m?.adapter) return `${esc(m.adapter.short)} adapter<small>Nothing says who made the device around it</small>`;
     if (v?.short) return `${esc(v.short)}${v.name && v.name!==v.short ? `<small>${esc(v.name)}</small>` : ''}`;
     if (v?.private || data?.randomized) return `<span class="drill-quiet">None: private address</span><small>The device made this address up for this network, so it does not name a manufacturer.</small>`;
     if (v?.unknown) return `<span class="drill-quiet">Not in the IEEE registry</span>`;
@@ -99,8 +104,9 @@ const clientDetail = (() => {
     if (row.guest) bits.push(`<span class="drill-os">${esc(row.guest)}</span>`);
     else if (id.os) bits.push(`<span class="drill-os">${esc(id.os)}</span>`);
     if (kind && categories[kind]) bits.push(esc(categories[kind]));
-    if (data?.vendor?.short) bits.push('Made by '+esc(data.vendor.short));
     if (id.confidence && !row.guest) bits.push(`<span class="drill-confidence" title="How sure the fingerprint is. Several matching signals raise it.">${esc(id.confidence)}% sure</span>`);
+    const made = data?.maker?.name || (data?.maker ? null : data?.vendor?.short);
+    if (made) bits.push((data?.maker?.level==='possible' ? 'Possibly made by ' : 'Made by ')+esc(made));
     return bits.join(' · ');
   }
 
@@ -202,14 +208,14 @@ const clientDetail = (() => {
   }
 
   function identitySection(row,data) {
-    const id = data?.identity || null, v = data?.vendor;
+    const id = data?.identity || null, v = data?.vendor, m = data?.maker;
     const ip = data?.ip || row.ip;
     const mac = data?.mac || row.mac || id?.mac;
     const ident = [
       fact('IP address',ip ? esc(ip) : null,true),
       fact('MAC address',mac ? esc(mac)+(data?.randomized || id?.randomized ? ' <span class="tag">Private address</span>' : '') : null,true),
-      fact('Vendor',v?.name ? esc(v.name) : v?.private ? 'None. A private address is made up by the device.' : null),
-      fact('Vendor’s address block',v?.block ? esc(v.block) : null,true),
+      fact('Vendor',m?.name ? `${esc(m.name)} <span class="tag">${esc(m.confidence)}% sure</span>` : m?.adapter ? 'Not known. Only the network adapter’s maker is.' : v?.private ? 'Not known. A private address is made up by the device.' : null),
+      fact('Network adapter',m?.adapter ? `${esc(m.adapter.name)} <span class="mono">(${esc(m.adapter.block)})</span>` : v?.name && !m ? esc(v.name) : null),
       fact('Host name (DHCP)',id?.hostname ? esc(id.hostname) : null),
       fact('DNS names',data?.dns?.length ? data.dns.map(esc).join('<br>') : null),
       fact('Vendor class',id?.vendor_class ? esc(id.vendor_class) : null,true),
@@ -222,7 +228,7 @@ const clientDetail = (() => {
       fact('Last reported',id?.last_seen ? ago(id.last_seen) : null)
     ].join('');
     return section('Identity',`<dl class="drill-facts">${ident}</dl>`,
-      v?.name ? 'The vendor is who made the network adapter, from the public IEEE registry. It is usually, but not always, who made the device.' : '');
+      '');
   }
 
   const tabsParts = {
@@ -230,6 +236,11 @@ const clientDetail = (() => {
       const id = data.identity, parts = [card(row,data)];
       parts.push(nicknameSection(row));
       parts.push(connection(row,data),identitySection(row,data));
+      const m = data.maker;
+      if (m?.evidence?.length) parts.push(section('How the vendor was worked out',
+        `<ul class="drill-evidence">${m.evidence.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`,
+        m.name ? `${m.name}, ${m.confidence}% sure. Stratum weighs the MAC address with what the device says about itself. Clues that agree raise the figure, and clues that disagree lower it.`
+          : 'Stratum weighs the MAC address with what the device says about itself: its DHCP requests, its host name, and what it tells the switch. None of them names a maker yet.'));
       const related = data.related || [];
       if (related.length) parts.push(section('Related devices',table(['Device','MAC address','Why','Last seen'],related.map((r,i)=>[
         `<button class="ap-link" data-drill-related="${i}"><span>${esc(r.name || r.ip || 'No name reported')}</span>${icon('right')}</button>${r.vendor ? `<small>${esc(r.vendor)}</small>` : r.private ? '<small>Private address</small>' : ''}`,

@@ -237,8 +237,16 @@ def test_facts_for_the_clients_list(site):
     )
     assert r.is_success, r.text
     facts = r.json()
-    # A private address is listed with an empty name: no maker, and the list says so.
-    assert facts["vendors"] == {LAPTOP: "Apple", DESKTOP: "HP", PRIVATE: ""}
+    # The laptop's DHCP behavior (macOS) agrees with its address. A private address
+    # with nothing else known has no maker, and the list says so.
+    assert facts["vendors"][LAPTOP] == {
+        "name": "Apple", "level": "sure", "source": "system", "private": False, "adapter": "Apple",
+    }  # fmt: skip
+    assert facts["vendors"][DESKTOP]["name"] == "HP"
+    assert facts["vendors"][PRIVATE] == {
+        "name": None, "level": "unknown", "source": None, "private": True, "adapter": None,
+    }  # fmt: skip
+    assert "junk" not in facts["vendors"]
     users = {u["mac"]: u for u in facts["users"]}
     assert users[LAPTOP]["user"] == "CORP\\dana.reyes" and users[LAPTOP]["active"]
     assert users[DESKTOP]["ip"] == "198.51.100.31"
@@ -291,3 +299,88 @@ def test_flows_of_the_current_address(site):
     }
     states = {s["key"]: s["state"] for s in ask(client, mac=LAPTOP)["sources"]}
     assert states["flows"] == "on" and states["firewall"] == "off"
+
+
+def test_maker_from_several_clues():
+    find = mac_vendors.discover
+    # An iPhone hides its address, but not what it is.
+    phone = find(PRIVATE, system="iOS or iPadOS", hostname="Danas-iPhone")
+    assert (phone["name"], phone["level"], phone["source"]) == (
+        "Apple",
+        "sure",
+        "system",
+    )
+    assert phone["private"] and phone["adapter"] is None and len(phone["evidence"]) == 3
+    # Nothing but a private address: no maker, and it says why.
+    alone = find(PRIVATE)
+    assert alone["name"] is None and alone["level"] == "unknown" and alone["private"]
+    assert "private" in alone["evidence"][0]
+    # An Intel adapter is not an Intel computer...
+    intel = find(
+        "00:1b:21:00:00:01", system="Windows 10 or 11", hostname="DESKTOP-AB12CD3"
+    )
+    assert intel["name"] is None and intel["component"]
+    assert intel["adapter"]["short"] == "Intel"
+    # ...unless something names the computer.
+    dell = find("00:1b:21:00:00:01", hostname="Dell-7420", vendor_class="MSFT 5.0")
+    assert (dell["name"], dell["source"], dell["level"]) == (
+        "Dell",
+        "hostname",
+        "possible",
+    )
+    # Agreement raises confidence: address, DHCP and CDP all say Polycom.
+    phone = find(
+        "00:04:f2:00:00:01", advertised="Polycom VVX 411", vendor_class="Polycom-VVX411"
+    )
+    assert phone["name"] == "Polycom" and phone["confidence"] == 97
+    assert phone["confidence"] > find("00:04:f2:00:00:01")["confidence"]
+    # Disagreement lowers it, and what the device says beats the address.
+    odd = find(DESKTOP, vendor_class="Cisco Systems, Inc. IP Phone CP-8845")
+    assert (
+        odd["name"] == "Cisco" and odd["confidence"] == 70 and odd["level"] == "likely"
+    )
+    assert any("Hewlett Packard" in e for e in odd["evidence"])
+    # The DHCP client of an operating system is not a maker.
+    assert find(DESKTOP, vendor_class="MSFT 5.0")["source"] == "mac"
+    # Virtual machines and containers use made-up blocks that are not private phones.
+    for mac, maker in (
+        ("52:54:00:12:34:56", "QEMU/KVM"),
+        ("02:42:ac:11:00:02", "Docker"),
+    ):
+        vm = find(mac)
+        assert vm["name"] == maker and not vm["private"] and vm["software"]
+    assert find("00:50:56:00:00:01", host="VMware ESXi")["source"] == "host"
+    unknown = find("ac:de:48:00:11:22")
+    assert unknown["name"] is None and "does not list" in unknown["evidence"][0]
+    assert find(None)["level"] == "unknown" and find("junk")["evidence"] == []
+
+
+def test_profile_explains_its_vendor(site):
+    client, t, uid = site
+    maker = ask(client, mac=LAPTOP)["maker"]
+    assert maker["name"] == "Apple" and maker["level"] == "sure"
+    assert any("macOS" in e for e in maker["evidence"])
+    # What the client advertises over CDP on its own port counts, when it is alone there.
+    phone = "00:04:f2:00:00:01"
+    insert(
+        "client_places",
+        tenant="default", site=SITE, mac=phone, since=t - 600, last_seen=t - 30, device=uid,
+        kind="wired", port="Gi1/0/9", how="advertised", vlan=30,
+    )  # fmt: skip
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            "UPDATE devices SET latest=:l WHERE id=:i",
+            l=json.dumps({"status": "online", "neighbors": [
+                {"port": "Gi1/0/9", "remote_name": "SEP0004F2000001", "platform": "Polycom VVX 411"},
+                {"port": "Gi1/0/1", "remote_name": "core", "platform": "cisco C9500"},
+            ]}),
+            i=uid,
+        )  # fmt: skip
+    maker = ask(client, mac=phone)["maker"]
+    assert maker["source"] == "advertised" and maker["confidence"] == 97
+    assert "Polycom VVX 411" in maker["evidence"][0]
+    # A virtual machine's address is not reported as a private phone.
+    vm = ask(client, mac="52:54:00:12:34:56")
+    assert vm["randomized"] is False and vm["vendor"]["short"] == "QEMU/KVM"
+    assert vm["identity"]["category"] == "virtual" and vm["maker"]["name"] == "QEMU/KVM"

@@ -63,16 +63,41 @@ def facts(user, data: Facts) -> dict:
 
     require_clients(user)
     admin = user["role"] == "admin"
+    where, params = client_identity._where(user, data.site, "x")
+    known: dict[str, dict] = {}
+    with db.engine.connect() as c:
+        try:
+            for r in run(
+                c,
+                f"""SELECT x.mac,x.hostname,x.vendor_class,x.os FROM client_identities x
+                WHERE {where} ORDER BY x.last_seen LIMIT 20000""",
+                **params,
+            ).mappings():
+                known[r["mac"]] = dict(r)
+        except Exception:  # noqa: BLE001 - before migration 065
+            known = {}
     vendors = {}
     for mac in data.macs:
-        found = mac_vendors.lookup(mac)
-        if not found:
+        if not mac_vendors.lookup(mac):
+            continue  # shortened or not an address
+        seen = known.get(client_identity.mac_text(mac) or "", {})
+        found = mac_vendors.discover(
+            mac,
+            vendor_class=seen.get("vendor_class"),
+            hostname=seen.get("hostname"),
+            system=seen.get("os"),
+        )
+        adapter = found["adapter"]
+        if not (found["name"] or adapter or found["private"]):
             continue
-        if found.get("short"):
-            vendors[mac] = found["short"]
-        elif found.get("private"):
-            vendors[mac] = ""  # a private address: no maker, and the list says so
-    where, params = client_identity._where(user, data.site, "x")
+        vendors[mac] = {
+            "name": found["name"],
+            "level": found["level"],
+            "source": found["source"],
+            "private": found["private"],
+            # A parts maker names the adapter, not the device.
+            "adapter": adapter["short"] if adapter else None,
+        }
     users: list[dict] = []
     t = now()
     with db.engine.connect() as c:
@@ -289,6 +314,32 @@ def profile(user, site, mac=None, ip=None) -> dict:
                     r["last_seen"] >= t - LIVE,
                 )
                 named(r["name"], "Address table", r["last_seen"])
+
+        # ---- what the client says about itself over CDP or LLDP on its port
+        advertised = None
+        if places and places[0]["how"] == "advertised" and places[0]["port"]:
+            latest = rows(
+                "SELECT latest FROM devices WHERE tenant=:t AND site=:s AND id=:d",
+                d=places[0]["device"],
+            )
+            try:
+                peers = json.loads(latest[0]["latest"] or "{}").get("neighbors") or []
+            except (IndexError, TypeError, ValueError):
+                peers = []
+            on_port = [n for n in peers if n.get("port") == places[0]["port"]]
+            # Only when one neighbor is on the port is it surely this client.
+            if len(on_port) == 1:
+                advertised = (
+                    " ".join(
+                        str(x)
+                        for x in (
+                            on_port[0].get("platform"),
+                            on_port[0].get("description"),
+                        )
+                        if x
+                    )
+                    or None
+                )
 
         # ---- users and sign-ins (Authentication)
         users: dict[str, dict] = {}
@@ -717,25 +768,42 @@ def profile(user, site, mac=None, ip=None) -> dict:
         )
 
     vendor = mac_vendors.lookup(real) if real else None
-    # A maker that builds one kind of device is a last hint at what this is.
-    if vendor and vendor.get("kind") and not identity.get("os"):
+    maker = mac_vendors.discover(
+        real,
+        vendor_class=identity.get("vendor_class"),
+        hostname=identity.get("hostname")
+        or next((p["name"] for p in places if p["name"]), None),
+        system=identity.get("os"),
+        advertised=advertised,
+    )
+    program = mac_vendors.software(real) if real else None
+    if program and vendor and vendor.get("private"):
+        vendor = program  # a virtual machine or container, not a phone hiding
+    # A maker that builds one kind of device is a last hint at what this is. A virtual
+    # machine's address looks private, so it replaces the "phone or laptop" guess.
+    guessed = identity.get("os") == "Phone, tablet or laptop"
+    if (
+        vendor
+        and vendor.get("kind")
+        and (not identity.get("os") or (program and guessed))
+    ):
         guess = {
             "os": vendor["kind"],
             "category": vendor["category"],
-            "confidence": 35,
+            "confidence": 60 if program else 35,
             "evidence": [
-                f"MAC address registered to {vendor['name']}, which mostly makes this kind of device"
+                f"MAC address in the block that {vendor['name']} software gives out"
+                if program
+                else f"MAC address registered to {vendor['name']}, which mostly makes this kind of device"
             ],
             "category_label": client_identity.CATEGORIES.get(vendor["category"]),
         }
-        out["identity"] = (
-            {
-                **guess,
-                **{k: v for k, v in identity.items() if v not in (None, "", [], 0)},
-            }
-            if identity
-            else guess
+        kept = (
+            {}
+            if program and guessed
+            else {k: v for k, v in identity.items() if v not in (None, "", [], 0)}
         )
+        out["identity"] = {**guess, **kept}
     listed_users = sorted(users.values(), key=lambda u: (not u["active"], -u["last"]))[
         :20
     ]
@@ -766,8 +834,11 @@ def profile(user, site, mac=None, ip=None) -> dict:
     events.sort(key=lambda e: -e["at"])
     out.update(
         mac=show(real) if real else out.get("mac"),
-        randomized=mac_vendors.private(real) if real else out.get("randomized"),
+        randomized=(mac_vendors.private(real) and not program)
+        if real
+        else out.get("randomized"),
         vendor=vendor,
+        maker=maker,
         addresses=held,
         users=listed_users,
         names=sorted(names.values(), key=lambda n: -n["last"])[:12],
