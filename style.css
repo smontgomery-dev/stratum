@@ -3542,6 +3542,22 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #connector-list article:has([data-heard])>div:first-child {flex:1 1 100%;min-width:0}
 #connector-list article:has([data-heard]) .actions-row {flex-wrap:wrap}
 
+/* Troubleshooting › Ping test (pings.js). The form shares .cap-fields and .cap-start. */
+#ping-tests {display:grid;gap:16px}
+#ping-tests>* {margin:0;min-width:0}
+.ops #ping-tests .op-box>h2 {margin:0 0 12px}
+#ping-tests .port-sub {display:block;margin-top:3px}
+#ping-tests h2 .badge {margin-left:8px;vertical-align:middle}
+#ping-tests .speed-tiles {margin:18px 0 20px}
+.ops #ping-tests .ping-verdict {margin:0;color:var(--text);max-width:80ch}
+.ping-bars {display:flex;align-items:flex-end;gap:3px;height:96px;margin:0;padding:0;list-style:none;border-bottom:1px solid var(--line)}
+.ping-bars li {flex:1 1 0;min-width:2px;max-width:26px;height:max(3px,var(--part));border-radius:3px 3px 0 0;background:var(--accent)}
+.ping-bars .lost {height:100%;background:repeating-linear-gradient(135deg,var(--red) 0 3px,transparent 3px 7px);opacity:.75}
+.ping-bars .next {height:3px;background:var(--line)}
+.ping-scale {display:flex;justify-content:space-between;gap:12px;margin-top:7px;font-size:12px;color:var(--muted)}
+#ping-tests .ping-history td {white-space:nowrap}
+#ping-tests .ping-history td:last-child {text-align:right}
+
 /* Troubleshooting › Packet capture (packet_captures.js) */
 #packet-captures {display:grid;gap:16px}
 #packet-captures>* {margin:0;min-width:0}

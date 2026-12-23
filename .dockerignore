@@ -84,6 +84,7 @@
 !app-*.png
 !device_tests.js
 !packet_captures.js
+!pings.js
 !synthetics.js
 !radius.js
 !vpnclients.js

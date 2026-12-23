@@ -20,6 +20,7 @@ FILES = (
     "device_capture.py",
     "packet_probe.py",
     "synthetic_probe.py",
+    "ping_probe.py",
     "radius_collector.py",
     "snmp_trap.py",
     "dhcp_role.py",

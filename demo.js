@@ -315,7 +315,7 @@ window.demoTerminal=function(term,d) {
     const id=fixtures.push([name,site,models[platform],'online',platform,address,tenant])-1;
     return {id:String(id)};
   };
-  const speedRuns=new Map();
+  const speedRuns=new Map(), pingRuns=new Map();
   window.previewData = (path,tenant='demo') => {
     const visible = i => tenant===(fixtures[i]?.[6] || (fixtures[i]?.[1]==='North campus'?'north':'demo'));
     const end = Math.floor(Date.now()/1000);
@@ -729,6 +729,23 @@ Two findings look deliberate rather than accidental. The rest are most likely do
       }));
       return {clients,total:clients.length,limit:5000,
         controllers:controllers.map(d=>({id:d.id,name:d.name,site:d.site,stamp:d.latest.stamp,current:true}))};
+    }
+    if (route === 'pings' || route === 'pings/start') {
+      // Simulated ping tests: a short history, and a run that answers once a second.
+      const params=new URLSearchParams(query), site=params.get('site'), key=tenant+'|'+site;
+      const inventory=window.previewData('inventory',tenant), remote=!!inventory.sites.find(s=>s.name===site)?.remote;
+      const devices=inventory.devices.filter(d=>d.site===site&&/^[\d.]+$/.test(d.address||'')).map(({id,name,address})=>({id,name,address}));
+      if (route.endsWith('start')) { pingRuns.set(key,{at:end,device:devices.find(d=>d.id===params.get('device')),address:params.get('address'),count:+params.get('count'),size:+params.get('size')}); return {id:'demo'} }
+      const one=(id,at,device,count,size,sent,quiet)=>{
+        const replies=Array.from({length:sent},(_,i)=>quiet||i%13===8?null:Math.round((1.2+size/900+(i*7%5)*.3+(i%11===4?4:0))*10)/10);
+        const heard=replies.filter(r=>r!=null), n=heard.length;
+        return {id:'demo-'+id,actor:'Demo admin',runner:remote?'demo':'',connector:remote?'site-connector-1':null,device:device.id||null,name:device.name||null,address:device.address,count,size,
+          state:sent<count?'running':'done',created:at,started:at,finished:sent<count?null:at+count,port:quiet?443:null,error:null,replies,sent,lost:sent-n,
+          average_ms:n?Math.round(heard.reduce((a,b)=>a+b)/n*10)/10:null,low_ms:n?Math.min(...heard):null,high_ms:n?Math.max(...heard):null,jitter_ms:n>1?.8:null};
+      };
+      const tests=devices.slice(0,3).map((d,i)=>one(i,end-3600*(i*20+2),d,[10,30,5][i],56,[10,30,5][i],i===2)), began=pingRuns.get(key);
+      if (began) tests.unshift(one('run',began.at,began.device||{address:began.address},began.count,began.size,Math.min(began.count,Math.floor(end-began.at)),false));
+      return {runner:remote?'connector':'server',connectors:remote?[{id:'demo',name:'site-connector-1',connected:true}]:[],devices,tests};
     }
     if (route === 'speedtests' || route === 'speedtests/start') {
       // Simulated speed tests: a finished history, and a run that plays through in 16 seconds.

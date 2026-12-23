@@ -281,6 +281,13 @@ def test_loopback(client, monkeypatch, tmp_path):
             json={"ins_api": {"outputs": {"output": {"body": body, "code": "200"}}}},
         )
 
+    class Answering:
+        def echo(self, timeout):
+            return 0.0015
+
+        def close(self):
+            pass
+
     speed = {"down_mbps": 93.5, "bytes": 1, "server": "speed.example.net"}
     monkeypatch.setattr(connector.wan_speed.Test, "run", lambda self: speed)
     transport = httpx.MockTransport(responder)
@@ -409,6 +416,24 @@ def test_loopback(client, monkeypatch, tmp_path):
                 assert measured()["down_mbps"] == 93.5
                 # Like syslog, the report is dropped once the hub's reply arrives.
                 await wait_for(lambda: connector.SPEED.message()["report"] is None)
+                # A ping test: asked for on the hub, sent from the site.
+                monkeypatch.setattr(
+                    connector.PINGS,
+                    "test",
+                    lambda job, permitted, progress: connector.ping_probe.test(
+                        job, permitted, progress, lambda *_: Answering(), every=0.01
+                    ),
+                )
+                asked = {"site": SITE, "address": device["address"], "count": 5}
+                asked = await asyncio.to_thread(client.post, "/pings", json=asked)
+                assert asked.status_code == 201, asked.text
+
+                def pinged():
+                    return client.get("/pings?site=" + SITE).json()["tests"][0]
+
+                await wait_for(lambda: pinged()["finished"])
+                assert pinged()["state"] == "done" and pinged()["average_ms"] == 1.5
+                await wait_for(lambda: connector.PINGS.message()["report"] is None)
                 report = next(iter(client.get("/wired").json().values()))
                 assert report["entries"][0]["ip"] == "192.0.2.99"
                 assert "02:00:00:00:00:ab" not in client.get("/inventory").text

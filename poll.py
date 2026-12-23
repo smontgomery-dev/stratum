@@ -29,6 +29,7 @@ import meraki
 import netsearch
 import outages
 import packet_captures
+import pings
 import platforms
 import port_config
 import quarantine
@@ -872,6 +873,7 @@ async def main():
         port_worker(),
         device_tests.worker(os.getenv("COLLECTOR", "local")),
         packet_captures.worker(os.getenv("COLLECTOR", "local")),
+        pings.worker(os.getenv("COLLECTOR", "local")),
         *(worker() for _ in range(concurrency())),
     )
 
