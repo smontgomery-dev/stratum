@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.4 · 2026-12-23 · `c399e1a8e916`
+
+### Features and improvements
+
+- Administration › Connector traffic is now visible to Global administrators only.
+
 ## 2026.12.23.3 · 2026-12-23 · `2fec1d9c7299`
 
 ### Features and improvements
