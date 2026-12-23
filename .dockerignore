@@ -78,6 +78,7 @@
 !mobile_worker.js
 !app-*.png
 !device_tests.js
+!packet_captures.js
 !synthetics.js
 !config_backups.js
 !alerts.js

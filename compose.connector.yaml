@@ -65,6 +65,27 @@ services:
       - ./syslog-tls:/syslog-tls:ro
       # Signed connector updates from the hub and the pinned release key.
       - updates:/state
+      # Where the capture service below answers, when it runs.
+      - capture:/run/stratum-capture:ro
+
+  # Packet captures on this host's network cards (Troubleshooting, Packet capture).
+  # Off unless COMPOSE_PROFILES=capture is in .env; "sudo STRATUM_CAPTURE=1 sh install.sh"
+  # sets it. It may open raw sockets and nothing else, listens on no port, never talks
+  # to Stratum, and only the connector above can reach it. packet_probe.py says how.
+  capture:
+    image: stratum-site-connector
+    profiles: [capture]
+    command: ["python", "packet_probe.py", "helper"]
+    restart: unless-stopped
+    network_mode: host
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - capture:/run/stratum-capture
 
 volumes:
   updates:
+  capture:

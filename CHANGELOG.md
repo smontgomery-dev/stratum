@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.5 · 2026-12-23 · `fa60ded70abd`
+
+### Features and improvements
+
+- New Troubleshooting › Packet capture page for administrators: capture for up to a minute on a Linux site connector's network card or on a port of a Catalyst switch, look at the first packets, and download the pcap for Wireshark.
+- Filter by protocol, IP or MAC address and port. By default only packet headers are kept. Captures are stored encrypted, deleted after 7 days, and recorded in the audit log.
+
 ## 2026.12.23.4 · 2026-12-23 · `c399e1a8e916`
 
 ### Features and improvements

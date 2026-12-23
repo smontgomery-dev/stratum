@@ -80,6 +80,7 @@ import offboard
 import onboarding
 import outages
 import package_connector
+import packet_captures
 import places
 import platforms
 import port_config
@@ -645,6 +646,13 @@ def syslog_script():
 @app.get("/traffic.js", include_in_schema=False)
 def traffic_script():
     return FileResponse(ASSETS / "traffic.js", media_type="application/javascript")
+
+
+@app.get("/packet_captures.js", include_in_schema=False)
+def packet_captures_js():
+    return FileResponse(
+        ASSETS / "packet_captures.js", media_type="application/javascript"
+    )
 
 
 @app.get("/device_tests.js", include_in_schema=False)
@@ -4422,6 +4430,42 @@ def speed_tests(user: ScopedUser, site: str = ""):
 @app.post("/speedtests", status_code=201)
 def start_speed_test(data: speedtests.Start, user: ScopedUser):
     return speedtests.create(user, data)
+
+
+# ----------------------------------------- packet capture (packet_captures.py)
+
+
+@app.get("/packet-captures")
+def packet_capture_list(user: ScopedUser, site: str = ""):
+    return packet_captures.listing(user, site)
+
+
+@app.post("/packet-captures", status_code=201)
+def packet_capture_start(data: packet_captures.Start, user: ScopedUser):
+    return packet_captures.start(user, data)
+
+
+@app.get("/packet-captures/{uid}")
+def packet_capture_details(uid: str, user: ScopedUser):
+    return packet_captures.details(user, uid)
+
+
+@app.get("/packet-captures/{uid}/file")
+def packet_capture_file(uid: str, user: ScopedUser):
+    name, content = packet_captures.download(user, uid)
+    return Response(
+        content,
+        media_type="application/vnd.tcpdump.pcap",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/packet-captures/{uid}/remove")
+def packet_capture_remove(uid: str, user: ScopedUser):
+    return packet_captures.remove(user, uid)
 
 
 @app.get("/places")

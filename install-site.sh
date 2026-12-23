@@ -16,6 +16,10 @@
 # STRATUM_SYSLOG_PORT=5514 and STRATUM_TRAP_PORT=5162 choose other UDP ports, for
 # a host where another program holds 514 or 162. Devices must send to them.
 #
+# STRATUM_CAPTURE=1 lets Stratum administrators capture packets on this host's network
+# cards (Troubleshooting > Packet capture). It starts a second, small container that may
+# read network traffic. STRATUM_CAPTURE=0 removes it. The choice is kept for later runs.
+#
 # Behind a Cloudflare Access policy, pass a service token:
 #   sudo CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... sh stratum-site.sh HUB TOKEN
 set -eu
@@ -320,6 +324,21 @@ elif [ -n "$(setting TPM_DEVICE)" ]; then
     grep -v '^TPM_' .env > .env.next || true
     mv .env.next .env
 fi
+
+# Packet captures on this host's network cards: off until someone asks for them here.
+case ${STRATUM_CAPTURE:-} in
+    '') ;;
+    1) store COMPOSE_PROFILES capture ;;
+    0)
+        old=$(umask); umask 077
+        grep -v '^COMPOSE_PROFILES=' .env > .env.next || true
+        mv .env.next .env
+        umask "$old"
+        compose --profile capture rm -sf capture >/dev/null 2>&1 || true
+        ;;
+    *) fail "STRATUM_CAPTURE must be 1 or 0" ;;
+esac
+[ "$(setting COMPOSE_PROFILES)" != capture ] || say "Packet capture is on: Stratum administrators can capture traffic this host sees."
 
 # Syslog senders other than the site's management networks, kept for later runs.
 if [ -n "${STRATUM_SYSLOG_FROM:-}" ]; then

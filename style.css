@@ -3429,3 +3429,30 @@ button.danger.primary {background:var(--red);color:var(--text)}
 #asset-state dd {margin:0}
 #asset-state .port-sub {display:block;margin-top:3px;font-size:12px;color:var(--muted)}
 @media(max-width:600px) {.asset-next li {grid-template-columns:minmax(0,1fr) auto}.asset-next span {grid-column:1/-1;grid-row:2}}
+
+/* Troubleshooting › Packet capture (packet_captures.js) */
+#packet-captures {display:grid;gap:16px}
+#packet-captures>* {margin:0;min-width:0}
+.ops #packet-captures .op-box>h2 {margin:0 0 12px}
+#packet-captures .port-sub {display:block;margin-top:3px}
+#packet-captures [role=status]:empty {display:none}
+#packet-captures .speed-note+.scroll {margin-top:12px}
+.cap-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px 16px}
+.cap-fields label {display:grid;gap:6px;margin:0;min-width:0}
+.cap-fields :is(select,input) {width:100%;height:40px;margin:0}
+.cap-start {display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin-top:18px}
+.cap-start button {white-space:nowrap}
+.ops .cap-start p {flex:1 1 320px;margin:0;font-size:12.5px;max-width:80ch}
+.cap-hints {display:grid;gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.cap-box>h2+.cap-hints {margin-top:0;padding-top:0;border-top:0}
+.ops .cap-hints p {margin:0;font-size:13px;max-width:90ch}
+.cap-command {display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--raised);max-width:680px}
+.cap-command code {flex:1;min-width:0;overflow-wrap:anywhere;font-size:12.5px}
+.cap-actions {display:flex;gap:8px;justify-content:flex-end}
+.cap-split {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:8px 36px;margin-top:20px}
+.cap-bars {list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.cap-bars li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:13px}
+.cap-bars span {overflow-wrap:anywhere}
+.cap-bars b {font-weight:600;font-variant-numeric:tabular-nums}
+.cap-bars i {grid-column:1/-1;grid-row:2;height:4px;border-radius:2px;background:linear-gradient(var(--accent),var(--accent)) no-repeat 0/var(--part) 100%,var(--line)}
+.cap-packets td {white-space:nowrap;font-size:12.5px;font-variant-numeric:tabular-nums}

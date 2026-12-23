@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.5",
+    "date": "2026-12-23",
+    "id": "fa60ded70abd",
+    "features": [
+      "New Troubleshooting › Packet capture page for administrators: capture for up to a minute on a Linux site connector's network card or on a port of a Catalyst switch, look at the first packets, and download the pcap for Wireshark.",
+      "Filter by protocol, IP or MAC address and port. By default only packet headers are kept. Captures are stored encrypted, deleted after 7 days, and recorded in the audit log."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.4",
     "date": "2026-12-23",
     "id": "c399e1a8e916",

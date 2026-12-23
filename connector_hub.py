@@ -34,6 +34,7 @@ import events
 import firewall_logs
 import flow_analysis
 import guard_remote
+import packet_captures
 import poll
 import port_config
 import reboots
@@ -219,7 +220,27 @@ def claim_test(c, remote):
     return job
 
 
+def claim_capture(c, remote):
+    """A packet capture on this connector's host, or on a switch at its site."""
+    job = packet_captures.next_card(c, remote)
+    if job or remote["role"] == "standby":
+        return job
+    job = packet_captures.next_port(c, remote["collector"], remote)
+    if job and not allowed(remote, job["address"]):
+        packet_captures.finish(c, job["id"], {"code": "outside"}, owner=remote["id"])
+        return None
+    return job
+
+
 def accept(c, remote, kind, report):
+    if kind == "capture":
+        if not isinstance(report["id"], str) or len(report["id"]) > 64:
+            raise ValueError()
+        # Only the connector that was given the capture; the file is read in full first.
+        packet_captures.finish(
+            c, report["id"], report.get("result"), owner=remote["id"]
+        )
+        return
     if kind == "test":
         if not isinstance(report["id"], str) or len(report["id"]) > 64:
             raise ValueError()
@@ -331,12 +352,8 @@ def exchange(identity, message):
         # A standby still delivers results for leases it already holds, but claims
         # nothing new until the preferred connector is gone. A connector that is
         # about to restart on an update also claims nothing new.
-        standby = (
-            remote["role"] == "standby"
-            or bool(update)
-            or message.get("hold")
-            or bool(leaving)
-        )
+        stopping = bool(update) or bool(message.get("hold")) or bool(leaving)
+        standby = remote["role"] == "standby" or stopping
         jobs = {}
         if guarded:
             job = guard_remote.dispatch(c, remote, message, info)
@@ -353,9 +370,10 @@ def exchange(identity, message):
             ("action", unifi_actions.claim_remote),
             ("port", claim_port),
             ("test", claim_test),
+            ("capture", claim_capture),
         ):
             # Site services older than discovery scans (or UniFi actions, port
-            # jobs or device tests) send no slot.
+            # jobs, device tests or packet captures) send no slot.
             slot = (
                 message[kind]
                 if kind in ("check", "poll")
@@ -368,7 +386,8 @@ def exchange(identity, message):
                 continue
             if slot is not None and slot != "busy":
                 accept(c, remote, kind, slot)
-            if standby:
+            # A standby still captures on its own network card: nobody else can.
+            if stopping or (standby and kind != "capture"):
                 continue
             if parallel:
                 limit = min(4, max(1, int(os.getenv("STRATUM_SITE_POLLS") or 1)))
@@ -402,6 +421,7 @@ def exchange(identity, message):
         )
         if speed:
             jobs["speed"] = speed
+        packet_captures.report_sources(c, remote, message.get("capture_sources"))
         # Switch setup aims syslog and SNMP at this address on the site network.
         connector_address.record(c, remote, message)
         if remote["role"] != "standby":
