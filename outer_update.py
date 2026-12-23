@@ -272,6 +272,7 @@ class Courier:
     """Brings an offered outer install into the state folder, for the updater."""
 
     WAIT = 1800  # the updater has this long before the connector takes work again
+    LOOK = 120  # until then its status may still be about an earlier offer
 
     def __init__(self, state, kind, status=None):
         self.folder = Path(state) / FOLDER
@@ -360,7 +361,10 @@ class Courier:
         """Whether to take no new work: an install is about to begin."""
         if self.handed is None:
             return self.ready
-        if now() - self.handed < self.WAIT:
+        waited = now() - self.handed
+        if waited < self.LOOK:
+            return True
+        if waited < self.WAIT:
             return report(self.kind, self.status)["state"] in (
                 "idle",
                 "checking",
@@ -396,10 +400,17 @@ def can_bootstrap():
 def agent_report(state, now=time.time):
     """report() for the DHCP/DNS agent, with what only it needs to know."""
     said = report("windows")
+    # An offer is with the updater: no new one until it is installed or refused.
     given = Path(state) / "updates" / FOLDER / OFFER
     try:
-        said["handed"] = now() - given.stat().st_mtime < Courier.WAIT
-    except OSError:
+        waited = now() - given.stat().st_mtime
+        manifest = (read_small(given) or {}).get("manifest") or {}
+        said["handed"] = (
+            waited < Courier.WAIT
+            and manifest.get("version") != said["version"]
+            and not (waited > Courier.LOOK and said["state"] == "refused")
+        )
+    except (OSError, AttributeError):
         said["handed"] = False
     if said["version"] is None and can_bootstrap():
         said.update(updater=True, wants="agent.msi", state="idle")

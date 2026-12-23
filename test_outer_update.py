@@ -177,7 +177,7 @@ def test_courier_goes_on_and_checks(signer, tmp_path):
     assert courier.holding()
     # An updater that refused it, or never came, does not stop the connector's work.
     status.write_text(json.dumps({"at": time.time(), "state": "refused"}))
-    assert not courier.holding()
+    assert not courier.holding(lambda: time.monotonic() + 200)
     status.write_text(json.dumps({"at": time.time(), "state": "idle"}))
     assert not courier.holding(lambda: time.monotonic() + 7200)
     for bad in (None, {}, {"manifest": {"files": {"connector.msi": {"sha256": "../x", "size": 1}}}}):  # fmt: skip
@@ -472,6 +472,36 @@ def test_the_agent_brings_its_first_installer(tmp_path, monkeypatch, signer):
     assert said["updater"] and said["handed"] and said["state"] == "installing"
     late = outer_update.agent_report(tmp_path, lambda: time.time() + 5000)
     assert late["rejected"] == [NEW] and "did not finish" in late["problem"]
+
+
+def test_the_agent_asks_again_after_an_update_ended(tmp_path, monkeypatch, signer):
+    """The offer file stays behind: it must not keep the next version away."""
+    running, state = [OLD], tmp_path / "status.json"
+    monkeypatch.setattr(outer_update, "outer", lambda kind: running[0])
+    monkeypatch.setattr(outer_update, "status_path", lambda kind: state)
+
+    def handed(word, later=0):
+        t = time.time() + later
+        outer_update.write_json(state, {"at": t, "state": word})
+        return outer_update.agent_report(tmp_path, lambda: t)["handed"]
+
+    assert not handed("idle")
+    staged(tmp_path / "updates" / "outer", signer.offer(), SECOND)
+    assert handed("idle") and handed("installing", 600)
+    # "refused" may be about an earlier offer until the updater had time to look.
+    assert handed("refused") and not handed("refused", 200)
+    running[0] = NEW
+    assert not handed("idle")
+
+
+def test_the_connector_waits_for_the_updater_to_look(tmp_path, signer):
+    status = tmp_path / "status.json"
+    courier = outer_update.Courier(tmp_path, "windows", status)
+    assert courier.apply(signer.offer(), "connector.msi")
+    courier.folder.mkdir()
+    courier.hand_over(lambda: 0)
+    outer_update.write_json(status, {"at": time.time(), "state": "refused"})
+    assert courier.holding(lambda: 60) and not courier.holding(lambda: 200)
 
 
 def test_download_over_a_real_hub(client, server, monkeypatch, tmp_path):

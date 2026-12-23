@@ -210,14 +210,27 @@ def test_nothing_unsigned_is_installed(pc, signer, tmp_path):  # noqa: F811
 
 def test_an_agent_that_never_worked_is_not_replaced(pc):
     pc.roles = set()
+    assert not pc.watch.step() and pc.watch.status()["problem"] is None
+    pc.time += site_updater.PATIENCE + 1
     assert not pc.watch.step()
     assert "not working yet" in pc.watch.status()["problem"]
-    # It works now: the same offer is taken, but not one from long ago.
+    # The connector took new work since: this offer is not acted on any more.
     pc.roles = {"connector"}
+    assert not pc.watch.step()
+
+
+def test_a_short_restart_does_not_lose_the_offer(pc):
+    pc.roles = set()
+    assert not pc.watch.step()
+    pc.roles = {"connector"}
+    pc.time += 30
+    assert pc.watch.step()
+
+
+def test_an_offer_from_long_ago_is_not_taken(pc):
     pc.time += 86400
     assert not pc.watch.step()
-    pc.time -= 86400
-    assert pc.watch.step()
+    assert pc.watch.status()["problem"] is None
 
 
 def test_updates_can_be_turned_off_here(pc):

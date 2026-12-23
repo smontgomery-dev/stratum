@@ -72,7 +72,7 @@ def build(folder, old=None):
         replace(
             place / "windows" / "site_updater.py",
             r"^CONFIRM_SECONDS = 600$",
-            "CONFIRM_SECONDS = 150",
+            "CONFIRM_SECONDS = 240",
         )
         if name == "bad":
             for line in (
@@ -131,7 +131,7 @@ def say(text):
     print(time.strftime("%H:%M:%S"), text, flush=True)
 
 
-def wait(what, check, seconds=600):
+def wait(what, check, seconds=1200):
     end, shown = time.monotonic() + seconds, None
     status = Path(os.environ["ProgramFiles"]) / "Stratum Site Connector/UpdateStatus"
     while time.monotonic() < end:
@@ -153,7 +153,7 @@ class Computer:
     """The installed app, looked at from outside."""
 
     def __init__(self, folder):
-            import site_updater
+        import site_updater
 
         self.folder = folder
         self.home = Path(os.environ["ProgramFiles"]) / "Stratum Site Connector"
@@ -237,7 +237,7 @@ def updates(computer, central, role):
         # What a restart of the computer does: the boot task goes on.
         subprocess.run(["schtasks", "/Run", "/TN", "Stratum Update"], check=False)
     wait("the first version is installed after the cut",
-         lambda: computer.settled(FIRST, role), 900)  # fmt: skip
+         lambda: computer.settled(FIRST, role))  # fmt: skip
     computer.report()
 
 
@@ -356,6 +356,11 @@ def main():
         say(
             f"removed: folder left {computer.home.exists()}, updater {services_running()}"
         )
+        for task in ("Stratum Update", outer_update.FIRST_TASK):
+            found = subprocess.run(
+                ["schtasks", "/Query", "/TN", task], check=False, capture_output=True
+            )
+            say(f"task {task!r} left: {found.returncode == 0}")
     return None
 
 

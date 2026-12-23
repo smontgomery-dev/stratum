@@ -37,6 +37,7 @@ from site_firewall import (
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import outer_version
+from outer_update import FIRST_TASK
 
 VERSION = msi_version(outer_version.WINDOWS)
 SERVICE = "StratumSiteConnector"
@@ -190,6 +191,13 @@ def service_actions():
             NETSH,
             "System64Folder",
             f'[System64Folder]schtasks.exe /Delete /TN "{UPDATE_TASK}" /F',
+        ),
+        # The task with which an older DHCP/DNS agent installed this app.
+        (
+            "ForgetFirst",
+            NETSH,
+            "System64Folder",
+            f'[System64Folder]schtasks.exe /Delete /TN "{FIRST_TASK}" /F',
         ),
         # If the service process ever dies, start it again after 5, 30 and 60
         # seconds. The count resets after a day without a failure.
@@ -423,6 +431,7 @@ def package(payload, destination, agent=False):
     execute.append(("CloseTray", "1", 1390))
     execute.append(("ForgetSite", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2100))
     execute.append(("ForgetTask", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2099))
+    execute.append(("ForgetFirst", 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 2098))
     # After an upgrade or repair with someone at the screen, show the icon again
     # at once instead of at the next sign-in. A first install opens it from Finish.
     execute.append(

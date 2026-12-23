@@ -191,7 +191,12 @@ class Installation:
 
 
 class NotYet(Refused):
-    """Refused for something that may pass: the same offer is looked at again."""
+    """Refused for something that may pass within a minute, such as a restart."""
+
+
+# The connector takes no new work for this long after it left an offer (Courier.LOOK),
+# so until then the same offer may be looked at again.
+PATIENCE = outer_update.Courier.LOOK - 20
 
 
 class Watch:
@@ -247,13 +252,16 @@ class Watch:
         return False
 
     def recent(self, source):
-        """Whether the offer was left here just now. The server makes a new one when
-        it still wants the update, so an old file is not acted on."""
+        """Whether the offer was left here just now. The connector has gone back to
+        work after that, and the server makes a new offer when it still wants to."""
+        return self.age(source) < outer_update.Courier.WAIT
+
+    def age(self, source):
         try:
             left = (Path(source) / outer_update.OFFER).lstat().st_mtime
         except OSError:
-            return False
-        return abs(self.clock() - left) < outer_update.Courier.WAIT
+            return float("inf")
+        return abs(self.clock() - left)
 
     def consider(self, source, offer, version, state, seen):
         again = version in (state.get("rejected") or [])
@@ -276,7 +284,7 @@ class Watch:
             )
             roles = [r for r in HEALTHY if self.host.healthy(r, 0)]
             if not roles:
-                raise NotYet("The agent on this computer is not working yet.")
+                raise NotYet("The Stratum app on this computer is not working yet.")
             previous = self.host.keep(work)
         except (Refused, OSError) as problem:
             text = (
@@ -284,9 +292,9 @@ class Watch:
                 if isinstance(problem, Refused)
                 else "The update could not be prepared. Check the free space."
             )
+            if isinstance(problem, NotYet) and self.age(source) < PATIENCE:
+                return False
             LOG.warning("Update not taken: %s", text)
-            if isinstance(problem, NotYet):
-                seen = state.get("seen", [])
             write_json(self.folder / STATE, {**state, "problem": text, "seen": seen})
             return False
         write_json(

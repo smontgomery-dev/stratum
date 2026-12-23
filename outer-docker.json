@@ -5,7 +5,7 @@
   "connector_enroll.py": "5bf1e30cbe6b26644747dc8f10c77a4c06db8741693a53960dbdb0d8dbb98c8a",
   "connector_runtime.py": "72ad20ee7af52800d82af4bc74a18cc42dcf12aa1b9403ccc041d3d0f6396cfc",
   "events.py": "9d6fb4fb93985969037a4d2a8e3c36e9a8423da694900a458d0af8c94d08dbee",
-  "outer_update.py": "df343f9d9a217218b48f783c2202ac90636f7ffd84ca0c4ef422d7555057ed4b",
+  "outer_update.py": "884487cb5814ba729559545721b5428f67220cdba46f10cfdaff302159760da2",
   "outer_version.py": "12b96a75c0874cac7cd3bde6e03a4b58456ec04987ae9cae69340245b660cd14",
   "requirements-connector.lock": "5cf329ec74dbb13e7b23a3442f59196f55c30e61def707e35a49eb6b0fbd46e6",
   "site-firewall.sh": "bc8f46e6d04a199a5be3085b796143bbec68e82757cdaa8d9daadf0298940aa4",
@@ -15,8 +15,8 @@
  "manifest": {
   "files": {
    "outer.tar.gz": {
-    "sha256": "f10809c94770ebb3d763cd43608ec7da75024d89f5e039aadca66035e89138b3",
-    "size": 352614
+    "sha256": "c20b6b4d7d0c9aabc901f718fc6a08d2403b250e3e8f69c4fa1113ce6b1bdc67",
+    "size": 352750
    }
   },
   "format": 1,
