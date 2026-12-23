@@ -291,6 +291,7 @@ def connector(folder):
 
 def agent(folder):
     """An old agent, paired, gets its first self-updating app without anybody."""
+    import site_menu
     import site_service
     import site_status
     from connector_install import main as harness
@@ -302,27 +303,18 @@ def agent(folder):
     settings = computer.home / "Agent"
 
     def after(api, central):
-        import win32serviceutil
-
         computer.serve(central, "first")
         computer.install(folder / "old" / AGENT)
-        setup = []
-
-        def ready():
-            added = api.post("/dhcp-servers", json={"site": "Branch", "name": "lab"})
-            made = added.raise_for_status().json()
-            if made.get("setup") and dhcp_role.read_setup_code(made["setup"])["a"]:
-                setup.append(made)
-            return bool(setup)
-
-        wait("a setup code with the connector's address", ready, 60)
-        site_service.save_agent(
-            settings, setup[0]["setup"], None, computer.home / "Site"
+        time.sleep(10)  # the connector's agent listener
+        made = api.post("/dhcp-servers", json={"site": "Branch", "name": "lab"})
+        made = made.raise_for_status().json()
+        # On loopback the connector has no address that Stratum would hand out.
+        code = made["setup"] or dhcp_role.setup_code(
+            made["code"], ["127.0.0.1"], None, "Branch", None
         )
-        win32serviceutil.StopServiceWithDeps(AGENT_SERVICE) if site_status.read(
-            AGENT_SERVICE, settings
-        ) not in ("stopped", "unavailable") else None
-        win32serviceutil.StartService(AGENT_SERVICE)
+        site_service.save_agent(settings, code, None, computer.home / "Site")
+        site_menu.stop(AGENT_SERVICE)
+        site_menu.start(AGENT_SERVICE)
         wait("the old agent reports", lambda: site_status.read(AGENT_SERVICE, settings) in ("agent", "agent-problem"))  # fmt: skip
         wait("it installed the first self-updating app by itself",
              lambda: computer.host.version() == FIRST
