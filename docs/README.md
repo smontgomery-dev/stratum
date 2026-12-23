@@ -45,6 +45,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [synthetic-monitoring.md](synthetic-monitoring.md) — Overview › Synthetic monitoring: DNS, web, SaaS and call quality checks run from each site by its connector.
 - [connector-traffic.md](connector-traffic.md) — which site and connector send the hub the most.
 - [application-logos.md](application-logos.md) — the bundled application logo set, its sources and licences.
+- [lifecycle.md](lifecycle.md) — Administration → Lifecycle: vendor end of support, warranties, support contracts, CSV import and alerts.
 - [ipam.md](ipam.md) — Network → IP addresses: subnets, DHCP scope use, address conflicts and their alerts.
 - [dhcp-dns-agent.md](dhcp-dns-agent.md) — DHCP/DNS agent (connector MSI role, pushes to the on-site connector), client IPs, names and device types, and the client drill-down.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
