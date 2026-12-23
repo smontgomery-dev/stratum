@@ -32,6 +32,7 @@ A platform administrator sets this in **Settings › History**, for the whole in
 | Devices and ports, hourly | 180 days | 730 days | 35 to 1,830 |
 | Devices and ports, daily | 1,830 days | 1,830 days | 90 to 3,660 |
 | Client traffic | 180 days | 730 days | 35 to 1,830 |
+| Where clients were ([search](search.md)) | 90 days | 400 days | 7 to 1,830 |
 | Internet connections | 400 days | 1,830 days | 30 to 3,660 |
 | Wi-Fi signal of each client | 1 day | 7 days | 1 to 30 |
 | Ended issues | 90 days | 400 days | 7 to 1,830 |

@@ -76,6 +76,7 @@ import mail
 import maintenance
 import meraki
 import mobile
+import netsearch
 import offboard
 import onboarding
 import outages
@@ -564,6 +565,11 @@ def discovery_script():
 @app.get("/siteclients.js", include_in_schema=False)
 def site_clients_script():
     return FileResponse(ASSETS / "siteclients.js", media_type="application/javascript")
+
+
+@app.get("/netsearch.js", include_in_schema=False)
+def netsearch_script():
+    return FileResponse(ASSETS / "netsearch.js", media_type="application/javascript")
 
 
 @app.get("/ipam.js", include_in_schema=False)
@@ -4947,6 +4953,14 @@ def lifecycle_contract_remove(uid: str, user: ScopedUser):
 @app.post("/lifecycle/import")
 def lifecycle_import(data: assets.Import, user: ScopedUser):
     return assets.load(user, data)
+
+
+# ------------------------------------- Network › Search (netsearch.py)
+@app.post("/search")
+def network_search(data: netsearch.Query, user: ScopedUser):
+    """Where a MAC, IP address, host name or VLAN is and was. POST keeps what was
+    typed out of URLs and logs."""
+    return netsearch.search(user, data)
 
 
 # ------------------------------------- Network › IP addresses (ipam.py)

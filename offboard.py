@@ -430,6 +430,7 @@ def purge(c, uid):
         "history",
         "client_traffic",
         "client_names",
+        "client_places",
         "ap_reports",
         "client_observations",
         "routing_views",

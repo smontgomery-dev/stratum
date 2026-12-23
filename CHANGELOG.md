@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.6 · 2026-12-23 · `004d17a2acf3`
+
+### Features and improvements
+
+- New Network › Search page: type a MAC address, IP address, host name or VLAN and see the switch port, access point or virtual host and the site, at every site at once.
+- Search also shows where a client was before, with dates, and who used an IP address earlier. The history starts with this version.
+- The search box at the top of every page (Ctrl+K) finds clients on the network as well as devices and pages.
+
 ## 2026.12.23.5 · 2026-12-23 · `fa60ded70abd`
 
 ### Features and improvements

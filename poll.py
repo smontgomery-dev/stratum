@@ -25,6 +25,7 @@ import history
 import ipam
 import issues
 import meraki
+import netsearch
 import outages
 import packet_captures
 import platforms
@@ -844,6 +845,7 @@ async def main():
         outages.worker(),
         wan_quality.worker(),
         ipam.worker(),
+        netsearch.worker(),
         dbfailover.worker(),
         port_worker(),
         device_tests.worker(os.getenv("COLLECTOR", "local")),

@@ -343,6 +343,32 @@ window.demoTerminal=function(term,d) {
         return [d.id,{stamp:d.latest.stamp,entries,secure}];
       }));
     }
+    // Network › Search (netsearch.py): the simulated MAC tables, each client with an earlier place.
+    if (route==='search') {
+      const q=(new URLSearchParams(query).get('q')||'').trim().toLowerCase(), flat=q.replace(/[.:\s-]/g,'');
+      const vlan=Number(q.match(/^(?:vlan|vl)?\s*(\d{1,4})$/)?.[1])||null;
+      const kind=vlan ? 'vlan' : /^\d+(\.\d+){3}$/.test(q) ? 'ip' : /^[a-f0-9]{4,12}$/.test(flat) ? 'mac' : 'name';
+      const rows=window.previewData('inventory',tenant).devices, best=new Map();
+      for (const [id,report] of Object.entries(window.previewData('wired',tenant))) for (const e of report.entries) {
+        const d=rows.find(x=>x.id===id), port=d.latest.ports.find(p=>p.port===e.port);
+        if (!best.has(e.mac) || port.vlan!=='trunk') best.set(e.mac,{d,e,trunk:port.vlan==='trunk'});
+      }
+      const fits=({e})=>vlan ? e.vlan===vlan : kind==='ip' ? e.ip===q : kind==='mac' ? e.mac.replaceAll(':','').includes(flat) : (e.name||'').toLowerCase().includes(q);
+      const found=q.length<2 && !vlan ? [] : [...best.values()].filter(fits);
+      const clients=found.slice(0,50).map(({d,e,trunk},i)=>{
+        const stay={device:d.id,device_name:d.name,kind:'wired',port:e.port,how:trunk?'transit':e.name?'advertised':'learned',vlan:e.vlan,ip:e.ip,name:e.name,detail:null,
+          since:end-86400*(2+i%9),last_seen:end-60,current:true,match:true};
+        const before=d.latest.ports.find(p=>p.port!==e.port && p.vlan!=='trunk');
+        return {site:d.site,mac:e.mac,ip:e.ip,name:e.name,nickname:null,dns:[],os:null,category:null,current:true,match_now:true,last_seen:end-60,lease:null,more:false,
+          stays:[stay,...(before ? [{...stay,port:before.port,how:'learned',since:stay.since-86400*21,last_seen:stay.since-5400,current:false}] : [])]};
+      });
+      const at=[...new Set(rows.map(d=>d.site))].map(site=>({site,names:[],clients:found.filter(x=>x.d.site===site).length,earlier:0,
+        devices:rows.filter(d=>d.site===site).map(d=>[d,(d.latest.ports||[]).filter(p=>Number(p.vlan)===vlan)]).filter(([,p])=>p.length)
+          .map(([d,p])=>({id:d.id,name:d.name,ports:p.length,first:p.slice(0,6).map(x=>x.port)}))}));
+      return {kind,text:q,exact:kind!=='name',clients,total:found.length,vlans:vlan ? at.filter(v=>v.devices.length || v.clients) : [],days:90,generated:end,short:q.length<2 && !vlan,
+        devices:kind==='mac' || q.length<2 ? [] : rows.filter(d=>d.address===q || d.name.toLowerCase().includes(q)).map(({id,name,address,site,platform})=>({id,name,address,site,platform})),
+        subnets:[],notes:[],recorded:end-86400*30};
+    }
     // DHCP and DNS server data for Clients and its drill-down (client_identity.py).
     if (route==='clients/identities') {
       const params=new URLSearchParams(query);
