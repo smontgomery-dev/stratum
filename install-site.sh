@@ -1,9 +1,16 @@
 #!/bin/sh
 # Stratum site connector for Linux and Raspberry Pi (x86-64, arm64, armv7).
 #
-# Your Stratum hub serves this script. Copy the one-line command from
-# Sites > Connectors in the console. It installs curl if it is missing and checks
-# this file's SHA-256 before running it.
+# Your Stratum hub serves this script. In Sites > Connectors create a setup code,
+# then on the site computer:
+#
+#   wget -O install.sh https://HUB/stratum/site/install.sh
+#   sudo sh install.sh                      asks for the setup code, installs and pairs
+#
+# The code is read from the terminal, so it is not in the shell history or the
+# process list. STRATUM_SETUP_CODE=... gives it to an unattended install instead.
+# The one-line command from Sites > Connectors still works: it carries the code,
+# installs curl if it is missing and checks this file's SHA-256 before running it.
 #
 #   sudo sh stratum-site.sh HUB TOKEN       install and pair
 #   sudo sh /opt/stratum-site/install.sh    rebuild with the hub's current version
@@ -28,6 +35,12 @@ umask 022
 
 BUNDLE_SHA256=@BUNDLE_SHA256@
 HUB_PIN='@HUB_PIN@'
+# This hub's name and the SHA-256 of its certificate authority, for a run that
+# asks for the setup code. Both are public. Empty in a copy the hub did not serve.
+HUB_DEFAULT='@HUB@'
+CA_PIN='@CA_PIN@'
+case $HUB_DEFAULT in @*) HUB_DEFAULT= ;; esac
+case $CA_PIN in @*) CA_PIN= ;; esac
 # The public key this Stratum server signs updates with.
 RELEASE_KEY='@RELEASE_KEY@'
 # tls: the hub answers on TCP 443 itself. tunnel: through Cloudflare Tunnel.
@@ -56,8 +69,43 @@ TOKEN=${2:-}
 if [ -z "$HUB" ] && [ -f "$DIR/.env" ]; then
     HUB=$(sed -n 's/^CONNECTOR_HOST=//p' "$DIR/.env" | tail -n 1)
 fi
-[ -n "$HUB" ] || fail "Usage: sudo sh stratum-site.sh HUB TOKEN (copy it from Sites > Connectors)"
+prompted=
+if [ -z "$TOKEN" ] && [ -z "${STRATUM_SITE_FRESH:-}" ] &&
+    ! { [ -f "$DIR/$SECRETS/cert.pem" ] && [ -f "$DIR/$SECRETS/key.pem" ]; }; then
+    # Not paired yet and no code on the command line: ask for it, before anything
+    # is installed. /dev/tty, so it also works when this script itself is piped in.
+    answer=${STRATUM_SETUP_CODE:-}
+    if [ -z "$answer" ]; then
+        { : </dev/tty; } 2>/dev/null ||
+            fail "No terminal to ask for the setup code. Set STRATUM_SETUP_CODE, or use the one-line command from Sites > Connectors"
+        say "In Stratum, open Sites > Connectors and choose Create setup code."
+        printf 'Paste the setup code here, then press Enter: ' >/dev/tty
+        read -r answer </dev/tty || answer=
+    fi
+    # "[https://]HUB CODE.PIN" as the console shows it, or the code alone.
+    answer=$(printf '%s' "$answer" | tr -d '\r' | tr -s ' \t' '  ' | sed 's/^ //; s/ $//')
+    [ -n "$answer" ] || fail "No setup code was entered. Nothing was changed"
+    case $answer in
+        *' '*' '*) fail "That is not a setup code. Copy it again in Sites > Connectors" ;;
+        *' '*)
+            named=${answer%% *}; named=${named#https://}; named=${named%/}
+            [ -n "$HUB" ] || HUB=$(printf '%s' "$named" | tr 'A-Z' 'a-z')
+            TOKEN=${answer#* }
+            ;;
+        *) TOKEN=$answer ;;
+    esac
+    case $TOKEN in *.*) ;; *) [ -z "$CA_PIN" ] || TOKEN=$TOKEN.$CA_PIN ;; esac
+    case $TOKEN in
+        *[!A-Za-z0-9._-]*|.*|*.) fail "That is not a setup code. Copy it again in Sites > Connectors" ;;
+        *.*) ;;
+        *) fail "Paste the whole setup code from Sites > Connectors, which starts with the hub's name" ;;
+    esac
+    prompted=1
+fi
+[ -n "$HUB" ] || HUB=$HUB_DEFAULT
+[ -n "$HUB" ] || fail "Download this script from your Stratum hub (see Sites > Connectors), or run: sudo sh stratum-site.sh HUB TOKEN"
 case $HUB in *[!A-Za-z0-9.-]*) fail "The hub address looks wrong: $HUB" ;; esac
+[ -z "$prompted" ] || say "Setting up this site with $HUB."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
@@ -181,9 +229,12 @@ else
     else
         set -- -fsSk --pinnedpubkey "$HUB_PIN"
     fi
-    curl "$@" -H "X-Stratum-Pair: $code" \
+    # From a file: the code stays out of the process list.
+    (umask 077; printf 'X-Stratum-Pair: %s\n' "$code" > "$scratch/pair")
+    curl "$@" -H "@$scratch/pair" \
         -o "$scratch/bundle.tar.gz" "https://$HUB/stratum/site/bundle.tar.gz" ||
-        fail "Could not download from $HUB on TCP 443. Check the address and the firewall"
+        fail "Could not download from $HUB. A setup code works once, for one hour: create a new one in Sites > Connectors. Otherwise check that this computer can reach $HUB on TCP 443"
+    rm -f "$scratch/pair"
 fi
 echo "$BUNDLE_SHA256  $scratch/bundle.tar.gz" | sha256sum -c - >/dev/null 2>&1 ||
     fail "The download did not match. Nothing was changed"

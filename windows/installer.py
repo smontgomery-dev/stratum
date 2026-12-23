@@ -80,13 +80,13 @@ class Product:
             self.welcome = (
                 "This adds a Windows service that connects this computer out to your Stratum "
                 "hub on TCP 443, so Stratum can monitor the switches at this site. Nothing "
-                "needs to reach this computer.\r\n\r\nAfter installing, a short guided setup "
-                "asks for the hub address and the setup code from Sites > Connectors."
+                "needs to reach this computer.\r\n\r\nAfter installing, the setup asks for "
+                "one thing: the setup code from Sites > Connectors."
             )
-            self.steps = r"{\Dim}Install  >  Hub address  >  Setup code  >  Connect"
+            self.steps = r"{\Dim}Install  >  Paste setup code  >  Connected"
             self.complete = (
-                "The guided setup opens next. Have the hub address and a setup code ready: in "
-                "Stratum, open Sites > Connectors and choose Create pairing code.\r\n\r\n"
+                "The setup opens next and asks for the setup code: in Stratum, open "
+                "Sites > Connectors and choose Create setup code.\r\n\r\n"
                 "You can open it later from the Start menu: Stratum Site Connector."
             )
 

@@ -2145,6 +2145,12 @@ def site_download(name: str, request: Request):
 
     if not connector_hub.tunnel_enabled():
         raise HTTPException(404, "Not found")
+    if name == site_install.WINDOWS and (ASSETS / name).is_file():
+        # The Windows app is the same signed file for every site and holds no
+        # code, key or site profile, so the site computer may fetch it directly.
+        return FileResponse(
+            ASSETS / name, filename=name, media_type="application/octet-stream"
+        )
     status, body, kind = connector_hub.tunnel_download(
         "/stratum/site/" + name, request.headers
     )
@@ -3348,7 +3354,7 @@ def connector_setup(user):
 
 
 # Site-independent artifacts. Never include a pairing code, hub key or site profile.
-WINDOWS_CONNECTOR = "Stratum-Site-Connector-x64.msi"
+WINDOWS_CONNECTOR = site_install.WINDOWS
 # The same program under the DHCP/DNS Agent name (windows/installer.py Product).
 WINDOWS_AGENT = "Stratum-DHCP-DNS-Agent-x64.msi"
 # The installer beside this file has the version in outer_version.py. When that

@@ -5,7 +5,12 @@ Raspberry Pi), install.ps1 (Windows) and bundle.tar.gz (the connector source
 and its Docker files). Each install script carries the bundle's SHA-256, and
 the one-line command carries the script's SHA-256 and the hub's public key, so
 curl only talks to this hub (the pairing code is never sent anywhere else) and
-the download is checked end to end before anything runs. The API and the hub build the same bytes from
+the download is checked end to end before anything runs.
+
+A hub behind a public certificate (Cloudflare Tunnel) also offers the short way:
+download install.sh with no code, run it, and paste the setup code when it asks.
+install.sh holds only public values (the hub's name and key fingerprints), so it
+is the one file served without a code. The bundle always needs one. The API and the hub build the same bytes from
 the same files, so the console can show the hash without asking the hub.
 """
 
@@ -58,11 +63,15 @@ BUNDLE = (
     "site-update.ps1",
 )
 SCRIPTS = {"install.sh": "install-site.sh", "install.ps1": "install-site.ps1"}
+# The Windows app, the same file for every site. Offered by the API in tunnel mode.
+WINDOWS = "Stratum-Site-Connector-x64.msi"
 KINDS = {
     "install.sh": "text/x-shellscript; charset=utf-8",
     "install.ps1": "text/plain; charset=utf-8",
     "bundle.tar.gz": "application/gzip",
 }
+# Served to anyone: public values only. Everything else needs a code or a paired site.
+OPEN = frozenset({"install.sh"})
 DOCKERIGNORE = b"**\n!*.py\n!requirements-connector.lock\n"
 _cache: dict[tuple, bytes] = {}
 
@@ -119,6 +128,9 @@ def script(name) -> bytes:
     text = text.replace(b"@TRANSPORT@", b"tunnel" if tunnel() else b"tls")
     pin = "" if tunnel() else (connector_pki.hub_pin() or "")
     text = text.replace(b"@HUB_PIN@", pin.encode())
+    # What "sudo sh install.sh" pairs with when it asks for the setup code itself.
+    text = text.replace(b"@HUB@", (connector_pki.host() or "").encode())
+    text = text.replace(b"@CA_PIN@", (connector_pki.pin() or "").encode())
     # Whose updates this computer takes besides the publisher's (outer_update.py).
     key = connector_release.public_key() if connector_release.enabled() else None
     text = text.replace(b"@RELEASE_KEY@", (key or "").encode())
@@ -188,6 +200,10 @@ def commands(code):
     }
     # The Windows app's guided setup takes the address and token as one paste.
     if tunnel():
+        # Two steps on the site computer, and the code is asked for there: it is
+        # not in the command, the shell history or the process list.
+        result["simple"] = f"wget -O install.sh {url}install.sh && sudo sh install.sh"
+        result["msi"] = f"{url}{WINDOWS}"
         # https:// tells the app to pair and run through the tunnel, where the
         # hub proves its key inside the channel instead of by TLS.
         result["app"] = f"https://{host} {token}"

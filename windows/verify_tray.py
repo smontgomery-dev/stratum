@@ -152,6 +152,6 @@ if __name__ == "__main__":
     sys.path.append(str(Path(__file__).resolve().parents[1]))
     import site_setup
 
-    assert site_setup.PAGES[0] == "Welcome" and site_setup.PAGES[-1] == "Finish"
+    assert site_setup.PAGES[0] == "Setup code" and site_setup.PAGES[-1] == "Finish"
     verify_package(Path(sys.argv[1]))
     print("Tray icons, status permissions, native menu and startup shortcut passed.")

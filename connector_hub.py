@@ -599,7 +599,8 @@ async def downloads(connection, request):
     """Site install files over the hub's TLS. Anything but the connector path.
 
     Only a pending pairing code (X-Stratum-Pair) or a paired client certificate
-    may download them. The site checks every file's SHA-256 before using it.
+    may download them, except install.sh, which holds public values only and asks
+    for the code itself. The site checks the bundle's SHA-256 before using it.
     """
     if request.path == PATH:
         return None
@@ -622,7 +623,7 @@ async def downloads(connection, request):
         )
         return respond(status, body, kind, proof)
     code = request.headers.get("X-Stratum-Pair", "")
-    allowed = await asyncio.to_thread(
+    allowed = name in site_install.OPEN or await asyncio.to_thread(
         connectors.known if certificate else connectors.waiting,
         hashlib.sha256(certificate).hexdigest() if certificate else code,
     )
@@ -893,7 +894,7 @@ def tunnel_download(path: str, headers):
             hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
         )
     else:
-        allowed = connectors.waiting(code)
+        allowed = name in site_install.OPEN or connectors.waiting(code)
     if not allowed:
         return (
             403,

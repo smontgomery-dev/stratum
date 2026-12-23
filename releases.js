@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2026.12.23.35",
+    "date": "2026-12-23",
+    "id": "b4a1c69872cb",
+    "features": [
+      "Installing a site connector is three steps: copy the setup code, download the installer on the site computer, and paste the code when it asks. On Linux that is one short command, and the code is no longer part of it.",
+      "The Windows setup opens on a single page that asks for the setup code. The code names your Stratum server, so there is no address to type."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.23.34",
     "date": "2026-12-23",
     "id": "cf6483fb4c1b",

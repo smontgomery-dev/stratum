@@ -32,7 +32,19 @@ Use a trusted connection to the console. Expand **Verify downloads** to compare 
 1. **This site's management network.** Enter it in the dialog and choose **Save network** (or use **Edit** on the site). For a platform administrator, a network that the server or the organization does not include yet is added to both as it is saved. Server-wide networks added this way are stored in `/state/management-networks`, combined with `MANAGEMENT_CIDRS` from `.env`, and audited as *allow management networks*. Only `.env` can narrow the list. Ranges wider than /8, loopback, link-local, multicast and reserved ranges are refused. Organization administrators still need a platform administrator to add a network.
 2. **Connector hub.** The address site connectors dial on TCP 443. The dialog shows *Not running* when the hub has not checked in for 90 seconds (it beats every 30). Run `cd /opt/stratum && sudo ./stratumctl setup` on the server: it asks for the address (suggesting the server's IPv4) or restarts a stopped hub, and waits until the hub is ready. `sudo ./stratumctl set-hub ADDRESS` does the same directly; it refuses when another program holds TCP 443 and puts `CONNECTOR_HOST` back if the hub cannot start.
 
-The connector name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use. The **Windows app** tab has the setup code to paste into the app's guided setup; the other tabs have one-line installs. A hub with operator certificates shows **Create pairing code** for the site's `pairing-code` file instead.
+The connector name and **Create setup code** appear only when both are done, so the dialog never hands out a code the Windows app cannot use.
+
+### Install in three steps
+
+1. **Copy the setup code.** It is one line, `https://HUB CODE.FINGERPRINT`, works once and lasts one hour.
+2. **Install on the site computer.**
+   - Windows: choose **Download the installer** (or **Copy link** and open the link on the site computer) and run it.
+   - Linux (Ubuntu, Debian, Raspberry Pi OS): `wget -O install.sh https://HUB/stratum/site/install.sh && sudo sh install.sh`. No `wget`? `curl -fsSo install.sh https://HUB/stratum/site/install.sh` does the same.
+3. **Paste the code when it asks.** The connector pairs, connects out to the hub on TCP 443 and shows as **Connected** in the dialog.
+
+The Linux script and the Windows installer are the same for every site and hold no code or key, so the hub serves them without a sign-in. The script reads the code from the terminal: it is not in the command, the shell history or the process list. For an unattended install set `STRATUM_SETUP_CODE` instead. The Linux command is offered when the hub has a public certificate ([Cloudflare Tunnel](cloudflare-tunnel.md)). A hub with only its own certificates shows the [one-line install](#one-line-site-install) for Linux, which pins the hub's key.
+
+**Other ways to install** in the dialog has the one-line installs that carry the code, Docker on Windows, and the manual install. A hub with operator certificates shows **Create pairing code** for the site's `pairing-code` file instead.
 
 ## Reach the hub from other sites
 
@@ -62,7 +74,7 @@ How pairing stays safe:
 - The command carries the pairing code and the SHA-256 of the hub's CA. Downloads pin the hub's server key, so the code is only sent to your hub.
 - The site makes its own key. It checks the CA against the fingerprint and that the hub's certificate was issued by it before it sends the code with a certificate request. The private key never leaves the site.
 - The code is spent in the same database transaction that records the new certificate, so it yields one connector at most. Only its hash is stored.
-- The hub serves its one-line installer files only to a pending code or a paired connector. The separate console downloads require an administrator session; they hold no pairing code, key or site profile.
+- The hub serves the connector bundle and `install.ps1` only to a pending code or a paired connector. `install.sh` holds public values only (the hub's name and key fingerprints) and is served to anyone, so it can ask for the code itself. The separate console downloads require an administrator session; they hold no pairing code, key or site profile.
 
 To rebuild a site later, run `sudo sh /opt/stratum-site/install.sh` (Windows: `C:\ProgramData\StratumSite\install.ps1` as administrator). It fetches the hub's current version over mutual TLS without a new code. For private device HTTPS trust or SSH host keys, use the `trust` folder there as in step 5 below.
 

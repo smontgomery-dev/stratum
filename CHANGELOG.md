@@ -2,6 +2,13 @@
 
 Generated from public release entries. Newest first.
 
+## 2026.12.23.35 · 2026-12-23 · `b4a1c69872cb`
+
+### Features and improvements
+
+- Installing a site connector is three steps: copy the setup code, download the installer on the site computer, and paste the code when it asks. On Linux that is one short command, and the code is no longer part of it.
+- The Windows setup opens on a single page that asks for the setup code. The code names your Stratum server, so there is no address to type.
+
 ## 2026.12.23.34 · 2026-12-23 · `cf6483fb4c1b`
 
 ### Features and improvements

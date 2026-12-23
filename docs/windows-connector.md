@@ -10,22 +10,20 @@ The bundled x64 MSI 0.4.0 came from [Windows build 50418116671](https://github.c
 
 Version 0.3.0 and later pair with a setup code, so there are no certificate files to prepare. This needs a hub with [built-in certificates](connectors.md#one-line-site-install).
 
-1. In Stratum, open **Sites → Connectors** for the site, enter a connector name and choose **Create pairing code**. Pick the **Windows app** tab and choose **Copy setup code**. It holds the hub address and a one-time code, and works for one hour.
-2. Run the MSI on the site computer: **Welcome**, then **Install**. On the last page keep **Open the guided setup now** ticked and choose **Finish**. Approve administrator access.
-3. The guided setup walks through five steps:
-   - **Welcome** explains what you need.
-   - **Hub** asks for the hub address and checks that it answers on TCP 443. A pasted setup code fills it in.
-   - **Setup code**: paste the code from step 1. Routing reads follow the Stratum server setting.
-   - **Connect** pairs, tests the secure connection, saves the settings, starts the service and waits for the hub to confirm, showing each step as it goes. If something fails it says why and offers **Try again**. A failed hub identity check never sends the code.
+1. In Stratum, open **Sites → Connectors** for the site, enter a connector name and choose **Create setup code**. Choose **Copy** next to the code. It holds the hub address and a one-time code, and works for one hour.
+2. On the site computer, download the installer (**Download the installer**, or open the link from **Copy link**) and run it: **Welcome**, then **Install**. On the last page keep **Open the guided setup now** ticked and choose **Finish**. Approve administrator access.
+3. The setup asks for one thing:
+   - **Setup code**: paste the code from step 1 and choose **Connect**. A code copied on the same computer is filled in already. The code names the hub, so there is no address to type.
+   - **Connect** pairs, tests the secure connection, saves the settings, starts the service and waits for the hub to confirm, showing each step as it goes. If something fails it says why and offers **Try again**, or **Back** to paste another code. A failed hub identity check never sends the code.
    - **Finish** shows the live status, the connector name, the hub and the networks it monitors.
 
-The site makes its own private key and only sends a certificate request, after it has checked the hub's CA against the fingerprint in the setup code. The networks come from the site's settings in Stratum. If the site has none yet, the setup asks for them. To run it again, open **Stratum Site Connector** from Start and choose **Guided setup**. **Use my own certificates** on the welcome page, or **Advanced settings** at the end, opens the certificate-folder settings described below.
+The site makes its own private key and only sends a certificate request, after it has checked the hub's CA against the fingerprint in the setup code. The networks come from the site's settings in Stratum. If the site has none yet, the setup asks for them. To run it again, open **Stratum Site Connector** from Start and choose **Guided setup**. **Use my own certificates** on the first page, or **Advanced settings** at the end, opens the certificate-folder settings described below.
 
 ![Guided setup finish page with simulated pairing](windows-setup.png)
 
 How a site pairs lives in `windows/site_pairing.py`. The setup only calls a method's `pair(host, secret, folder, transport=...)`, so another method can be added there without changing the pages.
 
-On a tunnel hub the setup code starts with `https://`, for example `https://stratum.example.net CODE.FINGERPRINT`. That tells the app to pair, test and run through the tunnel (`"transport": "tunnel"` in `Site\connection.json`), where the hub proves its key inside the connection. Typing `https://` before the name on the **Hub** page does the same. Without it the app uses direct mutual TLS, as before.
+On a tunnel hub the setup code starts with `https://`, for example `https://stratum.example.net CODE.FINGERPRINT`. That tells the app to pair, test and run through the tunnel (`"transport": "tunnel"` in `Site\connection.json`), where the hub proves its key inside the connection. Without it the app uses direct mutual TLS, as before.
 
 ## Where the private key is kept
 
